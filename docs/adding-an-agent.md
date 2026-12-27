@@ -23,7 +23,7 @@ It is now a tile, a command (`harness <key>`), and a `[tools.<key>]` table in th
 
 Read the provider's terms first. If driving the tool from another program is a risk for the account, stop here.
 
-Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name the options that say each mode to its own CLI. Then write an adapter in `internal/provider/<name>` with a type that is a `provider.Session`, and set `Start`.
+Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name the options that say each mode to its own CLI. Then write an adapter in `internal/provider/<name>` with a type that is a `provider.Session`, set `Start`, and add the package to the list in `docs/architecture.md`.
 
 ### Start and end
 
