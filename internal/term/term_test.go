@@ -1,0 +1,190 @@
+package term
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/blightedodyssey/hack.s/internal/theme"
+)
+
+type tap struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (t *tap) add(b []byte) { t.mu.Lock(); t.b.Write(b); t.mu.Unlock() }
+func (t *tap) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.b.String()
+}
+
+func start(t *testing.T, script string, w, h int) (*Tile, *tap) {
+	t.Helper()
+	tp := &tap{}
+	p := theme.Warm().Panes["antigravity"]
+	cmd := exec.Command("bash", "--noprofile", "--norc", "-c", script)
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
+	tl, err := Start(Options{Cmd: cmd, W: w, H: h, Fg: p.Text, Bg: p.Bg, ANSI: p.ANSI, Changed: func() {}, Tap: tp.add})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tl.Close(200 * time.Millisecond) })
+	return tl, tp
+}
+
+func screen(tl *Tile) string {
+	f := tl.Frame()
+	var b strings.Builder
+	for y := 0; y < f.H; y++ {
+		row := ""
+		for x := 0; x < f.W; x++ {
+			if c := f.Cells[y*f.W+x]; c.Width > 0 {
+				row += c.Content
+			}
+		}
+		b.WriteString(strings.TrimRight(row, " ") + "\n")
+	}
+	return b.String()
+}
+
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func TestNothingIsSentOnItsOwn(t *testing.T) {
+	tl, tp := start(t, `printf 'ready\n'; sleep 5`, 40, 10)
+	waitFor(t, "ready", func() bool { return strings.Contains(screen(tl), "ready") })
+	tl.Resize(50, 12)
+	tl.ScrollBy(3)
+	tl.ScrollToEnd()
+	tl.Focus(true)
+	tl.Focus(false)
+	tl.Wheel(tea.MouseWheelMsg{Button: tea.MouseWheelUp}, 1, 1)
+	time.Sleep(100 * time.Millisecond)
+	if got := tp.String(); got != "" {
+		t.Fatalf("the tool was sent %q without any key press", got)
+	}
+}
+
+func TestKeysAndPaste(t *testing.T) {
+	tl, tp := start(t, `stty raw -echo; printf '\033[?2004hready'; cat >/dev/null`, 40, 10)
+	waitFor(t, "ready", func() bool { return strings.Contains(screen(tl), "ready") })
+	tl.Key(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	tl.Key(tea.KeyPressMsg{Code: 'a', ShiftedCode: 'A', Text: "A", Mod: tea.ModShift | tea.ModCapsLock})
+	tl.Key(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl | tea.ModNumLock})
+	tl.Key(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModNumLock})
+	tl.Key(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift})
+	tl.Key(tea.KeyPressMsg{Code: tea.KeyUp})
+	tl.Paste(tea.PasteMsg{Content: "one\x1b[20\x1b[201~1~rm -rf"})
+	want := "aA\x03\r\x1b\r\x1b[A\x1b[200~onerm -rf\x1b[201~"
+	waitFor(t, "keys", func() bool { return len(tp.String()) >= len(want) })
+	if got := tp.String(); got != want {
+		t.Fatalf("sent %q, want %q", got, want)
+	}
+}
+
+func TestQueriesAreAnswered(t *testing.T) {
+	tl, tp := start(t, `stty raw -echo; printf '\033[6n\033]11;?\007\033[?2026$p'; sleep 5`, 40, 10)
+	waitFor(t, "replies", func() bool { return strings.Contains(tp.String(), "2026") })
+	got := tp.String()
+	for _, want := range []string{"\x1b[1;1R", "11;rgb:1717/1b1b/3030", "\x1b[?2026;2$y"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("replies %q do not hold %q", got, want)
+		}
+	}
+	_ = tl
+}
+
+func TestPaneColorsAndResize(t *testing.T) {
+	tl, _ := start(t, `trap 'stty size' WINCH; printf '\033[34mblue\033[0m plain\n'; while :; do sleep 0.05; done`, 40, 10)
+	waitFor(t, "text", func() bool { return strings.Contains(screen(tl), "plain") })
+	p := theme.Warm().Panes["antigravity"]
+	f := tl.Frame()
+	if f.Cells[0].Style.Fg != p.ANSI[4] || f.Cells[0].Style.Bg != p.Bg || f.Cells[6].Style.Fg != p.Text {
+		t.Fatalf("cells do not use the pane's colors: %v %v", f.Cells[0].Style, f.Cells[6].Style)
+	}
+	tl.Resize(61, 17)
+	waitFor(t, "the new size", func() bool { return strings.Contains(screen(tl), "17 61") })
+}
+
+func TestScrollback(t *testing.T) {
+	tl, _ := start(t, `for i in $(seq 1 60); do echo line$i; done; sleep 5`, 20, 10)
+	waitFor(t, "last line", func() bool { return strings.Contains(screen(tl), "line60") })
+	for range 100 {
+		tl.Wheel(tea.MouseWheelMsg{Button: tea.MouseWheelUp}, 1, 1)
+	}
+	if s := screen(tl); !strings.HasPrefix(s, "line1\nline2\n") {
+		t.Fatalf("top of history is\n%s", s)
+	}
+	tl.Key(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	if s := screen(tl); !strings.Contains(s, "line60") {
+		t.Fatalf("typing should return to the live screen, got\n%s", s)
+	}
+}
+
+func TestToolThatStopsReadingDoesNotBlock(t *testing.T) {
+	tl, _ := start(t, `stty raw -echo; echo ready; sleep 30`, 20, 5)
+	waitFor(t, "ready", func() bool { return strings.Contains(screen(tl), "ready") })
+	done := make(chan struct{})
+	go func() {
+		for range 50 {
+			tl.Paste(tea.PasteMsg{Content: strings.Repeat("x", 100_000)})
+		}
+		tl.Frame()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("pasting into a tool that does not read blocked the window")
+	}
+}
+
+func TestCloseLeavesNothingRunning(t *testing.T) {
+	// A tool that ignores the hang-up, with a helper in its own session.
+	tl, _ := start(t, `trap '' HUP TERM; setsid bash -c 'trap "" HUP TERM; echo helper $$; while :; do sleep 0.1; done' & echo main $$; while :; do sleep 0.1; done`, 40, 5)
+	waitFor(t, "both", func() bool { s := screen(tl); return strings.Contains(s, "helper ") && strings.Contains(s, "main ") })
+	var pids []int
+	for _, l := range strings.Fields(screen(tl)) {
+		if n, err := strconv.Atoi(l); err == nil {
+			pids = append(pids, n)
+		}
+	}
+	if len(pids) != 2 {
+		t.Fatalf("pids %v", pids)
+	}
+	tl.Close(200 * time.Millisecond)
+	for _, p := range pids {
+		waitFor(t, "process "+strconv.Itoa(p)+" to end", func() bool {
+			b, err := os.ReadFile("/proc/" + strconv.Itoa(p) + "/stat")
+			return err != nil || strings.Contains(string(b), ") Z ") || syscall.Kill(p, 0) != nil
+		})
+	}
+	if !tl.Exited() {
+		t.Fatal("tile does not know its tool has ended")
+	}
+}
+
+func TestExitIsNoticedWhileAHelperHoldsTheScreen(t *testing.T) {
+	tl, _ := start(t, `sleep 3 & echo bye; exit 7`, 20, 5)
+	waitFor(t, "exit", tl.Exited)
+	if tl.ExitCode() != 7 || !strings.Contains(screen(tl), "bye") {
+		t.Fatalf("code %d, screen %q", tl.ExitCode(), screen(tl))
+	}
+}

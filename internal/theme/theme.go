@@ -1,0 +1,173 @@
+// Package theme holds the colors, glyphs, greetings and mascots of each pane.
+package theme
+
+import (
+	"image/color"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+)
+
+// Pane is the look of one provider's tile.
+type Pane struct {
+	Key      string // claude, chatgpt, antigravity
+	Name     string
+	Glyph    string
+	Greeting string
+
+	Bg, BgHi, Edge, Text, Muted, Accent color.Color
+	// Bright small touches used by the mascot and by lists.
+	Touches []color.Color
+	Mascot  Art
+	// ANSI is the 16-color palette given to a real CLI in this pane, so
+	// anything it draws with the terminal's own colors matches the pane.
+	ANSI [16]color.Color
+}
+
+// Theme is the whole window's look.
+type Theme struct {
+	Name                        string
+	Bg, BgHi, Edge, Text, Muted color.Color
+	Accent, Good, Bad, Warn     color.Color
+	Mascot                      Art
+	Panes                       map[string]Pane
+}
+
+// Hex turns "#rrggbb" into a color. It is only called with constants and
+// checked theme values; a bad value gives a mid gray.
+func Hex(s string) color.Color {
+	s = strings.TrimPrefix(strings.TrimSpace(s), "#")
+	if len(s) != 6 {
+		return color.RGBA{0x80, 0x80, 0x80, 0xff}
+	}
+	n, err := strconv.ParseUint(s, 16, 32)
+	if err != nil {
+		return color.RGBA{0x80, 0x80, 0x80, 0xff}
+	}
+	return color.RGBA{uint8(n >> 16), uint8(n >> 8), uint8(n), 0xff}
+}
+
+// Mix blends a toward b by t (0 to 1).
+func Mix(a, b color.Color, t float64) color.Color {
+	ar, ag, ab, _ := a.RGBA()
+	br, bg, bb, _ := b.RGBA()
+	f := func(x, y uint32) uint8 { return uint8((float64(x>>8))*(1-t) + float64(y>>8)*t + 0.5) }
+	return color.RGBA{f(ar, br), f(ag, bg), f(ab, bb), 0xff}
+}
+
+func palette(hex ...string) (p [16]color.Color) {
+	for i := range p {
+		p[i] = Hex(hex[i])
+	}
+	return p
+}
+
+// Warm is the default look: charcoal and clay, with a theme for each pane.
+func Warm() Theme {
+	t := Theme{
+		Name: "harness",
+		Bg:   Hex("#211f1c"), BgHi: Hex("#2b2925"), Edge: Hex("#4a463f"),
+		Text: Hex("#f4efe4"), Muted: Hex("#b3aa9b"),
+		Accent: Hex("#d97757"), Good: Hex("#a3b88c"), Bad: Hex("#e58a7b"), Warn: Hex("#e3b866"),
+		Mascot: headerMascot(),
+	}
+	t.Panes = map[string]Pane{
+		"claude": {
+			Key: "claude", Name: "Claude", Glyph: "✻", Greeting: "What are we making?",
+			Bg: Hex("#2b2723"), BgHi: Hex("#38322c"), Edge: Hex("#5a4a40"),
+			Text: Hex("#f4efe4"), Muted: Hex("#bcab9b"), Accent: Hex("#e58c6d"),
+			Touches: []color.Color{Hex("#d97757"), Hex("#e3b866"), Hex("#a3b88c")},
+			Mascot:  claudeMascot(),
+			ANSI: palette("#2b2723", "#e58a7b", "#a3b88c", "#e3b866", "#8fb4cf", "#c9a0b8", "#94bdb0", "#d9cfc0",
+				"#7d6f63", "#f0a596", "#bccfa6", "#f0cd87", "#adcbe0", "#dcb9cd", "#b1d3c8", "#f4efe4"),
+		},
+		"chatgpt": {
+			Key: "chatgpt", Name: "ChatGPT", Glyph: "●", Greeting: "Ready when you are.",
+			Bg: Hex("#141515"), BgHi: Hex("#212424"), Edge: Hex("#3d4240"),
+			Text: Hex("#f3f5f4"), Muted: Hex("#a9b0ad"), Accent: Hex("#3fd0a4"),
+			Touches: []color.Color{Hex("#3fd0a4"), Hex("#f3f5f4"), Hex("#c4cbc8")},
+			Mascot:  chatgptMascot(),
+			ANSI: palette("#141515", "#f08a80", "#3fd0a4", "#e6c46a", "#7fb3e6", "#c3a3e0", "#6fd3d0", "#c4cbc8",
+				"#6c7471", "#f7aaa2", "#7ce3c3", "#f0d68f", "#a6cbf0", "#d7c0ec", "#9be5e2", "#f3f5f4"),
+		},
+		"antigravity": {
+			Key: "antigravity", Name: "Antigravity", Glyph: "▲", Greeting: "Ready for liftoff.",
+			Bg: Hex("#171b30"), BgHi: Hex("#232946"), Edge: Hex("#3c4670"),
+			Text: Hex("#eef1fb"), Muted: Hex("#a9b3d6"), Accent: Hex("#8ab4f8"),
+			Touches: []color.Color{Hex("#f28b82"), Hex("#fdd663"), Hex("#81c995"), Hex("#b79cf5")},
+			Mascot:  antigravityMascot(),
+			ANSI: palette("#171b30", "#f28b82", "#81c995", "#fdd663", "#8ab4f8", "#b79cf5", "#78d9ec", "#c9d1ee",
+				"#6a75a3", "#f6aea9", "#a8dab5", "#fde293", "#aecbfa", "#d0bffa", "#a1e4f2", "#eef1fb"),
+		},
+	}
+	return t
+}
+
+// OmarchyPath is where Omarchy keeps the colors of the active theme.
+func OmarchyPath() string {
+	base := os.Getenv("XDG_STATE_HOME")
+	if base == "" {
+		home, _ := os.UserHomeDir()
+		base = filepath.Join(home, ".local", "state")
+	}
+	return filepath.Join(base, "omarchy", "current", "theme", "colors.toml")
+}
+
+// Omarchy builds a theme from the active Omarchy theme's colors. The mascots
+// keep their own colors. ok is false when there is no such theme.
+func Omarchy(path string) (Theme, bool) {
+	raw := map[string]any{}
+	if _, err := toml.DecodeFile(path, &raw); err != nil {
+		return Theme{}, false
+	}
+	get := func(keys ...string) color.Color {
+		for _, k := range keys {
+			if v, ok := raw[k].(string); ok && validHex(v) {
+				return Hex(v)
+			}
+		}
+		return nil
+	}
+	bg, fg := get("background"), get("foreground")
+	if bg == nil || fg == nil {
+		return Theme{}, false
+	}
+	or := func(c, d color.Color) color.Color {
+		if c == nil {
+			return d
+		}
+		return c
+	}
+	t := Warm()
+	t.Name = "omarchy"
+	t.Bg, t.Text = bg, fg
+	t.BgHi, t.Edge, t.Muted = Mix(bg, fg, 0.07), Mix(bg, fg, 0.28), Mix(bg, fg, 0.68)
+	t.Accent = or(get("accent", "color4"), t.Accent)
+	t.Bad, t.Good, t.Warn = or(get("color1"), t.Bad), or(get("color2"), t.Good), or(get("color3"), t.Warn)
+	accents := map[string]color.Color{
+		"claude":      or(get("color3"), t.Accent),
+		"chatgpt":     or(get("color2"), t.Accent),
+		"antigravity": or(get("color4"), t.Accent),
+	}
+	for k, p := range t.Panes {
+		p.Bg, p.BgHi, p.Edge = Mix(bg, fg, 0.03), Mix(bg, fg, 0.10), t.Edge
+		p.Text, p.Muted, p.Accent = fg, t.Muted, accents[k]
+		for i := range p.ANSI {
+			p.ANSI[i] = or(get("color"+strconv.Itoa(i)), p.ANSI[i])
+		}
+		t.Panes[k] = p
+	}
+	return t, true
+}
+
+func validHex(s string) bool {
+	s = strings.TrimPrefix(strings.TrimSpace(s), "#")
+	if len(s) != 6 {
+		return false
+	}
+	_, err := strconv.ParseUint(s, 16, 32)
+	return err == nil
+}
