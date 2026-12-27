@@ -175,7 +175,7 @@ func program(t *testing.T, each func(fset *token.FileSet, info *types.Info, d as
 	list.Stderr = os.Stderr
 	out, err := list.Output()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("the program could not be built: %v", err)
 	}
 	exports := map[string]string{} // the compiled form of each package
 	var own [][]string

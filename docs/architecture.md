@@ -73,6 +73,6 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 | Window sizes up to 260 by 90, the width in steps of 3. Random text and keys | `internal/ui` |
 | Options and settings against the real tools, without an account | `HARNESS_REAL_TOOLS`, see the README |
 
-A few rare messages of Codex are handled but have no test: a changed model or account, warnings, web searches.
+A few rare messages of Codex are handled but have no test: a changed model or account, a plain warning, a web search, a picture it looks at, and tools that another client provides.
 
 The stand-ins only prove that harness does what was recorded from Claude Code 2.1.341 and Codex 0.175.0. When a tool changes, they don't notice. The last row does, in part. It needs `-count=1`, because Go does not notice either and repeats its old result.
