@@ -15,6 +15,20 @@
 //	"withdraw"     asks, then takes the question back
 //	"broken"       sends messages that are not what they should be
 //	"signout"      reports that the account is signed out
+//	"fail"         ends with an error
+//
+// Only the stand-in for Claude Code:
+//
+//	"background"   starts work and ends the turn. Then it starts a turn by
+//	               itself and works for 5s, or as long as "background 1m" says
+//	"helper"       a helper asks to run a command after the turn has ended
+//	"retry"        tries three times to reach a busy server, then answers
+//	"/compact"     shortens the conversation
+//	"limits"       reports how much of the plan is used
+//	"raw JSON"     sends the rest of the prompt as it is
+//
+// It keeps to its mode and to the rules it is given: a file command such as
+// "run rm notes.txt" asks no more once it is in the mode acceptEdits.
 //
 // Environment: FAKE_LOG is a folder where it writes down its arguments and
 // everything it was sent. FAKE_SIGNED_OUT makes it start signed out until its
