@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -410,23 +412,52 @@ func (a *App) drawAsk(c *canvas.Canvas, p *pane, k *ask, r canvas.Rect, all []ca
 	}
 }
 
+// drawFoot shows the view, the mode and the limits. In a narrow tile the view
+// goes first, because the top row says it too. The mode always stays.
 func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 	muted := canvas.Style{Fg: p.look.Muted}
-	left := "built-in view"
-	if p.cli {
-		left = "its own CLI"
-	}
-	used := c.Text(r.X, r.Y, r.W, left, muted)
+	view, mode := canvas.Line{{Text: "its own CLI", Style: muted}}, canvas.Line(nil)
 	if !p.cli {
-		used += c.Text(r.X+used, r.Y, r.W-used, " · ", muted)
+		view = canvas.Line{{Text: "built-in view · ", Style: muted}}
+		mode = canvas.Line{{Text: "asks first", Style: muted}}
 		if p.mode == provider.Auto {
-			used += c.Text(r.X+used, r.Y, r.W-used, "auto", canvas.Style{Fg: p.colors.warn, Bold: true})
-		} else {
-			used += c.Text(r.X+used, r.Y, r.W-used, "asks first", muted)
+			mode = canvas.Line{{Text: "auto", Style: canvas.Style{Fg: p.colors.warn, Bold: true}}}
 		}
 	}
+	limits := a.limitsLine(p, false)
+	fits := func(l ...canvas.Line) bool {
+		n := 2
+		for _, x := range l {
+			n += x.Width()
+		}
+		return n <= r.W
+	}
+	switch {
+	case fits(view, mode, limits):
+	case fits(mode, limits):
+		view = nil
+	default:
+		view, limits = nil, a.limitsLine(p, true)
+		if !fits(mode, limits) {
+			limits = nil
+		}
+	}
+	c.Line(r.X, r.Y, r.W, append(view, mode...))
+	if n := limits.Width(); n > 0 {
+		c.Line(r.X+r.W-n, r.Y, n, limits)
+	}
+}
+
+// limitsLine lists how much of each limit is used: all of them, or the most
+// used one when there is room for only one.
+func (a *App) limitsLine(p *pane, only bool) canvas.Line {
+	muted := canvas.Style{Fg: p.look.Muted}
+	show := p.limits
+	if only && len(show) > 1 {
+		show = []provider.Window{slices.MaxFunc(show, func(x, y provider.Window) int { return cmp.Compare(x.Used, y.Used) })}
+	}
 	var l canvas.Line
-	for i, w := range p.limits {
+	for i, w := range show {
 		if i > 0 {
 			l = append(l, canvas.Span{Text: " · ", Style: muted})
 		}
@@ -438,9 +469,7 @@ func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 		}
 		l = append(l, canvas.Span{Text: fmt.Sprintf("%s %d%%", w.Name, int(w.Used*100+0.5)), Style: st})
 	}
-	if n := l.Width(); n > 0 && used+n+2 <= r.W {
-		c.Line(r.X+r.W-n, r.Y, n, l)
-	}
+	return l
 }
 
 func (a *App) drawStrip(c *canvas.Canvas) {

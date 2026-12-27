@@ -821,7 +821,8 @@ func TestSizes(t *testing.T) {
 		{40, 14, []string{"✻ Claude", "Claude ›"}, "Make this"},
 		{20, 8, []string{"Make this window"}, "Claude"},
 		{1, 1, nil, "Claude"},
-		{120, 30, []string{"✻ Claude", "● ChatGPT", "▲ Antigravity"}, "Make this"},
+		// Narrow tiles still say the mode and the limits.
+		{120, 30, []string{"✻ Claude", "● ChatGPT", "▲ Antigravity", "asks first", "5h 6% · 7d 5%", "5h 31% · 7d 12%"}, "Make this"},
 		{400, 120, []string{"What are we making?", "Ready for liftoff."}, "Make this"},
 	} {
 		s.Resize(c.w, c.h)

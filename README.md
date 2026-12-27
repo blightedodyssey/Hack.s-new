@@ -12,7 +12,7 @@ The command is `harness`.
 
 ## What it never does
 
-- It never types into a tool's own CLI. Only your keys and pastes get there. Antigravity only ever runs that way, because Google suspends accounts that other programs drive.
+- It never types into a tool's own CLI. Only your keys and pastes get there. Antigravity only ever runs that way. It is the careful choice: people have reported suspended accounts after driving it from other programs.
 - It never reads, copies or stores a sign-in token. Signing in happens in each official tool.
 - It has no switch to approve everything, no account switching, no telemetry and no background service.
 
@@ -66,3 +66,7 @@ HARNESS_REAL_TOOLS=PATH go test ./internal/agents ./internal/provider/codex
 ```
 
 The first line uses stand-ins for the official tools and needs no account. The second asks the real, installed tools whether they still accept what harness gives them. Run it after an update of those tools.
+
+## Whose tools these are
+
+This is a personal project. It is not made, checked or endorsed by Anthropic, OpenAI or Google. Claude Code, Codex and Antigravity are their products. harness starts the unchanged official tools you installed, and you sign in to each with your own account, under its own terms.
