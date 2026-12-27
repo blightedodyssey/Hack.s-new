@@ -390,10 +390,12 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 	}
 	_ = json.Unmarshal(raw, &v)
 	switch sub {
-	case "init": // a turn begins
+	case "init":
+		// A turn begins. Claude Code saves the prompt a tenth of a second
+		// later, and from then on it can be opened with this id.
 		if v.SessionID != "" {
 			s.mu.Lock()
-			s.id = v.SessionID
+			s.id, s.spoken = v.SessionID, true
 			s.mu.Unlock()
 		}
 		if s.usesModel(v.Model) {
