@@ -25,6 +25,7 @@
 //	"helper"       a helper asks to run a command after the turn has ended
 //	"retry"        tries three times to reach a busy server, then answers
 //	"/compact"     shortens the conversation
+//	"/clear"       begins a new one
 //	"limits"       reports how much of the plan is used
 //	"raw JSON"     sends the rest of the prompt as it is
 //

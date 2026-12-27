@@ -121,6 +121,9 @@ func (a *App) snapshot() *session.Session {
 				title, _, _ = strings.Cut(e.Text, "\n")
 			}
 		}
+		for _, m := range p.queue {
+			t.Waiting = append(t.Waiting, m.text)
+		}
 		x.Tiles = append(x.Tiles, t)
 	}
 	x.Tiles = append(x.Tiles, a.others...)

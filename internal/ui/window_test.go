@@ -19,6 +19,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
@@ -560,12 +561,14 @@ func TestNewConversationHasNoOldText(t *testing.T) {
 func TestLongReplies(t *testing.T) {
 	b := window(t, 120, 40, 1)
 	piece := strings.Repeat("many words in a row ", 400) + "\n"
-	start := time.Now()
+	start := testkit.Work(t, os.Getpid())
 	for range 60 { // about 480 KB, laid out again for every piece it would take minutes
 		b.event(0, provider.Text{ID: "1", Delta: piece})
 	}
-	if d := time.Since(start); d > 8*time.Second {
-		t.Errorf("a long reply took %s", d)
+	if d := testkit.Work(t, os.Getpid()) - start; d > 4*time.Second {
+		t.Errorf("a long reply took %s of work", d)
+	} else {
+		t.Log(d)
 	}
 	b.event(0, provider.TextDone{ID: "1", Text: strings.Repeat("x\n", 40) + "the last line"})
 	b.shows("the last line")
@@ -868,5 +871,84 @@ func TestPickedNumbersAreMarked(t *testing.T) {
 	b.keys("enter")
 	if got := b.agent(0).told(); got != "reply 9 map[a:[13 or so]]" {
 		t.Errorf("told %q", got)
+	}
+}
+
+// After an error, messages that waited are not sent. With a used-up limit
+// each of them would fail too.
+func TestNothingIsSentAfterAnError(t *testing.T) {
+	b := window(t, 100, 40, 1)
+	for _, s := range []string{"one", "two", "three"} {
+		b.write(s)
+		b.keys("enter")
+		b.event(0, provider.TurnStarted{})
+	}
+	b.event(0, provider.TurnEnded{Err: "You've hit your usage limit"})
+	if got := b.agent(0).told(); got != "send one" {
+		t.Errorf("told %q", got)
+	}
+	if got := b.edit.String(); got != "two\n\nthree" || len(b.panes[0].queue) != 0 {
+		t.Errorf("the prompt holds %q", got)
+	}
+	b.shows("You've hit your usage limit", "back in the prompt")
+	b.keys("enter")
+	if got := b.agent(0).told(); got != "send one\nsend two\n\nthree" {
+		t.Errorf("told %q", got)
+	}
+}
+
+// The tool began a new conversation by itself. What was said before is not in
+// it, so it is not copied or handed over any more.
+func TestTheToolStartsOver(t *testing.T) {
+	b := window(t, 100, 40, 1)
+	b.event(0, provider.TextDone{ID: "1", Text: "the old answer"})
+	b.event(0, provider.Forgot{})
+	b.shows("the old answer", "New conversation.")
+	if got := b.panes[0].lastReply(); got != "" {
+		t.Errorf("the last reply is %q", got)
+	}
+}
+
+// Only a tile that takes a prompt greets.
+func TestGreetings(t *testing.T) {
+	b := window(t, 100, 40, 1)
+	hello := b.panes[0].look.Greeting
+	for s, greets := range map[state]bool{ready: true, working: true, starting: true, signedOut: false, missing: false, ended: false, held: false} {
+		b.panes[0].state = s
+		if got := strings.Count(b.screen(), hello); got != map[bool]int{true: 2}[greets] {
+			t.Errorf("in state %d the greeting is there %d times:\n%s", s, got, b.screen())
+		}
+	}
+}
+
+// A message that waited when the window closed is not lost.
+func TestWaitingMessagesAreSaved(t *testing.T) {
+	b := window(t, 120, 40, 2)
+	for i, text := range []string{"for the first", "for the second"} {
+		b.keys("ctrl+]")
+		b.write(fmt.Sprint(i + 1))
+		b.event(i, provider.TurnStarted{})
+		b.write(text)
+		b.keys("enter")
+	}
+	x := b.snapshot()
+	again, err := New(Options{Dir: b.dir, Agents: b.opt.Agents, Config: b.cfg, Theme: b.theme, Session: x})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := again.edit.String(); got != "for the first" {
+		t.Errorf("the prompt holds %q", got)
+	}
+	log := again.panes[1].log
+	if n := len(log); n == 0 || !strings.Contains(log[n-1].Text, "Press Up") {
+		t.Errorf("the second tile does not say where its message is")
+	}
+	again.edit.Clear()
+	again.edit.Key(press("up"))
+	if got := again.edit.String(); got != "for the second" {
+		t.Errorf("up gives %q", got)
+	}
+	if (&session.Session{Tiles: []session.Tile{{Waiting: []string{"x"}}}}).Worth() != true {
+		t.Error("a session with only a waiting message is thrown away")
 	}
 }

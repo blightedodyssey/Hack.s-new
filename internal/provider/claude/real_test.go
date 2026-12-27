@@ -327,6 +327,11 @@ func TestRealKilledInTheFirstTurn(t *testing.T) {
 	}
 }
 
+func TestRealClear(t *testing.T) {
+	r, m := realClaude(t)
+	clears(t, r, func(s string) { m.will(line{text: s}) })
+}
+
 func TestRealErrors(t *testing.T) {
 	r, m := realClaude(t)
 	m.will(line{status: 529}, line{status: 529}, line{text: "at last"})

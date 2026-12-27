@@ -166,7 +166,7 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 	if intro.H > 0 {
 		k.Mascot.Draw(c, intro.X, intro.Y, k.Bg, p.state == working && a.frame%30 == 0)
 		x, w := intro.X+theme.MascotW+2, intro.W-theme.MascotW-2
-		c.Text(x, intro.Y+1, w, canvas.Truncate(k.Greeting, w), canvas.Style{Fg: k.Accent, Bold: true})
+		c.Text(x, intro.Y+1, w, canvas.Truncate(p.hello(), w), canvas.Style{Fg: k.Accent, Bold: true})
 		c.Text(x, intro.Y+2, w, canvas.Truncate(p.about(), w), muted)
 		c.Text(intro.X, intro.Y+intro.H-1, intro.W, strings.Repeat("─", intro.W), canvas.Style{Fg: k.Edge})
 	}
@@ -178,6 +178,14 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 	}
 	a.drawFoot(c, p, foot)
 	return cur
+}
+
+// hello is the greeting, which only suits a tile that takes a prompt.
+func (p *pane) hello() string {
+	if p.usable() || p.state == idle {
+		return p.look.Greeting
+	}
+	return "Not ready yet."
 }
 
 // about is the line under the greeting.
@@ -464,17 +472,19 @@ func (a *App) drawStrip(c *canvas.Canvas) {
 	}
 }
 
+const enterHint = "Enter does what the tile says."
+
 func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 	r, p, t := a.lay.prompt, a.pane(), a.theme
 	muted := canvas.Style{Fg: t.Muted}
-	accent, label, hint := p.look.Accent, p.Name, p.look.Greeting
+	accent, label, hint := p.look.Accent, p.Name, p.hello()
 	inTile := p.cli && !a.all
 	k := a.asking()
 	switch {
 	case a.all:
 		accent, label, hint = t.Accent, "All", a.reachHint()
 	case inTile && p.tile == nil:
-		accent, hint = t.Edge, "Enter does what the tile says."
+		accent, hint = t.Edge, enterHint
 	case inTile && p.state == ended:
 		accent, hint = t.Edge, "This CLI has closed. Enter starts it again."
 	case inTile:
@@ -486,6 +496,8 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 		label, hint = "Answer", "A number from above, or your own words"
 	case k != nil:
 		hint = "y or n and Enter, or a message for later"
+	case !p.usable() && p.state != idle:
+		hint = enterHint
 	}
 	c.Border(r, canvas.Style{Fg: accent, Bold: !inTile})
 	x := r.X + 2

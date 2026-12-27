@@ -256,3 +256,27 @@ func TestErrorsAreShownOnce(t *testing.T) {
 	}
 	r.alone(t)
 }
+
+// /clear begins another conversation in the same process.
+func TestClear(t *testing.T) { clears(t, open(t, provider.Options{}), func(string) {}) }
+
+func clears(t *testing.T, r run, will func(string)) {
+	t.Helper()
+	will("yes")
+	_ = r.Send("hello")
+	r.end(t)
+	before := r.ID()
+	_ = r.Send("/clear")
+	ev, end := r.end(t)
+	if !slices.Contains(ev, provider.Event(provider.Forgot{})) || end != (provider.TurnEnded{}) {
+		t.Errorf("%+v, %+v", ev, end)
+	}
+	if r.ID() == before || r.ID() == "" {
+		t.Errorf("the id is %q, and was %q", r.ID(), before)
+	}
+	will("again")
+	_ = r.Send("hello again")
+	if ev, end := r.end(t); last(ev) == "" || end != (provider.TurnEnded{}) || slices.Contains(ev, provider.Event(provider.Forgot{})) {
+		t.Errorf("%+v, %+v", ev, end)
+	}
+}

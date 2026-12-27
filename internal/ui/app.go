@@ -151,6 +151,12 @@ func (a *App) restore() {
 				a.edit.Remember(e.Text)
 			}
 		}
+		for _, text := range t.Waiting {
+			p.queue = append(p.queue, message{shown: text, text: text})
+		}
+	}
+	for _, p := range a.panes {
+		a.unqueue(p)
 	}
 }
 

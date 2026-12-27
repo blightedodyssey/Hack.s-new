@@ -390,6 +390,8 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 		return a.asked(p, &ask{id: e.ID, approval: &e})
 	case provider.Question:
 		return a.asked(p, &ask{id: e.ID, question: &e})
+	case provider.Forgot:
+		p.startOver()
 	case provider.Closed:
 		n := len(p.asks)
 		p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool { return k.id == e.ID })
@@ -458,6 +460,9 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 		a.unqueue(p)
 	case e.Err != "" && p.state != signedOut:
 		p.fail(e.Err)
+		// What waited may build on this turn. And when a limit is used up,
+		// each of the messages would fail as well.
+		a.unqueue(p)
 	}
 	a.save()
 	if e.Interrupted || p.state != ready {
@@ -476,7 +481,7 @@ func (a *App) unqueue(p *pane) {
 	}
 	var text []string
 	for _, m := range p.queue {
-		text = append(text, m.shown)
+		text = append(text, m.text)
 		if m.gift != nil {
 			p.gift = m.gift
 		}

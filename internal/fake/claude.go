@@ -416,6 +416,13 @@ func (c *claude) turn(p prompt) int {
 		c.system("compact_boundary", obj{"compact_metadata": obj{"trigger": "manual"}})
 		return c.result("success", "", "", false)
 	}
+	if first == "/clear" {
+		id := "c1ea7ed0-0000-4000-8000-000000000001"
+		c.send(obj{"type": "conversation_reset", "new_conversation_id": id, "trigger": "clear"})
+		c.mu.Lock()
+		c.id = id
+		c.mu.Unlock()
+	}
 	c.mu.Lock()
 	init := obj{"cwd": c.dir, "model": c.model, "permissionMode": c.mode}
 	c.mu.Unlock()
@@ -478,6 +485,8 @@ func (c *claude) turn(p prompt) int {
 		}
 		b, _ := json.Marshal(a["input"].(obj)["answers"])
 		c.say("You said " + string(b))
+	case "/clear":
+		return c.result("success", "", "", false)
 	case "slow":
 		c.say("Working on it.")
 		<-c.turnOn.Done()

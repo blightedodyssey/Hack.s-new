@@ -40,6 +40,12 @@ type Tile struct {
 	Used     bool           `json:"used,omitempty"` // the CLI view ran here
 	Tree     *worktree.Tree `json:"tree,omitempty"`
 	Log      []Entry        `json:"log,omitempty"`
+	Waiting  []string       `json:"waiting,omitempty"` // messages that were not sent yet
+}
+
+// Empty reports whether nothing was said in the tile.
+func (t Tile) Empty() bool {
+	return t.ID == "" && !t.Used && len(t.Log) == 0 && len(t.Waiting) == 0
 }
 
 // version is the format that this harness writes. Files without a number are
@@ -110,7 +116,7 @@ func (s *Session) Delete() error {
 // Worth reports whether there is anything in the session to come back to.
 func (s *Session) Worth() bool {
 	for _, t := range s.Tiles {
-		if t.ID != "" || t.Used || t.Tree != nil || len(t.Log) > 0 {
+		if t.Tree != nil || !t.Empty() {
 			return true
 		}
 	}

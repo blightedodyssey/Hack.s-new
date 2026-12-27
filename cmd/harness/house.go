@@ -57,7 +57,7 @@ func clean(stdin io.Reader, out io.Writer) error {
 		}
 		empty := true
 		for _, t := range s.Tiles {
-			empty = empty && t.ID == "" && !t.Used && len(t.Log) == 0
+			empty = empty && t.Empty()
 			if t.Tree == nil || !t.Tree.Left() {
 				continue
 			}

@@ -226,10 +226,15 @@ func (a *App) newConversation(p *pane) tea.Cmd {
 	gen := p.gen
 	p.id, p.newID, p.latest, p.used, p.gift = "", false, false, false, nil
 	p.loading()
-	p.say("New conversation. The earlier one stays in " + p.Name + "'s own history.")
-	p.log[len(p.log)-1].State = fromHere
+	p.startOver()
 	a.save()
 	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p, gen} })
+}
+
+// startOver marks in the log where a new conversation begins.
+func (p *pane) startOver() {
+	p.say("New conversation. The earlier one stays in " + p.Name + "'s own history.")
+	p.log[len(p.log)-1].State = fromHere
 }
 
 func (a *App) switchView(p *pane) tea.Cmd {

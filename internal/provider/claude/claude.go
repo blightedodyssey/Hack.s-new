@@ -362,6 +362,8 @@ func (s *Session) message(raw json.RawMessage) {
 		s.assistant(m.Message, m.Parent != "", m.Error)
 	case "user":
 		s.results(m.Message)
+	case "conversation_reset": // the person typed /clear
+		s.p.Emit(provider.Forgot{})
 	case "result":
 		s.status("")
 		s.result(raw)
