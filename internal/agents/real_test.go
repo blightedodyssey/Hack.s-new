@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,10 +42,13 @@ func realTool(t *testing.T, name string) (path string) {
 }
 
 // newHome is an empty home folder and the environment for it. No key and no
-// sign-in of the person gets into it.
+// sign-in of the person gets into it, and no setting of the tools either,
+// because those change what the tools do.
 func newHome(t *testing.T) (home string, env []string) {
 	home = t.TempDir()
 	env, _ = Env(false)
+	given, theirs := os.Environ(), regexp.MustCompile(`^(CLAUDE|ANTHROPIC|CODEX|OPENAI)`)
+	env = slices.DeleteFunc(env, func(kv string) bool { return theirs.MatchString(kv) && slices.Contains(given, kv) })
 	return home, append(env, "HOME="+home, "CODEX_HOME="+home, "CLAUDE_CONFIG_DIR="+home)
 }
 
@@ -133,19 +138,25 @@ func TestRealToolsSayAConversationIsGone(t *testing.T) {
 		t.Run(a.Key, func(t *testing.T) {
 			path := realTool(t, a.Command)
 			home, env := newHome(t)
+			// A project of its own, because Claude Code asks again when the
+			// folder is the home folder or belongs to a repository above it.
+			dir := filepath.Join(home, "project")
+			if out, err := exec.Command("git", "init", "-q", dir).CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
 			// Enough to get past the first questions of both tools. No model
 			// is reachable, and none is asked.
 			for name, text := range map[string]string{
-				".claude.json": fmt.Sprintf(`{"hasCompletedOnboarding":true,"theme":"dark","projects":{%q:{"hasTrustDialogAccepted":true}}}`, home),
+				".claude.json": fmt.Sprintf(`{"hasCompletedOnboarding":true,"theme":"dark","projects":{%q:{"hasTrustDialogAccepted":true}}}`, dir),
 				"config.toml": fmt.Sprintf("model = \"m\"\nmodel_provider = \"none\"\n[projects.%q]\ntrust_level = \"trusted\"\n"+
-					"[model_providers.none]\nname = \"none\"\nbase_url = \"http://127.0.0.1:9/v1\"\nwire_api = \"responses\"\n", home),
+					"[model_providers.none]\nname = \"none\"\nbase_url = \"http://127.0.0.1:9/v1\"\nwire_api = \"responses\"\n", dir),
 			} {
 				if err := os.WriteFile(filepath.Join(home, name), []byte(text), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
 			cmd := exec.Command(path, a.Args(CLI{Resume: nobody, Mode: provider.Ask})...)
-			cmd.Dir, cmd.Env = home, env
+			cmd.Dir, cmd.Env = dir, env
 			look := theme.Warm().Pane(a.Key, a.Name)
 			tile, err := term.Start(term.Options{Cmd: cmd, W: 100, H: 30, Fg: look.Text, Bg: look.Bg, ANSI: look.ANSI, Changed: func() {}})
 			if err != nil {
