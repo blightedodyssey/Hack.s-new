@@ -2,18 +2,17 @@
 // work in a terminal, through `codex app-server`: lines of JSON over its
 // input and output. Codex does the signing in, the work and the sandboxing;
 // this only shows its messages and passes answers on.
+//
+// codex.go starts it and tells it what the person wants, steps.go shows what
+// it does, and asks.go is about what it asks.
 package codex
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
-	"path/filepath"
-	"sort"
-	"strings"
+	"maps"
 	"sync"
-	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/provider"
@@ -28,52 +27,49 @@ type Session struct {
 	seq      int
 	calls    map[int]func(json.RawMessage, string)
 	thread   string
-	turn     string
 	spoken   bool
-	busy     bool
-	stopping bool
-	mode     provider.Mode
+	turns    map[string]string // the running turn of every thread; helpers have threads of their own
+	busy     bool              // the window was told that a turn runs
+	stopping bool              // the person pressed stop and sent nothing since
+	mode     provider.Mode     // what the person chose
+	told     provider.Mode     // what Codex works by, until the next prompt tells it mode
 	model    string
 	pending  map[string]pending
-	diffs    map[string]change // file changes by item, for their approvals
+	steps    map[string]step // running steps by item, for the approvals about them
 	windows  map[string]provider.Window
+
+	// These are only used by the goroutine that reads Codex's messages.
+	typed       int    // counts what was typed into running commands
+	compactedIn string // the last turn that shortened the conversation
+	warned      string // the last warning of Codex's reviewer
 }
 
-type pending struct {
-	id     json.RawMessage
-	method string
-	perms  json.RawMessage
-	noAll  bool // "for this session" is not a valid answer
-}
+// rules is how a mode is told to Codex.
+type rules struct{ reviewer, sandbox string }
 
-type change struct{ files, diff string }
+// approval is the same in both modes: Codex may do what its sandbox allows,
+// and has to ask for the rest.
+const approval = "on-request"
 
-// policy is how each mode is told to Codex. Both parts are always sent, so a
+// rulesFor says what each mode means. When asking first, the sandbox is
+// read-only: Codex can look around by itself, and needs a yes to change
+// anything or to use the network. All of it is sent with every prompt, so a
 // looser setting in the person's own Codex config never applies unseen.
-func policy(m provider.Mode) (approval, reviewer string) {
+func rulesFor(m provider.Mode) rules {
 	if m == provider.Auto {
-		return "on-request", "auto_review"
+		return rules{"auto_review", "workspace-write"}
 	}
-	return "untrusted", "user"
+	return rules{"user", "read-only"}
 }
 
-const sandbox = "workspace-write"
-
-// CLIArgs are the arguments for Codex's own screen. Since 0.175 that screen
-// no longer takes "untrusted", so asking first is done with a read-only
-// sandbox there: Codex can look around by itself, and needs a yes to change
-// anything or use the network.
+// CLIArgs are the arguments for Codex's own screen.
 func CLIArgs(resume, model string, m provider.Mode) []string {
-	_, reviewer := policy(m)
-	box := "read-only"
-	if m == provider.Auto {
-		box = sandbox
-	}
+	r := rulesFor(m)
 	var a []string
 	if resume != "" {
 		a = append(a, "resume")
 	}
-	a = append(a, "--ask-for-approval", "on-request", "--sandbox", box, "-c", fmt.Sprintf("approvals_reviewer=%q", reviewer))
+	a = append(a, "--ask-for-approval", approval, "--sandbox", r.sandbox, "-c", fmt.Sprintf("approvals_reviewer=%q", r.reviewer))
 	if model != "" {
 		a = append(a, "--model", model)
 	}
@@ -83,23 +79,29 @@ func CLIArgs(resume, model string, m provider.Mode) []string {
 	return a
 }
 
+// newSession is a session that is not connected yet.
+func newSession(o provider.Options) *Session {
+	if o.Mode == "" {
+		o.Mode = provider.Ask
+	}
+	return &Session{
+		o: o, mode: o.Mode, told: o.Mode, model: o.Model,
+		calls: map[int]func(json.RawMessage, string){}, turns: map[string]string{},
+		pending: map[string]pending{}, steps: map[string]step{}, windows: map[string]provider.Window{},
+	}
+}
+
 // Start runs Codex.
 func Start(o provider.Options) (*Session, error) {
-	s := &Session{
-		o: o, mode: o.Mode, model: o.Model,
-		calls: map[int]func(json.RawMessage, string){}, pending: map[string]pending{},
-		diffs: map[string]change{}, windows: map[string]provider.Window{},
-	}
-	if s.mode == "" {
-		s.mode = provider.Ask
-	}
+	s := newSession(o)
 	p, err := provider.StartPipe(o, []string{"app-server"})
 	if err != nil {
 		return nil, err
 	}
 	s.p = p
 	p.Listen(s.message, s.ended)
-	return s, s.call("initialize", map[string]any{
+	// This only fails when Codex ended at once. Exited will say why.
+	_ = s.call("initialize", map[string]any{
 		"clientInfo": map[string]any{"name": brand.Name, "title": brand.Title, "version": brand.Version},
 	}, func(_ json.RawMessage, e string) {
 		if e != "" {
@@ -109,6 +111,7 @@ func Start(o provider.Options) (*Session, error) {
 		_ = p.Write(map[string]any{"method": "initialized", "params": map[string]any{}})
 		_ = s.call("account/read", map[string]any{"refreshToken": false}, s.account)
 	})
+	return s, nil
 }
 
 func (s *Session) account(r json.RawMessage, e string) {
@@ -168,10 +171,10 @@ func (s *Session) account(r json.RawMessage, e string) {
 	})
 }
 
-// newest finds the last conversation held in this folder, which may have been
+// newest finds the conversation last used in this folder, which may have been
 // in Codex's own screen.
 func (s *Session) newest(then func(id string)) {
-	_ = s.call("thread/list", map[string]any{"cwd": s.o.Dir, "limit": 1}, func(r json.RawMessage, _ string) {
+	_ = s.call("thread/list", map[string]any{"cwd": s.o.Dir, "limit": 1, "sortKey": "updated_at"}, func(r json.RawMessage, _ string) {
 		var v struct {
 			Data []struct {
 				ID string `json:"id"`
@@ -187,8 +190,11 @@ func (s *Session) newest(then func(id string)) {
 }
 
 func (s *Session) open(models []provider.Model, plan, resume string) {
-	approval, reviewer := policy(s.currentMode())
-	params := map[string]any{"cwd": s.o.Dir, "approvalPolicy": approval, "approvalsReviewer": reviewer, "sandbox": sandbox}
+	s.mu.Lock()
+	s.told = s.mode
+	r := rulesFor(s.told)
+	s.mu.Unlock()
+	params := map[string]any{"cwd": s.o.Dir, "approvalPolicy": approval, "approvalsReviewer": r.reviewer, "sandbox": r.sandbox}
 	if s.o.Model != "" {
 		params["model"] = s.o.Model
 	}
@@ -222,12 +228,6 @@ func (s *Session) open(models []provider.Model, plan, resume string) {
 		s.mu.Unlock()
 		s.p.Emit(provider.Ready{Models: models, Model: v.Model, Plan: plan})
 	})
-}
-
-func (s *Session) currentMode() provider.Mode {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.mode
 }
 
 // Events is the stream of events.
@@ -265,17 +265,21 @@ func (s *Session) call(method string, params any, then func(json.RawMessage, str
 func (s *Session) Send(text string) error {
 	s.mu.Lock()
 	thread, model := s.thread, s.model
-	approval, reviewer := policy(s.mode)
 	if thread == "" {
 		s.mu.Unlock()
 		return errors.New("Codex is not ready yet")
 	}
-	s.busy, s.stopping, s.turn = true, false, ""
+	before := s.told
+	s.busy, s.stopping, s.told = true, false, s.mode
+	r := rulesFor(s.told)
 	s.mu.Unlock()
+	box := map[string]any{"type": "readOnly", "networkAccess": false}
+	if r.sandbox == "workspace-write" {
+		box["type"] = "workspaceWrite"
+	}
 	params := map[string]any{
-		"threadId": thread, "input": []any{map[string]any{"type": "text", "text": text}},
-		"approvalPolicy": approval, "approvalsReviewer": reviewer,
-		"sandboxPolicy": map[string]any{"type": "workspaceWrite", "networkAccess": false},
+		"threadId": thread, "input": input(text),
+		"approvalPolicy": approval, "approvalsReviewer": r.reviewer, "sandboxPolicy": box,
 	}
 	if model != "" {
 		params["model"] = model
@@ -283,7 +287,7 @@ func (s *Session) Send(text string) error {
 	s.p.Emit(provider.TurnStarted{})
 	err := s.call("turn/start", params, func(r json.RawMessage, e string) {
 		if e != "" {
-			s.finish(false, e)
+			s.finish(false, readable(e))
 			return
 		}
 		var v struct {
@@ -292,7 +296,17 @@ func (s *Session) Send(text string) error {
 			} `json:"turn"`
 		}
 		_ = json.Unmarshal(r, &v)
-		s.started(v.Turn.ID)
+		s.mu.Lock()
+		joined := v.Turn.ID != "" && s.turns[thread] == v.Turn.ID
+		if joined {
+			// Codex had just begun a turn by itself. The prompt became part of
+			// that one, which goes on by the rules it began with.
+			s.told = before
+		}
+		s.mu.Unlock()
+		if joined {
+			s.guard(thread, v.Turn.ID)
+		}
 	})
 	if err != nil {
 		s.finish(false, err.Error())
@@ -300,31 +314,60 @@ func (s *Session) Send(text string) error {
 	return err
 }
 
-func (s *Session) started(turn string) {
+func input(text string) []any {
+	return []any{map[string]any{"type": "text", "text": text}}
+}
+
+// started notes that Codex works on a turn. Most follow a prompt. Codex also
+// starts some by itself, for example to go on with a goal it was given.
+func (s *Session) started(thread, turn string) {
 	s.mu.Lock()
-	if !s.busy || turn == "" {
-		s.mu.Unlock()
-		return
+	s.turns[thread] = turn
+	byItself := thread == s.thread && !s.busy
+	if thread == s.thread {
+		s.busy, s.spoken = true, true
 	}
-	first := s.turn == ""
-	s.turn, s.spoken = turn, true
-	stop := s.stopping && first
+	stopping := s.stopping
 	s.mu.Unlock()
-	if stop { // the person pressed stop before the turn had an id
-		_ = s.Interrupt()
+	if byItself {
+		s.p.Emit(provider.TurnStarted{})
+	}
+	if stopping {
+		_ = s.stop(thread, turn)
+	} else if byItself {
+		s.guard(thread, turn)
 	}
 }
 
-// Interrupt stops the current work.
+// guard stops a turn that Codex began by itself if it still works in auto
+// although the window says that it asks first. Codex only learns of new rules
+// with a prompt, and only a turn that begins with the prompt goes by them.
+func (s *Session) guard(thread, turn string) {
+	s.mu.Lock()
+	loose := s.told == provider.Auto && s.mode == provider.Ask
+	s.mu.Unlock()
+	if loose {
+		s.p.Emit(provider.Notice{Text: "ChatGPT went on by itself, and still in auto. It was stopped. From your next message on it asks first."})
+		_ = s.stop(thread, turn)
+	}
+}
+
+func (s *Session) stop(thread, turn string) error {
+	return s.call("turn/interrupt", map[string]any{"threadId": thread, "turnId": turn}, nil)
+}
+
+// Interrupt stops everything Codex works on, helpers too. It counts until the
+// next prompt: a turn may only just be starting and have no id yet.
 func (s *Session) Interrupt() error {
 	s.mu.Lock()
-	busy, thread, turn := s.busy, s.thread, s.turn
-	s.stopping = busy
+	s.stopping = true
+	turns := maps.Clone(s.turns)
 	s.mu.Unlock()
-	if !busy || turn == "" {
-		return nil
+	var err error
+	for thread, turn := range turns {
+		err = errors.Join(err, s.stop(thread, turn))
 	}
-	return s.call("turn/interrupt", map[string]any{"threadId": thread, "turnId": turn}, nil)
+	return err
 }
 
 // SetModel changes the model for the next prompt.
@@ -336,65 +379,23 @@ func (s *Session) SetModel(m string) error {
 	return nil
 }
 
-// SetMode changes how much Codex may do without asking, from the next prompt.
+// SetMode changes how much Codex may do without asking. Codex takes new rules
+// only with a prompt, so a running turn goes on as it began. Until it ends,
+// the window has to show the mode it works in.
 func (s *Session) SetMode(m provider.Mode) error {
 	s.mu.Lock()
 	s.mode = m
+	later := s.busy && m != s.told
 	s.mu.Unlock()
-	s.p.Emit(provider.ModeChanged{Mode: m})
+	switch {
+	case !later:
+		s.p.Emit(provider.ModeChanged{Mode: m})
+	case m == provider.Ask:
+		s.p.Emit(provider.Notice{Text: "ChatGPT keeps working in auto until this turn ends. Press Esc to stop it now."})
+	default:
+		s.p.Emit(provider.Notice{Text: "ChatGPT keeps asking until this turn ends. Auto begins with your next message."})
+	}
 	return nil
-}
-
-func (s *Session) take(id string) (pending, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	p, ok := s.pending[id]
-	delete(s.pending, id)
-	return p, ok
-}
-
-func (s *Session) answer(id json.RawMessage, result any) error {
-	return s.p.Write(map[string]any{"id": id, "result": result})
-}
-
-// Approve answers a permission request.
-func (s *Session) Approve(id string, d provider.Decision) error {
-	p, ok := s.take(id)
-	if !ok {
-		return provider.ErrStale
-	}
-	if d == provider.AllowSession && p.noAll {
-		d = provider.Allow
-	}
-	switch p.method {
-	case "item/permissions/requestApproval":
-		if d == provider.Deny {
-			return s.answer(p.id, map[string]any{"permissions": map[string]any{}, "scope": "turn"})
-		}
-		scope := "turn"
-		if d == provider.AllowSession {
-			scope = "session"
-		}
-		return s.answer(p.id, map[string]any{"permissions": p.perms, "scope": scope})
-	case "mcpServer/elicitation/request":
-		// Forms cannot be filled in here, so these are only ever turned down.
-		return s.answer(p.id, map[string]any{"action": "decline"})
-	}
-	word := map[provider.Decision]string{provider.Deny: "decline", provider.Allow: "accept", provider.AllowSession: "acceptForSession"}[d]
-	return s.answer(p.id, map[string]any{"decision": word})
-}
-
-// Reply answers a question Codex asked.
-func (s *Session) Reply(id string, answers map[string][]string) error {
-	p, ok := s.take(id)
-	if !ok {
-		return provider.ErrStale
-	}
-	out := map[string]any{}
-	for q, a := range answers {
-		out[q] = map[string]any{"answers": a}
-	}
-	return s.answer(p.id, map[string]any{"answers": out})
 }
 
 func (s *Session) ended(e string) {
@@ -402,15 +403,20 @@ func (s *Session) ended(e string) {
 	s.p.Emit(provider.Exited{Err: e})
 }
 
+// finish tells the window that the turn is over. A mode that was chosen
+// during the turn counts from here.
 func (s *Session) finish(interrupted bool, e string) {
 	s.mu.Lock()
 	if !s.busy {
 		s.mu.Unlock()
 		return
 	}
-	s.busy, s.stopping, s.turn = false, false, ""
-	clear(s.diffs)
+	s.busy = false
+	mode, changed := s.mode, s.mode != s.told
 	s.mu.Unlock()
+	if changed {
+		s.p.Emit(provider.ModeChanged{Mode: mode})
+	}
 	s.p.Emit(provider.TurnEnded{Interrupted: interrupted, Err: e})
 }
 
@@ -453,428 +459,4 @@ func (s *Session) message(raw json.RawMessage) {
 		}
 		f(m.Result, e)
 	}
-}
-
-type fileChange struct {
-	Path string `json:"path"`
-	Diff string `json:"diff"`
-	Kind struct {
-		Type string `json:"type"`
-		Move string `json:"move_path"`
-	} `json:"kind"`
-}
-
-type item struct {
-	ID      string          `json:"id"`
-	Type    string          `json:"type"`
-	Text    string          `json:"text"`
-	Command string          `json:"command"`
-	Output  string          `json:"aggregatedOutput"`
-	Exit    *int            `json:"exitCode"`
-	Status  string          `json:"status"`
-	Changes []fileChange    `json:"changes"`
-	Server  string          `json:"server"`
-	Tool    string          `json:"tool"`
-	Query   string          `json:"query"`
-	Path    string          `json:"path"`
-	Prompt  string          `json:"prompt"`
-	Error   json.RawMessage `json:"error"`
-}
-
-func (s *Session) notice(method string, raw json.RawMessage) {
-	var v struct {
-		ThreadID  string          `json:"threadId"`
-		ItemID    string          `json:"itemId"`
-		Delta     string          `json:"delta"`
-		Item      item            `json:"item"`
-		RequestID json.RawMessage `json:"requestId"`
-		WillRetry bool            `json:"willRetry"`
-		Message   string          `json:"message"`
-		ToModel   string          `json:"toModel"`
-		Changes   []fileChange    `json:"changes"`
-		Error     struct {
-			Message string `json:"message"`
-		} `json:"error"`
-		Turn struct {
-			ID     string `json:"id"`
-			Status string `json:"status"`
-			Error  *struct {
-				Message string `json:"message"`
-			} `json:"error"`
-		} `json:"turn"`
-		Plan []struct {
-			Step   string `json:"step"`
-			Status string `json:"status"`
-		} `json:"plan"`
-		RateLimits json.RawMessage `json:"rateLimits"`
-		Review     struct {
-			Status    string `json:"status"`
-			Rationale string `json:"rationale"`
-		} `json:"review"`
-	}
-	_ = json.Unmarshal(raw, &v) // wrong or missing parts stay empty
-	s.mu.Lock()
-	mine := v.ThreadID == "" || v.ThreadID == s.thread
-	s.mu.Unlock()
-	if !mine { // a helper agent has its own thread; its steps are nested
-		if method == "item/started" {
-			if title, diff, ok := describe(s.o.Dir, v.Item); ok {
-				s.p.Emit(provider.ToolStarted{ID: v.Item.ID, Title: title, Diff: diff, Nested: true})
-			}
-		}
-		if method == "item/completed" {
-			s.completed(v.Item, true)
-		}
-		return
-	}
-	switch method {
-	case "turn/started":
-		s.started(v.Turn.ID)
-	case "turn/completed":
-		e := ""
-		if v.Turn.Error != nil && v.Turn.Status == "failed" {
-			e = v.Turn.Error.Message
-		}
-		s.finish(v.Turn.Status == "interrupted", e)
-	case "item/started":
-		s.remember(v.Item.ID, v.Item.Changes)
-		if title, diff, ok := describe(s.o.Dir, v.Item); ok {
-			s.p.Emit(provider.ToolStarted{ID: v.Item.ID, Title: title, Diff: diff})
-		}
-	case "item/fileChange/patchUpdated":
-		s.remember(v.ItemID, v.Changes)
-	case "item/agentMessage/delta":
-		s.p.Emit(provider.Text{ID: v.ItemID, Delta: v.Delta})
-	case "item/commandExecution/outputDelta":
-		s.p.Emit(provider.ToolOutput{ID: v.ItemID, Delta: v.Delta})
-	case "item/completed":
-		s.completed(v.Item, false)
-	case "turn/plan/updated":
-		var b strings.Builder
-		for _, p := range v.Plan {
-			mark := map[string]string{"completed": "✓", "inProgress": "✶"}[p.Status]
-			if mark == "" {
-				mark = "○"
-			}
-			fmt.Fprintf(&b, "%s %s\n", mark, p.Step)
-		}
-		s.p.Emit(provider.ToolStarted{ID: "plan", Title: "Update the plan"})
-		s.p.Emit(provider.ToolDone{ID: "plan", OK: true, Output: strings.TrimSpace(b.String())})
-	case "error":
-		if v.WillRetry {
-			s.p.Emit(provider.Notice{Text: v.Error.Message + " Trying again."})
-		}
-	case "serverRequest/resolved":
-		if _, ok := s.take(string(v.RequestID)); ok {
-			s.p.Emit(provider.Closed{ID: string(v.RequestID)})
-		}
-	case "account/rateLimits/updated":
-		s.limits(v.RateLimits)
-	case "account/updated":
-		var a struct {
-			AuthMode *string `json:"authMode"`
-		}
-		if json.Unmarshal(raw, &a) == nil && a.AuthMode == nil {
-			s.p.Emit(provider.SignedOut{})
-		}
-	case "model/rerouted":
-		s.p.Emit(provider.Notice{Text: "Codex switched to " + v.ToModel + " for this turn."})
-	case "warning", "guardianWarning":
-		s.p.Emit(provider.Notice{Text: v.Message})
-	case "item/autoApprovalReview/completed":
-		if v.Review.Status == "denied" || v.Review.Status == "timedOut" {
-			s.p.Emit(provider.Notice{Text: strings.TrimSpace("Codex's own reviewer refused a step. " + v.Review.Rationale)})
-		}
-	case "thread/compacted":
-		s.p.Emit(provider.Notice{Text: "Codex shortened the earlier conversation to make room."})
-	}
-}
-
-func (s *Session) remember(id string, cs []fileChange) {
-	if id == "" || len(cs) == 0 {
-		return
-	}
-	files, diff := changes(s.o.Dir, cs, true)
-	s.mu.Lock()
-	s.diffs[id] = change{files, diff}
-	s.mu.Unlock()
-}
-
-func (s *Session) completed(it item, nested bool) {
-	switch it.Type {
-	case "agentMessage":
-		if !nested {
-			s.p.Emit(provider.TextDone{ID: it.ID, Text: it.Text})
-		}
-	case "commandExecution":
-		ok := it.Status == "completed" && (it.Exit == nil || *it.Exit == 0)
-		out := it.Output
-		if it.Status == "declined" {
-			out = "Not run."
-		} else if it.Exit != nil && *it.Exit != 0 {
-			out = strings.TrimSpace(out + fmt.Sprintf("\nExit code %d", *it.Exit))
-		}
-		s.p.Emit(provider.ToolDone{ID: it.ID, OK: ok, Output: out})
-	case "fileChange":
-		_, diff := changes(s.o.Dir, it.Changes, false)
-		out := ""
-		if it.Status == "declined" {
-			out = "Not changed."
-		}
-		s.p.Emit(provider.ToolDone{ID: it.ID, OK: it.Status == "completed", Diff: diff, Output: out})
-	default:
-		if _, _, ok := describe(s.o.Dir, it); ok {
-			failed := it.Status == "failed" || (len(it.Error) > 0 && string(it.Error) != "null")
-			s.p.Emit(provider.ToolDone{ID: it.ID, OK: !failed})
-		}
-	}
-}
-
-func describe(dir string, it item) (title, diff string, ok bool) {
-	switch it.Type {
-	case "commandExecution":
-		return "Run " + plainCommand(it.Command), "", true
-	case "fileChange":
-		files, diff := changes(dir, it.Changes, false)
-		return "Edit " + strings.ReplaceAll(files, "\n", ", "), diff, true
-	case "mcpToolCall":
-		return it.Server + ": " + it.Tool, "", true
-	case "dynamicToolCall":
-		return it.Tool, "", true
-	case "webSearch":
-		return strings.TrimSpace("Search the web " + it.Query), "", true
-	case "imageView":
-		return "Look at " + filepath.Base(it.Path), "", true
-	case "collabAgentToolCall":
-		return strings.TrimSpace("Helper: " + it.Prompt), "", true
-	}
-	return "", "", false
-}
-
-// plainCommand drops the `bash -lc '...'` wrapper from a title. Approvals
-// always show the whole command.
-func plainCommand(c string) string {
-	for _, sh := range []string{"/bin/bash -lc ", "/usr/bin/bash -lc ", "bash -lc ", "/bin/sh -c ", "/usr/bin/zsh -lc ", "/bin/zsh -lc "} {
-		if rest, ok := strings.CutPrefix(c, sh); ok {
-			if len(rest) > 1 && (rest[0] == '\'' || rest[0] == '"') && rest[len(rest)-1] == rest[0] && !strings.Contains(rest[1:len(rest)-1], string(rest[0])) {
-				return rest[1 : len(rest)-1]
-			}
-			return rest
-		}
-	}
-	return c
-}
-
-// changes lists the files and what changes in them. With remarks, it also
-// says which of them are outside the agent's folder.
-func changes(dir string, cs []fileChange, remarks bool) (files, diff string) {
-	var fs, ds []string
-	for _, c := range cs {
-		name, remark := provider.Place(dir, c.Path)
-		switch {
-		case c.Kind.Type == "delete":
-			name += " (delete)"
-		case c.Kind.Type == "add":
-			name += " (new)"
-		case c.Kind.Move != "":
-			to, r := provider.Place(dir, c.Kind.Move)
-			name += " → " + to
-			if remark == "" {
-				remark = r
-			}
-		}
-		fs = append(fs, name)
-		if remarks && remark != "" {
-			fs = append(fs, remark)
-		}
-		var keep []string
-		for _, l := range strings.Split(strings.TrimRight(c.Diff, "\n"), "\n") {
-			if strings.HasPrefix(l, "--- ") || strings.HasPrefix(l, "+++ ") || strings.HasPrefix(l, "diff ") {
-				continue
-			}
-			if c.Kind.Type == "add" && !strings.HasPrefix(c.Diff, "@@") {
-				l = "+" + l
-			}
-			if c.Kind.Type == "delete" && !strings.HasPrefix(c.Diff, "@@") {
-				l = "-" + l
-			}
-			keep = append(keep, l)
-		}
-		if len(cs) > 1 {
-			ds = append(ds, "@@ "+name)
-		}
-		ds = append(ds, keep...)
-	}
-	return strings.Join(fs, "\n"), strings.Join(ds, "\n")
-}
-
-func (s *Session) limits(raw json.RawMessage) {
-	type win struct {
-		Used  *float64 `json:"usedPercent"`
-		Mins  *float64 `json:"windowDurationMins"`
-		Reset *int64   `json:"resetsAt"`
-	}
-	var v struct {
-		LimitID   *string `json:"limitId"`
-		Primary   *win    `json:"primary"`
-		Secondary *win    `json:"secondary"`
-	}
-	if json.Unmarshal(raw, &v) != nil || (v.LimitID != nil && *v.LimitID != "" && *v.LimitID != "codex") {
-		return // a separate allowance for one model, not the plan's own
-	}
-	s.mu.Lock()
-	for i, w := range []*win{v.Primary, v.Secondary} {
-		if w == nil || w.Used == nil {
-			continue
-		}
-		name := []string{"5h", "7d"}[i]
-		if w.Mins != nil && *w.Mins > 0 {
-			name = span(*w.Mins)
-		}
-		x := provider.Window{Name: name, Used: math.Min(1, math.Max(0, *w.Used/100))}
-		if w.Reset != nil && *w.Reset > 0 {
-			x.Resets = time.Unix(*w.Reset, 0)
-		} else {
-			x.Resets = s.windows[name].Resets
-		}
-		s.windows[name] = x
-	}
-	var out []provider.Window
-	for _, w := range s.windows {
-		out = append(out, w)
-	}
-	s.mu.Unlock()
-	if len(out) == 0 {
-		return
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	s.p.Emit(provider.Limits{Windows: out})
-}
-
-func span(mins float64) string {
-	h := int(math.Round(mins / 60))
-	if h >= 24 {
-		return fmt.Sprintf("%dd", int(math.Round(float64(h)/24)))
-	}
-	return fmt.Sprintf("%dh", max(1, h))
-}
-
-func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage) {
-	var v struct {
-		ItemID  string          `json:"itemId"`
-		Kind    string          `json:"kind"`
-		Command *string         `json:"command"`
-		Cwd     string          `json:"cwd"`
-		Reason  string          `json:"reason"`
-		Root    string          `json:"grantRoot"`
-		Perms   json.RawMessage `json:"permissions"`
-		Network *struct {
-			Host     string `json:"host"`
-			Protocol string `json:"protocol"`
-		} `json:"networkApprovalContext"`
-		Questions []struct {
-			ID       string `json:"id"`
-			Header   string `json:"header"`
-			Question string `json:"question"`
-			Secret   bool   `json:"isSecret"`
-			Options  []struct {
-				Label       string `json:"label"`
-				Description string `json:"description"`
-			} `json:"options"`
-		} `json:"questions"`
-		ServerName string `json:"serverName"`
-		Message    string `json:"message"`
-	}
-	bad := json.Unmarshal(raw, &v) != nil
-	key := string(id)
-	a := provider.Approval{ID: key, Reason: v.Reason}
-	p := pending{id: id, method: method, perms: v.Perms}
-	switch {
-	case bad:
-		_ = s.p.Write(map[string]any{"id": id, "error": map[string]any{"code": -32602, "message": "harness could not read this request"}})
-		return
-	case method == "item/commandExecution/requestApproval":
-		a.Question, a.Session = "Run this command?", "this same command"
-		if v.Command != nil {
-			a.Subject = *v.Command
-		}
-		if v.Cwd != "" && v.Cwd != s.o.Dir {
-			a.Reason = strings.TrimSpace(a.Reason + "\nIn the folder " + v.Cwd)
-		}
-		switch v.Kind {
-		case "writeStdin":
-			a.Question, a.Session = "Send this to a running command?", ""
-		case "humanCommand":
-			a.Session = ""
-		}
-		if v.Network != nil {
-			a.Question, a.Session = "Allow network access?", "this address"
-			a.Subject = strings.TrimSpace(v.Network.Protocol + " " + v.Network.Host + "\n" + a.Subject)
-		}
-		if a.Subject == "" {
-			a.Subject = "(Codex did not say which command)"
-		}
-	case method == "item/fileChange/requestApproval":
-		s.mu.Lock()
-		c := s.diffs[v.ItemID]
-		s.mu.Unlock()
-		a.Question, a.Subject, a.Diff, a.Session = "Make these edits?", c.files, c.diff, "edits to these files"
-		if c.files == "" {
-			a.Subject = "(Codex did not say which files)"
-		}
-		if v.Root != "" {
-			a.Reason = strings.TrimSpace(a.Reason + "\nThis also allows changes anywhere in " + v.Root)
-		}
-	case method == "item/permissions/requestApproval":
-		a.Question, a.Subject, a.Session = "Give extra access?", permissions(v.Perms), "this access"
-	case method == "item/tool/requestUserInput" && len(v.Questions) > 0:
-		q := provider.Question{ID: key}
-		for _, x := range v.Questions {
-			it := provider.QuestionItem{ID: x.ID, Header: x.Header, Text: x.Question, Secret: x.Secret}
-			for _, o := range x.Options {
-				it.Options = append(it.Options, provider.Option{Label: o.Label, About: o.Description})
-			}
-			q.Items = append(q.Items, it)
-		}
-		s.mu.Lock()
-		s.pending[key] = p
-		s.mu.Unlock()
-		s.p.Emit(q)
-		return
-	case method == "mcpServer/elicitation/request":
-		_ = s.answer(id, map[string]any{"action": "decline"})
-		s.p.Emit(provider.Notice{Text: fmt.Sprintf("The %s server asked for details in a form. harness can't show forms, so it said no. Switch this tile to its own CLI for that.", v.ServerName)})
-		return
-	default:
-		// Every request must get an answer or Codex waits for ever.
-		_ = s.p.Write(map[string]any{"id": id, "error": map[string]any{"code": -32601, "message": "harness does not support this request"}})
-		return
-	}
-	p.noAll = a.Session == ""
-	s.mu.Lock()
-	s.pending[key] = p
-	s.mu.Unlock()
-	s.p.Emit(a)
-}
-
-// permissions lists requested access in plain words. Anything it does not
-// know is shown as it came, never left out.
-func permissions(raw json.RawMessage) string {
-	var v map[string]json.RawMessage
-	if json.Unmarshal(raw, &v) != nil || len(v) == 0 {
-		return string(raw)
-	}
-	var out []string
-	for k, r := range v {
-		if string(r) == "null" {
-			continue
-		}
-		if k == "network" && strings.Contains(string(r), `"enabled":true`) {
-			out = append(out, "Use the network")
-			continue
-		}
-		out = append(out, k+": "+string(r))
-	}
-	sort.Strings(out)
-	return strings.Join(out, "\n")
 }

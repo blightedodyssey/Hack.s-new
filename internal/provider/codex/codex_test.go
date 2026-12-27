@@ -37,6 +37,21 @@ func (r run) sent(t *testing.T) string {
 	return string(b)
 }
 
+// told returns the messages of one kind that Codex was sent.
+func (r run) told(t *testing.T, method string) (out []string) {
+	t.Helper()
+	for l := range strings.Lines(r.sent(t)) {
+		var m struct {
+			Method string          `json:"method"`
+			Params json.RawMessage `json:"params"`
+		}
+		if json.Unmarshal([]byte(l), &m) == nil && m.Method == method {
+			out = append(out, method+" "+string(m.Params))
+		}
+	}
+	return out
+}
+
 func (r run) end(t *testing.T) (events []provider.Event, end provider.TurnEnded) {
 	t.Helper()
 	events = faketest.Until(t, r, "the end of the turn", func(e provider.Event) bool {
@@ -54,6 +69,16 @@ func last(events []provider.Event) string {
 		}
 	}
 	return ""
+}
+
+// find returns the first event of one kind.
+func find[E provider.Event](events []provider.Event) *E {
+	for _, e := range events {
+		if v, ok := e.(E); ok {
+			return &v
+		}
+	}
+	return nil
 }
 
 func TestTurn(t *testing.T) {
@@ -90,17 +115,34 @@ func TestTurn(t *testing.T) {
 	if r.ID() == "" {
 		t.Error("no id to resume")
 	}
-	in := r.sent(t)
-	if !strings.Contains(in, `"approvalPolicy":"untrusted"`) || !strings.Contains(in, `"approvalsReviewer":"user"`) || strings.Contains(in, "auto_review") {
-		t.Error("ask mode was not sent to Codex")
-	}
+}
+
+// TestRules compares all that Codex is told about what it may do: when the
+// conversation opens and again with every prompt, so that nothing looser from
+// the person's own Codex settings can apply unseen.
+func TestRules(t *testing.T) {
+	r := open(t, provider.Options{Mode: provider.Ask})
+	faketest.Next[provider.Ready](t, r)
+	_ = r.Send("one")
+	r.end(t)
 	_ = r.SetMode(provider.Auto)
 	_ = r.SetModel("gpt-5.6-mini")
-	_ = r.Send("again")
+	_ = r.Send("two")
 	r.end(t)
-	l := strings.Split(strings.TrimSpace(r.sent(t)), "\n")
-	if s := l[len(l)-1]; !strings.Contains(s, `"auto_review"`) || !strings.Contains(s, `"gpt-5.6-mini"`) {
-		t.Errorf("the next turn did not carry the new mode and model: %s", s)
+	want := []string{
+		`thread/start {"approvalPolicy":"on-request","approvalsReviewer":"user","cwd":"` + r.dir + `","sandbox":"read-only"}`,
+		`turn/start {"approvalPolicy":"on-request","approvalsReviewer":"user","input":[{"text":"one","type":"text"}],"model":"gpt-5.6-codex","sandboxPolicy":{"networkAccess":false,"type":"readOnly"},"threadId":"019f0000-0000-7000-8000-000000000001"}`,
+		`turn/start {"approvalPolicy":"on-request","approvalsReviewer":"auto_review","input":[{"text":"two","type":"text"}],"model":"gpt-5.6-mini","sandboxPolicy":{"networkAccess":false,"type":"workspaceWrite"},"threadId":"019f0000-0000-7000-8000-000000000001"}`,
+	}
+	if got := append(r.told(t, "thread/start"), r.told(t, "turn/start")...); !slices.Equal(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	r = open(t, provider.Options{Mode: provider.Auto, Model: "gpt-5.6-mini", Resume: "019f0000-0000-7000-8000-000000000001"})
+	faketest.Next[provider.Ready](t, r)
+	want = []string{`thread/resume {"approvalPolicy":"on-request","approvalsReviewer":"auto_review","cwd":"` + r.dir + `","excludeTurns":true,"model":"gpt-5.6-mini","sandbox":"workspace-write","threadId":"019f0000-0000-7000-8000-000000000001"}`}
+	if got := r.told(t, "thread/resume"); !slices.Equal(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
@@ -125,6 +167,10 @@ func TestApproval(t *testing.T) {
 		if !strings.Contains(r.sent(t), w) {
 			t.Errorf("%s was not sent", w)
 		}
+	}
+	_ = r.Send("run go test ./auth")
+	if ev, _ := r.end(t); last(ev) != "Done. The command ran." || find[provider.Approval](ev) != nil {
+		t.Errorf("asked again after a yes for the session: %+v", ev)
 	}
 }
 
@@ -173,16 +219,185 @@ func TestOtherRequests(t *testing.T) {
 	if ev, _ := r.end(t); last(ev) != "Still here." {
 		t.Errorf("%q", last(ev))
 	}
+}
+
+// A helper can still ask when the turn that started it is over.
+func TestHelperAsks(t *testing.T) {
+	r := open(t, provider.Options{})
+	faketest.Next[provider.Ready](t, r)
 	_ = r.Send("helper")
-	ev, _ := r.end(t)
-	nested := false
-	for _, e := range ev {
-		if s, ok := e.(provider.ToolStarted); ok && s.Nested {
-			nested = true
+	var a provider.Approval
+	var nested []string
+	ended := false
+	faketest.Until(t, r, "the helper's question and the end of the turn", func(e provider.Event) bool {
+		switch e := e.(type) {
+		case provider.Approval:
+			a = e
+		case provider.ToolStarted:
+			if e.Nested {
+				nested = append(nested, e.Title)
+			}
+		case provider.TurnEnded:
+			ended = true
+		}
+		return ended && a.ID != ""
+	})
+	if a.Subject != "notes.txt" || !strings.Contains(a.Diff, "+A line from a helper") || a.Reason != "A helper agent asks for this." || a.OnlyNo {
+		t.Errorf("%+v", a)
+	}
+	if !slices.Equal(nested, []string{"Helper helper_one: started", "Edit notes.txt"}) {
+		t.Errorf("%q", nested)
+	}
+	if err := r.Approve(a.ID, provider.Allow); err != nil {
+		t.Fatal(err)
+	}
+	faketest.Until(t, r, "the end of the helper", func(e provider.Event) bool {
+		s, ok := e.(provider.ToolStarted)
+		return ok && s.Title == "Helper helper_one: completed"
+	})
+	if b, _ := os.ReadFile(filepath.Join(r.dir, "notes.txt")); !strings.Contains(string(b), "A line from a helper") {
+		t.Errorf("%q", b)
+	}
+}
+
+func TestExternalTool(t *testing.T) {
+	r := open(t, provider.Options{})
+	faketest.Next[provider.Ready](t, r)
+	for _, c := range []struct {
+		d    provider.Decision
+		want string
+	}{{provider.Deny, "The ticket: failed."}, {provider.Allow, "The ticket: completed."}, {provider.AllowSession, "The ticket: completed."}} {
+		_ = r.Send("tool")
+		a := faketest.Next[provider.Approval](t, r)
+		if a.Question != "Use this tool?" || !strings.HasPrefix(a.Subject, "tickets: create_ticket\n") || !strings.Contains(a.Subject, `"title": "Fix the login"`) || a.Session == "" {
+			t.Fatalf("%+v", a)
+		}
+		_ = r.Approve(a.ID, c.d)
+		if ev, _ := r.end(t); last(ev) != c.want {
+			t.Errorf("decision %d: %q", c.d, last(ev))
 		}
 	}
-	if !nested {
-		t.Error("the helper's step was not marked")
+	_ = r.Send("tool")
+	if ev, _ := r.end(t); last(ev) != "The ticket: completed." || find[provider.Approval](ev) != nil {
+		t.Errorf("asked again after a yes for the session: %+v", ev)
+	}
+}
+
+// What is typed into a shell is asked about where Codex asks, and always shown.
+func TestTypingIntoAShell(t *testing.T) {
+	r := open(t, provider.Options{})
+	faketest.Next[provider.Ready](t, r)
+	_ = r.Send("shell")
+	_ = r.Approve(faketest.Next[provider.Approval](t, r).ID, provider.Allow)
+	a := faketest.Next[provider.Approval](t, r)
+	if a.Question != "Send this to a running command?" || !strings.Contains(a.Subject, "echo changed") || !strings.Contains(a.Reason, "It goes to: /bin/bash -lc 'bash'") {
+		t.Errorf("%+v", a)
+	}
+	_ = r.Approve(a.ID, provider.Allow)
+	ev, _ := r.end(t)
+	if s := find[provider.ToolStarted](ev); s == nil || s.Title != `Type "echo changed\n" into the running command` {
+		t.Errorf("%+v", ev)
+	}
+}
+
+// A turn that Codex begins by itself is work like any other, and can be
+// stopped.
+func TestGoesOnByItself(t *testing.T) {
+	r := open(t, provider.Options{})
+	faketest.Next[provider.Ready](t, r)
+	_ = r.Send("background")
+	r.end(t)
+	faketest.Next[provider.TurnStarted](t, r)
+	faketest.Next[provider.TextDone](t, r)
+	if err := r.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	if _, end := r.end(t); !end.Interrupted {
+		t.Errorf("%+v", end)
+	}
+}
+
+// Changing the mode during a turn changes nothing for that turn, and the
+// window hears of it when it is true.
+func TestModeDuringATurn(t *testing.T) {
+	r := open(t, provider.Options{Mode: provider.Auto})
+	faketest.Next[provider.Ready](t, r)
+	_ = r.Send("slow")
+	faketest.Next[provider.TextDone](t, r)
+	_ = r.SetMode(provider.Ask)
+	if n := faketest.Next[provider.Notice](t, r); !strings.Contains(n.Text, "keeps working in auto until this turn ends") {
+		t.Errorf("%+v", n)
+	}
+	_ = r.Interrupt()
+	ev, _ := r.end(t)
+	if m := find[provider.ModeChanged](ev); m == nil || m.Mode != provider.Ask {
+		t.Errorf("%+v", ev)
+	}
+	_ = r.Send("run ls")
+	_ = r.Approve(faketest.Next[provider.Approval](t, r).ID, provider.Deny)
+	r.end(t)
+}
+
+// Codex can ask something and go on. The answer reaches the running turn, and
+// when that is over, a new one.
+func TestAsksAndGoesOn(t *testing.T) {
+	r := open(t, provider.Options{})
+	faketest.Next[provider.Ready](t, r)
+	_ = r.Send("later")
+	q := faketest.Next[provider.Question](t, r)
+	if len(q.Items) != 1 || q.Items[0].Text != "Which colour should it have?" || len(q.Items[0].Options) != 2 || q.Items[0].Options[1].Label != "Green" {
+		t.Fatalf("%+v", q)
+	}
+	answer := map[string][]string{q.Items[0].ID: {"Green"}}
+	if err := r.Reply(q.ID, answer); err != nil {
+		t.Fatal(err)
+	}
+	if ev, _ := r.end(t); last(ev) != "While I worked you said: Which colour should it have?\nGreen" {
+		t.Errorf("%q", last(ev))
+	}
+	if n := len(r.told(t, "turn/start")); n != 1 {
+		t.Errorf("%d prompts, but the answer belongs into the running turn", n)
+	}
+
+	_ = r.Send("later end")
+	q = provider.Question{}
+	ev, _ := r.end(t)
+	if p := find[provider.Question](ev); p != nil {
+		q = *p
+	}
+	if find[provider.Closed](ev) != nil {
+		t.Error("the question was closed with the turn")
+	}
+	if err := r.Reply(q.ID, answer); err != nil {
+		t.Fatal(err)
+	}
+	if ev, _ := r.end(t); last(ev) != "You said: **Which colour should it have?\nGreen**" {
+		t.Errorf("%q", last(ev))
+	}
+}
+
+// The turn can end just before the answer arrives.
+func TestAnswerAfterTheTurn(t *testing.T) {
+	w := wire(t, provider.Ask)
+	w.hear(`{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t1"}}}
+		{"method":"item/completed","params":{"threadId":"me","item":{"type":"agentMessage","id":"m","text":"Which?","delivery":"async","questions":[{"title":"Which?","options":null}]}}}`)
+	w.expect(provider.TurnStarted{}, provider.TextDone{ID: "m", Text: "Which?"}, provider.Question{ID: "ask:m", Items: []provider.QuestionItem{{ID: "1", Text: "Which?"}}})
+	_ = w.Reply("ask:m", map[string][]string{"1": {"That"}})
+	w.expectSent(`{"id":1,"method":"turn/steer","params":{"expectedTurnId":"t1","input":[{"text":"Which?\nThat","type":"text"}],"threadId":"me"}}`)
+	w.hear(`{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t1","status":"completed"}}}
+		{"id":1,"error":{"code":-32600,"message":"no active turn to steer"}}`)
+	if s := w.sent(); !strings.Contains(s, `"turn/start"`) || !strings.Contains(s, `Which?\nThat`) {
+		t.Errorf("the answer was lost: %s", s)
+	}
+}
+
+func TestShortened(t *testing.T) {
+	r := open(t, provider.Options{})
+	faketest.Next[provider.Ready](t, r)
+	_ = r.Send("compact")
+	ev, _ := r.end(t)
+	if n := find[provider.Notice](ev); n == nil || !strings.Contains(n.Text, "shortened the earlier conversation") {
+		t.Errorf("%+v", ev)
 	}
 }
 
@@ -192,15 +407,24 @@ func TestInterruptFailCrash(t *testing.T) {
 	_ = r.Send("run sleep 100")
 	a := faketest.Next[provider.Approval](t, r)
 	_ = r.Interrupt()
-	if c := faketest.Next[provider.Closed](t, r); c.ID != a.ID {
-		t.Errorf("%+v", c)
-	}
 	if _, end := r.end(t); !end.Interrupted {
 		t.Errorf("%+v", end)
 	}
+	// Codex takes its question back only after the end of the turn.
+	if c := faketest.Next[provider.Closed](t, r); c.ID != a.ID {
+		t.Errorf("%+v", c)
+	}
 	_ = r.Send("fail")
-	if _, end := r.end(t); !strings.Contains(end.Err, "stream disconnected") {
+	ev, end := r.end(t)
+	if !strings.Contains(end.Err, "stream disconnected") {
 		t.Errorf("%+v", end)
+	}
+	if s := find[provider.Status](ev); s == nil || s.Text != "Reconnecting, 1 of 2" {
+		t.Errorf("%+v", ev)
+	}
+	_ = r.Send("signout")
+	if ev, _ := r.end(t); find[provider.SignedOut](ev) == nil {
+		t.Errorf("%+v", ev)
 	}
 	_ = r.Send("crash")
 	if _, end := r.end(t); end.Err == "" {
@@ -227,8 +451,8 @@ func TestResume(t *testing.T) {
 func TestLatest(t *testing.T) {
 	r := open(t, provider.Options{Latest: true}, "FAKE_EARLIER=1")
 	faketest.Next[provider.Ready](t, r)
-	if r.ID() == "" {
-		t.Error("the earlier conversation in this folder was not found")
+	if r.ID() != "019f0000-0000-7000-8000-000000000001" {
+		t.Errorf("not the conversation last used in this folder: %q", r.ID())
 	}
 	r = open(t, provider.Options{Latest: true})
 	faketest.Next[provider.Ready](t, r)
@@ -253,5 +477,31 @@ func TestCLIArgs(t *testing.T) {
 	want := `resume --ask-for-approval on-request --sandbox read-only -c approvals_reviewer="user" --model m abc`
 	if a := strings.Join(CLIArgs("abc", "m", provider.Ask), " "); a != want {
 		t.Error(a)
+	}
+	want = `--ask-for-approval on-request --sandbox workspace-write -c approvals_reviewer="auto_review"`
+	if a := strings.Join(CLIArgs("", "", provider.Auto), " "); a != want {
+		t.Error(a)
+	}
+}
+
+// A tool that ends at once can be gone before the first message is written.
+// The person still has to read why.
+func TestEndsAtOnce(t *testing.T) {
+	tool := filepath.Join(t.TempDir(), "codex")
+	if err := os.WriteFile(tool, []byte("#!/bin/sh\necho 'config.toml line 3: unknown variant' >&2\nexit 3\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for range 200 {
+		t.Run("", func(t *testing.T) {
+			t.Parallel() // so that some are slow
+			s, err := Start(provider.Options{Command: tool, Dir: t.TempDir(), Env: os.Environ()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if e := faketest.Next[provider.Exited](t, s); !strings.Contains(e.Err, "line 3") {
+				t.Errorf("%+v", e)
+			}
+		})
 	}
 }

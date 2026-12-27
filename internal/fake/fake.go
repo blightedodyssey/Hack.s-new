@@ -30,6 +30,20 @@
 // It keeps to its mode and to the rules it is given: a file command such as
 // "run rm notes.txt" asks no more once it is in the mode acceptEdits.
 //
+// And with Codex:
+//
+//	"background"   ends the turn, then begins one by itself and works until
+//	               it is stopped
+//	"helper"       ends the turn while a helper still asks to change notes.txt
+//	"tool"         asks to use an external (MCP) tool
+//	"later"        asks a question and works on until it is answered;
+//	               "later end" ends the turn and leaves the question open
+//	"shell"        asks to start a shell, and again before it types into it
+//	"access"       asks for more access than its sandbox gives
+//	"form"         an external tool wants a form filled in
+//	"compact"      shortens the conversation to make room
+//	"fail"         tries to reconnect, then gives up
+//
 // Environment: FAKE_LOG is a folder where it writes down its arguments and
 // everything it was sent. FAKE_SIGNED_OUT makes it start signed out until its
 // sign-in command has run.
