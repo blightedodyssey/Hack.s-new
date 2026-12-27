@@ -16,6 +16,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/e2e"
 	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
+	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
 )
 
 // These tests run the finished program in a terminal, with stand-ins for the
@@ -696,10 +697,10 @@ func TestFlood(t *testing.T) {
 		s.wait("word")
 		s.leader("2")
 		s.wait("ChatGPT ›")
-		start := s.work()
+		start := testkit.Work(w.t, s.cmd.Process.Pid)
 		s.say("hello")
 		s.wait("You said: hello", "working │")
-		took := s.work() - start
+		took := testkit.Work(w.t, s.cmd.Process.Pid) - start
 		s.leader("1")
 		s.Press("ctrl+c")
 		s.wait("Stopped.")
@@ -725,18 +726,6 @@ func TestFlood(t *testing.T) {
 	if raceEnabled {
 		t.Run("races", func(t *testing.T) { flood(newWorld(t).project()) })
 	}
-}
-
-// work is how long the processors have worked for the program so far.
-func (s screen) work() time.Duration {
-	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", s.cmd.Process.Pid))
-	if err != nil {
-		s.w.t.Fatal(err)
-	}
-	f := strings.Fields(string(b[bytes.LastIndexByte(b, ')')+1:]))
-	user, _ := strconv.Atoi(f[11])
-	system, _ := strconv.Atoi(f[12])
-	return time.Duration(user+system) * 10 * time.Millisecond
 }
 
 func TestSizes(t *testing.T) {

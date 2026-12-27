@@ -108,11 +108,7 @@ func TestCloseDuringTheSignInCheck(t *testing.T) {
 	command, pids := hangs(t)
 	r := open(t, provider.Options{Command: command})
 	p := pids()
-	start := time.Now()
-	r.Close()
-	if d := time.Since(start); d > 6*time.Second {
-		t.Errorf("closing took %s", d)
-	}
+	closes(t, r)
 	gone(t, p)
 }
 

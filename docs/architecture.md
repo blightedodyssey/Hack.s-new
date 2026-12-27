@@ -24,7 +24,7 @@ internal/brand              the program's name and version
 
 A part only uses parts below it. `ui` never names an agent, and the adapters never draw.
 
-For tests only: `internal/fake` plays the official tools and `internal/fake/faketest` builds it. `internal/fake/skip` leaves a test out where a computer can't run it, and fails it on GitHub, which can run them all. `internal/provider/contracttest` checks what the window relies on in every adapter. `internal/e2e` plays a terminal and a person.
+For tests only: `internal/fake` plays the official tools and `internal/fake/faketest` builds it. `internal/fake/testkit` helps tests to give the same answer on every computer. `internal/provider/contracttest` checks what the window relies on in every adapter. `internal/e2e` plays a terminal and a person.
 
 ## Rules to keep
 

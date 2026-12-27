@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -165,7 +166,13 @@ func TestRealPolicies(t *testing.T) {
 
 	t.Run("goes on by itself until it is stopped", func(t *testing.T) {
 		r := start(t, provider.Options{Mode: provider.Ask})
-		r.does(t, provider.Deny, say{Tool: "create_goal", Args: map[string]any{"objective": "Count"}}, say{Text: "One.", Wait: 200})
+		r.does(t, provider.Deny, say{Text: "One.", Wait: 200})
+		// From 0.180 on, the model has to look for the tool that sets a goal.
+		thread, refused := r.ID(), make(chan string, 1)
+		_ = r.call("thread/goal/set", map[string]any{"threadId": thread, "objective": "Count", "origin": "user", "status": "active"}, func(_ json.RawMessage, e string) { refused <- e })
+		if e := <-refused; e != "" {
+			t.Fatal(e)
+		}
 		faketest.Next[provider.TurnStarted](t, r)
 		_ = r.Interrupt()
 		faketest.Until(t, r, "a stopped turn", func(e provider.Event) bool {

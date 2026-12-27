@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/blightedodyssey/hack.s/internal/fake/skip"
+	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
 )
 
 // again runs one test in a new process that is started in a special way, and
@@ -26,10 +26,10 @@ func again(t *testing.T, how func(cmd *exec.Cmd)) bool {
 	how(cmd)
 	out, err := cmd.CombinedOutput()
 	if errors.Is(err, syscall.EPERM) || errors.Is(err, exec.ErrNotFound) {
-		skip.Here(t, "this system does not allow it: %v", err)
+		testkit.Skip(t, "this system does not allow it: %v", err)
 	}
 	if bytes.Contains(out, []byte("--- SKIP: "+t.Name())) {
-		skip.Here(t, "%s", out)
+		testkit.Skip(t, "%s", out)
 	}
 	if err != nil || !bytes.Contains(out, []byte("--- PASS: "+t.Name())) {
 		t.Errorf("%v\n%s", err, out)
@@ -318,7 +318,7 @@ func TestPutOnAFullDisk(t *testing.T) {
 	}
 	disk := t.TempDir()
 	if err := syscall.Mount("tmpfs", disk, "tmpfs", 0, "size=7m"); err != nil {
-		skip.Here(t, "this system does not allow a small disk: %v", err)
+		testkit.Skip(t, "this system does not allow a small disk: %v", err)
 	}
 	defer syscall.Unmount(disk, 0)
 	from := project(t, "thesis.txt", "1\n2\n3\n4\n5\n", "b.txt", "b\n")

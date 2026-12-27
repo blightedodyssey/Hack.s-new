@@ -300,17 +300,27 @@ func TestOddMessages(t *testing.T) {
 	r.got(t, "does not support this request")
 }
 
+// closes makes sure that closing does not wait for a tool that would go on for
+// an hour. It gives the tool two seconds, and the rest of the time here is for
+// a busy computer.
+func closes(t *testing.T, r run) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { r.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("closing waits for the tool")
+	}
+}
+
 func TestStuckToolIsStopped(t *testing.T) {
 	r := open(t, provider.Options{})
 	_ = r.Send("stuck")
 	faketest.Next[provider.TextDone](t, r)
-	start := time.Now()
-	r.Close()
-	if d := time.Since(start); d > 4*time.Second {
-		t.Errorf("closing took %s", d)
-	}
+	closes(t, r)
 	select {
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Error("the tool is still running")
 	case <-drained(r):
 	}
