@@ -154,7 +154,29 @@ func (s *Session) account(r json.RawMessage, e string) {
 				ms = append(ms, provider.Model{ID: m.Model, Name: m.Name, About: m.About})
 			}
 		}
+		if s.o.Resume == "" && s.o.Latest {
+			s.newest(func(id string) { s.open(ms, plan, id) })
+			return
+		}
 		s.open(ms, plan, s.o.Resume)
+	})
+}
+
+// newest finds the last conversation held in this folder, which may have been
+// in Codex's own screen.
+func (s *Session) newest(then func(id string)) {
+	_ = s.call("thread/list", map[string]any{"cwd": s.o.Dir, "limit": 1}, func(r json.RawMessage, _ string) {
+		var v struct {
+			Data []struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		_ = json.Unmarshal(r, &v)
+		if len(v.Data) == 0 {
+			then("")
+			return
+		}
+		then(v.Data[0].ID)
 	})
 }
 

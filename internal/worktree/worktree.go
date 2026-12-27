@@ -294,6 +294,9 @@ func (t Tree) Remove(force bool) error {
 			return err
 		}
 	} else {
+		if n, err := git(t.Root, nil, nil, "rev-list", "--count", t.Base+".."+t.Branch); !force && err == nil && strings.TrimSpace(n) != "0" {
+			return fmt.Errorf("the folder is gone, but the branch %s still has work in it", t.Branch)
+		}
 		_, _ = git(t.Root, nil, nil, "worktree", "prune")
 	}
 	_, _ = git(t.Root, nil, nil, "update-ref", "-d", t.ref())

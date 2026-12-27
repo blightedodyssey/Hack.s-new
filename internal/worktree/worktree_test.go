@@ -197,6 +197,16 @@ func TestRemove(t *testing.T) {
 	if err := tr.Remove(false); err != nil {
 		t.Error(err)
 	}
+	// But commits on the branch must survive that.
+	tr = create(t, root, "chatgpt")
+	run(t, tr.Path, "commit", "-q", "--allow-empty", "-m", "work")
+	_ = os.RemoveAll(tr.Path)
+	if err := tr.Remove(false); err == nil {
+		t.Error("a branch with commits was deleted")
+	}
+	if err := tr.Remove(true); err != nil {
+		t.Error(err)
+	}
 }
 
 func TestUnsureMeansUnsaved(t *testing.T) {

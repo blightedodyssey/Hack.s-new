@@ -51,8 +51,9 @@ type Options struct {
 	// Changed is called from another goroutine when there is something new
 	// to draw, and once more when the tool has ended.
 	Changed func()
-	// Tap, if set, sees every byte sent to the tool. Tests use it.
-	Tap func([]byte)
+	// Tap, if set, sees every byte sent to the tool, and TapOut every byte
+	// that comes from it. Tests use them.
+	Tap, TapOut func([]byte)
 }
 
 // Frame is one finished picture of the tool's screen.
@@ -88,6 +89,7 @@ type Tile struct {
 
 	// Set from emulator callbacks, which run while its lock is held.
 	altScroll, syncing, bell atomic.Bool
+	bracketed                atomic.Bool
 	mouse                    [4]atomic.Bool // modes 9, 1000, 1002, 1003
 
 	input   *inputQueue
@@ -200,6 +202,8 @@ func (t *Tile) mode(m ansi.Mode, on bool) {
 		t.altScroll.Store(on)
 	case syncMode:
 		t.syncing.Store(on)
+	case ansi.DECMode(2004):
+		t.bracketed.Store(on)
 	case 9:
 		t.mouse[0].Store(on)
 	case 1000:
@@ -248,6 +252,9 @@ func (t *Tile) pumpOutput() {
 	for {
 		n, err := t.pty.Read(buf)
 		if n > 0 {
+			if t.opts.TapOut != nil {
+				t.opts.TapOut(buf[:n])
+			}
 			t.screen.Lock()
 			_, _ = t.emu.Write(buf[:n])
 			t.screen.Unlock()
@@ -398,6 +405,21 @@ func (t *Tile) Frame() Frame {
 	return t.frame
 }
 
+// Text is the latest picture as plain text.
+func (t *Tile) Text() string {
+	f := t.Frame()
+	var b strings.Builder
+	for y := 0; y < f.H; y++ {
+		for x := 0; x < f.W; x++ {
+			if c := f.Cells[y*f.W+x]; c.Width > 0 {
+				b.WriteString(c.Content)
+			}
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
 // Draw copies the latest picture into r.
 func (t *Tile) Draw(c *canvas.Canvas, r canvas.Rect) {
 	f := t.Frame()
@@ -453,20 +475,24 @@ func (t *Tile) Paste(p tea.PasteMsg) {
 		return
 	}
 	t.ScrollToEnd()
-	t.emu.Paste(cleanPaste(p.Content))
+	s := cleanPaste(p.Content)
+	if !t.bracketed.Load() {
+		// Without paste marks a new line is the Enter key, as in any terminal.
+		s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\r"), "\n", "\r")
+	}
+	t.emu.Paste(s)
 }
 
-// cleanPaste removes the marker that ends a paste. Without this, pasted text
-// could close the paste early and have the rest taken as typed keys.
+// cleanPaste removes what Alacritty also removes from a paste: Esc and
+// Ctrl+C. Without this, pasted text could close the paste early and have the
+// rest taken as typed keys.
 func cleanPaste(s string) string {
-	for {
-		n := strings.ReplaceAll(s, "\x1b[201~", "")
-		n = strings.ReplaceAll(n, "\x1b[200~", "")
-		if n == s {
-			return s
+	return strings.Map(func(r rune) rune {
+		if r == 0x1b || r == 0x03 || r >= 0x80 && r < 0xa0 {
+			return -1
 		}
-		s = n
-	}
+		return r
+	}, s)
 }
 
 // WantsMouse reports whether the tool asked for mouse actions.

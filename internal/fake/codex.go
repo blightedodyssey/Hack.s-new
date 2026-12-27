@@ -79,6 +79,12 @@ func (c *codex) call(id json.RawMessage, method string, p obj, quit chan int) {
 			{"model": "gpt-5.6-mini", "displayName": "GPT-5.6 mini", "description": "Faster and lighter"},
 			{"model": "internal", "displayName": "Hidden", "hidden": true},
 		}})
+	case "thread/list":
+		if os.Getenv("FAKE_EARLIER") != "" {
+			ok(obj{"data": []obj{{"id": thread}}})
+			return
+		}
+		ok(obj{"data": []obj{}})
 	case "thread/start":
 		ok(obj{"thread": obj{"id": thread}, "model": "gpt-5.6-codex"})
 	case "thread/resume":

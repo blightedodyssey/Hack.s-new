@@ -4,11 +4,13 @@
 package claude
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"os/exec"
 	"sort"
 	"strings"
 	"sync"
@@ -84,6 +86,9 @@ func CLIArgs(resume, model string, m provider.Mode) []string {
 
 // Start runs Claude Code.
 func Start(o provider.Options) (*Session, error) {
+	if out, err := signedOut(o); out {
+		return nil, err
+	}
 	s := &Session{
 		id: o.Resume, spoken: o.Resume != "", mode: provider.Ask, model: o.Model,
 		pending: map[string]pending{}, control: map[string]func(json.RawMessage, string){}, windows: map[string]provider.Window{},
@@ -129,6 +134,21 @@ func Start(o provider.Options) (*Session, error) {
 		err = s.SetMode(provider.Auto)
 	}
 	return s, err
+}
+
+// signedOut asks Claude Code whether someone is signed in. The JSON connection
+// itself only finds out when the first prompt fails.
+func signedOut(o provider.Options) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, o.Command, "auth", "status")
+	cmd.Dir, cmd.Env = o.Dir, o.Env
+	err := cmd.Run()
+	var code *exec.ExitError
+	if errors.As(err, &code) && code.ExitCode() == 1 {
+		return true, provider.ErrSignedOut
+	}
+	return false, nil // anything else shows up when it starts
 }
 
 // Events is the stream of events.

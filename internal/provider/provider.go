@@ -164,6 +164,9 @@ var ErrGone = errors.New("the tool is not running")
 // ErrStale is returned when an approval is no longer waiting for an answer.
 var ErrStale = errors.New("this question was already answered or withdrawn")
 
+// ErrSignedOut is returned when the person has to sign in first.
+var ErrSignedOut = errors.New("signed out")
+
 // Options start a session.
 type Options struct {
 	Command string // name or path of the official tool
@@ -172,6 +175,9 @@ type Options struct {
 	Model   string
 	Mode    Mode
 	Resume  string
+	// Latest asks for the newest conversation in Dir when Resume is empty.
+	// Adapters that can't look one up start a new one.
+	Latest bool
 }
 
 // apiKeys would make a tool bill an API account instead of using the plan the

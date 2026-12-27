@@ -29,11 +29,11 @@ func Open(cmd *exec.Cmd, w, h int) (*Screen, error) {
 	return OpenTap(cmd, w, h, nil)
 }
 
-// OpenTap is Open with a look at every byte sent to the program.
-func OpenTap(cmd *exec.Cmd, w, h int, tap func([]byte)) (*Screen, error) {
+// OpenTap is Open with a look at every byte the program writes.
+func OpenTap(cmd *exec.Cmd, w, h int, out func([]byte)) (*Screen, error) {
 	p := theme.Warm()
 	t, err := term.Start(term.Options{
-		Cmd: cmd, W: w, H: h, Fg: p.Text, Bg: p.Bg, Changed: func() {}, Tap: tap,
+		Cmd: cmd, W: w, H: h, Fg: p.Text, Bg: p.Bg, Changed: func() {}, TapOut: out,
 	})
 	if err != nil {
 		return nil, err
@@ -103,6 +103,11 @@ var named = map[string]rune{
 func (s *Screen) Press(keys ...string) {
 	for _, k := range keys {
 		s.T.Key(ParseKey(k))
+		if k == "esc" {
+			// Right after Esc, a terminal without the newer key reports makes
+			// the next key look like Alt and that key.
+			time.Sleep(80 * time.Millisecond)
+		}
 	}
 }
 
@@ -144,6 +149,28 @@ func ParseKey(k string) tea.KeyPressMsg {
 func (s *Screen) Click(x, y int) {
 	s.T.Mouse(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}, x, y)
 	s.T.Mouse(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft}, x, y)
+}
+
+// Drag marks from one cell to another with the left button.
+func (s *Screen) Drag(x0, y0, x1, y1 int) {
+	s.T.Mouse(tea.MouseClickMsg{X: x0, Y: y0, Button: tea.MouseLeft}, x0, y0)
+	s.T.Mouse(tea.MouseMotionMsg{X: x1, Y: y1, Button: tea.MouseLeft}, x1, y1)
+	s.T.Mouse(tea.MouseReleaseMsg{X: x1, Y: y1, Button: tea.MouseLeft}, x1, y1)
+}
+
+// Wheel turns the mouse wheel once.
+func (s *Screen) Wheel(x, y int, up bool) {
+	b := tea.MouseWheelDown
+	if up {
+		b = tea.MouseWheelUp
+	}
+	s.T.Mouse(tea.MouseWheelMsg{X: x, Y: y, Button: b}, x, y)
+}
+
+// Resize changes the size of the terminal.
+func (s *Screen) Resize(w, h int) {
+	s.W, s.H = w, h
+	s.T.Resize(w, h)
 }
 
 // Find returns the first cell of text on the screen.

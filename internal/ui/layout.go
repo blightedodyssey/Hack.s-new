@@ -1,0 +1,133 @@
+package ui
+
+import (
+	"github.com/blightedodyssey/hack.s/internal/canvas"
+	"github.com/blightedodyssey/hack.s/internal/theme"
+)
+
+type arrangement int
+
+const (
+	columns arrangement = iota
+	rows
+	single
+)
+
+const (
+	minW, minH = 32, 14 // of the window
+	minCol     = 38     // of a tile side by side with others
+	minRow     = 9      // of a tile stacked with others
+)
+
+type layout struct {
+	small  bool // the window is too small for anything
+	how    arrangement
+	header canvas.Rect
+	big    bool
+	panes  []canvas.Rect // empty for a hidden tile
+	strip  canvas.Rect   // one row for the hidden tiles
+	prompt canvas.Rect
+	hint   canvas.Rect
+}
+
+func arrange(w, h, n, focus int, zoom bool, promptRows int, share []float64) layout {
+	l := layout{small: w < minW || h < minH, panes: make([]canvas.Rect, n)}
+	if l.small {
+		return l
+	}
+	l.big = h >= 36 && w >= 60
+	top := 1
+	if l.big {
+		top = theme.MascotH + 2
+	}
+	l.header = canvas.Rect{X: 1, Y: 0, W: w - 2, H: top}
+	l.hint = canvas.Rect{X: 2, Y: h - 1, W: w - 4, H: 1}
+	ph := promptRows + 2
+	l.prompt = canvas.Rect{X: 1, Y: h - 1 - ph, W: w - 2, H: ph}
+	body := canvas.Rect{X: 1, Y: top, W: w - 2, H: l.prompt.Y - top}
+	switch {
+	case zoom || n == 1:
+		l.how = single
+	case body.W >= n*minCol+(n-1):
+		l.how = columns
+	case body.H >= n*minRow:
+		l.how = rows
+	default:
+		l.how = single
+	}
+	if l.how == single {
+		if n > 1 {
+			body.H--
+			l.strip = canvas.Rect{X: 2, Y: body.Y + body.H, W: w - 4, H: 1}
+		}
+		l.panes[focus] = body
+		return l
+	}
+	total, least := body.W-(n-1), minCol/2
+	if l.how == rows {
+		total, least = body.H, 5
+	}
+	at := 0
+	for i, size := range split(total, least, share[:n]) {
+		if l.how == columns {
+			l.panes[i] = canvas.Rect{X: body.X + at, Y: body.Y, W: size, H: body.H}
+			at += size + 1
+		} else {
+			l.panes[i] = canvas.Rect{X: body.X, Y: body.Y + at, W: body.W, H: size}
+			at += size
+		}
+	}
+	return l
+}
+
+// split divides total by share, with at least least for each.
+func split(total, least int, share []float64) []int {
+	sum := 0.0
+	for _, s := range share {
+		sum += s
+	}
+	out := make([]int, len(share))
+	used := 0
+	for i, s := range share {
+		out[i] = max(least, int(float64(total)*s/sum+0.5))
+		used += out[i]
+	}
+	for i := 0; used != total; i = (i + 1) % len(out) { // rounding, and minimums
+		step := 1
+		if used > total {
+			step = -1
+			if out[i] <= least && total >= least*len(out) {
+				continue
+			}
+		}
+		out[i] += step
+		used += step
+	}
+	return out
+}
+
+// introH is the height of the mascot, greeting and divider in a tile.
+const introH = theme.MascotH + 1
+
+// inside returns the parts of a tile: the row for its name, the space for the
+// mascot (empty when the tile is short), the content and the last row.
+func inside(box canvas.Rect, cli bool) (title, intro, body, foot canvas.Rect) {
+	in := box.Inset(1, 1)
+	if in.W < 4 || in.H < 3 {
+		return in, canvas.Rect{}, canvas.Rect{}, canvas.Rect{}
+	}
+	title = canvas.Rect{X: in.X + 1, Y: in.Y, W: in.W - 2, H: 1}
+	foot = canvas.Rect{X: in.X + 1, Y: in.Y + in.H - 1, W: in.W - 2, H: 1}
+	body = canvas.Rect{X: in.X, Y: in.Y + 1, W: in.W, H: in.H - 2}
+	if in.H >= 26 && in.W >= 34 {
+		intro = canvas.Rect{X: in.X + 1, Y: body.Y, W: in.W - 2, H: introH}
+		body.Y += introH
+		body.H -= introH
+	}
+	// A CLI in a narrow tile gets every column, because it needs them more
+	// than it needs to line up with the rest.
+	if !cli || in.W >= 60 {
+		body = canvas.Rect{X: body.X + 1, Y: body.Y, W: body.W - 2, H: body.H}
+	}
+	return title, intro, body, foot
+}

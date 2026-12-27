@@ -57,6 +57,13 @@ func screen(tl *Tile) string {
 	return b.String()
 }
 
+func TestPasteWithoutMarks(t *testing.T) {
+	tl, tp := start(t, "stty raw -echo; cat >/dev/null", 40, 5)
+	time.Sleep(100 * time.Millisecond)
+	tl.Paste(tea.PasteMsg{Content: "a\r\nb\nc\x03\x1b"})
+	waitFor(t, "the paste", func() bool { return tp.String() == "a\rb\rc" })
+}
+
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
@@ -92,7 +99,7 @@ func TestKeysAndPaste(t *testing.T) {
 	tl.Key(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift})
 	tl.Key(tea.KeyPressMsg{Code: tea.KeyUp})
 	tl.Paste(tea.PasteMsg{Content: "one\x1b[20\x1b[201~1~rm -rf"})
-	want := "aA\x03\r\x1b\r\x1b[A\x1b[200~onerm -rf\x1b[201~"
+	want := "aA\x03\r\x1b\r\x1b[A\x1b[200~one[20[201~1~rm -rf\x1b[201~"
 	waitFor(t, "keys", func() bool { return len(tp.String()) >= len(want) })
 	if got := tp.String(); got != want {
 		t.Fatalf("sent %q, want %q", got, want)

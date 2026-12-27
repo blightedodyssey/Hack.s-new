@@ -224,6 +224,19 @@ func TestResume(t *testing.T) {
 	faketest.Next[provider.Ready](t, r)
 }
 
+func TestLatest(t *testing.T) {
+	r := open(t, provider.Options{Latest: true}, "FAKE_EARLIER=1")
+	faketest.Next[provider.Ready](t, r)
+	if r.ID() == "" {
+		t.Error("the earlier conversation in this folder was not found")
+	}
+	r = open(t, provider.Options{Latest: true})
+	faketest.Next[provider.Ready](t, r)
+	if r.ID() != "" {
+		t.Error("nothing to resume, but it has an id")
+	}
+}
+
 func TestSignedOut(t *testing.T) {
 	r := open(t, provider.Options{}, "FAKE_SIGNED_OUT=1")
 	faketest.Next[provider.SignedOut](t, r)

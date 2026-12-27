@@ -176,8 +176,13 @@ func TestModes(t *testing.T) {
 }
 
 func TestSignedOut(t *testing.T) {
-	r := open(t, provider.Options{}, "FAKE_SIGNED_OUT=1")
-	_ = r.Send("hello")
+	cmd := filepath.Join(faketest.Tools(t), "claude")
+	env := append(os.Environ(), "FAKE_SIGNED_OUT=1", "FAKE_LOG="+t.TempDir())
+	if _, err := Start(provider.Options{Command: cmd, Dir: t.TempDir(), Env: env}); err != provider.ErrSignedOut {
+		t.Errorf("starting while signed out gave %v", err)
+	}
+	r := open(t, provider.Options{})
+	_ = r.Send("signout")
 	faketest.Next[provider.SignedOut](t, r)
 }
 

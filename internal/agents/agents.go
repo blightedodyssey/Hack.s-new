@@ -16,7 +16,7 @@ type CLI struct {
 	New    string // an id to give a new conversation, if the agent takes one
 	Model  string
 	Mode   provider.Mode
-	Used   bool // this copy of the project already had a session in it
+	Used   bool // the agent's own screen was already used in this folder
 }
 
 // Agent describes one official tool.
@@ -39,6 +39,9 @@ type Agent struct {
 	// end with code 0 when signed in.
 	Login, Logout, Status []string
 
+	// Gone is what the tool says when a conversation to resume does not
+	// exist, so harness can start a new one instead.
+	Gone string
 	// Missing tells the person how to install the tool.
 	Missing string
 	// Usage is Omarchy's name for this agent in its usage records.
@@ -59,13 +62,20 @@ var All = []Agent{
 		},
 		NewID: claude.NewID,
 		Login: []string{"auth", "login", "--claudeai"}, Logout: []string{"auth", "logout"}, Status: []string{"auth", "status"},
+		Gone:    "No conversation found",
 		Missing: "Install Claude Code from the Omarchy menu: Install > AI > CLI.",
 	},
 	{
 		Key: "chatgpt", Name: "ChatGPT", Command: "codex", Usage: "codex",
 		Start: func(o provider.Options) (provider.Session, error) { return some(codex.Start(o)) },
-		Args:  func(c CLI) []string { return codex.CLIArgs(c.Resume, c.Model, c.Mode) },
+		Args: func(c CLI) []string {
+			if c.Resume == "" && c.Used {
+				return append([]string{"resume", "--last"}, codex.CLIArgs("", c.Model, c.Mode)...)
+			}
+			return codex.CLIArgs(c.Resume, c.Model, c.Mode)
+		},
 		Login: []string{"login"}, Logout: []string{"logout"}, Status: []string{"login", "status"},
+		Gone:    "No saved session found",
 		Missing: "Install Codex from the Omarchy menu: Install > AI > CLI.",
 	},
 	{
