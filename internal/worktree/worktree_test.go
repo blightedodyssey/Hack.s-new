@@ -297,6 +297,23 @@ func TestMoved(t *testing.T) {
 	if get(t, now, "x.txt") != "x\n" {
 		t.Error("the change did not arrive")
 	}
+	// A copy that was removed is made again in the same folder.
+	if err := moved.Remove(true); err != nil {
+		t.Fatal(err)
+	}
+	tr.Root = root
+	if moved, err = tr.Moved(now); err != nil || moved.Root != now {
+		t.Fatalf("%+v %v", moved, err)
+	}
+	data := strings.Split(tr.Path, "/worktrees/")[0]
+	again, err := Planned(now, moved.Base, data, session, "claude").InPlaceOf(moved).Create()
+	if err != nil || again.Path != tr.Path {
+		t.Errorf("made again at %s, not %s (%v)", again.Path, tr.Path, err)
+	}
+	odd := Tree{Path: "/home/me/other"}
+	if p := Planned(now, moved.Base, data, session, "claude"); p.InPlaceOf(odd) != p {
+		t.Error("a damaged session file decides where a copy is made")
+	}
 }
 
 func TestStrays(t *testing.T) {

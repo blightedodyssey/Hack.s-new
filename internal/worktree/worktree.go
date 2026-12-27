@@ -134,6 +134,17 @@ func Planned(root, base, data, session, name string) Tree {
 	}
 }
 
+// InPlaceOf returns the planned copy in the folder of an earlier one. That is
+// where the agent looks for its conversation, also after the project moved.
+func (t Tree) InPlaceOf(old Tree) Tree {
+	at := t
+	at.Path = old.Path
+	if !at.made() {
+		return t
+	}
+	return at
+}
+
 // slug names the folder that holds all copies of one project.
 func slug(root string) string {
 	sum := sha256.Sum256([]byte(root))
@@ -161,11 +172,15 @@ func real(p string) string {
 // Create makes a copy of the project for one agent, from a commit that Start
 // returned. When it fails, it leaves nothing behind.
 func Create(root, base, data, session, name string) (Tree, error) {
-	t := Planned(root, base, data, session, name)
+	return Planned(root, base, data, session, name).Create()
+}
+
+// Create makes a planned copy.
+func (t Tree) Create() (Tree, error) {
 	if both := t.Root + t.Path; !utf8.ValidString(both) || strings.Contains(both, "\n") {
 		return Tree{}, fmt.Errorf("the name of a folder in %q can't be saved, so there can't be a copy of it. Rename it to use copies", both)
 	}
-	r, err := open(root)
+	r, err := open(t.Root)
 	if err != nil {
 		return Tree{}, err
 	}
@@ -234,7 +249,8 @@ func gitFile(dir string) string {
 }
 
 // Moved connects the copy with its project again, after the person moved the
-// project to another folder.
+// project to another folder. A copy that is not there now only gets the new
+// name, so that it can be made again.
 func (t Tree) Moved(root string) (Tree, error) {
 	root, err := Root(root)
 	if err != nil {
@@ -242,6 +258,9 @@ func (t Tree) Moved(root string) (Tree, error) {
 	}
 	moved := t
 	moved.Root = root
+	if !isDir(t.Path) {
+		return moved, nil
+	}
 	c, err := moved.open()
 	if err != nil {
 		return t, fmt.Errorf("the copy at %s does not belong to %s: %w", t.Path, root, err)
