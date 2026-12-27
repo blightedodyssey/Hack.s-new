@@ -15,6 +15,10 @@
 //	"stuck"        stops reading and ignores requests to end
 //	"withdraw"     asks, then takes the question back
 //	"broken"       sends messages that are not what they should be
+//	"serve"        starts a command and leaves it running
+//	"build"        starts one and works until it is stopped, but the command
+//	               goes on after that
+//	"form"         an MCP server wants a form filled in
 //	"signout"      reports that the account is signed out
 //	"fail"         ends with an error
 //
@@ -23,6 +27,7 @@
 //	"background"   starts work and ends the turn. Then it starts a turn by
 //	               itself and works for 5s, or as long as "background 1m" says
 //	"helper"       a helper asks to run a command after the turn has ended
+//	"address"      an MCP server wants the person to open an address
 //	"retry"        tries three times to reach a busy server, then answers
 //	"/compact"     shortens the conversation
 //	"/clear"       begins a new one
@@ -36,19 +41,20 @@
 //
 //	"background"   ends the turn, then begins one by itself and works until
 //	               it is stopped
-//	"helper"       ends the turn while a helper still asks to change notes.txt
-//	"tool"         asks to use an external (MCP) tool
+//	"sudden"       like "build", but it is stopped before it tells of the command
+//	"helper"       ends the turn while a helper still asks to change notes.txt;
+//	               a helper that began in auto never asks
+//	"tool"         asks to use a tool of an MCP server
 //	"later"        asks a question and works on until it is answered;
 //	               "later end" ends the turn and leaves the question open
 //	"shell"        asks to start a shell, and again before it types into it
 //	"access"       asks for more access than its sandbox gives
-//	"form"         an external tool wants a form filled in
 //	"compact"      shortens the conversation to make room
 //	"fail"         tries to reconnect, then gives up
 //
 // Environment: FAKE_LOG is a folder where it writes down its arguments and
 // everything it was sent. FAKE_SIGNED_OUT makes it start signed out until its
-// sign-in command has run.
+// sign-in command has run. FAKE_SIGN_IN is how long that takes.
 package fake
 
 import (
@@ -102,6 +108,9 @@ func Main(args []string) int {
 	switch {
 	case has("auth", "login"), has("login") && !has("login", "status"):
 		fmt.Println("Signing in with the stand-in...")
+		if wait, _ := time.ParseDuration(os.Getenv("FAKE_SIGN_IN")); wait > 0 {
+			time.Sleep(wait)
+		}
 		_ = os.WriteFile(signedIn(name), nil, 0o600)
 		return 0
 	case has("auth", "logout"), has("logout"):

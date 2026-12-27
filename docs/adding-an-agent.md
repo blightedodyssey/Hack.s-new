@@ -46,11 +46,15 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 - `Forgot` says that the person began a new conversation in the tool itself, such as with `/clear`.
 - `Status` says what the tool waits for, such as a busy server. Whatever comes next replaces it.
 - `Limits` replaces the limits before it, so send all of them each time.
+- `Behind` lists the commands and helpers that go on without a turn. Send it whenever that changes, also when nothing is left. The tile shows them, and quitting asks about them.
+- `Renew` has the window start the tool again with the same conversation. Send it when only that does what the person chose, such as ending a command.
+- Set `Once` on a `Notice` that the tool repeats at every start.
+- `TextDone` without a text takes back what the deltas built up.
 
 ### What the window asks for
 
 - `Send` starts a turn. If the prompt can't be sent, return the error and end the turn as well, or the tile works forever.
-- `Interrupt` stops the turn. When the tool has stopped, send `TurnEnded` with `Interrupted`. Without a turn there is nothing to do and no error.
+- `Interrupt` stops the turn, its helpers and the commands it began. When the tool has stopped, send `TurnEnded` with `Interrupted`. What an earlier turn left running goes on. Without a turn, `Interrupt` ends that too, and when nothing runs it is no error.
 - `Approve` and `Reply` answer once. For an id that does not wait, or no longer does, return `provider.ErrStale` and send the tool nothing.
 - `SetMode` changes the mode. The tile shows the new one only after `ModeChanged`. If the tool refuses, send it with the mode that still holds and the reason in `Refused`. `SetModel` and `ModelChanged` work the same way.
 - `ID` returns what the tool needs to open the conversation again, or "" while there is nothing to open.
@@ -58,7 +62,8 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 ### Rules that tests can't check for you
 
 - Pass the mode on every start, and make `ask` really ask. Find out what the tool allows without a question in that mode, and write it in `docs/settings.md`.
-- Every request from the tool needs an answer. Refuse what you don't know. Never approve it.
+- Every request from the tool needs an answer. Refuse what you don't know, and say so with `provider.NotShown`. Never approve it.
+- Look at what is still running after a stop. Tools leave commands behind, and some don't say so.
 - Put everything that would happen in `Approval.Subject` and `Diff`. Don't shorten or clean it: the window makes hidden characters visible. Use `provider.Place` for file names, so a file outside the agent's folder stands out.
 - If the tool said too little to know what a yes would do, set `OnlyNo`. Then only no is offered.
 - Set `Approval.Session` only if the tool can really limit a yes to this session. It says what such a yes covers.

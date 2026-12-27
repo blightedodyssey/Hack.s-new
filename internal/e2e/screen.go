@@ -14,6 +14,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/blightedodyssey/hack.s/internal/canvas"
+	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/term"
 	"github.com/blightedodyssey/hack.s/internal/theme"
 )
@@ -30,7 +31,16 @@ func Open(cmd *exec.Cmd, w, h int) (*Screen, error) {
 }
 
 // OpenTap is Open with a look at every byte the program writes.
+//
+// The program is like one in a tile, and everything it starts would end with
+// it. So that a test can see what it leaves running, it is started without the
+// tile's mark. Whoever opens it has to look for that.
 func OpenTap(cmd *exec.Cmd, w, h int, out func([]byte)) (*Screen, error) {
+	env, err := exec.LookPath("env")
+	if err != nil {
+		return nil, err
+	}
+	cmd.Path, cmd.Args = env, append([]string{env, "-u", procs.Variable, cmd.Path}, cmd.Args[1:]...)
 	p := theme.Warm()
 	t, err := term.Start(term.Options{
 		Cmd: cmd, W: w, H: h, Fg: p.Text, Bg: p.Bg, Changed: func() {}, TapOut: out,

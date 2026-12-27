@@ -150,7 +150,7 @@ func TestForSession(t *testing.T) {
 		{name: "two parts of a command", tool: "Bash", suggestions: allow(`{"toolName":"Bash","ruleContent":"make"},{"toolName":"Bash","ruleContent":"ls *"}`),
 			rules: []rule{{"Bash", "make"}, {"Bash", "ls *"}}, covers: "Bash: make, Bash: ls *"},
 		{name: "a whole tool", tool: "mcp__db__list", suggestions: allow(`{"toolName":"mcp__db__list"}`),
-			rules: []rule{{"mcp__db__list", ""}}, covers: "every use of mcp__db__list"},
+			rules: []rule{{"mcp__db__list", ""}}, covers: "every use of db: list"},
 		{name: "reading elsewhere", tool: "Read", suggestions: allow(`{"toolName":"Read","ruleContent":"//etc/**"}`),
 			rules: []rule{{"Read", "//etc/**"}}, covers: "Read: //etc/**"},
 		{name: "an edit", tool: "Edit", input: `{"file_path":"` + dir + `/x"}`, suggestions: mode,

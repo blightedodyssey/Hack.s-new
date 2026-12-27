@@ -138,6 +138,8 @@ func (p *pane) status() (string, bool) {
 		return "stopped", true
 	case p.cli:
 		return "its own CLI", false
+	case len(p.behind) > 0:
+		return fmt.Sprintf("ready · %d still running", len(p.behind)), false
 	}
 	return "ready", false
 }
@@ -298,6 +300,11 @@ func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 			s = append(s, canvas.Span{Text: " · Esc stops", Style: muted})
 		}
 		below = append(below, s)
+	}
+	if p.state == ready && len(p.behind) > 0 {
+		end := " · " + a.leaderName() + " " + a.keyFor("stop") + " stops it"
+		s := "Still runs " + p.running()
+		below = append(below, canvas.Line{{Text: canvas.Truncate(s, max(12, r.W-canvas.Width(end))), Style: canvas.Style{Fg: pal.accent}}, {Text: end, Style: muted}})
 	}
 	if card := a.card(p, r.W); len(card) > 0 {
 		below = append(below, card...)

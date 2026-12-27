@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"slices"
 	"strings"
@@ -22,6 +23,7 @@ type codex struct {
 	turns   map[string]*codexTurn        // what is running, by thread
 	agreed  map[string]bool              // what the person allowed for the session
 	auto    bool                         // Codex's own reviewer decides, not the person
+	loose   bool                         // the helper began in auto, and keeps that
 }
 
 const (
@@ -327,7 +329,7 @@ func (t *codexTurn) command(command string) (step, ask obj) {
 	return step, obj{
 		"kind": "command", "itemId": step["id"], "environmentId": "local", "command": step["command"], "cwd": cwd,
 		"commandActions": []obj{{"type": "unknown", "command": command}}, "reason": "It is needed to check the work.",
-		"availableDecisions": []any{"accept", "cancel"},
+		"availableDecisions": []any{"accept", obj{"acceptWithExecpolicyAmendment": obj{"execpolicy_amendment": []string{"/bin/bash", "-lc", command}}}, "cancel"},
 	}
 }
 
@@ -449,6 +451,19 @@ func (t *codexTurn) play(p string) (status string, e any) {
 		t.say("Form " + string(b))
 	case "slow":
 		return t.onAndOn(p)
+	case "serve", "build", "sudden":
+		// Neither the end of a turn nor a stop ends the command. For a moment
+		// it runs already, and Codex has not told of it.
+		if i, _ := t.command("sleep 3600"); first != "sudden" {
+			t.item("started", i)
+		}
+		if err := exec.Command("sleep", "3600").Start(); err != nil {
+			return t.failed(err.Error(), "other")
+		}
+		if first != "serve" {
+			return t.onAndOn(p)
+		}
+		t.say("The server runs.")
 	case "background":
 		t.say("I will go on in the background.")
 		go t.goOn()
@@ -456,6 +471,8 @@ func (t *codexTurn) play(p string) (status string, e any) {
 		t.step(obj{"id": "sub-" + t.id, "type": "subAgentActivity", "kind": "started", "agentPath": "/root/helper_one", "agentThreadId": helperThread})
 		t.mu.Lock()
 		h := t.begin(helperThread)
+		t.loose = t.loose || t.auto
+		h.auto = t.loose
 		t.mu.Unlock()
 		go h.run("", h.help)
 		t.say("A helper works on it.")
@@ -480,7 +497,9 @@ func (t *codexTurn) play(p string) (status string, e any) {
 		t.say("Still here.")
 	case "fail":
 		for i := range 2 {
-			t.tell("error", obj{"willRetry": true, "error": obj{"message": fmt.Sprintf("Reconnecting... %d/2", i+1), "codexErrorInfo": obj{"responseStreamDisconnected": obj{"httpStatusCode": nil}}}})
+			// The message that was cut off begins again, under another id.
+			t.tell("item/agentMessage/delta", obj{"itemId": fmt.Sprintf("cut-%d", i), "delta": "I was about to"})
+			t.tell("error", obj{"willRetry": true, "error": obj{"message": fmt.Sprintf("Reconnecting... %d/2", i+1), "additionalDetails": "stream closed", "codexErrorInfo": obj{"responseStreamDisconnected": obj{"httpStatusCode": nil}}}})
 			pause()
 		}
 		return t.failed("stream disconnected before completion", "other")

@@ -51,6 +51,8 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - A program that was started with an empty environment has no id. Codex starts its MCP servers like that. They end when Codex closes their input. One that ignores this is only left running if Codex itself was killed.
 - Codex and Claude Code can both hand their work to a service that all their windows share. Its processes would carry the id of the tile that happened to start it, and end with that tile. So Codex's own CLI is started with `--no-daemon`, and Claude Code with `CLAUDE_CODE_DISABLE_AGENT_VIEW=1`.
 - An adapter's tool that closes its output has ended for harness, and is stopped if it runs on. Without its messages a question could be missed.
+- A stop has to end the commands too, and the tools' own stop does not. Claude Code lists what is in its background and ends each one when asked. Codex has no such request outside its experimental ones, so harness starts it again with the same conversation. It does that only when a command of the stopped turn is left. Codex does not tell of one that it was just starting, so harness also looks for programs that began during the turn.
+- A helper that Codex began in auto keeps that, whatever the next prompt says. Changing to ask starts Codex again in that case.
 
 ## The copies
 

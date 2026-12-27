@@ -8,10 +8,12 @@
 package codex
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"sync"
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
@@ -30,6 +32,12 @@ type Session struct {
 	spoken   bool
 	turns    map[string]string // the running turn of every thread; helpers have threads of their own
 	busy     bool              // the window was told that a turn runs
+	behind   []provider.Task   // what the window was told goes on without one
+	halted   map[string]bool   // turns that were told to stop
+	last     string            // the newest turn of this conversation
+	before   []int             // the programs that ran when it began
+	loose    bool              // a helper began in auto, and goes on like that
+	renewed  bool              // the window was asked to start Codex again
 	stopping bool              // the person pressed stop and sent nothing since
 	mode     provider.Mode     // what the person chose
 	told     provider.Mode     // what Codex works by, until the next prompt tells it mode
@@ -42,6 +50,7 @@ type Session struct {
 	typed       int    // counts what was typed into running commands
 	compactedIn string // the last turn that shortened the conversation
 	warned      string // the last warning of Codex's reviewer
+	writing     string // id of the message that is not complete yet
 }
 
 // rules is how a mode is told to Codex.
@@ -86,7 +95,7 @@ func newSession(o provider.Options) *Session {
 	}
 	return &Session{
 		o: o, mode: o.Mode, told: o.Mode, model: o.Model,
-		calls: map[int]func(json.RawMessage, string){}, turns: map[string]string{},
+		calls: map[int]func(json.RawMessage, string){}, turns: map[string]string{}, halted: map[string]bool{},
 		pending: map[string]pending{}, steps: map[string]step{}, windows: map[string]provider.Window{},
 	}
 }
@@ -271,6 +280,7 @@ func (s *Session) Send(text string) error {
 	}
 	before := s.told
 	s.busy, s.stopping, s.told = true, false, s.mode
+	s.before = s.p.Helpers()
 	r := rulesFor(s.told)
 	s.mu.Unlock()
 	box := map[string]any{"type": "readOnly", "networkAccess": false}
@@ -324,8 +334,13 @@ func (s *Session) started(thread, turn string) {
 	s.mu.Lock()
 	s.turns[thread] = turn
 	byItself := thread == s.thread && !s.busy
+	if byItself {
+		s.before = s.p.Helpers()
+	}
 	if thread == s.thread {
-		s.busy, s.spoken = true, true
+		s.busy, s.spoken, s.last = true, true, turn
+	} else if s.told == provider.Auto {
+		s.loose = true
 	}
 	stopping := s.stopping
 	s.mu.Unlock()
@@ -353,29 +368,119 @@ func (s *Session) guard(thread, turn string) {
 }
 
 func (s *Session) stop(thread, turn string) error {
+	s.mu.Lock()
+	s.halted[turn] = true
+	s.mu.Unlock()
 	return s.call("turn/interrupt", map[string]any{"threadId": thread, "turnId": turn}, nil)
 }
 
-// Interrupt stops everything Codex works on, helpers too. It counts until the
-// next prompt: a turn may only just be starting and have no id yet.
+// Interrupt stops everything Codex works on, helpers too, and takes back what
+// it asked without waiting. When it works on nothing, that is what an earlier
+// turn has left running, such as a server. It counts until the next prompt: a
+// turn may only just be starting and have no id yet.
 func (s *Session) Interrupt() error {
 	s.mu.Lock()
 	s.stopping = true
 	turns := maps.Clone(s.turns)
+	if !s.busy && len(turns) == 0 {
+		for _, st := range s.steps {
+			s.halted[st.turn] = true
+		}
+	}
+	var asked []string
+	for id, p := range s.pending {
+		if p.method == asyncAsk {
+			asked = append(asked, id)
+			delete(s.pending, id)
+		}
+	}
 	s.mu.Unlock()
+	for _, id := range asked {
+		s.p.Emit(provider.Closed{ID: id})
+	}
 	var err error
 	for thread, turn := range turns {
 		err = errors.Join(err, s.stop(thread, turn))
 	}
+	s.renew()
 	return err
+}
+
+// renew has Codex started again when only that does what the person chose:
+// stopping ends a turn but not the commands it began, and a helper that began
+// in auto goes on like that, whatever the next prompt says.
+func (s *Session) renew() bool {
+	s.mu.Lock()
+	why := ""
+	switch {
+	case s.busy || s.renewed:
+	case s.loose && s.mode == provider.Ask:
+		why = "ChatGPT was started again, so that its helpers ask first too."
+	case len(s.turns) == 0 && s.outlived():
+		why = "ChatGPT was started again, because only that ends the commands it was running."
+	}
+	s.renewed = s.renewed || why != ""
+	s.mu.Unlock()
+	if why != "" {
+		s.p.Emit(provider.Renew{Why: why})
+	}
+	return why != ""
+}
+
+// outlived reports whether a command goes on although the person stopped it.
+// Codex never tells of one that it was only just starting, but the computer
+// does. The caller holds the lock.
+func (s *Session) outlived() bool {
+	for _, st := range s.steps {
+		if st.command != "" && s.halted[st.turn] {
+			return true
+		}
+	}
+	return s.halted[s.last] && slices.ContainsFunc(s.p.Helpers(), func(pid int) bool { return !slices.Contains(s.before, pid) })
+}
+
+// running lists the helpers and commands that go on outside the
+// conversation's own turn. The caller holds the lock.
+func (s *Session) running() []provider.Task {
+	var out []provider.Task
+	for thread := range s.turns {
+		if thread != s.thread {
+			out = append(out, provider.Task{What: "a helper"})
+		}
+	}
+	for id, st := range s.steps {
+		if st.command != "" {
+			out = append(out, provider.Task{Step: id, What: plainCommand(st.command)})
+		}
+	}
+	slices.SortFunc(out, func(a, b provider.Task) int { return cmp.Or(cmp.Compare(a.What, b.What), cmp.Compare(a.Step, b.Step)) })
+	return out
+}
+
+// tell lets the window know what goes on although no turn runs.
+func (s *Session) tell() {
+	s.mu.Lock()
+	now := s.running()
+	news := !s.busy && !slices.Equal(now, s.behind)
+	if news {
+		s.behind = now
+	}
+	s.mu.Unlock()
+	if news {
+		s.p.Emit(provider.Behind{Tasks: now})
+	}
 }
 
 // SetModel changes the model for the next prompt.
 func (s *Session) SetModel(m string) error {
 	s.mu.Lock()
 	s.model = m
+	busy := s.busy
 	s.mu.Unlock()
 	s.p.Emit(provider.ModelChanged{Model: m})
+	if busy {
+		s.p.Emit(provider.Notice{Text: "ChatGPT uses this model from your next message on."})
+	}
 	return nil
 }
 
@@ -389,7 +494,9 @@ func (s *Session) SetMode(m provider.Mode) error {
 	s.mu.Unlock()
 	switch {
 	case !later:
-		s.p.Emit(provider.ModeChanged{Mode: m})
+		if !s.renew() {
+			s.p.Emit(provider.ModeChanged{Mode: m})
+		}
 	case m == provider.Ask:
 		s.p.Emit(provider.Notice{Text: "ChatGPT keeps working in auto until this turn ends. Press Esc to stop it now."})
 	default:
@@ -414,7 +521,8 @@ func (s *Session) finish(interrupted bool, e string) {
 	s.busy = false
 	mode, changed := s.mode, s.mode != s.told
 	s.mu.Unlock()
-	if changed {
+	s.tell()
+	if !s.renew() && changed {
 		s.p.Emit(provider.ModeChanged{Mode: mode})
 	}
 	s.p.Emit(provider.TurnEnded{Interrupted: interrupted, Err: e})

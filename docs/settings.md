@@ -40,7 +40,7 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 
 - harness passes the mode every time it starts a tool, and to ChatGPT with every message, so another default in the tool's own settings does not apply. If Claude Code changes its mode by itself, harness puts it back and tells you.
 - **Rules you saved in a tool's own settings still count**, in both modes. A command that Claude Code or Codex was once told to always allow (for Codex in `~/.codex/rules`) runs without a question here too.
-- Claude takes on a new mode at once, ChatGPT with its next turn. Until then the tile shows the old one. Esc stops the turn.
+- Claude takes on a new mode at once, ChatGPT with its next turn. Until then the tile shows the old one. Esc stops the turn. If a helper of ChatGPT still works in auto, changing to `ask` starts ChatGPT again with the same conversation.
 
 ## Keys after the leader
 
@@ -52,7 +52,7 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 | `zoom` | `z` | Zoom this tile, or show all again |
 | `all` | `a` | Write the next message to every agent |
 | `view` | `v` | Switch between the built-in view and the tool's own CLI |
-| `stop` | `s` | Stop what the agent is doing |
+| `stop` | `s` | Stop what the agent is doing. When it isn't working: end the commands and helpers it left running |
 | `model` | `m` | Choose the model |
 | `mode` | `o` | Ask first, or let the provider's reviewer decide |
 | `handoff` | `h` | Hand this agent's work to another |
@@ -79,6 +79,8 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 | Up, Down | Earlier messages |
 | PgUp, PgDn | Scroll the tile, or a long question |
 | Esc | Stop the agent. When it isn't working: take back a message that waits |
+
+A stop also ends the commands that the agent began in this turn. ChatGPT can't end them by itself, so harness then starts it again with the same conversation. A server from an earlier turn goes on. The tile names it, and the leader and `s` end it.
 
 ## Answering a question
 

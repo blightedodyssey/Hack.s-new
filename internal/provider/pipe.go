@@ -55,7 +55,6 @@ type Pipe struct {
 func StartPipe(o Options, args []string) (*Pipe, error) {
 	cmd := exec.Command(o.Command, args...)
 	cmd.Dir, cmd.Env = o.Dir, o.Env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	tool := procs.Mark(cmd)
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -74,7 +73,7 @@ func StartPipe(o Options, args []string) (*Pipe, error) {
 		return nil, err
 	}
 	cmd.Stdout, cmd.Stderr = outW, errW
-	err = cmd.Start()
+	err = tool.Start()
 	outW.Close()
 	errW.Close()
 	if err != nil {
@@ -218,6 +217,10 @@ func (p *Pipe) Write(v any) error {
 	}
 	return nil
 }
+
+// Helpers returns the numbers of the programs that the tool has started and
+// that still run.
+func (p *Pipe) Helpers() []int { return p.tool.Helpers() }
 
 // ErrText is the end of what the tool wrote to its error output, made short.
 func (p *Pipe) ErrText() string {

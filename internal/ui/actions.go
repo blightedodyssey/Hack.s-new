@@ -144,10 +144,15 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 		return nil
 	}
 	// It is told to stop whatever harness believes it is doing.
-	if p.state != working {
+	switch {
+	case p.state == working:
+		if p.stopAt.IsZero() {
+			p.stopAt = time.Now()
+		}
+	case p.unfinished() != "":
+		a.flash("Told " + p.Name + " to stop everything.")
+	default:
 		a.flash("Told " + p.Name + " to stop, though it does not seem to be working.")
-	} else if p.stopAt.IsZero() {
-		p.stopAt = time.Now()
 	}
 	s := p.sess
 	return func() tea.Msg {
@@ -156,6 +161,16 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 		}
 		return nil
 	}
+}
+
+// inTheWay reports whether something would be cut off if the tool ended now,
+// and says what.
+func (a *App) inTheWay(p *pane) bool {
+	s := p.unfinished()
+	if s != "" {
+		a.flash(s + " Stop it first with " + a.leaderName() + " " + a.keyFor("stop") + ".")
+	}
+	return s != ""
 }
 
 // wakeUp does what the card in a tile that is not running offers.
@@ -172,7 +187,7 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		}
 		cmd := exec.Command(p.command, p.Login...)
 		cmd.Dir, cmd.Env = p.dir, a.env
-		stop := p.stop()
+		stop := a.stop(p)
 		gen := p.gen
 		return tea.Sequence(stop, tea.ExecProcess(cmd, func(err error) tea.Msg {
 			// Whatever happened, starting it again shows the real state.
@@ -184,8 +199,7 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 
 // again stops the tool and starts it once it has ended.
 func (a *App) again(p *pane) tea.Cmd {
-	a.keepID(p)
-	stop := p.stop()
+	stop := a.stop(p)
 	gen := p.gen
 	p.loading()
 	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p, gen} })
@@ -217,12 +231,11 @@ func (a *App) newConversation(p *pane) tea.Cmd {
 	if p.state == waiting || p.state == held {
 		return nil
 	}
-	if p.busy() || len(p.asks) > 0 {
-		a.flash(p.Name + " is still working. Stop it first.")
+	if a.inTheWay(p) {
 		return nil
 	}
 	a.unqueue(p)
-	stop := p.stop()
+	stop := a.stop(p)
 	gen := p.gen
 	p.id, p.newID, p.latest, p.used, p.gift = "", false, false, false, nil
 	p.loading()
@@ -246,8 +259,7 @@ func (a *App) switchView(p *pane) tea.Cmd {
 		a.flash("Start it first.")
 		return nil
 	}
-	if p.busy() || len(p.asks) > 0 {
-		a.flash(p.Name + " is still working. Stop it first.")
+	if a.inTheWay(p) {
 		return nil
 	}
 	a.keepID(p)
@@ -262,7 +274,7 @@ func (a *App) switchView(p *pane) tea.Cmd {
 			p.say("Back in the built-in view. " + p.Name + " remembers what was said in its own CLI, but it is not shown here.")
 		}
 	}
-	stop := p.stop()
+	stop := a.stop(p)
 	gen := p.gen
 	p.cli = !p.cli
 	p.loading()
@@ -370,23 +382,20 @@ func (a *App) pickModel(p *pane) {
 	a.open(d)
 }
 
-// askQuit quits, after a question when an agent is in the middle of work.
+// askQuit quits, after a question when that would cut something off.
 func (a *App) askQuit() tea.Cmd {
-	var busy []string
+	var open []string
 	for _, p := range a.panes {
-		if p.busy() || len(p.asks) > 0 {
-			busy = append(busy, p.Name)
+		if s := p.unfinished(); s != "" {
+			open = append(open, s)
 		}
 	}
-	if len(busy) == 0 {
+	if len(open) == 0 {
 		return tea.Quit
 	}
-	verb := " is still working"
-	if len(busy) > 1 {
-		verb = " are still working"
-	}
 	a.open(&dialog{
-		title: strings.Join(busy, " and ") + verb,
+		title: "Quit now?",
+		body:  para(canvas.Style{Fg: a.theme.Muted}, open...),
 		items: []choice{{label: "Stay"}, {label: "Stop and quit", about: "The conversation and the changes so far are kept", value: "quit"}},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "quit" {

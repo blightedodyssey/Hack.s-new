@@ -160,7 +160,12 @@ func (w *world) run(cols, rows int, args ...string) screen {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.t.Cleanup(s.Close)
+	w.t.Cleanup(func() {
+		s.Close()
+		for _, pid := range w.left() { // after a test that failed
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
 	return screen{s, w, cmd}
 }
 
@@ -274,16 +279,14 @@ func (w *world) saved() string {
 	return all.String()
 }
 
-func (w *world) copied() string {
-	out := w.output()
-	i := strings.LastIndex(out, "\x1b]52;c;")
-	if i < 0 {
-		return ""
-	}
-	rest := out[i+7:]
-	rest = rest[:strings.IndexAny(rest, "\x07\x1b")]
-	b, _ := base64.StdEncoding.DecodeString(rest)
-	return string(b)
+// clipboard waits until the text was copied last. The window says that it
+// copied something a moment before the terminal gets it.
+func (w *world) clipboard(want string) {
+	w.t.Helper()
+	until(w.t, fmt.Sprintf("%q in the clipboard", want), func() bool {
+		out := w.output()
+		return strings.HasPrefix(out[max(0, strings.LastIndex(out, "\x1b]52;c;")):], "\x1b]52;c;"+base64.StdEncoding.EncodeToString([]byte(want))+"\x07")
+	})
 }
 
 func TestFirstRun(t *testing.T) {
@@ -350,9 +353,7 @@ func TestNothingIsTypedIntoACLI(t *testing.T) {
 	s.say("a message for everyone")
 	s.wait("Copied. Paste it into Antigravity", "You said: a message for everyone", "You are typing in the tile")
 	until(t, "both built-in agents to answer", func() bool { return strings.Count(s.Text(), "You said: a message for everyone") == 2 })
-	if c := w.copied(); c != "a message for everyone" {
-		t.Errorf("the clipboard holds %q", c)
-	}
+	w.clipboard("a message for everyone")
 	// Do everything else that involves that tile.
 	s.leader("s")
 	s.leader("m")
@@ -423,6 +424,69 @@ func TestStopQueueAndCrash(t *testing.T) {
 	w.noneLeft()
 }
 
+// Neither tool ends a command by itself when it is told to stop.
+func TestStopEndsCommands(t *testing.T) {
+	w := newWorld(t).project()
+	s := w.open(200, 50)
+	s.wait("ready")
+	runs := func() (n int) {
+		for _, pid := range w.left() {
+			if b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); string(b) == "sleep\x003600\x00" {
+				n++
+			}
+		}
+		return n
+	}
+	for i, tile := range []string{"1", "2"} {
+		s.leader(tile)
+		s.say("serve")
+		s.wait("The server runs.", "Still runs", "1 still running")
+		s.leader("s")
+		s.gone("Still runs")
+		until(t, "the server to end", func() bool { return runs() == 0 })
+		s.say("build")
+		until(t, "the command to run", func() bool { return runs() == 1 })
+		until(t, "the reply to begin", func() bool { return strings.Count(s.Text(), "Working on it.") == i+1 })
+		s.Press("esc")
+		until(t, "the command to end", func() bool { return runs() == 0 })
+		s.say("still there?")
+		until(t, "an answer", func() bool { return strings.Count(s.Text(), "You said: still there?") == i+1 })
+	}
+	s.wait("ChatGPT was started again, because only that ends")
+	s.quit()
+	w.noneLeft()
+}
+
+// The other tests rely on seeing what is left running.
+func TestLeftoversAreSeen(t *testing.T) {
+	w := newWorld(t)
+	w.binary = filepath.Join(w.home, "leaves-something")
+	w.put(w.binary, "#!/bin/sh\ntrap '' HUP\nsleep 3600 >/dev/null 2>&1 &\n")
+	_ = os.Chmod(w.binary, 0o700)
+	w.run(80, 24).ended()
+	if len(w.left()) != 1 {
+		t.Errorf("%d processes are left, not 1", len(w.left()))
+	}
+}
+
+// A tool that takes its time to end is still ending when the person quits.
+func TestQuitDuringARestart(t *testing.T) {
+	for i, keys := range [][]string{{"r"}, {"r", "ctrl+]", "r"}, {"r", "ctrl+]", "v"}} {
+		w := newWorldIn(t).project()
+		s := w.open(200, 50)
+		s.wait("ready")
+		s.say("stuck")
+		s.wait("I am stuck now.")
+		s.leader(keys...)
+		time.Sleep(time.Duration(i) * 50 * time.Millisecond)
+		s.leader("q")
+		s.ended()
+		if left := w.left(); len(left) != 0 {
+			t.Errorf("%v: %d processes are left", keys, len(left))
+		}
+	}
+}
+
 func TestStuckToolsAreEnded(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(200, 50)
@@ -434,7 +498,7 @@ func TestStuckToolsAreEnded(t *testing.T) {
 	until(t, "both to be stuck", func() bool { return strings.Count(s.Text(), "I am stuck now.") == 2 })
 	s.Press("esc")
 	s.leader("q")
-	s.wait("are still working", "Stop and quit")
+	s.wait("Claude is still working.", "ChatGPT is still working.", "Stop and quit")
 	s.Press("2")
 	s.ended()
 	w.noneLeft()
@@ -449,6 +513,10 @@ func TestHangUpAndKill(t *testing.T) {
 			s.say("write kept.txt")
 			// The window can't write anything down any more once it is killed.
 			until(t, "the session to be saved", func() bool { return strings.Contains(w.saved(), "I wrote kept.txt") })
+			s.say("slow") // both go on working when nobody listens any more
+			s.leader("2")
+			s.say("slow")
+			until(t, "both to work", func() bool { return strings.Count(s.Text(), "Working on it.") == 2 })
 			_ = s.cmd.Process.Signal(sig)
 			s.ended()
 			w.noneLeft()
@@ -661,6 +729,19 @@ func TestSignIn(t *testing.T) {
 	}
 }
 
+// Ctrl+C is a signal for everybody in the terminal while a sign-in has it.
+func TestCancelASignIn(t *testing.T) {
+	w := newWorld(t, "FAKE_SIGNED_OUT=1", "FAKE_SIGN_IN=1m").project()
+	s := w.open(200, 50)
+	s.wait("Enter opens Claude's own sign-in")
+	s.Press("enter")
+	s.wait("Signing in with the stand-in")
+	s.Press("ctrl+c")
+	s.wait("Enter opens Claude's own sign-in", "Antigravity CLI (stand-in)")
+	s.quit()
+	w.noneLeft()
+}
+
 func TestHostileOutput(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(200, 50)
@@ -768,9 +849,7 @@ func TestMouse(t *testing.T) {
 	x, y, _ := s.Find("copy these words")
 	s.Drag(x+5, y, x+9, y)
 	s.wait("Copied.")
-	if c := w.copied(); c != "these" {
-		t.Errorf("copied %q", c)
-	}
+	w.clipboard("these")
 	x, y, _ = s.Find("Ready when you are.")
 	s.Click(x, y)
 	s.wait("ChatGPT ›")

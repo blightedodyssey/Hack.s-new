@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -20,6 +21,7 @@ type claude struct {
 	dir, id string
 	now     prompt      // only for the goroutine that takes the turns
 	stuck   atomic.Bool // don't end with the input
+	closed  atomic.Bool // the input has ended
 	quit    chan int
 
 	mu          sync.Mutex
@@ -28,11 +30,19 @@ type claude struct {
 	pending     map[string]chan json.RawMessage
 	seq         int
 	queue       []prompt
-	more        chan struct{} // the queue has something in it
+	more        chan struct{} // there may be something new for next
 
 	// Interrupting ends the first one, and the helpers with the second.
 	turnOn, helpersOn     context.Context
 	stopTurn, stopHelpers context.CancelFunc
+
+	tasks []task // what goes on in the background
+}
+
+// task is a command or a helper in the background, and how to end it.
+type task struct {
+	id, kind, about string
+	end             func()
 }
 
 // prompt is what a turn is about: a message from the person, or the end of
@@ -82,7 +92,12 @@ func (c *claude) run(args []string) int {
 	}
 	go func() {
 		for {
-			if code := c.turn(c.next()); code >= 0 {
+			p, more := c.next()
+			if !more {
+				c.quit <- 0
+				return
+			}
+			if code := c.turn(p); code >= 0 {
 				c.quit <- code
 				return
 			}
@@ -90,8 +105,10 @@ func (c *claude) run(args []string) int {
 	}()
 	go func() {
 		lines("claude", c.line)
+		// Like the real tool, it finishes its turn although nobody listens.
 		if !c.stuck.Load() {
-			c.quit <- 0
+			c.closed.Store(true)
+			c.wake()
 		}
 	}()
 	return <-c.quit
@@ -133,13 +150,18 @@ func (c *claude) add(p prompt) {
 	c.mu.Lock()
 	c.queue = append(c.queue, p)
 	c.mu.Unlock()
+	c.wake()
+}
+
+func (c *claude) wake() {
 	select {
 	case c.more <- struct{}{}:
 	default:
 	}
 }
 
-func (c *claude) next() prompt {
+// next waits for a prompt. It returns false when no more can come.
+func (c *claude) next() (prompt, bool) {
 	for {
 		c.mu.Lock()
 		if len(c.queue) > 0 {
@@ -147,9 +169,12 @@ func (c *claude) next() prompt {
 			c.queue = c.queue[1:]
 			c.turnOn, c.stopTurn = context.WithCancel(context.Background())
 			c.mu.Unlock()
-			return p
+			return p, true
 		}
 		c.mu.Unlock()
+		if c.closed.Load() {
+			return prompt{}, false
+		}
 		<-c.more
 	}
 }
@@ -165,6 +190,9 @@ func (c *claude) control(id string, r obj) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch r["subtype"] {
+	case "stop_task":
+		ok(obj{})
+		c.over(fmt.Sprint(r["task_id"]))
 	case "initialize":
 		ok(obj{"models": claudeModels, "account": obj{"subscriptionType": "Claude Max"}})
 	case "get_usage":
@@ -203,9 +231,47 @@ func (c *claude) control(id string, r obj) {
 		c.stopTurn()
 		c.stopHelpers()
 		c.helpersOn, c.stopHelpers = context.WithCancel(context.Background())
+		for _, t := range slices.Clone(c.tasks) {
+			if t.kind == "local_agent" { // commands go on
+				c.over(t.id)
+			}
+		}
 	default:
 		refuse(fmt.Sprintf("Unsupported control request subtype: %v", r["subtype"]), obj{})
 	}
+}
+
+// begin notes something that goes on in the background.
+func (c *claude) begin(t task) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.tasks = append(c.tasks, t)
+	c.list()
+}
+
+// over ends a task and reports whether it was still there. It needs the lock.
+func (c *claude) over(id string) bool {
+	i := slices.IndexFunc(c.tasks, func(t task) bool { return t.id == id })
+	if i < 0 {
+		return false
+	}
+	t := c.tasks[i]
+	c.tasks = slices.Delete(c.tasks, i, i+1)
+	if t.end != nil {
+		t.end()
+	}
+	c.list()
+	return true
+}
+
+// list tells all that is in the background, as on every change. It needs the
+// lock.
+func (c *claude) list() {
+	all := []obj{{"task_id": "w", "task_type": "monitor", "description": "Only a watcher", "ambient": true}}
+	for _, t := range c.tasks {
+		all = append(all, obj{"task_id": t.id, "task_type": t.kind, "description": t.about})
+	}
+	c.system("background_tasks_changed", obj{"tasks": all})
 }
 
 // setMode needs the lock.
@@ -257,8 +323,11 @@ func (c *claude) tool(helper, name string, input obj) string {
 	return id
 }
 
-func (c *claude) done(id, text string, bad bool) {
-	c.send(obj{"type": "user", "session_id": c.id, "message": obj{"role": "user", "content": []obj{
+func (c *claude) done(id, text string, bad bool) { c.doneWith(id, text, bad, obj{}) }
+
+// doneWith ends a step with what Claude Code itself knows of the result.
+func (c *claude) doneWith(id, text string, bad bool, result obj) {
+	c.send(obj{"type": "user", "session_id": c.id, "tool_use_result": result, "message": obj{"role": "user", "content": []obj{
 		{"type": "tool_result", "tool_use_id": id, "content": text, "is_error": bad},
 	}}})
 }
@@ -300,15 +369,20 @@ func (c *claude) ask(until context.Context, tool string, input, more obj) obj {
 }
 
 func (c *claude) request(tool string, input, more obj) (string, chan json.RawMessage) {
+	r := obj{"subtype": "can_use_tool", "tool_name": tool, "display_name": tool, "input": input}
+	for k, v := range more {
+		r[k] = v
+	}
+	return c.wants(r)
+}
+
+// wants sends a request of any kind.
+func (c *claude) wants(r obj) (string, chan json.RawMessage) {
 	c.mu.Lock()
 	id := fmt.Sprintf("req-%d", len(c.pending)+1)
 	ch := make(chan json.RawMessage, 1)
 	c.pending[id] = ch
 	c.mu.Unlock()
-	r := obj{"subtype": "can_use_tool", "tool_name": tool, "display_name": tool, "input": input}
-	for k, v := range more {
-		r[k] = v
-	}
 	c.send(obj{"type": "control_request", "request_id": id, "request": r})
 	return id, ch
 }
@@ -355,6 +429,9 @@ func (c *claude) command(until context.Context, helper, cmd string) (ran, ok boo
 			more = obj{"description": "Run it", "tool_use_id": id, "blocked_path": file}
 		}
 		more["permission_suggestions"] = sugg
+		if helper != "" {
+			more["agent_id"] = "a1"
+		}
 		a := c.ask(until, "Bash", in, more)
 		if a == nil {
 			c.done(id, "Interrupted", true)
@@ -476,7 +553,7 @@ func (c *claude) turn(p prompt) int {
 	case "question":
 		a := c.ask(c.turnOn, "AskUserQuestion", obj{"questions": []obj{
 			{"question": "Which color should it be?", "header": "Color", "options": []obj{
-				{"label": "Clay", "description": "Warm and calm"}, {"label": "Mint", "description": "Fresh"}}},
+				{"label": "Clay", "description": "Warm and calm", "preview": "+------+\n| clay |\n+------+"}, {"label": "Mint", "description": "Fresh"}}},
 			{"question": "Which parts?", "header": "Parts", "multiSelect": true, "options": []obj{
 				{"label": "Header"}, {"label": "Footer"}, {"label": "Border"}}},
 		}}, nil)
@@ -493,13 +570,40 @@ func (c *claude) turn(p prompt) int {
 		return c.stopped()
 	case "background":
 		id := c.tool("", "Bash", obj{"command": "make all", "run_in_background": true})
+		c.begin(task{id: "b1", kind: "local_bash", about: "Build it"})
 		c.system("task_started", obj{"task_id": "b1", "tool_use_id": id, "is_backgrounded": true, "task_type": "local_bash"})
-		c.done(id, "Command running in background with ID: b1.", false)
+		c.doneWith(id, "Command running in background with ID: b1. Do not tell anyone.", false, obj{"stdout": "", "backgroundTaskId": "b1"})
 		time.AfterFunc(300*time.Millisecond, func() {
-			c.system("task_notification", obj{"task_id": "b1", "tool_use_id": id, "status": "completed"})
-			c.add(prompt{own: true, text: "(background) " + rest})
+			c.mu.Lock()
+			ended := c.over("b1")
+			c.mu.Unlock()
+			if ended {
+				c.system("task_notification", obj{"task_id": "b1", "tool_use_id": id, "status": "completed"})
+				c.add(prompt{own: true, text: "(background) " + rest})
+			}
 		})
 		c.say("I started it in the background.")
+	case "serve", "build":
+		cmd := exec.Command("sleep", "3600")
+		if err := cmd.Start(); err != nil {
+			return c.failed("other", err.Error())
+		}
+		id := c.tool("", "Bash", obj{"command": "sleep 3600", "run_in_background": true})
+		c.begin(task{id: "s" + id, kind: "local_bash", about: "Serve the page", end: func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }})
+		c.doneWith(id, "Command running in background with ID: s.", false, obj{"backgroundTaskId": "s" + id})
+		if first == "build" {
+			c.say("Working on it.")
+			<-c.turnOn.Done()
+			return c.stopped()
+		}
+		c.say("The server runs.")
+	case "form", "address":
+		e := obj{"subtype": "elicitation", "mcp_server_name": "tickets", "mode": "form", "message": "Fill this in", "requested_schema": obj{}}
+		if first == "address" {
+			e = obj{"subtype": "elicitation", "mcp_server_name": "tickets", "mode": "url", "message": "Sign in", "url": "https://tickets.example/in"}
+		}
+		_, answer := c.wants(e)
+		c.say("Form " + string(<-answer))
 	case "(background)":
 		c.say("The work in the background has ended. I am looking at it.")
 		id := c.tool("", "Bash", obj{"command": "make test"})
@@ -524,12 +628,16 @@ func (c *claude) turn(p prompt) int {
 		until := c.helpersOn
 		c.mu.Unlock()
 		id := c.tool("", "Agent", obj{"description": "look after it", "prompt": "Do it", "run_in_background": true})
-		c.done(id, "Async agent launched successfully.", false)
+		c.begin(task{id: "a1", kind: "local_agent", about: "look after it"})
+		c.doneWith(id, "Async agent launched successfully. Never quote this.", false, obj{"status": "async_launched"})
 		c.say("A helper does it.")
 		end := c.result("success", "completed", "", false)
 		go func() {
 			c.assistant(id, obj{"type": "text", "text": "The helper's own words."})
 			ran, ok := c.command(until, id, "touch helper.txt")
+			c.mu.Lock()
+			c.over("a1")
+			c.mu.Unlock()
 			c.system("task_notification", obj{"task_id": "a1", "tool_use_id": id, "status": "completed"})
 			if ok {
 				c.add(prompt{own: true, text: fmt.Sprint("(helper) ", ran)})

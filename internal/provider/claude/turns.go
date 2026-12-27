@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -48,6 +49,7 @@ func (s *Session) change(do func(*work), end provider.TurnEnded) bool {
 // Send gives Claude a prompt. The prompt has an id, so the result can name it.
 func (s *Session) Send(text string) error {
 	id := NewID()
+	s.tasks.stopping(false)
 	s.change(func(w *work) { w.prompts = append(w.prompts, id) }, provider.TurnEnded{})
 	err := s.p.Write(map[string]any{"type": "user", "uuid": id, "message": map[string]any{"role": "user", "content": text}})
 	if err != nil {
@@ -56,10 +58,17 @@ func (s *Session) Send(text string) error {
 	return err
 }
 
-// Interrupt stops everything: the turn, helpers in the background, and
-// prompts that Claude has not begun with. It is always sent, because Claude
-// may have started something a moment ago.
+// Interrupt stops the turn with all that it started, helpers in the
+// background, and prompts that Claude has not begun with. When Claude works on
+// nothing, it stops what earlier turns have left running, such as a server.
+// It is always sent, because Claude may have started something a moment ago.
 func (s *Session) Interrupt() error {
+	s.work.mu.Lock()
+	busy := s.work.busy()
+	s.work.mu.Unlock()
+	for _, id := range s.tasks.stop(busy) {
+		s.endTask(id)
+	}
 	return s.ask(map[string]any{"subtype": "interrupt", "cancel_queued": true}, func(r reply) {
 		if r.Error != "" {
 			s.p.Emit(provider.Notice{Text: "Claude Code did not stop: " + r.Error, Bad: true})
@@ -75,6 +84,7 @@ func (s *Session) Interrupt() error {
 }
 
 func (s *Session) began() {
+	s.tasks.turn()
 	s.change(func(w *work) { w.running = true }, provider.TurnEnded{})
 }
 
@@ -96,18 +106,17 @@ func (s *Session) result(raw json.RawMessage) {
 	_ = json.Unmarshal(raw, &r)
 	end := provider.TurnEnded{Interrupted: strings.HasPrefix(r.Reason, "aborted")}
 	if !end.Interrupted && (r.IsError || r.Subtype != "success") {
-		subtype := strings.ReplaceAll(strings.TrimPrefix(r.Subtype, "error_"), "_", " ")
-		for _, text := range []string{r.Result, strings.Join(r.Errors, "\n"), s.failure, subtype} {
-			if end.Err = text; text != "" {
-				break
-			}
+		if r.Result == s.said {
+			r.Result = "" // it only repeats the last message
 		}
+		subtype := strings.ReplaceAll(strings.TrimPrefix(strings.TrimPrefix(r.Subtype, "success"), "error_"), "_", " ")
+		end.Err = cmp.Or(r.Result, strings.Join(r.Errors, "\n"), s.failure, subtype)
 	}
 	say := "" // what the end does not tell
 	if end.Err == "" && !end.Interrupted {
 		say = s.failure
 	}
-	s.text, s.failure = "", ""
+	s.text, s.said, s.failure = "", "", ""
 	ended := s.change(func(w *work) {
 		w.running = false
 		if r.Prompts == nil && r.Origin.Kind == "" {

@@ -6,7 +6,10 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -35,4 +38,59 @@ func Work(t testing.TB, pid int) time.Duration {
 	user, _ := strconv.Atoi(string(f[11]))
 	system, _ := strconv.Atoi(string(f[12]))
 	return time.Duration(user+system) * 10 * time.Millisecond
+}
+
+// Running reports whether a program runs that has this text in its command
+// line.
+func Running(text string) bool {
+	all, _ := filepath.Glob("/proc/[0-9]*/cmdline")
+	for _, p := range all {
+		if b, _ := os.ReadFile(p); strings.Contains(strings.ReplaceAll(string(b), "\x00", " "), text) {
+			return true
+		}
+	}
+	return false
+}
+
+// Gone waits until no such program runs any more.
+func Gone(t testing.TB, text string) {
+	t.Helper()
+	for limit := time.Now().Add(20 * time.Second); Running(text); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(limit) {
+			t.Fatalf("%q still runs", text)
+		}
+	}
+}
+
+// Killed runs work in a process of its own, kills that once the command runs
+// that work has started, and waits until the command has ended too.
+func Killed(t *testing.T, command string, work func()) {
+	t.Helper()
+	const inside = "HARNESS_TEST_KILLED"
+	if os.Getenv(inside) != "" {
+		work()
+		time.Sleep(time.Minute)
+	}
+	cmd := exec.Command(os.Args[0], "-test.v", "-test.run=^"+t.Name()+"$")
+	cmd.Env = append(os.Environ(), inside+"=1")
+	var said bytes.Buffer
+	cmd.Stdout, cmd.WaitDelay = &said, time.Second
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(ended) }()
+	for !Running(command) {
+		select {
+		case <-ended:
+			if strings.Contains(said.String(), "--- SKIP") {
+				t.Skip("nothing to test: " + said.String())
+			}
+			t.Fatalf("it ended before %q ran: %s", command, &said)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	_ = cmd.Process.Kill()
+	<-ended
+	Gone(t, command)
 }

@@ -45,6 +45,8 @@ Use a small project you could lose, with git and something not committed in it. 
 | Ask Claude to run `sleep 20` in the background and to write a long text | The text goes on while it sleeps, and the tile shows that it works again afterwards. Esc stops it |
 | `Ctrl+]` `o` while ChatGPT works in auto | It says that the turn goes on in auto. The next one asks first |
 | Esc while one works | It stops, and says so |
+| Ask ChatGPT to run `sleep 300`, and press Esc while it runs | It says that ChatGPT was started again. `pgrep -a sleep` finds nothing, and the conversation goes on |
+| Ask each to start a small web server in the background | The tile says "1 still running" and names it. `Ctrl+]` `s` ends it. `Ctrl+]` `q` before that names it and asks |
 | `Ctrl+]` `a`, a question, Enter | Claude and ChatGPT get it. It is copied for Antigravity, and nothing appears there until you paste |
 | `Ctrl+]` `v` on Claude, then again | Its own CLI with the same conversation, then back |
 | `Ctrl+]` `v` on ChatGPT, then again | The same. This has never been tried with a signed-in account |

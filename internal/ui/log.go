@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -202,6 +203,13 @@ func (p *pane) find(kind, id string) *entry {
 		}
 	}
 	return nil
+}
+
+// drop takes an entry back.
+func (p *pane) drop(kind, id string) {
+	if e := p.find(kind, id); e != nil {
+		p.log = slices.DeleteFunc(p.log, func(x *entry) bool { return x == e })
+	}
 }
 
 func (p *pane) lastReply() string   { return p.newest("text") }

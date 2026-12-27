@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
+	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
@@ -264,6 +266,63 @@ func TestRealWorkInTheBackground(t *testing.T) {
 	_ = r.Send("still there?")
 	if ev, end := r.end(t); last(ev) != "fine" || count[provider.TurnStarted](ev) != 1 || end != (provider.TurnEnded{}) {
 		t.Errorf("%q, %+v", last(ev), end)
+	}
+}
+
+// Claude Code's own stop leaves commands in the background alone.
+func TestRealStopEndsCommands(t *testing.T) {
+	const command = "sleep 302.7"
+	r, m := realClaude(t)
+	begin := line{call: "Bash", args: map[string]any{"command": command, "description": "Wait", "run_in_background": true}}
+	for name, then := range map[string]line{"after the turn": {text: "begun"}, "during the turn": {text: strings.Repeat("word ", 90), slow: true}} {
+		m.will(begin, then)
+		_ = r.Send("begin")
+		if then.slow {
+			r.said(t, "word word")
+		} else if ev, _ := r.end(t); !slices.Equal(left(ev), []provider.Task{{What: "Wait"}}) || !slices.Equal(outputs(ev), []string{"It goes on in the background."}) {
+			t.Errorf("%s: left %+v, said %q", name, left(ev), outputs(ev))
+		}
+		if !testkit.Running(command) {
+			t.Fatalf("%s: the command does not run", name)
+		}
+		_ = r.Interrupt()
+		runs, works := true, then.slow
+		faketest.Until(t, r, "the end of the command and the turn", func(e provider.Event) bool {
+			switch e := e.(type) {
+			case provider.Behind:
+				runs = e.Tasks != nil
+			case provider.TurnEnded:
+				works = false
+			}
+			return !runs && !works
+		})
+		testkit.Gone(t, command)
+	}
+	m.will(line{text: "fine"})
+	_ = r.Send("still there?")
+	if ev, end := r.end(t); last(ev) != "fine" || end != (provider.TurnEnded{}) {
+		t.Errorf("%q, %+v", last(ev), end)
+	}
+}
+
+// Claude Code alone would finish its turn when harness was killed.
+func TestRealKilledHarness(t *testing.T) {
+	const command = "timeout 303.7 tail -f /dev/null"
+	testkit.Killed(t, command, func() {
+		r, m := realClaude(t)
+		m.will(bash(command))
+		_ = r.Send("begin")
+		_ = r.Approve(faketest.Next[provider.Approval](t, r).ID, provider.Allow)
+	})
+}
+
+func TestRealHelperAsks(t *testing.T) {
+	r, m := realClaude(t)
+	m.will(line{call: "Agent", args: map[string]any{"description": "look after it", "prompt": "Do it", "subagent_type": "general-purpose", "run_in_background": true}},
+		line{text: "begun"}, bash("touch helper.txt"))
+	_ = r.Send("begin")
+	if a := faketest.Next[provider.Approval](t, r); a.Subject != "touch helper.txt" || a.Reason != "A helper agent asks for this." {
+		t.Errorf("%+v", a)
 	}
 }
 

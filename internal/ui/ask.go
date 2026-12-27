@@ -307,6 +307,11 @@ func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line) {
 			l = append(l, canvas.Span{Text: "  " + textsafe.Line(o.About), Style: muted})
 		}
 		add(wrap(l, w, canvas.Width(mark))...)
+		if o.Preview != "" {
+			for _, r := range plainRows(o.Preview, w-2, muted) {
+				add(append(canvas.Line{{Text: "  "}}, r...))
+			}
+		}
 	}
 	return title, body
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
@@ -141,22 +142,12 @@ func (a *App) Close() []string {
 	defer func() { a.held.Release() }()
 	// First of all, in case the rest is interrupted.
 	a.save()
-	var wg sync.WaitGroup
 	for _, p := range a.panes {
-		s, t := p.sess, p.tile
-		p.cutOff()
-		_ = a.keepID(p)
-		p.sess, p.tile = nil, nil
-		if s != nil {
-			wg.Go(s.Close)
-		}
-		if t != nil {
-			wg.Go(func() { t.Close(1500 * time.Millisecond) })
-		}
+		a.stop(p)
 	}
-	wg.Wait()
-	// Files may still be on their way into a folder. What came of it matters
-	// for the copies.
+	a.ending.Wait()
+	// A tool may only just be starting, and files may still be on their way
+	// into a folder. What came of that matters for the copies.
 	for _, m := range a.errands.finish() {
 		a.settle(m)
 	}
@@ -164,7 +155,9 @@ func (a *App) Close() []string {
 	if x == nil {
 		return nil
 	}
+	procs.EndSession(x.ID)
 
+	var wg sync.WaitGroup
 	left := make([]string, len(a.panes))
 	for i, p := range a.panes {
 		if p.tree != nil {
@@ -190,9 +183,21 @@ func (a *App) Close() []string {
 	return append(said, "Open this again with: "+brand.Name+" resume "+x.ID)
 }
 
+// Abandon ends every agent at once, for a person who does not want to wait for
+// Close.
+func (a *App) Abandon() {
+	if a.sess != nil {
+		procs.KillSession(a.sess.ID)
+	}
+}
+
 // settle takes in the result of an errand after the window has closed.
 func (a *App) settle(m tea.Msg) {
 	switch m := m.(type) {
+	case startedMsg:
+		if m.sess != nil {
+			m.sess.Close()
+		}
 	case copiesMsg:
 		for p, at := range m.there {
 			p.tree = &at.tree

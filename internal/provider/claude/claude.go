@@ -38,11 +38,13 @@ type Session struct {
 	control   map[string]func(reply)
 	windows   map[string]provider.Window
 
-	work work
+	work  work
+	tasks tasks
 
 	// Only the goroutine that reads the messages uses these.
 	text    string // id of the message being written
 	texts   int
+	said    string // the last message of this turn
 	waits   string // what Claude waits for, as last shown
 	failure string // what Claude Code said about a failed request
 }
@@ -346,10 +348,12 @@ func (s *Session) message(raw json.RawMessage) {
 		Event     json.RawMessage `json:"event"`
 		Message   json.RawMessage `json:"message"`
 		Rate      json.RawMessage `json:"rate_limit_info"`
+		Result    struct {
+			Status string `json:"status"`
+			Task   string `json:"backgroundTaskId"`
+		} `json:"tool_use_result"`
 	}
-	if json.Unmarshal(raw, &m) != nil {
-		return
-	}
+	_ = json.Unmarshal(raw, &m) // wrong or missing parts stay empty
 	switch m.Type {
 	case "system":
 		s.system(m.Subtype, raw)
@@ -361,7 +365,7 @@ func (s *Session) message(raw json.RawMessage) {
 	case "assistant":
 		s.assistant(m.Message, m.Parent != "", m.Error)
 	case "user":
-		s.results(m.Message)
+		s.results(m.Message, m.Result.Status == "async_launched" || m.Result.Task != "")
 	case "conversation_reset": // the person typed /clear
 		s.p.Emit(provider.Forgot{})
 	case "result":
@@ -419,6 +423,8 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 		s.p.Emit(provider.Notice{Text: "Claude shortened the earlier conversation to make room."})
 	case "api_retry":
 		s.status(retry(raw))
+	case "background_tasks_changed":
+		s.goesOn(raw)
 	case "informational": // such as why a hook held a prompt back
 		if v.Level != "info" && v.Content != "" { // those are only for its own transcript
 			s.p.Emit(provider.Notice{Text: v.Content})
@@ -528,7 +534,7 @@ func (s *Session) assistant(raw json.RawMessage, nested bool, fail string) {
 				s.newText()
 			}
 			s.p.Emit(provider.TextDone{ID: s.text, Text: b.Text})
-			s.text = ""
+			s.text, s.said = "", b.Text
 		case "tool_use":
 			if b.Name == "AskUserQuestion" {
 				continue
@@ -539,7 +545,9 @@ func (s *Session) assistant(raw json.RawMessage, nested bool, fail string) {
 	}
 }
 
-func (s *Session) results(raw json.RawMessage) {
+// results shows what steps have led to. What Claude Code says about a step
+// that goes on in the background is a note for Claude, not for the person.
+func (s *Session) results(raw json.RawMessage, goesOn bool) {
 	var m struct {
 		Content json.RawMessage `json:"content"`
 	}
@@ -552,7 +560,11 @@ func (s *Session) results(raw json.RawMessage) {
 	}
 	for _, b := range blocks {
 		if b.Type == "tool_result" {
-			s.p.Emit(provider.ToolDone{ID: b.ToolUse, OK: !b.IsError, Output: contentText(b.Content)})
+			out := contentText(b.Content)
+			if goesOn {
+				out = "It goes on in the background."
+			}
+			s.p.Emit(provider.ToolDone{ID: b.ToolUse, OK: !b.IsError, Output: out})
 		}
 	}
 }

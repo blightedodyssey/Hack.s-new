@@ -89,6 +89,7 @@ func window(t *testing.T, w, h, n int) *bench {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = a.saver.wait() }) // before the folder is removed that it writes to
 	b := &bench{t, a, time.Now()}
 	a.clock = func() time.Time { return b.time }
 	a.after = func(time.Duration, func() tea.Msg) tea.Cmd { return nil } // time does not pass by itself
@@ -329,6 +330,77 @@ func TestAnswerRules(t *testing.T) {
 	})
 }
 
+// What a tool goes on with after its turn is on the screen, and nothing ends
+// it unasked.
+func TestStillRuns(t *testing.T) {
+	b := window(t, 130, 44, 1)
+	p := b.panes[0]
+	b.event(0, provider.TurnStarted{})
+	b.event(0, provider.ToolStarted{ID: "s", Title: "Run npm run dev"})
+	b.event(0, provider.ToolStarted{ID: "x", Title: "Never finished"})
+	b.event(0, provider.Behind{Tasks: []provider.Task{{Step: "s", What: "npm run \x1b[31mdev"}}})
+	b.hides("Still runs") // the turn itself is what runs
+	b.event(0, provider.TurnEnded{})
+	if s, x := p.find("tool", "s").State, p.find("tool", "x").State; s != "running" || x != "failed" {
+		t.Errorf("the server is %s and the other step %s", s, x)
+	}
+	b.shows("ready · 1 still running", "Still runs npm run dev · Ctrl+] s stops it")
+	for _, key := range []string{"n", "v"} {
+		b.keys("ctrl+]")
+		b.write(key)
+		b.shows("Claude still runs npm run dev. Stop it first with Ctrl+] s.")
+	}
+	b.keys("ctrl+]")
+	b.write("q")
+	b.shows("Quit now?", "Claude still runs npm run dev.")
+	b.do(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if told := b.agent(0).told(); told != "" {
+		t.Fatalf("told %q", told)
+	}
+	b.keys("ctrl+]")
+	b.write("s")
+	b.shows("Told Claude to stop everything.")
+	if told := b.agent(0).told(); told != "interrupt" {
+		t.Fatalf("told %q", told)
+	}
+	b.event(0, provider.Behind{Tasks: []provider.Task{{What: "one"}, {What: "a very long command that goes on and on and on"}, {What: "three"}}})
+	b.shows("ready · 3 still running", "Still runs one and 2 more")
+	b.event(0, provider.Behind{})
+	b.hides("till run")
+}
+
+// Some choices only count once the tool has started again. That happens when
+// the turn is over, with the same conversation, and the reason is said.
+func TestStartsAgainForATool(t *testing.T) {
+	b := window(t, 130, 44, 1)
+	p := b.panes[0]
+	s := b.agent(0)
+	b.event(0, provider.TurnStarted{})
+	b.write("later")
+	b.keys("enter")
+	b.event(0, provider.Renew{Why: "Only that ends it."})
+	if s.told() != "" {
+		t.Fatalf("told %q during the turn", s.told())
+	}
+	gen := p.gen
+	b.do(eventsMsg{p: p, gen: gen, sess: s, events: []provider.Event{provider.TurnEnded{}, provider.Notice{Text: "from before"}}})
+	if p.gen == gen || s.told() != "close" || p.id != s.id || p.renew != "" {
+		t.Errorf("gen %d, told %q, id %q", p.gen, s.told(), p.id)
+	}
+	if len(p.queue) != 1 || p.queue[0].text != "later" {
+		t.Errorf("the waiting message: %+v", p.queue)
+	}
+	b.shows("Only that ends it.")
+	b.hides("from before")
+
+	b = window(t, 130, 44, 1)
+	s = b.agent(0)
+	b.event(0, provider.Renew{Why: "Only that ends it."})
+	if s.told() != "close" {
+		t.Errorf("told %q, though no turn runs", s.told())
+	}
+}
+
 // PgDn never moves further than what is visible, in every size of window.
 func TestNoRowIsSkipped(t *testing.T) {
 	for w := 32; w <= 200; w += 28 {
@@ -374,7 +446,7 @@ func TestQuestionsOutliveTheTurn(t *testing.T) {
 	}
 	b.keys("ctrl+]")
 	b.write("q")
-	b.shows("Claude is still working")
+	b.shows("Quit now?", "Claude waits for your answer.")
 	b.do(tea.KeyPressMsg{Code: tea.KeyEscape})
 	b.later(time.Second)
 	b.write("y")
@@ -950,5 +1022,39 @@ func TestWaitingMessagesAreSaved(t *testing.T) {
 	}
 	if (&session.Session{Tiles: []session.Tile{{Waiting: []string{"x"}}}}).Worth() != true {
 		t.Error("a session with only a waiting message is thrown away")
+	}
+}
+
+// What a tool says at every start is said once.
+func TestSaidOnce(t *testing.T) {
+	b := window(t, 130, 44, 1)
+	for range 2 {
+		b.event(0, provider.Notice{Text: "Line 3 of your rules is wrong.", Once: true})
+		b.event(0, provider.Notice{Text: "Again and again."})
+	}
+	if s := b.screen(); strings.Count(s, "Line 3") != 1 || strings.Count(s, "Again and again.") != 2 {
+		t.Error(s)
+	}
+}
+
+// A picture of an option keeps its rows and its spaces.
+func TestPreviewOfAnOption(t *testing.T) {
+	b := window(t, 130, 44, 1)
+	b.event(0, provider.Question{ID: "1", Items: []provider.QuestionItem{{ID: "q", Text: "Which one?", Options: []provider.Option{
+		{Label: "Box", About: "With a border", Preview: "+-----+\n|  a \x1b[2J |\n+-----+"}, {Label: "None"}}}}})
+	b.shows("1 Box  With a border", "  +-----+ ", "  |  a  | ", "2 None")
+}
+
+// A message that was cut off is not left standing beside the whole one.
+func TestCutMessageGoes(t *testing.T) {
+	b := window(t, 130, 44, 1)
+	b.event(0, provider.Text{ID: "1", Delta: "The answ"})
+	b.shows("The answ")
+	b.event(0, provider.TextDone{ID: "1"})
+	b.event(0, provider.TextDone{ID: "never seen"})
+	b.event(0, provider.TextDone{ID: "2", Text: "It is 7."})
+	b.hides("The answ")
+	if b.shows("It is 7."); len(b.panes[0].log) != 1 {
+		t.Errorf("%d entries", len(b.panes[0].log))
 	}
 }

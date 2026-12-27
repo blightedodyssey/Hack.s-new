@@ -58,13 +58,15 @@ type item struct {
 	} `json:"questions"`
 }
 
-// step is what an approval needs to know about a step that is running.
-type step struct{ command, files, diff string }
+// step is a step that is running: the turn it began in, and what an approval
+// needs to know about it.
+type step struct{ turn, command, files, diff, server, tool string }
 
 // turnError says why a turn failed or why Codex tries again.
 type turnError struct {
 	Message string          `json:"message"`
 	Info    json.RawMessage `json:"codexErrorInfo"`
+	Details string          `json:"additionalDetails"`
 }
 
 // signedOut reports whether the sign-in was refused. Codex says so in a word,
@@ -139,8 +141,10 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 		s.mu.Lock()
 		delete(s.turns, v.ThreadID)
 		s.mu.Unlock()
-		if nested {
-			return // this conversation's own turn goes on without it
+		if nested { // this conversation's own turn goes on without it
+			s.tell()
+			s.renew()
+			return
 		}
 		e := ""
 		if v.Turn.Status == "failed" {
@@ -151,12 +155,13 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 		}
 		s.finish(v.Turn.Status == "interrupted", e)
 	case "item/started":
-		s.remember(v.Item)
+		s.remember(v.Item, v.TurnID)
+		s.tell()
 		if title, diff := describe(s.o.Dir, v.Item); title != "" {
 			s.p.Emit(provider.ToolStarted{ID: v.Item.ID, Title: title, Diff: diff, Nested: nested || v.Item.Type == "subAgentActivity"})
 		}
 	case "item/fileChange/patchUpdated":
-		s.remember(item{ID: v.ItemID, Type: "fileChange", Changes: v.Changes})
+		s.remember(item{ID: v.ItemID, Type: "fileChange", Changes: v.Changes}, v.TurnID)
 	case "item/commandExecution/outputDelta":
 		s.p.Emit(provider.ToolOutput{ID: v.ItemID, Delta: v.Delta})
 	case "item/commandExecution/terminalInteraction":
@@ -169,6 +174,7 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 		s.p.Emit(provider.ToolDone{ID: id, OK: true})
 	case "item/completed":
 		s.completed(v.Item, v.TurnID, nested)
+		s.tell()
 	case "serverRequest/resolved":
 		if _, ok := s.take(string(v.RequestID)); ok {
 			s.p.Emit(provider.Closed{ID: string(v.RequestID)})
@@ -184,6 +190,8 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 		}
 	case "warning":
 		s.p.Emit(provider.Notice{Text: v.Message})
+	case "configWarning":
+		s.p.Emit(provider.Notice{Text: settingsWarning(raw), Once: true})
 	case "guardianWarning":
 		s.warned = v.Message
 		s.p.Emit(provider.Notice{Text: v.Message})
@@ -198,6 +206,7 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 	}
 	switch method {
 	case "item/agentMessage/delta":
+		s.writing = v.ItemID
 		s.p.Emit(provider.Text{ID: v.ItemID, Delta: v.Delta})
 	case "turn/plan/updated":
 		var b strings.Builder
@@ -217,13 +226,41 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 			if _, err := fmt.Sscanf(text, "Reconnecting... %d/%d", &n, &of); err == nil {
 				text = fmt.Sprintf("Reconnecting, %d of %d", n, of)
 			}
+			if v.Error.Details != "" {
+				text += ": " + readable(v.Error.Details)
+			}
 			s.p.Emit(provider.Status{Text: readable(text)})
+			if s.writing != "" { // it begins again, under another id
+				s.p.Emit(provider.TextDone{ID: s.writing})
+				s.writing = ""
+			}
 		}
 	case "model/rerouted":
 		s.p.Emit(provider.Notice{Text: "Codex switched to " + v.ToModel + " for this turn."})
 	case "thread/compacted":
 		s.compacted(v.TurnID)
 	}
+}
+
+// settingsWarning is what Codex says at its start about a mistake in the
+// person's own settings. One mistake can switch off all of their rules.
+func settingsWarning(raw json.RawMessage) string {
+	var v struct {
+		Summary string `json:"summary"`
+		Details string `json:"details"`
+		Path    string `json:"path"`
+		Range   struct {
+			Start struct {
+				Line int `json:"line"`
+			} `json:"start"`
+		} `json:"range"`
+	}
+	_ = json.Unmarshal(raw, &v)
+	if v.Range.Start.Line > 0 {
+		v.Path += fmt.Sprintf(", line %d", v.Range.Start.Line)
+	}
+	lines := []string{v.Summary, v.Details, v.Path}
+	return strings.Join(slices.DeleteFunc(lines, func(l string) bool { return l == "" }), "\n")
 }
 
 // compacted says once that Codex shortened the conversation. Codex 0.175
@@ -239,12 +276,12 @@ func (s *Session) compacted(turn string) {
 // remember keeps what a step is about, until it ends: Codex only names the
 // step when it asks for an approval. Steps of helpers count too, and those can
 // still be open when the turn is over.
-func (s *Session) remember(it item) {
-	st := step{command: it.Command}
+func (s *Session) remember(it item, turn string) {
+	st := step{turn: turn, command: it.Command, server: it.Server, tool: it.Tool}
 	switch {
 	case it.Type == "fileChange" && len(it.Changes) > 0:
 		st.files, st.diff = changes(s.o.Dir, it.Changes, true)
-	case it.Type != "commandExecution":
+	case it.Type != "commandExecution" && it.Type != "mcpToolCall":
 		return
 	}
 	s.mu.Lock()
@@ -261,6 +298,7 @@ func (s *Session) completed(it item, turn string, nested bool) {
 		if nested {
 			return // a helper's words are for the agent it works for
 		}
+		s.writing = ""
 		s.p.Emit(provider.TextDone{ID: it.ID, Text: it.Text})
 		if len(it.Questions) > 0 {
 			s.askLater(it)

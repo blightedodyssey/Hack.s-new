@@ -266,10 +266,7 @@ func (a *App) fresh(p *pane) tea.Cmd {
 	case p.tree == nil:
 		a.flash(p.Name + " works in your folder itself, so it has everything already.")
 		return nil
-	case p.busy() || len(p.asks) > 0:
-		a.flash(p.Name + " is still working. Stop it first.")
-		return nil
-	case p.state == waiting:
+	case p.state == waiting, a.inTheWay(p):
 		return nil
 	}
 	t := *p.tree
@@ -304,10 +301,9 @@ func (a *App) onLoss(m lossMsg) tea.Cmd {
 			if c.value == "" || p.tree == nil {
 				return nil
 			}
-			a.keepID(p)
 			a.unqueue(p)
 			t, was, dir, id := *p.tree, p.dir, a.dir, a.sess.ID
-			stop := p.stop()
+			stop := a.stop(p)
 			p.state = starting
 			force := m.loss.Any()
 			return tea.Sequence(stop, a.errands.do(func() tea.Msg {

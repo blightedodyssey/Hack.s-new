@@ -10,6 +10,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -19,6 +20,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
+	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
@@ -78,6 +80,7 @@ type App struct {
 	saver   *saver
 	saving  bool // saveMsg is on its way
 	errands *errands
+	ending  sync.WaitGroup // tools that were told to end
 }
 
 type (
@@ -208,6 +211,7 @@ func (a *App) begin() tea.Cmd {
 			a.opt.Notices = append(a.opt.Notices, "This window could not mark its session as open, so don't run "+brand.Name+" clean while it is. "+err.Error())
 		}
 	}
+	a.env = procs.InSession(a.env, a.sess.ID)
 	for _, n := range a.opt.Notices {
 		a.pane().say(n)
 	}

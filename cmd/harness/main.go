@@ -166,9 +166,10 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 	if err != nil {
 		return err
 	}
-	// The window's own Ctrl+C is a key press. Signals come from outside, for
-	// example when the terminal is closed. They end the window like quitting
-	// does, and while it saves and tidies up they must not cut that short.
+	// Signals come from outside, for example when the terminal is closed. They
+	// end the window like quitting does, and while it saves and tidies up they
+	// must not cut that short. Ctrl+C is a key press in the window. It only
+	// comes as a signal while a sign-in has the terminal, and is meant for that.
 	signals := make(chan os.Signal, 8)
 	signal.Notify(signals, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(signals)
@@ -183,11 +184,14 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 					if pressed++; pressed == 3 {
 						// Copies are only removed after a look at each, so
 						// leaving now loses no work.
+						app.Abandon()
 						os.Exit(1)
 					}
 				}
 			default:
-				p.Quit()
+				if sig != syscall.SIGINT {
+					p.Quit()
+				}
 			}
 		}
 	}()

@@ -3,6 +3,7 @@
 //
 //	"run ..."      asks to run the command, and ends the turn after a no
 //	"slow"         says something, then works until it is stopped
+//	"serve"        starts a command that goes on after the turn
 //	"crash"        writes "crashed on purpose" to its error output and ends
 //	anything else  gives a plain answer
 package contracttest
@@ -55,6 +56,7 @@ func Run(t *testing.T, command string, start func(provider.Options) (provider.Se
 		"a mode is confirmed":           (*talk).modes,
 		"an answer counts once":         (*talk).answers,
 		"a stop ends the turn":          (*talk).stop,
+		"what goes on is told":          (*talk).goesOn,
 		"a crash is told":               (*talk).crash,
 		"closing during a question too": (*talk).closeAsking,
 	} {
@@ -245,6 +247,28 @@ func (k *talk) stop() {
 		k.Errorf("the next prompt gives %+v", e)
 	}
 	k.turns(2)
+}
+
+func (k *talk) goesOn() {
+	k.send("serve")
+	wait[provider.TurnEnded](k)
+	var last provider.Behind
+	for _, e := range k.said {
+		if b, ok := e.(provider.Behind); ok {
+			last = b
+		}
+	}
+	if len(last.Tasks) != 1 || last.Tasks[0].What == "" {
+		k.Errorf("after the turn a command goes on, and the window hears %+v", last)
+	}
+	if err := k.Interrupt(); err != nil {
+		k.Fatal(err)
+	}
+	k.next("end of the command, or wish to start again", func(e provider.Event) bool {
+		b, ended := e.(provider.Behind)
+		_, again := e.(provider.Renew)
+		return ended && len(b.Tasks) == 0 || again
+	})
 }
 
 func (k *talk) crash() {

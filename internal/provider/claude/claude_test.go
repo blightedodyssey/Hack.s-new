@@ -118,7 +118,7 @@ func TestQuestion(t *testing.T) {
 	r := open(t, provider.Options{})
 	_ = r.Send("question")
 	q := faketest.Next[provider.Question](t, r)
-	if len(q.Items) != 2 || !q.Items[1].Many || q.Items[0].Options[0].About != "Warm and calm" {
+	if len(q.Items) != 2 || !q.Items[1].Many || q.Items[0].Options[0] != (provider.Option{Label: "Clay", About: "Warm and calm", Preview: "+------+\n| clay |\n+------+"}) {
 		t.Fatalf("%+v", q)
 	}
 	_ = r.Reply(q.ID, map[string][]string{q.Items[0].ID: {"Mint"}, q.Items[1].ID: {"Header", "Border"}})
@@ -297,7 +297,26 @@ func TestOddMessages(t *testing.T) {
 	if last(ev) != "Still here." || end.Err != "" {
 		t.Errorf("%q, %+v", last(ev), end)
 	}
+	if !slices.Contains(ev, provider.Event(provider.Notice{Text: provider.NotShown("Claude Code", "something_new")})) {
+		t.Errorf("nobody heard of the refusal: %+v", ev)
+	}
 	r.got(t, "does not support this request")
+}
+
+// harness has no place for what an MCP server wants from the person, and says
+// so to both.
+func TestForms(t *testing.T) {
+	r := open(t, provider.Options{})
+	for prompt, notice := range map[string]string{
+		"form":    provider.NoForm("tickets", "Fill this in", ""),
+		"address": provider.NoForm("tickets", "Sign in", "https://tickets.example/in"),
+	} {
+		_ = r.Send(prompt)
+		ev, _ := r.end(t)
+		if last(ev) != `Form {"action":"decline"}` || !slices.Contains(ev, provider.Event(provider.Notice{Text: notice})) {
+			t.Errorf("%s: %q, %+v", prompt, last(ev), ev)
+		}
+	}
 }
 
 // closes makes sure that closing does not wait for a tool that would go on for

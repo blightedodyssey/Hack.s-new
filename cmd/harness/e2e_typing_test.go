@@ -40,9 +40,7 @@ func TestAllFromAFocusedCLI(t *testing.T) {
 	s.Paste(" for everyone")
 	s.Press("enter")
 	until(t, "both built-in agents to answer", func() bool { return strings.Count(s.Text(), "You said: a message for everyone") == 2 })
-	if c := w.copied(); c != "a message for everyone" {
-		t.Errorf("the clipboard holds %q", c)
-	}
+	w.clipboard("a message for everyone")
 	if k := w.sent("agy.keys"); k != "" {
 		t.Fatalf("Antigravity got %q, which was typed for everyone", k)
 	}

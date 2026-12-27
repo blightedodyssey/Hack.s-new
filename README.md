@@ -82,7 +82,7 @@ go test -race ./...
 HARNESS_REAL_TOOLS=PATH go test -count=1 ./internal/agents ./internal/provider/...
 ```
 
-The first line uses stand-ins for the official tools. The second uses the real, installed ones, with a small model inside the test, to see whether they still do what harness expects. Run it after an update of those tools. Neither uses an account.
+The first line uses stand-ins for the official tools. The second uses the real, installed ones, with a small model inside the test, to see whether they still do what harness expects. Run it after an update of those tools. Neither uses an account. The real Codex may still contact OpenAI by itself, as it does whenever it starts.
 
 ## Whose tools these are
 
