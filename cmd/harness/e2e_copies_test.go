@@ -451,9 +451,7 @@ func TestCrashInTheFirstTurn(t *testing.T) {
 	}
 	s = w.run(200, 50, "resume")
 	s.wait("› slow", "args: --continue")
-	if a := w.sent("claude.args"); !strings.Contains(a, "--resume ") {
-		t.Errorf("Claude started without its conversation: %s", a)
-	}
+	until(t, "Claude to start with its conversation", func() bool { return strings.Contains(w.sent("claude.args"), "--resume ") })
 	s.quit()
 }
 
