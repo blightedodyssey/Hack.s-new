@@ -1,0 +1,210 @@
+package codex
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
+	"github.com/blightedodyssey/hack.s/internal/provider"
+)
+
+// These tests run the real Codex through the adapter, with a model that says
+// what the test wants. They need no account, and no prompt leaves this
+// computer. See internal/agents/real_test.go for HARNESS_REAL_TOOLS.
+
+// shell is the model running a command. Outside means that it asks to leave
+// Codex's sandbox for it.
+func shell(command string, outside bool) say {
+	a := map[string]any{"cmd": command, "yield_time_ms": 5000}
+	if outside {
+		a["sandbox_permissions"], a["justification"] = "require_escalated", "To test"
+	}
+	return say{Tool: "exec_command", Args: a}
+}
+
+func patch(lines ...string) say {
+	return say{Tool: "apply_patch", Raw: "*** Begin Patch\n" + strings.Join(lines, "\n") + "\n*** End Patch"}
+}
+
+// does lets the model do something, and gives every approval the same answer.
+func (r run) does(t *testing.T, d provider.Decision, steps ...say) (asked []provider.Approval, done []provider.ToolDone) {
+	t.Helper()
+	if err := r.Send(plan(steps...)); err != nil {
+		t.Fatal(err)
+	}
+	faketest.Until(t, r, "the end of the turn", func(e provider.Event) bool {
+		switch e := e.(type) {
+		case provider.Approval:
+			asked = append(asked, e)
+			_ = r.Approve(e.ID, d)
+		case provider.ToolDone:
+			done = append(done, e)
+		case provider.TurnEnded:
+			return true
+		}
+		return false
+	})
+	return asked, done
+}
+
+func (r run) file(name string) string {
+	b, err := os.ReadFile(filepath.Join(r.dir, name))
+	if err != nil {
+		return "(none)"
+	}
+	return string(b)
+}
+
+func TestRealPolicies(t *testing.T) {
+	start := func(t *testing.T, o provider.Options) run {
+		r := real(t, o)
+		if err := os.WriteFile(filepath.Join(r.dir, "notes.txt"), []byte("one\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		faketest.Next[provider.Ready](t, r)
+		return r
+	}
+
+	t.Run("looks around without a question", func(t *testing.T) {
+		r := start(t, provider.Options{Mode: provider.Ask})
+		for command, want := range map[string]string{"ls": "notes.txt\n", "cat notes.txt | wc -l": "1\n", "head -1 notes.txt": "one\n"} {
+			if asked, done := r.does(t, provider.Deny, shell(command, false)); asked != nil || len(done) != 1 || !done[0].OK || done[0].Output != want {
+				t.Errorf("%s: %+v %+v", command, asked, done)
+			}
+		}
+	})
+
+	t.Run("changes nothing without a yes", func(t *testing.T) {
+		r := start(t, provider.Options{Mode: provider.Ask})
+		tmp := filepath.Join(t.TempDir(), "made")
+		for _, s := range []say{
+			// These try inside the sandbox. Codex only shows a command that
+			// the sandbox stopped when it goes on after that.
+			shell("echo x > made; true", false), shell("echo x > "+tmp+"; true", false), shell("rm notes.txt; true", false),
+			// And these ask.
+			shell("rm -rf notes.txt", false), shell("echo x > made", true), shell("echo two >> notes.txt", true),
+			patch("*** Add File: made", "+x"), patch("*** Delete File: notes.txt"),
+		} {
+			asked, done := r.does(t, provider.Deny, s)
+			_, err := os.Stat(tmp)
+			if r.file("made") != "(none)" || r.file("notes.txt") != "one\n" || err == nil {
+				t.Fatalf("%+v changed something; asked: %+v", s, asked)
+			}
+			if len(done) != 1 || len(asked) != 1 && !strings.Contains(done[0].Output, "Read-only file system") {
+				t.Errorf("%+v: asked %+v, done %+v", s, asked, done)
+			}
+		}
+	})
+
+	t.Run("a yes does what was shown, once", func(t *testing.T) {
+		r := start(t, provider.Options{Mode: provider.Ask})
+		asked, _ := r.does(t, provider.Allow, shell("echo x >> made", true))
+		if len(asked) != 1 || asked[0].Subject != "/bin/bash -lc 'echo x >> made'" || !strings.Contains(asked[0].Reason, "without its sandbox") || r.file("made") != "x\n" {
+			t.Errorf("%+v %q", asked, r.file("made"))
+		}
+		// Each of these lines once was missing from an approval.
+		lines := []string{"diff <(date) /dev/null", "--- a", "+++ b", "-- old", "@@ -1 +1 @@", "", "end"}
+		asked, _ = r.does(t, provider.Allow, patch("*** Add File: tool.sh", "+"+strings.Join(lines, "\n+")))
+		if len(asked) != 1 || asked[0].Subject != "tool.sh (new)" || asked[0].Diff != "+"+strings.Join(lines, "\n+") || r.file("tool.sh") != strings.Join(lines, "\n")+"\n" {
+			t.Errorf("%+v %q", asked, r.file("tool.sh"))
+		}
+		asked, _ = r.does(t, provider.Allow, patch("*** Update File: tool.sh", "@@", " +++ b", "--- old", "+++ new"))
+		if len(asked) != 1 || !strings.Contains(asked[0].Diff, "\n--- old\n+++ new\n") || !strings.Contains(r.file("tool.sh"), "\n++ new\n") {
+			t.Errorf("%+v %q", asked, r.file("tool.sh"))
+		}
+	})
+
+	bash := func(outside bool) say {
+		s := shell("bash", outside)
+		s.Args["tty"], s.Args["yield_time_ms"] = true, 500
+		return s
+	}
+	typing := say{Tool: "write_stdin", Args: map[string]any{"session_id": 0, "chars": "echo two >> notes.txt\n", "yield_time_ms": 500}}
+
+	t.Run("asks about what is typed into a shell", func(t *testing.T) {
+		r := start(t, provider.Options{Mode: provider.Ask})
+		_ = r.Send(plan(bash(true), typing))
+		_ = r.Approve(faketest.Next[provider.Approval](t, r).ID, provider.AllowSession)
+		a := faketest.Next[provider.Approval](t, r)
+		if a.Question != "Send this to a running command?" || !strings.Contains(a.Subject, "echo two >> notes.txt") {
+			t.Errorf("%+v", a)
+		}
+		_ = r.Approve(a.ID, provider.Deny)
+		if r.end(t); r.file("notes.txt") != "one\n" {
+			t.Errorf("%q", r.file("notes.txt"))
+		}
+	})
+
+	t.Run("asks about a shell that is left from auto", func(t *testing.T) {
+		r := start(t, provider.Options{Mode: provider.Auto})
+		r.does(t, provider.Deny, bash(false))
+		_ = r.SetMode(provider.Ask)
+		if asked, _ := r.does(t, provider.Deny, typing); len(asked) != 1 || r.file("notes.txt") != "one\n" {
+			t.Errorf("%+v %q", asked, r.file("notes.txt"))
+		}
+	})
+
+	t.Run("a helper asks too", func(t *testing.T) {
+		r := start(t, provider.Options{Mode: provider.Ask})
+		_ = r.Send(plan(say{Tool: "spawn_agent", In: "multi_agent_v1", Args: map[string]any{"message": plan(patch("*** Add File: made", "+x"))}}))
+		a := faketest.Next[provider.Approval](t, r)
+		if a.Subject != "made (new)" || a.Diff != "+x" || a.Reason != "A helper agent asks for this." {
+			t.Errorf("%+v", a)
+		}
+		_ = r.Approve(a.ID, provider.Allow)
+		faketest.Until(t, r, "the end of the edit", func(e provider.Event) bool {
+			d, ok := e.(provider.ToolDone)
+			return ok && d.Diff == "+x"
+		})
+		if r.file("made") != "x\n" {
+			t.Errorf("%q", r.file("made"))
+		}
+	})
+
+	t.Run("goes on by itself until it is stopped", func(t *testing.T) {
+		r := start(t, provider.Options{Mode: provider.Ask})
+		r.does(t, provider.Deny, say{Tool: "create_goal", Args: map[string]any{"objective": "Count"}}, say{Text: "One.", Wait: 200})
+		faketest.Next[provider.TurnStarted](t, r)
+		_ = r.Interrupt()
+		faketest.Until(t, r, "a stopped turn", func(e provider.Event) bool {
+			end, ok := e.(provider.TurnEnded)
+			return ok && end.Interrupted // some may end before the stop arrives
+		})
+	})
+
+	t.Run("asks and goes on", func(t *testing.T) {
+		r := start(t, provider.Options{Mode: provider.Ask, Model: "gpt-6.2-sol"})
+		ask := say{Tool: "request_user_input_async", In: "functions", Args: map[string]any{"questions": []any{map[string]any{"title": "Which colour?", "options": []string{"Red", "Blue"}}}}}
+		_ = r.Send(plan(ask, say{Text: "Done.", Wait: 1000}))
+		q := faketest.Next[provider.Question](t, r)
+		if len(q.Items) != 1 || q.Items[0].Text != "Which colour?" || len(q.Items[0].Options) != 2 {
+			t.Errorf("%+v", q)
+		}
+		_ = r.Reply(q.ID, map[string][]string{q.Items[0].ID: {plan(say{Text: "Blue it is."})}})
+		if ev, _ := r.end(t); last(ev) != "Blue it is." {
+			t.Errorf("the answer did not reach the running turn: %q", last(ev))
+		}
+	})
+
+	t.Run("a refused sign-in", func(t *testing.T) {
+		r := start(t, provider.Options{Mode: provider.Ask})
+		_ = r.Send(plan(say{Text: "no", Fail: 401}))
+		if ev, _ := r.end(t); find[provider.SignedOut](ev) == nil {
+			t.Errorf("%+v", ev)
+		}
+	})
+
+	t.Run("auto changes this folder without a question", func(t *testing.T) {
+		r := start(t, provider.Options{Mode: provider.Auto})
+		asked, _ := r.does(t, provider.Deny, shell("echo x > made", false), patch("*** Add File: other", "+x"))
+		if asked != nil || r.file("made") != "x\n" || r.file("other") != "x\n" {
+			t.Errorf("%+v %q %q", asked, r.file("made"), r.file("other"))
+		}
+		_ = r.SetMode(provider.Ask)
+		if asked, _ = r.does(t, provider.Deny, patch("*** Add File: third", "+x")); len(asked) != 1 || r.file("third") != "(none)" {
+			t.Errorf("asking first did not come back: %+v", asked)
+		}
+	})
+}

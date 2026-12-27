@@ -1,0 +1,161 @@
+package codex
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/blightedodyssey/hack.s/internal/provider"
+)
+
+// say is one answer of the model in a test: a call of one of Codex's tools,
+// or some words, which end the turn.
+type say struct {
+	Tool string         `json:"tool,omitempty"`
+	In   string         `json:"in,omitempty"` // the group a tool belongs to
+	Args map[string]any `json:"args,omitempty"`
+	Raw  string         `json:"raw,omitempty"` // for tools that take plain text
+	Text string         `json:"text,omitempty"`
+	Wait int            `json:"wait,omitempty"` // milliseconds before it
+	Fail int            `json:"fail,omitempty"` // answer with this HTTP status
+}
+
+// plan is a prompt that tells the model of a test what to say, in order.
+func plan(steps ...say) string {
+	b, _ := json.Marshal(steps)
+	return "PLAN " + string(b)
+}
+
+var (
+	planned   = regexp.MustCompile(`(?s)PLAN (\[.*\])`)
+	sessionID = regexp.MustCompile(`session ID (\d+)`)
+)
+
+// model is the smallest stand-in for OpenAI's servers that the real Codex
+// takes work from. It follows the newest plan in the conversation.
+func model(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		fmt.Fprint(w, `{"models":[],"data":[]}`)
+		return
+	}
+	var body struct {
+		Input []json.RawMessage `json:"input"`
+	}
+	raw, _ := io.ReadAll(r.Body)
+	_ = json.Unmarshal(raw, &body)
+	var steps []say
+	at := 0
+	for _, in := range body.Input {
+		var x struct {
+			Type    string `json:"type"`
+			Content []struct {
+				Text   string `json:"text"`
+				Hidden string `json:"encrypted_content"` // how a helper gets its task
+			} `json:"content"`
+		}
+		_ = json.Unmarshal(in, &x)
+		if strings.HasSuffix(x.Type, "_output") {
+			at++
+		}
+		for _, c := range x.Content {
+			if m := planned.FindStringSubmatch(c.Text + c.Hidden); m != nil {
+				var p []say
+				if json.Unmarshal([]byte(m[1]), &p) == nil {
+					steps, at = p, 0
+				}
+			}
+		}
+	}
+	s := say{Text: "Done."}
+	if at < len(steps) {
+		s = steps[at]
+	}
+	time.Sleep(time.Duration(s.Wait) * time.Millisecond)
+	if s.Fail != 0 {
+		http.Error(w, s.Text, s.Fail)
+		return
+	}
+	id := fmt.Sprint(time.Now().UnixNano())
+	var item map[string]any
+	switch {
+	case s.Raw != "":
+		item = map[string]any{"type": "custom_tool_call", "call_id": "call-" + id, "name": s.Tool, "input": s.Raw}
+	case s.Tool != "":
+		if s.Args["session_id"] != nil { // the number Codex gave the running command
+			if m := sessionID.FindAllSubmatch(raw, -1); m != nil {
+				s.Args["session_id"] = json.Number(m[len(m)-1][1])
+			}
+		}
+		args, _ := json.Marshal(s.Args)
+		item = map[string]any{"type": "function_call", "call_id": "call-" + id, "name": s.Tool, "arguments": string(args)}
+	default:
+		item = map[string]any{"type": "message", "role": "assistant", "id": "msg-" + id, "content": []any{map[string]any{"type": "output_text", "text": s.Text}}}
+	}
+	if s.In != "" {
+		item["namespace"] = s.In
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	send := func(kind string, v map[string]any) {
+		v["type"] = kind
+		b, _ := json.Marshal(v)
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", kind, b)
+	}
+	send("response.created", map[string]any{"response": map[string]any{"id": id}})
+	send("response.output_item.done", map[string]any{"output_index": 0, "item": item})
+	send("response.completed", map[string]any{"response": map[string]any{"id": id, "usage": map[string]any{"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}}})
+}
+
+// real starts the installed Codex with a home of its own, the model above
+// and nothing from this computer's own settings or accounts.
+func real(t *testing.T, o provider.Options) run {
+	t.Helper()
+	tools := os.Getenv("HARNESS_REAL_TOOLS")
+	if tools == "" {
+		t.Skip("set HARNESS_REAL_TOOLS to test against the real tools")
+	}
+	o.Command = "codex"
+	if tools != "PATH" {
+		o.Command = filepath.Join(tools, "codex")
+	}
+	if _, err := exec.LookPath(o.Command); err != nil {
+		t.Skip("codex is not installed")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(model))
+	t.Cleanup(srv.Close)
+	home := t.TempDir()
+	config := `model = "gpt-5.5"
+model_provider = "test"
+[model_providers.test]
+name = "test"
+base_url = "` + srv.URL + `/v1"
+wire_api = "responses"
+request_max_retries = 0
+stream_max_retries = 1
+[analytics]
+enabled = false
+[features]
+plugins = false
+`
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := run{dir: t.TempDir()}
+	o.Dir = r.dir
+	o.Env = []string{"HOME=" + home, "CODEX_HOME=" + home, "PATH=" + os.Getenv("PATH"), "TMPDIR=" + os.TempDir(), "LANG=C.UTF-8"}
+	s, err := Start(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	r.Session = s
+	return r
+}
