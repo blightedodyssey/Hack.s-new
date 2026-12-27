@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 // Loss is what would be gone for good if a copy were deleted.
@@ -225,6 +226,7 @@ func (t Tree) removeFolder() error {
 		err = os.RemoveAll(t.Path)
 	}
 	// The folders of the session and the project, when they are empty.
+	defer hold(t.top(), syscall.LOCK_EX)()
 	_ = os.Remove(filepath.Dir(t.Path))
 	_ = os.Remove(filepath.Dir(filepath.Dir(t.Path)))
 	return err

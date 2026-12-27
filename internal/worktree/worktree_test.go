@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
 )
@@ -366,6 +368,57 @@ func TestStrays(t *testing.T) {
 	}
 	if got := Strays(data, nil); len(got) != 1 {
 		t.Errorf("%+v", got)
+	}
+}
+
+// Removing a copy also removes the folders above it when they are empty. A copy
+// that is being made at that moment needs them.
+func TestTheFolderStaysForTheNextCopy(t *testing.T) {
+	root, data := project(t), t.TempDir()
+	base, err := Start(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := Create(root, base, data, session, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	above := filepath.Dir(a.Path)
+	shows := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(30 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("waited for %s", what)
+			}
+		}
+	}
+
+	release := hold(a.top(), syscall.LOCK_SH) // as while a copy is made
+	done := make(chan error, 1)
+	go func() { done <- a.Remove(false) }()
+	shows("the copy to go", func() bool { return !isDir(a.Path) })
+	time.Sleep(50 * time.Millisecond)
+	if !isDir(above) {
+		t.Error("the folder was taken away from a copy that is being made")
+	}
+	release()
+	if err := <-done; err != nil || isDir(above) {
+		t.Errorf("the empty folder stayed: %v", err)
+	}
+
+	release = hold(a.top(), syscall.LOCK_EX) // as while the folders are removed
+	go func() {
+		_, err := a.Create()
+		done <- err
+	}()
+	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if isDir(above) {
+			t.Fatal("a copy was begun while its folder could be removed")
+		}
+	}
+	release()
+	if err := <-done; err != nil || !a.Exists() {
+		t.Errorf("no copy: %v", err)
 	}
 }
 

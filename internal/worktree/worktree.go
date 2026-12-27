@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"github.com/blightedodyssey/hack.s/internal/config"
@@ -191,9 +192,14 @@ func (t Tree) Create() (Tree, error) {
 	if err := t.Remove(false); err != nil {
 		return Tree{}, fmt.Errorf("an earlier copy at %s is in the way: %w", t.Path, err)
 	}
-	err = os.MkdirAll(filepath.Dir(t.Path), 0o700)
+	err = os.MkdirAll(t.top(), 0o700)
 	if err == nil {
-		_, err = r.do("", "worktree", "add", "-b", t.Branch, t.Path, t.Base)
+		release := hold(t.top(), syscall.LOCK_SH)
+		err = os.MkdirAll(filepath.Dir(t.Path), 0o700)
+		if err == nil {
+			_, err = r.do("", "worktree", "add", "-b", t.Branch, t.Path, t.Base)
+		}
+		release()
 	}
 	if err == nil {
 		// Without this, git could clean up the commit after the agent has
@@ -205,6 +211,26 @@ func (t Tree) Create() (Tree, error) {
 		return Tree{}, fmt.Errorf("git could not make a copy for this agent: %w", err)
 	}
 	return t, nil
+}
+
+// top is the folder that all copies are in, by project and then by session.
+func (t Tree) top() string { return filepath.Dir(filepath.Dir(filepath.Dir(t.Path))) }
+
+// hold keeps the folders in top as they are while copies are made there
+// (LOCK_SH), or waits until none is being made (LOCK_EX). Otherwise removing
+// one copy could take away the empty folder that the next one is about to go
+// into, also when that is another harness. On a disk without locks, making
+// the copy fails and says so.
+func hold(top string, how int) (release func()) {
+	d, err := os.Open(top)
+	if err != nil {
+		return func() {}
+	}
+	for {
+		if err = syscall.Flock(int(d.Fd()), how); !errors.Is(err, syscall.EINTR) {
+			return func() { _ = d.Close() }
+		}
+	}
 }
 
 // ref protects Base, and through its parents First, from git's clean-up. It
