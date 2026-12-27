@@ -1,5 +1,7 @@
 # Hack.s
 
+> **Unfinished, and not safe for real work yet.** The first audit, on 27 December 2026, found serious faults: work could get lost, and an agent could do more than you had said yes to. The fixes are being added piece by piece. This note stays until a second audit has passed. Until then, only try it on a project you could lose.
+
 One terminal window for three coding agents: Claude, ChatGPT and Antigravity. Made for Omarchy on Linux.
 
 The command is `harness`.
