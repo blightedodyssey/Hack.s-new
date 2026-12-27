@@ -169,7 +169,7 @@ func typeName(t types.Type) string {
 // the function, or "package.var" for what stands outside of one.
 func program(t *testing.T, each func(fset *token.FileSet, info *types.Info, d ast.Decl, name string)) {
 	t.Helper()
-	list := exec.Command("go", "list", "-deps", "-export", "-f",
+	list := exec.Command("go", "list", "-buildvcs=false", "-deps", "-export", "-f",
 		`{{.ImportPath}}|{{.Export}}|{{with .Module}}{{.Main}}{{end}}|{{.Dir}}|{{join .GoFiles ","}}`, "./cmd/harness")
 	list.Dir = filepath.Join("..", "..")
 	list.Stderr = os.Stderr
