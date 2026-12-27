@@ -29,7 +29,8 @@ type claude struct {
 	allowed     []string // rules for this session, such as "Bash touch a"
 	pending     map[string]chan json.RawMessage
 	seq         int
-	full        int // how much of the conversation's room is used, in percent
+	full        int  // how much of the conversation's room is used, in percent
+	heard       bool // the model has answered since the start
 	queue       []prompt
 	more        chan struct{} // there may be something new for next
 
@@ -79,8 +80,10 @@ func (c *claude) run(args []string) int {
 	for i, a := range args {
 		if i+1 < len(args) {
 			switch a {
-			case "--session-id", "--resume":
+			case "--session-id":
 				c.id = args[i+1]
+			case "--resume":
+				c.id, c.full = args[i+1], 50
 			case "--model":
 				c.model = args[i+1]
 				if m := claudeModel(c.model); m != "" {
@@ -195,7 +198,11 @@ func (c *claude) control(id string, r obj) {
 		ok(obj{})
 		c.over(fmt.Sprint(r["task_id"]))
 	case "initialize":
-		ok(obj{"models": claudeModels, "account": obj{"subscriptionType": "Claude Max"}})
+		hello := obj{"models": claudeModels, "account": obj{"subscriptionType": "Claude Max"}}
+		if os.Getenv("FAKE_OLD") == "" {
+			hello["claude_code_version"] = "2.1.358"
+		}
+		ok(hello)
 	case "get_usage":
 		ok(obj{"rate_limits": obj{
 			"five_hour":    obj{"utilization": 6, "resets_at": time.Now().Add(3 * time.Hour).Format(time.RFC3339)},
@@ -207,7 +214,15 @@ func (c *claude) control(id string, r obj) {
 			refuse("the full count costs dozens of requests, and harness must not ask for it", obj{})
 			return
 		}
-		ok(obj{"totalTokens": c.full * 4000, "maxTokens": 400000, "percentage": c.full})
+		if c.full < 0 {
+			ok(obj{})
+			return
+		}
+		room := 400_000
+		if !c.heard {
+			room = 1_000_000 // it only learns the true size with the first answer
+		}
+		ok(obj{"totalTokens": c.full * 4000, "maxTokens": room, "percentage": c.full * 400_000 / room})
 	case "set_model":
 		name, _ := r["model"].(string)
 		m := claudeModel(name)
@@ -306,6 +321,10 @@ func (c *claude) say(text string) {
 	}
 	c.assistant("", obj{"type": "text", "text": text})
 	c.event(obj{"type": "content_block_stop", "index": 0})
+	c.mu.Lock()
+	c.heard = true
+	c.mu.Unlock()
+	c.event(obj{"type": "message_stop"})
 }
 
 // assistant sends a message. A helper's messages name the step that began it.
@@ -714,7 +733,9 @@ func (c *claude) turn(p prompt) int {
 		c.say("Noted.")
 	case "full":
 		c.mu.Lock()
-		_, _ = fmt.Sscan(rest, &c.full)
+		if _, err := fmt.Sscan(rest, &c.full); err != nil {
+			c.full = -1
+		}
 		c.mu.Unlock()
 		c.say("That is a lot to keep in mind.")
 	case "fail":

@@ -428,9 +428,11 @@ func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 		views = []canvas.Line{{{Text: "built-in view · asks first", Style: muted}}, {{Text: "asks first", Style: muted}}}
 	default:
 		own := canvas.Line{{Text: "its own CLI", Style: muted}}
+		short := own
 		if p.mode == provider.Auto && p.Start != nil {
 			// What the person changed in there since, nobody here knows.
-			own = append(own, canvas.Span{Text: " · started in auto", Style: auto})
+			short = canvas.Line{{Text: "started in auto", Style: auto}}
+			own = append(own, canvas.Span{Text: " · ", Style: auto}, short[0])
 		}
 		if p.files > 0 {
 			dot := canvas.Line{{Text: " · ", Style: muted}}
@@ -439,17 +441,19 @@ func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 				slices.Concat(own, dot, a.toKeep(p, " to keep")),
 				slices.Concat(own, dot, canvas.Line{{Text: plural(p.files, "file") + " to keep", Style: canvas.Style{Fg: p.look.Text}}}))
 		}
-		views = append(views, own, canvas.Line{{Text: "its own CLI", Style: muted}})
+		views = append(views, own, short)
 	}
 	view, use := views[len(views)-1], canvas.Line(nil)
 fit:
 	for i, l := range a.useLines(p) {
 		for j, v := range views {
-			if i == 0 && j > 0 {
-				break // no reason to leave out the view
+			// A time is no reason to leave out what a tile with a tool's own
+			// CLI says here, because nothing else says it.
+			if j > 0 && (i == 0 || p.cli && l.times) {
+				break
 			}
 			if v.Width()+l.Width()+2 <= r.W {
-				view, use = v, l
+				view, use = v, l.Line
 				break fit
 			}
 		}
@@ -460,81 +464,91 @@ fit:
 	}
 }
 
-// useLines are the ways to say how much is used, from the longest to the
-// shortest. The first one has the times at which all limits start again. In
-// the others only a limit that is nearly used up has one, as long as it fits.
-func (a *App) useLines(p *pane) (lines []canvas.Line) {
-	full, now := a.contextSpan(p), time.Now()
+// useLine is one way to say how much is used.
+type useLine struct {
+	canvas.Line
+	times bool // it says when a limit starts again
+}
+
+// useLines are the ways to say how much is used, in the order in which they are
+// tried. The first one has the times at which all limits start again. In the
+// others only a limit that is nearly used up has one, as long as it fits.
+func (a *App) useLines(p *pane) (lines []useLine) {
+	full, now := a.contextSpan(p), a.clock()
+	old := p.limitsOld || now.Sub(p.limitsAt) > 6*time.Hour
 	// A limit that has started again since it was read says nothing any more.
 	limits := slices.DeleteFunc(slices.Clone(p.limits), func(w provider.Window) bool { return !w.Resets.IsZero() && w.Resets.Before(now) })
 	most := limits
 	if len(limits) > 1 {
 		most = []provider.Window{slices.MaxFunc(limits, func(x, y provider.Window) int { return cmp.Compare(x.Used, y.Used) })}
 	}
-	all := func(provider.Window) bool { return true }
-	none := func(provider.Window) bool { return false }
-	high := func(w provider.Window) bool { return w.Used >= nearly }
-	for _, x := range []struct {
-		full   []canvas.Span
-		limits []provider.Window
-		resets func(provider.Window) bool
-	}{
-		{full, limits, all}, {full, limits, high}, {full, limits, none}, {full, most, high}, {full, most, none},
-		{nil, limits, none}, {nil, most, none},
-	} {
-		lines = append(lines, a.useLine(p, x.full, x.limits, x.resets))
+	line := func(l canvas.Line, limits []provider.Window, from int) {
+		lines = append(lines, a.useLine(p, slices.Clone(l), limits, from, old, now))
 	}
-	return append(lines, nil)
+	line(full, limits, 0)
+	line(full, limits, nearly)
+	line(full, limits, never)
+	line(full, most, nearly)
+	line(full, most, never)
+	if old { // then the count of the conversation is worth more
+		line(full, nil, never)
+	}
+	line(nil, limits, never)
+	line(nil, most, never)
+	line(nil, nil, never)
+	return lines
 }
 
+// In percent, as shown.
 const (
-	nearly = 0.75 // of a limit is worth a warning
-	filled = 0.80 // of a conversation is worth a look
+	filled = 80  // of a conversation is worth a look
+	nearly = 75  // of a limit is worth a warning
+	almost = 90  // of a limit is worth a stronger one
+	never  = 101 // of a limit
 )
 
 // contextSpan says how full the conversation is, if the tool said so. That is
 // never an alarm, because the tools make room by themselves.
-func (a *App) contextSpan(p *pane) []canvas.Span {
+func (a *App) contextSpan(p *pane) canvas.Line {
 	if p.context == nil {
 		return nil
 	}
-	st := canvas.Style{Fg: p.look.Muted}
-	if p.context.Used >= filled {
+	st, n := canvas.Style{Fg: p.look.Muted}, percent(p.context.Used)
+	if n >= filled {
 		st.Fg = p.colors.warn
 	}
-	return []canvas.Span{{Text: "context " + percent(p.context.Used), Style: st}}
+	return canvas.Line{{Text: fmt.Sprintf("context %d%%", n), Style: st}}
 }
 
-// useLine puts the parts together. Old numbers are shown with their age, and
-// never as a warning.
-func (a *App) useLine(p *pane, l canvas.Line, limits []provider.Window, resets func(provider.Window) bool) canvas.Line {
-	muted := canvas.Style{Fg: p.look.Muted}
-	l = slices.Clone(l)
-	old := p.limitsOld || time.Since(p.limitsAt) > 6*time.Hour
+// useLine puts the limits behind l, with the times for those of which at least
+// from percent are used. Old numbers are shown with their age, and never as a
+// warning.
+func (a *App) useLine(p *pane, l canvas.Line, limits []provider.Window, from int, old bool, now time.Time) useLine {
+	muted, times := canvas.Style{Fg: p.look.Muted}, false
 	for _, w := range limits {
 		if len(l) > 0 {
 			l = append(l, canvas.Span{Text: " · ", Style: muted})
 		}
-		st := muted
+		st, n := muted, percent(w.Used)
 		switch {
 		case old:
-		case w.Used >= 0.9:
+		case n >= almost:
 			st = canvas.Style{Fg: p.colors.bad, Bold: true}
-		case w.Used >= nearly:
+		case n >= nearly:
 			st = canvas.Style{Fg: p.colors.warn}
 		}
-		l = append(l, canvas.Span{Text: w.Name + " " + percent(w.Used), Style: st})
-		if !old && resets(w) && !w.Resets.IsZero() {
-			l = append(l, canvas.Span{Text: ", resets " + clockTime(w.Resets, time.Now()), Style: muted})
+		l = append(l, canvas.Span{Text: fmt.Sprintf("%s %d%%", w.Name, n), Style: st})
+		if !old && n >= from && !w.Resets.IsZero() {
+			l, times = append(l, canvas.Span{Text: ", resets " + clockTime(w.Resets, now), Style: muted}), true
 		}
 	}
 	if old && len(limits) > 0 {
-		l = append(l, canvas.Span{Text: " (" + ago(p.limitsAt) + ")", Style: muted})
+		l = append(l, canvas.Span{Text: " (" + ago(p.limitsAt, now) + ")", Style: muted})
 	}
-	return l
+	return useLine{l, times}
 }
 
-func percent(part float64) string { return fmt.Sprintf("%d%%", int(part*100+0.5)) }
+func percent(part float64) int { return int(part*100 + 0.5) }
 
 // clockTime says when something in the future is: the time for today, the day
 // too for the days after, and the date for what is further away.

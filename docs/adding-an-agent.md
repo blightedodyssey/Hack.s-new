@@ -53,7 +53,7 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 - `Renew` has the window start the tool again with the same conversation. Send it when only that does what the person chose, such as ending a command.
 - Set `Once` on a `Notice` that the tool repeats at every start.
 - `TextDone` without a text takes back what the deltas built up.
-- `Context` says how full the conversation is. Send it after each turn and when an earlier conversation is opened, but only if the tool can tell without asking the model. Leave out what helpers use, if they have conversations of their own.
+- `Context` says how full the conversation is. Send it after each answer, and when the conversation gets shorter. Only do that if the tool can tell without asking the model. A tool that can't needs an exception in `contracttest`, because the tests wait for a count. For an earlier conversation, send nothing until the count is right. Leave out what helpers use, if they have conversations of their own.
 
 ### What the window asks for
 

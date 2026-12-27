@@ -97,7 +97,7 @@ func (a *App) onLast(m lastMsg) {
 		return
 	}
 	color := a.theme.Muted
-	about := "You put them there " + ago(m.last.At) + ". " + p.Name + "'s copy "
+	about := "You put them there " + ago(m.last.At, a.clock()) + ". " + p.Name + "'s copy "
 	if gone := m.last.Newer; len(gone) == 0 {
 		about += "still has them."
 	} else {

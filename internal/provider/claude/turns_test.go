@@ -56,7 +56,6 @@ func TestWorkInTheBackground(t *testing.T) {
 	if out := outputs(ev); !slices.Equal(out, []string{"It goes on in the background."}) {
 		t.Errorf("Claude Code's own note is shown: %q", out)
 	}
-	faketest.Next[provider.Context](t, r) // the last event of the first turn
 	ev, end := r.end(t)
 	if got := left(ev); got != nil {
 		t.Errorf("still in the background: %+v", got)
@@ -297,8 +296,7 @@ func TestWaitingIsShown(t *testing.T) {
 	}
 }
 
-// How full the conversation is comes after each turn, when an earlier one is
-// opened, and when the model changes.
+// The count comes with each answer, and when the conversation got shorter.
 func TestContext(t *testing.T) {
 	r := open(t, provider.Options{})
 	is := func(want float64) {
@@ -308,10 +306,6 @@ func TestContext(t *testing.T) {
 		}
 	}
 	_ = r.Send("hello")
-	ev, _ := r.end(t)
-	if n := count[provider.Context](ev); n != 0 {
-		t.Errorf("%d counts before the end of the first turn", n)
-	}
 	is(0.04)
 	_ = r.Send("full 87")
 	is(0.87)
@@ -319,18 +313,28 @@ func TestContext(t *testing.T) {
 	is(0.87)
 	_ = r.Send("/compact")
 	is(0.02)
-	r = open(t, provider.Options{Resume: "before"})
-	is(0)
+	_ = r.Send("full unknown") // no count is not the same as empty
+	_ = r.Send("full 30")
+	is(0.3)
 
-	// A version that does not know the question is nothing to complain about.
-	r = open(t, provider.Options{})
-	faketest.Next[provider.Limits](t, r) // two requests so far
-	_ = r.Send("raw " + `{"type":"result","subtype":"success"}` + "\n" + `{"type":"control_response","response":{"subtype":"error","request_id":"harness-3","error":"Unsupported"}}` +
-		"\n" + `{"type":"system","subtype":"informational","level":"notice","content":"next"}`)
-	for _, e := range faketest.Until(t, r, "a notice", func(e provider.Event) bool { _, ok := e.(provider.Notice); return ok }) {
-		if n, ok := e.(provider.Notice); ok && n.Text != "next" {
-			t.Errorf("%+v", n)
-		}
+	// Before the first answer an opened conversation has a wrong count.
+	r = open(t, provider.Options{Resume: "before"})
+	faketest.Next[provider.Ready](t, r)
+	_ = r.SetModel("haiku")
+	faketest.Next[provider.ModelChanged](t, r)
+	_ = r.Send("hello")
+	is(0.54)
+}
+
+// An old version would count every token with a request of its own.
+func TestNoCountFromAnOldVersion(t *testing.T) {
+	r := open(t, provider.Options{}, "FAKE_OLD=1")
+	for range 2 { // the second time everything from the first one is written down
+		_ = r.Send("hello")
+		r.end(t)
+	}
+	if strings.Contains(r.read(t, "claude.in"), "get_context_usage") {
+		t.Error("it was asked for a count")
 	}
 }
 

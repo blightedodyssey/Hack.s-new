@@ -56,7 +56,7 @@ type App struct {
 	leader  bool
 	edit    editor
 	begun   time.Time        // when the text in the prompt was begun
-	clock   func() time.Time // for what decides about answers, so tests can set it
+	clock   func() time.Time // for what tests have to set
 	after   func(time.Duration, func() tea.Msg) tea.Cmd
 	ctrlC   time.Time
 	dialog  *dialog

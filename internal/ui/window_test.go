@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"image/color"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1161,7 +1162,7 @@ func TestReadingIsNotDisturbed(t *testing.T) {
 func TestLimits(t *testing.T) {
 	b := window(t, 120, 40, 1)
 	p := b.panes[0]
-	now := time.Now()
+	now := b.time
 	b.do(usageMsg{"claude": omarchy.Usage{At: now.Add(-14 * 24 * time.Hour), Stale: true, Windows: []provider.Window{
 		{Name: "5h", Used: 0.95, Resets: now.Add(-13 * 24 * time.Hour)}, {Name: "7d", Used: 0.8, Resets: now.Add(time.Hour)}}}})
 	b.hides("5h 95%")
@@ -1192,44 +1193,102 @@ func TestUse(t *testing.T) {
 		}
 	}
 
-	soon, later := time.Now().Add(time.Minute), time.Now().Add(50*time.Hour)
-	at, day := clockTime(soon, time.Now()), clockTime(later, time.Now())
 	b := window(t, 120, 40, 1)
-	b.hides("context") // the tool has not said anything yet
-	b.event(0, provider.Limits{Windows: []provider.Window{{Name: "5h", Used: 0.82, Resets: soon}, {Name: "7d", Used: 0.31, Resets: later}}})
-	b.event(0, provider.Status{Text: "It waits for the server"})
-	b.event(0, provider.Context{Used: 0.624})
-	if b.panes[0].note == "" {
-		t.Error("the count took away what the tool waits for")
-	}
+	b.time = noon
+	p := b.panes[0]
 	foot := func(w int) string {
-		b.do(tea.WindowSizeMsg{Width: w, Height: 40})
 		c := canvas.New(w, 1, b.theme.Bg, b.theme.Text)
-		b.drawFoot(c, b.panes[0], canvas.Rect{W: w, H: 1})
+		b.drawFoot(c, p, canvas.Rect{W: w, H: 1})
 		return strings.Join(strings.Fields(c.Plain(canvas.Rect{W: w, H: 1})), " ")
 	}
-	full := "context 62% · 5h 82%, resets " + at + " · 7d 31%, resets " + day
-	for _, c := range []struct {
-		w    int
-		want string
-	}{
-		{110, "built-in view · asks first " + full},
-		{80, "built-in view · asks first " + strings.TrimSuffix(full, ", resets "+day)},
-		{60, "asks first " + strings.TrimSuffix(full, ", resets "+day)},
-		{42, "asks first context 62% · 5h 82% · 7d 31%"},
-		{32, "asks first context 62% · 5h 82%"},
-		{30, "asks first 5h 82% · 7d 31%"},
-		{20, "asks first 5h 82%"},
-		{12, "asks first"},
-	} {
-		if got := foot(c.w); got != c.want {
-			t.Errorf("%d columns: %q\nwant %q", c.w, got, c.want)
+	// is checks the line in tiles that get narrower and narrower.
+	is := func(widths map[int]string) {
+		t.Helper()
+		for w, want := range widths {
+			if got := foot(w); got != want {
+				t.Errorf("%d columns: %q\nwant %q", w, got, want)
+			}
 		}
 	}
-	b.do(tea.WindowSizeMsg{Width: 120, Height: 40})
-	b.keys("ctrl+]")
-	b.write("n")
-	b.hides("context") // a new conversation has not said anything yet
+	is(map[int]string{110: "built-in view · asks first", 12: "asks first"}) // the tool has not said anything yet
+	b.event(0, provider.Status{Text: "It waits for the server"})
+	b.event(0, provider.Context{Used: 0.624})
+	if p.note == "" {
+		t.Error("the count took away what the tool waits for")
+	}
+	is(map[int]string{110: "built-in view · asks first context 62%", 30: "asks first context 62%", 12: "asks first"})
+	limits := []provider.Window{{Name: "5h", Used: 0.82, Resets: noon.Add(time.Hour)}, {Name: "7d", Used: 0.31, Resets: noon.Add(50 * time.Hour)}}
+	b.event(0, provider.Limits{Windows: limits})
+	is(map[int]string{
+		110: "built-in view · asks first context 62% · 5h 82%, resets 13:00 · 7d 31%, resets Wed 14:00",
+		80:  "built-in view · asks first context 62% · 5h 82%, resets 13:00 · 7d 31%",
+		60:  "asks first context 62% · 5h 82%, resets 13:00 · 7d 31%",
+		42:  "asks first context 62% · 5h 82% · 7d 31%",
+		32:  "asks first context 62% · 5h 82%",
+		30:  "asks first 5h 82% · 7d 31%",
+		20:  "asks first 5h 82%",
+		12:  "asks first",
+	})
+	// Old limits say how old they are, and are worth less than the count.
+	b.time = noon.Add(23 * time.Hour)
+	is(map[int]string{
+		110: "built-in view · asks first context 62% · 7d 31% (23 hours ago)",
+		46:  "built-in view · asks first context 62%",
+		36:  "asks first context 62%",
+		22:  "asks first",
+	})
+	p.context = nil
+	is(map[int]string{46: "asks first 7d 31% (23 hours ago)", 24: "asks first"})
+
+	// Nothing but this line says that a tool's own CLI was started in auto, or
+	// that there are files to keep. A time never takes their place.
+	b.time, p.cli, p.mode = noon, true, provider.Auto
+	is(map[int]string{
+		77: "its own CLI · started in auto 5h 82%, resets 13:00 · 7d 31%",
+		60: "its own CLI · started in auto 5h 82%, resets 13:00 · 7d 31%",
+		48: "its own CLI · started in auto 5h 82% · 7d 31%",
+		36: "started in auto 5h 82% · 7d 31%",
+		16: "started in auto",
+	})
+	p.files = 3
+	is(map[int]string{
+		120: "its own CLI · started in auto · 3 files not in your folder yet · Ctrl+] k 5h 82%, resets 13:00 · 7d 31%",
+		100: "its own CLI · started in auto · 3 files not in your folder yet · Ctrl+] k 5h 82% · 7d 31%",
+		66:  "its own CLI · started in auto · 3 files to keep 5h 82% · 7d 31%",
+		48:  "its own CLI · started in auto 5h 82% · 7d 31%",
+	})
+}
+
+// The color goes by the number that is shown.
+func TestUseColors(t *testing.T) {
+	b := window(t, 120, 40, 1)
+	p := b.panes[0]
+	calm, warn, bad := p.look.Muted, p.colors.warn, p.colors.bad
+	for _, c := range []struct {
+		used           float64
+		context, limit color.Color
+	}{{0.744, calm, calm}, {0.746, calm, warn}, {0.794, calm, warn}, {0.796, warn, warn}, {0.894, warn, warn}, {0.896, warn, bad}} {
+		p.context = &provider.Context{Used: c.used}
+		p.limits, p.limitsAt = []provider.Window{{Name: "5h", Used: c.used}}, b.time
+		l := b.useLines(p)[0]
+		if l.Line[0].Style.Fg != c.context || l.Line[2].Style.Fg != c.limit {
+			t.Errorf("%v: %+v", c.used, l)
+		}
+	}
+}
+
+// What a conversation has used goes away with it, not when its tool has closed.
+func TestUseGoesWithTheConversation(t *testing.T) {
+	for _, key := range []string{"n", "v", "r"} {
+		b := window(t, 120, 40, 1)
+		b.event(0, provider.Context{Used: 0.62})
+		b.shows("context 62%")
+		b.keys("ctrl+]")
+		if _, cmd := b.Update(tea.KeyPressMsg{Code: rune(key[0]), Text: key}); cmd == nil {
+			t.Errorf("%s does nothing", key)
+		}
+		b.hides("context 62%")
+	}
 }
 
 func TestSendToAllSaysWhoGetsIt(t *testing.T) {

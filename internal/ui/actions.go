@@ -438,7 +438,7 @@ func folders(roots []string) []choice {
 	}
 	all, _ := session.List()
 	for _, s := range all {
-		add(s.Dir, "Last open "+ago(s.Updated))
+		add(s.Dir, "Last open "+ago(s.Updated, time.Now()))
 	}
 	for _, root := range roots {
 		root = config.Expand(root)
@@ -493,8 +493,8 @@ func (a *App) pickFolder() tea.Cmd {
 	return func() tea.Msg { return foldersMsg{d, folders(roots)} }
 }
 
-func ago(t time.Time) string {
-	d := time.Since(t)
+func ago(t, now time.Time) string {
+	d := now.Sub(t)
 	switch {
 	case d < time.Hour:
 		return plural(max(1, int(d.Minutes())), "minute") + " ago"

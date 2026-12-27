@@ -155,7 +155,7 @@ type (
 func (a *App) start(p *pane) tea.Cmd {
 	p.gen++
 	p.cutOff()
-	p.why, p.bell, p.listening, p.context, p.report = "", false, false, nil, term.Status{}
+	p.why, p.bell, p.listening = "", false, false
 	p.logStart = len(p.log)
 	p.mode, p.chosen = p.nextMode(), "" // a new process begins with it
 	if _, err := exec.LookPath(p.command); err != nil {
@@ -273,7 +273,12 @@ func waitEvents(p *pane, gen int, s provider.Session) tea.Cmd {
 	}
 }
 
-func (p *pane) loading() { p.state, p.since, p.note = starting, time.Now(), "" }
+// loading begins the wait for a new process. What the last one said no longer
+// counts, also while it is still closing.
+func (p *pane) loading() {
+	p.state, p.since, p.note = starting, time.Now(), ""
+	p.context, p.report = nil, term.Status{}
+}
 
 // cutOff puts down in the log what was going on when the tool ended.
 func (p *pane) cutOff() {
@@ -469,7 +474,7 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 			p.say(p.Name + " no longer needs an answer.")
 		}
 	case provider.Limits:
-		p.limits, p.limitsAt, p.limitsOld = e.Windows, time.Now(), false
+		p.limits, p.limitsAt, p.limitsOld = e.Windows, a.clock(), false
 	case provider.Context:
 		p.context = &e
 	case provider.Notice:

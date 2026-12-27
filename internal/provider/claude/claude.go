@@ -49,6 +49,8 @@ type Session struct {
 	waits   string            // what Claude waits for, as last shown
 	failure string            // what Claude Code said about a failed request
 	servers map[string]string // how each MCP server is
+	counts  bool              // this version can say how full the conversation is
+	heard   bool              // Claude has answered since the tool was started
 }
 
 // NewID makes a conversation id (a version 4 UUID).
@@ -136,7 +138,8 @@ func (s *Session) initialize() {
 			return
 		}
 		var v struct {
-			Models []struct {
+			Version string `json:"claude_code_version"`
+			Models  []struct {
 				Value       string `json:"value"`
 				Resolved    string `json:"resolvedModel"`
 				DisplayName string `json:"displayName"`
@@ -147,6 +150,7 @@ func (s *Session) initialize() {
 			} `json:"account"`
 		}
 		_ = json.Unmarshal(r.Response, &v)
+		s.counts = v.Version != ""
 		ev := provider.Ready{Model: s.o.Model, Plan: v.Account.SubscriptionType}
 		for _, m := range v.Models {
 			ev.Models = append(ev.Models, provider.Model{ID: m.Value, Full: m.Resolved, Name: m.DisplayName, About: m.Description})
@@ -157,9 +161,6 @@ func (s *Session) initialize() {
 				s.usage(r.Response)
 			}
 		})
-		if s.o.Resume != "" {
-			s.askContext()
-		}
 	})
 	for {
 		s.mu.Lock()
@@ -245,12 +246,10 @@ func (s *Session) SetModel(m string) error {
 		}
 		s.usesModel(now.Model)
 		s.mu.Lock()
-		ev, spoken := provider.ModelChanged{Model: s.model, Refused: r.Error}, s.spoken
+		ev := provider.ModelChanged{Model: s.model, Refused: r.Error}
 		s.mu.Unlock()
 		s.p.Emit(ev)
-		if spoken && r.Error == "" {
-			s.askContext() // models differ in how much they can hold
-		}
+		s.askContext() // models differ in how much they can hold
 	})
 }
 
@@ -442,6 +441,7 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 		}
 	case "compact_boundary":
 		s.p.Emit(provider.Notice{Text: "Claude shortened the earlier conversation to make room."})
+		s.askContext()
 	case "api_retry":
 		s.status(retry(raw))
 	case "background_tasks_changed":
@@ -515,6 +515,9 @@ func (s *Session) stream(raw json.RawMessage) {
 			s.newText()
 		}
 		s.p.Emit(provider.Text{ID: s.text, Delta: e.Delta.Text})
+	case e.Type == "message_stop":
+		s.heard = true
+		s.askContext()
 	}
 }
 

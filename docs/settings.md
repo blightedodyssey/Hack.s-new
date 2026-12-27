@@ -47,10 +47,11 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 
 On the right it says how much is used, for example `context 62% · 5h 82%, resets 15:45 · 7d 31%`.
 
-- **`context`** is how full the conversation is. When it gets full, Claude Code and Codex shorten the earlier part by themselves, and details can get lost. From 80% on it has the warning color. For something new, a new conversation (`Ctrl+]` `n`) is better than a full one. It appears after the first answer, and asking for it costs nothing.
-- **`5h`** and **`7d`** are the limits of your plan. From 75% on, a limit has the warning color and says when it starts again.
-- A narrow tile leaves out the times first, then the rest. Zoom it (`Ctrl+]` `z`) to see all of it.
-- A tool's own CLI shows its context itself. The limits come from Omarchy's records there, if it keeps any.
+- **`context`** is how full the conversation is. When it gets full, Claude Code and Codex shorten the earlier part by themselves, and details can get lost. From 80% on it has the warning color. For something new, a new conversation (`Ctrl+]` `n`) is better than a full one. The number appears with an answer. An earlier conversation shows it when ChatGPT opens it, and with Claude's first answer. It costs nothing.
+- **`5h`** and **`7d`** are the limits of your plan, with the time at which each starts again. From 75% on, a limit has the warning color, and from 90% on a stronger one.
+- Numbers older than six hours show their age instead, without a color.
+- A narrow tile leaves out the times first, for the limits under 75% before the others. Then it leaves out the rest. Zoom it (`Ctrl+]` `z`) to see all of it.
+- In a tool's own CLI, ask the tool how full the conversation is: `/context` in Claude Code, `/status` in Codex. The limits come from Omarchy's records there, if it keeps any.
 
 ## Notifications
 

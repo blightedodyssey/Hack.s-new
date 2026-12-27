@@ -6,6 +6,8 @@
 //	"serve"        starts a command that goes on after the turn
 //	"crash"        writes "crashed on purpose" to its error output and ends
 //	anything else  gives a plain answer
+//
+// With each plain answer it has to say that the conversation is fuller.
 package contracttest
 
 import (
@@ -180,7 +182,7 @@ func (k *talk) ready() {
 	wait[provider.Ready](k)
 	for _, e := range k.said {
 		switch e.(type) {
-		case provider.Ready, provider.Limits, provider.Notice, provider.Status, provider.ModeChanged, provider.ModelChanged:
+		case provider.Ready, provider.Limits, provider.Context, provider.Notice, provider.Status, provider.ModeChanged, provider.ModelChanged:
 		default:
 			k.Errorf("%#v came before Ready", e)
 		}
