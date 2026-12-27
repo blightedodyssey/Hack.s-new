@@ -76,9 +76,11 @@ func TestMenuEdit(t *testing.T) {
 			t.Errorf("setup is not safe to run twice: %v %v", e, err)
 		}
 	}
-	write(t, MenuPath(), "{ broken")
-	if e, err := MenuEdit(); err == nil || e != nil {
-		t.Error("a file that can't be read was edited")
+	for _, text := range []string{"{ broken", "null", "[]", "// only a comment }"} {
+		write(t, MenuPath(), text)
+		if e, err := MenuEdit(); err == nil || e != nil {
+			t.Errorf("%q can't be read, but it was edited", text)
+		}
 	}
 }
 
@@ -112,6 +114,100 @@ func TestBindingEdit(t *testing.T) {
 	}
 }
 
+// In Lua a return is the last thing in a file.
+func TestNothingAfterAReturn(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	for text, ok := range map[string]bool{
+		"local o = {}\nreturn o\n":                           false,
+		"local o = {}\nreturn o\n\n-- the end\n":             false,
+		"local o = {}\nreturn {\n  o,\n}\n":                  false,
+		"local o = {}\n  return o":                           false,
+		"return":                                             false,
+		"local function f()\n  return 1\nend\nf()\n":         true,
+		"-- return\nreturned = 1\n":                          true,
+		"o.bind(\"SUPER + R\", \"return\", \"return\")\n":    true,
+		"local s = 'x'\nif s then\n  o.x()\nend -- return\n": true,
+	} {
+		write(t, BindingsPath(), text)
+		e, _, err := BindingEdit("")
+		if ok != (err == nil && e != nil) {
+			t.Errorf("%q: %v %v", text, e, err)
+		}
+		if !ok && (err == nil || !strings.Contains(err.Error(), "return")) {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+}
+
+// Undo gives back the files as they were, and touches nothing of the person.
+func TestUndo(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if edits, err := Undo(); len(edits) != 0 || err != nil {
+		t.Errorf("there is nothing to undo, but: %v %v", edits, err)
+	}
+	const menu, bindings = "{\n  // mine\n  \"notes\": {\"label\": \"Notes\"},\n}\n", "o.bind(\"SUPER + N\", \"Notes\", \"notes\")\n"
+	setup := func() {
+		t.Helper()
+		m, err := MenuEdit()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _, err := BindingEdit("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range []*Edit{m, b} {
+			if _, err := e.Apply(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	undo := func(want int) {
+		t.Helper()
+		edits, err := Undo()
+		if err != nil || len(edits) != want {
+			t.Fatalf("%d edits, want %d: %v", len(edits), want, err)
+		}
+		for _, e := range edits {
+			if n := strings.Count(e.Removed, "\n"); n != 1 || !strings.Contains(e.Removed, mark) || !strings.Contains(e.Removed, launch) {
+				t.Errorf("this is not what setup added:\n%s", e.Removed)
+			}
+			if _, err := e.Apply(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	read := func(path string) string { b, _ := os.ReadFile(path); return string(b) }
+
+	write(t, MenuPath(), menu)
+	write(t, BindingsPath(), bindings)
+	setup()
+	undo(2)
+	if m, b := read(MenuPath()), read(BindingsPath()); m != menu || b != bindings {
+		t.Errorf("after undo:\n%s\n%s", m, b)
+	}
+	undo(0)
+
+	// The person changed things around the lines in the meantime.
+	setup()
+	write(t, MenuPath(), strings.Replace(read(MenuPath()), "\n}\n", ",\n  \"more\": {\"label\": \"More\"}\n}\n", 1))
+	write(t, BindingsPath(), strings.Replace(read(BindingsPath()), "SUPER + SHIFT + H", "SUPER + F9", 1)+"more()\n")
+	undo(2)
+	m, err := parseMenu(read(MenuPath()))
+	if err != nil || len(m) != 2 || m["notes"] == nil || m["more"] == nil {
+		t.Errorf("%v %v", m, err)
+	}
+	if b := read(BindingsPath()); b != bindings+"more()\n" {
+		t.Errorf("%q", b)
+	}
+
+	// An entry spread over several lines can't be taken out by the line.
+	write(t, MenuPath(), "{\n  // "+mark+"\n  \"harness\": {\n    \"label\": \"x\"\n  }\n}\n")
+	if edits, err := Undo(); len(edits) != 0 || err == nil {
+		t.Errorf("%v %v", edits, err)
+	}
+}
+
 func TestApplyKeepsLinks(t *testing.T) {
 	d := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(d, "config"))
@@ -133,5 +229,48 @@ func TestApplyKeepsLinks(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(real); !strings.Contains(string(b), launch) {
 		t.Error("the linked file was not changed")
+	}
+}
+
+// The link of a dotfiles folder can be there before the file is.
+func TestApplyFollowsALinkToNothing(t *testing.T) {
+	d := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(d, "config"))
+	// The folder is a link as well, and the file's link counts from there.
+	for _, dir := range []string{"config", "dotfiles/omarchy/extensions", "dotfiles/shared"} {
+		if err := os.MkdirAll(filepath.Join(d, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	real := filepath.Join(d, "dotfiles", "shared", "menu.jsonc")
+	for link, to := range map[string]string{
+		filepath.Join(d, "config", "omarchy"):                                       filepath.Join(d, "dotfiles", "omarchy"),
+		filepath.Join(d, "dotfiles", "omarchy", "extensions", "omarchy-menu.jsonc"): "../../shared/menu.jsonc",
+	} {
+		if err := os.Symlink(to, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e, err := MenuEdit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Lstat(MenuPath()); fi.Mode()&os.ModeSymlink == 0 {
+		t.Error("the link was replaced by a file")
+	}
+	if b, _ := os.ReadFile(real); !strings.Contains(string(b), launch) {
+		t.Error("the linked file was not written")
+	}
+	if err := os.Remove(real); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("menu.jsonc", real); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Apply(); err == nil {
+		t.Error("a link to itself was written to")
 	}
 }

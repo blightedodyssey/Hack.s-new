@@ -39,6 +39,36 @@ func TestReveal(t *testing.T) {
 	}
 }
 
+// Written out here once more, apart from the program's own list, so a range
+// that is lost there is noticed. Each of these can make text look like
+// something else.
+func TestNothingHiddenGetsThrough(t *testing.T) {
+	for name, runes := range map[string]string{
+		"direction":       "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e",
+		"isolates":        "\u2066\u2067\u2068\u2069",
+		"tags":            "\U000e0001\U000e0020\U000e0041\U000e007f",
+		"no width":        "\u200b\u200c\u200d\u2060\u2061\u2064\ufeff\u00ad\u034f\u180e",
+		"blank letters":   "\u115f\u1160\u3164\uffa0\u17b4\u17b5",
+		"new lines":       "\u2028\u2029\u0085\v\f",
+		"variants":        "\ufe00\ufe0f\U000e0100\U000e01ef\u180b\U0001f3fb",
+		"old controls":    "\u206a\u206f\ufff9\ufffb",
+		"control":         "\x00\x01\x07\b\x1b\x7f",
+		"control, 8 bits": "\u0080\u008d\u009b\u009d\u009f",
+	} {
+		for _, r := range runes {
+			in := "a" + string(r) + "b"
+			for how, got := range map[string]string{"Clean": Clean(in), "Line": Line(in), "Reveal": Reveal(in)} {
+				if strings.ContainsRune(got, r) {
+					t.Errorf("%s: %s lets %U through: %q", name, how, r, got)
+				}
+			}
+			if got := Reveal(in); len(got) < len("a\\r") || !strings.HasPrefix(got, `a\`) {
+				t.Errorf("%s: Reveal does not show %U: %q", name, r, got)
+			}
+		}
+	}
+}
+
 func FuzzSafe(f *testing.F) {
 	for _, s := range []string{"\x1b[31m", "\x9b", "\u202e", "\xff\xfe", "\x1b]52;c;x", "\x1bP+q\x1b\\", "a\r\nb\tc"} {
 		f.Add(s)

@@ -4,6 +4,7 @@ package omarchy
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -85,10 +86,11 @@ const mark = brand.Name + " (added by " + brand.Name + " setup)"
 
 // Edit is a change to one of the person's own files, to show before making.
 type Edit struct {
-	Path   string
-	Added  string // the lines that are added
-	Result []byte
-	Old    []byte
+	Path    string
+	Added   string // the lines that setup adds
+	Removed string // the lines that undoing it takes out
+	Result  []byte
+	Old     []byte
 }
 
 func home(parts ...string) string {
@@ -127,7 +129,7 @@ func MenuEdit() (*Edit, error) {
 	}
 	entry, _ := json.Marshal(map[string]string{
 		"icon": "\U000F0E05", "label": strings.ToUpper(brand.Title[:1]) + brand.Title[1:], "action": launch,
-		"description": "Claude, ChatGPT and Antigravity side by side",
+		"description": "Coding agents side by side",
 	})
 	line := fmt.Sprintf("  %q: %s", brand.Name, entry)
 	end := strings.LastIndexByte(src, '}')
@@ -171,8 +173,11 @@ func parseMenu(src string) (map[string]json.RawMessage, error) {
 			keep = append(keep, l)
 		}
 	}
-	m := map[string]json.RawMessage{}
+	var m map[string]json.RawMessage
 	err := json.Unmarshal([]byte(trailing.ReplaceAllString(strings.Join(keep, "\n"), "$1")), &m)
+	if err == nil && m == nil { // the file says null
+		err = errors.New("it has no { } to put an entry in")
+	}
 	return m, err
 }
 
@@ -247,6 +252,9 @@ func BindingEdit(taken string) (*Edit, string, error) {
 			return nil, combo(l), nil
 		}
 	}
+	if ends(string(old)) {
+		return nil, "", fmt.Errorf("%s ends with a return, and Lua allows nothing after that, so I left it alone", path)
+	}
 	key := FreeShortcut(taken, string(old))
 	if key == "" {
 		return nil, "", fmt.Errorf("every shortcut I tried is already used")
@@ -260,12 +268,100 @@ func BindingEdit(taken string) (*Edit, string, error) {
 	return &Edit{Path: path, Added: add, Result: []byte(src + add + "\n"), Old: old}, key, nil
 }
 
+var returns = regexp.MustCompile(`^return\b`)
+
+// ends reports whether a Lua file ends with a return of its own. One inside a
+// function does not count: it is indented, and more follows.
+func ends(src string) bool {
+	last := ""
+	for _, l := range strings.Split(src, "\n") {
+		if returns.MatchString(l) {
+			return true
+		}
+		if t := strings.TrimSpace(l); t != "" && !strings.HasPrefix(t, "--") {
+			last = t
+		}
+	}
+	return returns.MatchString(last)
+}
+
+// Undo returns the edits that take out again what setup added, and nothing
+// else. A comma that setup had to put after the menu entry before its own
+// stays, where it does no harm. There is no edit for a file without such
+// lines. An error about one file does not keep the other one from being
+// returned.
+func Undo() ([]*Edit, error) {
+	var out []*Edit
+	var problems []error
+	for _, f := range []struct {
+		path, comment, line string
+		blank               bool // setup put an empty line before its own
+	}{
+		{MenuPath(), "//", fmt.Sprintf("%q:", brand.Name), false},
+		{BindingsPath(), "--", launch, true},
+	} {
+		old, err := os.ReadFile(f.path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			problems = append(problems, err)
+			continue
+		}
+		var keep, gone []string
+		lines := strings.Split(string(old), "\n")
+		for i := 0; i < len(lines); i++ {
+			if strings.TrimSpace(lines[i]) != f.comment+" "+mark || i+1 == len(lines) || !strings.Contains(lines[i+1], f.line) {
+				keep = append(keep, lines[i])
+				continue
+			}
+			if n := len(keep); f.blank && n > 0 && keep[n-1] == "" {
+				keep = keep[:n-1]
+			}
+			gone = append(gone, lines[i], lines[i+1])
+			i++
+		}
+		if len(gone) == 0 {
+			continue
+		}
+		result := strings.Join(keep, "\n")
+		if f.path == MenuPath() {
+			// The person may have written more into the entry.
+			if _, err := parseMenu(result); err != nil {
+				problems = append(problems, fmt.Errorf("taking the entry out of %s would break it, so I left it alone", f.path))
+				continue
+			}
+		}
+		out = append(out, &Edit{Path: f.path, Removed: strings.Join(gone, "\n"), Result: []byte(result), Old: old})
+	}
+	return out, errors.Join(problems...)
+}
+
+// target follows links to the file they lead to, which may not exist yet. A
+// link into a dotfiles folder has to stay a link.
+func target(path string) (string, error) {
+	for range 40 {
+		if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+			path = filepath.Join(dir, filepath.Base(path))
+		}
+		to, err := os.Readlink(path)
+		if err != nil {
+			return path, nil // not a link
+		}
+		if !filepath.IsAbs(to) {
+			to = filepath.Join(filepath.Dir(path), to)
+		}
+		path = to
+	}
+	return "", fmt.Errorf("%s is a link that leads in a circle", path)
+}
+
 // Apply writes an edit and keeps a copy of the old file next to it. It
 // refuses if the file changed since the edit was shown.
 func (e *Edit) Apply() (backup string, err error) {
-	path := e.Path
-	if p, err := filepath.EvalSymlinks(path); err == nil {
-		path = p // keep a dotfiles link in place and change what it points to
+	path, err := target(e.Path)
+	if err != nil {
+		return "", err
 	}
 	now, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
