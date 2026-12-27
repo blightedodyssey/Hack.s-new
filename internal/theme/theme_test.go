@@ -4,6 +4,8 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -32,16 +34,45 @@ func TestOmarchyTheme(t *testing.T) {
 		if th.Bg != Hex("#1a1b26") || th.Text != Hex("#a9b1d6") || th.Accent == nil || th.Bad == nil || th.Good == nil || th.Warn == nil {
 			t.Errorf("%q: %+v", text, th)
 		}
-		for k, p := range th.Panes {
+		for _, k := range []string{"claude", "chatgpt", "antigravity", "nobody"} {
+			p := th.Pane(k, k)
 			for i, c := range p.ANSI {
 				if c == nil {
 					t.Errorf("%s has no color %d", k, i)
 				}
 			}
+			if red := Hex("#f7768e"); strings.Contains(text, "f7768e") && p.ANSI[1] != red {
+				t.Errorf("%s draws its red as %v", k, p.ANSI[1])
+			}
 			if p.Bg == nil || p.Text == nil || p.Accent == nil || p.Muted == nil || p.Edge == nil {
 				t.Errorf("%s misses a color: %+v", k, p)
 			}
 		}
+	}
+}
+
+// The window uses every field, so none may stay empty.
+func TestALookIsFilledIn(t *testing.T) {
+	th := Warm()
+	th.Panes["plain"] = Pane{Bg: Hex("#102030"), Greeting: "Hi."}
+	for _, key := range []string{"claude", "chatgpt", "antigravity", "plain", "nobody"} {
+		p := th.Pane(key, "Some Name")
+		v := reflect.ValueOf(p)
+		for i := range v.NumField() {
+			f, name := v.Field(i), v.Type().Field(i).Name
+			// Without a name of its own in an Omarchy theme, an agent gets the accent.
+			if f.IsZero() && name != "Omarchy" {
+				t.Errorf("%s has no %s", key, name)
+			}
+			for j := 0; f.Kind() == reflect.Array && j < f.Len(); j++ {
+				if f.Index(j).IsZero() {
+					t.Errorf("%s has no %s %d", key, name, j)
+				}
+			}
+		}
+	}
+	if p := th.Pane("plain", ""); p.Bg != Hex("#102030") || p.Greeting != "Hi." || p.Text != th.Text {
+		t.Errorf("its own parts were replaced: %+v", p)
 	}
 }
 

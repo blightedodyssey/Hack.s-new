@@ -2,6 +2,7 @@
 package theme
 
 import (
+	"cmp"
 	"image/color"
 	"os"
 	"path/filepath"
@@ -11,15 +12,16 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// Pane is the look of one provider's tile.
+// Pane is the look of one agent's tile. In Warm, every field can be left out:
+// Theme.Pane fills in what is missing.
 type Pane struct {
-	Key      string // claude, chatgpt, antigravity
+	Key      string
 	Name     string
 	Glyph    string
 	Greeting string
 
 	Bg, BgHi, Edge, Text, Muted, Accent color.Color
-	// Bright small touches used by the mascot and by lists.
+	// Bright small touches used by lists and marks.
 	Touches []color.Color
 	Mascot  Art
 	// Omarchy names the color of an Omarchy theme that stands for this agent
@@ -36,6 +38,7 @@ type Theme struct {
 	Bg, BgHi, Edge, Text, Muted color.Color
 	Accent, Good, Bad, Warn     color.Color
 	Mascot                      Art
+	ANSI                        [16]color.Color // for a pane without its own
 	Panes                       map[string]Pane
 }
 
@@ -76,6 +79,8 @@ func Warm() Theme {
 		Text: Hex("#f4efe4"), Muted: Hex("#b3aa9b"),
 		Accent: Hex("#d97757"), Good: Hex("#a3b88c"), Bad: Hex("#e58a7b"), Warn: Hex("#e3b866"),
 		Mascot: clayPot(),
+		ANSI: palette("#211f1c", "#e58a7b", "#a3b88c", "#e3b866", "#8fb4cf", "#c9a0b8", "#94bdb0", "#d9cfc0",
+			"#7d6f63", "#f0a596", "#bccfa6", "#f0cd87", "#adcbe0", "#dcb9cd", "#b1d3c8", "#f4efe4"),
 	}
 	t.Panes = map[string]Pane{
 		"claude": {
@@ -112,16 +117,25 @@ func Warm() Theme {
 	return t
 }
 
-// Pane is the look of an agent's tile. An agent without a look of its own
-// gets the window's colors, so it works before anyone draws it a mascot.
+// Pane is the look of an agent's tile. What the agent's own look leaves out
+// comes from the window, so an agent works before anyone draws it a mascot.
 func (t Theme) Pane(key, name string) Pane {
-	if p, ok := t.Panes[key]; ok {
-		return p
+	p := t.Panes[key]
+	p.Key = key
+	p.Name = cmp.Or(p.Name, name)
+	p.Glyph = cmp.Or(p.Glyph, "◆")
+	p.Greeting = cmp.Or(p.Greeting, "Hello.")
+	p.Bg, p.BgHi, p.Edge = cmp.Or(p.Bg, t.Bg), cmp.Or(p.BgHi, t.BgHi), cmp.Or(p.Edge, t.Edge)
+	p.Text, p.Muted, p.Accent = cmp.Or(p.Text, t.Text), cmp.Or(p.Muted, t.Muted), cmp.Or(p.Accent, t.Accent)
+	if len(p.Touches) == 0 {
+		p.Touches = []color.Color{p.Accent}
 	}
-	p := t.Panes["claude"]
-	p.Key, p.Name, p.Glyph, p.Greeting = key, name, "◆", "Hello."
-	p.Bg, p.BgHi, p.Edge, p.Text, p.Muted, p.Accent = t.Bg, t.BgHi, t.Edge, t.Text, t.Muted, t.Accent
-	p.Mascot = t.Mascot
+	if len(p.Mascot.Blocks) == 0 {
+		p.Mascot = t.Mascot
+	}
+	for i := range p.ANSI {
+		p.ANSI[i] = cmp.Or(p.ANSI[i], t.ANSI[i])
+	}
 	return p
 }
 
@@ -154,23 +168,20 @@ func Omarchy(path string) (Theme, bool) {
 	if bg == nil || fg == nil {
 		return Theme{}, false
 	}
-	or := func(c, d color.Color) color.Color {
-		if c == nil {
-			return d
-		}
-		return c
-	}
 	t := Warm()
 	t.Name = "omarchy"
 	t.Bg, t.Text = bg, fg
 	t.BgHi, t.Edge, t.Muted = Mix(bg, fg, 0.07), Mix(bg, fg, 0.28), Mix(bg, fg, 0.68)
-	t.Accent = or(get("accent", "color4"), t.Accent)
-	t.Bad, t.Good, t.Warn = or(get("color1"), t.Bad), or(get("color2"), t.Good), or(get("color3"), t.Warn)
+	t.Accent = cmp.Or(get("accent", "color4"), t.Accent)
+	t.Bad, t.Good, t.Warn = cmp.Or(get("color1"), t.Bad), cmp.Or(get("color2"), t.Good), cmp.Or(get("color3"), t.Warn)
+	for i := range t.ANSI {
+		t.ANSI[i] = cmp.Or(get("color"+strconv.Itoa(i)), t.ANSI[i])
+	}
 	for k, p := range t.Panes {
 		p.Bg, p.BgHi, p.Edge = Mix(bg, fg, 0.03), Mix(bg, fg, 0.10), t.Edge
-		p.Text, p.Muted, p.Accent = fg, t.Muted, or(get(p.Omarchy), t.Accent)
+		p.Text, p.Muted, p.Accent = fg, t.Muted, cmp.Or(get(p.Omarchy), t.Accent)
 		for i := range p.ANSI {
-			p.ANSI[i] = or(get("color"+strconv.Itoa(i)), p.ANSI[i])
+			p.ANSI[i] = cmp.Or(get("color"+strconv.Itoa(i)), p.ANSI[i])
 		}
 		t.Panes[k] = p
 	}

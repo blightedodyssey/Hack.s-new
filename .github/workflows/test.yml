@@ -4,6 +4,9 @@ on:
   pull_request:
 permissions:
   contents: read
+# Everything here has a fixed version, so a check only changes with a commit.
+# Go itself needs a new number now and then: govulncheck fails when the one
+# used here has a known problem.
 jobs:
   test:
     # A branch of this repository was already checked when it was pushed.
@@ -11,11 +14,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version-file: go.mod
+          go-version: '1.27.5'
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test -race ./...
-      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      # What the README promises: the first Go 1.27 is enough.
+      - run: go build ./...
+        env:
+          GOTOOLCHAIN: go1.27.0
