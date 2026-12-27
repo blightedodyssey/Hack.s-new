@@ -2,6 +2,7 @@ name: test
 on:
   push:
   pull_request:
+  workflow_dispatch: # to repeat a check by hand
 permissions:
   contents: read
 # Everything here has a fixed version, so a check only changes with a commit.
