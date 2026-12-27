@@ -150,6 +150,18 @@ func TestAReusedNumberIsLeftAlone(t *testing.T) {
 }
 
 // harness can run in a tile itself. Then the outer one must still find all.
+// Tiles that start together are given one list of variables.
+func TestEachToolHasItsOwnMark(t *testing.T) {
+	env := append(make([]string, 0, 8), "A=1")
+	one, two := exec.Command("one"), exec.Command("two")
+	one.Env, two.Env = env, env
+	Mark(one)
+	Mark(two)
+	if one.Env[1] == two.Env[1] {
+		t.Errorf("both carry %s, so closing one would stop the other", one.Env[1])
+	}
+}
+
 func TestMarksAdd(t *testing.T) {
 	outer := Mark(exec.Command("true"))
 	t.Setenv(variable, string(outer.id))

@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -47,7 +48,9 @@ func Mark(cmd *exec.Cmd) *Tool {
 	id := rand.Text()
 	// harness can itself run inside a tile. Then the outer mark stays too.
 	outer := os.Getenv(variable)
-	cmd.Env = append(cmd.Env, variable+"="+strings.TrimSpace(outer+" "+id))
+	// Clip, because tiles that start together are given the same list. Without
+	// it each would write its mark over the one before.
+	cmd.Env = append(slices.Clip(cmd.Env), variable+"="+strings.TrimSpace(outer+" "+id))
 	return &Tool{cmd, []byte(id)}
 }
 
