@@ -45,6 +45,16 @@ func TestDiff(t *testing.T) {
 	if d := Diff("", "x\ny"); d != "+x\n+y" {
 		t.Errorf("%q", d)
 	}
+	for _, c := range [][3]string{
+		{"a\nb\n", "a\nb", " a\n b\n+\\ No line end here"},
+		{"a\nb", "a\nb\n", " a\n b\n-\\ No line end here"},
+		{"b", "c", "-b\n+c"},
+		{"", "c", "+c"},
+	} {
+		if d := Diff(c[0], c[1]); d != c[2] {
+			t.Errorf("%q to %q is %q", c[0], c[1], d)
+		}
+	}
 	start := time.Now()
 	Diff(strings.Repeat("a\n", 60000), strings.Repeat("b\n", 60000))
 	if e := time.Since(start); e > 2*time.Second {
@@ -179,6 +189,7 @@ func TestPlace(t *testing.T) {
 	os.Symlink(out, filepath.Join(in, "link"))
 	os.Symlink(in, filepath.Join(dir, "home"))
 	for file, want := range map[string]string{
+		".":                          in,
 		"a.txt":                      "a.txt",
 		in + "/a.txt":                "a.txt",
 		in + "/sub/new/b.txt":        "sub/new/b.txt",

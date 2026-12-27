@@ -18,7 +18,10 @@ func Place(dir, file string) (name, remark string) {
 		full = filepath.Join(dir, full)
 	}
 	real, root := follow(full), follow(dir)
-	if rel, err := filepath.Rel(root, real); err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, "../") {
+	if real == root {
+		return real, ""
+	}
+	if rel, err := filepath.Rel(root, real); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
 		return rel, ""
 	}
 	if real != filepath.Clean(full) {
