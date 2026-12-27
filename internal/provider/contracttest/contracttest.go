@@ -1,7 +1,11 @@
 // Package contracttest checks what the window relies on in every adapter, with
-// the adapter's stand-in. The stand-in has to know five prompts, as package
-// fake describes them: "run ...", "slow", "crash", "stuck", and anything else
-// for a plain answer.
+// the adapter's stand-in. The stand-in has to know these prompts:
+//
+//	"run ..."      asks to run the command, and ends the turn after a no
+//	"slow"         says something, then works until it is stopped
+//	"crash"        writes "crashed on purpose" to its error output and ends
+//	"stuck"        says something, then ignores requests to end
+//	anything else  gives a plain answer
 package contracttest
 
 import (

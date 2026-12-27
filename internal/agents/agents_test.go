@@ -123,12 +123,13 @@ func TestNobodyIsBilledBySurprise(t *testing.T) {
 	}
 	t.Setenv("ANTHROPIC_BASE_URL", "http://localhost:1")
 	env, removed := Env(false)
-	if all := strings.Join(env, "\n"); strings.Contains(all, "secret-value") || !strings.Contains(all, "ANTHROPIC_BASE_URL=") {
-		t.Errorf("the tools get\n%s", all)
+	for _, k := range keys {
+		if slices.Contains(env, k+"=secret-value") || !slices.Contains(removed, k) {
+			t.Errorf("the tools get %s, or nobody is told that it was left out", k)
+		}
 	}
-	slices.Sort(keys)
-	if slices.Sort(removed); !slices.Equal(removed, keys) {
-		t.Errorf("%q were left out, want %q", removed, keys)
+	if !slices.Contains(env, "ANTHROPIC_BASE_URL=http://localhost:1") {
+		t.Error("the tools don't get ANTHROPIC_BASE_URL")
 	}
 	if env, removed = Env(true); len(removed) > 0 || !slices.Contains(env, "OPENAI_API_KEY=secret-value") {
 		t.Errorf("use_api_keys left out %q", removed)

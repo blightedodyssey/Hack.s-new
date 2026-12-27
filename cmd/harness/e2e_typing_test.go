@@ -12,6 +12,19 @@ import (
 
 const allThree = "tiles = [\"claude\", \"chatgpt\", \"antigravity\"]\n"
 
+// leave quits. A CLI that drew something a moment ago counts as working, and
+// then harness asks first.
+func (s screen) leave() {
+	s.w.t.Helper()
+	s.leader("q")
+	asks := func() bool { return strings.Contains(s.Text(), "Stop and quit") }
+	until(s.w.t, "the end", func() bool { return s.T.Exited() || asks() })
+	if asks() {
+		s.Press("2")
+	}
+	s.ended()
+}
+
 // The tile of a CLI can have the focus while a message goes to everyone. Then
 // the keys belong to the prompt.
 func TestAllFromAFocusedCLI(t *testing.T) {
@@ -36,7 +49,7 @@ func TestAllFromAFocusedCLI(t *testing.T) {
 	s.wait("You are typing in the tile")
 	s.Type("x")
 	until(t, "the key to arrive", func() bool { return w.sent("agy.keys") != "" })
-	s.quit()
+	s.leave()
 	w.noneLeft()
 	// Closing a tile must not type anything either, such as "/quit".
 	if k := w.sent("agy.keys"); k != "x" {
@@ -71,7 +84,7 @@ func TestTheMouseReachesOnlyTheFocusedCLI(t *testing.T) {
 	until(t, "the click to arrive", func() bool { return press.MatchString(w.sent("agy.keys")) })
 	s.Wheel(x, y, true)
 	until(t, "the wheel to arrive", func() bool { return strings.Contains(w.sent("agy.keys"), "\x1b[<64;") })
-	s.quit()
+	s.leave()
 }
 
 // A CLI that is not told its size draws past the edge of its tile.

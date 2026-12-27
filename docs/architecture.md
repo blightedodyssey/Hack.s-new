@@ -3,30 +3,31 @@
 harness starts the official tools and draws them. It does no agent work itself: no prompts of its own, no model calls, no tokens.
 
 ```
-cmd/harness            commands, start and end of the window
-  internal/ui          the window: tiles, prompt, approvals, actions
-    internal/agents    the list of agents: names, commands, rules, adapters
-      internal/provider          events and requests every adapter shares
-      internal/provider/claude   Claude Code: JSON lines on stdin and stdout
-      internal/provider/codex    Codex: `codex app-server`, JSON-RPC
-    internal/term      a tool's own CLI: a pseudo-terminal and an emulator
-    internal/canvas    drawing on a grid of cells
-    internal/theme     colors and mascots
-    internal/session   saved sessions and trusted folders
-    internal/worktree  a git copy of the project for each agent
-    internal/omarchy   usage records, menu entry, shortcut
-  internal/config      settings, folders, safe writing of files
-  internal/textsafe    makes text from agents safe to show
-  internal/procs       ends a tool and everything it started
+cmd/harness                 commands, start and end of the window
+internal/ui                 the window: tiles, prompt, approvals, actions
+internal/agents             the list of agents: names, commands, rules, adapters
+internal/provider/claude    Claude Code: JSON lines on stdin and stdout
+internal/provider/codex     Codex: `codex app-server`, JSON-RPC
+internal/omarchy            usage records, menu entry, shortcut
+internal/provider           events and requests every adapter shares
+internal/term               a tool's own CLI: a pseudo-terminal and an emulator
+internal/theme              colors and mascots
+internal/canvas             drawing on a grid of cells
+internal/session            saved sessions and trusted folders
+internal/worktree           a git copy of the project for each agent
+internal/config             settings, folders, safe writing of files
+internal/procs              ends a tool and everything it started
+internal/textsafe           makes text from agents safe to show
+internal/brand              the program's name and version
 ```
 
-Each part only knows the ones below it. `ui` never names an agent, and the adapters never draw.
+A part only uses parts below it. `ui` never names an agent, and the adapters never draw.
 
-For tests only: `internal/fake` plays the official tools, `internal/e2e` plays a terminal and a person.
+For tests only: `internal/fake` plays the official tools and `internal/fake/faketest` builds it. `internal/provider/contracttest` checks what the window relies on in every adapter. `internal/e2e` plays a terminal and a person.
 
 ## Rules to keep
 
-1. **Never type into a tool's own CLI.** Only `ui` hands keys, pastes and mouse events to `term`, and only ones that came from the person's terminal. `internal/term/guard_test.go` reads the source and fails if that changes. A test in `cmd/harness` compares the bytes that arrive.
+1. **Never type into a tool's own CLI.** Only `ui` hands keys, pastes and mouse events to `term`, and only ones that came from the person's terminal. `internal/term/guard_test.go` lists every place in the program that can do this, and fails when there is a new one, until a person has looked at it. The tests of `internal/term` and `cmd/harness` compare the bytes that arrive, also after a tile was closed.
 2. **Never touch tokens.** Sign-in is a command of the official tool, run in the person's terminal. Nothing opens the tools' own config or credential files.
 3. **Show what would run.** An approval shows the whole command or change, with hidden characters made visible (`textsafe.Reveal`). An answer only counts when all of it was on screen. Anything an adapter does not understand is shown as it came, or refused, never approved.
 4. **Text from an agent is hostile.** It goes through `textsafe.Clean` before it is drawn, and through `Reveal` when it is something to approve.
@@ -35,9 +36,18 @@ For tests only: `internal/fake` plays the official tools, `internal/e2e` plays a
 
 ## The window
 
-- One goroutine owns all state in `ui` (Bubble Tea's). Everything slow runs in a command and reports back with a message.
+- One goroutine owns all state in `ui` (Bubble Tea's). Starting and ending tools, git, and everything said to a tool run in commands and report back with a message. Sessions are saved in the background.
+- Small files are read right there: the trusted folders, and the saved sessions and project folders for "Which project?".
 - Every start of a tool raises `pane.gen`. Messages carry it, so whatever a stopped tool still says is ignored.
-- Events are collected for 25 ms before a redraw. A clock only ticks while something moves, so an idle window uses no CPU.
+- Events are collected for 25 ms before a redraw. A clock only ticks while something moves, and the usage records are read once a minute, so an idle window uses next to no CPU.
+
+## Starting and ending tools
+
+- `procs.Mark` gives a tool an id in its environment. What the tool starts inherits it, also in the background, with `nohup` or in a session of its own.
+- When a tile closes or its tool ends, everything with that id ends too. So a server that an agent started does not outlive its tile. Neither does a browser that a tool opened, if none was running before.
+- Nothing is ended by its number alone, because the number of an ended program can go to a new one.
+- A program that was started with an empty environment has no id. Codex starts its MCP servers like that. They end when Codex closes their input. One that ignores this is only left running if Codex itself was killed.
+- An adapter's tool that closes its output has ended for harness, and is stopped if it runs on. Without its messages a question could be missed.
 
 ## The copies
 
@@ -48,7 +58,7 @@ For tests only: `internal/fake` plays the official tools, `internal/e2e` plays a
 
 ## The own-CLI tiles
 
-- `term` uses `charm.land/cvt`, a young library. It is wrapped so that nothing else in the program depends on it.
+- `term` uses `charm.land/cvt`, a young library. Nothing else in the program uses it. The type of a cell comes from `ultraviolet`, also young, and is used by `canvas`, `theme` and `term`.
 - Tiles show no pictures, and tell the tools so.
 - A tool can't set the window's title or clipboard from a tile. Its links are not clickable.
 - Pastes lose Esc and Ctrl+C, as in Alacritty, so a paste can't pretend to be typing.
@@ -57,9 +67,12 @@ For tests only: `internal/fake` plays the official tools, `internal/e2e` plays a
 
 | What | Where |
 |---|---|
-| Every message of both connections, including broken ones | `internal/provider/...` |
-| The finished program, used through a terminal | `cmd/harness/e2e_test.go` |
-| Every window size, and random text and keys | `internal/ui` |
+| What the window relies on, in every adapter | `internal/provider/contracttest`, run by `internal/agents` |
+| The messages of both connections that harness acts on, and broken ones | `internal/provider/...` |
+| The finished program, used through a terminal | `cmd/harness` |
+| Window sizes up to 260 by 90, the width in steps of 3. Random text and keys | `internal/ui` |
 | Options and settings against the real tools, without an account | `HARNESS_REAL_TOOLS`, see the README |
 
-The stand-ins only prove that harness does what was recorded from Claude Code 2.1.341 and Codex 0.175.0. When a tool changes, they don't notice. The last row does, in part.
+A few rare messages of Codex are handled but have no test: a changed model or account, warnings, web searches.
+
+The stand-ins only prove that harness does what was recorded from Claude Code 2.1.341 and Codex 0.175.0. When a tool changes, they don't notice. The last row does, in part. It needs `-count=1`, because Go does not notice either and repeats its old result.

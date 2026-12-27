@@ -4,34 +4,67 @@
 
 This is enough for any tool that runs in a terminal.
 
-1. Add an entry to `All` in `internal/agents/agents.go`: `Key`, `Name`, `Command`, `Args` and `Missing`. Leave `Start` nil.
-2. Add its look to `Warm` in `internal/theme/theme.go` under the same key: colors, greeting and a mascot (`mascot.go`). Without one it gets the window's colors and mascot, and a test reminds you.
-3. Teach the stand-in its name in `internal/fake/screen.go` and `faketest.go`, so the tests can run it.
+1. Add an entry to `All` in `internal/agents/agents.go`. The comments of `Agent` explain every field.
+   - `Key`, `Name`, `Command`, `Args` and `Missing` are needed. Leave `Start` and `Modes` out.
+   - `APIKeys` are the variables that would make the tool bill an API or cloud account. Look them up in its documentation. Nothing can check this list for you, and as long as one is missing, the promise that nobody is billed by surprise does not hold.
+   - `Default: true` opens its tile for everyone who has no `tiles` in the settings. Without it, `harness <key>` or `tiles` opens it.
+   - Set `Login`, `Logout` and `Status` if the tool has such commands. `Status` must end with code 0 only when signed in.
+2. Add its look to `Warm` in `internal/theme/theme.go` under the same key. A test asks for the entry. What it leaves out comes from the window, so you can start with `{}` and add:
+   - `Glyph`, `Greeting`, the six colors from `Bg` to `Accent`, and a `Mascot` (see `mascot.go`)
+   - `Touches`: small bright colors for lists and marks
+   - `ANSI`: the sixteen colors its CLI draws with
+   - `Omarchy`: the color of an Omarchy theme that stands for it, such as `"color3"`
+3. Teach the stand-in to play it: its command in `Names` in `internal/fake/faketest/faketest.go`, and a color and a title in `internal/fake/screen.go`. If signing in works with other words than `login`, `login status` and `logout`, with or without `auth` before them, add them to `Main` in `internal/fake/fake.go`.
+4. Name it where people read: `usage` and the first comment in `cmd/harness/main.go`, `README.md`, and the example in `docs/settings.md`.
 
 It is now a tile, a command (`harness <key>`), and a `[tools.<key>]` table in the settings. "Send to all" and hand-over use the clipboard for it.
 
-Set `Login`, `Logout` and `Status` if the tool has such commands. `Status` must end with code 0 only when signed in.
-
 ## With a built-in view
 
-Write an adapter in `internal/provider/<name>` with a type that is a `provider.Session`, and set `Start`.
+Read the provider's terms first. If driving the tool from another program is a risk for the account, stop here.
 
-- Start the tool with `provider.StartPipe`. It runs the process, splits its output into JSON lines, and ends it and its children.
-- Send events in this order: `Ready` or `SignedOut` first, then for each prompt `TurnStarted`, any number of steps and texts, and exactly one `TurnEnded`.
-- Give each `Text` and `Tool…` event the tool's own id. `TextDone` replaces what the deltas built up.
+Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name the options that say each mode to its own CLI. Then write an adapter in `internal/provider/<name>` with a type that is a `provider.Session`, and set `Start`.
+
+### Start and end
+
+- `provider.StartPipe` runs the tool. Store the `Pipe` it returns, then call its `Listen` once. Nothing is read before that, so your functions can use the pipe.
+- `Listen` calls your first function for each line of JSON, one after the other. It calls the second one when the tool has ended. That one ends a turn that is still open with `TurnEnded` and an `Err`, and then sends `Exited` with the text it was given.
+- `Events` and `Close` come from the pipe. It closes the events after `Exited`, and `Close` also ends everything the tool started.
+- Send events with `Emit`. It waits when the window is behind, so never hold a lock of your own while you call it.
 - Return `provider.ErrSignedOut` from `Start` if you can tell that early.
+- Open the conversation `Options.Resume`. If it is gone, start a new one and say so with a `Notice`. With `Latest` and no `Resume`, open the newest one in this folder, if the tool can look that up.
+
+### Events
+
+1. `Ready` when it can take a prompt, or `SignedOut`. Before that only `Limits`, `Notice`, `Status`, `ModeChanged` and `ModelChanged` may come. A `Notice` with `Bad` set tells the window that the start has failed.
+2. For each prompt `TurnStarted`, any number of steps and texts, and exactly one `TurnEnded`. The same goes for a turn the tool begins by itself.
+3. `Exited`, as the last one.
+
+- Give each `Text` and `Tool…` event the tool's own id. `TextDone` replaces what the deltas built up.
+- `Approval` and `Question` wait for an answer. If the tool takes one back, send `Closed` with its id.
+- `Status` says what the tool waits for, such as a busy server. Whatever comes next replaces it.
+- `Limits` replaces the limits before it, so send all of them each time.
+
+### What the window asks for
+
+- `Send` starts a turn. If the prompt can't be sent, return the error and end the turn as well, or the tile works forever.
+- `Interrupt` stops the turn. When the tool has stopped, send `TurnEnded` with `Interrupted`. Without a turn there is nothing to do and no error.
+- `Approve` and `Reply` answer once. For an id that does not wait, or no longer does, return `provider.ErrStale` and send the tool nothing.
+- `SetMode` changes the mode. The tile shows the new one only after `ModeChanged`. If the tool refuses, send it with the mode that still holds and the reason in `Refused`. `SetModel` and `ModelChanged` work the same way.
 - `ID` returns what the tool needs to open the conversation again, or "" while there is nothing to open.
 
-Rules that tests can't check for you:
+### Rules that tests can't check for you
 
 - Pass the mode on every start, and make `ask` really ask. Find out what the tool allows without a question in that mode, and write it in `docs/settings.md`.
 - Every request from the tool needs an answer. Refuse what you don't know. Never approve it.
-- Put everything that would happen in `Approval.Subject` and `Diff`. Use `provider.Place` for file names, so a file outside the agent's folder stands out.
-- Set `Approval.Session` only if the tool can really limit a yes to this session.
-- Read the provider's terms first. If driving the tool from another program is a risk for the account, leave `Start` nil.
+- Put everything that would happen in `Approval.Subject` and `Diff`. Don't shorten or clean it: the window makes hidden characters visible. Use `provider.Place` for file names, so a file outside the agent's folder stands out.
+- If the tool said too little to know what a yes would do, set `OnlyNo`. Then only no is offered.
+- Set `Approval.Session` only if the tool can really limit a yes to this session. It says what such a yes covers.
 
-Then test it:
+### Tests
 
-- Record real messages and add a stand-in for them to `internal/fake`. Copy the option checks too (`refused` in `fake.go`): a stand-in that takes everything hides mistakes.
-- Copy the tests of an existing adapter. They cover streaming, approvals, stopping, crashes and broken messages.
-- `internal/agents/real_test.go` picks the new agent up by itself, apart from the check at its end that shows the test can fail.
+- Record real messages and play them in a new file in `internal/fake`. Start it from the `switch` at the end of `Main` in `fake.go`. The stand-in has to know the prompts that `internal/provider/contracttest` describes.
+- Copy the option checks too (`refused` in `fake.go`): a stand-in that takes everything hides mistakes.
+- `go test ./internal/agents` then checks the promises above with every adapter in the list. It finds the new one by itself.
+- Copy the tests of an existing adapter for what is special about the tool: streaming, its kinds of approval, broken messages.
+- `internal/agents/real_test.go` asks the real tool about the options in the list. Add a check of the options that `Start` uses.
