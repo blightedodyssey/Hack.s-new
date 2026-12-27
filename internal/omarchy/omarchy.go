@@ -61,19 +61,36 @@ func ReadUsage(name string) (Usage, bool) {
 		u.At = fi.ModTime()
 	}
 	for _, l := range v.Limits {
-		w := provider.Window{Used: min(1, max(0, l.Percent))}
-		w.Resets, _ = time.Parse(time.RFC3339, l.Resets)
-		switch {
-		case strings.Contains(l.Label, "5-hour"), strings.EqualFold(l.Title, "session"):
-			w.Name = "5h"
-		case strings.Contains(l.Label, "7-day"), strings.EqualFold(l.Title, "weekly"):
-			w.Name = "7d"
-		default:
-			continue // limits of a single model stay in Omarchy's own panel
+		w := provider.Window{Name: window(l.Label, l.Title), Used: min(1, max(0, l.Percent))}
+		if w.Name == "" {
+			continue
 		}
+		w.Resets, _ = time.Parse(time.RFC3339, l.Resets)
 		u.Windows = append(u.Windows, w)
 	}
 	return u, len(u.Windows) > 0
+}
+
+// window names a limit of the whole plan. The allowance of a single model has
+// a title of its own, such as "Opus Weekly", and stays in Omarchy's own panel.
+func window(label, title string) string {
+	title = strings.ToLower(title)
+	if title != "" && title != "session" && title != "weekly" {
+		return ""
+	}
+	var n float64
+	var unit string
+	switch _, _ = fmt.Sscanf(label, "%f%s window", &n, &unit); {
+	case unit == "h": // Codex: "5h window"
+		return provider.Span(n * 60)
+	case unit == "m":
+		return provider.Span(n)
+	case strings.Contains(label, "5-hour"), title == "session":
+		return provider.Span(5 * 60)
+	case strings.Contains(label, "7-day"), title == "weekly":
+		return provider.Span(7 * 24 * 60)
+	}
+	return ""
 }
 
 // Installed reports whether this computer runs Omarchy.

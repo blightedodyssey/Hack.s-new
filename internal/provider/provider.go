@@ -8,6 +8,8 @@ package provider
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -104,6 +106,9 @@ type (
 		ID    string
 		Items []QuestionItem
 	}
+	// Forgot means that a new conversation began in the tool itself, such as
+	// after /clear. What was said before is not in it.
+	Forgot struct{}
 	// Closed means an approval or question no longer needs an answer.
 	Closed struct{ ID string }
 	// Limits reports how much of the plan is used.
@@ -149,12 +154,22 @@ type Option struct{ Label, About string }
 
 // Window is one usage limit.
 type Window struct {
-	Name   string  // "5h", "7d"
+	Name   string  // "5h", "7d", see Span
 	Used   float64 // 0 to 1
 	Resets time.Time
 }
 
+// Span names a limit by its length in minutes.
+func Span(mins float64) string {
+	h := int(math.Round(mins / 60))
+	if h >= 24 {
+		return fmt.Sprintf("%dd", int(math.Round(float64(h)/24)))
+	}
+	return fmt.Sprintf("%dh", max(1, h))
+}
+
 func (Ready) event()        {}
+func (Forgot) event()       {}
 func (SignedOut) event()    {}
 func (TurnStarted) event()  {}
 func (TurnEnded) event()    {}

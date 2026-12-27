@@ -14,7 +14,7 @@ This is enough for any tool that runs in a terminal.
    - `Glyph`, `Greeting`, the six colors from `Bg` to `Accent`, and a `Mascot` (see `mascot.go`)
    - `Touches`: small bright colors for lists and marks
    - `ANSI`: the sixteen colors its CLI draws with
-   - `Omarchy`: the color of an Omarchy theme that stands for it, such as `"color3"`
+   - `Omarchy`: the color of an Omarchy theme that stands for it, such as `"green"`
 3. Teach the stand-in to play it: its command in `Names` in `internal/fake/faketest/faketest.go`, and a color and a title in `internal/fake/screen.go`. If signing in works with other words than `login`, `login status` and `logout`, with or without `auth` before them, add them to `Main` in `internal/fake/fake.go`.
 4. Name it where people read: `usage` and the first comment in `cmd/harness/main.go`, `README.md`, and the example in `docs/settings.md`.
 
@@ -43,6 +43,7 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 
 - Give each `Text` and `Tool…` event the tool's own id. `TextDone` replaces what the deltas built up.
 - `Approval` and `Question` wait for an answer. If the tool takes one back, send `Closed` with its id.
+- `Forgot` says that the person began a new conversation in the tool itself, such as with `/clear`.
 - `Status` says what the tool waits for, such as a busy server. Whatever comes next replaces it.
 - `Limits` replaces the limits before it, so send all of them each time.
 

@@ -469,7 +469,7 @@ func (s *Session) limits(raw json.RawMessage) {
 		}
 		name := []string{"5h", "7d"}[i]
 		if w.Mins != nil && *w.Mins > 0 {
-			name = span(*w.Mins)
+			name = provider.Span(*w.Mins)
 		}
 		x := provider.Window{Name: name, Used: math.Min(1, math.Max(0, *w.Used/100))}
 		if w.Reset != nil && *w.Reset > 0 {
@@ -489,12 +489,4 @@ func (s *Session) limits(raw json.RawMessage) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	s.p.Emit(provider.Limits{Windows: out})
-}
-
-func span(mins float64) string {
-	h := int(math.Round(mins / 60))
-	if h >= 24 {
-		return fmt.Sprintf("%dd", int(math.Round(float64(h)/24)))
-	}
-	return fmt.Sprintf("%dh", max(1, h))
 }
