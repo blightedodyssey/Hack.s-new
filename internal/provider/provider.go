@@ -94,6 +94,9 @@ type (
 		Reason   string
 		Diff     string
 		Session  string // what AllowSession covers, or "" if not offered
+		// OnlyNo is set when the tool said too little to know what a yes would
+		// do. Then only no is offered.
+		OnlyNo bool
 	}
 	// Question asks the person to choose or to type an answer.
 	Question struct {
@@ -109,13 +112,20 @@ type (
 		Text string
 		Bad  bool
 	}
+	// Status is what the tool waits for right now, such as a busy server. It
+	// is shown next to the time and replaced by whatever comes next. Empty
+	// clears it.
+	Status struct{ Text string }
 	// ModeChanged confirms the mode, or says why it was refused.
 	ModeChanged struct {
 		Mode    Mode
 		Refused string
 	}
-	// ModelChanged says which model is in use.
-	ModelChanged struct{ Model string }
+	// ModelChanged says which model is in use, and why another was refused.
+	ModelChanged struct {
+		Model   string
+		Refused string
+	}
 	// Exited means the tool ended.
 	Exited struct{ Err string }
 )
@@ -157,6 +167,7 @@ func (Question) event()     {}
 func (Closed) event()       {}
 func (Limits) event()       {}
 func (Notice) event()       {}
+func (Status) event()       {}
 func (ModeChanged) event()  {}
 func (ModelChanged) event() {}
 func (Exited) event()       {}

@@ -97,13 +97,12 @@ func Start(o provider.Options) (*Session, error) {
 	if s.id == "" {
 		s.id = NewID()
 	}
-	ready := make(chan struct{})
-	p, err := provider.StartPipe(o, Args(o, s.id), func(m json.RawMessage) { <-ready; s.message(m) }, func(e string) { <-ready; s.ended(e) })
+	p, err := provider.StartPipe(o, Args(o, s.id))
 	if err != nil {
 		return nil, err
 	}
 	s.p = p
-	close(ready)
+	p.Listen(s.message, s.ended)
 	err = s.ask(map[string]any{"subtype": "initialize"}, func(r json.RawMessage, e string) {
 		if e != "" {
 			p.Emit(provider.Notice{Text: "Claude Code could not start: " + e, Bad: true})

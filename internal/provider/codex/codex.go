@@ -93,13 +93,12 @@ func Start(o provider.Options) (*Session, error) {
 	if s.mode == "" {
 		s.mode = provider.Ask
 	}
-	ready := make(chan struct{})
-	p, err := provider.StartPipe(o, []string{"app-server"}, func(m json.RawMessage) { <-ready; s.message(m) }, func(e string) { <-ready; s.ended(e) })
+	p, err := provider.StartPipe(o, []string{"app-server"})
 	if err != nil {
 		return nil, err
 	}
 	s.p = p
-	close(ready)
+	p.Listen(s.message, s.ended)
 	return s, s.call("initialize", map[string]any{
 		"clientInfo": map[string]any{"name": brand.Name, "title": brand.Title, "version": brand.Version},
 	}, func(_ json.RawMessage, e string) {

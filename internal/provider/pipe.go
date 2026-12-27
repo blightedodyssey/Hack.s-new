@@ -31,6 +31,8 @@ type Pipe struct {
 	done chan struct{}
 	once sync.Once
 
+	out, errOut *os.File
+
 	wmu sync.Mutex
 
 	emu    sync.Mutex
@@ -42,9 +44,9 @@ type Pipe struct {
 	ended  bool
 }
 
-// StartPipe runs a tool and calls line for each message, in order, from one
-// goroutine. When the tool ends, last is called and the events are closed.
-func StartPipe(o Options, args []string, line func(json.RawMessage), last func(err string)) (*Pipe, error) {
+// StartPipe runs a tool. Nothing it says is read until Listen is called, so an
+// adapter can store the pipe before the first message arrives.
+func StartPipe(o Options, args []string) (*Pipe, error) {
 	cmd := exec.Command(o.Command, args...)
 	cmd.Dir, cmd.Env = o.Dir, o.Env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -73,7 +75,17 @@ func StartPipe(o Options, args []string, line func(json.RawMessage), last func(e
 		errOut.Close()
 		return nil, err
 	}
-	p := &Pipe{cmd: cmd, in: in, done: make(chan struct{}), events: make(chan Event, 256), quit: make(chan struct{})}
+	return &Pipe{
+		cmd: cmd, in: in, out: out, errOut: errOut,
+		done: make(chan struct{}), events: make(chan Event, 256), quit: make(chan struct{}),
+	}, nil
+}
+
+// Listen calls line for each message, in order, from one goroutine. When the
+// tool ends, last is called and the events are closed. It must be called once,
+// right after StartPipe.
+func (p *Pipe) Listen(line func(json.RawMessage), last func(err string)) {
+	cmd, out, errOut := p.cmd, p.out, p.errOut
 	errDone := make(chan struct{})
 	go func() {
 		defer close(errDone)
@@ -127,7 +139,6 @@ func StartPipe(o Options, args []string, line func(json.RawMessage), last func(e
 		close(p.events)
 		p.evmu.Unlock()
 	}()
-	return p, nil
 }
 
 func readLines(r io.Reader, line func(json.RawMessage)) error {

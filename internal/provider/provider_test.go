@@ -58,10 +58,11 @@ func TestEndIsNoticedWithHelperLeft(t *testing.T) {
 	}
 	got := make(chan string, 1)
 	p, err := StartPipe(Options{Command: "bash", Dir: t.TempDir(), Env: os.Environ()},
-		[]string{"-c", `setsid sleep 3 & echo '{"a":1}'; exit 4`}, func(json.RawMessage) {}, func(e string) { got <- e })
+		[]string{"-c", `setsid sleep 3 & echo '{"a":1}'; exit 4`})
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.Listen(func(json.RawMessage) {}, func(e string) { got <- e })
 	defer p.Close()
 	select {
 	case e := <-got:
@@ -76,10 +77,11 @@ func TestEndIsNoticedWithHelperLeft(t *testing.T) {
 func TestHugeMessageStopsTheTool(t *testing.T) {
 	got := make(chan string, 1)
 	p, err := StartPipe(Options{Command: "bash", Dir: t.TempDir(), Env: os.Environ()},
-		[]string{"-c", `head -c 80000000 /dev/zero | tr '\0' 'x'; sleep 30`}, func(json.RawMessage) {}, func(e string) { got <- e })
+		[]string{"-c", `head -c 80000000 /dev/zero | tr '\0' 'x'; sleep 30`})
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.Listen(func(json.RawMessage) {}, func(e string) { got <- e })
 	defer p.Close()
 	select {
 	case e := <-got:
