@@ -1,0 +1,291 @@
+// Package contracttest checks what the window relies on in every adapter, with
+// the adapter's stand-in. The stand-in has to know five prompts, as package
+// fake describes them: "run ...", "slow", "crash", "stuck", and anything else
+// for a plain answer.
+package contracttest
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
+	"github.com/blightedodyssey/hack.s/internal/provider"
+)
+
+const limit = 15 * time.Second
+
+// talk is a conversation with the stand-in, and everything it said so far.
+type talk struct {
+	*testing.T
+	provider.Session
+	said []provider.Event
+	mark string // in the environment of all its processes
+}
+
+// Run starts the stand-in for command with an adapter's start function, once
+// for each promise.
+func Run(t *testing.T, command string, start func(provider.Options) (provider.Session, error)) {
+	tool := filepath.Join(faketest.Tools(t), command)
+	open := func(t *testing.T, command string) *talk {
+		t.Helper()
+		k := &talk{T: t, mark: "CONTRACT_TEST=" + t.TempDir()}
+		s, err := start(provider.Options{
+			Command: command, Dir: t.TempDir(), Mode: provider.Ask,
+			Env: append(os.Environ(), "FAKE_PACE=0s", "FAKE_LOG=", "FAKE_SIGNED_OUT=", k.mark),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		k.Session = s
+		k.ready()
+		return k
+	}
+	for name, check := range map[string]func(*talk){
+		"one end for each prompt":       (*talk).prompts,
+		"a mode is confirmed":           (*talk).modes,
+		"an answer counts once":         (*talk).answers,
+		"a stop ends the turn":          (*talk).stop,
+		"a crash is told":               (*talk).crash,
+		"closing leaves nothing":        (*talk).close,
+		"closing during a question too": (*talk).closeAsking,
+	} {
+		t.Run(name, func(t *testing.T) { t.Parallel(); check(open(t, tool)) })
+	}
+	t.Run("a prompt that can't be sent", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		script, now := filepath.Join(dir, command), filepath.Join(dir, "now")
+		if err := os.WriteFile(script, fmt.Appendf(nil, deaf, tool, now), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		open(t, script).unheard(now)
+	})
+}
+
+// deaf is a tool that closes its input when a file appears, and runs on. It
+// hands the input on until then. Asked something without a connection, such as
+// whether the person is signed in, it answers as usual.
+const deaf = `#!/bin/bash
+tool=%q now=%q
+[ -p /dev/stdin ] || exec "$tool" "$@"
+exec "$tool" "$@" < <(
+	while [ ! -e "$now" ]; do IFS= read -r -t 0.05 line && printf '%%s\n' "$line"; done
+	exec <&-
+	touch "$now.done"
+	exec sleep 60
+)
+`
+
+// next reads events until ok says it is the one.
+func (k *talk) next(what string, ok func(provider.Event) bool) provider.Event {
+	k.Helper()
+	end := time.After(limit)
+	for {
+		select {
+		case e, open := <-k.Events():
+			if !open {
+				k.Fatalf("the events ended before %s: %#v", what, k.said)
+			}
+			k.said = append(k.said, e)
+			if ok(e) {
+				return e
+			}
+		case <-end:
+			k.Fatalf("no %s: %#v", what, k.said)
+		}
+	}
+}
+
+func wait[E provider.Event](k *talk) E {
+	k.Helper()
+	var want E
+	e := k.next(fmt.Sprintf("%T", want), func(e provider.Event) bool { _, ok := e.(E); return ok })
+	return e.(E)
+}
+
+// rest reads all events up to the end of them.
+func (k *talk) rest() {
+	k.Helper()
+	end := time.After(limit)
+	for {
+		select {
+		case e, open := <-k.Events():
+			if !open {
+				return
+			}
+			k.said = append(k.said, e)
+		case <-end:
+			k.Fatalf("the events never ended: %#v", k.said)
+		}
+	}
+}
+
+func (k *talk) send(text string) {
+	k.Helper()
+	if err := k.Send(text); err != nil {
+		k.Fatalf("%q was not sent: %v", text, err)
+	}
+}
+
+// turns checks how many turns began and ended.
+func (k *talk) turns(want int) {
+	k.Helper()
+	began, ended := 0, 0
+	for _, e := range k.said {
+		switch e.(type) {
+		case provider.TurnStarted:
+			began++
+		case provider.TurnEnded:
+			ended++
+		}
+	}
+	if began != want || ended != want {
+		k.Errorf("%d turns began and %d ended, want %d of both: %#v", began, ended, want, k.said)
+	}
+}
+
+// ready comes before anything that belongs to a prompt.
+func (k *talk) ready() {
+	k.Helper()
+	wait[provider.Ready](k)
+	for _, e := range k.said {
+		switch e.(type) {
+		case provider.Ready, provider.Limits, provider.Notice, provider.Status, provider.ModeChanged, provider.ModelChanged:
+		default:
+			k.Errorf("%#v came before Ready", e)
+		}
+	}
+}
+
+func (k *talk) prompts() {
+	for range 2 {
+		k.send("hello")
+		if e := wait[provider.TurnEnded](k); e.Err != "" || e.Interrupted {
+			k.Errorf("%+v", e)
+		}
+	}
+	if k.ID() == "" {
+		k.Error("there is a conversation, but no ID to open it again")
+	}
+	k.Close()
+	k.rest()
+	k.turns(2)
+}
+
+func (k *talk) modes() {
+	for _, m := range []provider.Mode{provider.Auto, provider.Ask} {
+		if err := k.SetMode(m); err != nil {
+			k.Fatal(err)
+		}
+		if e := wait[provider.ModeChanged](k); e.Mode != m || e.Refused != "" {
+			k.Errorf("asked for %s, got %+v", m, e)
+		}
+	}
+}
+
+func (k *talk) answers() {
+	k.send("run echo hi")
+	a := wait[provider.Approval](k)
+	if !strings.Contains(a.Subject, "echo hi") || a.Question == "" {
+		k.Errorf("this does not say what would run: %+v", a)
+	}
+	if err := k.Approve("nobody asked this", provider.Allow); !errors.Is(err, provider.ErrStale) {
+		k.Errorf("an answer to nothing gives %v", err)
+	}
+	if err := k.Reply("nobody asked this", nil); !errors.Is(err, provider.ErrStale) {
+		k.Errorf("a reply to nothing gives %v", err)
+	}
+	if err := k.Approve(a.ID, provider.Deny); err != nil {
+		k.Error(err)
+	}
+	if err := k.Approve(a.ID, provider.Allow); !errors.Is(err, provider.ErrStale) {
+		k.Errorf("a second answer gives %v", err)
+	}
+	wait[provider.TurnEnded](k)
+	k.turns(1)
+}
+
+func (k *talk) stop() {
+	k.send("slow")
+	wait[provider.TextDone](k)
+	if err := k.Interrupt(); err != nil {
+		k.Fatal(err)
+	}
+	if e := wait[provider.TurnEnded](k); !e.Interrupted || e.Err != "" {
+		k.Errorf("%+v", e)
+	}
+	k.send("hello")
+	if e := wait[provider.TurnEnded](k); e.Interrupted || e.Err != "" {
+		k.Errorf("the next prompt gives %+v", e)
+	}
+	k.turns(2)
+}
+
+func (k *talk) crash() {
+	k.send("crash")
+	if e := wait[provider.TurnEnded](k); e.Err == "" || e.Interrupted {
+		k.Errorf("%+v", e)
+	}
+	k.rest()
+	k.turns(1)
+	if e, ok := k.said[len(k.said)-1].(provider.Exited); !ok || !strings.Contains(e.Err, "crashed on purpose") {
+		k.Errorf("the last event is not the end with the tool's own words: %#v", k.said[len(k.said)-1])
+	}
+	if err := k.Send("hello"); err == nil {
+		k.Error("a prompt was taken by a tool that has ended")
+	}
+}
+
+// unheard sends a prompt to a tool that no longer reads its input.
+func (k *talk) unheard(now string) {
+	if err := os.WriteFile(now, nil, 0o600); err != nil {
+		k.Fatal(err)
+	}
+	for end := time.Now().Add(limit); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(now + ".done"); err == nil {
+			break
+		}
+		if time.Now().After(end) {
+			k.Fatal("the stand-in did not close its input")
+		}
+	}
+	if err := k.Send("hello"); err == nil {
+		k.Error("the prompt went nowhere, and Send does not say so")
+	}
+	if e := wait[provider.TurnEnded](k); e.Err == "" || e.Interrupted {
+		k.Errorf("%+v", e)
+	}
+	k.turns(1)
+}
+
+func (k *talk) close() {
+	k.send("stuck") // from now on it ignores signals that ask it to end
+	wait[provider.TextDone](k)
+	k.closed()
+}
+
+func (k *talk) closeAsking() {
+	k.send("run echo hi")
+	wait[provider.Approval](k)
+	k.closed()
+}
+
+func (k *talk) closed() {
+	k.Helper()
+	k.Close()
+	files, _ := filepath.Glob("/proc/[0-9]*/environ")
+	for _, f := range files {
+		if env, _ := os.ReadFile(f); bytes.Contains(env, []byte(k.mark)) {
+			cmd, _ := os.ReadFile(filepath.Join(filepath.Dir(f), "cmdline"))
+			k.Errorf("still running after Close: %q", cmd)
+		}
+	}
+	k.rest()
+}

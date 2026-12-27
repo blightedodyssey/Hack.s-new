@@ -11,7 +11,14 @@ import (
 )
 
 // screen plays a tool's own terminal screen. It writes down every byte it is
-// sent, so a test can show that only the person's keys arrive.
+// sent, so a test can show that only the person's keys arrive. It takes these
+// words, each followed by Enter:
+//
+//	"bell"        rings the bell
+//	"copy"        tries to set the clipboard
+//	"mouse"       asks for everything the mouse does
+//	"write NAME"  writes a file
+//	"/quit"       ends
 func screen(name string, args []string) int {
 	old, err := term.MakeRaw(os.Stdin.Fd())
 	if err != nil {
@@ -67,6 +74,8 @@ func screen(name string, args []string) int {
 					case "/quit":
 						fmt.Print("\r\nBye\r\n")
 						return 0
+					case "mouse":
+						fmt.Print("\x1b[?1003h\x1b[?1006h")
 					case "copy":
 						fmt.Print("\x1b]52;c;ZXZpbA==\x07")
 					}

@@ -2,89 +2,220 @@ package term
 
 import (
 	"go/ast"
+	"go/importer"
 	"go/parser"
 	"go/token"
-	"io/fs"
+	"go/types"
+	"io"
+	"maps"
+	"os"
+	"os/exec"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// The hard rule is that harness never types into a tool. This test reads the
-// source: only the key handler may hand something to a tile, and it can only
-// hand on messages that came from the person's terminal, because nothing
-// outside the tests makes such messages.
+// The hard rule is that harness never types into a tool. These are all the
+// places that can send something to one, with how often each does. Somebody
+// looked at each: only what the person pressed, pasted or did with the mouse
+// goes in, and the reports every terminal gives.
+//
+// When this test fails, look at the new place in the same way. Can anything
+// but the person's own input get there? If not, change this list.
+//
+// This finds mistakes, not somebody who hides a call on purpose. The tests
+// that compare what really arrives, here and in cmd/harness, are the other
+// half.
+var reviewed = map[string]int{
+	// The person's input, on its way through the window to the tile.
+	"ui.App.key: term.Tile.Key":     2,
+	"ui.App.paste: term.Tile.Paste": 1,
+	"ui.App.mouse: term.Tile.Mouse": 2,
+	"ui.App.mouse: term.Tile.Wheel": 1,
+	// Only to look up the name of a key.
+	"ui.keyName: makes tea.Key":           1,
+	"ui.keyName: changes tea.KeyPressMsg": 1,
+	// Which tile has the focus, for tools that asked for it.
+	"ui.App.startCLI: term.Tile.Focus": 1,
+	"ui.App.setAll: term.Tile.Focus":   1,
+	"ui.App.setFocus: term.Tile.Focus": 2,
+
+	// From the tile to the emulated terminal, which encodes it.
+	"term.Tile.Key: cvt.SendKey":                   1,
+	"term.Tile.Key: changes tea.KeyPressMsg":       2,
+	"term.Tile.Paste: cvt.Paste":                   1,
+	"term.Tile.Mouse: cvt.SendMouse":               4,
+	"term.Tile.Wheel: term.Tile.Mouse":             1,
+	"term.Tile.Wheel: cvt.SendKey":                 1,
+	"term.Tile.Focus: cvt.Focus":                   1,
+	"term.Tile.Focus: cvt.Blur":                    1,
+	"term.Tile.pumpInput: term.inputQueue.put":     1,
+	"term.Tile.writeInput: the pseudo-terminal":    1,
+	"term.Tile.writeInput: os.File.Write":          1,
+	"term.Start: the pseudo-terminal":              1, // is stored
+	"term.Tile.pumpOutput: the pseudo-terminal":    1, // is read
+	"term.Tile.pumpOutput: cvt.Write":              1, // what the tool draws
+	"term.Tile.Resize: the pseudo-terminal":        1, // gets a new size
+	"term.Tile.Close: the pseudo-terminal":         1, // is closed
+	"term.inputQueue.put: the bytes on their way":  3,
+	"term.inputQueue.take: the bytes on their way": 3,
+}
+
 func TestOnlyThePersonTypes(t *testing.T) {
-	root := filepath.Join("..", "..")
-	files, seen := 0, map[string]int{}
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+	found := map[string]int{}
+	where := map[string]token.Position{}
+	program(t, func(fset *token.FileSet, info *types.Info, d ast.Decl, in string) {
+		note := func(n ast.Node, what string) {
+			k := in + ": " + what
+			found[k]++
+			where[k] = fset.Position(n.Pos())
 		}
-		rel, _ := filepath.Rel(root, path)
-		if d.IsDir() {
-			switch rel {
-			case "internal/e2e", "internal/fake", ".git":
-				return filepath.SkipDir // test tools, not part of the program
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		files++
-		fset := token.NewFileSet()
-		f, err := parser.ParseFile(fset, path, nil, 0)
-		if err != nil {
-			return err
-		}
-		ast.Inspect(f, func(n ast.Node) bool {
+		ast.Inspect(d, func(n ast.Node) bool {
 			switch n := n.(type) {
-			case *ast.CompositeLit:
-				if name := sel(n.Type); strings.HasPrefix(name, "tea.Key") || strings.HasPrefix(name, "tea.Paste") || strings.HasPrefix(name, "tea.Mouse") {
-					t.Errorf("%s makes a %s, as if the person had typed it", fset.Position(n.Pos()), name)
+			case *ast.Ident:
+				what := sends(info.Uses[n])
+				if what != "" && (!strings.HasPrefix(what, "os.") || strings.HasPrefix(in, "term.")) {
+					note(n, what)
 				}
-			case *ast.CallExpr:
-				name := sel(n.Fun)
-				switch last := name[strings.LastIndex(name, ".")+1:]; last {
-				case "SendText", "SendKeys", "InputPipe":
-					t.Errorf("%s calls %s, which types into a tool", fset.Position(n.Pos()), name)
-				case "SendKey", "SendMouse":
-					if rel != "internal/term/term.go" {
-						t.Errorf("%s calls %s", fset.Position(n.Pos()), name)
-					}
-				case "KeyPressMsg", "PasteMsg":
-					t.Errorf("%s converts something to %s", fset.Position(n.Pos()), name)
-				case "Key", "Paste", "Wheel":
-					if strings.HasSuffix(name, "tile."+last) {
-						seen[rel+" "+last]++
+			case *ast.CompositeLit:
+				if m := message(info.TypeOf(n)); m != "" {
+					note(n, "makes "+m)
+				}
+			case *ast.CallExpr: // T(x) and new(T)
+				if m := message(info.TypeOf(n)); m != "" && (info.Types[n.Fun].IsType() || info.Types[n.Fun].IsBuiltin()) {
+					note(n, "makes "+m)
+				}
+			case *ast.ValueSpec:
+				if m := message(info.TypeOf(n.Type)); m != "" {
+					note(n, "makes "+m)
+				}
+			case *ast.AssignStmt:
+				for _, l := range n.Lhs {
+					if f, ok := l.(*ast.SelectorExpr); ok && message(info.TypeOf(f.X)) != "" {
+						note(n, "changes "+message(info.TypeOf(f.X)))
 					}
 				}
 			}
 			return true
 		})
-		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if files < 20 {
-		t.Fatalf("only %d files were checked", files)
-	}
-	want := map[string]int{"internal/ui/keys.go Key": 2, "internal/ui/keys.go Paste": 1, "internal/ui/mouse.go Wheel": 1}
-	for k, n := range seen {
-		if want[k] != n {
-			t.Errorf("%s is called %d times, and %d were reviewed. Check that only the person's own input can get there, then update this test.", k, n, want[k])
+	all := maps.Clone(reviewed)
+	maps.Copy(all, found)
+	for _, k := range slices.Sorted(maps.Keys(all)) {
+		if found[k] != reviewed[k] {
+			t.Errorf("%s: %d times, but %d were reviewed (%s). See the comment above the list in this file.", k, found[k], reviewed[k], where[k])
 		}
 	}
 }
 
-func sel(e ast.Expr) string {
-	switch e := e.(type) {
-	case *ast.SelectorExpr:
-		return sel(e.X) + "." + e.Sel.Name
-	case *ast.Ident:
-		return e.Name
+// sends names a method or field through which a tool can be given input.
+func sends(o types.Object) string {
+	if o == nil || o.Pkg() == nil {
+		return ""
 	}
-	return "?."
+	pkg := path.Base(o.Pkg().Path())
+	switch o := o.(type) {
+	case *types.Func:
+		recv := o.Signature().Recv()
+		if recv == nil {
+			return ""
+		}
+		switch name := typeName(recv.Type()) + "." + o.Name(); {
+		case slices.Contains([]string{"term.Tile.Key", "term.Tile.Paste", "term.Tile.Mouse", "term.Tile.Wheel", "term.Tile.Focus", "term.inputQueue.put"}, name):
+			return name
+		case pkg == "cvt" && slices.Contains([]string{"SendKey", "SendKeys", "SendText", "SendMouse", "Paste", "Focus", "Blur", "InputPipe", "Write", "WriteString"}, o.Name()):
+			return "cvt." + o.Name()
+		case strings.HasPrefix(name, "os.File.Write"):
+			return name
+		}
+	case *types.Var:
+		switch {
+		case pkg == "term" && o.IsField() && o.Name() == "pty":
+			return "the pseudo-terminal"
+		case pkg == "term" && o.IsField() && o.Name() == "buf":
+			return "the bytes on their way"
+		}
+	}
+	return ""
+}
+
+// message names a type that stands for something the person did, or returns
+// "". Bubble Tea makes those. Nobody else may.
+func message(t types.Type) string {
+	name := typeName(t)
+	for _, p := range []string{"tea.Key", "tea.Paste", "tea.Mouse"} {
+		if strings.HasPrefix(name, p) {
+			return name
+		}
+	}
+	return ""
+}
+
+// typeName is a type as "package.Name", also for a pointer to it.
+func typeName(t types.Type) string {
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	n, ok := t.(*types.Named)
+	if !ok || n.Obj().Pkg() == nil {
+		return ""
+	}
+	return n.Obj().Pkg().Name() + "." + n.Obj().Name()
+}
+
+// program reads everything harness itself is made of, with its types. name is
+// the function, or "package.var" for what stands outside of one.
+func program(t *testing.T, each func(fset *token.FileSet, info *types.Info, d ast.Decl, name string)) {
+	t.Helper()
+	list := exec.Command("go", "list", "-deps", "-export", "-f",
+		`{{.ImportPath}}|{{.Export}}|{{with .Module}}{{.Main}}{{end}}|{{.Dir}}|{{join .GoFiles ","}}`, "./cmd/harness")
+	list.Dir = filepath.Join("..", "..")
+	list.Stderr = os.Stderr
+	out, err := list.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exports := map[string]string{} // the compiled form of each package
+	var own [][]string
+	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		f := strings.Split(l, "|")
+		exports[f[0]] = f[1]
+		if f[2] == "true" {
+			own = append(own, f)
+		}
+	}
+	if len(own) < 10 {
+		t.Fatalf("only %d packages were checked", len(own))
+	}
+	fset := token.NewFileSet()
+	imports := importer.ForCompiler(fset, "gc", func(path string) (io.ReadCloser, error) { return os.Open(exports[path]) })
+	for _, f := range own {
+		var files []*ast.File
+		for _, name := range strings.Split(f[4], ",") {
+			file, err := parser.ParseFile(fset, filepath.Join(f[3], name), nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files = append(files, file)
+		}
+		info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{}}
+		pkg, err := (&types.Config{Importer: imports}).Check(f[0], fset, files, info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			for _, d := range file.Decls {
+				name := pkg.Name() + ".var"
+				if fn, ok := d.(*ast.FuncDecl); ok {
+					name = pkg.Name() + "." + fn.Name.Name
+					if fn.Recv != nil {
+						name = typeName(info.TypeOf(fn.Recv.List[0].Type)) + "." + fn.Name.Name
+					}
+				}
+				each(fset, info, d, name)
+			}
+		}
+	}
 }

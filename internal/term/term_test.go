@@ -117,6 +117,44 @@ func TestKeysAndPaste(t *testing.T) {
 	}
 }
 
+func TestMouse(t *testing.T) {
+	click := tea.MouseClickMsg{Button: tea.MouseLeft}
+	tl, tp := start(t, `stty raw -echo; printf 'ready'; cat >/dev/null`, 40, 10)
+	waitFor(t, "ready", func() bool { return strings.Contains(screen(tl), "ready") })
+	if tl.Mouse(click, 3, 2) || tp.String() != "" {
+		t.Errorf("a tool that never asked for the mouse got %q", tp.String())
+	}
+
+	tl, tp = start(t, `stty raw -echo; printf '\033[?1000h\033[?1006hready'; cat >/dev/null`, 40, 10)
+	waitFor(t, "ready", func() bool { return strings.Contains(screen(tl), "ready") })
+	tl.Mouse(click, 3, 2)
+	tl.Mouse(tea.MouseReleaseMsg{Button: tea.MouseLeft}, 3, 2)
+	tl.Wheel(tea.MouseWheelMsg{Button: tea.MouseWheelUp}, 0, 9)
+	want := "\x1b[<0;4;3M\x1b[<0;4;3m\x1b[<64;1;10M"
+	waitFor(t, "the mouse", func() bool { return len(tp.String()) >= len(want) })
+	if got := tp.String(); got != want {
+		t.Errorf("sent %q, want %q", got, want)
+	}
+}
+
+// Pagers ask for wheel turns as arrow keys. Other full-screen tools don't.
+func TestWheelInAFullScreenTool(t *testing.T) {
+	for script, want := range map[string]string{
+		`printf '\033[?1049h\033[?1007hready'`: "\x1b[A\x1b[A\x1b[A\x1b[B\x1b[B\x1b[B",
+		`printf '\033[?1049hready'`:            "",
+	} {
+		tl, tp := start(t, `stty raw -echo; `+script+`; cat >/dev/null`, 40, 10)
+		waitFor(t, "ready", func() bool { return strings.Contains(screen(tl), "ready") })
+		tl.Wheel(tea.MouseWheelMsg{Button: tea.MouseWheelUp}, 1, 1)
+		tl.Wheel(tea.MouseWheelMsg{Button: tea.MouseWheelDown}, 1, 1)
+		tl.Key(tea.KeyPressMsg{Code: 'x', Text: "x"}) // the last thing to arrive
+		waitFor(t, "the key", func() bool { return strings.HasSuffix(tp.String(), "x") })
+		if got := tp.String(); got != want+"x" {
+			t.Errorf("%s: sent %q, want %q", script, got, want+"x")
+		}
+	}
+}
+
 func TestQueriesAreAnswered(t *testing.T) {
 	tl, tp := start(t, `stty raw -echo; printf '\033[6n\033]11;?\007\033[?2026$p'; sleep 5`, 40, 10)
 	waitFor(t, "replies", func() bool { return strings.Contains(tp.String(), "2026") })

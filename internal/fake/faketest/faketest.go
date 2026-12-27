@@ -2,54 +2,73 @@
 package faketest
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
-var (
-	once sync.Once
-	dir  string
-	fail error
-)
+// Names are the tools the stand-in can play.
+var Names = []string{"claude", "codex", "agy"}
 
-// Tools returns a folder that holds the stand-ins claude, codex and agy.
+// Tools returns a folder that holds the stand-ins.
 func Tools(t testing.TB) string {
 	t.Helper()
-	once.Do(func() {
-		dir = filepath.Join(os.TempDir(), "harness-fake-tools")
-		if fail = os.MkdirAll(dir, 0o755); fail != nil {
-			return
-		}
-		tmp := filepath.Join(dir, "fake-"+time.Now().Format("150405.000000000"))
-		out, err := exec.Command("go", "build", "-o", tmp, "github.com/blightedodyssey/hack.s/tools/fake").CombinedOutput()
-		if err != nil {
-			fail = err
-			t.Logf("%s", out)
-			return
-		}
-		// Test packages run at the same time, so swap the files in whole.
-		for _, n := range []string{"claude", "codex", "agy"} {
-			l := tmp + "-" + n
-			if fail = os.Link(tmp, l); fail != nil {
-				return
-			}
-			if fail = os.Rename(l, filepath.Join(dir, n)); fail != nil {
-				return
-			}
-		}
-		fail = os.Remove(tmp)
-	})
-	if fail != nil {
-		t.Fatal(fail)
+	dir, err := tools()
+	if err != nil {
+		t.Fatal(err)
 	}
 	return dir
 }
+
+// folder is where the stand-ins go. Every person and every checkout has one
+// of its own, so nobody tests against the stand-ins of someone else.
+func folder() (string, error) {
+	mod, err := exec.Command("go", "env", "GOMOD").Output()
+	id := sha256.Sum256(bytes.TrimSpace(mod))
+	return filepath.Join(os.TempDir(), fmt.Sprintf("harness-fake-tools-%d-%x", os.Getuid(), id[:6])), err
+}
+
+var tools = sync.OnceValues(func() (string, error) {
+	dir, err := folder()
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	// Several test programs run at the same time. The first one builds, and
+	// for the others Go finds that there is nothing to do.
+	lock, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return "", err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return "", err
+	}
+	out, err := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(dir, "fake"), "github.com/blightedodyssey/hack.s/tools/fake").CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("%w\n%s", err, out)
+	}
+	for _, n := range Names {
+		// The stand-in knows by the name it is called by whom it plays.
+		if err := os.Symlink("fake", filepath.Join(dir, n)); err != nil && !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+	}
+	return dir, nil
+})
 
 // Until reads events until ok says it is the one, and returns all of them.
 func Until(t testing.TB, s provider.Session, what string, ok func(provider.Event) bool) []provider.Event {
