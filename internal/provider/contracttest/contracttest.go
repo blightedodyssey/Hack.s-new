@@ -4,7 +4,6 @@
 //	"run ..."      asks to run the command, and ends the turn after a no
 //	"slow"         says something, then works until it is stopped
 //	"crash"        writes "crashed on purpose" to its error output and ends
-//	"stuck"        says something, then ignores requests to end
 //	anything else  gives a plain answer
 package contracttest
 
@@ -57,21 +56,37 @@ func Run(t *testing.T, command string, start func(provider.Options) (provider.Se
 		"an answer counts once":         (*talk).answers,
 		"a stop ends the turn":          (*talk).stop,
 		"a crash is told":               (*talk).crash,
-		"closing leaves nothing":        (*talk).close,
 		"closing during a question too": (*talk).closeAsking,
 	} {
 		t.Run(name, func(t *testing.T) { t.Parallel(); check(open(t, tool)) })
 	}
-	t.Run("a prompt that can't be sent", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		script, now := filepath.Join(dir, command), filepath.Join(dir, "now")
-		if err := os.WriteFile(script, fmt.Appendf(nil, deaf, tool, now), 0o700); err != nil {
+	script := func(t *testing.T, text string, args ...any) string {
+		file := filepath.Join(t.TempDir(), command)
+		if err := os.WriteFile(file, fmt.Appendf(nil, text, args...), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		open(t, script).unheard(now)
+		return file
+	}
+	t.Run("closing leaves nothing", func(t *testing.T) {
+		t.Parallel()
+		open(t, script(t, stubborn, tool)).close()
+	})
+	t.Run("a prompt that can't be sent", func(t *testing.T) {
+		t.Parallel()
+		now := filepath.Join(t.TempDir(), "now")
+		open(t, script(t, deaf, tool, now)).unheard(now)
 	})
 }
+
+// stubborn is a tool that goes on when its input is closed, and when it is
+// asked to end.
+const stubborn = `#!/bin/bash
+tool=%q
+[ -p /dev/stdin ] || exec "$tool" "$@"
+trap '' TERM HUP INT
+"$tool" "$@"
+sleep 60
+`
 
 // deaf is a tool that closes its input when a file appears, and runs on. It
 // hands the input on until then. Asked something without a connection, such as
@@ -270,7 +285,7 @@ func (k *talk) unheard(now string) {
 }
 
 func (k *talk) close() {
-	k.send("stuck") // from now on it ignores signals that ask it to end
+	k.send("slow")
 	wait[provider.TextDone](k)
 	k.closed()
 }
