@@ -1,7 +1,6 @@
 package claude
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,14 +14,21 @@ import (
 
 type run struct {
 	*Session
-	dir, log string
+	log string
 }
 
 func open(t *testing.T, o provider.Options, env ...string) run {
 	t.Helper()
-	r := run{dir: t.TempDir(), log: t.TempDir()}
-	o.Command, o.Dir = filepath.Join(faketest.Tools(t), "claude"), r.dir
-	o.Env = append(append(os.Environ(), "FAKE_LOG="+r.log), env...)
+	r := run{log: t.TempDir()}
+	if o.Command == "" {
+		o.Command = filepath.Join(faketest.Tools(t), "claude")
+	}
+	if o.Dir == "" {
+		o.Dir = t.TempDir()
+	}
+	if o.Env == nil {
+		o.Env = append(append(os.Environ(), "FAKE_LOG="+r.log), env...)
+	}
 	s, err := Start(o)
 	if err != nil {
 		t.Fatal(err)
@@ -36,6 +42,17 @@ func (r run) read(t *testing.T, name string) string {
 	t.Helper()
 	b, _ := os.ReadFile(filepath.Join(r.log, name))
 	return string(b)
+}
+
+// got waits until the stand-in was sent something. It writes that down a
+// moment after harness sent it.
+func (r run) got(t *testing.T, text string) {
+	t.Helper()
+	for limit := time.Now().Add(10 * time.Second); !strings.Contains(r.read(t, "claude.in"), text); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(limit) {
+			t.Fatalf("the tool was never sent %q", text)
+		}
+	}
 }
 
 func (r run) end(t *testing.T) (events []provider.Event, end provider.TurnEnded) {
@@ -97,37 +114,6 @@ func TestTurn(t *testing.T) {
 	}
 }
 
-func TestApproval(t *testing.T) {
-	r := open(t, provider.Options{})
-	for _, c := range []struct {
-		d    provider.Decision
-		want string
-	}{{provider.Allow, "Done. The command ran."}, {provider.Deny, "Okay, I did not run it."}, {provider.AllowSession, "Done. The command ran."}} {
-		_ = r.Send("run go test ./...")
-		a := faketest.Next[provider.Approval](t, r)
-		if a.Subject != "go test ./..." || a.Session != "Bash: go test ./..." {
-			t.Fatalf("approval: %+v", a)
-		}
-		if err := r.Approve(a.ID, c.d); err != nil {
-			t.Fatal(err)
-		}
-		if err := r.Approve(a.ID, provider.Allow); err != provider.ErrStale {
-			t.Errorf("a second answer gave %v", err)
-		}
-		ev, _ := r.end(t)
-		if last(ev) != c.want {
-			t.Errorf("decision %d: %q", c.d, last(ev))
-		}
-	}
-	in := r.read(t, "claude.in")
-	if strings.Contains(in, "localSettings") {
-		t.Error("a rule would have been saved for good")
-	}
-	if n := strings.Count(in, `"destination":"session"`); n != 1 {
-		t.Errorf("%d session rules sent, want 1", n)
-	}
-}
-
 func TestQuestion(t *testing.T) {
 	r := open(t, provider.Options{})
 	_ = r.Send("question")
@@ -175,15 +161,119 @@ func TestModes(t *testing.T) {
 	}
 }
 
-func TestSignedOut(t *testing.T) {
-	cmd := filepath.Join(faketest.Tools(t), "claude")
-	env := append(os.Environ(), "FAKE_SIGNED_OUT=1", "FAKE_LOG="+t.TempDir())
-	if _, err := Start(provider.Options{Command: cmd, Dir: t.TempDir(), Env: env}); err != provider.ErrSignedOut {
-		t.Errorf("starting while signed out gave %v", err)
+// Claude Code can change its mode by itself. The tile never shows a stricter
+// one than it is in.
+func TestModeThatChangedByItself(t *testing.T) {
+	const status = `raw {"type":"system","subtype":"status","permissionMode":`
+	modes := func(ev []provider.Event) (out []provider.ModeChanged) {
+		for _, e := range ev {
+			if m, ok := e.(provider.ModeChanged); ok {
+				out = append(out, m)
+			}
+		}
+		return out
 	}
+	until := func(r run, text string) []provider.Event {
+		return faketest.Until(t, r, "a notice", func(e provider.Event) bool {
+			n, ok := e.(provider.Notice)
+			return ok && strings.Contains(n.Text, text)
+		})
+	}
+
 	r := open(t, provider.Options{})
-	_ = r.Send("signout")
-	faketest.Next[provider.SignedOut](t, r)
+	_ = r.Send(status + `"acceptEdits"}`)
+	ev := until(r, "acceptEdits")
+	if got := modes(ev); !slices.Equal(got, []provider.ModeChanged{{Mode: provider.Auto}, {Mode: provider.Ask}}) {
+		t.Errorf("put back: %+v", got)
+	}
+	r.got(t, `"mode":"default"`)
+
+	// The next turn says it too.
+	r = open(t, provider.Options{})
+	_ = r.Send(`raw {"type":"system","subtype":"init","permissionMode":"bypassPermissions"}`)
+	until(r, "bypassPermissions")
+
+	// When Claude Code refuses, the tile goes on showing what is true, and
+	// the mode that the person chose is not forgotten.
+	r = open(t, provider.Options{})
+	faketest.Next[provider.Limits](t, r) // two requests so far
+	_ = r.Send(status + `"acceptEdits"}` + "\n" + `{"type":"control_response","response":{"subtype":"error","request_id":"harness-3","error":"no"}}` +
+		"\n" + `{"type":"system","subtype":"status","permissionMode":"acceptEdits"}`)
+	ev = until(r, "acceptEdits")
+	if got := modes(ev); !slices.Equal(got, []provider.ModeChanged{{Mode: provider.Auto}, {Mode: provider.Auto, Refused: "no"}, {Mode: provider.Ask}}) {
+		t.Errorf("refused: %+v", got)
+	}
+
+	// Planning allows less for a while, and is nothing to put back.
+	r = open(t, provider.Options{})
+	_ = r.Send(status + `"plan"}` + "\n" + `{"type":"system","subtype":"status","permissionMode":"default"}`)
+	if ev, _ = r.end(t); len(modes(ev)) != 0 || count[provider.Notice](ev) != 0 {
+		t.Errorf("planning: %#v", ev)
+	}
+
+	// Asking first is never undone, that would allow more.
+	r = open(t, provider.Options{Mode: provider.Auto})
+	faketest.Next[provider.ModeChanged](t, r)
+	_ = r.Send(status + `"default"}`)
+	ev = until(r, "asks first again")
+	if got := modes(ev); !slices.Equal(got, []provider.ModeChanged{{Mode: provider.Ask}}) {
+		t.Errorf("left auto: %+v", got)
+	}
+	r.end(t)
+	if n := strings.Count(r.read(t, "claude.in"), "set_permission_mode"); n != 1 {
+		t.Errorf("the mode was set %d times", n)
+	}
+}
+
+// The person can choose a mode while Claude Code still starts.
+func TestModeChosenWhileStarting(t *testing.T) {
+	r := open(t, provider.Options{Mode: provider.Auto, Command: script(t, "sleep 0.3; exit 0")})
+	if err := r.SetMode(provider.Ask); err != nil {
+		t.Fatal(err)
+	}
+	faketest.Next[provider.Ready](t, r)
+	if m := faketest.Next[provider.ModeChanged](t, r); m != (provider.ModeChanged{Mode: provider.Ask}) {
+		t.Errorf("%+v", m)
+	}
+	r.alone(t)
+	if strings.Contains(r.read(t, "claude.in"), `"mode":"auto"`) {
+		t.Error("auto was turned on after the person had chosen to be asked")
+	}
+}
+
+func TestModels(t *testing.T) {
+	r := open(t, provider.Options{Model: "opus"})
+	_ = r.SetModel("haiku")
+	if m := faketest.Next[provider.ModelChanged](t, r); m != (provider.ModelChanged{Model: "claude-haiku-5-5"}) {
+		t.Errorf("%+v", m)
+	}
+	_ = r.SetModel("gone")
+	ev := faketest.Until(t, r, "an answer", func(e provider.Event) bool { _, ok := e.(provider.ModelChanged); return ok })
+	if m := ev[len(ev)-1]; m != (provider.ModelChanged{Model: "claude-haiku-5-5", Refused: "Model 'gone' not found"}) {
+		t.Errorf("%+v", m)
+	}
+	if n := count[provider.Notice](ev); n != 0 {
+		t.Errorf("a refusal gave %d notices as well", n)
+	}
+	r.alone(t)
+
+	// It can change by itself, such as when the first one is overloaded.
+	_ = r.Send(`raw {"type":"system","subtype":"init","model":"claude-other","session_id":"another"}`)
+	if m := faketest.Next[provider.ModelChanged](t, r); m.Model != "claude-other" {
+		t.Errorf("%+v", m)
+	}
+	if r.ID() != "another" {
+		t.Errorf("the conversation to resume is %q", r.ID())
+	}
+
+	r = open(t, provider.Options{Resume: "before"})
+	if r.ID() != "before" {
+		t.Errorf("the conversation to resume is %q", r.ID())
+	}
+	r.alone(t)
+	if a := r.read(t, "claude.args"); !strings.Contains(a, "--resume before") || strings.Contains(a, "--session-id") {
+		t.Errorf("resumed with %q", a)
+	}
 }
 
 func TestCrash(t *testing.T) {
@@ -207,9 +297,7 @@ func TestOddMessages(t *testing.T) {
 	if last(ev) != "Still here." || end.Err != "" {
 		t.Errorf("%q, %+v", last(ev), end)
 	}
-	if !strings.Contains(r.read(t, "claude.in"), "does not support this request") {
-		t.Error("a request nobody understands got no answer")
-	}
+	r.got(t, "does not support this request")
 }
 
 func TestStuckToolIsStopped(t *testing.T) {
@@ -236,43 +324,6 @@ func drained(s provider.Session) chan struct{} {
 		close(c)
 	}()
 	return c
-}
-
-func TestForSession(t *testing.T) {
-	for in, want := range map[string]string{
-		`[{"type":"addRules","behavior":"allow","destination":"localSettings","rules":[{"toolName":"Bash","ruleContent":"npm test:*"}]}]`: "Bash: npm test:*",
-		`[{"type":"addRules","behavior":"allow","rules":[{"toolName":"WebFetch"}]}]`:                                                      "every use of WebFetch",
-		`[{"type":"setMode","mode":"acceptEdits"}]`:                                                                                       "file edits in this project",
-		// Too broad, or not understood: not offered.
-		`[{"type":"addRules","behavior":"allow","rules":[{"toolName":"Bash"}]}]`: "",
-		`[{"type":"setMode","mode":"bypassPermissions"}]`:                        "",
-		`[{"type":"setMode","mode":"auto"}]`:                                     "",
-		`[{"type":"somethingNew"}]`:                                              "",
-		`null`:                                                                   "",
-	} {
-		raw, got := forSession(json.RawMessage(in))
-		if got != want {
-			t.Errorf("%s: %q, want %q", in, got, want)
-		}
-		if want != "" && !strings.Contains(string(raw), `"destination":"session"`) {
-			t.Errorf("%s: not limited to the session: %s", in, raw)
-		}
-	}
-}
-
-func TestApprovalShowsEverything(t *testing.T) {
-	_, subject, _ := approval("/a", "Bash", json.RawMessage(`{"command":"ls","description":"List","dangerouslyDisableSandbox":true,"run_in_background":true}`))
-	if !strings.Contains(subject, "dangerouslyDisableSandbox: true") || !strings.Contains(subject, "run_in_background: true") {
-		t.Errorf("%q hides an option", subject)
-	}
-	_, subject, diff := approval("/a", "Edit", json.RawMessage(`{"file_path":"/a/b","old_string":"x","new_string":"y","replace_all":true}`))
-	if !strings.Contains(subject, "replace_all: true") || !strings.Contains(diff, "-x") || !strings.Contains(diff, "+y") {
-		t.Errorf("%q %q", subject, diff)
-	}
-	_, subject, _ = approval("/a", "mcp__db__drop", json.RawMessage(`{"table":"users"}`))
-	if subject != "table: users" {
-		t.Errorf("%q", subject)
-	}
 }
 
 func TestCLIArgs(t *testing.T) {

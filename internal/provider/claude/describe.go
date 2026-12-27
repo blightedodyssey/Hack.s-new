@@ -1,19 +1,36 @@
 package claude
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
+// fields reads a tool's input. It is nil when that is not an object. Numbers
+// stay as they were written, because a long one would be rounded.
 func fields(raw json.RawMessage) map[string]any {
-	m := map[string]any{}
-	_ = json.Unmarshal(raw, &m)
+	var m map[string]any
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	if d.Decode(&m) != nil {
+		return nil
+	}
 	return m
+}
+
+// plain writes a value as JSON, without turning < and & into codes.
+func plain(v any) string {
+	var b strings.Builder
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	_ = e.Encode(v)
+	return strings.TrimSpace(b.String())
 }
 
 func str(m map[string]any, keys ...string) string {
@@ -72,63 +89,138 @@ func Describe(tool string, raw json.RawMessage) (title, diff string) {
 	return tool, ""
 }
 
-// approval words a permission request. The subject is always the full input:
-// what is shown is what would run.
-func approval(dir, tool string, raw json.RawMessage) (question, subject, diff string) {
-	in := fields(raw)
-	file := str(in, "file_path", "notebook_path", "path")
-	switch tool {
-	case "Bash", "PowerShell":
-		return "Run this command?", str(in, "command") + extra(in, "command", "description", "timeout"), ""
-	case "Edit":
-		_, diff = Describe(tool, raw)
-		return "Make this edit?", file + extra(in, "file_path", "old_string", "new_string"), diff
-	case "MultiEdit":
-		_, diff = Describe(tool, raw)
-		return "Make these edits?", file, diff
-	case "Write", "NotebookEdit":
-		_, diff = Describe(tool, raw)
-		return "Write this file?", file, diff
-	case "WebFetch":
-		return "Open this address?", str(in, "url"), ""
-	case "WebSearch":
-		return "Search the web for this?", str(in, "query"), ""
-	case "ExitPlanMode":
-		if plan := str(in, "plan"); plan != "" {
-			return "Go ahead with this plan?", plan, ""
-		}
-	case "Read", "Glob", "Grep":
-		return "Read this?", strings.TrimSpace(file + " " + str(in, "pattern")), ""
+// approval words a permission request. It shows every input, because what is
+// shown is what would run. Only Claude's own description of a command is left
+// out: nothing checks that it is true.
+func approval(dir string, r permission) provider.Approval {
+	in := fields(r.Input)
+	var a provider.Approval
+	main := func(question, key string) {
+		a.Question, a.Subject = question, str(in, key)
+		drop(in, key)
 	}
-	return "Use " + strings.ReplaceAll(strings.TrimPrefix(tool, "mcp__"), "__", ": ") + "?", strings.TrimPrefix(extra(in), "\n"), ""
+	remark := ""
+	if name := file(r); name != "" {
+		a.Subject, remark = provider.Place(dir, name)
+		_, a.Diff = Describe(r.Tool, r.Input)
+	}
+	switch r.Tool {
+	case "Bash", "PowerShell":
+		main("Run this command?", "command")
+		drop(in, "description")
+	case "Edit":
+		a.Question = "Make this edit?"
+		drop(in, "file_path", "old_string", "new_string")
+	case "MultiEdit":
+		a.Question = "Make these edits?"
+		drop(in, "file_path")
+		if more, ok := editOptions(in["edits"]); ok {
+			a.Subject += more
+			delete(in, "edits")
+		}
+	case "Write":
+		a.Question = "Write this file?"
+		drop(in, "file_path")
+		if a.Diff != "" { // otherwise the list says that it would be empty
+			drop(in, "content")
+		}
+	case "NotebookEdit":
+		a.Question = "Change this notebook?"
+		if in["edit_mode"] == "delete" {
+			a.Question = "Delete a cell of this notebook?"
+		}
+		drop(in, "notebook_path")
+		if a.Diff != "" || in["edit_mode"] == "delete" {
+			drop(in, "new_source")
+		}
+	case "WebFetch":
+		main("Open this address?", "url")
+	case "WebSearch":
+		main("Search the web for this?", "query")
+	case "Read":
+		main("Read this?", "file_path")
+		a.Subject, remark = provider.Place(dir, a.Subject)
+	case "Glob", "Grep":
+		main("Search files for this?", "pattern")
+		if path := str(in, "path"); path != "" {
+			in["path"], remark = provider.Place(dir, path)
+		}
+	case "ExitPlanMode":
+		main("Go ahead with this plan?", "plan")
+		if a.Subject == "" {
+			a.Subject = "Claude did not write the plan down."
+		}
+	}
+	if a.Subject == "" { // a tool this does not know, or not the input it should have
+		a.Question = "Use " + strings.ReplaceAll(strings.TrimPrefix(r.Tool, "mcp__"), "__", ": ") + "?"
+		in = fields(r.Input)
+	}
+	a.Subject = strings.TrimPrefix(a.Subject+list(in), "\n")
+	if name, outside := provider.Place(dir, r.Blocked); outside != "" && remark == "" {
+		remark = name + "\n" + outside
+	}
+	a.Reason = strings.TrimSpace(r.Reason + "\n" + remark)
+	return a
 }
 
-// extra lists the inputs that are not already shown, such as running in the
-// background or outside the sandbox.
-func extra(in map[string]any, shown ...string) string {
-	skip := map[string]bool{}
-	for _, k := range shown {
-		skip[k] = true
+// file is the file a request would change, or "" when it is about something
+// else.
+func file(r permission) string {
+	in := fields(r.Input)
+	switch r.Tool {
+	case "Edit", "MultiEdit", "Write":
+		return str(in, "file_path")
+	case "NotebookEdit":
+		return str(in, "notebook_path")
 	}
-	var keys []string
-	for k := range in {
-		if !skip[k] {
-			keys = append(keys, k)
-		}
-	}
-	sort.Strings(keys)
-	var b strings.Builder
+	return ""
+}
+
+// drop leaves out inputs that are shown another way. One that is not text is
+// kept, because then it was not shown.
+func drop(in map[string]any, keys ...string) {
 	for _, k := range keys {
+		if _, ok := in[k].(string); ok {
+			delete(in, k)
+		}
+	}
+}
+
+// editOptions lists what each edit has besides its text. It fails when the
+// edits are not what they should be.
+func editOptions(edits any) (string, bool) {
+	all, ok := edits.([]any)
+	out := ""
+	for i, e := range all {
+		edit, isEdit := e.(map[string]any)
+		if !isEdit {
+			return "", false
+		}
+		drop(edit, "old_string", "new_string")
+		if more := list(edit); more != "" {
+			out += fmt.Sprintf("\nedit %d:", i+1) + strings.ReplaceAll(more, "\n", "\n  ")
+		}
+	}
+	return out, ok
+}
+
+// usual are switches that say nothing while they are off.
+var usual = map[string]bool{"replace_all": true, "run_in_background": true, "dangerouslyDisableSandbox": true}
+
+// list writes inputs one below the other. Further lines of a value are
+// indented, so they can't pass for another input.
+func list(in map[string]any) string {
+	var b strings.Builder
+	for _, k := range slices.Sorted(maps.Keys(in)) {
 		v := in[k]
-		if v == nil || v == false || v == "" {
+		if usual[k] && v == false {
 			continue
 		}
-		if s, ok := v.(string); ok {
-			fmt.Fprintf(&b, "\n%s: %s", k, s)
-			continue
+		text, ok := v.(string)
+		if !ok || text == "" {
+			text = plain(v)
 		}
-		j, _ := json.Marshal(v)
-		fmt.Fprintf(&b, "\n%s: %s", k, j)
+		fmt.Fprintf(&b, "\n%s: %s", k, strings.ReplaceAll(text, "\n", "\n  "))
 	}
 	return b.String()
 }

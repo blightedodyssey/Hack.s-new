@@ -1,48 +1,50 @@
 // Package claude drives the official Claude Code tool through its own
 // line-by-line JSON connection. Claude Code does the signing in, the work and
 // the permission checks; this only shows its messages and passes answers on.
+//
+// claude.go holds the conversation, turns.go what counts as working,
+// approvals.go and describe.go the questions, and limits.go the usage.
 package claude
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"math"
-	"os/exec"
-	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
 // Session is a running Claude Code conversation.
 type Session struct {
-	p *provider.Pipe
-	o provider.Options
+	p       *provider.Pipe
+	o       provider.Options
+	closing chan struct{} // closed when the session ends
+	close   sync.Once
+	checked chan struct{} // closed when "claude auth status" has gone
 
-	mu       sync.Mutex
-	id       string
-	spoken   bool // the conversation has something in it to resume
-	mode     provider.Mode
-	model    string
-	seq      int
-	pending  map[string]pending
-	control  map[string]func(json.RawMessage, string)
-	windows  map[string]provider.Window
-	text     string // id of the message being written
-	texts    int
-	busy     bool
-	stopping bool
-}
+	mu        sync.Mutex
+	id        string
+	spoken    bool          // the conversation has something in it to resume
+	mode      provider.Mode // as shown
+	chosen    provider.Mode // by the person
+	first     provider.Mode // to ask for once the connection is open, or ""
+	open      bool
+	switching int // changes of mode that Claude Code has not confirmed yet
+	model     string
+	seq       int
+	pending   map[string]pending
+	control   map[string]func(reply)
+	windows   map[string]provider.Window
 
-type pending struct {
-	tool  string
-	input json.RawMessage
-	perms json.RawMessage
+	work work
+
+	// Only the goroutine that reads the messages uses these.
+	text    string // id of the message being written
+	texts   int
+	waits   string // what Claude waits for, as last shown
+	failure string // what Claude Code said about a failed request
 }
 
 // NewID makes a conversation id (a version 4 UUID).
@@ -54,8 +56,9 @@ func NewID() string {
 }
 
 // Args are the arguments for the built-in view. The mode always starts as
-// "default", whatever the person's own settings say, so that harness never
-// runs in a looser mode than it shows.
+// "default", which asks first, whatever mode the person's own settings name.
+// Rules in those settings still count: what they allow runs without a
+// question.
 func Args(o provider.Options, id string) []string {
 	a := []string{
 		"--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
@@ -85,17 +88,20 @@ func CLIArgs(resume, model string, m provider.Mode) []string {
 	return a
 }
 
-// Start runs Claude Code.
+// Start runs Claude Code. Whether someone is signed in shows up a moment
+// later, as the event Ready or SignedOut.
 func Start(o provider.Options) (*Session, error) {
-	if out, err := signedOut(o); out {
-		return nil, err
-	}
 	s := &Session{
-		o: o, id: o.Resume, spoken: o.Resume != "", mode: provider.Ask, model: o.Model,
-		pending: map[string]pending{}, control: map[string]func(json.RawMessage, string){}, windows: map[string]provider.Window{},
+		o: o, id: o.Resume, spoken: o.Resume != "", model: o.Model,
+		mode: provider.Ask, chosen: provider.Ask,
+		pending: map[string]pending{}, control: map[string]func(reply){}, windows: map[string]provider.Window{},
+		closing: make(chan struct{}), checked: make(chan struct{}),
 	}
 	if s.id == "" {
 		s.id = NewID()
+	}
+	if o.Mode == provider.Auto {
+		s.first = provider.Auto
 	}
 	p, err := provider.StartPipe(o, Args(o, s.id))
 	if err != nil {
@@ -103,9 +109,24 @@ func Start(o provider.Options) (*Session, error) {
 	}
 	s.p = p
 	p.Listen(s.message, s.ended)
-	err = s.ask(map[string]any{"subtype": "initialize"}, func(r json.RawMessage, e string) {
-		if e != "" {
-			p.Emit(provider.Notice{Text: "Claude Code could not start: " + e, Bad: true})
+	go func() {
+		out := signedOut(o, s.closing)
+		close(s.checked)
+		if out {
+			p.Emit(provider.SignedOut{})
+			return
+		}
+		s.initialize()
+	}()
+	return s, nil
+}
+
+// initialize opens the connection. When Claude Code has already ended, the
+// event Exited says why, so a failed write is not reported here.
+func (s *Session) initialize() {
+	_ = s.ask(map[string]any{"subtype": "initialize"}, func(r reply) {
+		if r.Error != "" {
+			s.p.Emit(provider.Notice{Text: "Claude Code could not start: " + r.Error, Bad: true})
 			return
 		}
 		var v struct {
@@ -119,37 +140,28 @@ func Start(o provider.Options) (*Session, error) {
 				SubscriptionType string `json:"subscriptionType"`
 			} `json:"account"`
 		}
-		_ = json.Unmarshal(r, &v)
-		ev := provider.Ready{Model: o.Model, Plan: v.Account.SubscriptionType}
+		_ = json.Unmarshal(r.Response, &v)
+		ev := provider.Ready{Model: s.o.Model, Plan: v.Account.SubscriptionType}
 		for _, m := range v.Models {
 			ev.Models = append(ev.Models, provider.Model{ID: m.Value, Full: m.Resolved, Name: m.DisplayName, About: m.Description})
 		}
-		p.Emit(ev)
-		_ = s.ask(map[string]any{"subtype": "get_usage", "skip_behaviors": true}, func(r json.RawMessage, e string) {
-			if e == "" {
-				s.usage(r)
+		s.p.Emit(ev)
+		_ = s.ask(map[string]any{"subtype": "get_usage", "skip_behaviors": true}, func(r reply) {
+			if r.Error == "" {
+				s.usage(r.Response)
 			}
 		})
 	})
-	if err == nil && o.Mode == provider.Auto {
-		err = s.SetMode(provider.Auto)
+	for {
+		s.mu.Lock()
+		m := s.first
+		s.first, s.open = "", m == ""
+		s.mu.Unlock()
+		if m == "" {
+			return
+		}
+		_ = s.setMode(m, "")
 	}
-	return s, err
-}
-
-// signedOut asks Claude Code whether someone is signed in. The JSON connection
-// itself only finds out when the first prompt fails.
-func signedOut(o provider.Options) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, o.Command, "auth", "status")
-	cmd.Dir, cmd.Env = o.Dir, o.Env
-	err := cmd.Run()
-	var code *exec.ExitError
-	if errors.As(err, &code) && code.ExitCode() == 1 {
-		return true, provider.ErrSignedOut
-	}
-	return false, nil // anything else shows up when it starts
 }
 
 // Events is the stream of events.
@@ -166,38 +178,46 @@ func (s *Session) ID() string {
 }
 
 // Close ends Claude Code.
-func (s *Session) Close() { s.p.Close() }
+func (s *Session) Close() {
+	s.close.Do(func() { close(s.closing) })
+	s.p.Close()
+	<-s.checked
+}
 
-func (s *Session) ask(req map[string]any, then func(json.RawMessage, string)) error {
+// reply answers a request that harness made.
+type reply struct {
+	Subtype   string          `json:"subtype"`
+	RequestID string          `json:"request_id"`
+	Error     string          `json:"error"` // why it was refused, or ""
+	Model     string          `json:"model"` // the model still in use, when another was refused
+	Response  json.RawMessage `json:"response"`
+}
+
+func (s *Session) ask(req map[string]any, then func(reply)) error {
 	s.mu.Lock()
 	s.seq++
 	id := fmt.Sprintf("harness-%d", s.seq)
-	if then != nil {
-		s.control[id] = then
-	}
+	s.control[id] = then
 	s.mu.Unlock()
 	return s.p.Write(map[string]any{"type": "control_request", "request_id": id, "request": req})
 }
 
-// Send gives Claude a prompt.
-func (s *Session) Send(text string) error {
-	s.mu.Lock()
-	s.busy, s.stopping = true, false
-	s.mu.Unlock()
-	s.p.Emit(provider.TurnStarted{})
-	err := s.p.Write(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}})
-	if err != nil {
-		s.finish(false, err.Error())
+func (s *Session) answered(raw json.RawMessage) {
+	var r reply
+	_ = json.Unmarshal(raw, &r)
+	switch {
+	case r.Subtype == "success":
+		r.Error = ""
+	case r.Error == "":
+		r.Error = "refused"
 	}
-	return err
-}
-
-// Interrupt stops the current work.
-func (s *Session) Interrupt() error {
 	s.mu.Lock()
-	s.stopping = s.busy
+	then := s.control[r.RequestID]
+	delete(s.control, r.RequestID)
 	s.mu.Unlock()
-	return s.ask(map[string]any{"subtype": "interrupt"}, nil)
+	if then != nil {
+		then(r)
+	}
 }
 
 // SetModel changes the model for the next prompt.
@@ -206,104 +226,101 @@ func (s *Session) SetModel(m string) error {
 	if m != "" {
 		req["model"] = m
 	}
-	return s.ask(req, func(_ json.RawMessage, e string) {
-		if e != "" {
-			s.p.Emit(provider.Notice{Text: "Claude Code did not change the model: " + e, Bad: true})
+	return s.ask(req, func(r reply) {
+		now := struct {
+			Model string `json:"model"`
+		}{r.Model}
+		if r.Error == "" {
+			now.Model = m
+			_ = json.Unmarshal(r.Response, &now)
 		}
-	})
-}
-
-// SetMode changes how much Claude may do without asking.
-func (s *Session) SetMode(m provider.Mode) error {
-	name := "default"
-	if m == provider.Auto {
-		name = "auto"
-	}
-	return s.ask(map[string]any{"subtype": "set_permission_mode", "mode": name}, func(_ json.RawMessage, e string) {
-		if e != "" {
-			s.p.Emit(provider.ModeChanged{Mode: s.currentMode(), Refused: e})
-			return
-		}
+		s.usesModel(now.Model)
 		s.mu.Lock()
-		s.mode = m
+		ev := provider.ModelChanged{Model: s.model, Refused: r.Error}
 		s.mu.Unlock()
-		s.p.Emit(provider.ModeChanged{Mode: m})
+		s.p.Emit(ev)
 	})
 }
 
-func (s *Session) currentMode() provider.Mode {
+// usesModel notes which model is in use and reports whether that is new.
+func (s *Session) usesModel(m string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.mode
+	if m == "" || m == s.model {
+		return false
+	}
+	s.model = m
+	return true
 }
 
-func (s *Session) take(id string) (pending, bool) {
+// modes are Claude Code's own names.
+var modes = map[provider.Mode]string{provider.Ask: "default", provider.Auto: "auto"}
+
+// SetMode changes how much Claude may do without asking. Before the connection
+// is open it replaces the mode to begin with, so the last choice counts.
+func (s *Session) SetMode(m provider.Mode) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	p, ok := s.pending[id]
-	delete(s.pending, id)
-	return p, ok
-}
-
-func (s *Session) respond(id string, body map[string]any) error {
-	return s.p.Write(map[string]any{"type": "control_response", "response": map[string]any{
-		"subtype": "success", "request_id": id, "response": body,
-	}})
-}
-
-// Approve answers a permission request.
-func (s *Session) Approve(id string, d provider.Decision) error {
-	p, ok := s.take(id)
-	if !ok {
-		return provider.ErrStale
+	if !s.open {
+		s.first = m
+		s.mu.Unlock()
+		return nil
 	}
-	if d == provider.Deny {
-		return s.respond(id, map[string]any{"behavior": "deny", "message": "The person said no to this. Do not try it another way. Ask them what they would like instead."})
-	}
-	body := map[string]any{"behavior": "allow", "updatedInput": p.input}
-	if d == provider.AllowSession && len(p.perms) > 0 {
-		body["updatedPermissions"] = p.perms
-	}
-	return s.respond(id, body)
-}
-
-// Reply answers a question Claude asked.
-func (s *Session) Reply(id string, answers map[string][]string) error {
-	p, ok := s.take(id)
-	if !ok {
-		return provider.ErrStale
-	}
-	var input map[string]any
-	if err := json.Unmarshal(p.input, &input); err != nil {
-		return err
-	}
-	out := map[string]string{}
-	for q, a := range answers {
-		out[q] = strings.Join(a, ", ")
-	}
-	input["answers"] = out
-	return s.respond(id, map[string]any{"behavior": "allow", "updatedInput": input})
-}
-
-func (s *Session) ended(e string) {
-	s.mu.Lock()
-	busy := s.busy
 	s.mu.Unlock()
-	if busy {
-		s.finish(false, "Claude Code stopped")
-	}
-	s.p.Emit(provider.Exited{Err: e})
+	return s.setMode(m, "")
 }
 
-func (s *Session) finish(interrupted bool, e string) {
+// setMode also tells the person something once the mode has changed.
+func (s *Session) setMode(m provider.Mode, tell string) error {
 	s.mu.Lock()
-	if !s.busy {
+	s.switching++
+	s.mu.Unlock()
+	return s.ask(map[string]any{"subtype": "set_permission_mode", "mode": modes[m]}, func(r reply) {
+		s.mu.Lock()
+		s.switching--
+		if r.Error == "" {
+			s.mode, s.chosen = m, m
+		}
+		now := s.mode
+		s.mu.Unlock()
+		s.p.Emit(provider.ModeChanged{Mode: now, Refused: r.Error})
+		if r.Error == "" && tell != "" {
+			s.p.Emit(provider.Notice{Text: tell})
+		}
+	})
+}
+
+// checkMode compares the mode Claude Code says it is in with the one the
+// person chose, and puts it back when it allows more by itself. Until that is
+// confirmed the tile shows auto, because it must never look stricter than
+// Claude Code is.
+func (s *Session) checkMode(name string) {
+	if name == "" || name == "plan" {
+		return // a plan changes nothing, and ends in the mode it began in
+	}
+	s.mu.Lock()
+	if s.switching > 0 {
 		s.mu.Unlock()
 		return
 	}
-	s.busy, s.stopping, s.text = false, false, ""
+	shown, chosen, now := s.mode, s.chosen, provider.Auto
+	if name == modes[provider.Ask] {
+		now = provider.Ask
+	}
+	s.mode = now
+	if now == provider.Ask {
+		s.chosen = now // never undone, that would allow more
+	}
 	s.mu.Unlock()
-	s.p.Emit(provider.TurnEnded{Interrupted: interrupted, Err: e})
+	if now != shown {
+		s.p.Emit(provider.ModeChanged{Mode: now})
+	}
+	switch {
+	case name == modes[chosen]:
+	case now == provider.Ask:
+		s.p.Emit(provider.Notice{Text: "Claude Code left auto mode by itself. It asks first again."})
+	default:
+		_ = s.setMode(chosen, "Claude Code had switched to its "+name+" mode by itself. It is back in the mode you chose.")
+	}
 }
 
 type block struct {
@@ -321,7 +338,6 @@ func (s *Session) message(raw json.RawMessage) {
 	var m struct {
 		Type      string          `json:"type"`
 		Subtype   string          `json:"subtype"`
-		SessionID string          `json:"session_id"`
 		Parent    string          `json:"parent_tool_use_id"`
 		RequestID string          `json:"request_id"`
 		Error     string          `json:"error"`
@@ -339,6 +355,7 @@ func (s *Session) message(raw json.RawMessage) {
 		s.system(m.Subtype, raw)
 	case "stream_event":
 		if m.Parent == "" {
+			s.status("")
 			s.stream(m.Event)
 		}
 	case "assistant":
@@ -346,6 +363,7 @@ func (s *Session) message(raw json.RawMessage) {
 	case "user":
 		s.results(m.Message)
 	case "result":
+		s.status("")
 		s.result(raw)
 	case "rate_limit_event":
 		s.usage(m.Rate)
@@ -356,52 +374,94 @@ func (s *Session) message(raw json.RawMessage) {
 			s.p.Emit(provider.Closed{ID: m.RequestID})
 		}
 	case "control_response":
-		var r struct {
-			Subtype   string          `json:"subtype"`
-			RequestID string          `json:"request_id"`
-			Error     string          `json:"error"`
-			Response  json.RawMessage `json:"response"`
-		}
-		_ = json.Unmarshal(m.Response, &r)
-		s.mu.Lock()
-		f := s.control[r.RequestID]
-		delete(s.control, r.RequestID)
-		s.mu.Unlock()
-		if f != nil {
-			e := ""
-			if r.Subtype != "success" {
-				e = r.Error
-				if e == "" {
-					e = "refused"
-				}
-			}
-			f(r.Response, e)
-		}
+		s.answered(m.Response)
 	}
 }
 
 func (s *Session) system(sub string, raw json.RawMessage) {
+	var v struct {
+		SessionID string `json:"session_id"`
+		Model     string `json:"model"`
+		Mode      string `json:"permissionMode"`
+		Status    string `json:"status"`
+		Compact   string `json:"compact_error"`
+		Level     string `json:"level"`
+		Content   string `json:"content"`
+	}
+	_ = json.Unmarshal(raw, &v)
 	switch sub {
-	case "init":
-		var v struct {
-			SessionID string `json:"session_id"`
-			Model     string `json:"model"`
-			Mode      string `json:"permissionMode"`
-		}
-		_ = json.Unmarshal(raw, &v)
-		s.mu.Lock()
+	case "init": // a turn begins
 		if v.SessionID != "" {
+			s.mu.Lock()
 			s.id = v.SessionID
+			s.mu.Unlock()
 		}
-		changed := v.Model != "" && v.Model != s.model
-		s.model = v.Model
-		s.mu.Unlock()
-		if changed {
+		if s.usesModel(v.Model) {
 			s.p.Emit(provider.ModelChanged{Model: v.Model})
+		}
+		s.checkMode(v.Mode)
+		s.began()
+	case "status":
+		s.checkMode(v.Mode)
+		if v.Status == "compacting" {
+			s.status("Claude is shortening the conversation to make room")
+		} else {
+			s.status("")
+		}
+		if v.Compact != "" {
+			s.p.Emit(provider.Notice{Text: "Claude could not shorten the conversation: " + v.Compact, Bad: true})
 		}
 	case "compact_boundary":
 		s.p.Emit(provider.Notice{Text: "Claude shortened the earlier conversation to make room."})
+	case "api_retry":
+		s.status(retry(raw))
+	case "informational": // such as why a hook held a prompt back
+		if v.Level != "info" && v.Content != "" { // those are only for its own transcript
+			s.p.Emit(provider.Notice{Text: v.Content})
+		}
 	}
+}
+
+// status shows what Claude waits for. Any sign of work clears it.
+func (s *Session) status(text string) {
+	if text != s.waits {
+		s.waits = text
+		s.p.Emit(provider.Status{Text: text})
+	}
+}
+
+// retry says why Claude Code has to send a request again. It can go on doing
+// that for minutes, and until a usage limit resets for hours.
+func retry(raw json.RawMessage) string {
+	var v struct {
+		Attempt int    `json:"attempt"`
+		Max     int    `json:"max_retries"`
+		Code    *int   `json:"error_status"` // null when no answer came
+		Error   string `json:"error"`
+		Limit   *struct {
+			Resets json.RawMessage `json:"resets_at"`
+		} `json:"usage_limit"`
+	}
+	_ = json.Unmarshal(raw, &v)
+	if v.Limit != nil {
+		text := "Your usage limit is reached, waiting for it to reset"
+		if at := parseTime(v.Limit.Resets); !at.IsZero() {
+			text += at.Local().Format(" on Mon at 15:04")
+		}
+		return text
+	}
+	why := "Claude's server reports a problem"
+	switch {
+	case v.Error == "overloaded":
+		why = "Claude is overloaded"
+	case v.Error == "rate_limit":
+		why = "Claude gets too many requests at once"
+	case v.Error == "authentication_failed":
+		why = "Claude does not accept the sign-in"
+	case v.Code == nil:
+		why = "Claude does not answer"
+	}
+	return fmt.Sprintf("%s, trying again (%d of %d)", why, v.Attempt, v.Max)
 }
 
 func (s *Session) stream(raw json.RawMessage) {
@@ -420,26 +480,16 @@ func (s *Session) stream(raw json.RawMessage) {
 	case e.Type == "content_block_start" && e.Block.Type == "text":
 		s.newText()
 	case e.Type == "content_block_delta" && e.Delta.Type == "text_delta" && e.Delta.Text != "":
-		s.p.Emit(provider.Text{ID: s.newTextIfNone(), Delta: e.Delta.Text})
+		if s.text == "" {
+			s.newText()
+		}
+		s.p.Emit(provider.Text{ID: s.text, Delta: e.Delta.Text})
 	}
 }
 
-func (s *Session) newText() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Session) newText() {
 	s.texts++
 	s.text = fmt.Sprintf("text-%d", s.texts)
-	return s.text
-}
-
-func (s *Session) newTextIfNone() string {
-	s.mu.Lock()
-	id := s.text
-	s.mu.Unlock()
-	if id == "" {
-		return s.newText()
-	}
-	return id
 }
 
 func (s *Session) assistant(raw json.RawMessage, nested bool, fail string) {
@@ -449,30 +499,33 @@ func (s *Session) assistant(raw json.RawMessage, nested bool, fail string) {
 	if json.Unmarshal(raw, &m) != nil {
 		return
 	}
-	if fail == "authentication_failed" || fail == "oauth_org_not_allowed" {
-		reason := ""
+	if fail != "" && !nested {
+		// Not Claude's words but why a request failed. The end of the turn
+		// says it too.
+		s.failure = ""
 		for _, b := range m.Content {
-			reason += b.Text
+			s.failure += b.Text
 		}
-		s.p.Emit(provider.SignedOut{Reason: reason})
+		if fail == "authentication_failed" || fail == "oauth_org_not_allowed" {
+			s.p.Emit(provider.SignedOut{Reason: s.failure})
+		}
 		return
 	}
+	s.mu.Lock()
+	s.spoken = s.spoken || len(m.Content) > 0
+	s.mu.Unlock()
 	for _, b := range m.Content {
 		switch b.Type {
 		case "text":
 			if nested || strings.TrimSpace(b.Text) == "" {
 				continue
 			}
-			id := s.newTextIfNone()
-			s.mu.Lock()
+			if s.text == "" {
+				s.newText()
+			}
+			s.p.Emit(provider.TextDone{ID: s.text, Text: b.Text})
 			s.text = ""
-			s.spoken = true
-			s.mu.Unlock()
-			s.p.Emit(provider.TextDone{ID: id, Text: b.Text})
 		case "tool_use":
-			s.mu.Lock()
-			s.spoken = true
-			s.mu.Unlock()
 			if b.Name == "AskUserQuestion" {
 				continue
 			}
@@ -519,215 +572,4 @@ func contentText(raw json.RawMessage) string {
 		}
 	}
 	return strings.Join(out, "\n")
-}
-
-func (s *Session) result(raw json.RawMessage) {
-	var r struct {
-		Subtype string   `json:"subtype"`
-		IsError bool     `json:"is_error"`
-		Result  string   `json:"result"`
-		Errors  []string `json:"errors"`
-	}
-	_ = json.Unmarshal(raw, &r)
-	s.mu.Lock()
-	stopping := s.stopping
-	s.mu.Unlock()
-	msg := ""
-	if r.IsError || r.Subtype != "success" {
-		msg = r.Result
-		if msg == "" {
-			msg = strings.Join(r.Errors, "\n")
-		}
-		if msg == "" {
-			msg = strings.ReplaceAll(strings.TrimPrefix(r.Subtype, "error_"), "_", " ")
-		}
-	}
-	if stopping {
-		msg = ""
-	}
-	s.finish(stopping, msg)
-}
-
-// usage reads limits from either message that carries them.
-func (s *Session) usage(raw json.RawMessage) {
-	type win struct {
-		Utilization *float64        `json:"utilization"`
-		ResetsAt    json.RawMessage `json:"resetsAt"`
-		ResetsAt2   json.RawMessage `json:"resets_at"`
-	}
-	type windows struct {
-		Five  *win `json:"five_hour"`
-		Seven *win `json:"seven_day"`
-	}
-	var v struct {
-		Unified windows `json:"unifiedWindows"` // 0 to 1
-		Limits  windows `json:"rate_limits"`    // 0 to 100
-	}
-	if json.Unmarshal(raw, &v) != nil {
-		return
-	}
-	s.mu.Lock()
-	read := func(set windows, scale float64) {
-		for name, w := range map[string]*win{"5h": set.Five, "7d": set.Seven} {
-			if w == nil || w.Utilization == nil {
-				continue
-			}
-			at := w.ResetsAt
-			if len(at) == 0 {
-				at = w.ResetsAt2
-			}
-			s.windows[name] = provider.Window{Name: name, Used: clamp(*w.Utilization / scale), Resets: parseTime(at)}
-		}
-	}
-	read(v.Unified, 1)
-	read(v.Limits, 100)
-	var out []provider.Window
-	for _, w := range s.windows {
-		out = append(out, w)
-	}
-	s.mu.Unlock()
-	if len(out) == 0 {
-		return
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	s.p.Emit(provider.Limits{Windows: out})
-}
-
-func clamp(f float64) float64 {
-	if math.IsNaN(f) {
-		return 0
-	}
-	return math.Min(1, math.Max(0, f))
-}
-
-func parseTime(raw json.RawMessage) time.Time {
-	var n float64
-	if json.Unmarshal(raw, &n) == nil && n > 0 {
-		if n > 1e12 {
-			n /= 1000
-		}
-		return time.Unix(int64(n), 0)
-	}
-	var str string
-	if json.Unmarshal(raw, &str) == nil {
-		if t, err := time.Parse(time.RFC3339, str); err == nil {
-			return t
-		}
-	}
-	return time.Time{}
-}
-
-func (s *Session) request(id string, raw json.RawMessage) {
-	var r struct {
-		Subtype     string          `json:"subtype"`
-		Tool        string          `json:"tool_name"`
-		Input       json.RawMessage `json:"input"`
-		Suggestions json.RawMessage `json:"permission_suggestions"`
-		Reason      string          `json:"decision_reason"`
-		Blocked     string          `json:"blocked_path"`
-	}
-	if err := json.Unmarshal(raw, &r); err != nil || r.Subtype != "can_use_tool" {
-		// Every request must get an answer or Claude Code waits for ever.
-		_ = s.p.Write(map[string]any{"type": "control_response", "response": map[string]any{
-			"subtype": "error", "request_id": id, "error": "harness does not support this request",
-		}})
-		return
-	}
-	perms, covers := forSession(r.Suggestions)
-	s.mu.Lock()
-	s.pending[id] = pending{tool: r.Tool, input: r.Input, perms: perms}
-	s.mu.Unlock()
-	if r.Tool == "AskUserQuestion" {
-		if items, err := questions(r.Input); err == nil {
-			s.p.Emit(provider.Question{ID: id, Items: items})
-			return
-		}
-	}
-	q, subject, diff := approval(s.o.Dir, r.Tool, r.Input)
-	reason := r.Reason
-	if r.Blocked != "" {
-		reason = strings.TrimSpace(reason + "\nOutside this folder: " + r.Blocked)
-	}
-	s.p.Emit(provider.Approval{ID: id, Question: q, Subject: subject, Diff: diff, Reason: reason, Session: covers})
-}
-
-func questions(raw json.RawMessage) ([]provider.QuestionItem, error) {
-	var v struct {
-		Questions []struct {
-			Question string `json:"question"`
-			Header   string `json:"header"`
-			Multi    bool   `json:"multiSelect"`
-			Options  []struct {
-				Label       string `json:"label"`
-				Description string `json:"description"`
-			} `json:"options"`
-		} `json:"questions"`
-	}
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return nil, err
-	}
-	if len(v.Questions) == 0 {
-		return nil, errors.New("no questions")
-	}
-	var out []provider.QuestionItem
-	for _, q := range v.Questions {
-		it := provider.QuestionItem{ID: q.Question, Header: q.Header, Text: q.Question, Many: q.Multi}
-		for _, o := range q.Options {
-			it.Options = append(it.Options, provider.Option{Label: o.Label, About: o.Description})
-		}
-		out = append(out, it)
-	}
-	return out, nil
-}
-
-// forSession turns Claude Code's own suggestions into what "yes for this
-// session" allows, with a description to show. Claude Code usually suggests
-// saving a rule for good; harness narrows that to this session. It returns
-// nothing when a suggestion would do more than add a narrow permission, so
-// that choice is then not offered.
-func forSession(raw json.RawMessage) (json.RawMessage, string) {
-	var v []map[string]any
-	if json.Unmarshal(raw, &v) != nil || len(v) == 0 {
-		return nil, ""
-	}
-	var said []string
-	for _, u := range v {
-		switch {
-		case u["type"] == "addRules" && u["behavior"] == "allow":
-			rules, _ := u["rules"].([]any)
-			if len(rules) == 0 {
-				return nil, ""
-			}
-			for _, r := range rules {
-				m, _ := r.(map[string]any)
-				tool, _ := m["toolName"].(string)
-				content, _ := m["ruleContent"].(string)
-				switch {
-				case tool == "":
-					return nil, ""
-				case content != "":
-					said = append(said, tool+": "+content)
-				case tool == "Bash":
-					return nil, "" // that would be every command
-				default:
-					said = append(said, "every use of "+tool)
-				}
-			}
-		case u["type"] == "addDirectories":
-			dirs, _ := u["directories"].([]any)
-			for _, d := range dirs {
-				said = append(said, fmt.Sprintf("the folder %v", d))
-			}
-		case u["type"] == "setMode" && u["mode"] == "acceptEdits":
-			said = append(said, "file edits in this project")
-		default:
-			return nil, ""
-		}
-		u["destination"] = "session"
-	}
-	out, err := json.Marshal(v)
-	if err != nil {
-		return nil, ""
-	}
-	return out, strings.Join(said, ", ")
 }

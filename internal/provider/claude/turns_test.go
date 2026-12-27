@@ -1,0 +1,258 @@
+package claude
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
+	"github.com/blightedodyssey/hack.s/internal/provider"
+)
+
+func count[E provider.Event](events []provider.Event) (n int) {
+	for _, e := range events {
+		if _, ok := e.(E); ok {
+			n++
+		}
+	}
+	return n
+}
+
+// said waits until Claude has said something, whole or in parts.
+func (r run) said(t *testing.T, text string) []provider.Event {
+	t.Helper()
+	all := ""
+	return faketest.Until(t, r, "text "+text, func(e provider.Event) bool {
+		if d, ok := e.(provider.Text); ok {
+			all += d.Delta
+		}
+		return strings.Contains(all, text)
+	})
+}
+
+// alone checks that nothing of an earlier turn is left: the next one has one
+// beginning, one end and its own answer.
+func (r run) alone(t *testing.T) {
+	t.Helper()
+	_ = r.Send("and now")
+	ev, end := r.end(t)
+	if count[provider.TurnStarted](ev) != 1 || last(ev) != "You said: **and now**" || end != (provider.TurnEnded{}) {
+		t.Errorf("the next turn: %d beginnings, %q, %+v", count[provider.TurnStarted](ev), last(ev), end)
+	}
+}
+
+func TestWorkInTheBackground(t *testing.T) {
+	r := open(t, provider.Options{})
+	faketest.Next[provider.Limits](t, r) // the last event of the start
+	_ = r.Send("background 100ms")
+	if ev, _ := r.end(t); last(ev) != "I started it in the background." {
+		t.Fatalf("%q", last(ev))
+	}
+	ev, end := r.end(t)
+	if _, first := ev[0].(provider.TurnStarted); !first || count[provider.TurnStarted](ev) != 1 {
+		t.Errorf("the turn that Claude started by itself does not begin with one TurnStarted: %#v", ev)
+	}
+	if last(ev) != "The background work is fine." || end != (provider.TurnEnded{}) {
+		t.Errorf("%q, %+v", last(ev), end)
+	}
+	r.alone(t)
+}
+
+func TestStopWorkInTheBackground(t *testing.T) {
+	r := open(t, provider.Options{})
+	_ = r.Send("background 1m")
+	r.end(t)
+	r.said(t, "looking at it.")
+	if err := r.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	if _, end := r.end(t); end != (provider.TurnEnded{Interrupted: true}) {
+		t.Errorf("%+v", end)
+	}
+	r.alone(t)
+}
+
+// Claude Code takes a prompt into the turn that runs, or goes on with it in
+// the next one. Either way it is answered before the turn ends.
+func TestPromptDuringWorkInTheBackground(t *testing.T) {
+	for name, when := range map[string]string{"same turn": "looking at it.", "next turn": "The background"} {
+		t.Run(name, func(t *testing.T) {
+			r := open(t, provider.Options{}, "FAKE_PACE=50ms")
+			_ = r.Send("background 500ms")
+			r.end(t)
+			r.said(t, when)
+			_ = r.Send("hello")
+			ev, end := r.end(t)
+			answered := slices.ContainsFunc(ev, func(e provider.Event) bool {
+				d, ok := e.(provider.TextDone)
+				return ok && d.Text == "You said: **hello**"
+			})
+			if !answered || count[provider.TurnStarted](ev) != 0 || end != (provider.TurnEnded{}) {
+				t.Errorf("answered %v, %d more beginnings, %+v", answered, count[provider.TurnStarted](ev), end)
+			}
+			r.alone(t)
+		})
+	}
+}
+
+// Claude Code may not have begun with a prompt when the person stops it. Then
+// it drops the prompt and sends no result.
+func TestStopAtOnce(t *testing.T) {
+	r := open(t, provider.Options{})
+	for range 20 {
+		_ = r.Send("slow")
+		_ = r.Interrupt()
+		if ev, end := r.end(t); count[provider.TurnStarted](ev) != 1 || end != (provider.TurnEnded{Interrupted: true}) {
+			t.Fatalf("%+v after %#v", end, ev)
+		}
+	}
+	r.alone(t)
+}
+
+func TestStopDropsWaitingPrompts(t *testing.T) {
+	r := open(t, provider.Options{})
+	_ = r.Send("slow")
+	r.said(t, "Working on it.")
+	_ = r.Send("hello")
+	_ = r.Interrupt()
+	if ev, end := r.end(t); last(ev) != "Working on it." || end != (provider.TurnEnded{Interrupted: true}) {
+		t.Errorf("%q, %+v", last(ev), end)
+	}
+	r.alone(t)
+}
+
+// Claude may have begun something that harness does not know about yet.
+func TestStopIsAlwaysSent(t *testing.T) {
+	r := open(t, provider.Options{})
+	if err := r.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	r.got(t, `"subtype":"interrupt"`)
+	r.alone(t)
+}
+
+// A helper goes on after the turn that started it, and can still ask.
+func TestHelperAsksAfterTheTurn(t *testing.T) {
+	r := open(t, provider.Options{})
+	_ = r.Send("helper")
+	r.end(t)
+	a := faketest.Next[provider.Approval](t, r)
+	if err := r.Approve(a.ID, provider.Allow); err != nil {
+		t.Fatal(err)
+	}
+	if ev, _ := r.end(t); last(ev) != "The helper is done. Allowed: true." {
+		t.Errorf("%q", last(ev))
+	}
+
+	_ = r.Send("helper")
+	r.end(t)
+	a = faketest.Next[provider.Approval](t, r)
+	_ = r.Interrupt()
+	if c := faketest.Next[provider.Closed](t, r); c.ID != a.ID {
+		t.Errorf("closed %q, asked %q", c.ID, a.ID)
+	}
+	r.alone(t)
+}
+
+func TestHelpersWordsAreNotTheReply(t *testing.T) {
+	r := open(t, provider.Options{})
+	_ = r.Send("helper")
+	r.end(t)
+	nested := false
+	ev := faketest.Until(t, r, "a question", func(e provider.Event) bool {
+		if s, ok := e.(provider.ToolStarted); ok {
+			nested = s.Nested
+		}
+		_, ok := e.(provider.Approval)
+		return ok
+	})
+	if !nested {
+		t.Error("the helper's step looks like one of Claude's own")
+	}
+	if n := count[provider.TextDone](ev) + count[provider.Text](ev); n != 0 {
+		t.Errorf("the helper's words were shown as the reply: %#v", ev)
+	}
+}
+
+func statuses(events []provider.Event) (out []string) {
+	for _, e := range events {
+		if s, ok := e.(provider.Status); ok {
+			out = append(out, s.Text)
+		}
+	}
+	return out
+}
+
+func TestWaitingIsShown(t *testing.T) {
+	r := open(t, provider.Options{})
+	_ = r.Send("retry 10ms")
+	ev, _ := r.end(t)
+	want := []string{"Claude is overloaded, trying again (1 of 10)", "Claude is overloaded, trying again (2 of 10)", "Claude is overloaded, trying again (3 of 10)", ""}
+	if got := statuses(ev); !slices.Equal(got, want) || last(ev) != "That took a while." {
+		t.Errorf("%q, then %q", got, last(ev))
+	}
+
+	_ = r.Send("retry 1m")
+	faketest.Next[provider.Status](t, r)
+	_ = r.Interrupt()
+	ev, end := r.end(t)
+	if got := statuses(ev); !slices.Equal(got, []string{""}) || !end.Interrupted {
+		t.Errorf("after a stop: %q, %+v", got, end)
+	}
+
+	_ = r.Send("/compact")
+	ev, end = r.end(t)
+	want = []string{"Claude is shortening the conversation to make room", ""}
+	if got := statuses(ev); !slices.Equal(got, want) || count[provider.Notice](ev) != 1 || end != (provider.TurnEnded{}) {
+		t.Errorf("shortening: %q, %d notices, %+v", got, count[provider.Notice](ev), end)
+	}
+
+	_ = r.Send(`raw {"type":"system","subtype":"status","status":null,"compact_error":"No room"}`)
+	if n := faketest.Next[provider.Notice](t, r); n != (provider.Notice{Text: "Claude could not shorten the conversation: No room", Bad: true}) {
+		t.Errorf("%+v", n)
+	}
+	r.end(t)
+	_ = r.Send(`raw {"type":"system","subtype":"informational","level":"info","content":"Nothing much"}` + "\n" +
+		`{"type":"system","subtype":"informational","level":"notice","content":"A hook said no"}`)
+	if n := faketest.Next[provider.Notice](t, r); n != (provider.Notice{Text: "A hook said no"}) {
+		t.Errorf("%+v", n)
+	}
+}
+
+func TestWhyClaudeTriesAgain(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"attempt":7,"max_retries":10,"error_status":529,"error":"overloaded"}`:                   "Claude is overloaded, trying again (7 of 10)",
+		`{"attempt":1,"max_retries":10,"error_status":429,"error":"rate_limit"}`:                   "Claude gets too many requests at once, trying again (1 of 10)",
+		`{"attempt":1,"max_retries":10,"error_status":401,"error":"authentication_failed"}`:        "Claude does not accept the sign-in, trying again (1 of 10)",
+		`{"attempt":1,"max_retries":10,"error_status":500,"error":"server_error"}`:                 "Claude's server reports a problem, trying again (1 of 10)",
+		`{"attempt":2,"max_retries":10,"error_status":null,"error":"unknown"}`:                     "Claude does not answer, trying again (2 of 10)",
+		`{"attempt":1,"max_retries":10,"error_status":429,"usage_limit":{"resets_at":null}}`:       "Your usage limit is reached, waiting for it to reset",
+		`{"attempt":1,"max_retries":10,"error_status":429,"usage_limit":{"resets_at":1772443800}}`: "Your usage limit is reached, waiting for it to reset on " + time.Unix(1772443800, 0).Format("Mon at 15:04"),
+	} {
+		if got := retry([]byte(in)); got != want {
+			t.Errorf("%s: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Claude Code sends an error twice, as a message and as the end of the turn.
+func TestErrorsAreShownOnce(t *testing.T) {
+	r := open(t, provider.Options{})
+	_ = r.Send("fail")
+	ev, end := r.end(t)
+	if end.Err != "API Error: Connection error." || last(ev) != "" || count[provider.Notice](ev) != 0 {
+		t.Errorf("%+v after %#v", end, ev)
+	}
+
+	// Should the end not say it, the message still counts.
+	_ = r.Send(`raw {"type":"assistant","error":"server_error","message":{"content":[{"type":"text","text":"Oops"}]}}`)
+	ev, end = r.end(t)
+	if last(ev) != "Sent." || end != (provider.TurnEnded{}) {
+		t.Errorf("%q, %+v", last(ev), end)
+	}
+	if n := faketest.Next[provider.Notice](t, r); n != (provider.Notice{Text: "Oops", Bad: true}) {
+		t.Errorf("%+v", n)
+	}
+	r.alone(t)
+}
