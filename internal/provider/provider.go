@@ -121,7 +121,10 @@ type (
 )
 
 // Model is a model the tool offers.
-type Model struct{ ID, Name, About string }
+type Model struct {
+	ID, Name, About string
+	Full            string // the exact model a short ID stands for, if the tool says
+}
 
 // QuestionItem is one question with its choices.
 type QuestionItem struct {

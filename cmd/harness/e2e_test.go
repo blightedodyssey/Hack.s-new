@@ -669,7 +669,7 @@ func TestSwitchView(t *testing.T) {
 	}
 	s.leader("2")
 	s.leader("v")
-	s.wait("OpenAI Codex (stand-in)", "--ask-for-approval untrusted")
+	s.wait("OpenAI Codex (stand-in)", "--ask-for-approval on-request --sandbox read-only")
 	s.leader("v")
 	s.gone("OpenAI Codex (stand-in)")
 	s.wait("ChatGPT ›")
@@ -862,7 +862,7 @@ func TestMouse(t *testing.T) {
 func TestModelsAndModes(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(200, 50)
-	s.wait("ready")
+	s.wait("What are we making?", "5h 6%")
 	s.leader("m")
 	s.wait("Model for Claude", "Most capable for hard work")
 	s.Press("2")
@@ -968,4 +968,59 @@ func TestCommands(t *testing.T) {
 			t.Errorf("%q: %s", args, out)
 		}
 	}
+}
+
+func TestSetup(t *testing.T) {
+	w := newWorld(t)
+	if out := w.command("setup"); !strings.Contains(out, "does not seem to run Omarchy") {
+		t.Errorf("%s", out)
+	}
+	bin := filepath.Join(w.home, "omarchy-bin")
+	w.put(filepath.Join(bin, "omarchy-launch-or-focus-tui"), "#!/bin/sh\n")
+	w.put(filepath.Join(bin, "omarchy"), "#!/bin/sh\necho 'SUPER + SHIFT + H      → Something else'\n")
+	for _, f := range []string{"omarchy", "omarchy-launch-or-focus-tui"} {
+		if err := os.Chmod(filepath.Join(bin, f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.env = append(w.env, "PATH="+bin+":"+os.Getenv("PATH"))
+	menu := filepath.Join(w.home, ".config/omarchy/extensions/omarchy-menu.jsonc")
+	keys := filepath.Join(w.home, ".config/hypr/bindings.lua")
+	w.put(menu, "{\n  // mine\n  \"notes\": {\"label\": \"Notes\", \"action\": \"x\"}\n}\n")
+	w.put(keys, "-- my keys\n")
+
+	out := w.commandIn("n\n\n", "setup")
+	if strings.Count(out, "Not changed.") != 2 || w.read(keys) != "-- my keys\n" || strings.Contains(w.read(menu), "harness") {
+		t.Fatalf("changed something after a no:\n%s", out)
+	}
+	out = w.commandIn("y\ny\n", "setup")
+	if !strings.Contains(out, "Add the shortcut SUPER + CTRL + H?") || strings.Count(out, "Done.") != 2 {
+		t.Errorf("%s", out)
+	}
+	if m := w.read(menu); !strings.Contains(m, "// mine") || !strings.Contains(m, `"notes"`) || !strings.Contains(m, "omarchy-launch-or-focus-tui harness") {
+		t.Errorf("%s", m)
+	}
+	if k := w.read(keys); !strings.HasPrefix(k, "-- my keys\n") || !strings.Contains(k, `o.bind("SUPER + CTRL + H", "Harness", "omarchy-launch-or-focus-tui harness")`) {
+		t.Errorf("%s", k)
+	}
+	for _, f := range []string{menu, keys} {
+		if b, _ := filepath.Glob(f + ".harness-backup-*"); len(b) != 1 {
+			t.Errorf("%d backups of %s", len(b), f)
+		}
+	}
+	out = w.commandIn("y\ny\n", "setup")
+	if !strings.Contains(out, "already has an entry") || !strings.Contains(out, "already a shortcut") {
+		t.Errorf("setup is not safe to run twice:\n%s", out)
+	}
+}
+
+func TestOmarchyTheme(t *testing.T) {
+	w := newWorld(t).project().config("theme = \"omarchy\"\n")
+	w.put(filepath.Join(w.home, ".local/state/omarchy/current/theme/colors.toml"), "background = \"#1a1b26\"\nforeground = \"#a9b1d6\"\naccent = \"#7aa2f7\"\ncolor2 = \"#9ece6a\"\n")
+	s := w.open(200, 50)
+	s.wait("ready")
+	if svg := s.SVG(); !strings.Contains(svg, "#1a1b26") || !strings.Contains(svg, "#9ece6a") || strings.Contains(svg, "#2b2723") {
+		t.Error("the window does not use the Omarchy colors")
+	}
+	s.quit()
 }

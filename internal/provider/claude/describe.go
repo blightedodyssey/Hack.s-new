@@ -74,7 +74,7 @@ func Describe(tool string, raw json.RawMessage) (title, diff string) {
 
 // approval words a permission request. The subject is always the full input:
 // what is shown is what would run.
-func approval(tool string, raw json.RawMessage) (question, subject, diff string) {
+func approval(dir, tool string, raw json.RawMessage) (question, subject, diff string) {
 	in := fields(raw)
 	file := str(in, "file_path", "notebook_path", "path")
 	switch tool {

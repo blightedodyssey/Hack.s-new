@@ -1,0 +1,203 @@
+package ui
+
+import (
+	"math/rand/v2"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/blightedodyssey/hack.s/internal/canvas"
+	"github.com/blightedodyssey/hack.s/internal/textsafe"
+)
+
+// odd is text that tends to break layouts.
+var odd = []string{"a", "word", " ", "  ", "\n", "\n\n", "日本語", "é", "e\u0301", "👩‍👩‍👧", "🇫🇷", "❤️", "**", "*", "`", "```\n", "~~~", "|", "| a | b |\n|---|---|\n| 1 | 2 |\n",
+	"# ", "> ", "- ", "1. ", "[x](http://y)", "[ ] ", "-", "+", "\t", "https://example.com/a/very/long/address/that/does/not/break", "\u200b", "\u202e", "\x1b[31m", "—"}
+
+func jumble(r *rand.Rand, n int) string {
+	var b strings.Builder
+	for range n {
+		b.WriteString(odd[r.IntN(len(odd))])
+	}
+	return b.String()
+}
+
+func squeeze(s string) string { return strings.Join(strings.Fields(s), "") }
+
+func textOf(rows []canvas.Line) string {
+	var out []string
+	for _, r := range rows {
+		out = append(out, r.Text())
+	}
+	return strings.Join(out, "\n")
+}
+
+func TestTextFitsAndNothingIsLost(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	for i := range 4000 {
+		src := textsafe.Clean(jumble(r, 1+r.IntN(30)))
+		w := 6 + r.IntN(60)
+		line := strings.ReplaceAll(src, "\n", " ")
+		wrapped := wrap(canvas.Line{{Text: line}}, w, r.IntN(4))
+		if squeeze(textOf(wrapped)) != squeeze(line) {
+			t.Fatalf("wrap %d lost something:\n%q\n%q", i, line, textOf(wrapped))
+		}
+		var kept strings.Builder
+		for _, l := range hard(line, w, canvas.Style{}) {
+			kept.WriteString(l.Text())
+		}
+		if kept.String() != line {
+			t.Fatalf("hard %d changed the text:\n%q\n%q", i, line, kept.String())
+		}
+		for name, rows := range map[string][]canvas.Line{
+			"wrap": wrapped, "hard": hard(line, w, canvas.Style{}), "markdown": markdown(src, w, palette{}),
+			"diff": diffRows(src, w, 0, palette{}, textsafe.Reveal), "output": outputRows(src, w, i%2 == 0, canvas.Style{}),
+		} {
+			for _, l := range rows {
+				if l.Width() > w {
+					t.Fatalf("%s %d: a row of %d cells for %d:\n%q\nfrom %q", name, i, l.Width(), w, l.Text(), src)
+				}
+			}
+		}
+	}
+}
+
+func TestMarkdown(t *testing.T) {
+	for src, want := range map[string]string{
+		"# Title\ntext **bold** `code`":              "Title\ntext bold code",
+		"- one\n- two\n  - three":                    "• one\n• two\n  • three",
+		"3. x\n- [ ] todo\n- [x] done":               "3. x\n☐ todo\n☑ done",
+		"```go\nfunc a() {}\n  b\n```\nafter":        "│ func a() {}\n│   b\nafter",
+		"see [here](https://a.b)":                    "see here (https://a.b)",
+		"[https://bank.com](https://evil.com)":       "https://bank.com (https://evil.com)",
+		"> quote":                                    "┃ quote",
+		"| a | b |\n|---|---|\n| 1 | two |":          "a  b\n1  two",
+		"a\n\n\n\nb":                                 "a\n\nb",
+		"snake_case_name and 2 * 3 * 4 and a*b":      "snake_case_name and 2 * 3 * 4 and a*b",
+		"```\nnever closed":                          "│ never closed",
+		"a \x1b]0;title\x07b\x1b[2Jc":                "a bc",
+		"| name | a long explanation of it |\n|-|-|": "",
+	} {
+		w := 40
+		got := textOf(markdown(src, w, palette{}))
+		if want != "" && got != want {
+			t.Errorf("%q:\n%q, want\n%q", src, got, want)
+		}
+	}
+	if got := textOf(markdown("| name | what |\n|---|---|\n| x | "+strings.Repeat("long ", 10)+"|", 24, palette{})); !strings.Contains(got, "• name: x") || strings.Count(got, "long") != 10 {
+		t.Errorf("a wide table hides something:\n%s", got)
+	}
+}
+
+func press(s string) tea.KeyPressMsg {
+	k := tea.Key{}
+	for {
+		mod, rest, ok := strings.Cut(s, "+")
+		if !ok || rest == "" {
+			break
+		}
+		switch mod {
+		case "ctrl":
+			k.Mod |= tea.ModCtrl
+		case "alt":
+			k.Mod |= tea.ModAlt
+		case "shift":
+			k.Mod |= tea.ModShift
+		}
+		s = rest
+	}
+	named := map[string]rune{"left": tea.KeyLeft, "right": tea.KeyRight, "up": tea.KeyUp, "down": tea.KeyDown, "home": tea.KeyHome,
+		"end": tea.KeyEnd, "backspace": tea.KeyBackspace, "delete": tea.KeyDelete, "enter": tea.KeyEnter}
+	if c, ok := named[s]; ok {
+		k.Code = c
+		return tea.KeyPressMsg(k)
+	}
+	k.Code = []rune(s)[0]
+	if k.Mod == 0 {
+		k.Text = s
+	}
+	return tea.KeyPressMsg(k)
+}
+
+func TestEditor(t *testing.T) {
+	for _, c := range []struct{ start, keys, want string }{
+		{"hello world", "ctrl+w x", "hello x|"},
+		{"hello world", "ctrl+left backspace -", "hello-|world"},
+		{"one\ntwo", "home up x", "x|one\ntwo"},
+		{"one\ntwo", "up end down home ctrl+k", "one\n|"},
+		{"a👩‍👩‍👧b", "left backspace", "a|b"},
+		{"e\u0301x", "left backspace", "|x"},
+		{"abc", "home delete right ctrl+u", "|c"},
+		{"abc", "shift+enter d", "abc\nd|"},
+		{"日本", "left alt+left z", "z|日本"},
+		{"abcd", "ctrl+a ctrl+f ctrl+f ctrl+d", "ab|d"},
+	} {
+		e := &editor{}
+		e.Set(c.start)
+		for _, k := range strings.Fields(c.keys) {
+			e.Key(press(k))
+		}
+		got := strings.Join(e.text[:e.cur], "") + "|" + strings.Join(e.text[e.cur:], "")
+		if got != c.want {
+			t.Errorf("%q + %s = %q, want %q", c.start, c.keys, got, c.want)
+		}
+	}
+}
+
+func TestEditorHistory(t *testing.T) {
+	e := &editor{}
+	for _, s := range []string{"first", "second", "second", ""} {
+		e.Remember(s)
+	}
+	e.Set("draft")
+	var got []string
+	for _, k := range []string{"up", "up", "up", "down", "down", "down"} {
+		e.Key(press(k))
+		got = append(got, e.String())
+	}
+	if s := strings.Join(got, " "); s != "second first first second draft draft" {
+		t.Error(s)
+	}
+}
+
+func TestEditorNeverBreaks(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 4))
+	keys := []string{"left", "right", "up", "down", "home", "end", "backspace", "delete", "ctrl+w", "ctrl+u", "ctrl+k", "alt+left", "alt+right", "shift+enter", "ctrl+p", "ctrl+n", "x", "é", "日"}
+	e := &editor{}
+	for i := range 20000 {
+		if r.IntN(12) == 0 {
+			e.Insert(jumble(r, 3))
+		} else {
+			e.Key(press(keys[r.IntN(len(keys))]))
+		}
+		if r.IntN(200) == 0 {
+			e.Remember(e.String())
+			e.Clear()
+		}
+		if e.cur < 0 || e.cur > len(e.text) {
+			t.Fatalf("step %d: the cursor is at %d of %d", i, e.cur, len(e.text))
+		}
+		w := 2 + r.IntN(40)
+		rows, x, y := e.Rows(w)
+		if y < 0 || y >= len(rows) || x < 0 || x > w {
+			t.Fatalf("step %d: the cursor is drawn at %d,%d in %d rows of %d", i, x, y, len(rows), w)
+		}
+		if strings.Join(rows, "") != strings.ReplaceAll(e.String(), "\n", "") {
+			t.Fatalf("step %d: the prompt shows something else than its text", i)
+		}
+		for _, l := range rows {
+			if canvas.Width(l) > w {
+				t.Fatalf("step %d: a row of %d for %d: %q", i, canvas.Width(l), w, l)
+			}
+		}
+	}
+}
+
+func TestSecretsAreNotDrawn(t *testing.T) {
+	e := &editor{secret: true}
+	e.Insert("hunter2")
+	if rows, _, _ := e.Rows(40); strings.Join(rows, "") != "•••••••" {
+		t.Errorf("%q", rows)
+	}
+}

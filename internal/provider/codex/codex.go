@@ -59,14 +59,21 @@ func policy(m provider.Mode) (approval, reviewer string) {
 
 const sandbox = "workspace-write"
 
-// CLIArgs are the arguments for Codex's own screen.
+// CLIArgs are the arguments for Codex's own screen. Since 0.175 that screen
+// no longer takes "untrusted", so asking first is done with a read-only
+// sandbox there: Codex can look around by itself, and needs a yes to change
+// anything or use the network.
 func CLIArgs(resume, model string, m provider.Mode) []string {
-	approval, reviewer := policy(m)
+	_, reviewer := policy(m)
+	box := "read-only"
+	if m == provider.Auto {
+		box = sandbox
+	}
 	var a []string
 	if resume != "" {
 		a = append(a, "resume")
 	}
-	a = append(a, "--ask-for-approval", approval, "--sandbox", sandbox, "-c", fmt.Sprintf("approvals_reviewer=%q", reviewer))
+	a = append(a, "--ask-for-approval", "on-request", "--sandbox", box, "-c", fmt.Sprintf("approvals_reviewer=%q", reviewer))
 	if model != "" {
 		a = append(a, "--model", model)
 	}
@@ -512,7 +519,7 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 	s.mu.Unlock()
 	if !mine { // a helper agent has its own thread; its steps are nested
 		if method == "item/started" {
-			if title, diff, ok := describe(v.Item); ok {
+			if title, diff, ok := describe(s.o.Dir, v.Item); ok {
 				s.p.Emit(provider.ToolStarted{ID: v.Item.ID, Title: title, Diff: diff, Nested: true})
 			}
 		}
@@ -532,7 +539,7 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 		s.finish(v.Turn.Status == "interrupted", e)
 	case "item/started":
 		s.remember(v.Item.ID, v.Item.Changes)
-		if title, diff, ok := describe(v.Item); ok {
+		if title, diff, ok := describe(s.o.Dir, v.Item); ok {
 			s.p.Emit(provider.ToolStarted{ID: v.Item.ID, Title: title, Diff: diff})
 		}
 	case "item/fileChange/patchUpdated":
@@ -588,7 +595,7 @@ func (s *Session) remember(id string, cs []fileChange) {
 	if id == "" || len(cs) == 0 {
 		return
 	}
-	files, diff := changes(cs)
+	files, diff := changes(s.o.Dir, cs, true)
 	s.mu.Lock()
 	s.diffs[id] = change{files, diff}
 	s.mu.Unlock()
@@ -610,26 +617,26 @@ func (s *Session) completed(it item, nested bool) {
 		}
 		s.p.Emit(provider.ToolDone{ID: it.ID, OK: ok, Output: out})
 	case "fileChange":
-		_, diff := changes(it.Changes)
+		_, diff := changes(s.o.Dir, it.Changes, false)
 		out := ""
 		if it.Status == "declined" {
 			out = "Not changed."
 		}
 		s.p.Emit(provider.ToolDone{ID: it.ID, OK: it.Status == "completed", Diff: diff, Output: out})
 	default:
-		if _, _, ok := describe(it); ok {
+		if _, _, ok := describe(s.o.Dir, it); ok {
 			failed := it.Status == "failed" || (len(it.Error) > 0 && string(it.Error) != "null")
 			s.p.Emit(provider.ToolDone{ID: it.ID, OK: !failed})
 		}
 	}
 }
 
-func describe(it item) (title, diff string, ok bool) {
+func describe(dir string, it item) (title, diff string, ok bool) {
 	switch it.Type {
 	case "commandExecution":
 		return "Run " + plainCommand(it.Command), "", true
 	case "fileChange":
-		files, diff := changes(it.Changes)
+		files, diff := changes(dir, it.Changes, false)
 		return "Edit " + strings.ReplaceAll(files, "\n", ", "), diff, true
 	case "mcpToolCall":
 		return it.Server + ": " + it.Tool, "", true
@@ -659,19 +666,28 @@ func plainCommand(c string) string {
 	return c
 }
 
-func changes(cs []fileChange) (files, diff string) {
+// changes lists the files and what changes in them. With remarks, it also
+// says which of them are outside the agent's folder.
+func changes(dir string, cs []fileChange, remarks bool) (files, diff string) {
 	var fs, ds []string
 	for _, c := range cs {
-		name := c.Path
+		name, remark := provider.Place(dir, c.Path)
 		switch {
 		case c.Kind.Type == "delete":
 			name += " (delete)"
 		case c.Kind.Type == "add":
 			name += " (new)"
 		case c.Kind.Move != "":
-			name += " → " + c.Kind.Move
+			to, r := provider.Place(dir, c.Kind.Move)
+			name += " → " + to
+			if remark == "" {
+				remark = r
+			}
 		}
 		fs = append(fs, name)
+		if remarks && remark != "" {
+			fs = append(fs, remark)
+		}
 		var keep []string
 		for _, l := range strings.Split(strings.TrimRight(c.Diff, "\n"), "\n") {
 			if strings.HasPrefix(l, "--- ") || strings.HasPrefix(l, "+++ ") || strings.HasPrefix(l, "diff ") {

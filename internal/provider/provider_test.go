@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -87,5 +88,32 @@ func TestHugeMessageStopsTheTool(t *testing.T) {
 		}
 	case <-time.After(20 * time.Second):
 		t.Error("the tool was not stopped")
+	}
+}
+
+func TestPlace(t *testing.T) {
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	in, out := filepath.Join(dir, "in"), filepath.Join(dir, "out")
+	os.MkdirAll(filepath.Join(in, "sub"), 0o755)
+	os.Mkdir(out, 0o755)
+	os.Symlink(out, filepath.Join(in, "link"))
+	os.Symlink(in, filepath.Join(dir, "home"))
+	for file, want := range map[string]string{
+		"a.txt":                      "a.txt",
+		in + "/a.txt":                "a.txt",
+		in + "/sub/new/b.txt":        "sub/new/b.txt",
+		dir + "/home/a.txt":          "a.txt",
+		in + "/../out/x":             out + "/x|outside",
+		"../out/x":                   out + "/x|outside",
+		"/etc/passwd":                "/etc/passwd|outside",
+		in + "/link/x":               in + "/link/x|link",
+		in + "/sub/../../in2/file.x": dir + "/in2/file.x|outside",
+		"":                           "",
+	} {
+		got, remark := Place(filepath.Join(dir, "home"), file)
+		name, kind, _ := strings.Cut(want, "|")
+		if got != name || (kind == "") != (remark == "") || !strings.Contains(remark, kind) {
+			t.Errorf("%q: %q %q, want %q", file, got, remark, want)
+		}
 	}
 }

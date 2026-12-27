@@ -113,7 +113,7 @@ func outputRows(s string, w int, long bool, st canvas.Style) []canvas.Line {
 	}
 	var out []canvas.Line
 	if hidden := len(lines) - n; hidden > 0 {
-		out = append(out, canvas.Line{{Text: "… " + plural(hidden, "earlier line"), Style: st}})
+		out = append(out, canvas.Line{{Text: canvas.Truncate("… "+plural(hidden, "earlier line"), w), Style: st}})
 		lines = lines[hidden:]
 	}
 	for _, l := range lines {

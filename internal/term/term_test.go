@@ -64,6 +64,16 @@ func TestPasteWithoutMarks(t *testing.T) {
 	waitFor(t, "the paste", func() bool { return tp.String() == "a\rb\rc" })
 }
 
+// A tool that asks must hear that there are no pictures, and get its answers
+// in the order it asked.
+func TestAnswers(t *testing.T) {
+	_, tp := start(t, `stty raw -echo; printf '\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\\033[?2026$p\033[6n\033[?1;1S\033[c'; cat >/dev/null`, 40, 5)
+	waitFor(t, "the answers", func() bool { return strings.HasSuffix(tp.String(), "c") })
+	if got := tp.String(); got != "\x1b[?2026;2$y\x1b[1;1R\x1b[?62;1;22;28c" {
+		t.Errorf("%q", got)
+	}
+}
+
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {

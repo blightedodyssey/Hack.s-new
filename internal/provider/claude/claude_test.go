@@ -261,15 +261,15 @@ func TestForSession(t *testing.T) {
 }
 
 func TestApprovalShowsEverything(t *testing.T) {
-	_, subject, _ := approval("Bash", json.RawMessage(`{"command":"ls","description":"List","dangerouslyDisableSandbox":true,"run_in_background":true}`))
+	_, subject, _ := approval("/a", "Bash", json.RawMessage(`{"command":"ls","description":"List","dangerouslyDisableSandbox":true,"run_in_background":true}`))
 	if !strings.Contains(subject, "dangerouslyDisableSandbox: true") || !strings.Contains(subject, "run_in_background: true") {
 		t.Errorf("%q hides an option", subject)
 	}
-	_, subject, diff := approval("Edit", json.RawMessage(`{"file_path":"/a/b","old_string":"x","new_string":"y","replace_all":true}`))
+	_, subject, diff := approval("/a", "Edit", json.RawMessage(`{"file_path":"/a/b","old_string":"x","new_string":"y","replace_all":true}`))
 	if !strings.Contains(subject, "replace_all: true") || !strings.Contains(diff, "-x") || !strings.Contains(diff, "+y") {
 		t.Errorf("%q %q", subject, diff)
 	}
-	_, subject, _ = approval("mcp__db__drop", json.RawMessage(`{"table":"users"}`))
+	_, subject, _ = approval("/a", "mcp__db__drop", json.RawMessage(`{"table":"users"}`))
 	if subject != "table: users" {
 		t.Errorf("%q", subject)
 	}

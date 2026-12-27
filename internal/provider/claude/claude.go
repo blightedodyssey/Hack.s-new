@@ -22,6 +22,7 @@ import (
 // Session is a running Claude Code conversation.
 type Session struct {
 	p *provider.Pipe
+	o provider.Options
 
 	mu       sync.Mutex
 	id       string
@@ -90,7 +91,7 @@ func Start(o provider.Options) (*Session, error) {
 		return nil, err
 	}
 	s := &Session{
-		id: o.Resume, spoken: o.Resume != "", mode: provider.Ask, model: o.Model,
+		o: o, id: o.Resume, spoken: o.Resume != "", mode: provider.Ask, model: o.Model,
 		pending: map[string]pending{}, control: map[string]func(json.RawMessage, string){}, windows: map[string]provider.Window{},
 	}
 	if s.id == "" {
@@ -111,6 +112,7 @@ func Start(o provider.Options) (*Session, error) {
 		var v struct {
 			Models []struct {
 				Value       string `json:"value"`
+				Resolved    string `json:"resolvedModel"`
 				DisplayName string `json:"displayName"`
 				Description string `json:"description"`
 			} `json:"models"`
@@ -121,7 +123,7 @@ func Start(o provider.Options) (*Session, error) {
 		_ = json.Unmarshal(r, &v)
 		ev := provider.Ready{Model: o.Model, Plan: v.Account.SubscriptionType}
 		for _, m := range v.Models {
-			ev.Models = append(ev.Models, provider.Model{ID: m.Value, Name: m.DisplayName, About: m.Description})
+			ev.Models = append(ev.Models, provider.Model{ID: m.Value, Full: m.Resolved, Name: m.DisplayName, About: m.Description})
 		}
 		p.Emit(ev)
 		_ = s.ask(map[string]any{"subtype": "get_usage", "skip_behaviors": true}, func(r json.RawMessage, e string) {
@@ -642,7 +644,7 @@ func (s *Session) request(id string, raw json.RawMessage) {
 			return
 		}
 	}
-	q, subject, diff := approval(r.Tool, r.Input)
+	q, subject, diff := approval(s.o.Dir, r.Tool, r.Input)
 	reason := r.Reason
 	if r.Blocked != "" {
 		reason = strings.TrimSpace(reason + "\nOutside this folder: " + r.Blocked)

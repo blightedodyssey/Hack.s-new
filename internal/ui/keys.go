@@ -3,7 +3,6 @@ package ui
 import (
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -372,14 +371,4 @@ func (a *App) help() {
 			return out
 		},
 	})
-}
-
-// actionNames are for the documentation test.
-func actionNames() []string {
-	var out []string
-	for _, x := range actions {
-		out = append(out, x.name)
-	}
-	sort.Strings(out)
-	return out
 }

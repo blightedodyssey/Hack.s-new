@@ -287,10 +287,11 @@ func (a *App) pickModel(p *pane) {
 		a.flash(p.Name + " has not said which models it has.")
 		return
 	}
+	now := p.modelNow()
 	d := &dialog{title: "Model for " + p.Name}
 	for i, m := range p.models {
 		c := choice{label: textsafe.Line(m.Name), about: textsafe.Line(m.About), value: m.ID}
-		if m.ID == p.model {
+		if now != nil && m.ID == now.ID {
 			c.label += "  (now)"
 			d.sel = i
 		}

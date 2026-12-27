@@ -209,12 +209,32 @@ func (p *pane) about() string {
 }
 
 func (p *pane) modelName() string {
-	for _, m := range p.models {
-		if m.ID == p.model && m.Name != "" {
-			return textsafe.Line(m.Name)
-		}
+	if m := p.modelNow(); m != nil && m.Name != "" {
+		return textsafe.Line(m.Name)
 	}
 	return textsafe.Line(p.model)
+}
+
+// modelNow finds the model in use in the tool's list. The list also has an
+// entry for the default, which is only right when nothing else fits.
+func (p *pane) modelNow() *provider.Model {
+	model := p.model
+	for _, m := range p.models {
+		if m.ID == "default" && (model == "" || model == "default") {
+			model = m.Full // name the real one, not "default"
+		}
+	}
+	var found *provider.Model
+	for i := range p.models {
+		m := &p.models[i]
+		if m.ID == model {
+			return m
+		}
+		if m.Full != "" && m.Full == model && (found == nil || found.ID == "default") {
+			found = m
+		}
+	}
+	return found
 }
 
 func (a *App) drawTile(c *canvas.Canvas, p *pane) *tea.Cursor {

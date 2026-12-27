@@ -90,9 +90,9 @@ func (c *claude) control(id string, r obj) {
 	case "initialize":
 		ok(obj{
 			"models": []obj{
-				{"value": "default", "displayName": "Default (recommended)", "description": "Sonnet 5.6"},
-				{"value": "opus", "displayName": "Opus", "description": "Most capable for hard work"},
-				{"value": "haiku", "displayName": "Haiku", "description": "Fastest for quick answers"},
+				{"value": "default", "resolvedModel": "claude-sonnet-5-6", "displayName": "Default (recommended)", "description": "Sonnet 5.6"},
+				{"value": "opus", "resolvedModel": "claude-opus-5-6", "displayName": "Opus", "description": "Most capable for hard work"},
+				{"value": "haiku", "resolvedModel": "claude-haiku-5-5", "displayName": "Haiku", "description": "Fastest for quick answers"},
 			},
 			"account": obj{"subscriptionType": "Claude Max"},
 		})

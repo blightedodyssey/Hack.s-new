@@ -302,7 +302,9 @@ func table(rows []string, w int, p palette) []canvas.Line {
 				}
 				s := inline(c, st, p)
 				l = append(l, s...)
-				l = append(l, canvas.Span{Text: strings.Repeat(" ", widths[j]-s.Width()+2)})
+				if j < len(widths)-1 {
+					l = append(l, canvas.Span{Text: strings.Repeat(" ", widths[j]-s.Width()+2)})
+				}
 			}
 			out = append(out, l)
 		}
@@ -348,7 +350,7 @@ func diffRows(diff string, w, limit int, p palette, safe func(string) string) []
 		out = append(out, hard(l, w, st)...)
 	}
 	if hidden > 0 {
-		out = append(out, canvas.Line{{Text: "… " + plural(hidden, "more line"), Style: canvas.Style{Fg: p.muted}}})
+		out = append(out, canvas.Line{{Text: canvas.Truncate("… "+plural(hidden, "more line"), w), Style: canvas.Style{Fg: p.muted}}})
 	}
 	return out
 }

@@ -22,6 +22,9 @@ type Pane struct {
 	// Bright small touches used by the mascot and by lists.
 	Touches []color.Color
 	Mascot  Art
+	// Omarchy names the color of an Omarchy theme that stands for this agent
+	// when harness follows that theme, such as "color3".
+	Omarchy string
 	// ANSI is the 16-color palette given to a real CLI in this pane, so
 	// anything it draws with the terminal's own colors matches the pane.
 	ANSI [16]color.Color
@@ -77,7 +80,8 @@ func Warm() Theme {
 	t.Panes = map[string]Pane{
 		"claude": {
 			Key: "claude", Name: "Claude", Glyph: "✻", Greeting: "What are we making?",
-			Bg: Hex("#2b2723"), BgHi: Hex("#38322c"), Edge: Hex("#5a4a40"),
+			Omarchy: "color3",
+			Bg:      Hex("#2b2723"), BgHi: Hex("#38322c"), Edge: Hex("#5a4a40"),
 			Text: Hex("#f4efe4"), Muted: Hex("#bcab9b"), Accent: Hex("#e58c6d"),
 			Touches: []color.Color{Hex("#d97757"), Hex("#e3b866"), Hex("#a3b88c")},
 			Mascot:  claudeMascot(),
@@ -86,7 +90,8 @@ func Warm() Theme {
 		},
 		"chatgpt": {
 			Key: "chatgpt", Name: "ChatGPT", Glyph: "●", Greeting: "Ready when you are.",
-			Bg: Hex("#141515"), BgHi: Hex("#212424"), Edge: Hex("#3d4240"),
+			Omarchy: "color2",
+			Bg:      Hex("#141515"), BgHi: Hex("#212424"), Edge: Hex("#3d4240"),
 			Text: Hex("#f3f5f4"), Muted: Hex("#a9b0ad"), Accent: Hex("#3fd0a4"),
 			Touches: []color.Color{Hex("#3fd0a4"), Hex("#f3f5f4"), Hex("#c4cbc8")},
 			Mascot:  chatgptMascot(),
@@ -95,7 +100,8 @@ func Warm() Theme {
 		},
 		"antigravity": {
 			Key: "antigravity", Name: "Antigravity", Glyph: "▲", Greeting: "Ready for liftoff.",
-			Bg: Hex("#171b30"), BgHi: Hex("#232946"), Edge: Hex("#3c4670"),
+			Omarchy: "color4",
+			Bg:      Hex("#171b30"), BgHi: Hex("#232946"), Edge: Hex("#3c4670"),
 			Text: Hex("#eef1fb"), Muted: Hex("#a9b3d6"), Accent: Hex("#8ab4f8"),
 			Touches: []color.Color{Hex("#f28b82"), Hex("#fdd663"), Hex("#81c995"), Hex("#b79cf5")},
 			Mascot:  antigravityMascot(),
@@ -104,6 +110,19 @@ func Warm() Theme {
 		},
 	}
 	return t
+}
+
+// Pane is the look of an agent's tile. An agent without a look of its own
+// gets the window's colors, so it works before anyone draws it a mascot.
+func (t Theme) Pane(key, name string) Pane {
+	if p, ok := t.Panes[key]; ok {
+		return p
+	}
+	p := t.Panes["claude"]
+	p.Key, p.Name, p.Glyph, p.Greeting = key, name, "◆", "Hello."
+	p.Bg, p.BgHi, p.Edge, p.Text, p.Muted, p.Accent = t.Bg, t.BgHi, t.Edge, t.Text, t.Muted, t.Accent
+	p.Mascot = t.Mascot
+	return p
 }
 
 // OmarchyPath is where Omarchy keeps the colors of the active theme.
@@ -147,14 +166,9 @@ func Omarchy(path string) (Theme, bool) {
 	t.BgHi, t.Edge, t.Muted = Mix(bg, fg, 0.07), Mix(bg, fg, 0.28), Mix(bg, fg, 0.68)
 	t.Accent = or(get("accent", "color4"), t.Accent)
 	t.Bad, t.Good, t.Warn = or(get("color1"), t.Bad), or(get("color2"), t.Good), or(get("color3"), t.Warn)
-	accents := map[string]color.Color{
-		"claude":      or(get("color3"), t.Accent),
-		"chatgpt":     or(get("color2"), t.Accent),
-		"antigravity": or(get("color4"), t.Accent),
-	}
 	for k, p := range t.Panes {
 		p.Bg, p.BgHi, p.Edge = Mix(bg, fg, 0.03), Mix(bg, fg, 0.10), t.Edge
-		p.Text, p.Muted, p.Accent = fg, t.Muted, accents[k]
+		p.Text, p.Muted, p.Accent = fg, t.Muted, or(get(p.Omarchy), t.Accent)
 		for i := range p.ANSI {
 			p.ANSI[i] = or(get("color"+strconv.Itoa(i)), p.ANSI[i])
 		}

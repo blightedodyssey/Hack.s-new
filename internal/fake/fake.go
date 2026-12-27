@@ -27,10 +27,27 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 )
+
+// refused checks option values the way the real tools do. A stand-in that
+// takes anything once hid that the real Codex no longer knew a value.
+func refused(name string, args []string) string {
+	ok := map[string]string{
+		"claude --permission-mode": "default acceptEdits auto plan bypassPermissions manual dontAsk",
+		"codex --ask-for-approval": "on-request never",
+		"codex --sandbox":          "read-only workspace-write danger-full-access",
+	}
+	for i := 0; i+1 < len(args); i++ {
+		if want := ok[name+" "+args[i]]; want != "" && !slices.Contains(strings.Fields(want), args[i+1]) {
+			return "invalid value '" + args[i+1] + "' for '" + args[i] + "'"
+		}
+	}
+	return ""
+}
 
 // Main runs the stand-in and returns its exit code.
 func Main(args []string) int {
@@ -47,6 +64,10 @@ func Main(args []string) int {
 			}
 		}
 		return true
+	}
+	if bad := refused(name, a); bad != "" {
+		fmt.Fprintln(os.Stderr, "error: "+bad)
+		return 2
 	}
 	switch {
 	case has("auth", "login"), has("login") && !has("login", "status"):

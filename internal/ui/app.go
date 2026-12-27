@@ -70,7 +70,6 @@ type App struct {
 	sess    *session.Session
 	unsaved bool
 	saver   *saver
-	quit    bool
 }
 
 type (
@@ -103,7 +102,7 @@ func New(o Options) (*App, error) {
 	a.sess = o.Session
 	for _, ag := range o.Agents {
 		tool := o.Config.Tools[ag.Key]
-		look := a.theme.Panes[ag.Key]
+		look := a.theme.Pane(ag.Key, ag.Name)
 		p := &pane{
 			Agent: ag, look: look, command: config.Expand(tool.Command), cli: tool.View == "cli" || ag.Start == nil,
 			mode: provider.Mode(tool.Mode), want: tool.Model, model: tool.Model, dir: a.dir,
@@ -342,6 +341,9 @@ func (a *App) tickIfNeeded() tea.Cmd {
 // Update handles one message.
 func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := a.update(m)
+	if err := a.saver.failed(); err != nil {
+		a.flash("This session could not be saved: " + err.Error())
+	}
 	a.syncSecret()
 	a.relayout()
 	a.dirty = true
@@ -398,8 +400,6 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.onKept(m)
 	case giftMsg:
 		return a.onGift(m)
-	case saveFailedMsg:
-		a.flash("This session could not be saved: " + m.err.Error())
 	}
 	return nil
 }

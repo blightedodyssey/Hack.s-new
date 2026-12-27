@@ -34,8 +34,6 @@ type ask struct {
 	answers map[string][]string
 }
 
-type wakeMsg struct{}
-
 func (a *App) asked(p *pane, k *ask) tea.Cmd {
 	k.answers = map[string][]string{}
 	k.picked = map[int]bool{}

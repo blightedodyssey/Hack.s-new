@@ -11,6 +11,7 @@
 package term
 
 import (
+	"bytes"
 	"image/color"
 	"os"
 	"os/exec"
@@ -21,9 +22,9 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/cvt"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/vt"
 	"github.com/creack/pty"
 
 	"github.com/blightedodyssey/hack.s/internal/canvas"
@@ -71,7 +72,7 @@ type Frame struct {
 // Tile is a running tool.
 type Tile struct {
 	opts Options
-	emu  *vt.SafeEmulator
+	emu  *cvt.SafeEmulator
 	pty  *os.File
 	cmd  *exec.Cmd
 
@@ -151,7 +152,7 @@ func Start(o Options) (*Tile, error) {
 		dirty: make(chan struct{}, 1), done: make(chan struct{}), outDone: make(chan struct{}),
 		input: newInputQueue(),
 	}
-	t.emu = vt.NewSafeEmulator(o.W, o.H)
+	t.emu = cvt.NewSafeEmulator(o.W, o.H)
 	t.emu.SetScrollbackSize(scrollbackLines)
 	t.emu.SetDefaultForegroundColor(o.Fg)
 	t.emu.SetDefaultBackgroundColor(o.Bg)
@@ -162,10 +163,8 @@ func Start(o Options) (*Tile, error) {
 			t.emu.SetIndexedColor(i, c)
 		}
 	}
-	// Make "synchronized output" and "alternate scroll" known modes, so a
-	// tool that asks is told they exist.
-	_, _ = t.emu.Write([]byte("\x1b[?2026l\x1b[?1007l"))
-	t.emu.SetCallbacks(vt.Callbacks{
+	noPictures(t.emu.Emulator)
+	t.emu.SetCallbacks(cvt.Callbacks{
 		Bell:        func() { t.bell.Store(true) },
 		Title:       func(s string) { t.setTitle(s) },
 		EnableMode:  func(m ansi.Mode) { t.mode(m, true) },
@@ -185,6 +184,19 @@ func Start(o Options) (*Tile, error) {
 	go t.pumpFrames()
 	return t, nil
 }
+
+// The library also understands pictures. A tile can't show them, so a tool
+// must not be told that it can send them: it would show nothing instead of
+// its text version.
+func noPictures(e *cvt.Emulator) {
+	e.RegisterApcHandler(func(b []byte) bool { return len(b) > 0 && b[0] == 'G' }) // kitty
+	e.RegisterDcsHandler(ansi.Command(0, 0, 'q'), func(ansi.Params, []byte) bool { return true })
+	e.RegisterCsiHandler(ansi.Command('?', 0, 'S'), func(ansi.Params) bool { return true })
+}
+
+// The answer to "what are you" with and without sixel pictures (4). It is
+// changed on its way out, because tools rely on the order of the answers.
+var withPictures, withoutPictures = []byte("\x1b[?62;1;4;"), []byte("\x1b[?62;1;")
 
 func (t *Tile) setTitle(s string) {
 	t.mu.Lock()
@@ -222,7 +234,7 @@ func (t *Tile) pumpInput() {
 	for {
 		n, err := t.emu.Read(buf)
 		if n > 0 {
-			t.input.put(buf[:n])
+			t.input.put(bytes.Replace(buf[:n], withPictures, withoutPictures, 1))
 		}
 		if err != nil {
 			t.input.close()
@@ -364,9 +376,9 @@ func (t *Tile) snapshot() {
 	style, blink := emu.CursorStyle()
 	f.CursorBlink = blink
 	switch style {
-	case vt.CursorUnderline:
+	case cvt.CursorUnderline:
 		f.CursorShape = tea.CursorUnderline
-	case vt.CursorBar:
+	case cvt.CursorBar:
 		f.CursorShape = tea.CursorBar
 	default:
 		f.CursorShape = tea.CursorBlock

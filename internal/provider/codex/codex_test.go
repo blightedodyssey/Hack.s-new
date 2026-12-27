@@ -250,7 +250,7 @@ func TestPermissionsNeverHides(t *testing.T) {
 }
 
 func TestCLIArgs(t *testing.T) {
-	want := `resume --ask-for-approval untrusted --sandbox workspace-write -c approvals_reviewer="user" --model m abc`
+	want := `resume --ask-for-approval on-request --sandbox read-only -c approvals_reviewer="user" --model m abc`
 	if a := strings.Join(CLIArgs("abc", "m", provider.Ask), " "); a != want {
 		t.Error(a)
 	}

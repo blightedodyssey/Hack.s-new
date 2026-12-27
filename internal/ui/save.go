@@ -10,14 +10,13 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/session"
 )
 
-type saveFailedMsg struct{ err error }
-
 // saver writes sessions one at a time, in the background, newest last.
 type saver struct {
 	mu   sync.Mutex
 	next *session.Session
 	busy bool
 	err  error
+	told bool // the person knows about err
 	idle *sync.Cond
 }
 
@@ -41,11 +40,22 @@ func (s *saver) put(x *session.Session) {
 			s.mu.Unlock()
 			err := x.Save()
 			s.mu.Lock()
-			s.err = err
+			s.err, s.told = err, false
 		}
 		s.busy = false
 		s.idle.Broadcast()
 	}()
+}
+
+// failed returns an error the person has not been told about yet.
+func (s *saver) failed() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.told {
+		return nil
+	}
+	s.told = true
+	return s.err
 }
 
 // wait returns when everything is written.
