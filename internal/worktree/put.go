@@ -98,7 +98,11 @@ func replace(dir string, c Change) error {
 	if err != nil || len(ds) == 0 {
 		return err
 	}
-	if bad := r.inTheWay(ds, before.nested); len(bad) > 0 {
+	bad, err := r.elsewhere(ds, c, before.tree)
+	if err != nil {
+		return err
+	}
+	if bad = append(bad, r.inTheWay(ds, before.nested)...); len(bad) > 0 {
 		return &Conflict{bad}
 	}
 
@@ -167,6 +171,38 @@ func (r repo) merge(from, mine, theirs string) (string, error) {
 		}
 	}
 	return "", bad
+}
+
+// elsewhere lists the files of a change that the person has renamed. git
+// would write into the file with the new name, or into one that only looks
+// like it. But only the files that were shown may be written.
+func (r repo) elsewhere(ds []delta, c Change, mine string) ([]string, error) {
+	theirs, err := r.diff(c.From, c.To)
+	if err != nil {
+		return nil, err
+	}
+	shown := map[string]bool{}
+	for _, d := range theirs {
+		shown[d.path] = d.new != absent
+	}
+	other := slices.DeleteFunc(slices.Clone(ds), func(d delta) bool { _, ok := shown[d.path]; return ok })
+	if len(other) == 0 {
+		return nil, nil
+	}
+	edits, err := r.diff(c.From, mine)
+	if err != nil {
+		return nil, err
+	}
+	var bad []string
+	for _, d := range edits {
+		if d.new == absent && shown[d.path] {
+			bad = append(bad, d.path)
+		}
+	}
+	if len(bad) == 0 { // not known to happen
+		bad = append(bad, other[0].path)
+	}
+	return bad, nil
 }
 
 // inTheWay lists the new files that can't take their place, because something
@@ -296,7 +332,7 @@ func (s *swap) prepare(r repo, tree string) error {
 	stage := filepath.Join(s.top.Name(), s.stage)
 	r.dir = filepath.Join(stage, "new")
 	r = r.with("GIT_INDEX_FILE="+filepath.Join(stage, "index"), "GIT_WORK_TREE="+r.dir)
-	if _, err := r.do("", "read-tree", "--no-sparse-checkout", tree); err != nil {
+	if _, err := r.do("", "read-tree", tree); err != nil {
 		return err
 	}
 	list := ""

@@ -128,6 +128,11 @@ func TestCommitsCount(t *testing.T) {
 			work(t, tr)
 			_ = os.RemoveAll(tr.Path) // git still knows
 		}, 1},
+		{"was taken off git's list", func(t *testing.T, root string, tr Tree) {
+			work(t, tr)
+			_ = os.RemoveAll(tr.Path)
+			run(t, root, "worktree", "prune")
+		}, 1},
 		{"is on a branch that stays", func(t *testing.T, root string, tr Tree) {
 			run(t, tr.Path, "switch", "-q", "-c", "other")
 			work(t, tr)
@@ -183,6 +188,19 @@ func TestNotSureIsALoss(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+}
+
+// The folder is gone, and with it git's knowledge of what is new.
+func TestABranchStaysWhenNotSure(t *testing.T) {
+	root := project(t)
+	tr := create(t, root, "claude")
+	run(t, tr.Path, "commit", "-q", "--allow-empty", "-m", "work")
+	_ = os.RemoveAll(tr.Path)
+	tr.Base = strings.Repeat("0", 40)
+	if err := tr.Remove(false); !isLoss(err) {
+		t.Errorf("%v", err)
+	}
+	run(t, root, "rev-parse", "--verify", "refs/heads/"+tr.Branch)
 }
 
 // A damaged session file must not delete a branch or a folder of the person.

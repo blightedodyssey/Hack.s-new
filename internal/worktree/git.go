@@ -22,13 +22,14 @@ var settings = []string{
 	// Filters stay on, because git-lfs is one.
 	"core.fsmonitor=false", "core.hooksPath=/dev/null",
 	// Shortcuts that can hide a changed file.
-	"core.ignoreStat=false", "core.trustctime=true", "core.checkStat=default", "core.untrackedCache=false",
+	"core.trustctime=true", "core.checkStat=default",
 	// Snapshots work on a copy of the staging area, which must be one file.
 	"core.splitIndex=false",
 	// Mixed line endings are no reason to stop.
 	"core.safecrlf=false",
-	// Two files are never taken for one that was renamed.
-	"merge.renames=false", "merge.directoryRenames=false", "merge.renormalize=false",
+	// When one side renames a file and the other edits it, the edit follows.
+	// Older versions of git do this whatever the setting says.
+	"merge.renames=true", "merge.directoryRenames=false", "merge.renormalize=false",
 	"core.quotePath=false", "diff.suppressBlankEmpty=false",
 	// What is stored here is the only other copy of somebody's work, so it
 	// must survive a power cut.

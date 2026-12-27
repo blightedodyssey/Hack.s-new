@@ -276,7 +276,7 @@ func stray(top, project, name string) Tree {
 	if err == nil {
 		_, err = r.copyAt(t.Path)
 	}
-	if err != nil || within(root, []string{top}) {
+	if err != nil || within(root, []string{top}) { // no project is in there, but an agent can write there
 		return t
 	}
 	t.Root = root

@@ -55,6 +55,9 @@ func TestPutFitsOrDoesNothing(t *testing.T) {
 		{"committed everything", func(t *testing.T, root string) { put(t, root, "mine", "x"); commitAll(t, root) }, ""},
 		{"edited the same line", func(t *testing.T, root string) { put(t, root, "text", "ONE\n"+text) }, "text"},
 		{"deleted the file", func(t *testing.T, root string) { _ = os.Remove(filepath.Join(root, "text")) }, "text"},
+		{"renamed the file", func(t *testing.T, root string) {
+			_ = os.Rename(filepath.Join(root, "text"), filepath.Join(root, "renamed"))
+		}, "text"},
 		{"edited a file that is deleted", func(t *testing.T, root string) { put(t, root, "old/file", "mine\n") }, "old/file"},
 		{"made the same new file", func(t *testing.T, root string) { put(t, root, "dir/new", "mine\n") }, "dir/new"},
 		{"has it, but ignored", func(t *testing.T, root string) { put(t, root, ".env", "MINE=1\n") }, ".env"},
@@ -114,6 +117,71 @@ func describe(t *testing.T, dir string) map[string]string {
 		return map[string]string{"dir/new": fi.Mode().String()}
 	}
 	return files(t, dir)
+}
+
+// A program that watches the project must never see it without a file.
+func TestPutLeavesNoGap(t *testing.T) {
+	var names, pairs []string
+	for i := range 300 {
+		names = append(names, fmt.Sprintf("f%d", i))
+		pairs = append(pairs, names[i], "1\n")
+	}
+	root := project(t, pairs...)
+	tr := create(t, root, "claude")
+	for _, n := range names {
+		put(t, tr.Path, n, "2\n")
+	}
+	c := changes(t, tr)
+	stop, gaps := make(chan bool), make(chan int)
+	go func() {
+		n := 0
+		for {
+			for _, name := range names {
+				select {
+				case <-stop:
+					gaps <- n
+					return
+				default:
+				}
+				if !exists(root, name) {
+					n++
+				}
+			}
+		}
+	}()
+	err := Put(root, c)
+	close(stop)
+	if n := <-gaps; err != nil || n > 0 || get(t, root, "f299") != "2\n" {
+		t.Errorf("%v, a file was missing %d times", err, n)
+	}
+}
+
+// The agent renames a file that the person edits.
+func TestPutFollowsTheAgentsNewName(t *testing.T) {
+	root := project(t, "old", "1\n2\n3\n4\n5\n6\n7\n8\n9\n")
+	tr := create(t, root, "claude")
+	_ = os.Remove(filepath.Join(tr.Path, "old"))
+	put(t, tr.Path, "new", "theirs\n2\n3\n4\n5\n6\n7\n8\n9\n")
+	put(t, root, "old", "1\n2\n3\n4\n5\n6\n7\n8\nmine\n")
+	keep(t, tr)
+	if exists(root, "old") || get(t, root, "new") != "theirs\n2\n3\n4\n5\n6\n7\n8\nmine\n" {
+		t.Errorf("%v", files(t, root))
+	}
+}
+
+// The person renames a folder, and the agent makes a file in it. The file must
+// be where it was shown.
+func TestPutStaysInTheOldFolder(t *testing.T) {
+	root := project(t, "lib/a", "1\n2\n3\n", "lib/b", "4\n5\n6\n")
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "lib/new", "new\n")
+	if err := os.Rename(filepath.Join(root, "lib"), filepath.Join(root, "src")); err != nil {
+		t.Fatal(err)
+	}
+	keep(t, tr)
+	if get(t, root, "lib/new") != "new\n" || exists(root, "lib/a") || !exists(root, "src/a") {
+		t.Errorf("%v", files(t, root))
+	}
 }
 
 // The text around a change appears more than once, and the person has moved
@@ -358,25 +426,29 @@ func TestPutKilledInTheMiddle(t *testing.T) {
 	}
 }
 
-// The person saves a file while the new files are being prepared.
+// The person saves a file while git reads the files, or while it writes the
+// new ones. A filter is a way to do something at just that moment.
 func TestPutWhileThePersonWorks(t *testing.T) {
-	root := project(t, "x.up", "a\nb\n")
-	run(t, root, "config", "filter.save.clean", "cat")
-	put(t, root, ".gitattributes", "*.up filter=save\n")
-	commitAll(t, root)
-	tr := create(t, root, "claude")
-	put(t, tr.Path, "a.txt", "theirs\n")
-	put(t, tr.Path, "x.up", "a\nB\n")
-	c := changes(t, tr)
-	// git runs this while it writes the new x.up.
-	run(t, root, "config", "filter.save.smudge", "echo saved just now > '"+filepath.Join(root, "a.txt")+"'; cat")
-	if err := Put(root, c); err == nil || err.Error() != "nothing was written: a.txt changed at this moment. Try again" {
-		t.Errorf("%v", err)
+	for _, moment := range []string{"clean", "smudge"} {
+		root := project(t, "x.up", "a\nb\n")
+		run(t, root, "config", "filter.save.clean", "cat")
+		put(t, root, ".gitattributes", "*.up filter=save\n")
+		commitAll(t, root)
+		tr := create(t, root, "claude")
+		put(t, tr.Path, "a.txt", "theirs\n")
+		put(t, tr.Path, "x.up", "a\nB\n")
+		c := changes(t, tr)
+		put(t, root, "x.up", "mine\na\nb\n") // so git reads it again, after a.txt
+		once := filepath.Join(t.TempDir(), "once")
+		run(t, root, "config", "filter.save."+moment, "test -e "+once+" || echo saved just now > '"+filepath.Join(root, "a.txt")+"'; touch "+once+"; cat")
+		if err := Put(root, c); err == nil || err.Error() != "nothing was written: a.txt changed at this moment. Try again" {
+			t.Errorf("%s: %v", moment, err)
+		}
+		if get(t, root, "a.txt") != "saved just now\n" || get(t, root, "x.up") != "mine\na\nb\n" {
+			t.Errorf("%s: %q %q", moment, get(t, root, "a.txt"), get(t, root, "x.up"))
+		}
+		clean(t, root)
 	}
-	if get(t, root, "a.txt") != "saved just now\n" || get(t, root, "x.up") != "a\nb\n" {
-		t.Errorf("%q %q", get(t, root, "a.txt"), get(t, root, "x.up"))
-	}
-	clean(t, root)
 }
 
 // When not even going back works, the old files stay and the person hears

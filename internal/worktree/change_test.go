@@ -2,9 +2,12 @@ package worktree
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -22,8 +25,10 @@ func TestKeep(t *testing.T) {
 	if got := list(c.Files); got != "D .gitignore|M a.txt|A bin|A dir/with space é.txt" {
 		t.Fatalf("%s", got)
 	}
-	if !strings.Contains(string(c.Patch), "--- a/a.txt\n+++ b/a.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+2\n three\n") {
-		t.Errorf("%s", c.Patch)
+	for _, want := range []string{"--- a/a.txt\n+++ b/a.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+2\n three\n", "+++ b/dir/with space é.txt"} {
+		if !strings.Contains(string(c.Patch), want) {
+			t.Errorf("%s", c.Patch)
+		}
 	}
 	was := state(t, root)
 	if err := Put(root, c); err != nil {
@@ -183,6 +188,16 @@ func TestSettingsDoNotMatter(t *testing.T) {
 			run(t, root, "config", kv[i], kv[i+1])
 		}
 		fill(t, root)
+		inGit := func() (names []string) {
+			list, _ := os.ReadDir(filepath.Join(root, ".git"))
+			for _, e := range list {
+				if e.Name() != "packed-refs" { // git makes it when a branch is deleted
+					names = append(names, e.Name())
+				}
+			}
+			return names
+		}
+		before := inGit()
 		// The project's own folder can have other permissions than the copy's.
 		all := func(dir string) map[string]string { m := files(t, dir); delete(m, "."); return m }
 		tr := create(t, root, "claude")
@@ -194,6 +209,9 @@ func TestSettingsDoNotMatter(t *testing.T) {
 		clean(t, root)
 		if err := tr.Remove(false); err != nil {
 			t.Error(err)
+		}
+		if after := inGit(); list(after) != list(before) {
+			t.Errorf("left behind in .git: %v, was %v", after, before)
 		}
 		return c
 	}
@@ -303,18 +321,82 @@ func TestUnchangedFilesAreNotRead(t *testing.T) {
 	}
 }
 
-// An edit of the same length in the same moment as git add is easy to miss.
-func TestEditInTheSameMoment(t *testing.T) {
+// An edit of the same length in the same second as git add is easy to miss.
+func TestEditInTheSameSecond(t *testing.T) {
 	root := project(t)
 	tr := create(t, root, "claude")
-	for i := range 5 {
-		put(t, tr.Path, "a.txt", "one\ntwo\n"+strings.Repeat("a", i+1))
-		commitAll(t, tr.Path)
-		put(t, tr.Path, "a.txt", "one\ntwo\n"+strings.Repeat("b", i+1))
-		c := changes(t, tr)
-		if !strings.Contains(string(c.Patch), "+"+strings.Repeat("b", i+1)) {
-			t.Fatalf("the last edit is missing: %s", c.Patch)
+	for try := 0; ; try++ {
+		added := fmt.Sprintf("%05d", try)
+		second := time.Now().Unix()
+		put(t, tr.Path, "a.txt", added+"a")
+		run(t, tr.Path, "add", "a.txt")
+		put(t, tr.Path, "a.txt", added+"b")
+		if time.Now().Unix() == second {
+			break
 		}
+	}
+	time.Sleep(1100 * time.Millisecond) // the check comes later
+	if c := changes(t, tr); !strings.Contains(string(c.Patch), "b\n") {
+		t.Errorf("the last edit is missing: %s", c.Patch)
+	}
+}
+
+// The same length and the same time, and git was told that this is enough.
+func TestEditWithTheOldTime(t *testing.T) {
+	root := project(t)
+	run(t, root, "config", "core.trustctime", "false")
+	run(t, root, "config", "core.checkStat", "minimal")
+	tr := create(t, root, "claude")
+	file := filepath.Join(tr.Path, "a.txt")
+	past := time.Now().Add(-time.Hour)
+	_ = os.Chtimes(file, past, past)
+	run(t, tr.Path, "add", "a.txt")
+	time.Sleep(1100 * time.Millisecond) // git looks at whole seconds
+	put(t, tr.Path, "a.txt", "ONE\ntwo\nthree\n")
+	_ = os.Chtimes(file, past, past)
+	if got := list(changes(t, tr).Files); got != "M a.txt" {
+		t.Errorf("%q", got)
+	}
+}
+
+// harness can be started from a git hook or a shell with settings for git.
+func TestVariablesDoNotMatter(t *testing.T) {
+	root := project(t)
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "a.txt", "one\ntwo\n3\n")
+	put(t, tr.Path, "web/.git", "a repository of its own\n")
+	put(t, tr.Path, ".gitignore", "build/\nweb/*.md\n")
+	want := changes(t, tr)
+	for _, k := range foreign {
+		t.Setenv(k, "1")
+	}
+	t.Setenv("GIT_DIFF_OPTS", "--unified=0")
+	c := changes(t, tr)
+	if list(c.Files) != list(want.Files) || !bytes.Equal(c.Patch, want.Patch) {
+		t.Errorf("%v\n%s", c.Files, c.Patch)
+	}
+	tr = keep(t, tr)
+	if err := tr.Remove(false); err != nil {
+		t.Error(err)
+	}
+	if get(t, root, "a.txt") != "one\ntwo\n3\n" {
+		t.Error("the change did not arrive")
+	}
+}
+
+// Ctrl+C in the terminal goes to every program in harness's group. git must
+// finish what it is doing.
+func TestGitHasItsOwnGroup(t *testing.T) {
+	root := project(t)
+	mark := filepath.Join(t.TempDir(), "group")
+	run(t, root, "config", "filter.x.clean", "cut -d' ' -f5 /proc/self/stat > "+mark+"; cat")
+	put(t, root, ".gitattributes", "*.txt filter=x\n")
+	put(t, root, "a.txt", "edited\n")
+	if _, err := Start(root); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(get(t, "/", mark)); got == "" || got == strconv.Itoa(syscall.Getpgrp()) {
+		t.Errorf("git runs in group %q, the same as harness", got)
 	}
 }
 
@@ -415,13 +497,21 @@ func TestRepositoriesInTheCopy(t *testing.T) {
 		hostile(t, filepath.Join(tr.Path, "tracked"), true), hostile(t, filepath.Join(tr.Path, "linked"), true))
 	run(t, tr.Path, "-c", "core.fsmonitor=false", "add", "linked")
 	run(t, tr.Path, "commit", "-qm", "a link to a repository")
+	// Both sides moved a submodule to another commit. That is no conflict,
+	// because links are not part of a change.
+	run(t, root, "-c", "core.fsmonitor=false", "add", "lib2")
+	run(t, tr.Path, "update-index", "--cacheinfo", "160000,"+strings.Repeat("1", 40)+",lib2")
 	put(t, tr.Path, "a.txt", "edited\n")
 
 	c := changes(t, tr)
 	if list(c.Files) != "M a.txt" || list(c.Repos) != "fresh|lib|linked|tracked|web" {
 		t.Errorf("files %v, repositories %v", c.Files, c.Repos)
 	}
+	was := state(t, root)
 	tr = keep(t, tr)
+	if state(t, root) != was {
+		t.Error("the project's git state changed")
+	}
 	if get(t, root, "a.txt") != "edited\n" || exists(root, "web") || exists(root, "linked") {
 		t.Error("the project did not get exactly the files")
 	}
