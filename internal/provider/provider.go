@@ -9,6 +9,7 @@ package provider
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -194,15 +195,6 @@ type Options struct {
 	Latest bool
 }
 
-// apiKeys would make a tool bill an API account instead of using the plan the
-// person signed in with, or send its traffic somewhere else.
-var apiKeys = map[string]bool{
-	"ANTHROPIC_API_KEY": true, "ANTHROPIC_AUTH_TOKEN": true, "CLAUDE_CODE_OAUTH_TOKEN": true,
-	"CLAUDE_CODE_USE_BEDROCK": true, "CLAUDE_CODE_USE_VERTEX": true, "CLAUDE_CODE_USE_FOUNDRY": true,
-	"OPENAI_API_KEY": true, "CODEX_API_KEY": true, "CODEX_ACCESS_TOKEN": true,
-	"GEMINI_API_KEY": true, "GOOGLE_API_KEY": true, "GOOGLE_GENAI_USE_VERTEXAI": true,
-}
-
 // outer describes the terminal harness itself runs in, or an agent it was
 // started from. Neither is true for a tool inside a tile.
 func outer(k string) bool {
@@ -219,14 +211,14 @@ func outer(k string) bool {
 	return false
 }
 
-// Env is the environment for an official tool. API keys are left out unless
-// keepKeys is set, so nobody is billed by surprise. removed lists the keys
-// that were left out, by name only.
-func Env(keepKeys bool) (env, removed []string) {
+// EnvWithout is the environment for an official tool, without the variables
+// named in keys. removed lists those of them that were set, by name only. Use
+// agents.Env, which knows the keys of every agent.
+func EnvWithout(keys []string) (env, removed []string) {
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		switch {
-		case !keepKeys && apiKeys[k]:
+		case slices.Contains(keys, k):
 			removed = append(removed, k)
 		case outer(k), k == "TERM", k == "COLORTERM":
 		default:
@@ -235,3 +227,7 @@ func Env(keepKeys bool) (env, removed []string) {
 	}
 	return append(env, "TERM=xterm-256color", "COLORTERM=truecolor"), removed
 }
+
+// Env is agents.Env, set there. It only exists until the window and the
+// command call agents.Env themselves.
+var Env func(keepKeys bool) (env, removed []string)

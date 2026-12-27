@@ -24,12 +24,19 @@ type Agent struct {
 	Key     string // used in settings, file names and commands
 	Name    string // shown to the person
 	Command string // the official tool
+	// Default agents open when the settings don't name the tiles.
+	Default bool
 
 	// Start opens the built-in view. It is nil for an agent that harness must
 	// not drive; such an agent only ever runs in its own screen.
 	Start func(provider.Options) (provider.Session, error)
 	// Args are the arguments for the agent's own screen.
 	Args func(CLI) []string
+	// Modes are the options among Args that say each mode, in pairs of a name
+	// and a value. An agent with a built-in view needs both modes. A test
+	// checks that Args always holds them, so no setting of the tool itself
+	// can choose a looser mode unseen.
+	Modes map[provider.Mode][]string
 	// NewID makes an id for a new conversation in the agent's own screen, or
 	// is nil if the agent does not take one.
 	NewID func() string
@@ -42,6 +49,11 @@ type Agent struct {
 	// Gone is what the tool says when a conversation to resume does not
 	// exist, so harness can start a new one instead.
 	Gone string
+	// APIKeys are the variables that would make the tool bill an API or cloud
+	// account instead of using the plan the person signed in with. No tool
+	// gets them, unless use_api_keys is set. Variables that only change where
+	// its traffic goes, such as ANTHROPIC_BASE_URL, are passed on.
+	APIKeys []string
 	// Missing tells the person how to install the tool.
 	Missing string
 	// Usage is Omarchy's name for this agent in its usage records.
@@ -51,7 +63,7 @@ type Agent struct {
 // All are the agents, in the order they are shown.
 var All = []Agent{
 	{
-		Key: "claude", Name: "Claude", Command: "claude", Usage: "claude",
+		Key: "claude", Name: "Claude", Command: "claude", Usage: "claude", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(claude.Start(o)) },
 		Args: func(c CLI) []string {
 			a := claude.CLIArgs(c.Resume, c.Model, c.Mode)
@@ -60,13 +72,19 @@ var All = []Agent{
 			}
 			return a
 		},
+		Modes: map[provider.Mode][]string{
+			provider.Ask:  {"--permission-mode", "default"},
+			provider.Auto: {"--permission-mode", "auto"},
+		},
 		NewID: claude.NewID,
 		Login: []string{"auth", "login", "--claudeai"}, Logout: []string{"auth", "logout"}, Status: []string{"auth", "status"},
-		Gone:    "No conversation found",
+		Gone: "No conversation found",
+		APIKeys: []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+			"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"},
 		Missing: "Install Claude Code from the Omarchy menu: Install > AI > CLI.",
 	},
 	{
-		Key: "chatgpt", Name: "ChatGPT", Command: "codex", Usage: "codex",
+		Key: "chatgpt", Name: "ChatGPT", Command: "codex", Usage: "codex", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(codex.Start(o)) },
 		Args: func(c CLI) []string {
 			if c.Resume == "" && c.Used {
@@ -74,21 +92,27 @@ var All = []Agent{
 			}
 			return codex.CLIArgs(c.Resume, c.Model, c.Mode)
 		},
+		Modes: map[provider.Mode][]string{
+			provider.Ask:  {"--ask-for-approval", "on-request", "--sandbox", "read-only", "-c", `approvals_reviewer="user"`},
+			provider.Auto: {"--ask-for-approval", "on-request", "--sandbox", "workspace-write", "-c", `approvals_reviewer="auto_review"`},
+		},
 		Login: []string{"login"}, Logout: []string{"logout"}, Status: []string{"login", "status"},
 		Gone:    "No saved session found",
+		APIKeys: []string{"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"},
 		Missing: "Install Codex from the Omarchy menu: Install > AI > CLI.",
 	},
 	{
 		// Google suspends accounts for driving Antigravity from other
 		// programs. So this one has no Start, no commands harness could run
 		// by itself, and nothing here may ever send it a prompt.
-		Key: "antigravity", Name: "Antigravity", Command: "agy", Usage: "agy",
+		Key: "antigravity", Name: "Antigravity", Command: "agy", Usage: "agy", Default: true,
 		Args: func(c CLI) []string {
 			if c.Used {
 				return []string{"--continue"}
 			}
 			return nil
 		},
+		APIKeys: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"},
 		Missing: "Install the Antigravity CLI from the Omarchy menu: Install > AI > CLI.",
 	},
 }
@@ -111,11 +135,26 @@ func Find(name string) (Agent, bool) {
 	return Agent{}, false
 }
 
+// Env is the environment for the official tools. The API keys of all agents
+// are left out unless keepKeys is set, so nobody is billed by surprise: one
+// agent can start the tool of another. removed lists them by name.
+func Env(keepKeys bool) (env, removed []string) {
+	var keys []string
+	for _, a := range All {
+		if !keepKeys {
+			keys = append(keys, a.APIKeys...)
+		}
+	}
+	return provider.EnvWithout(keys)
+}
+
+func init() { provider.Env = Env }
+
 // Rules are the settings each agent allows.
 func Rules() []config.Rule {
 	var out []config.Rule
 	for _, a := range All {
-		r := config.Rule{Key: a.Key, Default: config.Tool{Command: a.Command, View: "built-in", Mode: "ask"}}
+		r := config.Rule{Key: a.Key, Open: a.Default, Default: config.Tool{Command: a.Command, View: "built-in", Mode: "ask"}}
 		if a.Start == nil {
 			r.CLIOnly = true
 			r.Default.View, r.Default.Mode = "cli", ""

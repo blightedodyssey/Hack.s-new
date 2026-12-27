@@ -25,6 +25,9 @@ func TestEveryAgentIsComplete(t *testing.T) {
 		if a.Start != nil && (a.Login == nil || a.Status == nil) {
 			t.Errorf("%s has a built-in view, so harness must be able to open its sign-in and check it", a.Name)
 		}
+		if a.Start != nil && len(a.APIKeys) == 0 {
+			t.Errorf("%s has a built-in view and no APIKeys, so harness can't keep it from billing an API account", a.Name)
+		}
 		if _, ok := theme.Warm().Panes[a.Key]; !ok {
 			t.Errorf("%s has no look of its own in internal/theme", a.Name)
 		}
@@ -51,21 +54,83 @@ func TestAntigravityIsNeverDriven(t *testing.T) {
 }
 
 func TestTheModeIsAlwaysSaid(t *testing.T) {
+	other := map[provider.Mode]provider.Mode{provider.Ask: provider.Auto, provider.Auto: provider.Ask}
 	for _, a := range All {
 		if a.Start == nil {
 			continue
 		}
 		for _, c := range []CLI{{}, {Used: true}, {Resume: "id"}, {New: "id"}, {Model: "m"}} {
-			for m, bad := range map[provider.Mode]string{provider.Ask: "auto", provider.Auto: "default"} {
+			for m := range other {
 				c.Mode = m
-				got := strings.Join(a.Args(c), " ")
-				if !strings.Contains(got, "--permission-mode ") && !strings.Contains(got, "approvals_reviewer=") {
-					t.Errorf("%s: %q leaves the mode to the tool's own settings", a.Name, got)
+				got, want := a.Args(c), a.Modes[m]
+				if len(want) == 0 || len(want)%2 != 0 || slices.Equal(want, a.Modes[other[m]]) {
+					t.Fatalf("%s: Modes says %q for %s", a.Name, want, m)
 				}
-				if strings.Contains(got, "--permission-mode "+bad) || strings.Contains(got, "bypass") || strings.Contains(got, "danger") || strings.Contains(got, "never") {
-					t.Errorf("%s in %s mode: %q", a.Name, m, got)
+				for i := 0; i < len(want); i += 2 {
+					if !holds(got, want[i], want[i+1]) {
+						t.Errorf("%s: %q does not say %s %s, so it leaves the mode to the tool's own settings", a.Name, got, want[i], want[i+1])
+					}
+				}
+				for i, no := 0, a.Modes[other[m]]; i < len(no); i += 2 {
+					if !holds(want, no[i], no[i+1]) && holds(got, no[i], no[i+1]) {
+						t.Errorf("%s in %s mode: %q also says %s %s", a.Name, m, got, no[i], no[i+1])
+					}
+				}
+				for _, w := range got {
+					if strings.Contains(w, "bypass") || strings.Contains(w, "danger") || w == "never" || w == "dontAsk" || w == "acceptEdits" {
+						t.Errorf("%s in %s mode: %q", a.Name, m, got)
+					}
 				}
 			}
 		}
+	}
+}
+
+// holds reports whether an option with this value is among the arguments.
+func holds(args []string, name, value string) bool {
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == name && args[i+1] == value {
+			return true
+		}
+	}
+	return false
+}
+
+// These names belong to others: to Omarchy, and to the tools. A wrong one
+// breaks nothing that would be noticed, so they are written down here again.
+func TestNamesOfOthers(t *testing.T) {
+	type names struct{ command, usage, gone string }
+	for key, want := range map[string]names{
+		"claude":      {"claude", "claude", "No conversation found"},
+		"chatgpt":     {"codex", "codex", "No saved session found"},
+		"antigravity": {"agy", "agy", ""},
+	} {
+		if a, _ := Find(key); a.Command != want.command || a.Usage != want.usage || a.Gone != want.gone {
+			t.Errorf("%s: %q %q %q, want %+v", key, a.Command, a.Usage, a.Gone, want)
+		}
+	}
+}
+
+func TestNobodyIsBilledBySurprise(t *testing.T) {
+	keys := []string{
+		"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+		"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+		"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN",
+		"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI",
+	}
+	for _, k := range keys {
+		t.Setenv(k, "secret-value")
+	}
+	t.Setenv("ANTHROPIC_BASE_URL", "http://localhost:1")
+	env, removed := Env(false)
+	if all := strings.Join(env, "\n"); strings.Contains(all, "secret-value") || !strings.Contains(all, "ANTHROPIC_BASE_URL=") {
+		t.Errorf("the tools get\n%s", all)
+	}
+	slices.Sort(keys)
+	if slices.Sort(removed); !slices.Equal(removed, keys) {
+		t.Errorf("%q were left out, want %q", removed, keys)
+	}
+	if env, removed = Env(true); len(removed) > 0 || !slices.Contains(env, "OPENAI_API_KEY=secret-value") {
+		t.Errorf("use_api_keys left out %q", removed)
 	}
 }

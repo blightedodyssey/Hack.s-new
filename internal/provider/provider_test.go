@@ -3,10 +3,11 @@ package provider
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -18,7 +19,7 @@ func TestEnv(t *testing.T) {
 	t.Setenv("CLAUDECODE", "1")
 	t.Setenv("TERM", "alacritty")
 	t.Setenv("MY_SETTING", "kept")
-	env, removed := Env(false)
+	env, removed := EnvWithout([]string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "NOT_SET"})
 	all := strings.Join(env, "\n")
 	for _, no := range []string{"secret-value", "ALACRITTY", "CLAUDECODE", "TERM=alacritty"} {
 		if strings.Contains(all, no) {
@@ -28,10 +29,10 @@ func TestEnv(t *testing.T) {
 	if !slices.Contains(env, "MY_SETTING=kept") || !slices.Contains(env, "TERM=xterm-256color") {
 		t.Error("something needed is missing")
 	}
-	if !slices.Contains(removed, "ANTHROPIC_API_KEY") || strings.Contains(strings.Join(removed, " "), "secret-value") {
+	if slices.Sort(removed); !slices.Equal(removed, []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY"}) {
 		t.Errorf("%v", removed)
 	}
-	if env, _ = Env(true); !slices.Contains(env, "OPENAI_API_KEY=secret-value") {
+	if env, _ = EnvWithout(nil); !slices.Contains(env, "OPENAI_API_KEY=secret-value") {
 		t.Error("use_api_keys did not keep the key")
 	}
 }
@@ -51,45 +52,122 @@ func TestDiff(t *testing.T) {
 	}
 }
 
-// A tool can end while something it started still holds its output open.
-func TestEndIsNoticedWithHelperLeft(t *testing.T) {
-	if _, err := exec.LookPath("setsid"); err != nil {
-		t.Skip("needs setsid")
-	}
-	got := make(chan string, 1)
-	p, err := StartPipe(Options{Command: "bash", Dir: t.TempDir(), Env: os.Environ()},
-		[]string{"-c", `setsid sleep 3 & echo '{"a":1}'; exit 4`})
+// run starts a script as a tool and returns a channel with what is said about
+// its end. The script can write the numbers of its processes to the file pids.
+func run(t *testing.T, script string) (p *Pipe, dir string, end chan string) {
+	t.Helper()
+	dir, end = t.TempDir(), make(chan string, 1)
+	p, err := StartPipe(Options{Command: "bash", Dir: dir, Env: os.Environ()}, []string{"-c", script})
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Listen(func(json.RawMessage) {}, func(e string) { got <- e })
-	defer p.Close()
+	p.Listen(func(json.RawMessage) {}, func(e string) { end <- e })
+	t.Cleanup(p.Close)
+	return p, dir, end
+}
+
+func said(t *testing.T, end chan string) string {
+	t.Helper()
 	select {
-	case e := <-got:
-		if !strings.Contains(e, "4") {
+	case e := <-end:
+		return e
+	case <-time.After(15 * time.Second):
+		t.Fatal("the end of the tool was not noticed")
+		return ""
+	}
+}
+
+// pid waits for the number a script wrote down. That process is ended after
+// the test, whatever happens.
+func pid(t *testing.T, dir string) int {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		b, _ := os.ReadFile(filepath.Join(dir, "pid"))
+		if n, err := strconv.Atoi(strings.TrimSuffix(string(b), "\n")); err == nil && strings.HasSuffix(string(b), "\n") {
+			t.Cleanup(func() { _ = syscall.Kill(n, syscall.SIGKILL) })
+			return n
+		}
+	}
+	t.Fatal("the script did not start its helper")
+	return 0
+}
+
+func running(pid int) bool {
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	return err == nil && !strings.Contains(string(b), ") Z ")
+}
+
+// helper leaves the tool's group and session, as Claude Code's commands do.
+const helper = `setsid bash -c 'echo $$ > pid; exec sleep 987 >/dev/null 2>&1' & while [ ! -s pid ]; do sleep 0.01; done; `
+
+func TestHelpersEndWithTheTool(t *testing.T) {
+	t.Run("it crashed", func(t *testing.T) {
+		_, dir, end := run(t, helper+"exit 4")
+		if e := said(t, end); !strings.Contains(e, "4") {
 			t.Errorf("%q", e)
 		}
-	case <-time.After(2 * time.Second):
-		t.Error("the end of the tool was not noticed")
+		if running(pid(t, dir)) {
+			t.Error("the helper is still running, and the tool is said to have ended")
+		}
+	})
+	t.Run("it was closed", func(t *testing.T) {
+		p, dir, _ := run(t, helper+"cat > /dev/null")
+		n := pid(t, dir)
+		if !running(n) {
+			t.Fatal("the helper is gone too early, so this proves nothing")
+		}
+		p.Close()
+		if running(n) {
+			t.Error("the helper is still running")
+		}
+	})
+}
+
+// A tool can end while something it started still holds its output open. With
+// an empty environment that helper is not found and lives on.
+func TestEndIsNoticedWithHelperLeft(t *testing.T) {
+	_, dir, end := run(t, `env -i bash -c 'echo $$ > pid; exec sleep 20' & while [ ! -s pid ]; do sleep 0.01; done; exit 4`)
+	n := pid(t, dir)
+	if e := said(t, end); !strings.Contains(e, "4") {
+		t.Errorf("%q", e)
+	}
+	if !running(n) {
+		t.Error("the helper had ended already, so this proves nothing")
+	}
+}
+
+// Without its output a tool can't say what it does or ask for permission.
+func TestClosedOutputIsTheEnd(t *testing.T) {
+	_, dir, end := run(t, `echo $$ > pid; echo '{"a":1}'; echo "my last words" >&2; exec >&-; while :; do sleep 0.05; done`)
+	e := said(t, end)
+	if !strings.Contains(e, "closed its connection") || !strings.Contains(e, "my last words") {
+		t.Errorf("%q", e)
+	}
+	if running(pid(t, dir)) {
+		t.Error("the tool is still running")
+	}
+}
+
+func TestLastWordsAreKept(t *testing.T) {
+	for script, want := range map[string]string{
+		`echo "config.toml line 3: unknown variant foo" >&2; exit 2`: "config.toml line 3: unknown variant foo",
+		`exit 3`:                    "exit status 3",
+		`echo "just a warning" >&2`: "",
+	} {
+		_, _, end := run(t, script)
+		if e := said(t, end); e != want {
+			t.Errorf("%s: %q, want %q", script, e, want)
+		}
 	}
 }
 
 func TestHugeMessageStopsTheTool(t *testing.T) {
-	got := make(chan string, 1)
-	p, err := StartPipe(Options{Command: "bash", Dir: t.TempDir(), Env: os.Environ()},
-		[]string{"-c", `head -c 80000000 /dev/zero | tr '\0' 'x'; sleep 30`})
-	if err != nil {
-		t.Fatal(err)
+	_, dir, end := run(t, `echo $$ > pid; head -c 80000000 /dev/zero | tr '\0' 'x'; sleep 30`)
+	if e := said(t, end); !strings.Contains(e, "too large") {
+		t.Errorf("%q", e)
 	}
-	p.Listen(func(json.RawMessage) {}, func(e string) { got <- e })
-	defer p.Close()
-	select {
-	case e := <-got:
-		if !strings.Contains(e, "too large") {
-			t.Errorf("%q", e)
-		}
-	case <-time.After(20 * time.Second):
-		t.Error("the tool was not stopped")
+	if running(pid(t, dir)) {
+		t.Error("the tool is still running")
 	}
 }
 

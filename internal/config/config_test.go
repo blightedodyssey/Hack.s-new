@@ -8,8 +8,9 @@ import (
 )
 
 var rules = []Rule{
-	{Key: "claude", Default: Tool{Command: "claude", View: "built-in", Mode: "ask"}},
-	{Key: "antigravity", Default: Tool{Command: "agy", View: "cli"}, CLIOnly: true},
+	{Key: "claude", Open: true, Default: Tool{Command: "claude", View: "built-in", Mode: "ask"}},
+	{Key: "antigravity", Open: true, Default: Tool{Command: "agy", View: "cli"}, CLIOnly: true},
+	{Key: "extra", Default: Tool{Command: "extra", View: "cli"}, CLIOnly: true},
 }
 
 func load(t *testing.T, text string) (Config, error) {
@@ -23,7 +24,7 @@ func load(t *testing.T, text string) (Config, error) {
 
 func TestLoad(t *testing.T) {
 	c, err := Load(filepath.Join(t.TempDir(), "none.toml"), rules)
-	if err != nil || c.Leader != "ctrl+]" || c.Tools["claude"].Mode != "ask" || len(c.Tiles) != 2 || !c.Worktrees || c.UseAPIKeys {
+	if err != nil || c.Leader != "ctrl+]" || c.Tools["claude"].Mode != "ask" || strings.Join(c.Tiles, " ") != "claude antigravity" || !c.Worktrees || c.UseAPIKeys {
 		t.Fatalf("%+v %v", c, err)
 	}
 	c, err = load(t, "theme = \"omarchy\"\ntiles = [\"claude\"]\n[tools.claude]\nmodel = \"opus\"\n")
@@ -32,6 +33,22 @@ func TestLoad(t *testing.T) {
 	}
 	if x := c.Tools["claude"]; x.Model != "opus" || x.Command != "claude" || x.View != "built-in" || x.Mode != "ask" {
 		t.Errorf("a partly filled table lost its defaults: %+v", x)
+	}
+}
+
+// A tile that does not open by itself can still be chosen.
+func TestTilesCanBeAnyAgent(t *testing.T) {
+	if c, err := load(t, `tiles = ["extra"]`); err != nil || len(c.Tiles) != 1 || c.Tiles[0] != "extra" {
+		t.Errorf("%v %v", c.Tiles, err)
+	}
+}
+
+func TestNoHomeIsAnError(t *testing.T) {
+	for _, home := range []string{"", "me", "./me"} {
+		t.Setenv("HOME", home)
+		if _, err := Load(Path(), rules); err == nil || !strings.Contains(err.Error(), "home folder") {
+			t.Errorf("HOME=%q: %v", home, err)
+		}
 	}
 }
 

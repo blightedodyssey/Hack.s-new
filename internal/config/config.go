@@ -40,6 +40,7 @@ type Config struct {
 type Rule struct {
 	Key     string
 	Default Tool
+	Open    bool // opens when the settings don't say which tiles to open
 	// CLIOnly agents have no built-in view, and their model and mode belong
 	// to their own screen.
 	CLIOnly bool
@@ -53,7 +54,9 @@ func Default(rules []Rule) Config {
 		Keys:     map[string]string{}, Tools: map[string]Tool{},
 	}
 	for _, r := range rules {
-		c.Tiles = append(c.Tiles, r.Key)
+		if r.Open {
+			c.Tiles = append(c.Tiles, r.Key)
+		}
 		c.Tools[r.Key] = r.Default
 	}
 	return c
@@ -74,9 +77,14 @@ func Path() string { return filepath.Join(dir("XDG_CONFIG_HOME", ".config"), "co
 func DataDir() string { return dir("XDG_DATA_HOME", filepath.Join(".local", "share")) }
 
 // Load reads the settings file. A missing file is fine. A wrong one is an
-// error, not ignored: a typo in a safety setting should be noticed.
+// error, not ignored: a typo in a safety setting should be noticed. It is also
+// an error when there is no home folder. Without one, everything harness and
+// the tools save would end up in the project.
 func Load(path string, rules []Rule) (Config, error) {
 	c := Default(rules)
+	if h := os.Getenv("HOME"); !filepath.IsAbs(h) {
+		return c, fmt.Errorf("there is no home folder: HOME is %q, and it has to be a full path", h)
+	}
 	def := c.Tools
 	c.Tools = nil // so a partly filled table can be told from a missing one
 	md, err := toml.DecodeFile(path, &c)
