@@ -551,7 +551,10 @@ func (c *claude) turn(p prompt) int {
 	case "flood":
 		id := c.tool("", "Bash", obj{"command": "yes"})
 		c.done(id, strings.Repeat("a long line of output that goes on and on\n", 200000), false)
-		for i := range 3000 {
+		for i := 0; i < 3000 || rest == "on"; i++ {
+			if c.turnOn.Err() != nil {
+				return c.stopped()
+			}
 			c.event(obj{"type": "content_block_delta", "delta": obj{"type": "text_delta", "text": fmt.Sprintf("word%d ", i)}})
 		}
 		c.say("Flood over.")

@@ -687,36 +687,56 @@ func TestHostileOutput(t *testing.T) {
 }
 
 // An agent that sends more than anybody can read does not hold up the others.
+// It goes on until it is stopped, so a window that waits for it never answers.
 func TestFlood(t *testing.T) {
 	flood := func(w *world) time.Duration {
 		s := w.open(200, 50)
 		s.wait("ready")
-		s.say("flood")
+		s.say("flood on")
+		s.wait("word")
 		s.leader("2")
-		start := time.Now()
 		s.wait("ChatGPT ›")
+		start := s.work()
 		s.say("hello")
-		s.wait("You said: hello")
-		took := time.Since(start)
-		s.wait("Flood over.")
+		s.wait("You said: hello", "working │")
+		took := s.work() - start
+		s.leader("1")
+		s.Press("ctrl+c")
+		s.wait("Stopped.")
 		s.quit()
 		return took
 	}
-	// The race check makes this about nine times slower: 2.6 s instead of
-	// 0.3 s. So the time is taken with the program as people install it.
-	t.Run("speed", func(t *testing.T) {
+	// What counts is how much work the program does before the other tile has
+	// its answer. The time on the clock would say more about the computer. The
+	// race check makes it many times slower, so this takes the program as
+	// people install it.
+	t.Run("work", func(t *testing.T) {
 		w := newWorld(t).project()
 		var err error
 		if w.binary, err = build(t.TempDir(), false); err != nil {
 			t.Fatal(err)
 		}
-		if d := flood(w); d > 2*time.Second {
-			t.Errorf("another tile took %s to answer", d)
+		if d := flood(w); d > time.Second {
+			t.Errorf("another tile answered after %s of work", d)
+		} else {
+			t.Log(d)
 		}
 	})
 	if raceEnabled {
 		t.Run("races", func(t *testing.T) { flood(newWorld(t).project()) })
 	}
+}
+
+// work is how long the processors have worked for the program so far.
+func (s screen) work() time.Duration {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", s.cmd.Process.Pid))
+	if err != nil {
+		s.w.t.Fatal(err)
+	}
+	f := strings.Fields(string(b[bytes.LastIndexByte(b, ')')+1:]))
+	user, _ := strconv.Atoi(f[11])
+	system, _ := strconv.Atoi(f[12])
+	return time.Duration(user+system) * 10 * time.Millisecond
 }
 
 func TestSizes(t *testing.T) {
