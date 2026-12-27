@@ -75,7 +75,7 @@ func Warm() Theme {
 		Bg:   Hex("#211f1c"), BgHi: Hex("#2b2925"), Edge: Hex("#4a463f"),
 		Text: Hex("#f4efe4"), Muted: Hex("#b3aa9b"),
 		Accent: Hex("#d97757"), Good: Hex("#a3b88c"), Bad: Hex("#e58a7b"), Warn: Hex("#e3b866"),
-		Mascot: headerMascot(),
+		Mascot: clayPot(),
 	}
 	t.Panes = map[string]Pane{
 		"claude": {
@@ -84,7 +84,7 @@ func Warm() Theme {
 			Bg:      Hex("#2b2723"), BgHi: Hex("#38322c"), Edge: Hex("#5a4a40"),
 			Text: Hex("#f4efe4"), Muted: Hex("#bcab9b"), Accent: Hex("#e58c6d"),
 			Touches: []color.Color{Hex("#d97757"), Hex("#e3b866"), Hex("#a3b88c")},
-			Mascot:  claudeMascot(),
+			Mascot:  clayPot(),
 			ANSI: palette("#2b2723", "#e58a7b", "#a3b88c", "#e3b866", "#8fb4cf", "#c9a0b8", "#94bdb0", "#d9cfc0",
 				"#7d6f63", "#f0a596", "#bccfa6", "#f0cd87", "#adcbe0", "#dcb9cd", "#b1d3c8", "#f4efe4"),
 		},

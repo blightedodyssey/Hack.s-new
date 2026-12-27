@@ -94,7 +94,7 @@ func (a *App) drawHeader(c *canvas.Canvas) {
 	}
 	if !a.lay.big {
 		x := r.X + 1
-		x += c.Text(x, r.Y, r.W, "✻ ", canvas.Style{Fg: t.Accent, Bold: true})
+		x += c.Text(x, r.Y, r.W, theme.ClayPotSmall+" ", canvas.Style{Fg: t.Accent})
 		x += c.Text(x, r.Y, r.W, brand.Title+"  ", bold)
 		c.Text(x, r.Y, r.X+r.W-x, canvas.Truncate(where, r.X+r.W-x), muted)
 		return
