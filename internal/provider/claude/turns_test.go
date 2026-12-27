@@ -56,6 +56,7 @@ func TestWorkInTheBackground(t *testing.T) {
 	if out := outputs(ev); !slices.Equal(out, []string{"It goes on in the background."}) {
 		t.Errorf("Claude Code's own note is shown: %q", out)
 	}
+	faketest.Next[provider.Context](t, r) // the last event of the first turn
 	ev, end := r.end(t)
 	if got := left(ev); got != nil {
 		t.Errorf("still in the background: %+v", got)
@@ -293,6 +294,43 @@ func TestWaitingIsShown(t *testing.T) {
 		`{"type":"system","subtype":"informational","level":"notice","content":"A hook said no"}`)
 	if n := faketest.Next[provider.Notice](t, r); n != (provider.Notice{Text: "A hook said no"}) {
 		t.Errorf("%+v", n)
+	}
+}
+
+// How full the conversation is comes after each turn, when an earlier one is
+// opened, and when the model changes.
+func TestContext(t *testing.T) {
+	r := open(t, provider.Options{})
+	is := func(want float64) {
+		t.Helper()
+		if c := faketest.Next[provider.Context](t, r); c.Used != want {
+			t.Errorf("%v is used, want %v", c.Used, want)
+		}
+	}
+	_ = r.Send("hello")
+	ev, _ := r.end(t)
+	if n := count[provider.Context](ev); n != 0 {
+		t.Errorf("%d counts before the end of the first turn", n)
+	}
+	is(0.04)
+	_ = r.Send("full 87")
+	is(0.87)
+	_ = r.SetModel("haiku")
+	is(0.87)
+	_ = r.Send("/compact")
+	is(0.02)
+	r = open(t, provider.Options{Resume: "before"})
+	is(0)
+
+	// A version that does not know the question is nothing to complain about.
+	r = open(t, provider.Options{})
+	faketest.Next[provider.Limits](t, r) // two requests so far
+	_ = r.Send("raw " + `{"type":"result","subtype":"success"}` + "\n" + `{"type":"control_response","response":{"subtype":"error","request_id":"harness-3","error":"Unsupported"}}` +
+		"\n" + `{"type":"system","subtype":"informational","level":"notice","content":"next"}`)
+	for _, e := range faketest.Until(t, r, "a notice", func(e provider.Event) bool { _, ok := e.(provider.Notice); return ok }) {
+		if n, ok := e.(provider.Notice); ok && n.Text != "next" {
+			t.Errorf("%+v", n)
+		}
 	}
 }
 

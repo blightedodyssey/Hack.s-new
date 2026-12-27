@@ -42,6 +42,15 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 - **Rules you saved in a tool's own settings still count**, in both modes. A command that Claude Code or Codex was once told to always allow (for Codex in `~/.codex/rules`) runs without a question here too.
 - Claude takes on a new mode at once, ChatGPT with its next turn. Until then the tile shows the old one. Esc stops the turn. If a helper of ChatGPT still works in auto, changing to `ask` starts ChatGPT again with the same conversation.
 
+## The line under a tile
+
+On the right it says how much is used, for example `context 62% · 5h 82%, resets 15:45 · 7d 31%`.
+
+- **`context`** is how full the conversation is. When it gets full, Claude Code and Codex shorten the earlier part by themselves, and details can get lost. From 80% on it has the warning color. For something new, a new conversation (`Ctrl+]` `n`) is better than a full one. It appears after the first answer, and asking for it costs nothing.
+- **`5h`** and **`7d`** are the limits of your plan. From 75% on, a limit has the warning color and says when it starts again.
+- A narrow tile leaves out the times first, then the rest. Zoom it (`Ctrl+]` `z`) to see all of it.
+- A tool's own CLI shows its context itself. The limits come from Omarchy's records there, if it keeps any.
+
 ## Keys after the leader
 
 | Name | Key | What it does |

@@ -131,6 +131,7 @@ func (s *Session) result(raw json.RawMessage) {
 	if say != "" {
 		s.p.Emit(provider.Notice{Text: say, Bad: true})
 	}
+	s.askContext()
 }
 
 func (s *Session) ended(err string) {

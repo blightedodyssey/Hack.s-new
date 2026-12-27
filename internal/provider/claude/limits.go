@@ -54,6 +54,20 @@ func (s *Session) usage(raw json.RawMessage) {
 	s.p.Emit(provider.Limits{Windows: out})
 }
 
+// askContext asks how full the conversation is. A summary is an estimate that
+// Claude Code makes by itself. The full answer would send dozens of requests
+// to count tokens. A version that can't tell is no reason to complain.
+func (s *Session) askContext() {
+	_ = s.ask(map[string]any{"subtype": "get_context_usage", "detail": "summary"}, func(r reply) {
+		var v struct {
+			Percentage *float64 `json:"percentage"`
+		}
+		if r.Error == "" && json.Unmarshal(r.Response, &v) == nil && v.Percentage != nil {
+			s.p.Emit(provider.Context{Used: clamp(*v.Percentage / 100)})
+		}
+	})
+}
+
 func clamp(f float64) float64 {
 	if math.IsNaN(f) {
 		return 0

@@ -29,6 +29,7 @@ type claude struct {
 	allowed     []string // rules for this session, such as "Bash touch a"
 	pending     map[string]chan json.RawMessage
 	seq         int
+	full        int // how much of the conversation's room is used, in percent
 	queue       []prompt
 	more        chan struct{} // there may be something new for next
 
@@ -201,6 +202,12 @@ func (c *claude) control(id string, r obj) {
 			"seven_day":    obj{"utilization": 5, "resets_at": time.Now().Add(80 * time.Hour).Format(time.RFC3339)},
 			"model_scoped": []any{},
 		}})
+	case "get_context_usage":
+		if r["detail"] != "summary" {
+			refuse("the full count costs dozens of requests, and harness must not ask for it", obj{})
+			return
+		}
+		ok(obj{"totalTokens": c.full * 4000, "maxTokens": 400000, "percentage": c.full})
 	case "set_model":
 		name, _ := r["model"].(string)
 		m := claudeModel(name)
@@ -484,6 +491,9 @@ func duration(s string, def time.Duration) time.Duration {
 
 func (c *claude) turn(p prompt) int {
 	c.now = p
+	c.mu.Lock()
+	c.full = min(100, c.full+4)
+	c.mu.Unlock()
 	if signedOut("claude") || strings.Contains(p.text, "signout") {
 		return c.failed("authentication_failed", "Not logged in")
 	}
@@ -491,6 +501,9 @@ func (c *claude) turn(p prompt) int {
 	if first == "/compact" { // commands of Claude Code itself have no init
 		c.system("status", obj{"status": "compacting"})
 		c.wait(300 * time.Millisecond)
+		c.mu.Lock()
+		c.full = 2
+		c.mu.Unlock()
 		c.system("status", obj{"status": nil, "compact_result": "success"})
 		c.system("compact_boundary", obj{"compact_metadata": obj{"trigger": "manual"}})
 		return c.result("success", "", "", false)
@@ -699,6 +712,11 @@ func (c *claude) turn(p prompt) int {
 	case "limits":
 		c.send(obj{"type": "rate_limit_event", "rate_limit_info": obj{"unifiedWindows": obj{"five_hour": obj{"utilization": 0.42, "resetsAt": time.Now().Add(time.Hour).Unix()}}}})
 		c.say("Noted.")
+	case "full":
+		c.mu.Lock()
+		_, _ = fmt.Sscan(rest, &c.full)
+		c.mu.Unlock()
+		c.say("That is a lot to keep in mind.")
 	case "fail":
 		return c.failed("server_error", "API Error: Connection error.")
 	default:

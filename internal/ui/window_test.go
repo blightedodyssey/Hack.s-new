@@ -1168,6 +1168,63 @@ func TestLimits(t *testing.T) {
 	b.hides("5h 10%")
 }
 
+// The line under a tile says how full the conversation is and how much of the
+// limits is used. The less room there is, the less it says, but never without
+// the mode.
+func TestUse(t *testing.T) {
+	noon := time.Date(2026, 5, 4, 12, 0, 0, 0, time.Local)
+	for _, c := range []struct {
+		at   time.Time
+		want string
+	}{
+		{noon.Add(3 * time.Hour), "15:00"}, {noon.Add(15 * time.Hour), "Tue 03:00"},
+		{noon.Add(5 * 24 * time.Hour), "Sat 12:00"}, {noon.Add(7 * 24 * time.Hour), "11 May"},
+	} {
+		if got := clockTime(c.at, noon); got != c.want {
+			t.Errorf("%s is %q, want %q", c.at, got, c.want)
+		}
+	}
+
+	soon, later := time.Now().Add(time.Minute), time.Now().Add(50*time.Hour)
+	at, day := clockTime(soon, time.Now()), clockTime(later, time.Now())
+	b := window(t, 120, 40, 1)
+	b.hides("context") // the tool has not said anything yet
+	b.event(0, provider.Limits{Windows: []provider.Window{{Name: "5h", Used: 0.82, Resets: soon}, {Name: "7d", Used: 0.31, Resets: later}}})
+	b.event(0, provider.Status{Text: "It waits for the server"})
+	b.event(0, provider.Context{Used: 0.624})
+	if b.panes[0].note == "" {
+		t.Error("the count took away what the tool waits for")
+	}
+	foot := func(w int) string {
+		b.do(tea.WindowSizeMsg{Width: w, Height: 40})
+		c := canvas.New(w, 1, b.theme.Bg, b.theme.Text)
+		b.drawFoot(c, b.panes[0], canvas.Rect{W: w, H: 1})
+		return strings.Join(strings.Fields(c.Plain(canvas.Rect{W: w, H: 1})), " ")
+	}
+	full := "context 62% · 5h 82%, resets " + at + " · 7d 31%, resets " + day
+	for _, c := range []struct {
+		w    int
+		want string
+	}{
+		{110, "built-in view · asks first " + full},
+		{80, "built-in view · asks first " + strings.TrimSuffix(full, ", resets "+day)},
+		{60, "asks first " + strings.TrimSuffix(full, ", resets "+day)},
+		{42, "asks first context 62% · 5h 82% · 7d 31%"},
+		{32, "asks first context 62% · 5h 82%"},
+		{30, "asks first 5h 82% · 7d 31%"},
+		{20, "asks first 5h 82%"},
+		{12, "asks first"},
+	} {
+		if got := foot(c.w); got != c.want {
+			t.Errorf("%d columns: %q\nwant %q", c.w, got, c.want)
+		}
+	}
+	b.do(tea.WindowSizeMsg{Width: 120, Height: 40})
+	b.keys("ctrl+]")
+	b.write("n")
+	b.hides("context") // a new conversation has not said anything yet
+}
+
 func TestSendToAllSaysWhoGetsIt(t *testing.T) {
 	b := window(t, 260, 50, 4)
 	b.panes[1].state, b.panes[3].state = ended, missing

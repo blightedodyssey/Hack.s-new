@@ -39,6 +39,7 @@ type model struct {
 	mu    sync.Mutex
 	lines []line
 	last  string // the last request of the conversation
+	asked int    // how many requests came, of any kind
 }
 
 // heard counts a text in the last request, which holds the conversation.
@@ -62,6 +63,9 @@ func (m *model) answer(w http.ResponseWriter, r *http.Request) {
 	}
 	b, _ := io.ReadAll(r.Body)
 	_ = json.Unmarshal(b, &body)
+	m.mu.Lock()
+	m.asked++
+	m.mu.Unlock()
 	fail := func(status int, kind string) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
@@ -206,6 +210,42 @@ func TestRealSessionYes(t *testing.T) {
 	}
 	if _, err := os.Stat(notes); err != nil {
 		t.Error("the file is gone although the person said no")
+	}
+}
+
+// Claude Code tells how full the conversation is without asking the model or
+// Anthropic anything, also when an earlier conversation is opened.
+func TestRealContextIsFree(t *testing.T) {
+	r, m := realClaude(t)
+	asked := func() int {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.asked
+	}
+	m.will(line{text: "fine"})
+	_ = r.Send("hello")
+	first := faketest.Next[provider.Context](t, r)
+	if first.Used <= 0 || first.Used > 0.5 {
+		t.Errorf("a new conversation is %v full", first.Used)
+	}
+	time.Sleep(2 * time.Second) // it may still ask for a title
+	before := asked()
+	for range 5 {
+		r.askContext()
+		if c := faketest.Next[provider.Context](t, r); c != first {
+			t.Errorf("%v, and before it was %v", c, first)
+		}
+	}
+	o := r.o
+	o.Resume = r.ID()
+	r.Close()
+	r = open(t, o)
+	if c := faketest.Next[provider.Context](t, r); c.Used <= 0 {
+		t.Errorf("opened again it is %v full", c.Used)
+	}
+	time.Sleep(time.Second)
+	if n := asked() - before; n != 0 {
+		t.Errorf("it sent %d requests for that", n)
 	}
 }
 

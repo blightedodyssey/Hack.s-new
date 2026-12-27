@@ -63,6 +63,7 @@ Use a small project you could lose, with git and something not committed in it. 
 | `harness mcp add` with a server you know, then ask Claude and ChatGPT to use it | Both ask before each use. In another project the server is off |
 | `harness mcp on NAME --everywhere` | It shows the change to Antigravity's settings and asks. Afterwards Antigravity has the server. This was never tried with the real tool |
 | Limits at the bottom of each tile | How much of your plan you have used, the same numbers as in Omarchy's panel |
+| `context` at the bottom of a tile after an answer, then `Ctrl+]` `v` and `/context` for Claude or `/status` for ChatGPT | About the same number in its own CLI. ChatGPT says how much is left instead |
 | Drag over text in a tile, wheel, click | Copies, scrolls, moves the focus |
 | Leave three agents working and look at `btop` | harness itself should need little: here it was 24 MB and 0% when idle |
 

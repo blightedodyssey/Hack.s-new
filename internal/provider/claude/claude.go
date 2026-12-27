@@ -157,6 +157,9 @@ func (s *Session) initialize() {
 				s.usage(r.Response)
 			}
 		})
+		if s.o.Resume != "" {
+			s.askContext()
+		}
 	})
 	for {
 		s.mu.Lock()
@@ -242,9 +245,12 @@ func (s *Session) SetModel(m string) error {
 		}
 		s.usesModel(now.Model)
 		s.mu.Lock()
-		ev := provider.ModelChanged{Model: s.model, Refused: r.Error}
+		ev, spoken := provider.ModelChanged{Model: s.model, Refused: r.Error}, s.spoken
 		s.mu.Unlock()
 		s.p.Emit(ev)
+		if spoken && r.Error == "" {
+			s.askContext() // models differ in how much they can hold
+		}
 	})
 }
 

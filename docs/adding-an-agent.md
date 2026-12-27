@@ -39,7 +39,7 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 
 ### Events
 
-1. `Ready` when it can take a prompt, or `SignedOut`. Before that only `Limits`, `Notice`, `Status`, `ModeChanged` and `ModelChanged` may come. A `Notice` with `Bad` set tells the window that the start has failed.
+1. `Ready` when it can take a prompt, or `SignedOut`. Before that only `Limits`, `Context`, `Notice`, `Status`, `ModeChanged` and `ModelChanged` may come. A `Notice` with `Bad` set tells the window that the start has failed.
 2. For each prompt `TurnStarted`, any number of steps and texts, and exactly one `TurnEnded`. The same goes for a turn the tool begins by itself.
 3. `Exited`, as the last one.
 
@@ -52,6 +52,7 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 - `Renew` has the window start the tool again with the same conversation. Send it when only that does what the person chose, such as ending a command.
 - Set `Once` on a `Notice` that the tool repeats at every start.
 - `TextDone` without a text takes back what the deltas built up.
+- `Context` says how full the conversation is. Send it after each turn and when an earlier conversation is opened, but only if the tool can tell without asking the model. Leave out what helpers use, if they have conversations of their own.
 
 ### What the window asks for
 

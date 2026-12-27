@@ -86,6 +86,7 @@ type pane struct {
 	renew    string          // why the tool has to start again when its turn is over
 	once     map[string]bool // notices that come with every start, and were shown
 
+	context   *provider.Context // how full the conversation is, once the tool said so
 	limits    []provider.Window
 	limitsAt  time.Time
 	limitsOld bool // from a record that was already old
@@ -141,7 +142,7 @@ type (
 func (a *App) start(p *pane) tea.Cmd {
 	p.gen++
 	p.cutOff()
-	p.why, p.bell, p.listening = "", false, false
+	p.why, p.bell, p.listening, p.context = "", false, false, nil
 	p.logStart = len(p.log)
 	p.mode, p.chosen = p.nextMode(), "" // a new process begins with it
 	if _, err := exec.LookPath(p.command); err != nil {
@@ -360,7 +361,9 @@ func (a *App) onEvents(m eventsMsg) tea.Cmd {
 }
 
 func (a *App) event(p *pane, e provider.Event) tea.Cmd {
-	if _, ok := e.(provider.Limits); !ok {
+	switch e.(type) {
+	case provider.Limits, provider.Context: // they say nothing about the work
+	default:
 		p.note = ""
 	}
 	switch e := e.(type) {
@@ -453,6 +456,8 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 		}
 	case provider.Limits:
 		p.limits, p.limitsAt, p.limitsOld = e.Windows, time.Now(), false
+	case provider.Context:
+		p.context = &e
 	case provider.Notice:
 		switch {
 		case e.Bad:

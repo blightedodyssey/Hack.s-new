@@ -252,6 +252,7 @@ func (a *App) newConversation(p *pane) tea.Cmd {
 func (p *pane) startOver() {
 	p.say("New conversation. The earlier one stays in " + p.Name + "'s own history.")
 	p.log[len(p.log)-1].State = fromHere
+	p.context = nil
 }
 
 func (a *App) switchView(p *pane) tea.Cmd {

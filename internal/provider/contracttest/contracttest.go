@@ -53,6 +53,7 @@ func Run(t *testing.T, command string, start func(provider.Options) (provider.Se
 	}
 	for name, check := range map[string]func(*talk){
 		"one end for each prompt":       (*talk).prompts,
+		"it says how full it is":        (*talk).context,
 		"a mode is confirmed":           (*talk).modes,
 		"an answer counts once":         (*talk).answers,
 		"a stop ends the turn":          (*talk).stop,
@@ -199,6 +200,21 @@ func (k *talk) prompts() {
 	k.Close()
 	k.rest()
 	k.turns(2)
+}
+
+// context checks that the conversation fills up. An adapter may only find out
+// once a turn has ended.
+func (k *talk) context() {
+	k.send("hello")
+	first := wait[provider.Context](k)
+	k.send("hello")
+	second := k.next("a higher count", func(e provider.Event) bool {
+		c, ok := e.(provider.Context)
+		return ok && c != first
+	}).(provider.Context)
+	if first.Used <= 0 || second.Used <= first.Used || second.Used > 1 {
+		k.Errorf("%v, then %v", first, second)
+	}
 }
 
 func (k *talk) modes() {
