@@ -4,7 +4,7 @@ harness starts the official tools and draws them. It does no agent work itself: 
 
 ```
 cmd/harness                 commands, start and end of the window
-internal/ui                 the window: tiles, prompt, approvals, actions
+internal/ui                 the window: tiles, prompt, actions
 internal/agents             the list of agents: names, commands, rules, adapters
 internal/provider/claude    Claude Code: JSON lines on stdin and stdout
 internal/provider/codex     Codex: `codex app-server`, JSON-RPC
@@ -15,6 +15,7 @@ internal/theme              colors and mascots
 internal/canvas             drawing on a grid of cells
 internal/session            saved sessions and trusted folders
 internal/worktree           a git copy of the project for each agent
+internal/answer             what counts as an answer, and when a yes counts
 internal/config             settings, folders, safe writing of files
 internal/procs              ends a tool and everything it started
 internal/textsafe           makes text from agents safe to show
@@ -29,7 +30,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 
 1. **Never type into a tool's own CLI.** Only `ui` hands keys, pastes and mouse events to `term`, and only ones that came from the person's terminal. `internal/term/guard_test.go` lists every place in the program that can do this, and fails when there is a new one, until a person has looked at it. The tests of `internal/term` and `cmd/harness` compare the bytes that arrive, also after a tile was closed.
 2. **Never touch tokens.** Sign-in is a command of the official tool, run in the person's terminal. Nothing opens the tools' own config or credential files.
-3. **Show what would run.** An approval shows the whole command or change, with hidden characters made visible (`textsafe.Reveal`). An answer only counts when all of it was on screen. Anything an adapter does not understand is shown as it came, or refused, never approved.
+3. **Show what would run.** An approval shows the whole command or change, with hidden characters made visible (`textsafe.Reveal`). A yes needs Enter and only counts when all of it was on screen: `internal/answer` decides that, without knowing about the window. Anything an adapter does not understand is shown as it came, or refused, never approved.
 4. **Text from an agent is hostile.** It goes through `textsafe.Clean` before it is drawn, and through `Reveal` when it is something to approve.
 5. **Say the mode every time.** The defaults of the tools change. Both tools have started to approve things by themselves in some versions.
 6. **Never lose work.** A copy that holds anything new is not deleted without a yes. "Keep" writes all files or none.
@@ -44,7 +45,8 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 ## Starting and ending tools
 
 - `procs.Mark` gives a tool an id in its environment. What the tool starts inherits it, also in the background, with `nohup` or in a session of its own.
-- When a tile closes or its tool ends, everything with that id ends too. So a server that an agent started does not outlive its tile. Neither does a browser that a tool opened, if none was running before.
+- When a tile closes or its tool ends, everything with that id ends too. So a server that an agent started does not outlive its tile.
+- A browser is the exception. When none was running, a sign-in makes the tool start one, and from then on it is the person's. One that a program drives, such as a headless one, ends like the rest.
 - Nothing is ended by its number alone, because the number of an ended program can go to a new one.
 - A program that was started with an empty environment has no id. Codex starts its MCP servers like that. They end when Codex closes their input. One that ignores this is only left running if Codex itself was killed.
 - Codex and Claude Code can both hand their work to a service that all their windows share. Its processes would carry the id of the tile that happened to start it, and end with that tile. So Codex's own CLI is started with `--no-daemon`, and Claude Code with `CLAUDE_CODE_DISABLE_AGENT_VIEW=1`.
@@ -53,9 +55,12 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 ## The copies
 
 - A copy starts from the project as it is, with uncommitted edits. `worktree.Start` writes those into a commit that no branch points to.
-- `Changes` is everything since then. `Apply` puts it into the person's folder with `git apply`, all or nothing.
-- After a keep, the copy's new starting point is stored under `refs/harness/`, so the next keep only brings what is new.
-- git runs with hooks and `core.fsmonitor` off, because a project can use those to run programs.
+- `Changes` is everything since the last keep, `Work` everything since the copy was made.
+- `Put` merges a change with the person's files as they are now, prepares every new file in a folder beside them, and moves them into place by renaming. It writes all or nothing.
+- After a keep, the copy's new starting point is stored under `refs/harness/base/`, so the next keep only brings what is new.
+- `Loss` says what deleting a copy would lose: files, commits, ignored files and repositories. When it can't tell, that counts as a loss.
+- git runs with hooks and `core.fsmonitor` off, because a project can use those to run programs, and never looks into repositories inside the project. Filters of the project itself stay on, because git-lfs needs them.
+- `session.Lock` keeps a second window from opening the same session, and `clean` from touching it.
 
 ## The own-CLI tiles
 
@@ -72,7 +77,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 | The messages of both connections that harness acts on, and broken ones | `internal/provider/...` |
 | The finished program, used through a terminal | `cmd/harness` |
 | Window sizes up to 260 by 90, the width in steps of 3. Random text and keys | `internal/ui` |
-| Options and settings against the real tools, without an account | `HARNESS_REAL_TOOLS`, see the README |
+| Options and settings against the real tools, and what they ask and change, with a model inside the test | `HARNESS_REAL_TOOLS`, see the README |
 
 A few rare messages of Codex are handled but have no test: a changed model or account, a plain warning, a web search, a picture it looks at, and tools that another client provides.
 

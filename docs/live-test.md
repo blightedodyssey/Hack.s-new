@@ -20,9 +20,9 @@ go build -o ~/.local/bin/harness ./cmd/harness
 harness status
 ```
 
-- `go test` needs no account. It uses stand-ins and takes about a minute.
+- `go test` needs no account. It uses stand-ins and takes a few minutes.
 - `harness status` shows which tools it finds and whether you are signed in.
-- `HARNESS_REAL_TOOLS=PATH go test ./internal/agents ./internal/provider/codex` asks your installed Claude Code and Codex whether they accept what harness gives them. It sends no prompt.
+- `HARNESS_REAL_TOOLS=PATH go test -count=1 ./internal/agents ./internal/provider/...` tries your installed Claude Code and Codex with a small model inside the test. It uses no account.
 
 Leave `harness setup` for the end. Nothing else changes your Omarchy files.
 
@@ -38,14 +38,21 @@ Use a small project you could lose, with git and something not committed in it. 
 | Make the window half as wide, then small | Tiles stack, then show one at a time. Nothing overlaps |
 | A tile says "signed out": press Enter in it | The official tool's own sign-in opens. Afterwards the tile says "ready" |
 | Antigravity's tile | Google's own screen. Sign in there yourself |
-| Ask Claude and ChatGPT to change a file | A box asks first and shows the change. `y`, `n` or `s` answers |
-| Type a message while a box is open | The letters go into the prompt. Nothing is approved |
+| Ask Claude and ChatGPT to change a file | A box asks first and shows the change. `y`, `n` or `s`, then Enter, answers |
+| Ask for something with a long command or a big change | A yes is refused until you have scrolled through all of it |
+| Type a message while a box is open, and press Enter | The message waits for the agent. Nothing is approved |
+| `s` on an edit by Claude, then ask it to delete a file | The next edit goes through. Deleting asks again |
+| Ask Claude to run `sleep 20` in the background and to write a long text | The text goes on while it sleeps, and the tile shows that it works again afterwards. Esc stops it |
+| `Ctrl+]` `o` while ChatGPT works in auto | It says that the turn goes on in auto. The next one asks first |
 | Esc while one works | It stops, and says so |
 | `Ctrl+]` `a`, a question, Enter | Claude and ChatGPT get it. It is copied for Antigravity, and nothing appears there until you paste |
 | `Ctrl+]` `v` on Claude, then again | Its own CLI with the same conversation, then back |
 | `Ctrl+]` `v` on ChatGPT, then again | The same. This has never been tried with a signed-in account |
 | `Ctrl+]` `h` | One agent's work goes to another with your next message |
 | `Ctrl+]` `k` | Shows an agent's changes, then puts them into your folder, not committed |
+| Change the same line yourself, then `Ctrl+]` `k` | Nothing is written. It says which file, where the agent's version is, and how to go on |
+| `Ctrl+]` `u` | The agent gets a fresh copy, after a question if that deletes work |
+| `harness clean` and `harness resume` in a second window | Both leave the open session alone |
 | `Ctrl+]` `q`, then `harness resume` | The same conversations are back |
 | `Ctrl+]` `m` and `o` | Choose a model. Switch between asking first and auto |
 | Limits at the bottom of each tile | The same numbers as in Omarchy's panel |
@@ -60,15 +67,15 @@ Start with [architecture.md](architecture.md). The parts where a mistake would h
 
 | Question | Where |
 |---|---|
-| Can something be approved by accident or unseen? | `internal/ui/ask.go` |
+| Can something be approved by accident or unseen? | `internal/answer`, `internal/ui/ask.go` |
 | Can harness type into a tool's own CLI? | `internal/term/term.go`, `internal/ui/keys.go`, `internal/term/guard_test.go` |
-| Can work be lost? | `internal/worktree/worktree.go`, `internal/ui/save.go`, `cmd/harness/house.go` |
+| Can work be lost? | `put.go`, `loss.go` and `snapshot.go` in `internal/worktree`, `internal/session/lock.go`, `internal/ui/save.go`, `internal/ui/errands.go`, `cmd/harness/house.go` |
 | What do the tools get told about asking first? | `internal/provider/claude`, `internal/provider/codex` |
 
 ## Remove it again
 
 1. `harness clean` removes the agents' copies. It asks before it deletes work you have not put into your folder.
-2. If you ran `harness setup`: remove the lines marked `added by harness setup` from `~/.config/omarchy/extensions/omarchy-menu.jsonc` and `~/.config/hypr/bindings.lua`. The files as they were are next to them, with `harness-backup` in the name.
+2. If you ran `harness setup`: run `harness setup --undo`. It shows what it takes out of your two Omarchy files. Backups of them are next to them, with `harness-backup` in the name.
 3. Delete `~/.local/bin/harness`, `~/.config/harness` and `~/.local/share/harness`.
 
 Your sign-ins belong to the official tools and stay as they are.
