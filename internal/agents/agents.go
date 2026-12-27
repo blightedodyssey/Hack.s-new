@@ -87,10 +87,14 @@ var All = []Agent{
 		Key: "chatgpt", Name: "ChatGPT", Command: "codex", Usage: "codex", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(codex.Start(o)) },
 		Args: func(c CLI) []string {
+			a := codex.CLIArgs(c.Resume, c.Model, c.Mode)
 			if c.Resume == "" && c.Used {
-				return append([]string{"resume", "--last"}, codex.CLIArgs("", c.Model, c.Mode)...)
+				a = append([]string{"resume", "--last"}, a...)
 			}
-			return codex.CLIArgs(c.Resume, c.Model, c.Mode)
+			// Otherwise the work is done by a server that all Codex windows
+			// share. Closing the tile that started it would stop the others,
+			// and a server from elsewhere may have an API key.
+			return append(a, "--no-daemon")
 		},
 		Modes: map[provider.Mode][]string{
 			provider.Ask:  {"--ask-for-approval", "on-request", "--sandbox", "read-only", "-c", `approvals_reviewer="user"`},
@@ -145,7 +149,11 @@ func Env(keepKeys bool) (env, removed []string) {
 			keys = append(keys, a.APIKeys...)
 		}
 	}
-	return provider.EnvWithout(keys)
+	env, removed = provider.EnvWithout(keys)
+	// Claude Code can move a conversation to a background service that all
+	// its windows share. That would go on unseen in a tile's copy, or stop
+	// the other windows when the tile closes.
+	return append(env, "CLAUDE_CODE_DISABLE_AGENT_VIEW=1"), removed
 }
 
 func init() { provider.Env = Env }

@@ -47,6 +47,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - When a tile closes or its tool ends, everything with that id ends too. So a server that an agent started does not outlive its tile. Neither does a browser that a tool opened, if none was running before.
 - Nothing is ended by its number alone, because the number of an ended program can go to a new one.
 - A program that was started with an empty environment has no id. Codex starts its MCP servers like that. They end when Codex closes their input. One that ignores this is only left running if Codex itself was killed.
+- Codex and Claude Code can both hand their work to a service that all their windows share. Its processes would carry the id of the tile that happened to start it, and end with that tile. So Codex's own CLI is started with `--no-daemon`, and Claude Code with `CLAUDE_CODE_DISABLE_AGENT_VIEW=1`.
 - An adapter's tool that closes its output has ended for harness, and is stopped if it runs on. Without its messages a question could be missed.
 
 ## The copies
