@@ -53,6 +53,18 @@ func Run(t *testing.T, command string, start func(provider.Options) (provider.Se
 		k.ready()
 		return k
 	}
+	// These are written before anything runs at the same time. A program that
+	// starts in that moment would hold the file open too, and then the system
+	// refuses to run it.
+	script := func(text string, args ...any) string {
+		file := filepath.Join(t.TempDir(), command)
+		if err := os.WriteFile(file, fmt.Appendf(nil, text, args...), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	now := filepath.Join(t.TempDir(), "now")
+	goesOn, hearsNothing := script(stubborn, tool), script(deaf, tool, now)
 	for name, check := range map[string]func(*talk){
 		"one end for each prompt":       (*talk).prompts,
 		"it says how full it is":        (*talk).context,
@@ -65,21 +77,13 @@ func Run(t *testing.T, command string, start func(provider.Options) (provider.Se
 	} {
 		t.Run(name, func(t *testing.T) { t.Parallel(); check(open(t, tool)) })
 	}
-	script := func(t *testing.T, text string, args ...any) string {
-		file := filepath.Join(t.TempDir(), command)
-		if err := os.WriteFile(file, fmt.Appendf(nil, text, args...), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		return file
-	}
 	t.Run("closing leaves nothing", func(t *testing.T) {
 		t.Parallel()
-		open(t, script(t, stubborn, tool)).close()
+		open(t, goesOn).close()
 	})
 	t.Run("a prompt that can't be sent", func(t *testing.T) {
 		t.Parallel()
-		now := filepath.Join(t.TempDir(), "now")
-		open(t, script(t, deaf, tool, now)).unheard(now)
+		open(t, hearsNothing).unheard(now)
 	})
 }
 
