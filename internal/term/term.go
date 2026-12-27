@@ -75,6 +75,7 @@ type Tile struct {
 	emu  *cvt.SafeEmulator
 	pty  *os.File
 	cmd  *exec.Cmd
+	tool *procs.Tool
 
 	// screen guards the emulated screen while it is written or copied.
 	screen sync.Mutex
@@ -171,6 +172,7 @@ func Start(o Options) (*Tile, error) {
 		DisableMode: func(m ansi.Mode) { t.mode(m, false) },
 	})
 
+	t.tool = procs.Mark(o.Cmd)
 	f, err := pty.StartWithSize(o.Cmd, &pty.Winsize{Cols: uint16(o.W), Rows: uint16(o.H)})
 	if err != nil {
 		return nil, err
@@ -278,10 +280,12 @@ func (t *Tile) pumpOutput() {
 	}
 }
 
-// wait notes the end of the tool. A helper it left running can keep the
-// pseudo-terminal open, so the end of the output is only waited for briefly.
+// wait notes the end of the tool. What the tool started ends with it, as it
+// would when a terminal window closes. A program that is not found can keep
+// the pseudo-terminal open, so its end is only waited for briefly.
 func (t *Tile) wait() {
 	err := t.cmd.Wait()
+	t.tool.Stop(syscall.SIGHUP, nil, 0)
 	select {
 	case <-t.outDone:
 	case <-time.After(300 * time.Millisecond):
@@ -640,9 +644,7 @@ func (t *Tile) ExitCode() int {
 // it. Anything still running after the grace period is killed.
 func (t *Tile) Close(grace time.Duration) {
 	t.once.Do(func() {
-		if t.cmd.Process != nil {
-			procs.Stop(t.cmd.Process.Pid, syscall.SIGHUP, t.done, grace)
-		}
+		t.tool.Stop(syscall.SIGHUP, t.done, grace)
 		_ = t.pty.Close()
 		_ = t.emu.Close()
 	})

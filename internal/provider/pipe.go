@@ -21,12 +21,18 @@ import (
 // limit keeps a broken tool from using up the memory.
 const maxMessage = 64 << 20
 
-// leftover is how long to keep reading after the tool itself has ended.
-const leftover = 500 * time.Millisecond
+const (
+	// leftover is how long to keep reading after the tool itself has ended,
+	// and how long it may take to end after it has closed its output.
+	leftover = 500 * time.Millisecond
+	// grace is how long the tool may take to end after it was told to.
+	grace = 1500 * time.Millisecond
+)
 
 // Pipe is an official tool that talks in lines of JSON.
 type Pipe struct {
 	cmd  *exec.Cmd
+	tool *procs.Tool
 	in   io.WriteCloser
 	done chan struct{}
 	once sync.Once
@@ -50,6 +56,7 @@ func StartPipe(o Options, args []string) (*Pipe, error) {
 	cmd := exec.Command(o.Command, args...)
 	cmd.Dir, cmd.Env = o.Dir, o.Env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	tool := procs.Mark(cmd)
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -76,7 +83,7 @@ func StartPipe(o Options, args []string) (*Pipe, error) {
 		return nil, err
 	}
 	return &Pipe{
-		cmd: cmd, in: in, out: out, errOut: errOut,
+		cmd: cmd, tool: tool, in: in, out: out, errOut: errOut,
 		done: make(chan struct{}), events: make(chan Event, 256), quit: make(chan struct{}),
 	}, nil
 }
@@ -106,39 +113,52 @@ func (p *Pipe) Listen(line func(json.RawMessage), last func(err string)) {
 	read := make(chan error, 1)
 	go func() {
 		err := readLines(out, line)
+		if err == nil && !p.endsBy(leftover) {
+			err = errors.New("it closed its connection but went on running, so it was stopped")
+		}
 		if err != nil {
-			// Not something this tool should send. Stop it: carrying on could
-			// miss a request for approval.
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			// Without its messages a request for approval could be missed.
+			p.tool.Stop(syscall.SIGTERM, p.done, grace)
 		}
 		read <- err
 	}()
 	go func() {
 		werr := cmd.Wait()
 		close(p.done)
+		// What the tool started ends with it, also when nobody closed it.
+		p.tool.Stop(syscall.SIGTERM, nil, 0)
 		// The last messages are usually still in the pipe.
-		grace := time.AfterFunc(leftover, func() { out.Close(); errOut.Close() })
+		cut := time.AfterFunc(leftover, func() { out.Close(); errOut.Close() })
 		rerr := <-read
 		<-errDone
-		grace.Stop()
+		cut.Stop()
 		out.Close()
 		errOut.Close()
-		msg := ""
-		switch {
-		case rerr != nil:
-			msg = rerr.Error()
-		case werr != nil:
-			msg = p.ErrText()
-			if msg == "" {
-				msg = werr.Error()
-			}
+		var said []string
+		if rerr != nil {
+			said = append(said, rerr.Error())
 		}
-		last(msg)
+		if own := p.ErrText(); own != "" && (rerr != nil || werr != nil) {
+			said = append(said, own)
+		} else if rerr == nil && werr != nil {
+			said = append(said, werr.Error())
+		}
+		last(strings.Join(said, "\n"))
 		p.evmu.Lock()
 		p.ended = true
 		close(p.events)
 		p.evmu.Unlock()
 	}()
+}
+
+// endsBy waits for the tool to end, but not longer than d.
+func (p *Pipe) endsBy(d time.Duration) bool {
+	select {
+	case <-p.done:
+		return true
+	case <-time.After(d):
+		return false
+	}
 }
 
 func readLines(r io.Reader, line func(json.RawMessage)) error {
@@ -216,14 +236,8 @@ func (p *Pipe) Close() {
 	p.once.Do(func() {
 		close(p.quit)
 		_ = p.in.Close()
-		select {
-		case <-p.done:
-		case <-time.After(700 * time.Millisecond):
-		}
-		procs.Stop(p.cmd.Process.Pid, syscall.SIGTERM, p.done, 1500*time.Millisecond)
+		p.endsBy(700 * time.Millisecond)
+		p.tool.Stop(syscall.SIGTERM, p.done, grace)
 	})
-	select {
-	case <-p.done:
-	case <-time.After(time.Second):
-	}
+	p.endsBy(time.Second)
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -173,6 +174,23 @@ func TestToolThatStopsReadingDoesNotBlock(t *testing.T) {
 	}
 }
 
+// The rule holds for the end of a tile as well. This tool ignores the hang-up
+// and writes down what it gets until it is killed.
+func TestNothingIsSentAtTheEnd(t *testing.T) {
+	got := filepath.Join(t.TempDir(), "got")
+	t.Setenv("GOT", got)
+	tl, tp := start(t, `trap '' HUP TERM; stty raw -echo; printf ready; exec cat > "$GOT"`, 40, 10)
+	waitFor(t, "ready", func() bool { return strings.Contains(screen(tl), "ready") })
+	tl.Key(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	waitFor(t, "the key", func() bool { b, _ := os.ReadFile(got); return len(b) > 0 })
+	tl.Close(300 * time.Millisecond)
+	tl.Key(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	tl.Paste(tea.PasteMsg{Content: "z"})
+	if b, _ := os.ReadFile(got); string(b) != "x" || tp.String() != "x" {
+		t.Errorf("the tool got %q and was sent %q, but the person only pressed x", b, tp.String())
+	}
+}
+
 func TestCloseLeavesNothingRunning(t *testing.T) {
 	// A tool that ignores the hang-up, with a helper in its own session.
 	tl, _ := start(t, `trap '' HUP TERM; setsid bash -c 'trap "" HUP TERM; echo helper $$; while :; do sleep 0.1; done' & echo main $$; while :; do sleep 0.1; done`, 40, 5)
@@ -195,6 +213,24 @@ func TestCloseLeavesNothingRunning(t *testing.T) {
 	}
 	if !tl.Exited() {
 		t.Fatal("tile does not know its tool has ended")
+	}
+}
+
+func TestHelpersEndWithTheTool(t *testing.T) {
+	t.Setenv("STARTED", filepath.Join(t.TempDir(), "started"))
+	tl, _ := start(t, `setsid bash -c 'echo helper $$; touch "$STARTED"; exec sleep 987' & while [ ! -e "$STARTED" ]; do sleep 0.01; done; exit 7`, 20, 5)
+	waitFor(t, "exit", tl.Exited)
+	_, rest, ok := strings.Cut(screen(tl), "helper ")
+	if !ok {
+		t.Fatalf("no helper was started:\n%s", screen(tl))
+	}
+	pid, err := strconv.Atoi(strings.Fields(rest)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); err == nil && !strings.Contains(string(b), ") Z ") {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		t.Error("the helper of a tool that ended is still running")
 	}
 }
 

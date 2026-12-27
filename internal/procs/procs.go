@@ -1,95 +1,109 @@
-// Package procs starts and stops the official tools without leaving
-// processes behind.
+// Package procs ends an official tool together with everything it started.
+//
+// A helper can leave its tool's group and session, and it loses its parent
+// when the tool ends first. So none of those say whom it belongs to. What a
+// program does keep is the environment it was started with. Every tool gets a
+// mark there that nothing else has, and whatever carries the mark ends with
+// the tool. A program that was given an empty environment has no mark, and is
+// left alone.
 package procs
 
 import (
 	"bytes"
+	"crypto/rand"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
+
+	"github.com/blightedodyssey/hack.s/internal/brand"
 )
 
-// proc is a process and its start time, so a reused id is never signalled.
-type proc struct {
-	pid   int
-	start string
+const (
+	// polite is how long a helper gets to end by itself after its tool.
+	polite = 300 * time.Millisecond
+	// giveUp is when to stop waiting for what even a kill does not end, such
+	// as a program that hangs in a broken network drive.
+	giveUp = 2 * time.Second
+)
+
+var variable = strings.ToUpper(brand.Name) + "_TILE"
+
+// Tool is an official tool and everything it starts.
+type Tool struct {
+	cmd *exec.Cmd
+	id  []byte
 }
 
-func stat(pid int) (ppid int, start string, ok bool) {
-	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return 0, "", false
+// Mark puts a mark into the environment of a command that has not been
+// started yet.
+func Mark(cmd *exec.Cmd) *Tool {
+	if cmd.Env == nil {
+		cmd.Env = os.Environ()
 	}
-	// The name is in brackets and may hold spaces, so read after the last one.
-	i := bytes.LastIndexByte(raw, ')')
-	if i < 0 {
-		return 0, "", false
-	}
-	f := bytes.Fields(raw[i+1:])
-	if len(f) < 20 {
-		return 0, "", false
-	}
-	ppid, err = strconv.Atoi(string(f[1]))
-	return ppid, string(f[19]), err == nil
+	id := rand.Text()
+	// harness can itself run inside a tile. Then the outer mark stays too.
+	outer := os.Getenv(variable)
+	cmd.Env = append(cmd.Env, variable+"="+strings.TrimSpace(outer+" "+id))
+	return &Tool{cmd, []byte(id)}
 }
 
-// tree returns pid and everything it started that is still attached to it.
-func tree(root int) []proc {
-	_, start, ok := stat(root)
-	if !ok {
-		return nil
+// Stop ends the tool and everything that carries its mark: first by asking
+// with sig, and after grace by force. done closes when the tool itself has
+// ended. For a tool that is known to have ended it can be nil, with no grace:
+// then only what it left behind ends, and nothing else is touched.
+func (t *Tool) Stop(sig syscall.Signal, done <-chan struct{}, grace time.Duration) {
+	t.signal(sig)
+	select {
+	case <-done:
+	case <-time.After(grace):
 	}
-	children := map[int][]proc{}
-	dir, err := os.ReadDir("/proc")
-	if err != nil {
-		return []proc{{root, start}}
+	// Helpers can ignore sig, as anything started with nohup does.
+	t.signal(syscall.SIGTERM)
+	if !t.wait(polite, 0) {
+		t.wait(giveUp, syscall.SIGKILL)
 	}
-	for _, e := range dir {
-		pid, err := strconv.Atoi(e.Name())
+}
+
+// wait returns true once nothing is left, or false after limit. Until then it
+// sends sig again and again, because a program can start another one at any
+// moment.
+func (t *Tool) wait(limit time.Duration, sig syscall.Signal) bool {
+	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		// Look twice: while a program is being loaded it shows no environment.
+		if !t.signal(sig) && !t.signal(sig) {
+			return true
+		}
+	}
+	return false
+}
+
+// signal sends sig to the tool and its helpers, and reports whether there are
+// any. Signal 0 only looks.
+//
+// os.Process is a handle on one process and not only its number, so this
+// can't hit another program that was given the same number later.
+func (t *Tool) signal(sig syscall.Signal) bool {
+	found := t.cmd.Process != nil && t.cmd.Process.Signal(sig) == nil
+	dirs, _ := filepath.Glob("/proc/[0-9]*")
+	for _, dir := range dirs {
+		pid, err := strconv.Atoi(filepath.Base(dir))
+		if err != nil || t.cmd.Process != nil && pid == t.cmd.Process.Pid {
+			continue
+		}
+		p, err := os.FindProcess(pid)
 		if err != nil {
 			continue
 		}
-		if ppid, st, ok := stat(pid); ok {
-			children[ppid] = append(children[ppid], proc{pid, st})
+		// Read this after the handle was made: if the number has changed
+		// hands in between, the mark is not there.
+		if env, _ := os.ReadFile(dir + "/environ"); bytes.Contains(env, t.id) {
+			found = p.Signal(sig) == nil || found
 		}
+		_ = p.Release()
 	}
-	out := []proc{{root, start}}
-	for i := 0; i < len(out); i++ {
-		out = append(out, children[out[i].pid]...)
-	}
-	return out
-}
-
-func (p proc) alive() bool {
-	_, start, ok := stat(p.pid)
-	return ok && start == p.start
-}
-
-// Stop asks a tool to end with sig, waits up to grace for done, and then
-// kills whatever is left of it and of what it started. The process must be
-// the leader of its own group.
-func Stop(pid int, sig syscall.Signal, done <-chan struct{}, grace time.Duration) {
-	if pid <= 1 {
-		return
-	}
-	family := tree(pid)
-	select {
-	case <-done:
-	default:
-		_ = syscall.Kill(-pid, sig)
-		select {
-		case <-done:
-		case <-time.After(grace):
-			family = append(family, tree(pid)...)
-			if len(family) > 0 && family[0].alive() {
-				_ = syscall.Kill(-pid, syscall.SIGKILL)
-			}
-		}
-	}
-	for _, p := range family {
-		if p.alive() {
-			_ = syscall.Kill(p.pid, syscall.SIGKILL)
-		}
-	}
+	return found
 }

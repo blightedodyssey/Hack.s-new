@@ -1,0 +1,165 @@
+package procs
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// start runs a script as a tool. The script prints the number of each process
+// it starts, one per line, and count says how many to wait for.
+func start(t *testing.T, count int, script string) (tool *Tool, done chan struct{}, pids []int) {
+	t.Helper()
+	cmd := exec.Command("bash", "-c", script)
+	tool = Mark(cmd)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	sc := bufio.NewScanner(out)
+	for len(pids) < count && sc.Scan() {
+		n, err := strconv.Atoi(sc.Text())
+		if err != nil {
+			t.Fatal(err)
+		}
+		pids = append(pids, n)
+	}
+	if len(pids) < count {
+		t.Fatalf("only %v were started", pids)
+	}
+	done = make(chan struct{})
+	go func() { _ = cmd.Wait(); close(done) }()
+	t.Cleanup(func() {
+		for _, p := range pids {
+			_ = syscall.Kill(p, syscall.SIGKILL)
+		}
+	})
+	return tool, done, pids
+}
+
+func running(pid int) bool {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	return err == nil && !strings.Contains(string(b), ") Z ")
+}
+
+func until(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("waited for %s", what)
+		}
+	}
+}
+
+func TestHelpersEndWithTheTool(t *testing.T) {
+	for name, script := range map[string]string{
+		"the tool ended first":                         `sleep 987 & echo $!; exit 3`,
+		"in its own session":                           `setsid bash -c 'echo $$; exec sleep 987' & wait`,
+		"in its own session, and the tool ended first": `setsid bash -c 'echo $$; exec sleep 987' & sleep 0.1`,
+		"started with nohup":                           `nohup sleep 987 >/dev/null 2>&1 & echo $!; wait`,
+		"ignores every polite signal":                  `setsid bash -c 'trap "" HUP TERM INT; echo $$; while :; do sleep 0.05; done' & wait`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			tool, done, pids := start(t, 1, script)
+			if strings.Contains(name, "ended first") {
+				<-done
+				if !running(pids[0]) {
+					t.Fatal("the helper is gone too early, so this proves nothing")
+				}
+			}
+			tool.Stop(syscall.SIGHUP, done, time.Second)
+			if running(pids[0]) {
+				t.Error("the helper is still running")
+			}
+			<-done
+		})
+	}
+}
+
+// A mark must only ever match its own tool.
+func TestNothingElseIsStopped(t *testing.T) {
+	const helper = `sleep 987 & echo $!; exit`
+	one, doneOne, pidOne := start(t, 1, helper)
+	two, doneTwo, pidTwo := start(t, 1, helper)
+	bare, doneBare, pidBare := start(t, 1, `env -i sleep 987 & echo $!; exit`)
+	until(t, "sleep to be there without an environment", func() bool {
+		b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pidBare[0]))
+		return err == nil && strings.HasPrefix(string(b), "sleep")
+	})
+	one.Stop(syscall.SIGTERM, doneOne, time.Second)
+	bare.Stop(syscall.SIGTERM, doneBare, time.Second)
+	if running(pidOne[0]) || !running(pidTwo[0]) || !running(pidBare[0]) {
+		t.Errorf("running: own helper %v, another tool's %v, one without a mark %v",
+			running(pidOne[0]), running(pidTwo[0]), running(pidBare[0]))
+	}
+	two.Stop(syscall.SIGTERM, doneTwo, time.Second)
+	if running(pidTwo[0]) {
+		t.Error("the second tool's helper is still running")
+	}
+}
+
+// The system gives the number of a process that ended to a later one. This
+// runs in a process namespace of its own, where the next number can be chosen
+// without touching anything else on the computer.
+func TestAReusedNumberIsLeftAlone(t *testing.T) {
+	const inside, last = "HARNESS_TEST_NAMESPACE", "/proc/sys/kernel/ns_last_pid"
+	if os.Getenv(inside) == "" {
+		apart := []string{"--user", "--map-root-user", "--pid", "--fork", "--mount-proc"}
+		if out, err := exec.Command("unshare", append(apart, "true")...).CombinedOutput(); err != nil {
+			t.Skipf("this computer allows no process namespace: %v %s", err, out)
+		}
+		cmd := exec.Command("unshare", append(apart, os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")...)
+		cmd.Env = append(os.Environ(), inside+"=1")
+		if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "--- PASS: "+t.Name()) {
+			t.Errorf("%v\n%s", err, out)
+		}
+		return
+	}
+	tool, done, _ := start(t, 0, "exit")
+	<-done
+	pid := tool.cmd.Process.Pid
+	// A thread of this test can be given the number first. Then try again.
+	got := 0
+	for i := 0; i < 50 && got != pid; i++ {
+		if err := os.WriteFile(last, []byte(strconv.Itoa(pid-1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		other := exec.Command("sleep", "987")
+		if err := other.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = other.Process.Kill(); _ = other.Wait() }()
+		got = other.Process.Pid
+	}
+	if got != pid {
+		t.Fatalf("no program got the number %d, so this proves nothing", pid)
+	}
+	tool.Stop(syscall.SIGTERM, done, time.Second)
+	if !running(pid) {
+		t.Error("a program that was given the number of an ended tool was stopped")
+	}
+}
+
+// harness can run in a tile itself. Then the outer one must still find all.
+func TestMarksAdd(t *testing.T) {
+	outer := Mark(exec.Command("true"))
+	t.Setenv(variable, string(outer.id))
+	inner, done, pids := start(t, 1, `sleep 987 & echo $!; exit`)
+	<-done
+	if !outer.signal(0) || !inner.signal(0) {
+		t.Error("a helper is only found by one of its two marks")
+	}
+	outer.Stop(syscall.SIGTERM, done, 0)
+	if running(pids[0]) {
+		t.Error("the outer tile left a helper of the inner one")
+	}
+}
