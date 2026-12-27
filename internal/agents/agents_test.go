@@ -96,6 +96,22 @@ func holds(args []string, name, value string) bool {
 	return false
 }
 
+// Both tools can hand their work to a service that all their windows share.
+// Then closing a tile would end work in other windows too.
+func TestNoSharedService(t *testing.T) {
+	a, _ := Find("codex")
+	for _, c := range []CLI{{}, {Used: true}, {Resume: "id"}, {Model: "m"}} {
+		if got := a.Args(c); !slices.Contains(got, "--no-daemon") {
+			t.Errorf("Codex is started with %q", got)
+		}
+	}
+	for _, keep := range []bool{false, true} {
+		if env, _ := Env(keep); !slices.Contains(env, "CLAUDE_CODE_DISABLE_AGENT_VIEW=1") {
+			t.Error("Claude Code can move a conversation to its background service")
+		}
+	}
+}
+
 // These names belong to others: to Omarchy, and to the tools. A wrong one
 // breaks nothing that would be noticed, so they are written down here again.
 func TestNamesOfOthers(t *testing.T) {

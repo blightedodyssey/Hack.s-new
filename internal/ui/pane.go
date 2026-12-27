@@ -43,11 +43,17 @@ type pane struct {
 	cli    bool // shows the tool's own screen
 	state  state
 	why    string    // one line about the state, when there is more to say
-	since  time.Time // the current work began
+	note   string    // what the tool waits for while it works
+	since  time.Time // the current work, or loading, began
 	stopAt time.Time // the person asked it to stop
 	word   int
 	dir    string
-	tree   *worktree.Tree
+	tree   *worktree.Tree // the copy it works in, or nil when it works in the person's folder
+	old    *worktree.Tree // a copy the session remembers but that can't be used now
+
+	files                int  // in the copy that are not in the person's folder yet
+	counting, countAgain bool // see count
+	listening            bool // see whenQuiet
 
 	// gen counts starts. Messages from an earlier start are ignored.
 	gen int
@@ -59,19 +65,25 @@ type pane struct {
 	newID    bool   // id was only just made up for the tool's own screen
 	latest   bool   // the newest conversation in the folder is not known by id
 	mode     provider.Mode
-	want     string // the model the person chose, or "" for the tool's default
-	model    string // the model in use
+	chosen   provider.Mode // what the person chose, until the tool works like that
+	want     string        // the model the person chose, or "" for the tool's default
+	model    string        // the model in use
+	wanted   string        // want and model before the last choice, in case it is refused
+	had      string
 	models   []provider.Model
 	log      []*entry
 	logStart int // where the running session's entries begin
 	long     bool
 	scroll   int
+	rows     int // height of the log when it was last drawn, rowsW cells wide
+	rowsW    int
 	queue    []message
 	asks     []*ask
 	gift     *gift // work handed over, sent with the next prompt
 
-	limits   []provider.Window
-	limitsAt time.Time
+	limits    []provider.Window
+	limitsAt  time.Time
+	limitsOld bool // from a record that was already old
 
 	// Its own screen.
 	tile    *term.Tile
@@ -123,8 +135,10 @@ type (
 // start runs the tool in the tile's current view.
 func (a *App) start(p *pane) tea.Cmd {
 	p.gen++
-	p.asks, p.why, p.bell = nil, "", false
+	p.cutOff()
+	p.why, p.bell, p.listening = "", false, false
 	p.logStart = len(p.log)
+	p.mode, p.chosen = p.nextMode(), "" // a new process begins with it
 	if _, err := exec.LookPath(p.command); err != nil {
 		p.state, p.why = missing, p.Missing
 		return nil
@@ -132,7 +146,8 @@ func (a *App) start(p *pane) tea.Cmd {
 	if p.cli {
 		return a.startCLI(p)
 	}
-	p.state, p.wasReady = starting, false
+	p.loading()
+	p.wasReady = false
 	o := provider.Options{
 		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
 	}
@@ -214,11 +229,34 @@ func waitEvents(p *pane, gen int, s provider.Session) tea.Cmd {
 	}
 }
 
+func (p *pane) loading() { p.state, p.since, p.note = starting, time.Now(), "" }
+
+// cutOff puts down in the log what was going on when the tool ended.
+func (p *pane) cutOff() {
+	p.endSteps(true)
+	if len(p.asks) > 0 {
+		p.say("The open question was not answered.")
+	}
+	p.asks, p.note = nil, ""
+}
+
+// endSteps marks steps the tool never finished. The steps of a helper go on
+// when only the main turn has ended.
+func (p *pane) endSteps(all bool) {
+	for _, t := range p.log[min(p.logStart, len(p.log)):] {
+		if t.State == "running" && (all || !t.Nested) {
+			t.State = "failed"
+			t.changed()
+		}
+	}
+}
+
 // stop ends whatever runs in the tile, in the background.
 func (p *pane) stop() tea.Cmd {
 	p.gen++
+	p.cutOff()
 	s, t := p.sess, p.tile
-	p.sess, p.tile, p.asks = nil, nil, nil
+	p.sess, p.tile = nil, nil
 	return func() tea.Msg {
 		if s != nil {
 			s.Close()
@@ -258,28 +296,34 @@ func (a *App) onEvents(m eventsMsg) tea.Cmd {
 		}
 		return waitEvents(p, m.gen, m.sess) // drain it, so it can end
 	}
-	w := p.logWidth()
-	before := 0
-	if p.scroll > 0 {
-		before = p.height(w)
-	}
 	var cmds []tea.Cmd
 	for _, e := range m.events {
 		if c := a.event(p, e); c != nil {
 			cmds = append(cmds, c)
 		}
 	}
-	if p.scroll > 0 { // keep what the person is reading in place
-		p.scroll = max(0, p.scroll+p.height(w)-before)
-	}
-	if !m.closed && m.gen == p.gen {
+	switch {
+	case m.gen != p.gen: // one of them started the tool again
+	case !m.closed:
 		cmds = append(cmds, waitEvents(p, m.gen, m.sess))
+	case p.sess != nil: // it ended without a word
+		cmds = append(cmds, a.exited(p, ""))
+	}
+	if a.keepID(p) {
+		a.save() // so that a crash of this computer can't lose it
+	} else if p.state == working {
+		cmds = append(cmds, a.saveSoon())
 	}
 	return tea.Batch(cmds...)
 }
 
 func (a *App) event(p *pane, e provider.Event) tea.Cmd {
+	if _, ok := e.(provider.Limits); !ok {
+		p.note = ""
+	}
 	switch e := e.(type) {
+	case provider.Status:
+		p.note = textsafe.Line(e.Text)
 	case provider.Ready:
 		p.wasReady, p.latest = true, false
 		p.models = e.Models
@@ -291,8 +335,8 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 			return a.next(p)
 		}
 	case provider.SignedOut:
+		p.cutOff()
 		p.state, p.why = signedOut, textsafe.Line(e.Reason)
-		p.asks = nil
 	case provider.TurnStarted:
 		p.begin()
 	case provider.TurnEnded:
@@ -302,14 +346,16 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 		if t == nil {
 			t = p.add("text", e.ID, "")
 		}
-		t.Text += e.Delta
+		t.Text = capped(t.Text, e.Delta)
+		t.streaming = true
 		t.changed()
 	case provider.TextDone:
 		t := p.find("text", e.ID)
 		if t == nil {
 			t = p.add("text", e.ID, "")
 		}
-		t.Text = e.Text
+		t.Text = capped("", e.Text)
+		t.streaming = false
 		t.changed()
 	case provider.ToolStarted:
 		t := p.find("tool", e.ID)
@@ -347,11 +393,11 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 	case provider.Closed:
 		n := len(p.asks)
 		p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool { return k.id == e.ID })
-		if len(p.asks) != n && p.state == working {
+		if len(p.asks) != n && p.stopAt.IsZero() { // else "Stopped." says it
 			p.say(p.Name + " no longer needs an answer.")
 		}
 	case provider.Limits:
-		p.limits, p.limitsAt = e.Windows, time.Now()
+		p.limits, p.limitsAt, p.limitsOld = e.Windows, time.Now(), false
 	case provider.Notice:
 		if e.Bad {
 			p.fail(e.Text)
@@ -363,10 +409,17 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 		}
 	case provider.ModeChanged:
 		p.mode = e.Mode
+		if e.Mode == p.chosen || e.Refused != "" {
+			p.chosen = ""
+		}
 		if e.Refused != "" {
 			p.fail(p.Name + " stayed in " + string(e.Mode) + " mode: " + textsafe.Line(e.Refused))
 		}
 	case provider.ModelChanged:
+		if e.Refused != "" {
+			p.refused(e.Model, e.Refused)
+			break
+		}
 		p.model = e.Model
 	case provider.Exited:
 		return a.exited(p, e.Err)
@@ -393,13 +446,9 @@ func (p *pane) busy() bool {
 }
 
 func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
-	for _, t := range p.log[min(p.logStart, len(p.log)):] {
-		if t.State == "running" {
-			t.State = "failed"
-			t.changed()
-		}
-	}
-	p.asks = nil
+	// Open questions stay: a helper that works in the background may wait for
+	// an answer. The adapter says when one is no longer needed.
+	p.endSteps(e.Interrupted)
 	if p.state == working {
 		p.state = ready
 	}
@@ -412,12 +461,12 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 	}
 	a.save()
 	if e.Interrupted || p.state != ready {
-		return nil
+		return a.count(p)
 	}
 	if !a.focused && len(p.queue) == 0 {
-		return tea.Batch(a.next(p), ring())
+		return tea.Batch(a.count(p), ring())
 	}
-	return a.next(p)
+	return tea.Batch(a.next(p), a.count(p))
 }
 
 // unqueue puts messages that were not sent back in the prompt.
@@ -434,8 +483,9 @@ func (a *App) unqueue(p *pane) {
 	}
 	p.queue = nil
 	all := strings.Join(text, "\n\n")
-	if a.pane() == p && a.edit.Empty() {
+	if a.pane() == p && !a.all && a.edit.Empty() && !a.edit.secret {
 		a.edit.Set(all)
+		a.begun = a.clock()
 		a.flash("Your waiting message is back in the prompt.")
 		return
 	}
@@ -466,14 +516,34 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 	p.add("you", "", m.shown)
 	p.scroll = 0
 	p.begin()
-	a.unsaved = true
-	s := p.sess
-	return func() tea.Msg {
-		if err := s.Send(m.text); err != nil {
+	a.save()
+	s, g := p.sess, m.gift
+	if g == nil {
+		return func() tea.Msg {
+			if err := s.Send(m.text); err != nil {
+				return noteMsg{p, "This was not sent: " + err.Error(), true}
+			}
+			return nil
+		}
+	}
+	var to *worktree.Tree
+	if p.tree != nil {
+		t := *p.tree
+		to = &t
+	}
+	return a.errands.do(func() tea.Msg {
+		placed := g.place(to)
+		if err := s.Send(m.text + "\n\n" + g.words(placed)); err != nil {
 			return noteMsg{p, "This was not sent: " + err.Error(), true}
 		}
+		switch {
+		case placed:
+			return noteMsg{p, g.name + "'s files are in " + p.Name + "'s copy now.", false}
+		case !g.change.Empty():
+			return noteMsg{p, p.Name + " got " + g.name + "'s changes as text, because they don't fit where it works.", false}
+		}
 		return nil
-	}
+	})
 }
 
 // noSession reports whether the tool said the conversation does not exist.
@@ -483,7 +553,9 @@ func (p *pane) noSession(said string) bool {
 
 func (a *App) exited(p *pane, why string) tea.Cmd {
 	why = strings.TrimSpace(textsafe.Clean(why))
-	p.sess, p.asks = nil, nil
+	p.cutOff()
+	a.keepID(p)
+	p.sess = nil
 	if p.state == signedOut {
 		return nil
 	}
@@ -494,7 +566,7 @@ func (a *App) exited(p *pane, why string) tea.Cmd {
 	}
 	p.state, p.why = ended, why
 	a.save()
-	return nil
+	return a.count(p)
 }
 
 func (a *App) onTile(m tileMsg) tea.Cmd {
@@ -509,6 +581,11 @@ func (a *App) onTile(m tileMsg) tea.Cmd {
 			return tea.Batch(ring(), waitTile(p, m.gen, m.sig))
 		}
 	}
+	var also tea.Cmd
+	if p.tree != nil && !p.listening && !p.lastKey.IsZero() {
+		p.listening = true
+		also = a.whenQuiet(p, quiet)
+	}
 	if p.tile.Exited() {
 		code := p.tile.ExitCode()
 		p.state = ended
@@ -520,10 +597,7 @@ func (a *App) onTile(m tileMsg) tea.Cmd {
 			}
 		}
 		a.save()
-		return nil
+		return a.count(p)
 	}
-	return waitTile(p, m.gen, m.sig)
+	return tea.Batch(also, waitTile(p, m.gen, m.sig))
 }
-
-// logWidth is the width the log was last laid out at.
-func (p *pane) logWidth() int { return max(8, p.body.W) }

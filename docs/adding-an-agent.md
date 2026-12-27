@@ -8,6 +8,7 @@ This is enough for any tool that runs in a terminal.
    - `Key`, `Name`, `Command`, `Args` and `Missing` are needed. Leave `Start` and `Modes` out.
    - `APIKeys` are the variables that would make the tool bill an API or cloud account. Look them up in its documentation. Nothing can check this list for you, and as long as one is missing, the promise that nobody is billed by surprise does not hold.
    - `Default: true` opens its tile for everyone who has no `tiles` in the settings. Without it, `harness <key>` or `tiles` opens it.
+   - If the tool can hand its work to a background service that all its windows share, turn that off in `Args` or `Env`. Otherwise closing a tile can end work in other windows.
    - Set `Login`, `Logout` and `Status` if the tool has such commands. `Status` must end with code 0 only when signed in.
 2. Add its look to `Warm` in `internal/theme/theme.go` under the same key. A test asks for the entry. What it leaves out comes from the window, so you can start with `{}` and add:
    - `Glyph`, `Greeting`, the six colors from `Bg` to `Accent`, and a `Mascot` (see `mascot.go`)

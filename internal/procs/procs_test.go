@@ -5,11 +5,14 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/blightedodyssey/hack.s/internal/fake/skip"
 )
 
 // start runs a script as a tool. The script prints the number of each process
@@ -85,6 +88,64 @@ func TestHelpersEndWithTheTool(t *testing.T) {
 	}
 }
 
+// The person goes on using a browser that a sign-in opened.
+func TestTheBrowserIsLeftAlone(t *testing.T) {
+	for _, c := range []struct {
+		exe, line string
+		theirs    bool
+	}{
+		{"/usr/lib/chromium/chromium", "/usr/lib/chromium/chromium\x00--ozone-platform=wayland\x00https://claude.ai/\x00", true},
+		{"/usr/lib/firefox/firefox", "firefox\x00", true},
+		{"/opt/zen-browser/zen-bin", "zen\x00", true},
+		{"/opt/google/chrome/chrome (deleted)", "/opt/google/chrome/chrome", true},
+		{"/opt/google/chrome/chrome", "/opt/google/chrome/chrome --type=renderer --lang=en", false},
+		{"/usr/lib/firefox/firefox", "/usr/lib/firefox/firefox\x00-contentproc\x00", false},
+		{"/usr/lib/chromium/chromium", "chromium\x00--headless=new\x00", false},
+		{"/usr/lib/chromium/chromium", "chromium --headless", false},
+		{"/usr/lib/chromium/chromium", "chromium\x00--remote-debugging-port=0\x00", false},
+		{"/usr/lib/firefox/firefox", "firefox\x00-marionette\x00", false},
+		{"/usr/bin/node", "chrome-devtools-mcp\x00", false},
+		{"/home/me/bin/operator", "operator\x00", false},
+		{"", "", false},
+	} {
+		if got := browser(c.exe, c.line); got != c.theirs {
+			t.Errorf("%s %q: %v", c.exe, c.line, got)
+		}
+	}
+
+	// A browser with a page, a driven one with a page, and a server.
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(bash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chromium := filepath.Join(t.TempDir(), "chromium")
+	if err := os.WriteFile(chromium, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BROWSER", chromium)
+	tool, done, pids := start(t, 5, `
+		page='sleep 987 & echo $!; echo $$; wait'
+		"$BROWSER" -c "$page" page &
+		"$BROWSER" -c "$page" page --headless &
+		sleep 987 & echo $!
+		wait`)
+	tool.Stop(syscall.SIGTERM, done, time.Second)
+	var left []string
+	for _, pid := range pids {
+		if running(pid) {
+			line, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+			left = append(left, string(line))
+		}
+	}
+	if all := strings.Join(left, "\n"); len(left) != 2 || !strings.Contains(all, chromium) || strings.Contains(all, "headless") {
+		t.Errorf("these are left, not the browser and its page: %q", left)
+	}
+}
+
 // A mark must only ever match its own tool.
 func TestNothingElseIsStopped(t *testing.T) {
 	const helper = `sleep 987 & echo $!; exit`
@@ -115,7 +176,7 @@ func TestAReusedNumberIsLeftAlone(t *testing.T) {
 	if os.Getenv(inside) == "" {
 		apart := []string{"--user", "--map-root-user", "--pid", "--fork", "--mount-proc"}
 		if out, err := exec.Command("unshare", append(apart, "true")...).CombinedOutput(); err != nil {
-			t.Skipf("this computer allows no process namespace: %v %s", err, out)
+			skip.Here(t, "this computer allows no process namespace: %v %s", err, out)
 		}
 		cmd := exec.Command("unshare", append(apart, os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")...)
 		cmd.Env = append(os.Environ(), inside+"=1")
@@ -150,6 +211,18 @@ func TestAReusedNumberIsLeftAlone(t *testing.T) {
 }
 
 // harness can run in a tile itself. Then the outer one must still find all.
+// Tiles that start together are given one list of variables.
+func TestEachToolHasItsOwnMark(t *testing.T) {
+	env := append(make([]string, 0, 8), "A=1")
+	one, two := exec.Command("one"), exec.Command("two")
+	one.Env, two.Env = env, env
+	Mark(one)
+	Mark(two)
+	if one.Env[1] == two.Env[1] {
+		t.Errorf("both carry %s, so closing one would stop the other", one.Env[1])
+	}
+}
+
 func TestMarksAdd(t *testing.T) {
 	outer := Mark(exec.Command("true"))
 	t.Setenv(variable, string(outer.id))

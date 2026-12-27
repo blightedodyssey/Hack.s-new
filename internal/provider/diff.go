@@ -6,6 +6,15 @@ import "strings"
 // with "-", "+" or " ". Long unchanged runs are cut to three lines.
 func Diff(old, new string) string {
 	a, b := split(old), split(new)
+	// Without this, nothing would be shown when only the last line end changes.
+	if old != "" && new != "" && strings.HasSuffix(old, "\n") != strings.HasSuffix(new, "\n") {
+		const none = "\\ No line end here"
+		if strings.HasSuffix(old, "\n") {
+			b = append(b, none)
+		} else {
+			a = append(a, none)
+		}
+	}
 	pre := 0
 	for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
 		pre++

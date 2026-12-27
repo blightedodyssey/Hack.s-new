@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -21,11 +22,12 @@ func plural(n int, one string) string {
 	return fmt.Sprintf("%d %ss", n, one)
 }
 
-func number(n int) string {
-	if n > 0 && n < 7 {
-		return []string{"One", "Two", "Three", "Four", "Five", "Six"}[n-1]
+// and joins names the way a sentence does.
+func and(names []string) string {
+	if n := len(names); n > 1 {
+		return strings.Join(names[:n-1], ", ") + " and " + names[n-1]
 	}
-	return fmt.Sprint(n)
+	return strings.Join(names, "")
 }
 
 func greeting(now time.Time) string {

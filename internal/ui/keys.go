@@ -1,10 +1,13 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -28,6 +31,7 @@ var actions = []action{
 	{"mode", "o", "Ask first, or let the provider's reviewer decide"},
 	{"handoff", "h", "Hand this agent's work to another"},
 	{"keep", "k", "Put this agent's changes into your folder"},
+	{"fresh", "u", "Give this agent a fresh copy of your folder as it is now"},
 	{"copy", "y", "Copy the last reply"},
 	{"expand", "e", "Show more or less detail in the log"},
 	{"new", "n", "Start a new conversation"},
@@ -53,7 +57,10 @@ func bindings(c config.Config) (map[string]string, error) {
 	for _, x := range actions {
 		k := x.key
 		if c.Keys[x.name] != "" {
-			k = strings.ToLower(c.Keys[x.name])
+			var ok bool
+			if k, ok = keyNamed(c.Keys[x.name]); !ok {
+				return nil, fmt.Errorf("the settings file has the key %q for %s, which is not the name of a key. Good names are x, ?, f5, tab and alt+x", c.Keys[x.name], x.name)
+			}
 		}
 		if len(k) == 1 && k[0] >= '0' && k[0] <= '9' {
 			return nil, fmt.Errorf("the settings file uses %s for %s, but numbers choose a tile", k, x.name)
@@ -63,10 +70,61 @@ func bindings(c config.Config) (map[string]string, error) {
 		}
 		out[k] = x.name
 	}
-	if c.Leader == "" || !strings.Contains(c.Leader, "+") {
-		return nil, fmt.Errorf("the leader key is %q, but it needs a modifier, such as ctrl+]", c.Leader)
-	}
 	return out, nil
+}
+
+// leaderKey checks the leader from the settings file.
+func leaderKey(name string) (string, error) {
+	k, ok := keyNamed(name)
+	mods, last := "", k
+	if i := strings.LastIndex(strings.TrimSuffix(k, "+"), "+"); i >= 0 {
+		mods, last = k[:i], k[i+1:]
+	}
+	switch {
+	case !ok:
+		return "", fmt.Errorf("the leader key %q is not the name of a key. A good one is ctrl+]", name)
+	case !strings.Contains(mods, "ctrl") && !strings.Contains(mods, "alt") && !(last[0] == 'f' && len(last) > 1):
+		return "", fmt.Errorf("the leader key is %q, but it needs ctrl or alt, such as ctrl+], or has to be a function key. Otherwise you could not type it any more", name)
+	case k == "ctrl+c":
+		return "", errors.New("the leader key can't be ctrl+c, which stops an agent and quits")
+	}
+	return k, nil
+}
+
+var named = []string{"tab", "enter", "space", "backspace", "delete", "insert", "esc", "up", "down", "left", "right", "home", "end", "pgup", "pgdown"}
+
+// keyNamed brings the name of a key into the form that key presses have:
+// lower case, with ctrl before alt before shift. It reports whether there is
+// such a key.
+func keyNamed(s string) (string, bool) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	parts := strings.Split(s, "+")
+	if s == "+" || strings.HasSuffix(s, "++") { // the plus key itself
+		parts = append(strings.Split(strings.TrimSuffix(strings.TrimSuffix(s, "+"), "+"), "+"), "+")
+		if s == "+" {
+			parts = []string{"+"}
+		}
+	}
+	last := parts[len(parts)-1]
+	mods := map[string]bool{}
+	for _, m := range parts[:len(parts)-1] {
+		if mods[m] || (m != "ctrl" && m != "alt" && m != "shift") {
+			return "", false
+		}
+		mods[m] = true
+	}
+	number, err := strconv.Atoi(strings.TrimPrefix(last, "f"))
+	function := err == nil && strings.HasPrefix(last, "f") && number >= 1 && number <= 20
+	if !function && !slices.Contains(named, last) && (len(chars(last)) != 1 || unicode.IsSpace([]rune(last)[0])) {
+		return "", false
+	}
+	out := ""
+	for _, m := range []string{"ctrl", "alt", "shift"} {
+		if mods[m] {
+			out += m + "+"
+		}
+	}
+	return out + last, true
 }
 
 // keyFor is the key of an action, for hints.
@@ -79,7 +137,11 @@ func (a *App) keyFor(name string) string {
 	return "?"
 }
 
-func (a *App) leaderName() string { return strings.Replace(a.cfg.Leader, "ctrl+", "Ctrl+", 1) }
+func (a *App) leaderName() string {
+	s := strings.NewReplacer("ctrl+", "Ctrl+", "alt+", "Alt+", "shift+", "Shift+").Replace(a.cfg.Leader)
+	i := strings.LastIndex(s[:len(s)-1], "+") + 1
+	return s[:i] + strings.ToUpper(s[i:i+1]) + s[i+1:]
+}
 
 func (a *App) key(k tea.KeyPressMsg) tea.Cmd {
 	name := keyName(k)
@@ -91,7 +153,6 @@ func (a *App) key(k tea.KeyPressMsg) tea.Cmd {
 		a.leader = false
 		if name == a.cfg.Leader {
 			if p.cli && p.tile != nil && !a.all {
-				p.used = true
 				p.tile.Key(k)
 			}
 			return nil
@@ -104,8 +165,9 @@ func (a *App) key(k tea.KeyPressMsg) tea.Cmd {
 	}
 	if p.cli && !a.all {
 		if p.tile != nil && !p.tile.Exited() {
-			if name == "enter" {
+			if name == "enter" && !p.used {
 				p.used = true
+				a.save() // so that a crash of this computer can't lose it
 			}
 			p.lastKey = time.Now()
 			p.bell = false
@@ -123,9 +185,6 @@ func (a *App) key(k tea.KeyPressMsg) tea.Cmd {
 // promptKey handles a key while the shared prompt has the keyboard.
 func (a *App) promptKey(p *pane, name string, k tea.KeyPressMsg) tea.Cmd {
 	defer a.syncSecret()
-	if cmd, ok := a.askKey(p, name); ok {
-		return cmd
-	}
 	page := max(1, p.body.H-2)
 	switch name {
 	case "enter":
@@ -136,6 +195,8 @@ func (a *App) promptKey(p *pane, name string, k tea.KeyPressMsg) tea.Cmd {
 			a.setAll(false)
 		case p.state == working:
 			return a.interrupt(p)
+		case len(p.queue) > 0:
+			a.unqueue(p)
 		default:
 			a.flashText, p.scroll = "", 0
 		}
@@ -174,20 +235,19 @@ func (a *App) promptKey(p *pane, name string, k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 	}
-	// A key that writes text begins an answer when there is a question.
-	if q := a.answerable(p); q != nil && q.question != nil && k.Text != "" {
-		q.open = true
-		a.syncSecret()
-	}
-	if a.edit.Key(k) && k.Text != "" {
-		a.typed = time.Now()
+	before := a.edit.Empty()
+	a.edit.Key(k)
+	if before && !a.edit.Empty() {
+		a.begun = a.clock()
 	}
 	return nil
 }
 
 func (a *App) scroll(p *pane, n int) {
 	if k := p.ask(); k != nil && !p.cli && (k.more > 0 || k.scroll > 0) {
-		k.scroll = max(0, k.scroll-n)
+		// Never further than what is visible, so no row is skipped.
+		most := max(1, k.visible-1)
+		k.scroll = max(0, k.scroll-max(-most, min(n, most)))
 		return
 	}
 	if p.tile != nil {
@@ -214,11 +274,10 @@ func (a *App) paste(m tea.PasteMsg) tea.Cmd {
 		}
 		return nil
 	}
-	if q := a.answerable(p); q != nil && q.question != nil {
-		q.open = true
+	if a.edit.Empty() {
+		a.begun = a.clock()
 	}
 	a.edit.Insert(m.Content)
-	a.typed = time.Now()
 	a.syncSecret()
 	return nil
 }
@@ -293,6 +352,8 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 		return a.handOff(p)
 	case "keep":
 		return a.keep(p)
+	case "fresh":
+		return a.fresh(p)
 	case "copy":
 		if s := p.lastReply(); s != "" && !p.cli {
 			a.flash("Copied " + p.Name + "'s last reply.")
@@ -338,10 +399,6 @@ func (a *App) help() {
 	key := canvas.Style{Fg: t.Accent, Bold: true}
 	say := canvas.Style{Fg: t.Text}
 	muted := canvas.Style{Fg: t.Muted}
-	byName := map[string]string{}
-	for k, n := range a.keys {
-		byName[n] = k
-	}
 	line := func(k, what string) canvas.Line {
 		return canvas.Line{{Text: k + strings.Repeat(" ", max(1, 13-canvas.Width(k))), Style: key}, {Text: what, Style: say}}
 	}
@@ -350,10 +407,14 @@ func (a *App) help() {
 		body: func(w int) []canvas.Line {
 			var out []canvas.Line
 			add := func(l canvas.Line) { out = append(out, wrap(l, w, 13)...) }
+			out = append(out, wrap(canvas.Line{{Text: a.whereLong(), Style: muted}}, w, 0)...)
+			out = append(out, nil)
 			out = append(out, canvas.Line{{Text: "Press " + a.leaderName() + ", let go, then:", Style: muted}})
-			add(line(fmt.Sprintf("1 to %d", len(a.panes)), "Go to a tile"))
+			if n := len(a.panes); n > 1 {
+				add(line(fmt.Sprintf("1 to %d", min(9, n)), "Go to a tile"))
+			}
 			for _, x := range actions {
-				add(line(byName[x.name], x.about))
+				add(line(a.keyFor(x.name), x.about))
 			}
 			add(line("PgUp, PgDn", "Scroll a tool's own CLI"))
 			add(line(a.leaderName(), "Send this key itself to a tool's own CLI"))
@@ -362,8 +423,8 @@ func (a *App) help() {
 			add(line("Shift+Enter", "New line (also Alt+Enter and Ctrl+J)"))
 			add(line("Up, Down", "Earlier messages"))
 			add(line("PgUp, PgDn", "Scroll the tile, or a long question"))
-			add(line("Esc", "Stop the agent"))
-			add(line("y, n, s", "Answer an approval, when the prompt is empty"))
+			add(line("Esc", "Stop the agent, or take back a message that waits"))
+			add(line("y, n, s", "Yes, no, or yes for this session, then Enter. This answers an approval, once all of it was on the screen"))
 			out = append(out, nil, canvas.Line{{Text: "With the mouse:", Style: muted}})
 			add(line("Click", "Go to a tile"))
 			add(line("Drag", "Copy text from one tile"))

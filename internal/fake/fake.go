@@ -10,6 +10,7 @@
 //	"two"          asks two things at once
 //	"evil"         sends text meant to break the screen
 //	"flood"        sends a lot of output
+//	"flood on"     does so until it is stopped (Claude Code)
 //	"crash"        ends in the middle of a turn
 //	"stuck"        stops reading and ignores requests to end
 //	"withdraw"     asks, then takes the question back

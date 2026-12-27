@@ -76,12 +76,14 @@ func TestTheMouseReachesOnlyTheFocusedCLI(t *testing.T) {
 	s.Wheel(x, y, false)
 	s.Click(x, y) // chooses the tile, and does nothing in it
 	s.wait("You are typing in the tile")
-	if k := w.sent("agy.keys"); !strings.HasPrefix(k, typed) || strings.Contains(k[len(typed):], "M") {
-		t.Errorf("without the focus, Antigravity got %q", k)
-	}
 	s.Click(x, y)
+	// The first thing that arrives is this second press, so not even the
+	// release of the first one did.
 	press := regexp.MustCompile(`\x1b\[<0;\d+;\d+M`)
 	until(t, "the click to arrive", func() bool { return press.MatchString(w.sent("agy.keys")) })
+	if k := w.sent("agy.keys"); !strings.HasPrefix(k, typed) || press.FindStringIndex(k)[0] != len(typed) {
+		t.Errorf("without the focus, Antigravity got %q", k)
+	}
 	s.Wheel(x, y, true)
 	until(t, "the wheel to arrive", func() bool { return strings.Contains(w.sent("agy.keys"), "\x1b[<64;") })
 	s.leave()

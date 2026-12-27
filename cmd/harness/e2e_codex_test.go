@@ -3,7 +3,6 @@ package main
 import (
 	"strings"
 	"testing"
-	"time"
 )
 
 // The tile may not say that ChatGPT asks first while it works on in auto.
@@ -24,9 +23,8 @@ func TestChatGPTAsksFirstWhenItIsTrue(t *testing.T) {
 	s.Press("esc")
 	s.gone("built-in view · auto")
 	s.say("run go test ./auth")
-	s.wait("Run this command?", "/bin/bash -lc 'go test ./auth'", "without its sandbox", "y yes")
-	time.Sleep(pause)
-	s.Press("n")
+	s.wait("Run this command?", "/bin/bash -lc 'go test ./auth'", "without its sandbox", "y yes", "then Enter")
+	s.answer("n")
 	s.wait("I did not run it.")
 	in := w.sent("codex.in")
 	if strings.Count(in, `"turn/start"`) != 2 || strings.Count(in, `"turn/interrupt"`) != 1 {

@@ -6,13 +6,15 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
@@ -35,14 +37,18 @@ type Tile struct {
 	View     string         `json:"view"`
 	ID       string         `json:"id,omitempty"` // the tool's own conversation id
 	Model    string         `json:"model,omitempty"`
-	Mode     string         `json:"mode,omitempty"`
 	Used     bool           `json:"used,omitempty"` // the CLI view ran here
 	Tree     *worktree.Tree `json:"tree,omitempty"`
 	Log      []Entry        `json:"log,omitempty"`
 }
 
+// version is the format that this harness writes. Files without a number are
+// from before there was one, and read the same.
+const version = 1
+
 // Session is one window of tiles in one folder.
 type Session struct {
+	Version int       `json:"version"`
 	ID      string    `json:"id"`
 	Dir     string    `json:"dir"`
 	Created time.Time `json:"created"`
@@ -64,14 +70,19 @@ func New(dir string) *Session {
 	for i := range b {
 		b[i] = letters[int(b[i])%len(letters)]
 	}
-	return &Session{ID: now.Format("20060102-150405-") + string(b[:]), Dir: dir, Created: now, Updated: now}
+	return &Session{Version: version, ID: now.Format("20060102-150405-") + string(b[:]), Dir: dir, Created: now, Updated: now}
 }
 
-func path(id string) string { return filepath.Join(config.DataDir(), "sessions", id+".json") }
+func folder() string { return filepath.Join(config.DataDir(), "sessions") }
+
+func path(id string) string { return filepath.Join(folder(), id+".json") }
 
 // Save writes the session.
 func (s *Session) Save() error {
-	s.Updated = time.Now()
+	if !utf8.ValidString(s.Dir) {
+		return fmt.Errorf("the name of the folder %q can't be saved. Rename it to open this again later", s.Dir)
+	}
+	s.Version, s.Updated = version, time.Now()
 	c := *s
 	c.Tiles = slices.Clone(s.Tiles)
 	for i := range c.Tiles {
@@ -86,8 +97,15 @@ func (s *Session) Save() error {
 	return config.WriteFile(path(s.ID), b, 0o600)
 }
 
-// Delete forgets the session.
-func (s *Session) Delete() error { return os.Remove(path(s.ID)) }
+// Delete forgets the session. Whoever calls it holds the lock, which goes
+// with it.
+func (s *Session) Delete() error {
+	err := os.Remove(path(s.ID))
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		_ = os.Remove(lockPath(s.ID))
+	}
+	return err
+}
 
 // Worth reports whether there is anything in the session to come back to.
 func (s *Session) Worth() bool {
@@ -99,43 +117,68 @@ func (s *Session) Worth() bool {
 	return false
 }
 
+var errID = errors.New("that is not a session id")
+
 // Load reads one session.
 func Load(id string) (*Session, error) {
 	if !okID.MatchString(id) {
-		return nil, errors.New("that is not a session id")
+		return nil, errID
 	}
 	b, err := os.ReadFile(path(id))
 	if err != nil {
 		return nil, err
 	}
+	// The number first: a newer format can differ in everything else.
+	var v struct{ Version int }
+	if err := json.Unmarshal(b, &v); err == nil && v.Version > version {
+		return nil, errors.New("it was saved by a newer version of harness. Update harness to open it")
+	}
 	var s Session
 	if err := json.Unmarshal(b, &s); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("the file is damaged: %w", err)
+	}
+	if s.Dir == "" {
+		return nil, errors.New("the file is damaged: it names no folder")
 	}
 	s.ID = id
 	return &s, nil
 }
 
-// List returns every session, newest first.
-func List() []*Session {
-	files, _ := os.ReadDir(filepath.Join(config.DataDir(), "sessions"))
+// Bad is a session file that can't be read. Its copies can still hold work.
+type Bad struct {
+	Path string
+	Err  error
+}
+
+// List returns every session, newest first, and the files it could not read.
+func List() ([]*Session, []Bad) {
+	files, err := os.ReadDir(folder())
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, []Bad{{folder(), err}}
+	}
 	var out []*Session
+	var bad []Bad
 	for _, f := range files {
 		id, ok := strings.CutSuffix(f.Name(), ".json")
-		if !ok {
-			continue
+		if !ok || !okID.MatchString(id) {
+			continue // not a file of harness
 		}
-		if s, err := Load(id); err == nil {
+		s, err := Load(id)
+		switch {
+		case err == nil:
 			out = append(out, s)
+		case !errors.Is(err, fs.ErrNotExist): // another window has just deleted it
+			bad = append(bad, Bad{path(id), err})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
-	return out
+	slices.SortFunc(out, func(a, b *Session) int { return b.Updated.Compare(a.Updated) })
+	return out, bad
 }
 
 // Latest returns the newest session for a folder, or nil.
 func Latest(dir string) *Session {
-	for _, s := range List() {
+	list, _ := List()
+	for _, s := range list {
 		if s.Dir == dir {
 			return s
 		}
@@ -146,9 +189,13 @@ func Latest(dir string) *Session {
 func trustPath() string { return filepath.Join(config.DataDir(), "trusted.json") }
 
 func trusted() map[string]time.Time {
-	m := map[string]time.Time{}
-	if b, err := os.ReadFile(trustPath()); err == nil {
-		_ = json.Unmarshal(b, &m)
+	var m map[string]time.Time
+	b, err := os.ReadFile(trustPath())
+	if err == nil {
+		err = json.Unmarshal(b, &m)
+	}
+	if err != nil || m == nil { // also when the file holds null
+		return map[string]time.Time{}
 	}
 	return m
 }

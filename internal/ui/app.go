@@ -7,7 +7,7 @@
 package ui
 
 import (
-	"path/filepath"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -15,13 +15,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
+	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
+	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/theme"
-	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
 // Options open a window.
@@ -31,6 +32,7 @@ type Options struct {
 	Config  config.Config
 	Theme   theme.Theme
 	Session *session.Session // to open again, or nil
+	Held    *session.Held    // the mark that Session is open, which the window gives back
 	Notices []string         // to show at the start
 }
 
@@ -51,7 +53,9 @@ type App struct {
 
 	leader  bool
 	edit    editor
-	typed   time.Time // last key that writes text
+	begun   time.Time        // when the text in the prompt was begun
+	clock   func() time.Time // for what decides about answers, so tests can set it
+	after   func(time.Duration, func() tea.Msg) tea.Cmd
 	ctrlC   time.Time
 	dialog  *dialog
 	flashed time.Time
@@ -66,20 +70,19 @@ type App struct {
 	view      tea.View
 	last      *canvas.Canvas
 	sel       selection
+	picking   bool // the mouse button that chose a tile is still down
 
 	sess    *session.Session
-	unsaved bool
+	held    *session.Held
+	others  []session.Tile // of agents this version does not know
 	saver   *saver
+	saving  bool // saveMsg is on its way
+	errands *errands
 }
 
 type (
-	tickMsg  struct{}
-	usageMsg map[string]omarchy.Usage
-	treesMsg struct {
-		trees map[*pane]worktree.Tree
-		root  string
-		err   error
-	}
+	tickMsg    struct{}
+	usageMsg   map[string]omarchy.Usage
 	restartMsg struct {
 		p   *pane
 		gen int
@@ -88,14 +91,17 @@ type (
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
-	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}}
+	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after}
 	var removed []string
-	a.env, removed = provider.Env(o.Config.UseAPIKeys)
+	a.env, removed = agents.Env(o.Config.UseAPIKeys)
 	if len(removed) > 0 {
 		o.Notices = append(o.Notices, "Not using "+strings.Join(removed, ", ")+", so you are not billed by the API. The setting use_api_keys changes this.")
 		a.opt.Notices = o.Notices
 	}
 	var err error
+	if a.cfg.Leader, err = leaderKey(o.Config.Leader); err != nil {
+		return nil, err
+	}
 	if a.keys, err = bindings(o.Config); err != nil {
 		return nil, err
 	}
@@ -120,27 +126,29 @@ func New(o Options) (*App, error) {
 // restore puts back what a saved session had.
 func (a *App) restore() {
 	for _, t := range a.sess.Tiles {
-		for _, p := range a.panes {
-			if p.Key != t.Provider {
-				continue
+		i := slices.IndexFunc(a.panes, func(p *pane) bool { return p.Key == t.Provider })
+		if i < 0 {
+			a.others = append(a.others, t)
+			a.opt.Notices = append(a.opt.Notices, "This session also has a tile for "+textsafe.Line(t.Provider)+", which this version does not know. It is kept, but not shown.")
+			continue
+		}
+		p := a.panes[i]
+		p.id, p.used, p.latest = t.ID, t.Used, t.Used && t.ID == ""
+		p.cli = p.Start == nil || t.View == "cli"
+		if t.Model != "" {
+			p.want, p.model = t.Model, t.Model
+		}
+		if t.Tree != nil {
+			tr := *t.Tree
+			p.tree = &tr
+		}
+		for _, e := range t.Log {
+			if e.State == "running" {
+				e.State = "failed"
 			}
-			p.id, p.used, p.latest = t.ID, t.Used, t.Used && t.ID == ""
-			p.cli = p.Start == nil || t.View == "cli"
-			if t.Model != "" {
-				p.want, p.model = t.Model, t.Model
-			}
-			if t.Tree != nil {
-				tr := *t.Tree
-				p.tree = &tr
-			}
-			for _, e := range t.Log {
-				if e.State == "running" {
-					e.State = "failed"
-				}
-				p.log = append(p.log, &entry{Entry: e})
-				if e.Kind == "you" {
-					a.edit.Remember(e.Text)
-				}
+			p.log = append(p.log, &entry{Entry: e})
+			if e.Kind == "you" {
+				a.edit.Remember(e.Text)
 			}
 		}
 	}
@@ -153,7 +161,7 @@ func (a *App) Init() tea.Cmd {
 	cmds := []tea.Cmd{a.usage()}
 	switch {
 	case a.dir == "":
-		a.pickFolder()
+		cmds = append(cmds, a.pickFolder())
 	default:
 		cmds = append(cmds, a.enter())
 	}
@@ -187,98 +195,26 @@ func (a *App) enter() tea.Cmd {
 
 // begin starts the agents, first making each one a copy of the project.
 func (a *App) begin() tea.Cmd {
-	resumed := a.sess != nil
-	if !resumed {
+	if a.sess == nil {
 		a.sess = session.New(a.dir)
+		var err error
+		if a.held, err = session.Lock(a.sess.ID); err != nil {
+			a.opt.Notices = append(a.opt.Notices, "This window could not mark its session as open, so don't run "+brand.Name+" clean while it is. "+err.Error())
+		}
 	}
 	for _, n := range a.opt.Notices {
 		a.pane().say(n)
 	}
+	a.opt.Notices = nil
+	copies := a.cfg.Worktrees && len(a.panes) > 1
 	for _, p := range a.panes {
 		p.dir, p.state = a.dir, waiting
+		copies = copies || p.tree != nil
 	}
-	if len(a.panes) == 1 && a.panes[0].tree == nil {
-		return a.start(a.panes[0])
+	if copies {
+		return a.planCopies()
 	}
-	if !a.cfg.Worktrees {
-		return a.startAll()
-	}
-	dir, id := a.dir, a.sess.ID
-	have := map[*pane]*worktree.Tree{}
-	for _, p := range a.panes {
-		have[p] = p.tree
-	}
-	panes := slices.Clone(a.panes)
-	return func() tea.Msg { return makeTrees(dir, id, panes, have) }
-}
-
-func makeTrees(dir, id string, panes []*pane, have map[*pane]*worktree.Tree) treesMsg {
-	m := treesMsg{trees: map[*pane]worktree.Tree{}, root: worktree.Root(dir)}
-	if m.root == "" {
-		return m
-	}
-	base := ""
-	for _, p := range panes {
-		if t := have[p]; t != nil && t.Exists() {
-			m.trees[p] = *t
-			continue
-		}
-		if base == "" {
-			if base, m.err = worktree.Start(m.root); m.err != nil {
-				return m
-			}
-		}
-		if t := have[p]; t != nil {
-			if m.err = t.Remove(false); m.err != nil {
-				return m
-			}
-		}
-		t, err := worktree.Create(m.root, base, config.DataDir(), id, p.Key)
-		if err != nil {
-			m.err = err
-			return m
-		}
-		m.trees[p] = t
-	}
-	return m
-}
-
-func (a *App) onTrees(m treesMsg) tea.Cmd {
-	for p, t := range m.trees {
-		p.tree = &t
-		p.dir = t.Path
-		if rel, err := filepath.Rel(m.root, a.dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
-			if in := filepath.Join(t.Path, rel); isDir(in) {
-				p.dir = in
-			}
-		}
-	}
-	a.save()
-	if m.err != nil {
-		a.pane().fail("git could not make a copy for every agent, so only one starts by itself. " + m.err.Error())
-	}
-	if m.root != "" && m.err == nil {
-		return a.startAll()
-	}
-	// No copies: the agents would share the folder. Start one and ask about
-	// the others.
-	var cmds []tea.Cmd
-	first := true
-	for _, p := range a.panes {
-		switch {
-		case p.tree != nil:
-			cmds = append(cmds, a.start(p))
-		case first:
-			first = false
-			cmds = append(cmds, a.start(p))
-		default:
-			p.state = held
-			if m.err != nil {
-				p.why = "Another agent already works in this folder, and both would change the same files."
-			}
-		}
-	}
-	return tea.Batch(cmds...)
+	return tea.Batch(a.startAll(), a.lookForOthers())
 }
 
 func (a *App) startAll() tea.Cmd {
@@ -287,6 +223,25 @@ func (a *App) startAll() tea.Cmd {
 		cmds = append(cmds, a.start(p))
 	}
 	return tea.Batch(cmds...)
+}
+
+// lookForOthers warns when another window has agents in this same folder.
+func (a *App) lookForOthers() tea.Cmd {
+	dir, id, p := a.dir, a.sess.ID, a.pane()
+	return func() tea.Msg {
+		all, _ := session.List()
+		for _, s := range all {
+			if s.Dir != dir || s.ID == id || slices.ContainsFunc(s.Tiles, func(t session.Tile) bool { return t.Tree != nil }) {
+				continue
+			}
+			held, err := session.Lock(s.ID)
+			if errors.Is(err, session.ErrOpen) {
+				return noteMsg{p, "Another window also has an agent working directly in this folder. They can change the same files.", true}
+			}
+			held.Release()
+		}
+		return nil
+	}
 }
 
 // usage reads the limits Omarchy collected, now and once a minute.
@@ -309,11 +264,15 @@ func (a *App) usage() tea.Cmd {
 func (a *App) onUsage(m usageMsg) tea.Cmd {
 	for _, p := range a.panes {
 		if u, ok := m[p.Key]; ok && u.At.After(p.limitsAt) {
-			p.limits, p.limitsAt = u.Windows, u.At
+			p.limits, p.limitsAt, p.limitsOld = u.Windows, u.At, u.Stale
 		}
 	}
 	again := a.usage()
-	return tea.Tick(time.Minute, func(time.Time) tea.Msg { return again() })
+	return a.after(time.Minute, again)
+}
+
+func after(d time.Duration, m func() tea.Msg) tea.Cmd {
+	return tea.Tick(d, func(time.Time) tea.Msg { return m() })
 }
 
 // flash shows a message under the prompt for a few seconds.
@@ -327,15 +286,20 @@ const tick = 120 * time.Millisecond
 
 // tickIfNeeded keeps the clock running only while something moves.
 func (a *App) tickIfNeeded() tea.Cmd {
-	need := a.flashText != "" || a.anyWorking()
-	if k := a.pane().ask(); k != nil && !need {
-		need = time.Since(k.shown) < 2*pauseFor
+	every := time.Duration(0)
+	for _, p := range a.panes {
+		if p.state == starting {
+			every = time.Second // only to say when it takes too long
+		}
 	}
-	if !need || a.ticking {
+	if a.flashText != "" || a.anyWorking() {
+		every = tick
+	}
+	if every == 0 || a.ticking {
 		return nil
 	}
 	a.ticking = true
-	return tea.Tick(tick, func(time.Time) tea.Msg { return tickMsg{} })
+	return a.after(every, func() tea.Msg { return tickMsg{} })
 }
 
 // Update handles one message.
@@ -378,33 +342,51 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.onEvents(m)
 	case tileMsg:
 		return a.onTile(m)
-	case treesMsg:
-		return a.onTrees(m)
+	case errandMsg:
+		return a.update(a.errands.take(m.n))
+	case planMsg:
+		return a.onPlan(m)
+	case copiesMsg:
+		return a.onCopies(m)
+	case foldersMsg:
+		a.onFolders(m)
 	case usageMsg:
 		return a.onUsage(m)
 	case restartMsg:
 		if m.gen == m.p.gen {
 			return a.start(m.p)
 		}
+	case saveMsg:
+		a.saving = false
+		a.save()
 	case noteMsg:
 		if m.bad {
 			m.p.fail(m.text)
 		} else {
 			m.p.say(m.text)
 		}
-	case flashMsg:
-		a.flash(string(m))
+	case modeMsg:
+		m.p.chosen = ""
+		m.p.fail("The mode did not change: " + m.err.Error())
+	case modelMsg:
+		m.p.refused("", m.err.Error())
 	case changesMsg:
 		return a.onChanges(m)
 	case keptMsg:
-		a.onKept(m)
+		return a.onKept(m)
 	case giftMsg:
 		return a.onGift(m)
+	case countMsg:
+		return a.onCount(m)
+	case quietMsg:
+		return a.onQuiet(m)
+	case lossMsg:
+		return a.onLoss(m)
+	case freshMsg:
+		return a.onFresh(m)
 	}
 	return nil
 }
-
-type flashMsg string
 
 // relayout works out where everything goes and tells the CLI tiles.
 func (a *App) relayout() {
@@ -444,16 +426,15 @@ func (a *App) setFocus(window bool, i int) {
 	if window {
 		now.bell = false
 	}
-	if k := now.ask(); was != now && k != nil {
-		k.shown = time.Time{} // start its pause again
-	}
 }
 
 // syncSecret hides what is typed while it answers a secret question. If the
-// question goes away, so does the text: it must not end up in a message.
+// question goes away, so does the text: it must not end up in a message. A
+// message that was begun before the question came stays readable, until the
+// person empties the prompt.
 func (a *App) syncSecret() {
-	k := a.pane().ask()
-	want := k != nil && k.question != nil && k.open && k.question.Items[k.item].Secret && !a.all
+	k := a.asking()
+	want := k != nil && k.now() != nil && k.now().Secret && (a.edit.secret || a.edit.Empty())
 	if a.edit.secret && !want {
 		a.edit.Clear()
 	}

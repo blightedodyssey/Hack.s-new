@@ -9,8 +9,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -34,6 +36,14 @@ type model struct {
 	*httptest.Server
 	mu    sync.Mutex
 	lines []line
+	last  string // the last request of the conversation
+}
+
+// heard counts a text in the last request, which holds the conversation.
+func (m *model) heard(text string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return strings.Count(m.last, text)
 }
 
 func (m *model) will(l ...line) {
@@ -62,6 +72,7 @@ func (m *model) answer(w http.ResponseWriter, r *http.Request) {
 		return
 	case len(body.Tools) > 0: // the conversation, and not a question about its title
 		m.mu.Lock()
+		m.last = string(b)
 		if len(m.lines) > 0 {
 			l = m.lines[0]
 			if l.status != 400 { // Claude Code sends a refused request again, in simpler forms
@@ -273,6 +284,46 @@ func TestRealStopAtAnyTime(t *testing.T) {
 	_ = r.Send("still there?")
 	if ev, end := r.end(t); last(ev) != "fine" || count[provider.TurnStarted](ev) != 1 || end != (provider.TurnEnded{}) {
 		t.Errorf("%q, %+v", last(ev), end)
+	}
+}
+
+// When the computer goes down during the first answer, the conversation can
+// still be opened with the id that was known at that moment.
+func TestRealKilledInTheFirstTurn(t *testing.T) {
+	r, m := realClaude(t)
+	pid := filepath.Join(t.TempDir(), "pid")
+	o := r.o
+	o.Command = filepath.Join(filepath.Dir(pid), "claude")
+	real, _ := exec.LookPath(r.o.Command)
+	if err := os.WriteFile(o.Command, []byte("#!/bin/sh\necho $$ >> "+pid+"\nexec '"+real+"' \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r = open(t, o)
+	faketest.Next[provider.Ready](t, r)
+	m.will(line{text: strings.Repeat("word ", 90), slow: true})
+	_ = r.Send("remember the plugh")
+	for end := time.Now().Add(10 * time.Second); r.ID() == ""; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the id never came")
+		}
+	}
+	time.Sleep(500 * time.Millisecond) // it saves the prompt about 100 ms later
+	b, _ := os.ReadFile(pid)
+	for _, n := range strings.Fields(string(b)) {
+		n, _ := strconv.Atoi(n)
+		_ = syscall.Kill(n, syscall.SIGKILL)
+	}
+	faketest.Next[provider.Exited](t, r)
+	o.Resume = r.ID()
+	r = open(t, o)
+	faketest.Next[provider.Ready](t, r)
+	m.will(line{text: "fine"})
+	_ = r.Send("still there?")
+	if ev, end := r.end(t); last(ev) != "fine" || end != (provider.TurnEnded{}) {
+		t.Errorf("%q, %+v", last(ev), end)
+	}
+	if m.heard("remember the plugh") == 0 {
+		t.Error("Claude forgot the first prompt")
 	}
 }
 

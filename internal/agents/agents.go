@@ -41,6 +41,10 @@ type Agent struct {
 	// is nil if the agent does not take one.
 	NewID func() string
 
+	// AutoMeans tells the person what auto mode lets this agent do, before
+	// they turn it on.
+	AutoMeans string
+
 	// Login, Logout and Status are arguments of the official tool. They are
 	// nil when those only exist inside the agent's own screen. Status must
 	// end with code 0 when signed in.
@@ -76,8 +80,9 @@ var All = []Agent{
 			provider.Ask:  {"--permission-mode", "default"},
 			provider.Auto: {"--permission-mode", "auto"},
 		},
-		NewID: claude.NewID,
-		Login: []string{"auth", "login", "--claudeai"}, Logout: []string{"auth", "logout"}, Status: []string{"auth", "status"},
+		AutoMeans: "Claude Code's own automatic reviewer looks at commands and edits and decides about them instead of you.",
+		NewID:     claude.NewID,
+		Login:     []string{"auth", "login", "--claudeai"}, Logout: []string{"auth", "logout"}, Status: []string{"auth", "status"},
 		Gone: "No conversation found",
 		APIKeys: []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
 			"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"},
@@ -87,16 +92,21 @@ var All = []Agent{
 		Key: "chatgpt", Name: "ChatGPT", Command: "codex", Usage: "codex", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(codex.Start(o)) },
 		Args: func(c CLI) []string {
+			a := codex.CLIArgs(c.Resume, c.Model, c.Mode)
 			if c.Resume == "" && c.Used {
-				return append([]string{"resume", "--last"}, codex.CLIArgs("", c.Model, c.Mode)...)
+				a = append([]string{"resume", "--last"}, a...)
 			}
-			return codex.CLIArgs(c.Resume, c.Model, c.Mode)
+			// Otherwise the work is done by a server that all Codex windows
+			// share. Closing the tile that started it would stop the others,
+			// and a server from elsewhere may have an API key.
+			return append(a, "--no-daemon")
 		},
 		Modes: map[provider.Mode][]string{
 			provider.Ask:  {"--ask-for-approval", "on-request", "--sandbox", "read-only", "-c", `approvals_reviewer="user"`},
 			provider.Auto: {"--ask-for-approval", "on-request", "--sandbox", "workspace-write", "-c", `approvals_reviewer="auto_review"`},
 		},
-		Login: []string{"login"}, Logout: []string{"logout"}, Status: []string{"login", "status"},
+		AutoMeans: "ChatGPT then changes files in its folder and in /tmp, and runs commands there, without a question or a review. Codex's own automatic reviewer only decides about steps that need more, such as the network.",
+		Login:     []string{"login"}, Logout: []string{"logout"}, Status: []string{"login", "status"},
 		Gone:    "No saved session found",
 		APIKeys: []string{"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"},
 		Missing: "Install Codex from the Omarchy menu: Install > AI > CLI.",
@@ -145,10 +155,12 @@ func Env(keepKeys bool) (env, removed []string) {
 			keys = append(keys, a.APIKeys...)
 		}
 	}
-	return provider.EnvWithout(keys)
+	env, removed = provider.EnvWithout(keys)
+	// Claude Code can move a conversation to a background service that all
+	// its windows share. That would go on unseen in a tile's copy, or stop
+	// the other windows when the tile closes.
+	return append(env, "CLAUDE_CODE_DISABLE_AGENT_VIEW=1"), removed
 }
-
-func init() { provider.Env = Env }
 
 // Rules are the settings each agent allows.
 func Rules() []config.Rule {

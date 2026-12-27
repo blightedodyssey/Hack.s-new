@@ -5,7 +5,8 @@
 // program does keep is the environment it was started with. Every tool gets a
 // mark there that nothing else has, and whatever carries the mark ends with
 // the tool. A program that was given an empty environment has no mark, and is
-// left alone.
+// left alone. So is a web browser: a tool opens it to sign the person in, and
+// from then on it is theirs, with everything else they have open in it.
 package procs
 
 import (
@@ -14,6 +15,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -47,7 +50,9 @@ func Mark(cmd *exec.Cmd) *Tool {
 	id := rand.Text()
 	// harness can itself run inside a tile. Then the outer mark stays too.
 	outer := os.Getenv(variable)
-	cmd.Env = append(cmd.Env, variable+"="+strings.TrimSpace(outer+" "+id))
+	// Clip, because tiles that start together are given the same list. Without
+	// it each would write its mark over the one before.
+	cmd.Env = append(slices.Clip(cmd.Env), variable+"="+strings.TrimSpace(outer+" "+id))
 	return &Tool{cmd, []byte(id)}
 }
 
@@ -100,10 +105,45 @@ func (t *Tool) signal(sig syscall.Signal) bool {
 		}
 		// Read this after the handle was made: if the number has changed
 		// hands in between, the mark is not there.
-		if env, _ := os.ReadFile(dir + "/environ"); bytes.Contains(env, t.id) {
+		if env, _ := os.ReadFile(dir + "/environ"); bytes.Contains(env, t.id) && !t.inBrowser(pid) {
 			found = p.Signal(sig) == nil || found
 		}
 		_ = p.Release()
 	}
 	return found
+}
+
+// inBrowser reports whether a process is the person's browser or part of it.
+func (t *Tool) inBrowser(pid int) bool {
+	for range 50 {
+		if pid <= 1 || t.cmd.Process != nil && pid == t.cmd.Process.Pid {
+			break
+		}
+		dir := "/proc/" + strconv.Itoa(pid)
+		exe, _ := os.Readlink(dir + "/exe")
+		line, _ := os.ReadFile(dir + "/cmdline")
+		if browser(exe, string(line)) {
+			return true
+		}
+		stat, _ := os.ReadFile(dir + "/stat")
+		// The name in front can hold anything, also spaces and brackets.
+		f := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
+		if len(f) < 2 {
+			break
+		}
+		pid, _ = strconv.Atoi(f[1])
+	}
+	return false
+}
+
+var (
+	browsers = regexp.MustCompile(`^(chrome|chromium|firefox|brave|vivaldi|opera|msedge|zen|librewolf|helium|floorp|waterfox|qutebrowser|epiphany)(-(stable|beta|dev|bin|browser|esr|nightly))*$`)
+	// The parts of a browser, and one that a program drives. That is a helper
+	// like any other. Chromium can put spaces between its options.
+	notMain = regexp.MustCompile(`[\x00 ]--?(type=|contentproc|headless|remote-debugging|enable-automation|test-type|marionette|juggler)`)
+)
+
+// browser reports whether a program is a browser with a window for a person.
+func browser(exe, line string) bool {
+	return browsers.MatchString(strings.TrimSuffix(filepath.Base(exe), " (deleted)")) && !notMain.MatchString(line)
 }

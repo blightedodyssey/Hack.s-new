@@ -80,18 +80,33 @@ func TestLayoutOnTheLaptop(t *testing.T) {
 }
 
 func TestBindings(t *testing.T) {
-	good := config.Config{Leader: "ctrl+]"}
-	if k, err := bindings(good); err != nil || k["z"] != "zoom" {
+	if k, err := bindings(config.Config{}); err != nil || k["z"] != "zoom" {
 		t.Fatal(k, err)
 	}
-	for _, c := range []config.Config{
-		{Leader: "a"}, {Leader: ""},
-		{Leader: "ctrl+]", Keys: map[string]string{"zoom": "a"}},
-		{Leader: "ctrl+]", Keys: map[string]string{"zoom": "3"}},
-		{Leader: "ctrl+]", Keys: map[string]string{"zooom": "x"}},
+	for _, c := range []map[string]string{
+		{"zoom": "a"}, {"zoom": "3"}, {"zooom": "x"}, {"zoom": "ff"}, {"zoom": "ctl+x"}, {"zoom": "ctrl+"}, {"zoom": "ctrl+ctrl+x"},
 	} {
-		if _, err := bindings(c); err == nil {
-			t.Errorf("%+v was taken", c)
+		if _, err := bindings(config.Config{Keys: c}); err == nil {
+			t.Errorf("%v was taken", c)
+		}
+	}
+	k, err := bindings(config.Config{Keys: map[string]string{"zoom": "F5", "keep": "Shift+Ctrl+X", "mode": "+", "help": "é"}})
+	if err != nil || k["f5"] != "zoom" || k["ctrl+shift+x"] != "keep" || k["+"] != "mode" || k["é"] != "help" {
+		t.Error(k, err)
+	}
+}
+
+func TestLeader(t *testing.T) {
+	for name, want := range map[string]string{
+		"ctrl+]": "ctrl+]", "Ctrl+]": "ctrl+]", " CTRL+G ": "ctrl+g", "alt+space": "alt+space", "Shift+Ctrl+a": "ctrl+shift+a", "f12": "f12", "ctrl++": "ctrl++",
+	} {
+		if got, err := leaderKey(name); err != nil || got != want {
+			t.Errorf("%q is %q, %v", name, got, err)
+		}
+	}
+	for _, name := range []string{"", "a", "f", "shift+a", "ctl+x", "ctrl+", "ctrl", "ctrl+c", "Ctrl+C", "ctrl+xy", "tab", "ctrl+ ", "+"} {
+		if got, err := leaderKey(name); err == nil {
+			t.Errorf("%q was taken as %q", name, got)
 		}
 	}
 }

@@ -227,7 +227,3 @@ func EnvWithout(keys []string) (env, removed []string) {
 	}
 	return append(env, "TERM=xterm-256color", "COLORTERM=truecolor"), removed
 }
-
-// Env is agents.Env, set there. It only exists until the window and the
-// command call agents.Env themselves.
-var Env func(keepKeys bool) (env, removed []string)

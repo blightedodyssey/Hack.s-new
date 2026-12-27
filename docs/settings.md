@@ -8,6 +8,7 @@ theme = "harness"       # or "omarchy", to follow your Omarchy theme
 tiles = ["claude", "chatgpt", "antigravity"]
 worktrees = true        # false: all agents work in your folder itself
 use_api_keys = false    # true: tools see API keys such as ANTHROPIC_API_KEY, and may bill them
+                        # An address such as ANTHROPIC_BASE_URL is always passed on
 projects = ["~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"]  # where to look when no folder is given
 
 [tools.claude]
@@ -28,14 +29,18 @@ command = "agy"         # this one only has its own CLI, so it has no view, mode
 zoom = "f"              # any name from the table below
 ```
 
+A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The leader needs Ctrl or Alt, or has to be a function key, because plain keys belong to the text you type. Names that no terminal can send, and two actions on one key, stop harness with a message too.
+
 ## Modes
 
 | Mode | Claude | ChatGPT |
 |---|---|---|
-| `ask` | Asks before edits and commands. Commands that only read may run without a question. | The same in the built-in view. In its own CLI, a read-only sandbox makes it ask before it changes anything. |
-| `auto` | Claude Code's own automatic reviewer decides. | Codex's own automatic reviewer decides. |
+| `ask` | Asks before edits and commands. Commands that only read may run without a question. | Looks around without a question, inside a sandbox that can only read. Asks before it changes a file, uses the network or leaves that sandbox. A command you say yes to may run outside the sandbox. |
+| `auto` | Claude Code's own reviewer looks at each action and decides. | Changes files in its folder and in `/tmp`, and runs commands there, without a question or a review. Codex's own reviewer only decides about steps that need more, such as the network. |
 
-harness passes the mode every time it starts a tool, so a looser setting in the tool itself does not apply.
+- harness passes the mode every time it starts a tool, and to ChatGPT with every message, so another default in the tool's own settings does not apply. If Claude Code changes its mode by itself, harness puts it back and tells you.
+- **Rules you saved in a tool's own settings still count**, in both modes. A command that Claude Code or Codex was once told to always allow (for Codex in `~/.codex/rules`) runs without a question here too.
+- Claude takes on a new mode at once, ChatGPT with its next turn. Until then the tile shows the old one. Esc stops the turn.
 
 ## Keys after the leader
 
@@ -56,6 +61,7 @@ harness passes the mode every time it starts a tool, so a looser setting in the 
 | `expand` | `e` | Show more or less detail in the log |
 | `new` | `n` | Start a new conversation |
 | `restart` | `r` | Restart the tool, keeping the conversation |
+| `fresh` | `u` | Give this agent a fresh copy of your folder |
 | `wider` | `>` | Make this tile larger. Right and down do the same |
 | `narrower` | `<` | Make this tile smaller. Left and up do the same |
 | `even` | `=` | Make all tiles the same size |
@@ -72,8 +78,22 @@ harness passes the mode every time it starts a tool, so a looser setting in the 
 | Shift+Enter, Alt+Enter, Ctrl+J | New line |
 | Up, Down | Earlier messages |
 | PgUp, PgDn | Scroll the tile, or a long question |
-| Esc | Stop the agent |
-| `y`, `n`, `s` | Yes, no, or yes for this session. Only when the prompt is empty, the question is on screen in full and has been there for a moment |
+| Esc | Stop the agent. When it isn't working: take back a message that waits |
+
+## Answering a question
+
+An answer is typed into the prompt and sent with Enter, so no single key can approve anything.
+
+| Answer | What it does |
+|---|---|
+| `y` or `yes` | Yes, once |
+| `n` or `no` | No |
+| `s` | Yes, and the same again for this session without asking. The box says what that covers: for an edit by Claude, more edits and new files in that agent's folder, but not deleting or moving. For a command, only what it names. Not every question offers it |
+| a number, or your own words | Answers a question that is not about permission |
+
+- A yes only counts when all of the command or change has been on your screen. Scroll with PgDn or the wheel. A no always counts.
+- An answer that comes within a moment of the question appearing does not count, because it was probably meant for something else. The same text counts when you press Enter again.
+- Anything else you write is a message for the agent, and waits until it is done.
 
 ## Files
 
@@ -82,5 +102,8 @@ harness passes the mode every time it starts a tool, so a looser setting in the 
 | `~/.config/harness/config.toml` | Settings |
 | `~/.local/share/harness/sessions` | Saved sessions, readable only by you. They hold your conversations |
 | `~/.local/share/harness/worktrees` | The agents' copies of your projects |
+| `~/.local/share/harness/sessions/ID.lock` | Shows that a window has the session open. It is empty |
 | `~/.local/share/harness/trusted.json` | Folders you said you trust |
-| `refs/harness/…` in your repository | Keeps the state of a copy after you kept its changes. `harness clean` removes it with the copy |
+| Branches `harness/…` in your repository | One for each copy. If you have a branch called `harness`, they are `harness-copy/…` |
+| `refs/harness/base/…` in your repository | Protects the starting point of each copy. `harness clean` removes it with the copy |
+| `refs/harness/before-keep/…` in your repository | Your files as they were, only while changes are put into your folder |

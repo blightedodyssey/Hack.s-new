@@ -3,10 +3,9 @@ package session
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
-
-	"github.com/blightedodyssey/hack.s/internal/config"
 )
 
 func TestSaveAndLoad(t *testing.T) {
@@ -44,19 +43,58 @@ func TestSaveAndLoad(t *testing.T) {
 	if Latest("/elsewhere") != nil {
 		t.Error("found a session for another folder")
 	}
-	// A damaged file, or a stray one, must not get in the way.
-	_ = os.WriteFile(path(n.ID), []byte(`{"id": "x", "tiles": [{`), 0o600)
-	_ = os.WriteFile(filepath.Join(config.DataDir(), "sessions", "notes.json"), []byte("{}"), 0o600)
-	if l := List(); len(l) != 1 || l[0].ID != s.ID {
-		t.Errorf("%+v", l)
-	}
-	if _, err := Load(n.ID); err == nil {
-		t.Error("a damaged session loaded")
-	}
 	for _, bad := range []string{"../../etc/passwd", "", "20261227-120000-abcd/../x"} {
 		if _, err := Load(bad); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}
+	}
+}
+
+// What can't be read is named, because its copies can hold work. It must not
+// get in the way of the others.
+func TestFilesThatCannotBeRead(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	if l, bad := List(); len(l) != 0 || len(bad) != 0 {
+		t.Errorf("%v %v", l, bad)
+	}
+	good := New("/home/me/app")
+	if err := good.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path(good.ID)); !strings.HasPrefix(string(b), `{"version":1,`) {
+		t.Errorf("%s", b)
+	}
+	put := func(name, text string) {
+		if err := os.WriteFile(filepath.Join(folder(), name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("20250101-000000-aaaa.json", `{"dir": "/old", "tiles": [{"provider": "claude", "mode": "ask"}]}`) // before there was a number
+	put("20250101-000000-bbbb.json", `{"version": 2, "dir": {"path": "/new"}, "tiles": "others"}`)
+	put("20250101-000000-cccc.json", `{"dir": "/cut", "tiles": [{`)
+	put("20250101-000000-dddd.json", `null`)
+	put("20250101-000000-eeee.json", `{"dir": 5}`)
+	put("notes.json", `{}`)
+	list, bad := List()
+	if len(list) != 2 || list[0].ID != good.ID || list[1].Dir != "/old" {
+		t.Errorf("%+v", list)
+	}
+	want := map[string]string{"bbbb": "newer version of harness", "cccc": "damaged", "dddd": "names no folder", "eeee": "damaged"}
+	for _, b := range bad {
+		id := strings.TrimSuffix(filepath.Base(b.Path), ".json")
+		if w := want[id[len(id)-4:]]; w == "" || !strings.Contains(b.Err.Error(), w) {
+			t.Errorf("%s: %v, want %q", b.Path, b.Err, w)
+		}
+		if _, err := Load(id); err == nil {
+			t.Errorf("%s loaded", id)
+		}
+	}
+	if len(bad) != len(want) {
+		t.Errorf("%+v", bad)
+	}
+	// JSON can't hold this name, so opening it again would never work.
+	if err := New("/home/me/caf\xe9").Save(); err == nil || !strings.Contains(err.Error(), "Rename it") {
+		t.Errorf("%v", err)
 	}
 }
 
@@ -71,8 +109,13 @@ func TestTrust(t *testing.T) {
 	if !Trusted("/a") || Trusted("/a/b") || Trusted("/") {
 		t.Error("trust must cover exactly the folder that was asked about")
 	}
-	_ = os.WriteFile(trustPath(), []byte("garbage"), 0o600)
-	if Trusted("/a") {
-		t.Error("a damaged file must not grant trust")
+	for _, text := range []string{"garbage", "null", "", `{"/a": 5}`} {
+		_ = os.WriteFile(trustPath(), []byte(text), 0o600)
+		if Trusted("/a") {
+			t.Errorf("a file with %q must not grant trust", text)
+		}
+		if err := Trust("/b"); err != nil || !Trusted("/b") {
+			t.Errorf("a file with %q is in the way: %v", text, err)
+		}
 	}
 }

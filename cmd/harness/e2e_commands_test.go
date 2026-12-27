@@ -1,0 +1,124 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Help, and looking after sessions, work whatever is wrong with the settings.
+func TestBrokenSettings(t *testing.T) {
+	w := newWorld(t).project().config("[tools.claude]\nmode = \"aks\"\n")
+	for args, want := range map[string]string{
+		"help":           "side by side",
+		"--help":         "side by side",
+		"version":        "harness ",
+		"sessions":       "No saved sessions.",
+		"clean":          "Nothing is left over.",
+		"clean --help":   "side by side",
+		"claude --help":  "side by side",
+		"login -h":       "side by side",
+		"clean --force":  "takes nothing after it",
+		"sessions x":     "takes nothing after it",
+		"status --watch": "takes nothing after it",
+		"status":         "aks",
+		".":              "aks",
+	} {
+		if out := w.command(strings.Fields(args)...); !strings.Contains(out, want) {
+			t.Errorf("%q: %s", args, out)
+		}
+	}
+}
+
+// The settings may be written like the documents write them.
+func TestLeaderAsWritten(t *testing.T) {
+	w := newWorld(t).project().config("leader = \"Ctrl+G\"\n[keys]\nzoom = \"F\"\n")
+	s := w.open(200, 50, "claude", ".")
+	s.wait("ready", "Ctrl+G then")
+	s.Press("ctrl+g", "?")
+	s.wait("Press Ctrl+G, let go, then:")
+	s.Press("esc")
+	s.settled()
+	s.Press("ctrl+g", "q")
+	s.ended()
+}
+
+// A key that can never be pressed stops the start, with a word on which.
+func TestDeadKeys(t *testing.T) {
+	for text, want := range map[string]string{
+		"leader = \"ctl+x\"\n":         "ctl+x",
+		"[keys]\nzoom = \"shfit+z\"\n": "shfit+z",
+		"[keys]\nzoom = \"k\"\n":       "keep",
+	} {
+		w := newWorldIn(t).project().config(text)
+		if out := w.run(200, 50, ".").ended(); !strings.Contains(out, want) {
+			t.Errorf("%s: %s", text, out)
+		}
+	}
+}
+
+// One sign-in that is cancelled does not keep the others from being offered.
+func TestLoginGoesOn(t *testing.T) {
+	w := newWorld(t, "FAKE_SIGNED_OUT=1").project()
+	bad := filepath.Join(w.home, "bad-claude")
+	w.put(bad, "#!/bin/sh\nexit 1\n")
+	if err := os.Chmod(bad, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.config("[tools.claude]\ncommand = \"" + bad + "\"\n[tools.antigravity]\ncommand = \"/nowhere/agy\"\n")
+	cmd := exec.Command(binary, "login")
+	cmd.Dir, cmd.Env = w.app, w.env
+	b, err := cmd.CombinedOutput()
+	out := string(b)
+	if err == nil {
+		t.Error("it ends as if all had worked")
+	}
+	for _, want := range []string{"did not finish", "ChatGPT: opening its own sign-in", "Signing in with the stand-in", "Antigravity: not installed", "did not work for Claude"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in: %s", want, out)
+		}
+	}
+	if strings.Contains(out, "harness antigravity") {
+		t.Errorf("it points to a tool that is not installed: %s", out)
+	}
+}
+
+// A session from a newer version can have an agent this one does not know.
+// It is said, and its part of the session is kept.
+func TestUnknownAgentIsKept(t *testing.T) {
+	w := newWorld(t).project()
+	s := w.open(200, 50)
+	s.wait("ready", where)
+	s.say("hello")
+	s.wait("You said: hello")
+	s.quit()
+	file, _ := filepath.Glob(filepath.Join(w.home, ".local/share/harness/sessions/*.json"))
+	if len(file) != 1 {
+		t.Fatalf("%v", file)
+	}
+	text := strings.Replace(w.read(file[0]), `"provider":"chatgpt"`, `"provider":"goose"`, 1)
+	if !strings.Contains(text, "goose") {
+		t.Fatalf("%s", text)
+	}
+	w.put(file[0], text)
+	s = w.run(200, 50, "resume")
+	s.wait("You said: hello", "goose")
+	s.say("more")
+	s.wait("You said: more")
+	s.quit()
+	if !strings.Contains(w.read(file[0]), `"goose"`) {
+		t.Error("the unknown agent's part is gone")
+	}
+	// One that can't be read at all is named.
+	w.put(file[0], "{ half")
+	for _, c := range []string{"sessions", "clean"} {
+		if out := w.command(c); !strings.Contains(out, "Can't be read: ") {
+			t.Errorf("%s: %s", c, out)
+		}
+	}
+	if w.read(file[0]) != "{ half" {
+		t.Error("the unreadable session was touched")
+	}
+}

@@ -21,8 +21,9 @@ type dialog struct {
 	// just closes.
 	cancel func() tea.Cmd
 	// find, if set, makes the list narrow down to what is typed.
-	find func(text string) []choice
-	text editor
+	find  func(text string) []choice
+	known []choice // what find looks through
+	text  editor
 
 	scroll, top int
 	bodyRows    int
