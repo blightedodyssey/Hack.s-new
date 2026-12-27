@@ -229,6 +229,24 @@ func (t Tree) Exists() bool {
 	return isDir(t.Path) && lockedBy(gitFile(t.Path)) != unfinished
 }
 
+// Left reports whether anything of the copy is there. Without a folder that
+// can still be its branch, when git was stopped or the folder was deleted.
+func (t Tree) Left() bool {
+	if isDir(t.Path) {
+		return true
+	}
+	r, err := open(t.Root)
+	if err != nil {
+		return false
+	}
+	for _, ref := range []string{"refs/heads/" + t.Branch, t.ref()} {
+		if at, _ := r.resolve(ref); at != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // unfinished is the reason git gives for locking a copy it is still making.
 const unfinished = "initializing"
 

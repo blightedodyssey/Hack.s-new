@@ -81,7 +81,9 @@ func (t Tree) Loss() Loss {
 	if !known {
 		c = r
 	}
-	c.dir = t.Root // the copy's folder can be gone
+	// The copy's folder can be gone, and the folders above it.
+	c = c.with("GIT_WORK_TREE=" + t.Root)
+	c.dir = t.Root
 	if l.Commits, err = t.commits(c, known); l.Err == nil {
 		l.Err = err
 	}
