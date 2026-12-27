@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/blightedodyssey/hack.s/internal/fake/skip"
 )
 
 // start runs a script as a tool. The script prints the number of each process
@@ -174,7 +176,7 @@ func TestAReusedNumberIsLeftAlone(t *testing.T) {
 	if os.Getenv(inside) == "" {
 		apart := []string{"--user", "--map-root-user", "--pid", "--fork", "--mount-proc"}
 		if out, err := exec.Command("unshare", append(apart, "true")...).CombinedOutput(); err != nil {
-			t.Skipf("this computer allows no process namespace: %v %s", err, out)
+			skip.Here(t, "this computer allows no process namespace: %v %s", err, out)
 		}
 		cmd := exec.Command("unshare", append(apart, os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")...)
 		cmd.Env = append(os.Environ(), inside+"=1")

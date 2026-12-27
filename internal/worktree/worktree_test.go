@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/blightedodyssey/hack.s/internal/fake/skip"
 )
 
 func TestRoot(t *testing.T) {
@@ -254,7 +256,7 @@ func TestSubmodulesAndOddNames(t *testing.T) {
 	// JSON can't hold this name, so the session would never find the copy.
 	latin := filepath.Join(t.TempDir(), "caf\xe9")
 	if err := os.Mkdir(latin, 0o755); err != nil {
-		t.Skip("this disk only takes UTF-8 names")
+		skip.Here(t, "this disk only takes UTF-8 names")
 	}
 	run(t, latin, "init", "-q")
 	run(t, latin, "commit", "-q", "--allow-empty", "-m", "x")

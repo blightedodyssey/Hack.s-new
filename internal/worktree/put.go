@@ -462,7 +462,14 @@ func (s *swap) back() error {
 	return errors.Join(failed...)
 }
 
-func (s *swap) done(undo func() error) { s.undo = append(s.undo, undo) }
+// done notes a step, with the way to undo it.
+func (s *swap) done(undo func() error) {
+	s.undo = append(s.undo, undo)
+	step(len(s.undo))
+}
+
+// step is told the number of each step. The tests stop harness in one.
+var step = func(int) {}
 
 // same makes sure that nothing happened to a file since it was looked at.
 func (s *swap) same(p string) error {

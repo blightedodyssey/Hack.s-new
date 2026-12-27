@@ -7,10 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
-	"time"
+
+	"github.com/blightedodyssey/hack.s/internal/fake/skip"
 )
 
 // again runs one test in a new process that is started in a special way, and
@@ -24,7 +26,10 @@ func again(t *testing.T, how func(cmd *exec.Cmd)) bool {
 	how(cmd)
 	out, err := cmd.CombinedOutput()
 	if errors.Is(err, syscall.EPERM) || errors.Is(err, exec.ErrNotFound) {
-		t.Skipf("this system does not allow it: %v", err)
+		skip.Here(t, "this system does not allow it: %v", err)
+	}
+	if bytes.Contains(out, []byte("--- SKIP: "+t.Name())) {
+		skip.Here(t, "%s", out)
 	}
 	if err != nil || !bytes.Contains(out, []byte("--- PASS: "+t.Name())) {
 		t.Errorf("%v\n%s", err, out)
@@ -313,7 +318,7 @@ func TestPutOnAFullDisk(t *testing.T) {
 	}
 	disk := t.TempDir()
 	if err := syscall.Mount("tmpfs", disk, "tmpfs", 0, "size=7m"); err != nil {
-		t.Skipf("this system does not allow a small disk: %v", err)
+		skip.Here(t, "this system does not allow a small disk: %v", err)
 	}
 	defer syscall.Unmount(disk, 0)
 	from := project(t, "thesis.txt", "1\n2\n3\n4\n5\n", "b.txt", "b\n")
@@ -342,87 +347,83 @@ func TestPutOnAFullDisk(t *testing.T) {
 	clean(t, root)
 }
 
-// harness is killed in the middle. Nothing of the person is lost: each file
-// is the old one or the new one, and git has all the old ones.
+// harness is killed in one of the steps. Nothing of the person is lost: each
+// file is the old one or the new one, and git has all the old ones.
 func TestPutKilledInTheMiddle(t *testing.T) {
-	const many = 3000
-	name := func(i int) string { return fmt.Sprintf("src/%d/%d.txt", i%20, i) }
+	const many, gone = 300, 30 // of these files, the first ones are deleted
+	name := func(i int) string { return fmt.Sprintf("src/%d/%03d.txt", i%20, i) }
 	if dir := os.Getenv("HARNESS_TEST_PUT"); dir != "" {
 		tr := Tree{Root: dir, Path: os.Getenv("HARNESS_TEST_COPY"), Base: os.Getenv("HARNESS_TEST_BASE")}
-		c := changes(t, tr)
-		fmt.Println("ready")
-		if err := Put(dir, c); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	root := project(t)
-	for i := range many {
-		put(t, root, name(i), fmt.Sprintf("%d\n2\n3\n4\n5\n", i))
-	}
-	commitAll(t, root)
-	tr := create(t, root, "claude")
-	for i := range many {
-		if i%10 == 0 {
-			_ = os.Remove(filepath.Join(tr.Path, name(i)))
-		} else {
-			put(t, tr.Path, name(i), fmt.Sprintf("%d\n2\n3\n4\nfive\n", i))
-		}
-	}
-	for i := range many {
-		if i%10 != 0 {
-			put(t, root, name(i), fmt.Sprintf("mine\n%d\n2\n3\n4\n5\n", i))
-		}
-	}
-	before, was := files(t, root), state(t, root)
-
-	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
-	cmd.Env = append(os.Environ(), "HARNESS_TEST_PUT="+root, "HARNESS_TEST_COPY="+tr.Path, "HARNESS_TEST_BASE="+tr.Base)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	moved := func() bool {
-		left, _ := filepath.Glob(filepath.Join(root, ".git", stagePrefix+"*/old/src/1/*"))
-		return len(left) > 20
-	}
-	for end := time.Now().Add(time.Minute); !moved(); time.Sleep(time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatal("the keep never began")
-		}
-	}
-	_ = cmd.Process.Kill()
-	if err := cmd.Wait(); err == nil {
-		t.Skip("the keep was done before it could be killed")
-	}
-
-	now := files(t, root)
-	replaced := 0
-	for i := range many {
-		n := name(i)
-		switch now[n] {
-		case before[n]:
-		case fmt.Sprintf("-rw-r--r-- %q", fmt.Sprintf("mine\n%d\n2\n3\n4\nfive\n", i)):
-			replaced++
-		default:
-			if i%10 != 0 {
-				t.Errorf("%s is %q", n, now[n])
+		at, _ := strconv.Atoi(os.Getenv("HARNESS_TEST_STEP"))
+		step = func(n int) {
+			if n == at {
+				_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
+				select {}
 			}
 		}
+		t.Fatal(Put(dir, changes(t, tr)))
 	}
-	if replaced == 0 || replaced == many*9/10 {
-		t.Errorf("not killed in the middle: %d files were replaced", replaced)
-	}
-	if state(t, root) != was {
-		t.Error("the project's git state changed")
-	}
-	// What the documentation says gets everything back.
-	ref := strings.TrimSpace(run(t, root, "for-each-ref", "--format=%(refname)", "refs/harness/before-keep"))
-	run(t, root, "restore", "--source="+ref, "--worktree", "--", ".")
-	same(t, "after getting the files back", before, files(t, root))
-	// And the change can still be kept.
-	keep(t, tr)
-	if exists(root, name(0)) || get(t, root, name(1)) != "mine\n1\n2\n3\n4\nfive\n" {
-		t.Error("the change did not arrive")
+	for _, at := range []int{1, gone, gone + 1, many / 2, many} {
+		t.Run(strconv.Itoa(at), func(t *testing.T) {
+			root := project(t)
+			for i := range many {
+				put(t, root, name(i), fmt.Sprintf("%d\n2\n3\n4\n5\n", i))
+			}
+			commitAll(t, root)
+			tr := create(t, root, "claude")
+			for i := range many {
+				if i < gone {
+					_ = os.Remove(filepath.Join(tr.Path, name(i)))
+					continue
+				}
+				put(t, tr.Path, name(i), fmt.Sprintf("%d\n2\n3\n4\nfive\n", i))
+				put(t, root, name(i), fmt.Sprintf("mine\n%d\n2\n3\n4\n5\n", i))
+			}
+			before, was := files(t, root), state(t, root)
+
+			cmd := exec.Command(os.Args[0], "-test.run=^TestPutKilledInTheMiddle$")
+			cmd.Env = append(os.Environ(), "HARNESS_TEST_PUT="+root, "HARNESS_TEST_COPY="+tr.Path, "HARNESS_TEST_BASE="+tr.Base, "HARNESS_TEST_STEP="+strconv.Itoa(at))
+			out, err := cmd.CombinedOutput()
+			if s, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); !ok || s.Signal() != syscall.SIGKILL {
+				t.Fatalf("it was not killed: %v\n%s", err, out)
+			}
+
+			now := files(t, root)
+			taken, replaced := 0, 0
+			for i := range many {
+				n := name(i)
+				switch now[n] {
+				case before[n]:
+				case fmt.Sprintf("-rw-r--r-- %q", fmt.Sprintf("mine\n%d\n2\n3\n4\nfive\n", i)):
+					replaced++
+				case "":
+					taken++
+					if i < gone {
+						continue
+					}
+					fallthrough
+				default:
+					t.Errorf("%s is %q", n, now[n])
+				}
+			}
+			// The last step was not finished: there the old file has a second
+			// name, and the new one has not taken its place yet.
+			if taken != min(at, gone) || replaced != max(at-gone-1, 0) {
+				t.Errorf("%d files were taken out and %d replaced", taken, replaced)
+			}
+			if state(t, root) != was {
+				t.Error("the project's git state changed")
+			}
+			// What the documentation says gets everything back.
+			ref := strings.TrimSpace(run(t, root, "for-each-ref", "--format=%(refname)", "refs/harness/before-keep"))
+			run(t, root, "restore", "--source="+ref, "--worktree", "--", ".")
+			same(t, "after getting the files back", before, files(t, root))
+			// And the change can still be kept.
+			keep(t, tr)
+			if exists(root, name(0)) || get(t, root, name(gone)) != fmt.Sprintf("mine\n%d\n2\n3\n4\nfive\n", gone) {
+				t.Error("the change did not arrive")
+			}
+		})
 	}
 }
 
