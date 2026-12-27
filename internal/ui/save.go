@@ -1,13 +1,18 @@
 package ui
 
 import (
+	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/session"
+	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
 // saver writes sessions one at a time, in the background, newest last.
@@ -75,6 +80,18 @@ func (a *App) save() {
 	}
 }
 
+type saveMsg struct{}
+
+// saveSoon writes the session down while an agent works, so that a crash in a
+// long turn only costs the last seconds of what was on the screen.
+func (a *App) saveSoon() tea.Cmd {
+	if a.saving {
+		return nil
+	}
+	a.saving = true
+	return a.after(3*time.Second, func() tea.Msg { return saveMsg{} })
+}
+
 func (a *App) snapshot() *session.Session {
 	if a.sess == nil {
 		return nil
@@ -83,7 +100,7 @@ func (a *App) snapshot() *session.Session {
 	x.Tiles = nil
 	title := ""
 	for _, p := range a.panes {
-		a.keepID(p)
+		_ = a.keepID(p)
 		t := session.Tile{Provider: p.Key, View: "built-in", ID: p.id, Model: p.want, Used: p.used}
 		if p.cli {
 			t.View = "cli"
@@ -91,8 +108,11 @@ func (a *App) snapshot() *session.Session {
 		if p.newID && !p.used {
 			t.ID = ""
 		}
-		if p.tree != nil {
-			tr := *p.tree
+		if at := p.tree; at != nil || p.old != nil {
+			if at == nil {
+				at = p.old
+			}
+			tr := *at
 			t.Tree = &tr
 		}
 		for _, e := range p.log {
@@ -103,6 +123,7 @@ func (a *App) snapshot() *session.Session {
 		}
 		x.Tiles = append(x.Tiles, t)
 	}
+	x.Tiles = append(x.Tiles, a.others...)
 	if len(title) > 120 {
 		title = strings.ToValidUTF8(title[:120], "") + "…"
 	}
@@ -114,59 +135,89 @@ func (a *App) snapshot() *session.Session {
 // nothing. It returns what the person should know, and must be called after
 // the window has closed, however that happened.
 func (a *App) Close() []string {
-	x := a.snapshot()
+	defer func() { a.held.Release() }()
+	// First of all, in case the rest is interrupted.
+	a.save()
 	var wg sync.WaitGroup
 	for _, p := range a.panes {
 		s, t := p.sess, p.tile
+		p.cutOff()
+		_ = a.keepID(p)
 		p.sess, p.tile = nil, nil
 		if s != nil {
-			wg.Add(1)
-			go func() { defer wg.Done(); s.Close() }()
+			wg.Go(s.Close)
 		}
 		if t != nil {
-			wg.Add(1)
-			go func() { defer wg.Done(); t.Close(1500 * time.Millisecond) }()
+			wg.Go(func() { t.Close(1500 * time.Millisecond) })
 		}
 	}
 	wg.Wait()
+	// Files may still be on their way into a folder. What came of it matters
+	// for the copies.
+	for _, m := range a.errands.finish() {
+		a.settle(m)
+	}
+	x := a.snapshot()
 	if x == nil {
 		return nil
 	}
-	var said []string
+
+	left := make([]string, len(a.panes))
 	for i, p := range a.panes {
-		t := x.Tiles[i].Tree
-		if t == nil {
-			continue
+		if p.tree != nil {
+			wg.Go(func() { left[i] = p.tidyUp() })
 		}
-		if t.Unsaved() {
-			c, err := t.Changes()
-			what := "work"
-			if err == nil && !c.Empty() {
-				what = plural(len(c.Files), "changed file")
-			}
-			said = append(said, p.Name+" has "+what+" you have not put into your folder: "+config.Short(t.Path))
-			continue
-		}
-		if err := t.Remove(false); err != nil {
-			said = append(said, "The copy for "+p.Name+" could not be removed: "+err.Error())
-		}
-		// Kept in the session even so: opening it again makes a new copy in
-		// the same place, which is where the agent expects its conversation.
 	}
-	talked := false
+	wg.Wait()
+	said := slices.DeleteFunc(left, func(s string) bool { return s == "" })
+
+	talked := len(a.others) > 0
 	for _, t := range x.Tiles {
 		talked = talked || t.ID != "" || t.Used || len(t.Log) > 0
 	}
 	if !talked && len(said) == 0 {
-		a.saver.wait()
+		_ = a.saver.wait()
 		_ = x.Delete()
 		return nil
 	}
 	a.saver.put(x)
 	if err := a.saver.wait(); err != nil {
-		said = append(said, "The session could not be saved: "+err.Error())
-	} else {
-		said = append(said, "Open this again with: "+brand.Name+" resume "+x.ID)
+		return append(said, "The session could not be saved: "+err.Error())
 	}
-	return said
+	return append(said, "Open this again with: "+brand.Name+" resume "+x.ID)
+}
+
+// settle takes in the result of an errand after the window has closed.
+func (a *App) settle(m tea.Msg) {
+	switch m := m.(type) {
+	case copiesMsg:
+		for p, at := range m.there {
+			p.tree = &at.tree
+		}
+	case keptMsg:
+		if m.err == nil {
+			m.p.tree = &m.tree
+		}
+	case freshMsg:
+		m.p.tree = &m.at.tree
+	case noteMsg:
+		m.p.say(m.text)
+	}
+}
+
+// tidyUp removes the tile's copy, unless something would be lost with it.
+// Then it says what and where. The session remembers the copy in both cases:
+// opening it again makes a new one in the same place, which is where the
+// agent expects its conversation.
+func (p *pane) tidyUp() string {
+	err := p.tree.Remove(false)
+	if err == nil {
+		return ""
+	}
+	where := config.Short(p.tree.Path)
+	var l *worktree.Loss
+	if errors.As(err, &l) && l.Err == nil {
+		return p.Name + " has " + l.Error() + " that you have not put into your folder: " + where
+	}
+	return "The copy for " + p.Name + " was kept, because it could not be checked or removed (" + err.Error() + "): " + where
 }

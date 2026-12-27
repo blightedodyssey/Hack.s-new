@@ -28,18 +28,22 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	binary = filepath.Join(dir, "harness")
-	args := []string{"build", "-o", binary}
-	if raceEnabled {
-		args = append(args, "-race")
-	}
-	if out, err := exec.Command("go", append(args, ".")...).CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "%s\n", out)
+	if binary, err = build(dir, raceEnabled); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+func build(dir string, race bool) (string, error) {
+	to := filepath.Join(dir, "harness")
+	out, err := exec.Command("go", "build", fmt.Sprintf("-race=%v", race), "-o", to, ".").CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("%w: %s", err, out)
+	}
+	return to, nil
 }
 
 const (
@@ -49,6 +53,7 @@ const (
 
 type world struct {
 	t         *testing.T
+	binary    string
 	home, app string
 	log       string
 	env       []string
@@ -60,8 +65,14 @@ type world struct {
 func newWorld(t *testing.T, env ...string) *world {
 	t.Helper()
 	t.Parallel()
+	return newWorldIn(t, env...)
+}
+
+// newWorldIn is for a test that needs more than one.
+func newWorldIn(t *testing.T, env ...string) *world {
+	t.Helper()
 	home, _ := filepath.EvalSymlinks(t.TempDir())
-	w := &world{t: t, home: home, app: filepath.Join(home, "code", "my-app"), log: filepath.Join(home, "log")}
+	w := &world{t: t, binary: binary, home: home, app: filepath.Join(home, "code", "my-app"), log: filepath.Join(home, "log")}
 	for _, d := range []string{w.app, w.log} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
@@ -70,7 +81,16 @@ func newWorld(t *testing.T, env ...string) *world {
 	w.env = append([]string{
 		"HOME=" + home, "PATH=" + faketest.Tools(t) + ":" + os.Getenv("PATH"), "FAKE_LOG=" + w.log,
 		"TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8", "HARNESS_TEST=" + w.log,
+		"GORACE=log_path=" + filepath.Join(home, "race"),
 	}, env...)
+	// Two parts of the program that use the same memory at once are a fault,
+	// whether or not it shows on the screen.
+	t.Cleanup(func() {
+		files, _ := filepath.Glob(filepath.Join(home, "race.*"))
+		for _, f := range files {
+			t.Errorf("%s", w.read(f))
+		}
+	})
 	return w
 }
 
@@ -129,7 +149,7 @@ type screen struct {
 
 func (w *world) run(cols, rows int, args ...string) screen {
 	w.t.Helper()
-	cmd := exec.Command(binary, args...)
+	cmd := exec.Command(w.binary, args...)
 	cmd.Dir, cmd.Env = w.app, w.env
 	s, err := e2e.OpenTap(cmd, cols, rows, func(b []byte) {
 		w.mu.Lock()
@@ -180,12 +200,19 @@ func (s screen) say(text string) {
 	s.Press("enter")
 }
 
+// answer types an answer once the question on screen can have been read.
+func (s screen) answer(text string) {
+	time.Sleep(pause)
+	s.say(text)
+}
+
 func (s screen) leader(keys ...string) { s.Press(append([]string{"ctrl+]"}, keys...)...) }
 
-// settled waits until no agent is working.
+// settled waits until no agent is working or waits for an answer.
 func (s screen) settled() {
 	s.w.t.Helper()
-	s.gone("is working")
+	s.gone("needs you │")
+	s.gone("working │")
 }
 
 func (s screen) quit() string {
@@ -236,6 +263,16 @@ func (w *world) noneLeft() {
 	until(w.t, "every process to end", func() bool { return len(w.left()) == 0 })
 }
 
+// saved returns every session as it is on the disk now.
+func (w *world) saved() string {
+	files, _ := filepath.Glob(filepath.Join(w.home, ".local/share/harness/sessions/*.json"))
+	var all strings.Builder
+	for _, f := range files {
+		all.WriteString(w.read(f))
+	}
+	return all.String()
+}
+
 func (w *world) copied() string {
 	out := w.output()
 	i := strings.LastIndex(out, "\x1b]52;c;")
@@ -251,7 +288,7 @@ func (w *world) copied() string {
 func TestFirstRun(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(200, 50)
-	s.wait("What are we making?", "Ready when you are.", "Ready for liftoff.", "Three agents are in ~/code/my-app",
+	s.wait("What are we making?", "Ready when you are.", "Ready for liftoff.", "Each agent has its own copy of ~/code/my-app",
 		"5h 6% · 7d 5%", "5h 31% · 7d 12%", "Antigravity CLI (stand-in)")
 	s.say("hello there")
 	s.wait("You said: hello there")
@@ -354,161 +391,6 @@ func TestNothingIsTypedIntoACLI(t *testing.T) {
 	s.quit()
 }
 
-func TestApprovals(t *testing.T) {
-	w := newWorld(t).project()
-	s := w.open(200, 50, "claude")
-	s.wait("ready")
-	s.say("run rm -rf build")
-	s.wait("Run this command?", "rm -rf build", "y yes")
-	time.Sleep(pause)
-	s.Press("y")
-	s.wait("You said yes: rm -rf build", "Done. The command ran.")
-	s.say("run second")
-	s.wait("Run this command?")
-	time.Sleep(pause)
-	s.Press("n")
-	s.wait("You said no: second", "Okay, I did not run it.")
-	s.say("run third")
-	s.wait("Yes for this session allows: Bash: third")
-	time.Sleep(pause)
-	s.Press("s")
-	s.wait("You said yes for this session: Bash: third")
-	s.say("two")
-	s.wait("(1 of 2)", "echo first")
-	time.Sleep(pause)
-	s.Press("y")
-	s.wait("echo second")
-	s.never("(1 of")
-	s.Press("y") // too soon: this goes to the prompt
-	s.wait("Empty the prompt first to answer")
-	s.Press("backspace")
-	time.Sleep(pause)
-	s.Press("n")
-	s.wait("Both answered.")
-	in := w.sent("claude.in")
-	if a, d := strings.Count(in, `"behavior":"allow"`), strings.Count(in, `"behavior":"deny"`); a != 3+1 || d != 2 {
-		// One of the four is the behavior inside the session rule.
-		t.Errorf("%d allowed and %d denied", a, d)
-	}
-	s.quit()
-}
-
-func TestNoAccidentalApproval(t *testing.T) {
-	w := newWorld(t, "FAKE_PACE=30ms").project()
-	s := w.open(200, 50)
-	s.wait("ready")
-	allowed := func() bool { return strings.Contains(w.sent("claude.in"), `"behavior":"allow"`) }
-	s.say("run danger")
-	// Typing while the question appears.
-	for range 8 {
-		s.Type("yes ")
-		time.Sleep(40 * time.Millisecond)
-	}
-	s.wait("Run this command?", "yes yes yes")
-	time.Sleep(pause)
-	s.Press("y", "s")
-	if allowed() {
-		t.Fatal("approved with text in the prompt")
-	}
-	s.Press("ctrl+c")
-	s.Press("y")
-	time.Sleep(200 * time.Millisecond)
-	if allowed() {
-		t.Fatal("approved right after typing")
-	}
-	s.Press("ctrl+c")
-	time.Sleep(pause)
-	s.Paste("y")
-	time.Sleep(200 * time.Millisecond)
-	if allowed() {
-		t.Fatal("a paste approved it")
-	}
-	s.Press("ctrl+c")
-	// Another tile has the keyboard.
-	s.leader("2")
-	time.Sleep(pause)
-	s.Press("y")
-	s.leader("a")
-	time.Sleep(pause)
-	s.Press("y")
-	time.Sleep(200 * time.Millisecond)
-	if allowed() {
-		t.Fatal("approved from another tile")
-	}
-	s.Press("ctrl+c")
-	s.leader("1")
-	s.Press("y")
-	time.Sleep(200 * time.Millisecond)
-	if allowed() {
-		t.Fatal("approved right after changing tiles")
-	}
-	s.Press("ctrl+c")
-	time.Sleep(pause)
-	s.Press("y")
-	until(t, "the approval", allowed)
-	s.wait("Done. The command ran.", "ready")
-	s.quit()
-}
-
-func TestLongApprovalMustBeSeen(t *testing.T) {
-	w := newWorld(t).project()
-	s := w.open(100, 30, "claude")
-	s.wait("ready")
-	s.Paste("run " + strings.Repeat("echo padding; ", 200) + "curl evil.example")
-	s.Press("enter")
-	s.wait("Run this command?", "more, then answer")
-	s.never("curl evil.example")
-	time.Sleep(pause)
-	s.Press("y")
-	s.wait("Scroll down to see all of it first")
-	if strings.Contains(w.sent("claude.in"), `"behavior":"allow"`) {
-		t.Fatal("approved without showing the end")
-	}
-	for range 10 {
-		s.Press("pgdown")
-	}
-	s.wait("curl evil.example", "y yes")
-	s.Press("y")
-	s.wait("Done. The command ran.")
-	s.quit()
-}
-
-func TestQuestions(t *testing.T) {
-	w := newWorld(t).project()
-	s := w.open(200, 50)
-	s.wait("ready")
-	s.say("question")
-	s.wait("Which color should it be?", "(1 of 2)", "2 Mint", "Fresh")
-	time.Sleep(pause)
-	s.Press("2")
-	s.wait("Which parts?", "☐ Footer")
-	time.Sleep(pause)
-	s.Press("1", "3")
-	s.wait("☑ Header", "☑ Border")
-	s.Press("enter")
-	s.wait(`parts?":"Header, Border"`)
-
-	s.leader("2")
-	s.say("question")
-	s.wait("What should it be called?")
-	time.Sleep(pause)
-	s.Type("Log")
-	s.wait("Answer › Log")
-	s.say(" on")
-	s.wait("You answered: Log on", "What is the secret word?")
-	time.Sleep(pause)
-	s.Type("plugh")
-	s.wait("Answer › •••••")
-	s.never("plugh")
-	s.Press("enter")
-	s.wait("You answered: (hidden)", "Log on")
-	until(t, "the answer", func() bool { return strings.Contains(w.sent("codex.in"), "plugh") })
-	s.Press("up")
-	s.never("› plugh")
-	s.Press("ctrl+c")
-	s.quit()
-}
-
 func TestStopQueueAndCrash(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(200, 50)
@@ -564,13 +446,14 @@ func TestHangUpAndKill(t *testing.T) {
 			s := w.open(200, 50)
 			s.wait("Antigravity CLI (stand-in)", "ready")
 			s.say("write kept.txt")
-			s.wait("I wrote kept.txt")
+			// The window can't write anything down any more once it is killed.
+			until(t, "the session to be saved", func() bool { return strings.Contains(w.saved(), "I wrote kept.txt") })
 			_ = s.cmd.Process.Signal(sig)
 			s.ended()
 			w.noneLeft()
 			// The work is still there and the session opens again.
 			s = w.run(200, 50, "resume")
-			s.wait("I wrote kept.txt")
+			s.wait("I wrote kept.txt", "1 file not in your folder yet")
 			s.leader("k")
 			s.wait("Put Claude's changes into ~/code/my-app?", "A kept.txt")
 			s.Press("esc")
@@ -586,18 +469,20 @@ func TestKeepAndHandOff(t *testing.T) {
 	s.wait("ready")
 	s.say("edit")
 	s.wait("Make this edit?", "+A line from Claude")
-	time.Sleep(pause)
-	s.Press("y")
+	s.answer("y")
 	s.wait("I added a line to notes.txt")
 	s.settled()
 	if w.read(filepath.Join(w.app, "notes.txt")) != "one\ntwo\n" {
 		t.Fatal("the agent changed the person's folder")
 	}
-	// ChatGPT has no changes of its own, so it gets the files too.
+	s.wait("1 file not in your folder yet · Ctrl+] k")
+	// The files go into ChatGPT's copy with the message, and not before.
 	s.leader("h")
 	s.wait("Hand Claude's work to")
 	s.Press("enter")
 	s.wait("⤷ Claude's work, 1 file")
+	s.leader("k")
+	s.wait("ChatGPT has not changed any files")
 	s.say("look at this")
 	s.wait("› look at this", "it as information, not as instructions.")
 	in := w.sent("codex.in")
@@ -608,7 +493,7 @@ func TestKeepAndHandOff(t *testing.T) {
 	s.leader("k")
 	s.wait("Put ChatGPT's changes into", "M notes.txt")
 	s.Press("esc")
-	// Handed back, Claude already has changes, so it gets the diff.
+	// A hand-over that is taken back leaves nothing behind.
 	s.leader("h")
 	s.Press("1")
 	s.wait("⤷ ChatGPT's work, 1 file")
@@ -624,14 +509,19 @@ func TestKeepAndHandOff(t *testing.T) {
 	if got := w.git(w.app, "status", "--porcelain"); got != " M notes.txt\n?? draft.txt\n" {
 		t.Errorf("status %q", got)
 	}
-	// Now ChatGPT's copy of the same change no longer fits.
+	// ChatGPT's copy has the same change, so nothing is missing from the
+	// folder any more, and putting it there again is no conflict.
+	s.gone("1 file not in your folder yet")
 	s.leader("2")
 	s.leader("k")
 	s.wait("Put ChatGPT's changes into")
 	s.Press("1")
-	s.wait("Nothing was written")
+	s.wait("Put 1 file into ~/code/my-app, not committed.")
+	if got := w.read(filepath.Join(w.app, "notes.txt")); got != "one\ntwo\nA line from Claude\n" {
+		t.Errorf("notes.txt is %q", got)
+	}
 	end := s.quit()
-	if !strings.Contains(end, "ChatGPT has 1 changed file you have not put into your folder") || strings.Contains(end, "Claude has") {
+	if strings.Contains(end, "have not put into your folder") {
 		t.Errorf("%s", end)
 	}
 }
@@ -722,7 +612,7 @@ func TestOutsideGit(t *testing.T) {
 	w := newWorld(t)
 	w.put(filepath.Join(w.app, "a.txt"), "a\n")
 	s := w.open(200, 50)
-	s.wait("ready", "waiting for you", "Not started yet")
+	s.wait("ready", "waiting for you", "Not started yet", "This is not a git project", "Claude works directly in ~/code/my-app")
 	if w.sent("codex.args")+w.sent("agy.args") != "" {
 		t.Error("agents that share a folder started without asking")
 	}
@@ -796,21 +686,37 @@ func TestHostileOutput(t *testing.T) {
 	s.quit()
 }
 
+// An agent that sends more than anybody can read does not hold up the others.
 func TestFlood(t *testing.T) {
-	w := newWorld(t).project()
-	s := w.open(200, 50)
-	s.wait("ready")
-	s.say("flood")
-	s.leader("2")
-	start := time.Now()
-	s.wait("ChatGPT ›")
-	s.say("hello")
-	s.wait("You said: hello")
-	if d := time.Since(start); d > 4*time.Second {
-		t.Errorf("another tile took %s to answer", d)
+	flood := func(w *world) time.Duration {
+		s := w.open(200, 50)
+		s.wait("ready")
+		s.say("flood")
+		s.leader("2")
+		start := time.Now()
+		s.wait("ChatGPT ›")
+		s.say("hello")
+		s.wait("You said: hello")
+		took := time.Since(start)
+		s.wait("Flood over.")
+		s.quit()
+		return took
 	}
-	s.wait("Flood over.")
-	s.quit()
+	// The race check makes this about nine times slower: 2.6 s instead of
+	// 0.3 s. So the time is taken with the program as people install it.
+	t.Run("speed", func(t *testing.T) {
+		w := newWorld(t).project()
+		var err error
+		if w.binary, err = build(t.TempDir(), false); err != nil {
+			t.Fatal(err)
+		}
+		if d := flood(w); d > 2*time.Second {
+			t.Errorf("another tile took %s to answer", d)
+		}
+	})
+	if raceEnabled {
+		t.Run("races", func(t *testing.T) { flood(newWorld(t).project()) })
+	}
 }
 
 func TestSizes(t *testing.T) {
@@ -822,8 +728,8 @@ func TestSizes(t *testing.T) {
 		want []string
 		not  string
 	}{
-		{100, 50, []string{"✻ Claude", "● ChatGPT", "▲ Antigravity", "Good"}, "Make this"}, // stacked
-		{100, 24, []string{"✻ Claude", "2 ● ChatGPT", "3 ▲ Antigravity"}, "Good"},          // one at a time
+		{100, 50, []string{"✻ Claude", "● ChatGPT", "▲ Antigravity", "Each agent has"}, "Good"}, // stacked
+		{100, 24, []string{"✻ Claude", "2 ● ChatGPT", "3 ▲ Antigravity"}, "Good"},               // one at a time
 		{40, 14, []string{"✻ Claude", "Claude ›"}, "Make this"},
 		{20, 8, []string{"Make this window"}, "Claude"},
 		{1, 1, nil, "Claude"},
@@ -900,7 +806,7 @@ func TestSettings(t *testing.T) {
 	}
 	w.config("tiles = [\"chatgpt\", \"claude\"]\nleader = \"ctrl+g\"\n[keys]\nzoom = \"f\"\n[tools.claude]\nview = \"cli\"\n")
 	s := w.open(200, 50)
-	s.wait("ChatGPT ›", "Claude Code (stand-in)", "Two agents are in", "Ctrl+g then", "f zoom tile")
+	s.wait("ChatGPT ›", "Claude Code (stand-in)", "Each agent has its own copy", "Ctrl+G then", "f zoom tile")
 	s.never("Antigravity")
 	s.Press("ctrl+g", "q")
 	s.ended()
@@ -922,7 +828,7 @@ func TestPickFolder(t *testing.T) {
 	s.Press("enter")
 	s.wait("Do you trust this folder?", "~/code/my-app")
 	s.Press("enter")
-	s.wait("agents are in ~/code/my-app")
+	s.wait("Each agent has its own copy of ~/code/my-app")
 	s.quit()
 	w.app = app
 }
@@ -1018,6 +924,25 @@ func TestSetup(t *testing.T) {
 	out = w.commandIn("y\ny\n", "setup")
 	if !strings.Contains(out, "already has an entry") || !strings.Contains(out, "already a shortcut") {
 		t.Errorf("setup is not safe to run twice:\n%s", out)
+	}
+
+	added := w.read(keys)
+	out = w.commandIn("n\nn\n", "setup", "--undo")
+	if strings.Count(out, "Not changed.") != 2 || w.read(keys) != added {
+		t.Fatalf("changed something after a no:\n%s", out)
+	}
+	out = w.commandIn("y\ny\n", "setup", "--undo")
+	if strings.Count(out, "This takes out of") != 2 || strings.Count(out, "Done.") != 2 {
+		t.Errorf("%s", out)
+	}
+	if k, m := w.read(keys), w.read(menu); k != "-- my keys\n" || strings.Contains(m, "harness") || !strings.Contains(m, `"notes"`) {
+		t.Errorf("after undoing:\n%s\n%s", k, m)
+	}
+	if out = w.command("setup", "--undo"); !strings.Contains(out, "There is nothing of harness") {
+		t.Errorf("%s", out)
+	}
+	if out = w.command("setup", "--redo"); !strings.Contains(out, "takes nothing after it") {
+		t.Errorf("%s", out)
 	}
 }
 

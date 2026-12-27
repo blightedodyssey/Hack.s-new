@@ -3,40 +3,39 @@ package ui
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
-// pauseFor is how long the keyboard must have been quiet, and the question
-// visible, before a single key can answer it. A person in the middle of a
-// sentence can't approve something by accident.
-const pauseFor = 600 * time.Millisecond
-
-// ask is an approval or a question waiting for the person.
+// ask is an approval or a question waiting for the person. The answer is
+// typed into the prompt and sent with Enter, like everything else, so no
+// single key ever answers anything. Whether it counts is up to the gate.
 type ask struct {
 	id       string
 	approval *provider.Approval
 	question *provider.Question
+	gate     answer.Gate
 
-	shown  time.Time // when it was first drawn in the focused tile
-	seen   bool      // the end of it was on screen
-	scroll int
-	more   int // rows still below
+	scroll  int
+	visible int // rows of the body on the screen
+	more    int // rows still below
 
 	item    int
-	open    bool // the person began to answer
-	picked  map[int]bool
 	answers map[string][]string
+
+	// An approval is laid out once for each width, because a change can be
+	// thousands of rows long.
+	laid      askBox
+	laidW, of int
 }
 
 func (a *App) asked(p *pane, k *ask) tea.Cmd {
 	k.answers = map[string][]string{}
-	k.picked = map[int]bool{}
 	p.asks = append(p.asks, k)
 	p.scroll = 0
 	if !a.focused {
@@ -52,20 +51,20 @@ func (p *pane) ask() *ask {
 	return p.asks[0]
 }
 
-// answerable returns the question a key press would answer now, or nil.
-func (a *App) answerable(p *pane) *ask {
-	k := p.ask()
-	if k == nil || a.all || p.cli {
+// now is the question the person is asked at the moment, or nil for an approval.
+func (k *ask) now() *provider.QuestionItem {
+	if k.question == nil {
 		return nil
 	}
-	if k.open {
-		return k
+	return &k.question.Items[k.item]
+}
+
+// asking returns what the prompt answers now, or nil when it writes messages.
+func (a *App) asking() *ask {
+	if p := a.pane(); !a.all && !p.cli {
+		return p.ask()
 	}
-	now := time.Now()
-	if !a.edit.Empty() || k.shown.IsZero() || now.Sub(k.shown) < pauseFor || now.Sub(a.typed) < pauseFor {
-		return nil
-	}
-	return k
+	return nil
 }
 
 func (p *pane) answered(k *ask) {
@@ -77,62 +76,53 @@ func (p *pane) answered(k *ask) {
 	}
 }
 
-// askKey handles a key for the question on top. It reports whether the key
-// was used.
-func (a *App) askKey(p *pane, key string) (tea.Cmd, bool) {
-	k := a.answerable(p)
-	if k == nil {
-		return nil, false
-	}
-	if k.approval != nil {
-		switch key {
-		case "y", "Y", "shift+y":
-			if !k.seen {
-				a.flash("Scroll down to see all of it first (PgDn).")
-				return nil, true
-			}
-			return a.decide(p, k, provider.Allow), true
-		case "s", "S", "shift+s":
-			if k.approval.Session == "" {
-				return nil, false
-			}
-			if !k.seen {
-				a.flash("Scroll down to see all of it first (PgDn).")
-				return nil, true
-			}
-			return a.decide(p, k, provider.AllowSession), true
-		case "n", "N", "shift+n":
-			return a.decide(p, k, provider.Deny), true
-		}
-		return nil, false
-	}
-	it := k.question.Items[k.item]
-	if len(key) == 1 && key[0] >= '1' && key[0] <= '9' && a.edit.Empty() {
-		i := int(key[0] - '1')
-		if i >= len(it.Options) {
-			return nil, false
-		}
-		k.open = true
-		if it.Many {
-			k.picked[i] = !k.picked[i]
+// answerWith handles Enter while something waits for an answer. It reports
+// false when text is a message instead.
+func (a *App) answerWith(p *pane, k *ask, text string) (tea.Cmd, bool) {
+	now := a.clock()
+	if it := k.now(); it != nil {
+		if text == "" {
+			a.flash("Type a number or an answer first.")
 			return nil, true
 		}
-		return a.answer(p, k, []string{it.Options[i].Label}), true
-	}
-	if key == "enter" && a.edit.Empty() && it.Many {
-		var out []string
-		for i, o := range it.Options {
-			if k.picked[i] {
-				out = append(out, o.Label)
-			}
-		}
-		if len(out) == 0 {
-			a.flash("Pick at least one, or type an answer.")
+		if k.gate.Enter(now, a.begun, answer.No) == answer.Early {
+			a.flash("This question only just appeared. Press Enter again to answer it with your text.")
 			return nil, true
 		}
-		return a.answer(p, k, out), true
+		with := []string{text}
+		if picked := answer.Pick(text, len(it.Options), it.Many); picked != nil {
+			with = nil
+			for _, i := range picked {
+				with = append(with, it.Options[i].Label)
+			}
+		}
+		a.edit.Clear()
+		return a.reply(p, k, with), true
 	}
-	return nil, false
+
+	x := answer.Read(text)
+	switch {
+	case x == answer.None, x == answer.Session && k.approval.Session == "":
+		return nil, false
+	case x != answer.No && k.approval.OnlyNo:
+		a.flash("Only no is possible here, because " + p.Name + " did not say what this would do.")
+		return nil, true
+	}
+	switch k.gate.Enter(now, a.begun, x) {
+	case answer.Early:
+		a.flash("This question only just appeared. Read it, then press Enter again.")
+		return nil, true
+	case answer.Unread:
+		a.flash("Scroll down to see all of it first (PgDn), then press Enter.")
+		if k.visible == 0 {
+			a.flash("Zoom this tile or enlarge the window to see what you are approving.")
+		}
+		return nil, true
+	}
+	a.edit.Clear()
+	return a.decide(p, k, map[answer.Answer]provider.Decision{
+		answer.Yes: provider.Allow, answer.No: provider.Deny, answer.Session: provider.AllowSession,
+	}[x]), true
 }
 
 func (a *App) decide(p *pane, k *ask, d provider.Decision) tea.Cmd {
@@ -155,17 +145,16 @@ func (a *App) decide(p *pane, k *ask, d provider.Decision) tea.Cmd {
 	}
 }
 
-// answer records one answer, and sends them all after the last question.
-func (a *App) answer(p *pane, k *ask, with []string) tea.Cmd {
-	it := k.question.Items[k.item]
+// reply records one answer, and sends them all after the last question.
+func (a *App) reply(p *pane, k *ask, with []string) tea.Cmd {
+	it := k.now()
 	k.answers[it.ID] = with
 	shown := strings.Join(with, ", ")
 	if it.Secret {
 		shown = "(hidden)"
 	}
 	p.say("You answered: " + shown)
-	k.picked = map[int]bool{}
-	k.scroll, k.seen = 0, false
+	k.scroll, k.gate = 0, answer.Gate{}
 	if k.item+1 < len(k.question.Items) {
 		k.item++
 		return nil
@@ -183,38 +172,80 @@ func (a *App) answer(p *pane, k *ask, with []string) tea.Cmd {
 	}
 }
 
-// keysFor is the line under a question that says what the keys do.
-func (a *App) keysFor(p *pane, k *ask) canvas.Line {
+// keysFor is the line under a question that says how to answer it. Narrow
+// tiles get shorter words.
+func (a *App) keysFor(p *pane, k *ask, w int) canvas.Line {
 	key := canvas.Style{Fg: p.colors.text, Bold: true}
 	say := canvas.Style{Fg: p.colors.muted}
-	if a.pane() != p {
-		return canvas.Line{{Text: "Click here to answer", Style: say}}
-	}
-	if !a.edit.Empty() && !k.open {
-		return canvas.Line{{Text: "Empty the prompt first to answer", Style: say}}
-	}
-	if k.more > 0 && !k.seen {
-		return canvas.Line{{Text: "PgDn", Style: key}, {Text: fmt.Sprintf(" %s more, then answer   ", plural(k.more, "row")), Style: say}, {Text: "n", Style: key}, {Text: " no", Style: say}}
-	}
-	if k.approval != nil {
-		l := canvas.Line{{Text: "y", Style: key}, {Text: " yes   ", Style: say}, {Text: "n", Style: key}, {Text: " no", Style: say}}
-		if k.approval.Session != "" {
-			l = append(l, canvas.Span{Text: "   s", Style: key}, canvas.Span{Text: " yes for this session", Style: say})
+	// line makes a row from words, with the keys marked by stars.
+	line := func(s string) canvas.Line {
+		var l canvas.Line
+		for i, part := range strings.Split(s, "*") {
+			st := say
+			if i%2 == 1 {
+				st = key
+			}
+			if part != "" {
+				l = append(l, canvas.Span{Text: part, Style: st})
+			}
 		}
 		return l
 	}
-	it := k.question.Items[k.item]
-	switch {
-	case len(it.Options) == 0:
-		return canvas.Line{{Text: "Type your answer and press Enter", Style: say}}
-	case it.Many:
-		return canvas.Line{{Text: "numbers", Style: key}, {Text: " pick, ", Style: say}, {Text: "Enter", Style: key}, {Text: " done, or type an answer", Style: say}}
+	first := func(options ...string) canvas.Line {
+		for _, s := range options {
+			if l := line(s); l.Width() <= w {
+				return l
+			}
+		}
+		return line(canvas.Truncate(options[len(options)-1], w))
 	}
-	return canvas.Line{{Text: "number", Style: key}, {Text: " to pick, or type an answer", Style: say}}
+	text := strings.TrimSpace(a.edit.String())
+	switch {
+	case a.all && a.pane() == p:
+		return first("*Esc* first, then answer", "*Esc* first")
+	case a.pane() != p:
+		return first("Click here to answer", "Click to answer")
+	case k.now() != nil:
+		it := k.now()
+		switch {
+		case text != "":
+			return first("*Enter* answers", "*Enter*")
+		case len(it.Options) == 0:
+			return first("Type your answer, then *Enter*", "Answer, then *Enter*")
+		case it.Many:
+			return first("Type the *numbers* or an answer, then *Enter*", "*Numbers*, then *Enter*")
+		}
+		return first("Type a *number* or an answer, then *Enter*", "*Number*, then *Enter*")
+	}
+
+	typed := answer.Read(text)
+	if typed == answer.Session && k.approval.Session == "" {
+		typed = answer.None
+	}
+	switch {
+	case typed == answer.No:
+		return first("*Enter* says no", "*Enter*")
+	case k.approval.OnlyNo && text == "":
+		return first("*n* no, then *Enter*")
+	case text != "" && typed == answer.None:
+		return first("*Enter* sends your text as a message. Empty the prompt to answer.", "Empty the prompt to answer")
+	case k.visible == 0:
+		return first("Zoom this tile or enlarge the window to answer", "Zoom this tile to answer", "Zoom to answer")
+	case !k.gate.Seen():
+		n := plural(k.gate.Unseen(), "row")
+		return first("*PgDn* "+n+" more, then answer   *n* no", "*PgDn* "+n+" more, *n* no", "*PgDn* "+n)
+	case typed == answer.Yes:
+		return first("*Enter* says yes", "*Enter*")
+	case typed == answer.Session:
+		return first("*Enter* says yes for this session", "*Enter* for this session", "*Enter*")
+	case k.approval.Session != "":
+		return first("*y* yes   *n* no   *s* yes for this session   then *Enter*", "*y* yes  *n* no  *s* session, *Enter*", "*y* *n* *s*, then *Enter*")
+	}
+	return first("*y* yes   *n* no   then *Enter*", "*y* *n*, then *Enter*")
 }
 
 // askRows lays out a question: a title that stays, and a body that scrolls.
-func (p *pane) askRows(k *ask, w int) (title, body []canvas.Line) {
+func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line) {
 	pal := p.colors
 	head := canvas.Style{Fg: pal.warn, Bold: true}
 	text := canvas.Style{Fg: pal.text}
@@ -236,31 +267,102 @@ func (p *pane) askRows(k *ask, w int) (title, body []canvas.Line) {
 				add(wrap(canvas.Line{{Text: l, Style: muted}}, w, 0)...)
 			}
 		}
-		if q.Session != "" {
+		if q.OnlyNo {
+			add(nil)
+			add(wrap(canvas.Line{{Text: p.Name + " did not say what this would do, so you can only say no.", Style: canvas.Style{Fg: pal.warn}}}, w, 0)...)
+		} else if q.Session != "" {
 			add(nil)
 			add(wrap(canvas.Line{{Text: "Yes for this session allows: ", Style: muted}, {Text: textsafe.Reveal(strings.ReplaceAll(q.Session, "\n", " ")), Style: muted}}, w, 0)...)
 		}
 		return title, body
 	}
-	it := k.question.Items[k.item]
+	it := k.now()
 	if n := len(k.question.Items); n > 1 {
 		count = fmt.Sprintf("  (%d of %d)", k.item+1, n)
 	}
 	title = wrap(canvas.Line{{Text: textsafe.Line(it.Text), Style: head}, {Text: count, Style: muted}}, w, 0)
+	if len(title) > 4 { // a long one scrolls, so the choices can be reached
+		body, title = append(title, nil), wrap(canvas.Line{{Text: p.Name + " asks", Style: head}, {Text: count, Style: muted}}, w, 0)
+	}
+	picked := map[int]bool{}
+	if a.asking() == k {
+		for _, i := range answer.Pick(a.edit.String(), len(it.Options), it.Many) {
+			picked[i] = true
+		}
+	}
 	for i, o := range it.Options {
-		mark := fmt.Sprintf("%d ", i+1)
+		mark, st := fmt.Sprintf("%d ", i+1), text
 		if it.Many {
 			box := "☐ "
-			if k.picked[i] {
+			if picked[i] {
 				box = "☑ "
 			}
 			mark += box
 		}
-		l := canvas.Line{{Text: mark, Style: canvas.Style{Fg: pal.accent, Bold: true}}, {Text: textsafe.Line(o.Label), Style: text}}
+		if picked[i] {
+			st = canvas.Style{Fg: pal.accent, Bold: true}
+		}
+		l := canvas.Line{{Text: mark, Style: canvas.Style{Fg: pal.accent, Bold: true}}, {Text: textsafe.Line(o.Label), Style: st}}
 		if o.About != "" {
 			l = append(l, canvas.Span{Text: "  " + textsafe.Line(o.About), Style: muted})
 		}
 		add(wrap(l, w, canvas.Width(mark))...)
 	}
 	return title, body
+}
+
+// askBox is a question laid out for a place in its tile.
+type askBox struct {
+	title, body []canvas.Line
+	h           int
+	bare        bool // no border, because the tile is too short for one
+}
+
+func (a *App) layoutAsk(p *pane, k *ask, r canvas.Rect) askBox {
+	b := k.laid
+	if k.approval == nil || k.laidW != r.W || k.of != len(p.asks) {
+		b.title, b.body = a.askRows(p, k, r.W-4)
+		k.laid, k.laidW, k.of = b, r.W, len(p.asks)
+	}
+	all := len(b.title) + len(b.body) + 4 // and borders, an empty row, the keys
+	b.h = min(r.H, max(all, 6))
+	b.bare = b.h < all && r.H < 9
+	return b
+}
+
+func (a *App) drawAsk(c *canvas.Canvas, p *pane, k *ask, r canvas.Rect, b askBox) {
+	pal := p.colors
+	c.Fill(r, pal.text, p.look.BgHi)
+	x, w := r.X+2, r.W-4
+	y, bottom := r.Y, r.Y+r.H-1 // the last one is the row with the keys
+	if !b.bare {
+		c.Border(r, canvas.Style{Fg: pal.warn, Bg: p.look.BgHi})
+		y, bottom = y+1, bottom-1
+	}
+	for _, l := range b.title {
+		if y < bottom {
+			c.Line(x, y, w, l)
+			y++
+		}
+	}
+	h := min(max(0, bottom-y), len(b.body))
+	k.scroll = max(0, min(k.scroll, len(b.body)-h))
+	k.visible, k.more = h, len(b.body)-k.scroll-h
+	for i := range h {
+		c.Line(x, y+i, w, b.body[k.scroll+i])
+	}
+	if a.asking() == k && a.dialog == nil {
+		k.gate.Shown(a.clock(), w, len(b.body), k.scroll, k.scroll+h)
+	} else {
+		k.gate.Away()
+	}
+	c.Line(x, bottom, w, a.keysFor(p, k, w))
+	if h > 0 && (k.scroll > 0 || k.more > 0) {
+		s := fmt.Sprintf(" %d-%d of %d ", k.scroll+1, k.scroll+h, len(b.body))
+		at := r.Y + r.H - 1
+		if b.bare {
+			at = r.Y
+		}
+		c.Text(r.X+r.W-2-len(s), at, len(s), s, canvas.Style{Fg: pal.warn, Bg: p.look.BgHi})
+	}
 }

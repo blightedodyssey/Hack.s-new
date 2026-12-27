@@ -11,6 +11,7 @@ import (
 
 const (
 	maxEntries = 1500
+	maxReply   = 1 << 20  // of one message
 	maxOutput  = 64 << 10 // of one step
 	shortLines = 3        // of a step's output, until it is expanded
 	shortDiff  = 12
@@ -24,15 +25,28 @@ type entry struct {
 	rows []canvas.Line
 	w    int
 	long bool
+
+	stale     bool // rows are not of the present text
+	streaming bool // more text will come
+	laid      time.Time
+	cost      time.Duration // of the last layout
 }
 
-func (e *entry) changed() { e.w = 0 }
+// fromHere is the state of the notice where a new conversation begins.
+const fromHere = "new"
 
+func (e *entry) changed() { e.stale = true }
+
+// layout returns the rows of an entry. A very long reply takes a while to lay
+// out, and it comes in thousands of pieces. So while it streams it is only
+// laid out again after eight times as long as that took.
 func (e *entry) layout(p *pane, w int) []canvas.Line {
-	if e.w == w && e.long == p.long {
+	if e.w == w && e.long == p.long && (!e.stale || (e.streaming && time.Since(e.laid) < 8*e.cost)) {
 		return e.rows
 	}
-	e.w, e.long = w, p.long
+	begin := time.Now()
+	defer func() { e.laid = time.Now(); e.cost = e.laid.Sub(begin) }()
+	e.w, e.long, e.stale = w, p.long, false
 	pal := p.palette()
 	indent := 0
 	if e.Nested {
@@ -169,8 +183,9 @@ func (p *pane) visible(w, h, scroll int) []canvas.Line {
 func (p *pane) add(kind, id, text string) *entry {
 	e := &entry{id: id, Entry: session.Entry{Kind: kind, Text: text, At: time.Now()}}
 	p.log = append(p.log, e)
-	if len(p.log) > maxEntries {
-		p.log = append([]*entry(nil), p.log[len(p.log)-maxEntries:]...)
+	if n := len(p.log) - maxEntries; n > 0 {
+		p.log = append([]*entry(nil), p.log[n:]...)
+		p.logStart = max(0, p.logStart-n)
 	}
 	return e
 }
@@ -189,24 +204,32 @@ func (p *pane) find(kind, id string) *entry {
 	return nil
 }
 
-func (p *pane) lastReply() string {
-	for i := len(p.log) - 1; i >= 0; i-- {
-		if p.log[i].Kind == "text" {
+func (p *pane) lastReply() string   { return p.newest("text") }
+func (p *pane) lastRequest() string { return p.newest("you") }
+
+// newest returns the last text of a kind in this conversation.
+func (p *pane) newest(kind string) string {
+	for i := len(p.log) - 1; i >= 0 && p.log[i].State != fromHere; i-- {
+		if p.log[i].Kind == kind {
 			return p.log[i].Text
 		}
 	}
 	return ""
 }
 
-func (p *pane) lastRequest() string {
-	for i := len(p.log) - 1; i >= 0; i-- {
-		if p.log[i].Kind == "you" {
-			return p.log[i].Text
-		}
+// capped adds to a reply, up to a length nobody reads to the end.
+func capped(s, more string) string {
+	const note = "\n\n(The rest of this reply is too long to show here.)"
+	switch {
+	case len(s) > maxReply:
+		return s
+	case len(s)+len(more) <= maxReply:
+		return s + more
 	}
-	return ""
+	return strings.ToValidUTF8(s+more[:maxReply-len(s)], "") + note
 }
 
+// tail is a copy of the last n bytes, so the rest can be forgotten.
 func tail(s string, n int) string {
 	if len(s) <= n {
 		return s
@@ -215,5 +238,5 @@ func tail(s string, n int) string {
 	if i := strings.IndexByte(s, '\n'); i >= 0 && i < 4096 {
 		s = s[i+1:]
 	}
-	return strings.ToValidUTF8(s, "")
+	return strings.Clone(strings.ToValidUTF8(s, ""))
 }

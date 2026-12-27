@@ -56,8 +56,8 @@ func wrap(spans canvas.Line, w, indent int) []canvas.Line {
 			flush()
 		}
 		for _, p := range word {
-			s := p.s
-			for canvas.Width(s) > w-used { // longer than a whole row
+			s, left := p.s, canvas.Width(p.s)
+			for left > w-used { // longer than a whole row
 				k := cut(s, w-used)
 				if k == 0 {
 					flush()
@@ -66,6 +66,7 @@ func wrap(spans canvas.Line, w, indent int) []canvas.Line {
 					}
 				}
 				put(s[:k], p.st)
+				left -= canvas.Width(s[:k])
 				s = s[k:]
 				if s != "" {
 					flush()

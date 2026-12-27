@@ -20,6 +20,14 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 	if a.dialog != nil {
 		return a.dialogMouse(m)
 	}
+	if a.picking { // the rest of the click that chose a tile
+		_, done := m.(tea.MouseReleaseMsg)
+		if _, moved := m.(tea.MouseMotionMsg); done || moved {
+			a.picking = !done
+			return nil
+		}
+		a.picking = false
+	}
 	if _, ok := m.(tea.MouseReleaseMsg); ok && a.sel.on {
 		return a.endSelection()
 	}
@@ -47,6 +55,7 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 				// press a button by accident.
 				a.setAll(false)
 				a.setFocus(a.focused, i)
+				a.picking = true
 				return nil
 			}
 			if inBody && p.tile != nil && p.tile.Mouse(m, x, y) {
@@ -98,19 +107,11 @@ func (a *App) dialogMouse(m tea.MouseMsg) tea.Cmd {
 }
 
 func (a *App) stripClick(x int) tea.Cmd {
-	at := a.lay.strip.X
-	for i, p := range a.panes {
-		if a.lay.panes[i].W > 0 {
-			continue
-		}
-		s, _ := p.status()
-		w := 2 + canvas.Width(p.look.Glyph+" "+p.Name+" ") + canvas.Width(s) + 4
-		if x >= at && x < at+w {
+	for i, e := range a.strip() {
+		if e.r.Contains(x, a.lay.strip.Y) {
 			a.setAll(false)
 			a.setFocus(a.focused, i)
-			return nil
 		}
-		at += w
 	}
 	return nil
 }

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -19,25 +20,31 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/config"
-	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
+	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/theme"
 	"github.com/blightedodyssey/hack.s/internal/ui"
+	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
 const usage = `%[1]s shows Claude, ChatGPT and Antigravity side by side.
 
   %[1]s [folder]              open the tiles in a folder (default: this one)
+                              In a git project each agent gets its own copy
   %[1]s claude [folder]       open one agent; also chatgpt, antigravity
-  %[1]s resume [id]           open the last session of this folder, or a given one
+                              It works directly in the folder, without a copy
+  %[1]s resume [id] [folder]  open the last session of this folder, or a given
+                              one, with the folder if you moved the project
   %[1]s sessions              list saved sessions
 
   %[1]s login [agent]         sign in with the agent's own tool
   %[1]s logout <agent>        sign out with the agent's own tool
   %[1]s status                show which agents are installed and signed in
 
-  %[1]s clean                 remove copies of projects that are left over
+  %[1]s clean                 remove copies of projects that are left over,
+                              after asking about each one that holds work
   %[1]s setup                 add %[1]s to the Omarchy menu and a shortcut
+  %[1]s setup --undo          take both out again
   %[1]s version
 
 Settings: %[2]s
@@ -51,33 +58,47 @@ func main() {
 }
 
 func run(args []string) error {
-	cfg, err := config.Load(config.Path(), agents.Rules())
-	if err != nil {
-		return err
-	}
 	first := ""
 	if len(args) > 0 {
 		first = args[0]
 	}
-	switch first {
-	case "help", "-h", "--help":
+	// These need no settings, so they work when the settings are broken.
+	if first == "help" || slices.Contains(args, "--help") || slices.Contains(args, "-h") {
 		fmt.Printf(usage, brand.Name, config.Short(config.Path()))
 		return nil
+	}
+	undo := slices.Equal(args, []string{"setup", "--undo"})
+	switch first {
 	case "version", "-v", "--version":
 		fmt.Println(brand.Name, brand.Version)
 		return nil
+	case "sessions", "clean", "setup", "status":
+		if len(args) > 1 && !undo {
+			return fmt.Errorf("%s %s takes nothing after it, but got %q; see %s help", brand.Name, first, args[1], brand.Name)
+		}
+	}
+	switch first {
+	case "sessions":
+		return sessions()
+	case "clean":
+		return clean(os.Stdin, os.Stdout)
+	case "setup":
+		if undo {
+			return undoSetup(os.Stdin, os.Stdout)
+		}
+		return setup(os.Stdin, os.Stdout)
+	}
+	cfg, err := config.Load(config.Path(), agents.Rules())
+	if err != nil {
+		return err
+	}
+	switch first {
 	case "login", "logout":
 		return sign(cfg, first, args[1:])
 	case "status":
 		return status(cfg)
-	case "sessions":
-		return sessions()
 	case "resume":
 		return resume(cfg, args[1:])
-	case "clean":
-		return clean(os.Stdin, os.Stdout)
-	case "setup":
-		return setup(os.Stdin, os.Stdout)
 	}
 	if strings.HasPrefix(first, "-") {
 		return fmt.Errorf("there is no option %s; see %s help", first, brand.Name)
@@ -96,12 +117,13 @@ func run(args []string) error {
 			return fmt.Errorf("%s is not a folder or a command; see %s help", dir, brand.Name)
 		}
 	}
-	return open(cfg, dir, keys, nil)
+	return open(cfg, dir, keys, nil, nil)
 }
 
 // open runs the window. An empty dir means the current folder, or a choice
 // when that is the home folder or the top of the disk.
-func open(cfg config.Config, dir string, keys []string, s *session.Session) error {
+func open(cfg config.Config, dir string, keys []string, s *session.Session, held *session.Held) error {
+	defer held.Release()
 	if !term.IsTerminal(os.Stdout.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
 		return errors.New("this needs a terminal")
 	}
@@ -123,7 +145,7 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session) erro
 	if !asked && (dir == home || dir == "/") {
 		dir = ""
 	}
-	o := ui.Options{Dir: dir, Config: cfg, Theme: theme.Warm(), Session: s}
+	o := ui.Options{Dir: dir, Config: cfg, Theme: theme.Warm(), Session: s, Held: held}
 	if cfg.Theme == "omarchy" {
 		t, ok := theme.Omarchy(theme.OmarchyPath())
 		if ok {
@@ -144,31 +166,51 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session) erro
 	if err != nil {
 		return err
 	}
-	p := tea.NewProgram(app)
-	// Closing the terminal window sends SIGHUP. End the agents and save.
-	hup := make(chan os.Signal, 1)
-	signal.Notify(hup, syscall.SIGHUP)
+	// The window's own Ctrl+C is a key press. Signals come from outside, for
+	// example when the terminal is closed. They end the window like quitting
+	// does, and while it saves and tidies up they must not cut that short.
+	signals := make(chan os.Signal, 8)
+	signal.Notify(signals, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	p := tea.NewProgram(app, tea.WithoutSignalHandler())
+	closing := make(chan struct{})
 	go func() {
-		<-hup
-		p.Quit()
+		pressed := 0
+		for sig := range signals {
+			select {
+			case <-closing:
+				if sig == syscall.SIGINT {
+					if pressed++; pressed == 3 {
+						// Copies are only removed after a look at each, so
+						// leaving now loses no work.
+						os.Exit(1)
+					}
+				}
+			default:
+				p.Quit()
+			}
+		}
 	}()
 	_, err = p.Run()
-	for _, line := range app.Close() {
+	close(closing)
+	fmt.Print("Saving and tidying up… ")
+	lines := app.Close()
+	fmt.Print("\r\x1b[K")
+	for _, line := range lines {
 		fmt.Println(line)
-	}
-	if errors.Is(err, tea.ErrInterrupted) {
-		return nil
 	}
 	return err
 }
 
+// resume opens a saved session: the last one of this folder, or one by its
+// id. A second folder says where the project is now, if it was moved.
 func resume(cfg config.Config, args []string) error {
-	var s *session.Session
+	if len(args) > 2 {
+		return fmt.Errorf("%s resume takes a session id and a folder; see %s help", brand.Name, brand.Name)
+	}
+	id := ""
 	if len(args) > 0 {
-		var err error
-		if s, err = session.Load(args[0]); err != nil {
-			return fmt.Errorf("the session %s can't be opened: %w", args[0], err)
-		}
+		id = args[0]
 	} else {
 		dir, err := os.Getwd()
 		if err != nil {
@@ -177,35 +219,118 @@ func resume(cfg config.Config, args []string) error {
 		if real, err := filepath.EvalSymlinks(dir); err == nil {
 			dir = real
 		}
-		if s = session.Latest(dir); s == nil {
+		last := session.Latest(dir)
+		if last == nil {
 			return fmt.Errorf("there is no saved session for this folder; %s sessions lists the others", brand.Name)
 		}
+		id = last.ID
 	}
-	if fi, err := os.Stat(s.Dir); err != nil || !fi.IsDir() {
-		return fmt.Errorf("the folder of this session is gone: %s", s.Dir)
+	if _, err := session.Load(id); err != nil {
+		return fmt.Errorf("the session %s can't be opened: %w", id, err)
+	}
+	held, err := session.Lock(id)
+	if errors.Is(err, session.ErrOpen) {
+		return fmt.Errorf("the session %s is open in another window; %s sessions lists the others", id, brand.Name)
+	}
+	if err != nil {
+		return err
+	}
+	// Only now nobody else can change it any more.
+	s, err := session.Load(id)
+	if err == nil && len(args) == 2 {
+		err = moved(s, args[1])
+	}
+	if err != nil {
+		held.Release()
+		return err
+	}
+	if !isDir(s.Dir) {
+		held.Release()
+		return gone(s)
 	}
 	var keys []string
 	for _, t := range s.Tiles {
 		keys = append(keys, t.Provider)
 	}
-	return open(cfg, s.Dir, keys, s)
+	return open(cfg, s.Dir, keys, s, held)
+}
+
+func isDir(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.IsDir()
+}
+
+// moved points a session at the new place of its project.
+func moved(s *session.Session, dir string) error {
+	dir, err := filepath.Abs(dir)
+	if err == nil {
+		dir, err = filepath.EvalSymlinks(dir)
+	}
+	if err != nil {
+		return err
+	}
+	if !isDir(dir) {
+		return fmt.Errorf("%s is not a folder", dir)
+	}
+	if dir == s.Dir {
+		return nil
+	}
+	if isDir(s.Dir) {
+		return fmt.Errorf("the folder of this session is still there, so open it without another one: %s", config.Short(s.Dir))
+	}
+	for i, t := range s.Tiles {
+		if t.Tree == nil {
+			continue
+		}
+		root, err := worktree.Root(dir)
+		if err != nil {
+			return fmt.Errorf("the copies of this session don't belong to %s: %w", config.Short(dir), err)
+		}
+		at, err := t.Tree.Moved(root)
+		if err != nil {
+			return fmt.Errorf("the copy %s could not be joined to %s: %w", config.Short(t.Tree.Path), config.Short(root), err)
+		}
+		s.Tiles[i].Tree = &at
+	}
+	s.Dir = dir
+	return s.Save()
+}
+
+// gone says what is left of a session whose project folder is not there.
+func gone(s *session.Session) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "the folder of this session is gone: %s\nIf you moved it: %s resume %s <new folder>", s.Dir, brand.Name, s.ID)
+	for _, t := range s.Tiles {
+		if t.Tree != nil && t.Tree.Exists() {
+			fmt.Fprintf(&b, "\nThe copy of %s is still here: %s", t.Provider, config.Short(t.Tree.Path))
+		}
+	}
+	return errors.New(b.String())
 }
 
 func sessions() error {
-	list := session.List()
-	if len(list) == 0 {
-		fmt.Println("No saved sessions.")
-		return nil
-	}
+	list, bad := session.List()
 	for _, s := range list {
-		fmt.Printf("%s  %s  %s  %s\n", s.ID, s.Updated.Format("2 Jan 15:04"), config.Short(s.Dir), s.Title)
+		open := ""
+		if held, err := session.Lock(s.ID); errors.Is(err, session.ErrOpen) {
+			open = "  (open)"
+		} else {
+			held.Release()
+		}
+		fmt.Printf("%s  %s  %s  %s%s\n", s.ID, s.Updated.Format("2 Jan 15:04"), config.Short(s.Dir), textsafe.Line(s.Title), open)
+	}
+	for _, b := range bad {
+		fmt.Printf("Can't be read: %s\n  %v\n", config.Short(b.Path), b.Err)
+	}
+	if len(list)+len(bad) == 0 {
+		fmt.Println("No saved sessions.")
 	}
 	return nil
 }
 
 func command(cfg config.Config, ag agents.Agent, args []string) *exec.Cmd {
 	cmd := exec.Command(config.Expand(cfg.Tools[ag.Key].Command), args...)
-	cmd.Env, _ = provider.Env(cfg.UseAPIKeys)
+	cmd.Env, _ = agents.Env(cfg.UseAPIKeys)
 	return cmd
 }
 
@@ -224,17 +349,19 @@ func sign(cfg config.Config, what string, args []string) error {
 	default:
 		return fmt.Errorf("say which agent, such as: %s %s claude", brand.Name, what)
 	}
+	var failed []string
 	for _, ag := range todo {
 		do := ag.Login
 		if what == "logout" {
 			do = ag.Logout
 		}
-		if do == nil {
-			fmt.Printf("%s: %s only does this inside its own CLI. Open %s %s and do it there.\n", ag.Name, ag.Command, brand.Name, ag.Key)
+		tool := config.Expand(cfg.Tools[ag.Key].Command)
+		if _, err := exec.LookPath(tool); err != nil {
+			fmt.Printf("%s: not installed. %s\n", ag.Name, ag.Missing)
 			continue
 		}
-		if _, err := exec.LookPath(config.Expand(cfg.Tools[ag.Key].Command)); err != nil {
-			fmt.Printf("%s: not installed. %s\n", ag.Name, ag.Missing)
+		if do == nil {
+			fmt.Printf("%s: %s only does this inside its own CLI. Open %s %s and do it there.\n", ag.Name, ag.Command, brand.Name, ag.Key)
 			continue
 		}
 		if len(args) == 0 && signedIn(cfg, ag) {
@@ -245,8 +372,12 @@ func sign(cfg config.Config, what string, args []string) error {
 		cmd := command(cfg, ag, do)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("%s did not finish: %w", ag.Command, err)
+			fmt.Printf("%s: %s did not finish: %v\n", ag.Name, ag.Command, err)
+			failed = append(failed, ag.Name)
 		}
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("the %s did not work for %s", map[string]string{"login": "sign-in", "logout": "sign-out"}[what], strings.Join(failed, " and "))
 	}
 	return nil
 }

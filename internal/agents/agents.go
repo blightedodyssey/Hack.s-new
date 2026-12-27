@@ -41,6 +41,10 @@ type Agent struct {
 	// is nil if the agent does not take one.
 	NewID func() string
 
+	// AutoMeans tells the person what auto mode lets this agent do, before
+	// they turn it on.
+	AutoMeans string
+
 	// Login, Logout and Status are arguments of the official tool. They are
 	// nil when those only exist inside the agent's own screen. Status must
 	// end with code 0 when signed in.
@@ -76,8 +80,9 @@ var All = []Agent{
 			provider.Ask:  {"--permission-mode", "default"},
 			provider.Auto: {"--permission-mode", "auto"},
 		},
-		NewID: claude.NewID,
-		Login: []string{"auth", "login", "--claudeai"}, Logout: []string{"auth", "logout"}, Status: []string{"auth", "status"},
+		AutoMeans: "Claude Code's own automatic reviewer looks at commands and edits and decides about them instead of you.",
+		NewID:     claude.NewID,
+		Login:     []string{"auth", "login", "--claudeai"}, Logout: []string{"auth", "logout"}, Status: []string{"auth", "status"},
 		Gone: "No conversation found",
 		APIKeys: []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
 			"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"},
@@ -100,7 +105,8 @@ var All = []Agent{
 			provider.Ask:  {"--ask-for-approval", "on-request", "--sandbox", "read-only", "-c", `approvals_reviewer="user"`},
 			provider.Auto: {"--ask-for-approval", "on-request", "--sandbox", "workspace-write", "-c", `approvals_reviewer="auto_review"`},
 		},
-		Login: []string{"login"}, Logout: []string{"logout"}, Status: []string{"login", "status"},
+		AutoMeans: "ChatGPT then changes files in its folder and in /tmp, and runs commands there, without a question or a review. Codex's own automatic reviewer only decides about steps that need more, such as the network.",
+		Login:     []string{"login"}, Logout: []string{"logout"}, Status: []string{"login", "status"},
 		Gone:    "No saved session found",
 		APIKeys: []string{"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"},
 		Missing: "Install Codex from the Omarchy menu: Install > AI > CLI.",
@@ -155,8 +161,6 @@ func Env(keepKeys bool) (env, removed []string) {
 	// the other windows when the tile closes.
 	return append(env, "CLAUDE_CODE_DISABLE_AGENT_VIEW=1"), removed
 }
-
-func init() { provider.Env = Env }
 
 // Rules are the settings each agent allows.
 func Rules() []config.Rule {

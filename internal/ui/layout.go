@@ -35,7 +35,9 @@ func arrange(w, h, n, focus int, zoom bool, promptRows int, share []float64) lay
 	if l.small {
 		return l
 	}
-	l.big = h >= 36 && w >= 60
+	// Tiles on top of each other need the rows more than the mascot does.
+	stacked := !zoom && n > 1 && w-2 < n*minCol+(n-1)
+	l.big = h >= 36 && w >= 60 && !stacked
 	top := 1
 	if l.big {
 		top = theme.MascotH + 2

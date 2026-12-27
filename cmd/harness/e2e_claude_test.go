@@ -5,20 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
 )
-
-// answer waits for a question, lets the pause pass in which keys don't count,
-// and answers it.
-func (s screen) answer(question, key string) {
-	s.w.t.Helper()
-	s.wait(question)
-	time.Sleep(pause)
-	s.Press(key)
-	s.gone(question)
-}
 
 // Yes to an edit for the session once let Claude delete files unasked too.
 func TestClaudeStillAsksAfterYesForTheSession(t *testing.T) {
@@ -27,11 +16,11 @@ func TestClaudeStillAsksAfterYesForTheSession(t *testing.T) {
 	s.wait("ready")
 	s.say("edit")
 	s.wait("Make this edit?", "edits and new files in this")
-	s.answer("Make this edit?", "s")
+	s.answer("s")
 	s.settled()
 	s.say("run rm notes.txt")
 	s.wait("rm notes.txt")
-	s.answer("Run this command?", "n")
+	s.answer("n")
 	s.wait("I did not run it")
 	s.quit()
 }
