@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -374,7 +375,11 @@ func TestStrays(t *testing.T) {
 // Removing a copy also removes the folders above it when they are empty. A copy
 // that is being made at that moment needs them.
 func TestTheFolderStaysForTheNextCopy(t *testing.T) {
-	root, data := project(t), t.TempDir()
+	var files []string // enough of them that making a copy takes a moment
+	for i := range 500 {
+		files = append(files, fmt.Sprintf("f%d.txt", i), "x")
+	}
+	root, data := project(t, files...), t.TempDir()
 	base, err := Start(root)
 	if err != nil {
 		t.Fatal(err)
@@ -406,19 +411,35 @@ func TestTheFolderStaysForTheNextCopy(t *testing.T) {
 		t.Errorf("the empty folder stayed: %v", err)
 	}
 
-	release = hold(a.top(), syscall.LOCK_EX) // as while the folders are removed
+	// While git makes a copy, nobody else gets hold of the folders.
 	go func() {
 		_, err := a.Create()
 		done <- err
 	}()
-	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
-		if isDir(above) {
-			t.Fatal("a copy was begun while its folder could be removed")
-		}
+	top, err := os.Open(a.top())
+	if err != nil {
+		t.Fatal(err)
 	}
-	release()
-	if err := <-done; err != nil || !a.Exists() {
-		t.Errorf("no copy: %v", err)
+	defer top.Close()
+	making := func() bool { return lockedBy(gitFile(a.Path)) == unfinished }
+	for ; ; time.Sleep(time.Millisecond) {
+		select {
+		case err := <-done:
+			if err != nil || !a.Exists() {
+				t.Errorf("no copy: %v", err)
+			}
+			return
+		default:
+		}
+		if !making() {
+			continue
+		}
+		if syscall.Flock(int(top.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+			if making() {
+				t.Error("the folders can be removed while a copy is made")
+			}
+			_ = syscall.Flock(int(top.Fd()), syscall.LOCK_UN)
+		}
 	}
 }
 
