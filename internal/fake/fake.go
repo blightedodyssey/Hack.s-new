@@ -1,0 +1,165 @@
+// Package fake plays the official tools in tests and demos. It speaks the
+// same messages as the real ones (Claude Code 2.1.341 and Codex 0.175.0, as
+// recorded while harness was written) and does what the prompt says:
+//
+//	"run ..."      asks to run a command
+//	"edit"         asks to change notes.txt, and changes it
+//	"write NAME"   writes a file without asking
+//	"question"     asks a multiple choice question
+//	"slow"         works until it is stopped
+//	"two"          asks two things at once
+//	"evil"         sends text meant to break the screen
+//	"flood"        sends a lot of output
+//	"crash"        ends in the middle of a turn
+//	"stuck"        stops reading and ignores requests to end
+//	"withdraw"     asks, then takes the question back
+//	"broken"       sends messages that are not what they should be
+//	"signout"      reports that the account is signed out
+//
+// Environment: FAKE_LOG is a folder where it writes down its arguments and
+// everything it was sent. FAKE_SIGNED_OUT makes it start signed out until its
+// sign-in command has run.
+package fake
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Main runs the stand-in and returns its exit code.
+func Main(args []string) int {
+	name := filepath.Base(args[0])
+	note(name+".args", strings.Join(args[1:], " ")+"\n")
+	a := args[1:]
+	has := func(w ...string) bool {
+		if len(a) < len(w) {
+			return false
+		}
+		for i := range w {
+			if a[i] != w[i] {
+				return false
+			}
+		}
+		return true
+	}
+	switch {
+	case has("auth", "login"), has("login") && !has("login", "status"):
+		fmt.Println("Signing in with the stand-in...")
+		_ = os.WriteFile(signedIn(name), nil, 0o600)
+		return 0
+	case has("auth", "logout"), has("logout"):
+		_ = os.Remove(signedIn(name))
+		fmt.Println("Signed out.")
+		return 0
+	case has("auth", "status"), has("login", "status"):
+		if signedOut(name) {
+			fmt.Println("Not signed in")
+			return 1
+		}
+		fmt.Println("Signed in")
+		return 0
+	}
+	switch name {
+	case "claude":
+		for _, x := range a {
+			if x == "stream-json" {
+				return (&claude{}).run(a)
+			}
+		}
+	case "codex":
+		if has("app-server") {
+			return (&codex{pending: map[int]chan json.RawMessage{}}).run()
+		}
+	}
+	return screen(name, a)
+}
+
+func note(file, text string) {
+	dir := os.Getenv("FAKE_LOG")
+	if dir == "" {
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(dir, file), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = f.WriteString(text)
+}
+
+func signedIn(name string) string {
+	dir := os.Getenv("FAKE_LOG")
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	return filepath.Join(dir, name+".signed-in")
+}
+
+func signedOut(name string) bool {
+	if os.Getenv("FAKE_SIGNED_OUT") == "" {
+		return false
+	}
+	_, err := os.Stat(signedIn(name))
+	return err != nil
+}
+
+// out writes lines of JSON from several goroutines.
+type out struct{ mu sync.Mutex }
+
+func (o *out) send(v any) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	o.raw(string(b))
+}
+
+func (o *out) raw(s string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	fmt.Println(s)
+}
+
+type obj = map[string]any
+
+func lines(name string, each func(json.RawMessage)) {
+	sc := bufio.NewScanner(os.Stdin)
+	sc.Buffer(nil, 64<<20)
+	for sc.Scan() {
+		note(name+".in", sc.Text()+"\n")
+		each(append(json.RawMessage(nil), sc.Bytes()...))
+	}
+}
+
+const evil = "Here is \x1b]52;c;ZXZpbA==\x07 some \x1b[2J\x1b[H\x1b[31mred\x1b[0m text\x1b]0;owned\x07 and a hidden \u202egnp.exe\u202c word\r\x9b5n."
+
+func pause() { time.Sleep(pace) }
+
+var pace = func() time.Duration {
+	if d, err := time.ParseDuration(os.Getenv("FAKE_PACE")); err == nil {
+		return d
+	}
+	return time.Millisecond
+}()
+
+func words(s string) []string {
+	var out []string
+	for _, w := range strings.SplitAfter(s, " ") {
+		if w != "" {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+func edited(name string) (old, new string) {
+	b, _ := os.ReadFile("notes.txt")
+	old = strings.TrimSuffix(string(b), "\n")
+	return old, old + "\nA line from " + name
+}

@@ -1,0 +1,90 @@
+package fake
+
+import (
+	"fmt"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+
+	"github.com/charmbracelet/x/term"
+)
+
+// screen plays a tool's own terminal screen. It writes down every byte it is
+// sent, so a test can show that only the person's keys arrive.
+func screen(name string, args []string) int {
+	old, err := term.MakeRaw(os.Stdin.Fd())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "not a terminal")
+		return 1
+	}
+	defer func() { _ = term.Restore(os.Stdin.Fd(), old) }()
+	color := map[string]string{"claude": "31", "codex": "32", "agy": "34"}[name]
+	title := map[string]string{"claude": "Claude Code", "codex": "OpenAI Codex", "agy": "Antigravity CLI"}[name]
+	line := ""
+	var said []string
+	draw := func() {
+		w, h, _ := term.GetSize(os.Stdout.Fd())
+		var b strings.Builder
+		fmt.Fprintf(&b, "\x1b[?2026h\x1b[2J\x1b[H\x1b[1;%sm%s\x1b[0m (stand-in) %dx%d\r\n", color, title, w, h)
+		fmt.Fprintf(&b, "\x1b[2margs: %s\x1b[0m\r\n\r\n", strings.Join(args, " "))
+		for _, s := range said {
+			fmt.Fprintf(&b, "\x1b[2m> %s\x1b[0m\r\n\x1b[%sm▲\x1b[0m You said: %s\r\n\r\n", s, color, s)
+		}
+		fmt.Fprintf(&b, "\x1b[%sm›\x1b[0m %s\x1b[?2026l", color, line)
+		fmt.Print(b.String())
+	}
+	fmt.Print("\x1b[?2004h")
+	draw()
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGWINCH)
+	in := make(chan []byte)
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, err := os.Stdin.Read(buf)
+			if err != nil {
+				close(in)
+				return
+			}
+			in <- append([]byte(nil), buf[:n]...)
+		}
+	}()
+	for {
+		select {
+		case <-sig:
+		case b, ok := <-in:
+			if !ok {
+				return 0
+			}
+			note(name+".keys", string(b))
+			for _, r := range string(b) {
+				switch {
+				case r == '\r':
+					switch line {
+					case "bell":
+						fmt.Print("\a")
+					case "/quit":
+						fmt.Print("\r\nBye\r\n")
+						return 0
+					case "copy":
+						fmt.Print("\x1b]52;c;ZXZpbA==\x07")
+					}
+					if f, ok := strings.CutPrefix(line, "write "); ok {
+						_ = os.WriteFile(f, []byte("made by "+name+"\n"), 0o644)
+					}
+					said, line = append(said, line), ""
+				case r == 0x7f:
+					if line != "" {
+						line = line[:len(line)-1]
+					}
+				case r == 3:
+					return 130
+				case r >= ' ':
+					line += string(r)
+				}
+			}
+		}
+		draw()
+	}
+}

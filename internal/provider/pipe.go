@@ -1,0 +1,218 @@
+package provider
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/blightedodyssey/hack.s/internal/procs"
+	"github.com/blightedodyssey/hack.s/internal/textsafe"
+)
+
+// maxMessage bounds one message from a tool. Real ones are far smaller; the
+// limit keeps a broken tool from using up the memory.
+const maxMessage = 64 << 20
+
+// leftover is how long to keep reading after the tool itself has ended.
+const leftover = 500 * time.Millisecond
+
+// Pipe is an official tool that talks in lines of JSON.
+type Pipe struct {
+	cmd  *exec.Cmd
+	in   io.WriteCloser
+	done chan struct{}
+	once sync.Once
+
+	wmu sync.Mutex
+
+	emu    sync.Mutex
+	stderr []byte
+
+	events chan Event
+	quit   chan struct{}
+	evmu   sync.RWMutex // held for writing only to close events
+	ended  bool
+}
+
+// StartPipe runs a tool and calls line for each message, in order, from one
+// goroutine. When the tool ends, last is called and the events are closed.
+func StartPipe(o Options, args []string, line func(json.RawMessage), last func(err string)) (*Pipe, error) {
+	cmd := exec.Command(o.Command, args...)
+	cmd.Dir, cmd.Env = o.Dir, o.Env
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	// Plain pipes, so the end of the tool is noticed even while a helper it
+	// left running still holds the other end.
+	out, outW, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	errOut, errW, err := os.Pipe()
+	if err != nil {
+		out.Close()
+		outW.Close()
+		return nil, err
+	}
+	cmd.Stdout, cmd.Stderr = outW, errW
+	err = cmd.Start()
+	outW.Close()
+	errW.Close()
+	if err != nil {
+		out.Close()
+		errOut.Close()
+		return nil, err
+	}
+	p := &Pipe{cmd: cmd, in: in, done: make(chan struct{}), events: make(chan Event, 256), quit: make(chan struct{})}
+	errDone := make(chan struct{})
+	go func() {
+		defer close(errDone)
+		buf := make([]byte, 4096)
+		for {
+			n, err := errOut.Read(buf)
+			p.emu.Lock()
+			p.stderr = append(p.stderr, buf[:n]...)
+			if k := len(p.stderr) - 8192; k > 0 {
+				p.stderr = append([]byte(nil), p.stderr[k:]...)
+			}
+			p.emu.Unlock()
+			if err != nil {
+				return
+			}
+		}
+	}()
+	read := make(chan error, 1)
+	go func() {
+		err := readLines(out, line)
+		if err != nil {
+			// Not something this tool should send. Stop it: carrying on could
+			// miss a request for approval.
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		read <- err
+	}()
+	go func() {
+		werr := cmd.Wait()
+		close(p.done)
+		// The last messages are usually still in the pipe.
+		grace := time.AfterFunc(leftover, func() { out.Close(); errOut.Close() })
+		rerr := <-read
+		<-errDone
+		grace.Stop()
+		out.Close()
+		errOut.Close()
+		msg := ""
+		switch {
+		case rerr != nil:
+			msg = rerr.Error()
+		case werr != nil:
+			msg = p.ErrText()
+			if msg == "" {
+				msg = werr.Error()
+			}
+		}
+		last(msg)
+		p.evmu.Lock()
+		p.ended = true
+		close(p.events)
+		p.evmu.Unlock()
+	}()
+	return p, nil
+}
+
+func readLines(r io.Reader, line func(json.RawMessage)) error {
+	br := bufio.NewReaderSize(r, 256*1024)
+	var buf []byte
+	for {
+		part, err := br.ReadSlice('\n')
+		buf = append(buf, part...)
+		if errors.Is(err, bufio.ErrBufferFull) {
+			if len(buf) > maxMessage {
+				return errors.New("the tool sent a message that is too large")
+			}
+			continue
+		}
+		if b := bytes.TrimSpace(buf); len(b) > 0 && b[0] == '{' && json.Valid(b) {
+			line(append(json.RawMessage(nil), b...))
+		}
+		buf = buf[:0]
+		if err != nil {
+			return nil
+		}
+	}
+}
+
+// Emit hands an event to the window. It gives up when the session is closed,
+// so a tool can always be stopped. After the tool has ended it does nothing.
+func (p *Pipe) Emit(e Event) {
+	p.evmu.RLock()
+	defer p.evmu.RUnlock()
+	if p.ended {
+		return
+	}
+	select {
+	case p.events <- e:
+	case <-p.quit:
+	}
+}
+
+// Events is the stream of events.
+func (p *Pipe) Events() <-chan Event { return p.events }
+
+// Write sends one message to the tool.
+func (p *Pipe) Write(v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	select {
+	case <-p.done:
+		return ErrGone
+	default:
+	}
+	p.wmu.Lock()
+	defer p.wmu.Unlock()
+	if _, err := p.in.Write(append(b, '\n')); err != nil {
+		return ErrGone
+	}
+	return nil
+}
+
+// ErrText is the end of what the tool wrote to its error output, made short.
+func (p *Pipe) ErrText() string {
+	p.emu.Lock()
+	defer p.emu.Unlock()
+	lines := strings.Split(strings.TrimSpace(textsafe.Clean(string(p.stderr))), "\n")
+	if len(lines) > 4 {
+		lines = lines[len(lines)-4:]
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+// Close ends the tool: first by closing its input, which is how these tools
+// are told to finish, then harder.
+func (p *Pipe) Close() {
+	p.once.Do(func() {
+		close(p.quit)
+		_ = p.in.Close()
+		select {
+		case <-p.done:
+		case <-time.After(700 * time.Millisecond):
+		}
+		procs.Stop(p.cmd.Process.Pid, syscall.SIGTERM, p.done, 1500*time.Millisecond)
+	})
+	select {
+	case <-p.done:
+	case <-time.After(time.Second):
+	}
+}

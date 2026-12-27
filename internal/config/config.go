@@ -1,0 +1,205 @@
+// Package config finds harness's folders and reads its settings.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+
+	"github.com/blightedodyssey/hack.s/internal/brand"
+)
+
+// Tool is the settings of one agent.
+type Tool struct {
+	Command string `toml:"command"`
+	View    string `toml:"view"` // "built-in" or "cli"
+	Model   string `toml:"model"`
+	Mode    string `toml:"mode"` // "ask" or "auto"
+}
+
+// Config is the whole settings file.
+type Config struct {
+	Leader     string            `toml:"leader"`
+	Theme      string            `toml:"theme"` // "harness" or "omarchy"
+	Tiles      []string          `toml:"tiles"`
+	UseAPIKeys bool              `toml:"use_api_keys"`
+	Worktrees  bool              `toml:"worktrees"`
+	Projects   []string          `toml:"projects"`
+	Keys       map[string]string `toml:"keys"`
+	Tools      map[string]Tool   `toml:"tools"`
+}
+
+// Rule is what the settings of one agent may be. The registry of agents
+// passes these in, so this package does not need to know any agent by name.
+type Rule struct {
+	Key     string
+	Default Tool
+	// CLIOnly agents have no built-in view, and their model and mode belong
+	// to their own screen.
+	CLIOnly bool
+}
+
+// Default is what applies without a settings file.
+func Default(rules []Rule) Config {
+	c := Config{
+		Leader: "ctrl+]", Theme: "harness", Worktrees: true,
+		Projects: []string{"~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"},
+		Keys:     map[string]string{}, Tools: map[string]Tool{},
+	}
+	for _, r := range rules {
+		c.Tiles = append(c.Tiles, r.Key)
+		c.Tools[r.Key] = r.Default
+	}
+	return c
+}
+
+func dir(env, fallback string) string {
+	if d := os.Getenv(env); filepath.IsAbs(d) {
+		return filepath.Join(d, brand.Name)
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, fallback, brand.Name)
+}
+
+// Path is where the settings file is.
+func Path() string { return filepath.Join(dir("XDG_CONFIG_HOME", ".config"), "config.toml") }
+
+// DataDir is where sessions and worktrees are kept.
+func DataDir() string { return dir("XDG_DATA_HOME", filepath.Join(".local", "share")) }
+
+// Load reads the settings file. A missing file is fine. A wrong one is an
+// error, not ignored: a typo in a safety setting should be noticed.
+func Load(path string, rules []Rule) (Config, error) {
+	c := Default(rules)
+	def := c.Tools
+	c.Tools = nil // so a partly filled table can be told from a missing one
+	md, err := toml.DecodeFile(path, &c)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return Default(rules), fmt.Errorf("%s: %w", path, err)
+	}
+	if u := md.Undecoded(); len(u) > 0 {
+		return Default(rules), fmt.Errorf("%s: there is no setting called %q", path, u[0].String())
+	}
+	got := c.Tools
+	c.Tools = map[string]Tool{}
+	for k, d := range def {
+		t := got[k]
+		delete(got, k)
+		if t.Command == "" {
+			t.Command = d.Command
+		}
+		if t.View == "" {
+			t.View = d.View
+		}
+		if t.Mode == "" {
+			t.Mode = d.Mode
+		}
+		c.Tools[k] = t
+	}
+	for k := range got {
+		return Default(rules), fmt.Errorf("%s: there is no agent called %q", path, k)
+	}
+	if err := c.check(path, rules); err != nil {
+		return Default(rules), err
+	}
+	return c, nil
+}
+
+func (c *Config) check(path string, rules []Rule) error {
+	bad := func(name, got string, want ...string) error {
+		return fmt.Errorf("%s: %s is %q, but it can only be %s", path, name, got, strings.Join(want, " or "))
+	}
+	if c.Theme != "harness" && c.Theme != "omarchy" {
+		return bad("theme", c.Theme, "harness", "omarchy")
+	}
+	var names []string
+	for _, r := range rules {
+		names = append(names, r.Key)
+	}
+	seen := map[string]bool{}
+	for _, t := range c.Tiles {
+		if !slices.Contains(names, t) || seen[t] {
+			return bad("tiles", t, "each of "+strings.Join(names, ", ")+", once")
+		}
+		seen[t] = true
+	}
+	if len(c.Tiles) == 0 {
+		return fmt.Errorf("%s: tiles is empty", path)
+	}
+	for _, r := range rules {
+		t := c.Tools[r.Key]
+		if r.CLIOnly {
+			if t.View != "cli" {
+				return fmt.Errorf("%s: tools.%s.view can only be cli, because harness never drives this agent", path, r.Key)
+			}
+			if t.Model != "" || t.Mode != "" {
+				return fmt.Errorf("%s: set the model and mode of %s in its own CLI, not here", path, r.Key)
+			}
+			continue
+		}
+		if t.View != "built-in" && t.View != "cli" {
+			return bad("tools."+r.Key+".view", t.View, "built-in", "cli")
+		}
+		if t.Mode != "ask" && t.Mode != "auto" {
+			return bad("tools."+r.Key+".mode", t.Mode, "ask", "auto")
+		}
+	}
+	return nil
+}
+
+// Expand turns a leading ~ into the home folder.
+func Expand(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		home, _ := os.UserHomeDir()
+		return filepath.Join(home, strings.TrimPrefix(p, "~"))
+	}
+	return p
+}
+
+// Short writes the home folder as ~.
+func Short(p string) string {
+	home, _ := os.UserHomeDir()
+	if home != "" && home != "/" {
+		if p == home {
+			return "~"
+		}
+		if rest, ok := strings.CutPrefix(p, home+"/"); ok {
+			return "~/" + rest
+		}
+	}
+	return p
+}
+
+// WriteFile replaces a file in one step, so a crash never leaves half of it.
+func WriteFile(path string, data []byte, perm os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if err := f.Chmod(perm); err != nil {
+		f.Close()
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
