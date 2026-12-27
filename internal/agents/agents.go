@@ -38,6 +38,8 @@ type Agent struct {
 	Start func(provider.Options) (provider.Session, error)
 	// Args are the arguments for the agent's own screen.
 	Args func(CLI) []string
+	// Env are settings for the agent's own screen that it takes as variables.
+	Env []string
 	// Modes are the options among Args that say each mode, in pairs of a name
 	// and a value. An agent with a built-in view needs both modes. A test
 	// checks that Args always holds them, so no setting of the tool itself
@@ -144,7 +146,11 @@ var All = []Agent{
 		},
 		// This only writes the settings file Google documents for this, after
 		// a yes. It runs nothing.
-		Shared:  antigravity.Shared,
+		Shared: antigravity.Shared,
+		// It then says whether it works, waits or is done. Otherwise it asks the
+		// terminal first, and harness never answers. "brief" leaves out what it
+		// works on.
+		Env:     []string{"AGY_CLI_OSC7501=on", "AGY_CLI_OSC7501_MESSAGES=brief"},
 		APIKeys: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"},
 		Missing: "Install the Antigravity CLI from the Omarchy menu: Install > AI > CLI.",
 	},

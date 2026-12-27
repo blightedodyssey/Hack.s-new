@@ -13,6 +13,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
+	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/term"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
@@ -98,6 +99,12 @@ type pane struct {
 	bell    bool
 	lastOut time.Time // when it last drew something by itself
 	lastKey time.Time
+	report  term.Status // what the tool says about itself, if it does
+
+	// See tell.
+	news    *omarchy.Notice // to be shown next
+	telling bool            // one is on its way
+	told    string          // the id of the last one
 
 	box, body canvas.Rect // where it was drawn; body is empty when hidden
 }
@@ -110,7 +117,12 @@ func (p *pane) usable() bool {
 }
 
 // needsYou reports whether the agent waits for the person.
-func (p *pane) needsYou() bool { return len(p.asks) > 0 || p.bell }
+func (p *pane) needsYou() bool {
+	return len(p.asks) > 0 || p.bell || p.report.State == term.Blocked
+}
+
+// atWork reports whether the agent says that it is in a turn.
+func (p *pane) atWork() bool { return p.state == working || p.report.State == term.Working }
 
 type (
 	startedMsg struct {
@@ -143,7 +155,7 @@ type (
 func (a *App) start(p *pane) tea.Cmd {
 	p.gen++
 	p.cutOff()
-	p.why, p.bell, p.listening, p.context = "", false, false, nil
+	p.why, p.bell, p.listening, p.context, p.report = "", false, false, nil, term.Status{}
 	p.logStart = len(p.log)
 	p.mode, p.chosen = p.nextMode(), "" // a new process begins with it
 	if _, err := exec.LookPath(p.command); err != nil {
@@ -201,7 +213,7 @@ func (a *App) startCLI(p *pane, shared []mcp.Server) tea.Cmd {
 		c.New = p.id
 	}
 	cmd := exec.Command(p.command, p.Args(c)...)
-	cmd.Dir, cmd.Env = p.dir, a.env
+	cmd.Dir, cmd.Env = p.dir, slices.Concat(a.env, p.Env)
 	sig := make(chan struct{}, 1)
 	w, h := p.body.W, p.body.H
 	if w == 0 || h == 0 {
@@ -383,6 +395,7 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 	case provider.SignedOut:
 		p.cutOff()
 		p.state, p.why = signedOut, textsafe.Line(e.Reason)
+		return a.tell(p, true, "needs you", "It is signed out")
 	case provider.TurnStarted:
 		p.begin()
 	case provider.TurnEnded:
@@ -500,8 +513,12 @@ func (p *pane) begin() {
 }
 
 // busy reports whether the agent seems to be in the middle of something. For
-// a tool's own screen that is a guess from whether it is drawing.
+// a tool's own screen that is a guess from whether it is drawing, unless the
+// tool says it.
 func (p *pane) busy() bool {
+	if s := p.report; s.State != "" {
+		return s.State == term.Working || s.State == term.Blocked && s.Kind != "auth"
+	}
 	if p.cli {
 		return p.tile != nil && p.state != ended && !p.lastKey.IsZero() &&
 			time.Since(p.lastOut) < 2*time.Second && p.lastOut.Sub(p.lastKey) > time.Second
@@ -564,10 +581,13 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 	if e.Interrupted || p.state != ready {
 		return a.count(p)
 	}
-	if !a.focused && len(p.queue) == 0 {
-		return tea.Batch(a.count(p), ring())
+	cmds := []tea.Cmd{a.count(p)}
+	if len(p.queue) > 0 {
+		cmds = append(cmds, a.next(p))
+	} else {
+		cmds = append(cmds, a.tellEnd(p, e.Err != ""))
 	}
-	return tea.Batch(a.next(p), a.count(p))
+	return tea.Batch(cmds...)
 }
 
 // unqueue puts messages that were not sent back in the prompt.
@@ -593,8 +613,6 @@ func (a *App) unqueue(p *pane) {
 	a.edit.Remember(all)
 	p.say("The waiting message was not sent. Press Up in the prompt to get it back.")
 }
-
-func ring() tea.Cmd { return tea.Raw("\a") }
 
 // message is a prompt: what the log shows, and what the agent gets.
 type message struct {
@@ -667,7 +685,7 @@ func (a *App) exited(p *pane, why string) tea.Cmd {
 	}
 	p.state, p.why = ended, why
 	a.save()
-	return a.count(p)
+	return tea.Batch(a.count(p), a.tell(p, true, "has stopped", "Its tool has ended"))
 }
 
 func (a *App) onTile(m tileMsg) tea.Cmd {
@@ -676,21 +694,21 @@ func (a *App) onTile(m tileMsg) tea.Cmd {
 		return nil
 	}
 	p.lastOut = time.Now()
-	if p.tile.TakeBell() && !(a.focused && a.pane() == p) && !p.bell {
+	cmds := []tea.Cmd{a.reported(p, p.tile.Status())}
+	// A tool that says how it is doing rings as well, but the bell says less.
+	if p.tile.TakeBell() && p.report.State == "" && !(a.focused && a.pane() == p) && !p.bell {
 		p.bell = true
-		if !a.focused {
-			return tea.Batch(ring(), waitTile(p, m.gen, m.sig))
-		}
+		cmds = append(cmds, a.tell(p, true, "needs you", "It rang"))
 	}
-	var also tea.Cmd
 	if p.tree != nil && !p.listening && !p.lastKey.IsZero() {
 		p.listening = true
-		also = a.whenQuiet(p, quiet)
+		cmds = append(cmds, a.whenQuiet(p, quiet))
 	}
 	if p.tile.Exited() {
 		code := p.tile.ExitCode()
-		p.state = ended
+		p.state, p.report = ended, term.Status{}
 		if code != 0 {
+			cmds = append(cmds, a.tell(p, true, "has stopped", "Its tool has ended"))
 			p.why = "It ended with code " + strconv.Itoa(code) + "."
 			if p.noSession(p.tile.Text()) {
 				p.id = ""
@@ -698,7 +716,7 @@ func (a *App) onTile(m tileMsg) tea.Cmd {
 			}
 		}
 		a.save()
-		return a.count(p)
+		return tea.Batch(append(cmds, a.count(p))...)
 	}
-	return tea.Batch(also, waitTile(p, m.gen, m.sig))
+	return tea.Batch(append(cmds, waitTile(p, m.gen, m.sig))...)
 }

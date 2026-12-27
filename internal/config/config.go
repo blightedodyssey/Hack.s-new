@@ -32,6 +32,7 @@ type Config struct {
 	Tiles      []string          `toml:"tiles"`
 	UseAPIKeys bool              `toml:"use_api_keys"`
 	Worktrees  bool              `toml:"worktrees"`
+	Notify     string            `toml:"notify"` // "all", "needs-you" or "off"
 	Projects   []string          `toml:"projects"`
 	Keys       map[string]string `toml:"keys"`
 	Tools      map[string]Tool   `toml:"tools"`
@@ -51,7 +52,7 @@ type Rule struct {
 // Default is what applies without a settings file.
 func Default(rules []Rule) Config {
 	c := Config{
-		Leader: "ctrl+]", Theme: "harness", Worktrees: true,
+		Leader: "ctrl+]", Theme: "harness", Worktrees: true, Notify: "all",
 		Projects: []string{"~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"},
 		Keys:     map[string]string{}, Tools: map[string]Tool{},
 	}
@@ -164,6 +165,9 @@ func (c *Config) check(path string, rules []Rule) error {
 	}
 	if c.Theme != "harness" && c.Theme != "omarchy" {
 		return bad("theme", c.Theme, "harness", "omarchy")
+	}
+	if c.Notify != "all" && c.Notify != "needs-you" && c.Notify != "off" {
+		return bad("notify", c.Notify, "all", "needs-you", "off")
 	}
 	var names []string
 	for _, r := range rules {

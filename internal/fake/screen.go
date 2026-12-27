@@ -18,6 +18,7 @@ import (
 //	"copy"        tries to set the clipboard
 //	"mouse"       asks for everything the mouse does
 //	"write NAME"  writes a file
+//	"says WHAT"   reports what it is doing, such as "says state=working"
 //	"/quit"       ends
 func screen(name string, args []string) int {
 	old, err := term.MakeRaw(os.Stdin.Fd())
@@ -78,6 +79,10 @@ func screen(name string, args []string) int {
 						fmt.Print("\x1b[?1003h\x1b[?1006h")
 					case "copy":
 						fmt.Print("\x1b]52;c;ZXZpbA==\x07")
+					}
+					// Antigravity only says it when it was told to.
+					if s, ok := strings.CutPrefix(line, "says "); ok && (name != "agy" || os.Getenv("AGY_CLI_OSC7501") == "on") {
+						fmt.Printf("\x1b]7501;%s:app=%s\x1b\\", s, name)
 					}
 					if f, ok := strings.CutPrefix(line, "write "); ok {
 						_ = os.WriteFile(f, []byte("made by "+name+"\n"), 0o644)

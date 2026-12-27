@@ -48,7 +48,9 @@ func build(dir string, race bool) (string, error) {
 }
 
 const (
-	soon  = 10 * time.Second
+	// soon only ends a test in which something hangs. A busy computer can take
+	// ten seconds for one long line: each key draws the whole window.
+	soon  = time.Minute
 	pause = 700 * time.Millisecond // longer than the pause before an answer counts
 )
 

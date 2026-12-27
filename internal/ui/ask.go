@@ -38,10 +38,10 @@ func (a *App) asked(p *pane, k *ask) tea.Cmd {
 	k.answers = map[string][]string{}
 	p.asks = append(p.asks, k)
 	p.scroll = 0
-	if !a.focused {
-		return ring()
+	if k.question != nil {
+		return a.tell(p, true, "needs you", "It has a question")
 	}
-	return nil
+	return a.tell(p, true, "needs you", "It asks for permission")
 }
 
 func (p *pane) ask() *ask {

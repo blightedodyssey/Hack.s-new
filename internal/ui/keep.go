@@ -359,8 +359,8 @@ func (a *App) onCount(m countMsg) tea.Cmd {
 	return nil
 }
 
-// A tool's own screen does not say when the agent is done. So its files are
-// counted once it has drawn nothing for a while.
+// Not every tool says in its own screen when the agent is done. So its files
+// are also counted once it has drawn nothing for a while.
 const quiet = 3 * time.Second
 
 type quietMsg struct {

@@ -63,6 +63,8 @@ Use a small project you could lose, with git and something not committed in it. 
 | Add a line to `~/.agents/skills/write-a-shared-skill/SKILL.md`, then open harness | Before any agent starts, it says that the skill was changed, names both ways out and asks |
 | `harness mcp add` with a server you know, then ask Claude and ChatGPT to use it | Both ask before each use. In another project the server is off |
 | `harness mcp on NAME --everywhere` | It shows the change to Antigravity's settings and asks. Afterwards Antigravity has the server. This was never tried with the real tool |
+| Go to another window while an agent works | A notification says that it is done, needs you or has stopped. A click on it goes back to harness |
+| Give Antigravity some work in its tile | The top of the tile says "working", "needs you" when it asks something, and "ready" at the end. This has never been tried with the real Antigravity |
 | Limits at the bottom of each tile | How much of your plan you have used, the same numbers as in Omarchy's panel |
 | `context` at the bottom of a tile after an answer, then `Ctrl+]` `v` and `/context` for Claude or `/status` for ChatGPT | About the same number in its own CLI. ChatGPT says how much is left instead |
 | Drag over text in a tile, wheel, click | Copies, scrolls, moves the focus |

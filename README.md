@@ -11,6 +11,7 @@ The command is `harness`.
 - **A copy of the project for each agent** (a git worktree), so they can't overwrite each other. You choose what goes into your folder.
 - **Send one message to all, hand work over, resume later.**
 - **One set of skills for all three, and one list of MCP servers**, each on only in the projects that need it. [docs/sharing.md](docs/sharing.md) says how, and what each costs.
+- **You can look away.** A notification says when an agent is done or needs you.
 - **You approve.** Agents ask before they change files or run commands, unless you turn on auto for one of them. An answer is typed and sent with Enter, and a yes only counts when you have had all of the command or change on your screen.
 
 ## What it never does

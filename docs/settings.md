@@ -7,6 +7,7 @@ leader = "ctrl+]"       # the key before all others
 theme = "harness"       # or "omarchy", to follow your Omarchy theme
 tiles = ["claude", "chatgpt", "antigravity"]
 worktrees = true        # false: all agents work in your folder itself
+notify = "all"          # "needs-you": not when an agent is just done. "off": never
 use_api_keys = false    # true: tools see API keys such as ANTHROPIC_API_KEY, and may bill them
                         # An address such as ANTHROPIC_BASE_URL is always passed on
 projects = ["~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"]  # where to look when no folder is given
@@ -50,6 +51,16 @@ On the right it says how much is used, for example `context 62% · 5h 82%, reset
 - **`5h`** and **`7d`** are the limits of your plan. From 75% on, a limit has the warning color and says when it starts again.
 - A narrow tile leaves out the times first, then the rest. Zoom it (`Ctrl+]` `z`) to see all of it.
 - A tool's own CLI shows its context itself. The limits come from Omarchy's records there, if it keeps any.
+
+## Notifications
+
+While you are in another window, a notification says that an agent is done, needs you or has stopped. On Omarchy, a click on it goes to harness.
+
+- It names the agent, the reason and the project. What the agent wrote or wants to do is never in it, because others may see your screen.
+- Each agent has one notification at a time. A new one takes the place of the last.
+- Without a program for notifications, and over SSH, the terminal rings instead.
+- harness only knows that you are in another window if the terminal says so. Alacritty does. tmux needs `set -g focus-events on` in its settings. Without that, there are no notifications.
+- In its own CLI, Antigravity and Codex say by themselves whether they work, wait or are done. The tile shows it, and you get the same notifications. Claude Code does not say it, so there only its bell counts.
 
 ## Keys after the leader
 

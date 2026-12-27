@@ -424,6 +424,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.onLast(m)
 	case undoneMsg:
 		return a.onUndone(m)
+	case toldMsg:
+		return a.onTold(m)
 	case giftMsg:
 		return a.onGift(m)
 	case countMsg:

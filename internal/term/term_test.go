@@ -2,6 +2,7 @@ package term
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,6 +73,48 @@ func TestAnswers(t *testing.T) {
 	waitFor(t, "the answers", func() bool { return strings.HasSuffix(tp.String(), "c") })
 	if got := tp.String(); got != "\x1b[?2026;2$y\x1b[1;1R\x1b[?62;1;22;28c" {
 		t.Errorf("%q", got)
+	}
+}
+
+// What a tool says about itself is taken in, whatever else is in there, and
+// it gets no answer.
+func TestStatus(t *testing.T) {
+	r := &reports{}
+	for _, x := range []struct {
+		said string
+		want Status
+	}{
+		{"state=idle:app=codex", Status{State: Idle}},
+		{"state=working:app=codex", Status{State: Working}},
+		{"state=blocked:app=codex:kind=permission", Status{Blocked, "permission"}},
+		{"state=blocked:app=codex:kind=something new", Status{State: Blocked}},
+		{"state=done:kind=question:title=x:state=blocked", Status{State: Done}},
+		{"state=dancing", Status{State: Done}},
+		{"", Status{State: Done}},
+		{"state=error", Status{State: Failed}},
+		// A part of the tool waits, whatever the rest does.
+		{"state=blocked:id=start/trust:kind=auth", Status{Blocked, "auth"}},
+		{"state=working", Status{Blocked, "auth"}},
+		{"state=clear:id=start/trust", Status{State: Working}},
+		{"state=done:id=2", Status{State: Working}},
+		{"state=clear", Status{}},
+	} {
+		r.hear([]byte("7501;" + x.said))
+		if got := r.now(); got != x.want {
+			t.Errorf("after %q it is %+v, want %+v", x.said, got, x.want)
+		}
+	}
+	for i := range 10 * maxReports {
+		r.hear(fmt.Appendf(nil, "7501;state=working:id=%d", i))
+	}
+	if len(r.by) != maxReports {
+		t.Errorf("%d reports are kept", len(r.by))
+	}
+
+	tl, tp := start(t, `stty raw -echo; printf '\033]7501;?\033\\\033]7501;state=blocked:app=x:kind=question:msg=rm\007\033]7501;state=working:id=2\033\\seen'; cat >/dev/null`, 40, 5)
+	waitFor(t, "the reports", func() bool { return strings.Contains(screen(tl), "seen") })
+	if s := tl.Status(); s != (Status{Blocked, "question"}) || strings.TrimSpace(screen(tl)) != "seen" || tp.String() != "" {
+		t.Errorf("%+v, sent %q, and the screen is %q", s, tp.String(), screen(tl))
 	}
 }
 

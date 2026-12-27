@@ -12,6 +12,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/term"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/theme"
 )
@@ -70,11 +71,16 @@ func (a *App) render() tea.View {
 	return v
 }
 
-func (a *App) windowTitle() string {
-	s := brand.Title
-	if a.dir != "" {
-		s += " · " + textsafe.Line(baseName(a.dir))
+// ownTitle is the part of the window's title that never changes.
+func (a *App) ownTitle() string {
+	if a.dir == "" {
+		return brand.Title
 	}
+	return brand.Title + " · " + textsafe.Line(baseName(a.dir))
+}
+
+func (a *App) windowTitle() string {
+	s := a.ownTitle()
 	for _, p := range a.panes {
 		if p.needsYou() {
 			return "● " + s + " · " + p.Name + " needs you"
@@ -113,7 +119,7 @@ func (a *App) summary() string {
 		switch {
 		case p.needsYou():
 			out = append(out, p.Name+" needs you")
-		case p.state == working:
+		case p.atWork():
 			out = append(out, p.Name+" is working")
 		}
 	}
@@ -127,7 +133,7 @@ func (p *pane) status() (string, bool) {
 	switch {
 	case p.needsYou():
 		return "needs you", true
-	case p.state == working:
+	case p.atWork():
 		return "working", false
 	case p.state == idle:
 		return "", false
@@ -141,7 +147,9 @@ func (p *pane) status() (string, bool) {
 		return "not installed", true
 	case p.state == ended:
 		return "stopped", true
-	case p.cli:
+	case p.report.State == term.Failed:
+		return "stopped with an error", true
+	case p.cli && p.report.State == "":
 		return "its own CLI", false
 	case len(p.behind) > 0:
 		return fmt.Sprintf("ready · %d still running", len(p.behind)), false

@@ -24,7 +24,7 @@ func load(t *testing.T, text string) (Config, error) {
 
 func TestLoad(t *testing.T) {
 	c, err := Load(filepath.Join(t.TempDir(), "none.toml"), rules)
-	if err != nil || c.Leader != "ctrl+]" || c.Tools["claude"].Mode != "ask" || strings.Join(c.Tiles, " ") != "claude antigravity" || !c.Worktrees || c.UseAPIKeys {
+	if err != nil || c.Leader != "ctrl+]" || c.Tools["claude"].Mode != "ask" || strings.Join(c.Tiles, " ") != "claude antigravity" || !c.Worktrees || c.UseAPIKeys || c.Notify != "all" {
 		t.Fatalf("%+v %v", c, err)
 	}
 	c, err = load(t, "theme = \"omarchy\"\ntiles = [\"claude\"]\n[tools.claude]\nmodel = \"opus\"\n")
@@ -56,6 +56,7 @@ func TestWrongSettingsAreErrors(t *testing.T) {
 	for text, want := range map[string]string{
 		"modee = 1":                                "modee",
 		"theme = \"pink\"":                         "theme",
+		"notify = \"loud\"":                        "notify",
 		"tiles = [\"claude\", \"claude\"]":         "tiles",
 		"tiles = [\"gemini\"]":                     "tiles",
 		"tiles = []":                               "tiles",
