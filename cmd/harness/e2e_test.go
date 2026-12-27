@@ -652,7 +652,13 @@ func TestSwitchView(t *testing.T) {
 	s.say("again")
 	s.wait("You said: again")
 	a := strings.Split(strings.TrimSpace(w.sent("claude.args")), "\n")
-	id := a[1][strings.Index(a[1], "--session-id ")+13:]
+	id := ""
+	for _, l := range a {
+		if _, after, ok := strings.Cut(l, "--session-id "); ok {
+			id = after
+			break
+		}
+	}
 	n := 0
 	for _, l := range a {
 		if strings.Contains(l, "--resume "+id) {
