@@ -29,6 +29,7 @@ func signedOut(o provider.Options, closing <-chan struct{}) bool {
 	cmd.Dir, cmd.Env = o.Dir, o.Env
 	cmd.Stdout, cmd.Stderr = &out, &out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	tool := procs.Mark(cmd)
 	cmd.WaitDelay = time.Second // for a helper that keeps the output open
 	if cmd.Start() != nil {
 		return false
@@ -48,7 +49,7 @@ func signedOut(o provider.Options, closing <-chan struct{}) bool {
 	case <-limit.C:
 	}
 	// Asked to end first: it may be saving a renewed sign-in.
-	procs.Stop(cmd.Process.Pid, syscall.SIGTERM, done, time.Second)
+	tool.Stop(syscall.SIGTERM, done, time.Second)
 	<-done
 	return false
 }
