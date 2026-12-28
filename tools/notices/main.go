@@ -157,6 +157,11 @@ var (
 	tmux string
 	//go:embed unicode.txt
 	unicode string
+	// Some systems, such as Arch, keep these two apart from Go's other files.
+	//go:embed go-license.txt
+	goLicense string
+	//go:embed go-patents.txt
+	goPatents string
 )
 
 // others are the parts that no licence file of a module names.
@@ -187,10 +192,11 @@ func others(source string, dirs map[string]string) ([]part, error) {
 		}
 		return strings.Join(lines, "\n")
 	}
-	whole := func(name string) string {
-		b, err := os.ReadFile(filepath.Join(root, name))
-		errs = append(errs, err)
-		return named(name, string(b))
+	whole := func(name, text string) string {
+		if b, err := os.ReadFile(filepath.Join(root, name)); err == nil && string(b) != text {
+			errs = append(errs, fmt.Errorf("Go's %s has changed, so copy it to tools/notices", name))
+		}
+		return named(name, text)
 	}
 	colorful, ansi := dirs["github.com/lucasb-eyer/go-colorful"], dirs["github.com/charmbracelet/x/ansi"]
 	from(filepath.Join(ansi, "color.go"), "ported from tmux/colour.c", ".")
@@ -203,7 +209,7 @@ func others(source string, dirs map[string]string) ([]part, error) {
 			"color.go, Convert256, mostly ported from colour.c of tmux:\n\n" + strings.Trim(tmux, "\n")},
 		{"Unicode data, in tables of github.com/rivo/uniseg, github.com/clipperhouse/uax29,\ngithub.com/clipperhouse/displaywidth, github.com/mattn/go-runewidth and Go", strings.Trim(unicode, "\n")},
 		{"The Go standard library and runtime", strings.Join([]string{
-			whole("LICENSE"), whole("PATENTS"),
+			whole("LICENSE", goLicense), whole("PATENTS", goPatents),
 			named("src/runtime/memmove_amd64.s", from(filepath.Join(root, "src/runtime/memmove_amd64.s"), "Derived from Inferno", "THE SOFTWARE.")),
 			named("several files in src/math", from(filepath.Join(root, "src/math/log.go"), "The original C code", "is preserved.")+
 				"\n====================================================\n\n"+

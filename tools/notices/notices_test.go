@@ -10,6 +10,12 @@ import (
 const source = "../.."
 
 func TestTheNoticesAreUpToDate(t *testing.T) {
+	// Go keeps the result of a test until a file changes that it has read.
+	for _, name := range []string{"go.mod", "go.sum"} {
+		if _, err := os.ReadFile(filepath.Join(source, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	want, err := notices(source)
 	if err != nil {
 		t.Fatal(err)
