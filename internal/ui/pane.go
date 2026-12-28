@@ -167,7 +167,7 @@ type (
 func (a *App) start(p *pane) tea.Cmd {
 	p.gen++
 	p.cutOff()
-	p.why, p.bell, p.listening = "", false, false
+	p.why, p.over, p.bell, p.listening = "", ending{}, false, false
 	p.logStart = len(p.log)
 	p.mode, p.chosen = p.nextMode(), "" // a new process begins with it
 	if _, err := exec.LookPath(p.command); err != nil {

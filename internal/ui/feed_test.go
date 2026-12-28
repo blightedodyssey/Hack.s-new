@@ -213,6 +213,31 @@ func TestBarShowsAQuestionOfTheWindow(t *testing.T) {
 	}
 }
 
+// Once the tool has started after all, that is over, also in its own CLI.
+func TestBarForgetsAFailedStart(t *testing.T) {
+	b := window(t, 120, 50, 2)
+	now := barOf(b)
+	p := b.panes[0]
+	p.cli = true
+	p.command = "/nowhere/tool"
+	b.notStarted(p, "no")
+	b.do(nil)
+	if got := now(); !strings.HasPrefix(got, p.Name+" blocked It could not start") {
+		t.Fatal(got)
+	}
+	p.command = "/bin/true"
+	b.start(p)
+	t.Cleanup(p.cutOff)
+	if p.tile == nil {
+		t.Fatal("it did not start: " + p.why)
+	}
+	p.state = ended // the person has closed it
+	b.do(nil)
+	if got := now(); !strings.HasPrefix(got, p.Name+" idle It has stopped") {
+		t.Fatal(got)
+	}
+}
+
 // So does a message that goes along with work whose tool settings nobody has
 // decided about.
 func TestBarShowsAQuestionAboutWork(t *testing.T) {

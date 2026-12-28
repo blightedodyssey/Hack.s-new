@@ -151,7 +151,6 @@ func TestManyChanges(t *testing.T) {
 	}
 }
 
-// Nobody can do anything here but read.
 func waits(t *testing.T, d time.Duration) {
 	was := patience
 	t.Cleanup(func() { patience = was })
@@ -193,7 +192,6 @@ func TestStuckReader(t *testing.T) {
 
 // Such a reader is cut off, and so is one that says nothing.
 func TestSilentReaders(t *testing.T) {
-	waits(t, 50*time.Millisecond)
 	place(t)
 	f := open(t, "a")
 	f.Show(huge)
@@ -217,6 +215,7 @@ func TestSilentReaders(t *testing.T) {
 	t.Fatal("somebody is still there")
 }
 
+// Nobody can do anything here but read.
 func TestOnlyReading(t *testing.T) {
 	place(t)
 	f := open(t, "a")
