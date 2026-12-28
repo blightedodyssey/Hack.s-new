@@ -446,6 +446,12 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 			a.here()
 		}
 	}
+	if a.lay.small { // nobody can see what one of these would do
+		switch m.(type) {
+		case tea.KeyPressMsg, tea.PasteMsg, tea.MouseMsg:
+			return nil
+		}
+	}
 	switch m := m.(type) {
 	case tea.WindowSizeMsg:
 		a.w, a.h = m.Width, m.Height

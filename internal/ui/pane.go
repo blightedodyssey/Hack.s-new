@@ -86,6 +86,7 @@ type pane struct {
 	asks     []*ask
 	gift     *gift           // work handed over, sent with the next prompt
 	giving   *giving         // a message whose handed-over files are still being placed
+	ending   chan struct{}   // closed once all that ran here before has ended
 	behind   []provider.Task // what the tool goes on with although no turn runs
 	renew    string          // why the tool has to start again when its turn is over
 	once     map[string]bool // notices that come with every start, and were shown
@@ -313,9 +314,14 @@ func (a *App) stop(p *pane) tea.Cmd {
 	a.keepID(p)
 	p.gen++
 	p.cutOff()
-	s, t := p.sess, p.tile
+	if p.giving != nil {
+		p.giving.stop()
+		p.giving = nil // what becomes of it says nothing about the next session
+	}
+	s, t, before := p.sess, p.tile, p.ending
 	p.sess, p.tile = nil, nil
 	done := make(chan struct{})
+	p.ending = done
 	a.ending.Go(func() {
 		defer close(done)
 		if s != nil {
@@ -323,6 +329,9 @@ func (a *App) stop(p *pane) tea.Cmd {
 		}
 		if t != nil {
 			t.Close(1500 * time.Millisecond)
+		}
+		if before != nil { // what was stopped a moment ago can still run
+			<-before
 		}
 	})
 	return func() tea.Msg {
@@ -624,7 +633,8 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 	return a.count(p)
 }
 
-// unqueue puts messages that were not sent back in the prompt.
+// unqueue puts messages that were not sent back in the prompt, or where Up
+// finds them.
 func (a *App) unqueue(p *pane) {
 	if len(p.queue) == 0 {
 		return
@@ -638,7 +648,8 @@ func (a *App) unqueue(p *pane) {
 	}
 	p.queue = nil
 	all := strings.Join(text, "\n\n")
-	if a.pane() == p && !a.all && a.edit.Empty() && !a.edit.secret {
+	// While a question is open, Enter would take it for the answer.
+	if a.pane() == p && !a.all && a.edit.Empty() && !a.edit.secret && len(p.asks) == 0 {
 		a.edit.Set(all)
 		a.begins(nil)
 		a.flash("Your waiting message is back in the prompt.")

@@ -38,7 +38,10 @@ func (a *App) render() tea.View {
 	switch {
 	case a.w == 0:
 	case a.lay.small:
-		c.Text(1, 0, a.w-2, "Make this window larger", canvas.Style{Fg: t.Accent, Bold: true})
+		say := canvas.Line{{Text: "Make this window larger. Until then, keys, pastes and clicks do nothing.", Style: canvas.Style{Fg: t.Accent, Bold: true}}}
+		for y, l := range wrap(say, a.w-2, 0) {
+			c.Line(1, y, a.w-2, l)
+		}
 	default:
 		a.drawHeader(c)
 		for _, p := range a.panes {
