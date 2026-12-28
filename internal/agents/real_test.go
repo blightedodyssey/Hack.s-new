@@ -1,10 +1,12 @@
 package agents
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -123,6 +125,60 @@ func TestRealToolsTakeOurOptions(t *testing.T) {
 			t.Errorf("%v\n%.400s", err, out)
 		}
 	})
+}
+
+// Claude Code learns new ways to a cloud account, and nobody tells Potluck. So
+// this takes the names of all such switches from the program itself, and sets
+// each one that Potluck lets through. None may change where the answers come
+// from. The switches are all it finds: a new kind of key has another name.
+func TestRealCloudAccounts(t *testing.T) {
+	path, err := exec.LookPath(realTool(t, "claude"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const start = "CLAUDE_CODE_USE_"
+	names := map[string]bool{}
+	for _, found := range regexp.MustCompile(start+`[A-Z0-9_]+`).FindAll(program, -1) {
+		// Some stand there without a space between them.
+		for _, name := range strings.Split(string(found), "CLAUDE_") {
+			if name = "CLAUDE_" + name; len(name) > len(start) && strings.HasPrefix(name, start) {
+				names[name] = true
+			}
+		}
+	}
+	home, clean := newHome(t)
+	from := func(more ...string) string {
+		cmd := exec.Command(path, "auth", "status")
+		cmd.Dir, cmd.Env = home, append(slices.Clip(clean), more...)
+		out, _ := cmd.Output() // it fails when signed out, and says the same
+		var v struct{ APIProvider string }
+		if err := json.Unmarshal(out, &v); err != nil || v.APIProvider == "" {
+			t.Fatalf("with %q it does not say where the answers come from: %.400s", more, out)
+		}
+		return v.APIProvider
+	}
+	// Make sure this test can fail at all.
+	const known = "CLAUDE_CODE_USE_BEDROCK"
+	plan := from()
+	if !names[known] || from(known+"=1") == plan {
+		t.Fatalf("%s is not in %s or changes nothing, so this test proves nothing", known, path)
+	}
+	for name := range names {
+		t.Setenv(name, "1")
+	}
+	env, _ := Env(false)
+	for name := range names {
+		if !slices.Contains(env, name+"=1") {
+			continue
+		}
+		if got := from(name + "=1"); got != plan {
+			t.Errorf("%s gets through, and the answers come from %s", name, got)
+		}
+	}
 }
 
 // The built-in view of Codex. Signed out it only gets as far as saying so.

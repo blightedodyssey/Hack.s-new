@@ -33,6 +33,8 @@ zoom = "f"              # any name from the table in docs/settings.md
 
 An address such as `ANTHROPIC_BASE_URL` is always passed on to the tools, whatever `use_api_keys` says.
 
+Without `use_api_keys`, Potluck leaves out the variables that would make a tool bill an API or a cloud account instead of your plan, and names those that were set. It does not look into the tools' own files. Claude Code also takes another account from there: from `apiKeyHelper` or `env` in its settings, and from a federation profile in `~/.config/anthropic`. `/status` in its own CLI shows which one it uses.
+
 A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The leader needs Ctrl or Alt, or has to be a function key, because plain keys belong to the text you type. A name that no terminal can send, two actions on one key, or an action on the leader key stops Potluck with a message too.
 
 ## Modes
