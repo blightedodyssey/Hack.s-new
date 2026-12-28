@@ -48,6 +48,7 @@ type options struct {
 	size     int
 	word     time.Duration
 	longRest time.Duration
+	project2 string
 	look     time.Duration // of a profile of the processor
 }
 
@@ -55,7 +56,7 @@ var cases = []struct {
 	name string
 	run  func(*bench) error
 }{
-	{"idle", idle}, {"busy", busy}, {"messages", messages}, {"resize", resize}, {"large", large},
+	{"idle", idle}, {"busy", busy}, {"messages", messages}, {"resize", resize}, {"large", large}, {"typing", typing},
 }
 
 func main() {
@@ -75,6 +76,7 @@ func main() {
 	flag.DurationVar(&o.longRest, "rest", 30*time.Second, "how long to look on when the work is done")
 	flag.BoolVar(&o.profile, "profile", false, "also write profiles of memory and time")
 	flag.DurationVar(&o.look, "profile-for", 10*time.Second, "how long each profile of the processor takes")
+	flag.StringVar(&o.project2, "project", "", "for typing: a git repository to work in a copy of")
 	flag.StringVar(&o.program, "borderline", "", "a Border-line to measure, instead of building one")
 	flag.Parse()
 	if err := soak(o, flag.Args()); err != nil {
