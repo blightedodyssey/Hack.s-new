@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/skills"
@@ -99,8 +98,9 @@ func toolName(tool string) string {
 
 // approval words a permission request. It shows every input, because what is
 // shown is what would run. Only Claude Code's own description of a command is
-// left out: nothing checks that it is true. since is when Claude Code was started.
-func approval(dir string, limited bool, since time.Time, r permission) provider.Approval {
+// left out: nothing checks that it is true. known are the skills that there were
+// when Claude Code started.
+func approval(dir string, known toolfiles.Skills, r permission) provider.Approval {
 	in := fields(r.Input)
 	var a provider.Approval
 	main := func(question, key string) {
@@ -173,10 +173,7 @@ func approval(dir string, limited bool, since time.Time, r permission) provider.
 	}
 	a.Subject = strings.TrimPrefix(a.Subject+list(in), "\n")
 	if r.Tool == "Skill" {
-		if limited {
-			dir = ""
-		}
-		a.Subject += "\n" + strings.Join(toolfiles.Skill(dir, filepath.Dir(skills.ClaudeDir()), since, skillNames(r)...), "\n")
+		a.Subject += "\n" + strings.Join(known.Says(skillNames(r)...), "\n")
 	}
 	if name, outside := provider.Place(dir, r.Blocked); outside != "" && remark == "" {
 		remark = name + "\n" + outside
@@ -265,4 +262,13 @@ func list(in map[string]any) string {
 		fmt.Fprintf(&b, "\n%s: %s", k, strings.ReplaceAll(text, "\n", "\n  "))
 	}
 	return b.String()
+}
+
+// skillsOf finds the skills that Claude Code can use with these options.
+func skillsOf(o provider.Options) toolfiles.Skills {
+	dir := o.Dir
+	if o.Limited {
+		dir = ""
+	}
+	return toolfiles.SkillsOf(dir, filepath.Dir(skills.ClaudeDir()))
 }

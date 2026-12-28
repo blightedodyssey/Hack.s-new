@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,40 +18,210 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
-// patience is how long Skill looks. The agent waits that long.
-const patience = time.Second
+const (
+	// patience is how long it looks for skills. The agent waits that long.
+	patience = time.Second
+	// firstPart is how much of a file is read to know its name.
+	firstPart = 1 << 16
+)
 
-// Skill puts into words what a skill or command makes Claude Code do as soon as
-// it is used, one thing in a line. Claude Code's question has only its name. The
-// folder is the one it works in, or empty when the project's skills are left
-// out, own is the person's .claude folder, and since is when Claude Code was
-// started.
+// Skills are the files of skills and commands that Claude Code finds, as they are at
+// one time.
+type Skills struct {
+	dir, own string
+	files    []skill
+	// folders are those of the project in which files can come and go.
+	folders map[string]stamp
+	short   bool // there are more
+}
+
+type skill struct {
+	at     string
+	person bool     // it is the person's own
+	names  []string // that its place gives it
+	own    []string // that it gives itself
+	known  bool     // whether own is known
+	broken bool     // it can't be read
+	stamp  stamp
+}
+
+// stamp tells one state of a file from any other. Nobody can set the time in it, which
+// is when its contents, its name or its rights changed last.
+type stamp struct {
+	dev, ino uint64
+	changed  syscall.Timespec
+}
+
+func stampOf(fi fs.FileInfo) (s stamp) {
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		s = stamp{uint64(st.Dev), st.Ino, st.Ctim}
+	}
+	return s
+}
+
+// SkillsOf looks for them. The folder is the one that Claude Code works in, or empty
+// when the project's skills are left out, and own is the person's .claude folder.
+func SkillsOf(dir, own string) Skills {
+	l := looking{until: time.Now().Add(patience)}
+	s := l.skills(dir, own)
+	for i := range s.files {
+		l.name(&s.files[i])
+	}
+	return s
+}
+
+// Says puts into words what a skill or command makes Claude Code do as soon as it is
+// used, one thing in a line. Claude Code's question has only its name. s is what there
+// was when Claude Code started.
 //
 // A name can stand for more than one file: a skill goes by its folder and by the
 // name that it gives itself, and some of them Claude Code skips. So all are named,
-// whichever it takes. It has read them before, so one that has changed is named as
+// whichever it takes. It has read them before, so when one is not as it was, it says
 // that.
-func Skill(dir, own string, since time.Time, names ...string) []string {
-	return skill(dir, own, since, time.Now().Add(patience), names)
+func (s Skills) Says(names ...string) []string {
+	return s.says(looking{until: time.Now().Add(patience)}, names)
 }
 
-func skill(dir, own string, since, until time.Time, names []string) []string {
-	s := search{until: until}
+func (s Skills) says(l looking, names []string) (lines []string) {
+	called := map[string]bool{}
 	for _, n := range names {
 		if n = strings.TrimPrefix(strings.TrimSpace(n), "/"); n != "" {
-			s.names = append(s.names, n)
+			called[n] = true
 		}
 	}
-	places := []string{own}
+	meant := func(list []string) bool {
+		return slices.ContainsFunc(list, func(n string) bool { return called[n] })
+	}
+	before := map[string]skill{}
+	for _, f := range s.files {
+		before[f.at] = f
+	}
+	now := l.skills(s.dir, s.own)
+
+	changed := false
+	var unread []skill
+	about := func(f skill) {
+		name := s.called(f.at)
+		if before[f.at].stamp != f.stamp {
+			changed = true
+			lines = append(lines, name+" is new or was changed since Claude Code started. It may still go by what was there before, and that is not shown here.")
+		}
+		delete(before, f.at)
+		if !l.goesOn() {
+			unread = append(unread, f)
+			return
+		}
+		text, err := readUpTo(f.at, maxBytes+1)
+		if l.size += len(text); err != nil {
+			unread = append(unread, f)
+			return
+		}
+		if strings.Contains(f.at, "`") {
+			lines = append(lines, name+" has a ` in its path. Claude Code can run what comes after it.")
+		}
+		for _, says := range Says("SKILL.md", text) {
+			lines = append(lines, name+" "+says)
+		}
+	}
+	// First those whose place gives them the name, because any number of others can be
+	// there.
+	for _, byPlace := range []bool{true, false} {
+		for _, f := range now.files {
+			if meant(f.names) != byPlace {
+				continue
+			}
+			if !byPlace {
+				if was := before[f.at]; was.known && was.stamp == f.stamp {
+					f.own, f.known, f.broken = was.own, true, was.broken
+				}
+				l.name(&f)
+			}
+			if byPlace || meant(f.own) {
+				about(f)
+			} else if f.broken {
+				unread = append(unread, f)
+			}
+		}
+	}
+	for _, at := range slices.Sorted(maps.Keys(before)) {
+		if f := before[at]; meant(f.names) || meant(f.own) {
+			changed = true
+			lines = append(lines, s.called(at)+" had this name when Claude Code started, and is gone or was changed. It may still go by what was there, and that is not shown here.")
+		}
+	}
+	if len(lines) == 0 {
+		lines = append(lines, "Border-line did not find the file of this skill, so what it runs is not known.")
+	}
+	if !changed && !same(s, now) {
+		lines = append(lines, "Skills or commands of this project came, went or were changed since Claude Code started. If one of them had this name, it may still go by that one.")
+	}
+	if n := len(unread); n > 0 {
+		var ats []string
+		for _, f := range unread {
+			ats = append(ats, s.called(f.at))
+		}
+		lines = append(lines, some(ats, 3, ", ")+" can't be read, so it could also be meant.")
+	}
+	if s.short || l.short {
+		lines = append(lines, "There are too many files to look through all of them, so another one can have this name too.")
+	}
+	return lines
+}
+
+// called is how a line names a file.
+func (s Skills) called(at string) string {
+	name := config.Short(at)
+	if rel, err := filepath.Rel(s.dir, at); err == nil && s.dir != "" && filepath.IsLocal(rel) {
+		name = rel
+	}
+	return `"` + strings.ReplaceAll(textsafe.RevealLine(name), `"`, `\"`) + `"`
+}
+
+// same reports whether the project has the same skills and commands at two times. The
+// person's own change with every one that they add or share, and no agent does that
+// without a question.
+func same(a, b Skills) bool {
+	of := func(s Skills) map[string]stamp {
+		all := maps.Clone(s.folders)
+		for _, f := range s.files {
+			if !f.person {
+				all[f.at] = f.stamp
+			}
+		}
+		return all
+	}
+	return maps.Equal(of(a), of(b))
+}
+
+// looking is one look for skills.
+type looking struct {
+	until time.Time
+	size  int  // of what was read
+	short bool // it had to stop before the end
+}
+
+// goesOn reports whether there is time for more.
+func (l *looking) goesOn() bool {
+	l.short = l.short || l.size > 8*maxBytes || time.Now().After(l.until)
+	return !l.short
+}
+
+// skills finds the files, without reading them.
+func (l *looking) skills(dir, own string) Skills {
+	s := Skills{dir: dir, own: own, folders: map[string]stamp{}}
+	var places []string
+	if own != "" {
+		places = append(places, own)
+	}
 	add := func(folder string) {
 		if at := filepath.Join(folder, ".claude"); !slices.Contains(places, at) {
 			places = append(places, at)
 		}
 	}
 	if dir != "" {
-		dir = filepath.Clean(dir)
-		_, main := repository(dir)
-		for at := dir; ; at = filepath.Dir(at) {
+		s.dir = filepath.Clean(dir)
+		_, main := repository(s.dir)
+		for at := s.dir; ; at = filepath.Dir(at) {
 			add(at)
 			if at == filepath.Dir(at) {
 				break
@@ -60,196 +231,114 @@ func skill(dir, own string, since, until time.Time, names []string) []string {
 			add(main)
 		}
 	}
-	// First the names that the places give, because any number of others can be there.
-	for _, s.byPlace = range []bool{true, false} {
-		for _, at := range places {
-			s.claude(at, "")
-		}
+	for _, at := range places {
+		l.claude(&s, at, "")
 	}
 	if dir != "" {
-		s.below(dir)
+		l.below(&s)
 	}
-	short := func(at string) string {
-		name := config.Short(at)
-		if rel, err := filepath.Rel(dir, at); err == nil && dir != "" && filepath.IsLocal(rel) {
-			name = rel
-		}
-		return `"` + strings.ReplaceAll(textsafe.RevealLine(name), `"`, `\"`) + `"`
-	}
-	var lines []string
-	for _, f := range append(s.sure, s.named...) {
-		name := short(f.at)
-		if changed(f.at, f.claude, f.claude != own, since) {
-			lines = append(lines, name+" is new or was changed since Claude Code started. It may still go by what was there before, and that is not shown here.")
-		}
-		for _, l := range Says("SKILL.md", f.text) {
-			lines = append(lines, name+" "+l)
-		}
-	}
-	if len(lines) == 0 {
-		lines = append(lines, "Border-line did not find the file of this skill, so what it runs is not known.")
-	}
-	if n := len(s.unread); n > 0 {
-		lines = append(lines, fmt.Sprintf("%s can't be read, so it could also be meant.", some(apply(s.unread, short), 3, ", ")))
-	}
-	if s.short {
-		lines = append(lines, "There are too many files to look through all of them, so another one can have this name too.")
-	}
-	return lines
-}
-
-func apply[T, U any](list []T, f func(T) U) (all []U) {
-	for _, x := range list {
-		all = append(all, f(x))
-	}
-	return all
-}
-
-// search looks for the files of a skill.
-type search struct {
-	names   []string
-	until   time.Time
-	byPlace bool     // it looks for those that their place gives the name
-	size    int      // of what was read
-	short   bool     // it had to stop before the end
-	sure    []source // their place gives them the name
-	named   []source // they give it to themselves
-	unread  []string
-}
-
-type source struct {
-	at, claude string // the file, and the .claude folder it is in
-	text       []byte
-}
-
-// goesOn reports whether there is time for more.
-func (s *search) goesOn() bool {
-	s.short = s.short || s.size > 8*maxBytes || time.Now().After(s.until)
-	return !s.short
+	s.short = l.short
+	return s
 }
 
 // claude looks into a .claude folder. The skills of one below the project's own
 // folder have its name before their own.
-func (s *search) claude(at, below string) {
-	called := func(name string) bool {
-		return slices.Contains(s.names, name) || below != "" && slices.Contains(s.names, below+":"+name)
-	}
-	in, _ := os.ReadDir(filepath.Join(at, "skills"))
-	for _, e := range in {
-		if called(e.Name()) != s.byPlace {
-			continue
+func (l *looking) claude(s *Skills, at, below string) {
+	person := at == s.own
+	take := func(file, is string) {
+		fi, err := os.Stat(file)
+		if err != nil || !fi.Mode().IsRegular() {
+			return
 		}
-		files, _ := os.ReadDir(filepath.Join(at, "skills", e.Name()))
+		names := []string{is}
+		if below != "" {
+			names = append(names, below+":"+is)
+		}
+		s.files = append(s.files, skill{at: file, person: person, names: names, stamp: stampOf(fi)})
+	}
+	folder := func(at string) (fs.FileInfo, []fs.DirEntry) {
+		fi, err := os.Stat(at)
+		if err != nil || !fi.IsDir() {
+			return nil, nil
+		}
+		in, _ := os.ReadDir(at)
+		return fi, in
+	}
+	note := func(at string, fi fs.FileInfo) {
+		if fi != nil && !person {
+			s.folders[at] = stampOf(fi)
+		}
+	}
+
+	fi, in := folder(filepath.Join(at, "skills"))
+	note(filepath.Join(at, "skills"), fi)
+	for _, e := range in {
+		if !l.goesOn() {
+			return
+		}
+		one := filepath.Join(at, "skills", e.Name())
+		fi, files := folder(one)
+		before := len(s.files)
 		for _, f := range files {
 			if strings.EqualFold(f.Name(), "SKILL.md") {
-				s.file(source{at: filepath.Join(at, "skills", e.Name(), f.Name()), claude: at}, called)
+				take(filepath.Join(one, f.Name()), e.Name())
+			}
+		}
+		if len(s.files) == before { // a skill can write into its own folder
+			note(one, fi)
+		}
+	}
+
+	// a/b.md is called a:b there, and so is a/b/SKILL.md.
+	var commands func(in string, above []fs.FileInfo)
+	commands = func(in string, above []fs.FileInfo) {
+		here := filepath.Join(at, "commands", in)
+		fi, list := folder(here)
+		if fi == nil || slices.ContainsFunc(above, func(a fs.FileInfo) bool { return os.SameFile(a, fi) }) {
+			return // the last is a link that goes round
+		}
+		note(here, fi)
+		above = append(slices.Clone(above), fi)
+		for _, e := range list {
+			if !l.goesOn() {
+				return
+			}
+			name := filepath.Join(in, e.Name())
+			base := strings.ToLower(e.Name())
+			if e.IsDir() || e.Type()&fs.ModeSymlink != 0 && !strings.HasSuffix(base, ".md") {
+				commands(name, above)
+				continue
+			}
+			if !strings.HasSuffix(base, ".md") {
+				continue
+			}
+			is := name[:len(name)-len(".md")]
+			if base == "skill.md" {
+				if is = in; in == "" {
+					is = "commands"
+				}
+			}
+			take(filepath.Join(here, e.Name()), strings.ReplaceAll(filepath.ToSlash(is), "/", ":"))
+			if e.Type()&fs.ModeSymlink != 0 {
+				commands(name, above) // it can also lead to a folder
 			}
 		}
 	}
-	s.commands(at, "", called)
-}
-
-// commands looks into a folder of commands. a/b.md is called a:b there, and so is
-// a/b/SKILL.md.
-func (s *search) commands(claude, in string, called func(string) bool) {
-	if strings.Count(in, "/") > 20 || !s.goesOn() {
-		s.short = true // or links that go round
-		return
-	}
-	list, _ := os.ReadDir(filepath.Join(claude, "commands", in))
-	for _, e := range list {
-		name := filepath.Join(in, e.Name())
-		at := filepath.Join(claude, "commands", name)
-		if fi, err := os.Stat(at); err != nil {
-			continue
-		} else if fi.IsDir() {
-			s.commands(claude, name, called)
-			continue
-		}
-		base := strings.ToLower(e.Name())
-		if !strings.HasSuffix(base, ".md") {
-			continue
-		}
-		is := name[:len(name)-len(".md")]
-		if base == "skill.md" {
-			if is = in; in == "" {
-				is = "commands"
-			}
-		}
-		if called(strings.ReplaceAll(filepath.ToSlash(is), "/", ":")) == s.byPlace {
-			s.file(source{at: at, claude: claude}, called)
-		}
-	}
-}
-
-// file takes in one that is called so, by its place or by itself.
-func (s *search) file(f source, called func(string) bool) {
-	if !s.goesOn() {
-		return
-	}
-	if fi, err := os.Stat(f.at); err != nil || !fi.Mode().IsRegular() {
-		return
-	}
-	r, err := os.Open(f.at)
-	if err != nil {
-		s.unread = append(s.unread, f.at)
-		return
-	}
-	defer r.Close()
-	size := int64(maxBytes + 1)
-	if !s.byPlace {
-		size = 1 << 16 // the name is in the first part
-	}
-	if f.text, err = io.ReadAll(io.LimitReader(r, size)); err != nil {
-		s.unread = append(s.unread, f.at)
-		return
-	}
-	s.size += len(f.text)
-	if s.byPlace {
-		s.sure = append(s.sure, f)
-		return
-	}
-	is, ok := ownNames(string(f.text))
-	switch {
-	case slices.ContainsFunc(is, called):
-		if rest, err := io.ReadAll(io.LimitReader(r, maxBytes+1-size)); err == nil {
-			f.text = append(f.text, rest...)
-		}
-		s.named = append(s.named, f)
-	case !ok:
-		s.unread = append(s.unread, f.at)
-	}
-}
-
-// ownNames are the names that a skill gives itself. It reports whether its first part
-// can be read.
-func ownNames(text string) (names []string, ok bool) {
-	ok = true
-	for _, head := range heads(strings.TrimPrefix(text, "\ufeff")) {
-		var is struct{ Name any }
-		if len(head) > 1<<14 || yaml.Unmarshal([]byte(head), &is) != nil {
-			ok = false
-		} else if is.Name != nil {
-			names = append(names, strings.TrimSpace(fmt.Sprint(is.Name)))
-		}
-	}
-	return names, ok
+	commands("", nil)
 }
 
 // below looks for more .claude folders in the project. Claude Code takes one as soon
 // as the agent has read a file beside it.
-func (s *search) below(dir string) {
-	_ = filepath.WalkDir(dir, func(at string, d fs.DirEntry, err error) error {
+func (l *looking) below(s *Skills) {
+	_ = filepath.WalkDir(s.dir, func(at string, d fs.DirEntry, err error) error {
 		switch {
-		case !s.goesOn():
+		case !l.goesOn():
 			return fs.SkipAll
 		case err != nil || d.Name() != ".claude" && (d.Name() != ".git" || !d.IsDir()):
 			return nil
 		case d.Name() == ".claude":
-			if in, err := filepath.Rel(dir, filepath.Dir(at)); err == nil && in != "." {
-				for _, s.byPlace = range []bool{true, false} {
-					s.claude(at, filepath.ToSlash(in))
-				}
+			if in, err := filepath.Rel(s.dir, filepath.Dir(at)); err == nil && in != "." && at != s.own {
+				l.claude(s, at, filepath.ToSlash(in))
 			}
 		}
 		if d.IsDir() {
@@ -259,61 +348,29 @@ func (s *search) below(dir string) {
 	})
 }
 
-// changed reports whether a file, or the way to it, is not what it was at a time. The
-// way begins below the .claude folder, and goes along links. In a project all folders
-// on the way count. Others change all the time, such as the person's own .claude.
-func changed(at, claude string, project bool, since time.Time) bool {
-	type step struct {
-		name string
-		lead bool // only leads to where it begins
+// name reads the names that a file gives itself.
+func (l *looking) name(f *skill) {
+	if f.known || !l.goesOn() {
+		return
 	}
-	var way []step
-	follow := func(to string, begins int) {
-		parts := strings.Split(filepath.ToSlash(to), "/")
-		var steps []step
-		for i, p := range parts {
-			steps = append(steps, step{p, i < begins})
+	text, err := readUpTo(f.at, firstPart)
+	l.size += len(text)
+	f.known, f.broken = true, err != nil
+	for _, head := range heads(strings.TrimPrefix(string(text), "\ufeff")) {
+		var is struct{ Name any }
+		if len(head) > 1<<14 || yaml.Unmarshal([]byte(head), &is) != nil {
+			f.broken = true
+		} else if is.Name != nil {
+			f.own = append(f.own, strings.TrimSpace(fmt.Sprint(is.Name)))
 		}
-		way = append(steps, way...)
 	}
-	follow(at, strings.Count(claude, "/")+1)
-	above := []string{filepath.Dir(claude), resolved(filepath.Dir(claude))}
-	inside := func(at string) bool {
-		return slices.ContainsFunc(above, func(a string) bool {
-			rel, err := filepath.Rel(a, at)
-			return err == nil && rel != "." && filepath.IsLocal(rel)
-		})
+}
+
+func readUpTo(at string, size int64) ([]byte, error) {
+	r, err := os.Open(at)
+	if err != nil {
+		return nil, err
 	}
-	for real, links := "/", 0; len(way) > 0; {
-		s := way[0]
-		way = way[1:]
-		if s.name == "" || s.name == "." {
-			continue
-		}
-		next := filepath.Join(real, s.name)
-		fi, err := os.Lstat(next)
-		if err != nil || links > 40 {
-			return true
-		}
-		if s.name != ".." && (!s.lead || project && inside(next)) {
-			// When its name, place or contents changed last. Nobody can set that.
-			if st, ok := fi.Sys().(*syscall.Stat_t); !ok || time.Unix(st.Ctim.Unix()).After(since) {
-				return true
-			}
-		}
-		if fi.Mode()&fs.ModeSymlink == 0 {
-			real = next
-			continue
-		}
-		links++
-		to, err := os.Readlink(next)
-		if err != nil {
-			return true
-		}
-		if filepath.IsAbs(to) {
-			real = "/"
-		}
-		follow(to, strings.Count(strings.TrimRight(to, "/"), "/"))
-	}
-	return false
+	defer r.Close()
+	return io.ReadAll(io.LimitReader(r, size))
 }

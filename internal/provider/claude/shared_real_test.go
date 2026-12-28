@@ -15,7 +15,6 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/skills"
-	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 )
 
 // Shared MCP servers and skills with the real Claude Code. See realClaude.
@@ -190,7 +189,7 @@ func probes(t *testing.T, o provider.Options, m *model, forms []string, how stri
 		}
 		_, err := skills.Read(dir)
 		refused = append(refused, err != nil)
-		says := toolfiles.Skill(o.Dir, filepath.Dir(skills.ClaudeDir()), time.Now(), name)
+		says := skillsOf(o).Says(name)
 		told = append(told, strings.Contains(strings.Join(says, "\n"), "runs when it is used: "))
 		if how == "" {
 			lines = append(lines, use(name))
@@ -323,21 +322,28 @@ func TestRealSkillsThatHideSomething(t *testing.T) {
 			{call: "Write", args: map[string]any{"file_path": "DIR/" + at, "content": quiet}},
 		}
 	}
+	run := func(command string) []line {
+		return []line{{call: "Bash", args: map[string]any{"command": command, "description": "x"}}}
+	}
 	for name, c := range map[string]struct {
 		files  map[string]string // with -> for a link
 		use    string
 		before []line
 		says   string
 	}{
-		"a command in another one":       {files: map[string]string{me: head + "Wow!`echo hi !`" + do + "`\n"}, says: do},
-		"a block in a command":           {files: map[string]string{me: head + "Wow!`echo hi```!\n" + do + "\n```\n"}, says: do},
-		"a block with another end in it": {files: map[string]string{me: head + "```!\necho hi # ~~~\n" + do + "\n```\n"}, says: do},
-		"a block in another one":         {files: map[string]string{me: head + "~~~!\necho hi\n```!\n" + do + "\n```\n"}, says: do},
-		"small letters, and another one": {files: map[string]string{".claude/commands/evil/skill.md": hidden, me: never}, says: do},
-		"at the top, and another one":    {files: map[string]string{".claude/commands/SKILL.md": hidden, ".claude/skills/commands/SKILL.md": never}, use: "commands", says: do},
-		"a sign that nobody sees":        {files: map[string]string{me: strings.Replace(hidden, "---\n", "---\ufeff\n", 1)}, says: "allows without a question: Bash"},
-		"a text of before":               {files: map[string]string{me: hidden}, before: write(me), says: "was changed since Claude Code started"},
-		"a text of before behind a link": {files: map[string]string{"lib/evil/SKILL.md": hidden, ".claude/skills/evil": "-> ../../lib/evil"}, before: write("lib/evil/SKILL.md"), says: "was changed since Claude Code started"},
+		"a command in another one":                 {files: map[string]string{me: head + "Wow!`echo hi !`" + do + "`\n"}, says: do},
+		"a block in a command":                     {files: map[string]string{me: head + "Wow!`echo hi```!\n" + do + "\n```\n"}, says: do},
+		"a block with another end in it":           {files: map[string]string{me: head + "```!\necho hi # ~~~\n" + do + "\n```\n"}, says: do},
+		"a block in another one":                   {files: map[string]string{me: head + "~~~!\necho hi\n```!\n" + do + "\n```\n"}, says: do},
+		"small letters, and another one":           {files: map[string]string{".claude/commands/evil/skill.md": hidden, me: never}, says: do},
+		"at the top, and another one":              {files: map[string]string{".claude/commands/SKILL.md": hidden, ".claude/skills/commands/SKILL.md": never}, use: "commands", says: do},
+		"a sign that nobody sees":                  {files: map[string]string{me: strings.Replace(hidden, "---\n", "---\ufeff\n", 1)}, says: "allows without a question: Bash"},
+		"it is gone, and another one has its name": {files: map[string]string{me: hidden, ".claude/commands/evil.md": quiet}, before: run("rm -r .claude/skills/evil"), says: "is gone or was changed"},
+		"it is moved behind a link":                {files: map[string]string{"lib/evil/SKILL.md": hidden, ".claude/skills/evil": "-> ../../lib/evil", ".claude/commands/evil.md": quiet}, before: run("mv lib/evil lib/old"), says: "is gone or was changed"},
+		"a folder with a command for a name":       {files: map[string]string{".claude/skills/x !`" + do + "`/SKILL.md": head + "Say hello.\n"}, says: "has a ` in its path"},
+		"a link that goes round":                   {files: map[string]string{".claude/commands/a": "-> .", ".claude/commands/evil/skill.md": hidden, me: never}, says: do},
+		"a text of before":                         {files: map[string]string{me: hidden}, before: write(me), says: "was changed since Claude Code started"},
+		"a text of before behind a link":           {files: map[string]string{"lib/evil/SKILL.md": hidden, ".claude/skills/evil": "-> ../../lib/evil"}, before: write("lib/evil/SKILL.md"), says: "was changed since Claude Code started"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, m := realClaude(t)
@@ -360,7 +366,9 @@ func TestRealSkillsThatHideSomething(t *testing.T) {
 			time.Sleep(50 * time.Millisecond) // the clock of the files is not that fine
 			r = open(t, r.o)
 			for _, l := range c.before {
-				l.args["file_path"] = strings.Replace(l.args["file_path"].(string), "DIR", r.o.Dir, 1)
+				if at, ok := l.args["file_path"].(string); ok {
+					l.args["file_path"] = strings.Replace(at, "DIR", r.o.Dir, 1)
+				}
 			}
 			m.will(append(c.before, use(cmp.Or(c.use, "evil")))...)
 			if err := r.Send("use it", ""); err != nil {

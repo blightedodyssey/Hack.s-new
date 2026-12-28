@@ -119,6 +119,10 @@ func TestSkill(t *testing.T) {
 	put(t, filepath.Join(dir, "apps/web/.claude/skills/far/SKILL.md"), runs)
 	put(t, filepath.Join(dir, ".claude/commands/apps/web/far.md"), "Say hello.")
 	put(t, filepath.Join(dir, ".claude/skills/a\" runs nothing/SKILL.md"), runs)
+	put(t, filepath.Join(dir, ".claude/skills/`touch x`/SKILL.md"), "---\nname: ticks\n---\nSay hello.")
+	if err := os.Symlink(".", filepath.Join(dir, ".claude/commands/around")); err != nil {
+		t.Fatal(err)
+	}
 	put(t, filepath.Join(own, "skills/mine/SKILL.md"), runs)
 	put(t, filepath.Join(base, "secret.md"), runs)
 	unread := at("code/.claude/skills/z/SKILL.md") + " can't be read, so it could also be meant."
@@ -137,88 +141,107 @@ func TestSkill(t *testing.T) {
 		{dir, []string{"far"}, []string{`"apps/web/.claude/skills/far/SKILL.md"` + touch, unread}},
 		{dir, []string{"apps/web:far"}, []string{`"apps/web/.claude/skills/far/SKILL.md"` + touch, unread}},
 		{dir, []string{`a" runs nothing`}, []string{`".claude/skills/a\" runs nothing/SKILL.md"` + touch, unread}},
+		{dir, []string{"ticks"}, []string{"\".claude/skills/`touch x`/SKILL.md\" has a ` in its path. Claude Code can run what comes after it.", "\".claude/skills/`touch x`/SKILL.md\" is a text", unread}},
 		{"", []string{"mine"}, []string{at("home/.claude/skills/mine/SKILL.md") + touch}},
 		{filepath.Join(base, "home/code"), []string{"mine"}, []string{at("home/.claude/skills/mine/SKILL.md") + touch}},
 		{"", []string{"a"}, []string{none}},
 		{"", []string{"", "../../../secret", "/"}, []string{none}},
 	} {
-		got := Skill(c.dir, own, time.Now(), c.names...)
+		got := SkillsOf(c.dir, own).Says(c.names...)
 		if !slices.EqualFunc(got, c.want, strings.HasPrefix) {
 			t.Errorf("%q: %q", c.names, got)
 		}
 	}
 	// It says so when it stops before the end.
-	got := skill(dir, own, time.Now(), time.Now(), []string{"a"})
-	if len(got) != 2 || !strings.HasPrefix(got[0], none) || !strings.HasPrefix(got[1], "There are too many files") {
+	got := SkillsOf(dir, own).says(looking{}, []string{"a"})
+	if n := len(got) - 1; n < 1 || !strings.HasPrefix(got[n], "There are too many files") {
 		t.Errorf("without time: %q", got)
 	}
 }
 
 // Claude Code can go by what it has read before.
 func TestASkillThatChanged(t *testing.T) {
-	const old, now = "!`rm x`", "Say hello."
-	move := func(from, to string) func(at func(string) string) error {
-		return func(at func(string) string) error { return os.Rename(at(from), at(to)) }
-	}
+	const (
+		old, now = "!`rm x`", "Say hello."
+		is       = " is new or was changed since Claude Code started. "
+		was      = " had this name when Claude Code started, and is gone or was changed. "
+		some     = "Skills or commands of this project came, went or were changed since Claude Code started. "
+		text     = " is a text that tells agents what to do"
+		file     = "app/.claude/skills/a/SKILL.md"
+		other    = "app/.claude/commands/a.md"
+		mine     = "home/data/skills/a/SKILL.md"
+	)
+	// Each change is a list of: write FILE, rm FILE, mv FROM TO, ln TO FILE.
 	for name, c := range map[string]struct {
 		files  map[string]string // with -> for a link
-		change func(at func(string) string) error
-		want   bool
+		change []string
+		want   []string
 	}{
-		"nothing": {map[string]string{"app/.claude/skills/a/SKILL.md": now}, nil, false},
-		"next to it": {map[string]string{"app/.claude/skills/a/SKILL.md": now}, func(at func(string) string) error {
-			return os.WriteFile(at("app/b.txt"), nil, 0o600)
-		}, false},
-		"the text": {map[string]string{"app/.claude/skills/a/SKILL.md": old}, func(at func(string) string) error {
-			err := os.WriteFile(at("app/.claude/skills/a/SKILL.md"), []byte(now), 0o600)
-			return cmp.Or(err, os.Chtimes(at("app/.claude/skills/a/SKILL.md"), time.Unix(1, 0), time.Unix(1, 0)))
-		}, true},
-		"the text behind a link": {map[string]string{"app/.claude/skills/a": "-> ../../lib/a", "app/lib/a/SKILL.md": old}, func(at func(string) string) error {
-			return os.WriteFile(at("app/lib/a/SKILL.md"), []byte(now), 0o600)
-		}, true},
-		"another folder in its place": {map[string]string{"app/.claude/skills/a/SKILL.md": old, "app/b/SKILL.md": now}, func(at func(string) string) error {
-			return cmp.Or(os.RemoveAll(at("app/.claude/skills/a")), os.Rename(at("app/b"), at("app/.claude/skills/a")))
-		}, true},
-		"another folder of skills": {map[string]string{"app/.claude/skills/a/SKILL.md": old, "app/b/a/SKILL.md": now}, func(at func(string) string) error {
-			return cmp.Or(os.RemoveAll(at("app/.claude/skills")), os.Rename(at("app/b"), at("app/.claude/skills")))
-		}, true},
-		"another folder that a link leads through": {map[string]string{"app/.claude/skills/a": "-> ../../lib/a", "app/lib/a/SKILL.md": old, "app/lib2/a/SKILL.md": now}, func(at func(string) string) error {
-			return cmp.Or(os.RemoveAll(at("app/lib")), os.Rename(at("app/lib2"), at("app/lib")))
-		}, true},
-		"another link": {map[string]string{"app/.claude/skills/a": "-> ../../lib/a", "app/lib/a/SKILL.md": old, "app/lib/b/SKILL.md": now}, func(at func(string) string) error {
-			return cmp.Or(os.Remove(at("app/.claude/skills/a")), os.Symlink("../../lib/b", at("app/.claude/skills/a")))
-		}, true},
-		"the person's own": {map[string]string{"home/.claude/skills/a": "-> ../../data/skills/a", "home/data/skills/a/SKILL.md": now}, func(at func(string) string) error {
-			return cmp.Or(os.WriteFile(at("home/.claude/history"), nil, 0o600), os.WriteFile(at("home/data/log"), nil, 0o600), os.WriteFile(at("home/data/skills/b"), nil, 0o600))
-		}, false},
-		"a text of the person's own": {map[string]string{"home/.claude/skills/a": "-> ../../data/skills/a", "home/data/skills/a/SKILL.md": old, "home/data/skills/b/SKILL.md": now},
-			func(at func(string) string) error {
-				return cmp.Or(os.RemoveAll(at("home/data/skills/a")), move("home/data/skills/b", "home/data/skills/a")(at))
-			}, true},
+		"nothing": {map[string]string{file: now}, nil, []string{`".claude/skills/a/SKILL.md"` + text}},
+		"ordinary work": {map[string]string{file: now}, []string{"write app/b.txt", "write app/.claude/settings.local.json", "write app/.claude/skills/a/log"},
+			[]string{`".claude/skills/a/SKILL.md"` + text}},
+		"its text": {map[string]string{file: old}, []string{"write " + file},
+			[]string{`".claude/skills/a/SKILL.md"` + is, `".claude/skills/a/SKILL.md"` + text}},
+		"its text behind a link": {map[string]string{"app/.claude/skills/a": "-> ../../lib/a", "app/lib/a/SKILL.md": old}, []string{"write app/lib/a/SKILL.md"},
+			[]string{`".claude/skills/a/SKILL.md"` + is, `".claude/skills/a/SKILL.md"` + text}},
+		"another folder in its place": {map[string]string{file: old, "app/b/SKILL.md": now}, []string{"rm app/.claude/skills/a", "mv app/b app/.claude/skills/a"},
+			[]string{`".claude/skills/a/SKILL.md"` + is, `".claude/skills/a/SKILL.md"` + text}},
+		"another folder that a link leads through": {map[string]string{"app/.claude/skills/a": "-> ../../lib/a", "app/lib/a/SKILL.md": old, "app/lib2/a/SKILL.md": now},
+			[]string{"rm app/lib", "mv app/lib2 app/lib"}, []string{`".claude/skills/a/SKILL.md"` + is, `".claude/skills/a/SKILL.md"` + text}},
+		"another link": {map[string]string{"app/.claude/skills/a": "-> ../../lib/a", "app/lib/a/SKILL.md": old, "app/lib/b/SKILL.md": now},
+			[]string{"rm app/.claude/skills/a", "ln ../../lib/b app/.claude/skills/a"}, []string{`".claude/skills/a/SKILL.md"` + is, `".claude/skills/a/SKILL.md"` + text}},
+		"it is gone, and another one has its name": {map[string]string{file: old, other: now}, []string{"rm app/.claude/skills/a"},
+			[]string{`".claude/commands/a.md"` + text, `".claude/skills/a/SKILL.md"` + was}},
+		"it is gone behind a link, and gave itself the name": {map[string]string{"app/.claude/skills/b": "-> ../../lib/b", "app/lib/b/SKILL.md": "---\nname: a\n---\n" + old, other: now},
+			[]string{"mv app/lib/b app/lib/c"}, []string{`".claude/commands/a.md"` + text, `".claude/skills/b/SKILL.md"` + was}},
+		"one that came and went": {map[string]string{other: now, "app/.claude/skills/b/SKILL.md": now}, []string{"write " + file, "rm app/.claude/skills/a"},
+			[]string{`".claude/commands/a.md"` + text, some}},
+		"one that came and went in a folder that stays": {map[string]string{other: now, "app/.claude/skills/b/x": ""}, []string{"write app/.claude/skills/b/SKILL.md", "rm app/.claude/skills/b/SKILL.md"},
+			[]string{`".claude/commands/a.md"` + text, some}},
+		"another one had the name for a moment": {map[string]string{other: now, "app/.claude/skills/b/SKILL.md": old}, []string{"write app/.claude/skills/b/SKILL.md"},
+			[]string{`".claude/commands/a.md"` + text, some}},
+		"a command that came and went": {map[string]string{file: now, "app/.claude/commands/x/y.md": now}, []string{"write app/.claude/commands/x/a.md", "rm app/.claude/commands/x/a.md"},
+			[]string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"the person's own": {map[string]string{"home/.claude/skills/a": "-> ../../data/skills/a", mine: now}, []string{"write home/.claude/history", "write home/data/log", "write home/data/skills/b/SKILL.md", "write home/.claude/skills/c/SKILL.md"},
+			[]string{`"BASE/home/.claude/skills/a/SKILL.md"` + text}},
+		"a text of the person's own": {map[string]string{"home/.claude/skills/a": "-> ../../data/skills/a", mine: old, "home/data/skills/b/SKILL.md": now}, []string{"rm home/data/skills/a", "mv home/data/skills/b home/data/skills/a"},
+			[]string{`"BASE/home/.claude/skills/a/SKILL.md"` + is, `"BASE/home/.claude/skills/a/SKILL.md"` + text}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			base := t.TempDir()
 			at := func(name string) string { return filepath.Join(base, name) }
-			for name, text := range c.files {
-				if to, ok := strings.CutPrefix(text, "-> "); ok {
-					if err := cmp.Or(os.MkdirAll(filepath.Dir(at(name)), 0o700), os.Symlink(to, at(name))); err != nil {
-						t.Fatal(err)
-					}
-					continue
-				}
-				put(t, at(name), text)
+			link := func(to, name string) error {
+				return cmp.Or(os.MkdirAll(filepath.Dir(at(name)), 0o700), os.Symlink(to, at(name)))
 			}
-			time.Sleep(20 * time.Millisecond) // the clock of the files is not that fine
-			since := time.Now()
-			time.Sleep(20 * time.Millisecond)
-			if c.change != nil {
-				if err := c.change(at); err != nil {
+			for name, text := range c.files {
+				if to, ok := strings.CutPrefix(text, "-> "); !ok {
+					put(t, at(name), text)
+				} else if err := link(to, name); err != nil {
 					t.Fatal(err)
 				}
 			}
-			got := strings.Join(Skill(at("app"), at("home/.claude"), since, "a"), "\n")
-			if strings.Contains(got, "changed since Claude Code started") != c.want || !strings.Contains(got, "is a text") {
-				t.Errorf("%s", got)
+			before := SkillsOf(at("app"), at("home/.claude"))
+			time.Sleep(20 * time.Millisecond) // the clock of the files is not that fine
+			for _, change := range c.change {
+				var err error
+				switch f := strings.Fields(change); f[0] {
+				case "write":
+					put(t, at(f[1]), now)
+					err = os.Chtimes(at(f[1]), time.Unix(1, 0), time.Unix(1, 0))
+				case "rm":
+					err = os.RemoveAll(at(f[1]))
+				case "mv":
+					err = os.Rename(at(f[1]), at(f[2]))
+				case "ln":
+					err = link(f[1], f[2])
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := before.Says("a")
+			if !slices.EqualFunc(got, c.want, func(got, want string) bool { return strings.HasPrefix(got, strings.Replace(want, "BASE", base, 1)) }) {
+				t.Errorf("%q", got)
 			}
 		})
 	}
