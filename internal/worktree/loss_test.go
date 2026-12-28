@@ -287,6 +287,36 @@ func TestCommitsCount(t *testing.T) {
 	}
 }
 
+// Somebody deleted the folder of a copy. git still has what the agent staged,
+// and Again brings it back, so it is work.
+func TestStagedWorkCounts(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "work.txt", "work\n")
+	run(t, tr.Path, "add", "work.txt")
+	_ = os.RemoveAll(tr.Path)
+	if err := tr.Remove(Loss{}); !isLoss(err) || err.Error() != "1 changed file" {
+		t.Fatalf("staged work was deleted: %v", err)
+	}
+	if missing := tr.Missing(tr.Loss().Files); list(missing) != "A work.txt" {
+		t.Errorf("%v are not in the project yet", missing)
+	}
+	if err := tr.Again(); err != nil {
+		t.Fatal(err)
+	}
+	put(t, tr.Path, "more.txt", "more\n")
+	tr = keep(t, tr)
+	// A keep leaves the staging area of the copy as it was.
+	_ = os.RemoveAll(tr.Path)
+	if l := tr.Loss(); l.Any() {
+		t.Errorf("after the keep, %v would be lost", l)
+	}
+	if err := tr.Remove(tr.Loss()); err != nil {
+		t.Error(err)
+	}
+}
+
 // git was told to keep no list of where a folder has been.
 func TestCommitsCountWithoutReflog(t *testing.T) {
 	t.Parallel()

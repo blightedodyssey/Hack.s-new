@@ -166,8 +166,8 @@ func TestAnotherProjectInItsPlace(t *testing.T) {
 	w.contains("resume", w.command("resume", id, w.app), "the project of this session is still there", "~/code/my-app-old")
 }
 
-// Somebody deleted the folder of a copy. What the agent committed comes back,
-// and the other agents don't wait for it.
+// Somebody deleted the folder of a copy. What the agent committed or staged
+// comes back, and the other agents don't wait for it.
 func TestFolderOfACopyIsDeleted(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(200, 50, ".")
@@ -176,6 +176,8 @@ func TestFolderOfACopyIsDeleted(t *testing.T) {
 	w.put(filepath.Join(at, "deep.txt"), "work\n")
 	w.git(at, "add", "-A")
 	w.git(at, "commit", "-qm", "work")
+	w.put(filepath.Join(at, "staged.txt"), "work\n")
+	w.git(at, "add", "staged.txt")
 	if err := os.RemoveAll(at); err != nil {
 		t.Fatal(err)
 	}
@@ -185,12 +187,12 @@ func TestFolderOfACopyIsDeleted(t *testing.T) {
 	s.wait("the folder of this copy is gone", branch)
 	s.Press("esc")
 	s.leader("q")
-	w.contains("quit", s.ended(), "Claude has 1 commit", "the branch "+branch+" in ~/code/my-app")
-	w.contains("clean", w.commandIn("\n", "clean"), "the branch "+branch, "Delete this work for good?")
+	w.contains("quit", s.ended(), "Claude has 1 changed file and 1 commit", "the branch "+branch+" in ~/code/my-app")
+	w.contains("clean", w.commandIn("\n", "clean"), "the branch "+branch, "A staged.txt", "commits: 1", "Delete this work for good?")
 	s = w.run(200, 50, "resume")
-	s.wait("ready", where, "The folder of Claude's copy was gone. It was made again from", "1 file not in your folder yet")
+	s.wait("ready", where, "The folder of Claude's copy was gone. It was made again from", "2 files not in your folder yet")
 	s.never("waiting for you")
-	if w.read(filepath.Join(at, "deep.txt")) != "work\n" {
+	if w.read(filepath.Join(at, "deep.txt")) != "work\n" || w.read(filepath.Join(at, "staged.txt")) != "work\n" {
 		t.Error("the work is not back")
 	}
 	s.quit()

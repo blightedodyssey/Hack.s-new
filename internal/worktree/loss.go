@@ -99,6 +99,7 @@ func (t Tree) Loss() Loss {
 		return Loss{Err: errors.New("an agent made this folder, not harness, so there is nothing to compare it with")}
 	}
 	l := Loss{each: map[string]bool{}}
+	var deltas []delta
 	c, err := r.copyAt(t.Path)
 	known := err == nil
 	switch {
@@ -108,22 +109,23 @@ func (t Tree) Loss() Loss {
 		var change Change
 		change, l.Err = t.compare(c, t.Base)
 		l.Files, l.Repos, l.Ignored, l.Unread = change.Files, change.Repos, change.Ignored, change.Unread
-		for _, d := range change.deltas {
-			l.each[d.new+" "+d.newID+" "+d.path] = true
-		}
-		for _, p := range slices.Concat(l.Repos, l.Ignored, l.Unread) {
-			t.look(p, l.each)
-		}
-	case isDir(t.Path) || !known && err != ErrUnknown:
+		deltas = change.deltas
+	case known: // only its folder is gone
+		deltas, l.Err = c.from(t.Root).staged(t.Base)
+		l.Files, l.Repos = named(deltas), c.modules(nil)
+	case isDir(t.Path) || err != ErrUnknown:
 		return Loss{Err: err}
+	}
+	for _, d := range deltas {
+		l.each[d.new+" "+d.newID+" "+d.path] = true
+	}
+	for _, p := range slices.Concat(l.Repos, l.Ignored, l.Unread) {
+		t.look(p, l.each)
 	}
 	if !known {
 		c = r
 	}
-	// The copy's folder can be gone, and the folders above it.
-	c = c.with("GIT_WORK_TREE=" + t.Root)
-	c.dir = t.Root
-	commits, err := t.commits(c, known)
+	commits, err := t.commits(c.from(t.Root), known)
 	if l.Err == nil {
 		l.Err = err
 	}
@@ -137,6 +139,36 @@ func (t Tree) Loss() Loss {
 	return l
 }
 
+// from is for what git can say without the folder of the copy, which can be
+// gone, and the folders above it too.
+func (r repo) from(root string) repo {
+	r = r.with("GIT_WORK_TREE=" + root)
+	r.dir = root
+	return r
+}
+
+// staged lists what the agent has staged and not committed. A keep leaves the
+// staging area as it was, so what only differs from the last keep is not new.
+func (r repo) staged(base string) ([]delta, error) {
+	differ := func(from string) ([]delta, error) {
+		return raw(r.ask("diff-index", "--cached", "-z", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=all", from))
+	}
+	ds, err := differ(base)
+	if err != nil {
+		return nil, err
+	}
+	head, err := r.resolve("HEAD")
+	if err != nil || head == "" {
+		return ds, err
+	}
+	since, err := differ(head)
+	staged := map[string]bool{}
+	for _, d := range since {
+		staged[d.path] = true
+	}
+	return slices.DeleteFunc(ds, func(d delta) bool { return !staged[d.path] }), err
+}
+
 // cutOffs returns what is left of hand-offs to this copy.
 func (t Tree) cutOffs(project repo) ([]CutOff, error) {
 	all, err := project.cutOffs()
@@ -147,7 +179,7 @@ func (t Tree) cutOffs(project repo) ([]CutOff, error) {
 // have what is in them, and reading them can take long. But the time that the
 // system notes for a change can't be set back.
 func (t Tree) look(name string, each map[string]bool) {
-	_ = filepath.WalkDir(filepath.Join(t.Path, name), func(p string, _ fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(seenFrom(t.Path, name), func(p string, _ fs.DirEntry, err error) error {
 		about := p
 		if fi, _ := os.Lstat(p); fi != nil && !fi.IsDir() {
 			st := fi.Sys().(*syscall.Stat_t)

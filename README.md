@@ -68,7 +68,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 - Copies are stored as git worktrees with branches called `harness/…`. To make them, harness stores your uncommitted and new files in the project's `.git`, but not files that git ignores. git clears them away about two weeks after they are no longer needed.
 - **Pushing such a branch publishes your files as they were when the copy was made**, also new ones that you never committed. A push of your own branch doesn't send them. `git push --all`, `git push --mirror` and a push that an agent makes from its copy do.
 - If the computer stops in the middle of putting changes into your folder, your files as they were are still in git. harness says so the next time and names the command that brings them back: `git restore --source=<name> --worktree -- .`, where `git for-each-ref refs/harness/before-keep` shows the name. New files that were already added stay. `harness clean` deletes the old files when you don't need them any more.
-- If the folder of a copy was deleted, what the agent committed is still on its branch. `harness resume` makes the copy again from there.
+- If the folder of a copy was deleted, git still has what the agent committed or staged. `harness resume` makes the copy again with that.
 
 **The tools' own CLIs**
 

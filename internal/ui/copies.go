@@ -142,7 +142,7 @@ func (a *App) onPlan(m planMsg) tea.Cmd {
 				out.about[p] = "Its copy could not be made again: " + textsafe.Line(err.Error()) + ". What was committed in it is still on " + where + "."
 				continue
 			}
-			out.about[p] = "The folder of " + p.Name + "'s copy was gone. It was made again from what " + p.Name + " had committed."
+			out.about[p] = "The folder of " + p.Name + "'s copy was gone. It was made again from what git still had of it."
 			out.there[p] = at
 		}
 		for p, t := range m.new {

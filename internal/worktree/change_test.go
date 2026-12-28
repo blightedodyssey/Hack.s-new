@@ -661,6 +661,40 @@ func TestRepositoriesInTheCopy(t *testing.T) {
 	}
 }
 
+// The repository of a submodule stays in git's own folder for the copy when the
+// agent takes the submodule out again. What it committed there is nowhere else.
+func TestASubmoduleThatWasTakenOut(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	run(t, root, "submodule", "add", "-q", project(t), "part")
+	commitAll(t, root)
+	tr := create(t, root, "claude")
+	run(t, tr.Path, "submodule", "--quiet", "update", "--init")
+	put(t, tr.Path, "part/x.txt", "work\n")
+	commitAll(t, filepath.Join(tr.Path, "part"))
+	if c := changes(t, tr); list(c.Repos) != "part" {
+		t.Errorf("%v", c.Repos)
+	}
+	run(t, tr.Path, "submodule", "--quiet", "deinit", "-f", "part")
+	at := filepath.Join(root, ".git/worktrees/claude/modules/part")
+	for _, gone := range []bool{false, true} {
+		if gone {
+			_ = os.RemoveAll(tr.Path)
+		}
+		if err := tr.Remove(Loss{}); !isLoss(err) || err.Error() != at+" (a git repository of its own)" {
+			t.Fatalf("the folder is gone: %v, %v", gone, err)
+		}
+	}
+	shown := tr.Loss()
+	put(t, at, "refs/heads/late", "another commit\n")
+	if err := tr.Remove(shown); !isLoss(err) {
+		t.Errorf("%v", err)
+	}
+	if err := tr.Remove(tr.Loss()); err != nil || exists("/", at) {
+		t.Error(err)
+	}
+}
+
 // A program that the agent left running can bring a repository to the place of
 // a submodule at any moment, also when git has just begun to look.
 func TestASubmoduleThatAppears(t *testing.T) {
