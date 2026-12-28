@@ -14,7 +14,7 @@ import (
 type moment struct {
 	files string // a tree or a commit
 	at    int64  // when it was
-	given bool   // by another agent, right after the moment before this one
+	given int64  // by another agent right after the moment before. It is when that one had it
 }
 
 func filesOf(all []moment) (trees []string) {
@@ -32,7 +32,7 @@ func filesOf(all []moment) (trees []string) {
 // hands that back, both had the line and both had none. Then no line is what they
 // have in common, and the same line is new the next time.
 //
-// A copy did not have it only until a hand-over came. That is no such time, as the
+// What a copy had while a hand-over was on its way to it is no such time, as the
 // other one had it by then.
 func (r repo) lastShared(files string, mine, theirs []moment) (string, error) {
 	mine, theirs = withoutBefore(mine), withoutBefore(theirs)
@@ -53,10 +53,11 @@ func (r repo) lastShared(files string, mine, theirs []moment) (string, error) {
 	return r.each(files, both, func(know *reader, path string) delta { return know.lastIn(a[path], b[path], mine, theirs) })
 }
 
-// withoutBefore leaves out what a copy had right before a hand-over came.
+// withoutBefore leaves out what a copy had between the moment when another agent
+// had a hand-over, and the one when it came.
 func withoutBefore(all []moment) (list []moment) {
 	for i, m := range all {
-		if i+1 == len(all) || !all[i+1].given {
+		if !slices.ContainsFunc(all[i+1:], func(later moment) bool { return later.given > 0 && later.given <= m.at }) {
 			list = append(list, m)
 		}
 	}

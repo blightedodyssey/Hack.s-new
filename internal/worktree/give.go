@@ -120,13 +120,14 @@ func (t Tree) took(r repo, w Work, c Change, done written) error {
 			came += d.after()
 		}
 	}
-	now := []moment{{files: done.was}, {files: done.then, given: true}}
+	since := w.had[len(w.had)-1].at
+	now := []moment{{files: done.was}, {files: done.then, given: since}}
 	if came != "" {
 		as, err := r.edited(done.then, came)
 		if err != nil {
 			return err
 		}
-		now = []moment{{files: done.was}, {files: as, given: true}, {files: done.then}}
+		now = []moment{{files: done.was}, {files: as, given: since}, {files: done.then}}
 	}
 	base, err := r.onTo(t.Base, now, project.tree, "")
 	if err != nil {

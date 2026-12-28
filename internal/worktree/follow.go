@@ -23,15 +23,16 @@ import (
 // first had that of the base is no change of it: a copy that began without a line,
 // and got it later, has not taken it out. And when it got two versions of a line
 // one after the other, and the project goes back to the first, this copy has not.
-// Neither has it when what another agent handed over took the line out: that one
-// may think again, and put it back.
+// Neither has it when what another agent handed over took the line out again, or put
+// it back: that one may think again.
 //
 // was are the files of the project before that, if only what has changed since then
 // counts. now are those it has.
 //
 // An undo also has first, what the copy began with. Then every line that left the
 // project is out, except for those, and every line that came back is in if the copy
-// ever had it. So nothing counts as in the project that has left it.
+// ever had it, and no hand-over took it out. So nothing counts as in the project that
+// has left it.
 func (r repo) follow(base string, had []moment, was, now, first string) (string, error) {
 	changed, err := r.diff(base, now)
 	if err != nil || len(changed) == 0 {
@@ -60,7 +61,7 @@ func (r repo) follow(base string, had []moment, was, now, first string) (string,
 		same.new, same.newID = same.old, same.oldID
 		s := turn{base: version{same.old, same.oldID}, now: vs[0], had: vs[1 : 1+len(had)], given: make([]bool, len(had))}
 		for i, m := range had {
-			s.given[i] = m.given
+			s.given[i] = m.given > 0
 		}
 		vs = vs[1+len(had):]
 		if was != "" {
@@ -149,14 +150,17 @@ func (s turn) each(f func(version) version) turn {
 
 // whole decides about a file that is only ever changed as a whole.
 func (s turn) whole() version {
+	isNow := func(v version) bool { return v == s.now }
 	switch {
 	case s.now == s.base, s.was != nil && *s.was == s.now:
 		return s.base
-	case s.did(s.now.mode != absent, func(v version) bool { return v == s.now }):
+	case s.did(isNow):
 		return s.now
 	case s.first == nil:
 		return s.base
-	case slices.Contains(s.had, s.now) || *s.first == s.now:
+	case s.base.mode == absent && undone(s.had, s.given, isNow):
+		return s.base
+	case s.ever(isNow):
 		return s.now
 	case s.was.mode != absent:
 		return *s.first
@@ -178,16 +182,21 @@ func (s turn) about(is func(version) bool) bool {
 	so := is(s.now)
 	asNow := func(v version) bool { return is(v) == so }
 	changed := !asNow(s.base) && (s.was == nil || !s.was.usual() || !asNow(*s.was))
-	if changed && (s.did(so, asNow) || s.first != nil && (asNow(*s.first) || slices.ContainsFunc(s.had, asNow))) {
+	if changed && (s.did(asNow) || s.ever(asNow) && !(so && undone(s.had, s.given, asNow))) {
 		return so
 	}
 	return is(s.base)
 }
 
-// did reports whether the copy has changed something to what the project has now.
-// If that has come into the project, a hand-over can have taken it out of the copy.
-func (s turn) did(came bool, asNow func(version) bool) bool {
-	return did(s.had, asNow) && !(came && takenOut(s.had, s.given, asNow))
+// did reports whether the copy has changed something to what the project has now,
+// and no hand-over has changed that back.
+func (s turn) did(asNow func(version) bool) bool {
+	return did(s.had, asNow) && !undone(s.had, s.given, asNow)
+}
+
+// ever reports, for an undo, whether the copy ever had what the project has now.
+func (s turn) ever(asNow func(version) bool) bool {
+	return s.first != nil && (asNow(*s.first) || slices.ContainsFunc(s.had, asNow))
 }
 
 // gone is git's id for no file.
@@ -339,12 +348,6 @@ func (know *reader) sides(s turn) (f sides, isText bool) {
 	return f, true
 }
 
-// hadIt reports whether the copy had a line that came into the project, and did not
-// lose it by a hand-over.
-func (f sides) hadIt(k, since int) bool {
-	return did(f.had[since:], f.in(k)) && !takenOut(f.had, f.given, f.in(k))
-}
-
 // did reports whether the copy has changed a line at one of these moments. What it
 // had before it first was as in the base does not count.
 func did[T any](had []T, changed func(T) bool) bool {
@@ -352,12 +355,12 @@ func did[T any](had []T, changed func(T) bool) bool {
 	return slices.ContainsFunc(had[since+1:], changed)
 }
 
-// takenOut reports whether a hand-over took away what the copy had. given says for
-// each moment if it is what a hand-over made of the one before.
-func takenOut[T any](had []T, given []bool, has func(T) bool) bool {
+// undone reports whether a hand-over has changed back what the copy had changed.
+// given says for each moment if it is what a hand-over made of the one before.
+func undone[T any](had []T, given []bool, changed func(T) bool) bool {
 	last := -1
 	for i, h := range had {
-		if has(h) {
+		if changed(h) {
 			last = i
 		}
 	}
@@ -414,7 +417,7 @@ func (f sides) stays(undo bool, since struct{ base, now []int }) []bool {
 		case undo:
 			stays[i] = !slices.ContainsFunc(f.had, f.out(i))
 		default:
-			stays[i] = !did(f.had[since.base[i]:], f.out(i))
+			stays[i] = !did(f.had[since.base[i]:], f.out(i)) || undone(f.had, f.given, f.out(i))
 		}
 	}
 	return stays
@@ -435,8 +438,8 @@ func (f sides) comes(undo bool, since struct{ base, now []int }, stays []bool) [
 	for _, h := range slices.Backward(f.had) {
 		for i, at := range h.now {
 			switch {
-			case at < 0 || comes[i] || used[h.number[at]]:
-			case f.came(i) && (undo || f.hadIt(i, since.now[i])):
+			case at < 0 || comes[i] || used[h.number[at]] || !f.came(i) || undone(f.had, f.given, f.in(i)):
+			case undo || did(f.had[since.now[i]:], f.in(i)):
 				comes[i], used[h.number[at]] = true, true
 			}
 		}

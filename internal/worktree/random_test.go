@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -210,6 +211,135 @@ func TestSequences(t *testing.T) {
 	}
 }
 
+// An agent thinks again about what it has handed over. After each hand-over the
+// other copy has the same as this one, apart from q, and offered is what they all
+// offer in the end.
+func TestChangesOfMind(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ moves, offered string }{
+		"a line comes back in a new file": {`
+			a write n a1/a2/
+			a give b
+			a write n a2/
+			a give b
+			a write n a1/a2/a3/
+			a give b
+			a keep`, ""},
+		"a line at another place": {`
+			a ins x 1 a1
+			a give b
+			a cut x 2
+			a ins x 8 a1
+			a give b
+			b keep`, ""},
+		"a file with another name": {`
+			a new n a1
+			a give b
+			a mv n m
+			a give b`, "a +m a1, b +m a1"},
+		"a line, another one, and the first one again": {`
+			a new q a9
+			a line x 5 a1
+			a give b
+			a line x 5 a2
+			a give b
+			a line x 5 a1
+			a give b
+			b keep`, ""},
+		"a file taken out and put back": {`
+			a del x
+			a give b
+			a restore
+			a give b
+			b new q b1
+			b keep`, ""},
+		"a line put back, handed to a third one, and a new one": {`
+			a line x 5 a1
+			a give b
+			a line x 5
+			a give c
+			a line x 5 a3
+			a give b`, "a -x 5, a +x a3, b -x 5, b +x a3"},
+		"a line put back after the folder was made again": {`
+			a line x 5 a1
+			a give b
+			b commit
+			b gone
+			a line x 5
+			a give b`, ""},
+		"a hand-over that arrives after another one left": {`
+			a ins x 5 a1
+			a ins x 0 a2
+			a collect 1
+			b give c
+			b receive 1
+			a cut x 7
+			a give b`, "a +x a2, b +x a2"},
+		"a new line, the old one, and the new one once more": {`
+			a line x 5 a1
+			a new q a9
+			a give b
+			a keep
+			a line x 5
+			a give b
+			a keep
+			a line x 5 a1
+			a keep`, ""},
+		"a line taken out, put back and taken out once more": {`
+			a cut x 5
+			a new q a9
+			a give b
+			a keep
+			a ins x 4 5
+			a give b
+			a keep
+			a cut x 5
+			a keep`, ""},
+		"a line that a hand-over took out, and an undo": {`
+			b new q b1
+			b keep
+			a ins x 5 a1
+			a give b
+			a give c
+			a cut x 6
+			a give b
+			a ins x 5 a1
+			a keep
+			a cut x 6
+			a keep
+			a undo`, "a -x a1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := players(t, 3)
+			for m := range strings.Lines(strings.TrimSpace(c.moves)) {
+				if wrong, _ := p.move(strings.TrimSpace(m)); wrong != "" {
+					t.Fatal(m, wrong)
+				}
+				if f := strings.Fields(m); f[1] == "give" {
+					from, to := textsOf(p.trees[slices.Index(p.names, f[0])].Path), textsOf(p.trees[slices.Index(p.names, f[2])].Path)
+					delete(from, "q")
+					delete(to, "q")
+					same(t, f[2]+" has not got everything", from, to)
+				}
+			}
+			var offered []string
+			for i, tr := range p.trees {
+				minus, plus := shown(changes(t, tr).Patch)
+				for _, l := range slices.Sorted(maps.Keys(minus)) {
+					offered = append(offered, p.names[i]+" -"+l)
+				}
+				for _, l := range slices.Sorted(maps.Keys(plus)) {
+					offered = append(offered, p.names[i]+" +"+l)
+				}
+			}
+			if got := strings.Join(offered, ", "); got != c.offered {
+				t.Errorf("they offer %q", got)
+			}
+		})
+	}
+}
+
 // TestRandom makes up a few of these. With BORDERLINE_RANDOM=20m it goes on for
 // as long as that, with other ones each time, and says what it found as short
 // as it can.
@@ -344,6 +474,9 @@ type player struct {
 	// had has all words that were in the files of each copy, and now has those since
 	// its folder was made again.
 	had, now []map[string]bool
+	// taken has the words that a hand-over took out of each copy. If its agent writes one
+	// again, and takes it out before anything notes what the copy has, that shows nowhere.
+	taken []map[string]bool
 	// replaced has the words in commits of each copy, with their file, for which a
 	// later version was kept.
 	replaced []map[string]bool
@@ -358,11 +491,31 @@ type player struct {
 // play makes the moves, and returns what is wrong after which one.
 func play(t *testing.T, moves []string, copies int) (wrong string, at int) {
 	t.Helper()
+	p := players(t, copies)
+	defer os.RemoveAll(p.data)
+	defer os.RemoveAll(p.root)
+	for i, m := range moves {
+		wrong, look := p.move(strings.TrimSpace(m))
+		if wrong != "" {
+			return wrong, i
+		}
+		if !look && i < len(moves)-1 {
+			continue // looking takes long
+		}
+		if wrong := p.check(); wrong != "" {
+			return wrong, i
+		}
+	}
+	return "", 0
+}
+
+// players makes a project and copies of it.
+func players(t *testing.T, copies int) *player {
+	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(dir)
 	p := &player{root: filepath.Join(dir, "p"), data: filepath.Join(dir, "data"), out: map[string]bool{}, gifts: map[string]Work{}}
 	put(t, p.root, "x", "1\n}\n3\n4\n5\n}\n7\n8\n9\n")
 	put(t, p.root, "d/e", "e\n")
@@ -382,32 +535,16 @@ func play(t *testing.T, moves []string, copies int) (wrong string, at int) {
 		}
 		p.names, p.trees = append(p.names, name), append(p.trees, tr)
 		p.began, p.had, p.replaced = append(p.began, nil), append(p.had, nil), append(p.replaced, nil)
-		p.now = append(p.now, nil)
+		p.now, p.taken = append(p.now, nil), append(p.taken, nil)
 		p.begin(len(p.trees) - 1)
 	}
-	for i, m := range moves {
-		wrong, look := p.move(strings.TrimSpace(m))
-		if wrong != "" {
-			return wrong, i
-		}
-		for n, tr := range p.trees {
-			for w := range wordsIn(textsOf(tr.Path)) {
-				p.had[n][w], p.now[n][w] = true, true
-			}
-		}
-		if !look && i < len(moves)-1 {
-			continue // looking takes long
-		}
-		if wrong := p.check(); wrong != "" {
-			return wrong, i
-		}
-	}
-	return "", 0
+	return p
 }
 
 // begin forgets what was there of a copy that is new now.
 func (p *player) begin(i int) {
-	p.began[i], p.had[i], p.now[i], p.replaced[i] = map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	p.began[i], p.had[i], p.replaced[i] = map[string]bool{}, map[string]bool{}, map[string]bool{}
+	p.now[i], p.taken[i] = map[string]bool{}, map[string]bool{}
 	for w, of := range wordsIn(textsOf(p.trees[i].Path)) {
 		for _, f := range of {
 			p.began[i][w+" "+f] = true
@@ -417,6 +554,26 @@ func (p *player) begin(i int) {
 
 // move makes one. It also says if there is something to look at after it.
 func (p *player) move(m string) (wrong string, look bool) {
+	wrong, look = p.make(m)
+	for i, tr := range p.trees {
+		for w := range wordsIn(textsOf(tr.Path)) {
+			p.had[i][w] = true
+			if !p.taken[i][w] {
+				p.now[i][w] = true
+			}
+		}
+	}
+	return wrong, look
+}
+
+// noted says that there is a note now of what a copy has.
+func (p *player) noted(i int) {
+	for w := range wordsIn(textsOf(p.trees[i].Path)) {
+		delete(p.taken[i], w)
+	}
+}
+
+func (p *player) make(m string) (wrong string, look bool) {
 	m, between, _ := strings.Cut(m, " / ")
 	f := append(strings.Fields(m), "", "", "")
 	p.before = textsOf(p.root)
@@ -428,7 +585,7 @@ func (p *player) move(m string) (wrong string, look bool) {
 		tr := p.trees[i]
 		git := func(args ...string) { _, _ = try(tr.Path, args...) }
 		switch f[1] {
-		case "line", "new", "del", "ins", "cut", "bin", "run", "noend":
+		case "line", "new", "del", "ins", "cut", "bin", "run", "noend", "write", "mv":
 			change(tr.Path, f[1:])
 		case "hide":
 			change(tr.Path, append([]string{"new"}, f[2:]...))
@@ -452,12 +609,14 @@ func (p *player) move(m string) (wrong string, look bool) {
 			if err != nil {
 				return "error: work: " + err.Error(), false
 			}
+			p.noted(i)
 			wrong, look = p.receive(slices.Index(p.names, f[2]), w), true
 		case "collect":
 			w, err := tr.Work()
 			if err != nil {
 				return "error: work: " + err.Error(), false
 			}
+			p.noted(i)
 			p.gifts[f[2]] = w
 		case "receive":
 			if w, ok := p.gifts[f[2]]; ok { // not when a shorter list has no collect
@@ -508,7 +667,11 @@ func (p *player) receive(i int, w Work) (wrong string) {
 	for w := range before {
 		if len(after[w]) == 0 {
 			delete(p.now[i], w) // this agent has not taken it out
+			p.taken[i][w] = true
 		}
+	}
+	if err == nil {
+		p.noted(i)
 	}
 	return ""
 }
@@ -550,6 +713,7 @@ func (p *player) keep(i int, between string) (wrong string) {
 		}
 	}
 	p.trees[i] = k.Tree
+	p.noted(i)
 	if c, err := k.Tree.Changes(); err != nil || !c.Empty() {
 		return fmt.Sprintf("not done: after the keep there is still %q %v", c.Files, err)
 	}
@@ -613,7 +777,7 @@ func (p *player) again(i int, pruned bool) (wrong string) {
 	if err := tr.Again(); err != nil {
 		return "error: again: " + err.Error()
 	}
-	p.now[i] = map[string]bool{}
+	p.now[i], p.taken[i] = map[string]bool{}, map[string]bool{}
 	return ""
 }
 
@@ -813,6 +977,11 @@ func change(dir string, f []string) {
 		_ = os.WriteFile(p, []byte(f[2]+"\n"), 0o644)
 	case "del":
 		_ = os.RemoveAll(p)
+	case "write":
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		_ = os.WriteFile(p, []byte(strings.ReplaceAll(f[2], "/", "\n")), 0o644)
+	case "mv":
+		_ = os.Rename(p, filepath.Join(dir, f[2]))
 	case "ins", "cut":
 		b, err := os.ReadFile(p)
 		all := strings.SplitAfter(string(b), "\n")

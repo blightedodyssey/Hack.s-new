@@ -417,7 +417,11 @@ func (t Tree) countAgain(r, c repo) error {
 	if err != nil {
 		return err
 	}
-	had, err := r.note("", moment{files: cmp.Or(t.First, t.Base)}, moment{files: s.tree})
+	had, err := t.had(r)
+	if err != nil {
+		return err
+	}
+	again, err := r.note("", moment{files: cmp.Or(t.First, t.Base), at: had[0].at}, moment{files: s.tree})
 	if err != nil {
 		return err
 	}
@@ -430,7 +434,7 @@ func (t Tree) countAgain(r, c repo) error {
 			return err
 		}
 	}
-	return r.update(refs{t.ref(): t.Base, t.hadRef(): had})
+	return r.update(refs{t.ref(): t.Base, t.hadRef(): again})
 }
 
 // connect writes the file in a copy that leads to its project. Writing it
