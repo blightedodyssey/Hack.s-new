@@ -99,6 +99,7 @@ type App struct {
 	looked  bool // see lookAgain
 	errands *errands
 	ending  sync.WaitGroup // tools that were told to end
+	bar     bar            // what the desktop's bar can read, see offer
 }
 
 type (
@@ -119,7 +120,7 @@ func New(o Options) (*App, error) {
 	var removed []string
 	a.env, removed = agents.Env(o.Config.UseAPIKeys)
 	if len(removed) > 0 {
-		s := "Not using " + strings.Join(removed, ", ") + ", so you are not billed by the API. The setting use_api_keys changes this."
+		s := "use_api_keys is off, so the tools don't get " + strings.Join(removed, ", ") + ". They could bill an API or cloud account."
 		o.Notices = append(o.Notices, s)
 		a.boxed[s] = true // it is the same at every start, which is no reason for a box
 		a.opt.Notices = o.Notices
@@ -412,6 +413,7 @@ func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	a.syncSecret()
 	a.relayout()
+	a.offer()
 	a.dirty = true
 	return a, tea.Batch(cmd, news, a.tickIfNeeded())
 }

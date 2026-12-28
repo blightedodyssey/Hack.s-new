@@ -156,6 +156,7 @@ func Start(o provider.Options) (*Session, error) {
 // initialize opens the connection. When Claude Code has already ended, the
 // event Exited says why, so a failed write is not reported here.
 func (s *Session) initialize() {
+	open := make(chan struct{})
 	_ = s.ask(map[string]any{"subtype": "initialize"}, func(r reply) {
 		if r.Error != "" {
 			s.p.Emit(provider.Notice{Text: "Claude Code could not start: " + r.Error, Bad: true})
@@ -176,6 +177,9 @@ func (s *Session) initialize() {
 		for _, m := range v.Models {
 			ev.Models = append(ev.Models, provider.Model{ID: m.Value, Full: m.Resolved, Name: m.DisplayName, About: m.Description})
 		}
+		// The answer can come before the mode below was sent. A prompt that is
+		// sent at once would then still go by the old one.
+		<-open
 		s.p.Emit(ev)
 		_ = s.ask(map[string]any{"subtype": "get_usage", "skip_behaviors": true}, func(r reply) {
 			if r.Error == "" {
@@ -189,6 +193,7 @@ func (s *Session) initialize() {
 		s.first, s.open = "", m == ""
 		s.mu.Unlock()
 		if m == "" {
+			close(open)
 			return
 		}
 		_ = s.setMode(m, "")
@@ -327,6 +332,9 @@ func (s *Session) setMode(m provider.Mode, tell string) error {
 // confirmed the tile shows auto, because it must never look stricter than
 // Claude Code is.
 func (s *Session) checkMode(name string) {
+	if name == "manual" {
+		name = modes[provider.Ask] // its newer name for the same mode
+	}
 	if name == "" || name == "plan" {
 		return // a plan changes nothing, and ends in the mode it began in
 	}
