@@ -580,6 +580,25 @@ func hostile(t *testing.T, dir string, commits bool) (ran func() bool) {
 	return func() bool { return exists("/", mark) }
 }
 
+// The agent begins a branch that has no commit yet, as for GitHub Pages.
+func TestNewBranchWithoutACommit(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	run(t, tr.Path, "switch", "-q", "--orphan", "pages")
+	put(t, tr.Path, "index.html", "work\n")
+	if got := list(changes(t, tr).Files); got != "D .gitignore|D a.txt|A index.html" {
+		t.Errorf("%q", got)
+	}
+	tr = keep(t, tr)
+	if get(t, root, "index.html") != "work\n" || exists(root, "a.txt") {
+		t.Error("the change did not arrive")
+	}
+	if err := tr.Remove(Loss{}); err != nil {
+		t.Error(err)
+	}
+}
+
 // Repositories inside the copy are named, count as work, and don't stop the
 // rest from being kept. No program that they name runs.
 func TestRepositoriesInTheCopy(t *testing.T) {

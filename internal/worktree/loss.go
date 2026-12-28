@@ -183,7 +183,7 @@ func (t Tree) ends(r repo, known bool) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		left, err := r.leftBehind()
+		left, err := r.leftBehind(head)
 		if err != nil {
 			return nil, err
 		}
@@ -209,23 +209,46 @@ func (r repo) only(ends, held []string) ([]string, error) {
 // leftBehind returns the commits the copy was on before it switched to
 // another branch or commit, or was reset. Those on no branch are only in this
 // list. What the agent itself replaced, by amending or a rebase, does not
-// count.
-func (r repo) leftBehind() ([]string, error) {
-	// The newest comes first, so the line after a move is where it was before.
-	out, err := r.ask("log", "--walk-reflogs", "--no-show-signature", "--format=%H %gs", "HEAD", "--")
+// count. On a new branch without a commit there is no head, and the copy has
+// left the last one too.
+func (r repo) leftBehind(head string) ([]string, error) {
+	var out string
+	var err error
+	if head == "" {
+		out, err = r.wasAt()
+	} else {
+		out, err = r.ask("log", "--walk-reflogs", "--no-show-signature", "--format=%H %gs", "HEAD", "--")
+	}
 	if err != nil {
 		return nil, err
 	}
+	// The newest comes first, so the line after a move is where it was before.
+	// git does not note the move to a new branch, only its first commit.
 	var ids []string
-	moved := false
+	moved := head == ""
 	for l := range strings.Lines(out) {
 		id, what, _ := strings.Cut(l, " ")
 		if moved {
 			ids = append(ids, id)
 		}
-		moved = strings.HasPrefix(what, "checkout:") || strings.HasPrefix(what, "reset:")
+		moved = strings.HasPrefix(what, "checkout:") || strings.HasPrefix(what, "reset:") || strings.HasPrefix(what, "commit (initial):")
 	}
 	return ids, nil
+}
+
+// wasAt gives the same as git log, which says nothing while there is no head:
+// where the copy has been, and what the agent did to get there.
+func (r repo) wasAt() (string, error) {
+	b, err := os.ReadFile(filepath.Join(r.gitDir, "logs", "HEAD"))
+	var lines []string
+	for l := range strings.Lines(string(b)) {
+		about, what, _ := strings.Cut(l, "\t")
+		if ids := strings.Fields(about); len(ids) > 1 {
+			lines = append(lines, ids[1]+" "+strings.TrimSpace(what)+"\n")
+		}
+	}
+	slices.Reverse(lines)
+	return strings.Join(lines, ""), err
 }
 
 // Remove deletes the copy and its branch, if that loses nothing but what the

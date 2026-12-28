@@ -233,6 +233,17 @@ func TestCommitsCount(t *testing.T) {
 			work(t, tr)
 			run(t, tr.Path, "reset", "-q", "--hard", "main")
 		}, 1},
+		{"left one for a new branch without a commit", func(t *testing.T, root string, tr Tree) {
+			run(t, tr.Path, "switch", "-q", "--detach")
+			work(t, tr)
+			run(t, tr.Path, "switch", "-q", "--orphan", "pages")
+		}, 1},
+		{"left one for a new branch with a commit of its own", func(t *testing.T, root string, tr Tree) {
+			run(t, tr.Path, "switch", "-q", "--detach")
+			work(t, tr)
+			run(t, tr.Path, "switch", "-q", "--orphan", "pages")
+			run(t, tr.Path, "commit", "-q", "--allow-empty", "-m", "the first one there")
+		}, 1},
 		{"is on no branch", func(t *testing.T, root string, tr Tree) {
 			run(t, tr.Path, "switch", "-q", "--detach")
 			work(t, tr)
