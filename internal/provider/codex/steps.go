@@ -192,6 +192,17 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 		s.p.Emit(provider.Notice{Text: v.Message})
 	case "configWarning":
 		s.p.Emit(provider.Notice{Text: settingsWarning(raw), Once: true})
+	case "mcpServer/startupStatus/updated":
+		var m struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+			Error  string `json:"error"`
+		}
+		// Helper agents start the servers again and would say it again.
+		if json.Unmarshal(raw, &m) == nil && m.Status == "failed" && !slices.Contains(s.down, m.Name) {
+			s.down = append(s.down, m.Name)
+			s.p.Emit(provider.Notice{Text: "The MCP server " + m.Name + s.whyDown(m.Name, m.Error), Once: true})
+		}
 	case "guardianWarning":
 		s.warned = v.Message
 		s.p.Emit(provider.Notice{Text: v.Message})

@@ -194,6 +194,19 @@ func (p *pane) add(kind, id, text string) *entry {
 func (p *pane) say(text string)  { p.add("notice", "", text) }
 func (p *pane) fail(text string) { p.add("error", "", text) }
 
+// sayOnce is for what is true at every start of the tool, which also happens
+// by itself. When the person starts it again, it is said again.
+func (p *pane) sayOnce(text string) {
+	if text == "" || p.once[text] {
+		return
+	}
+	if p.once == nil {
+		p.once = map[string]bool{}
+	}
+	p.once[text] = true
+	p.say(text)
+}
+
 // find returns the newest entry with an id. Ids can come back after a
 // restart, so only what belongs to the running session is searched.
 func (p *pane) find(kind, id string) *entry {

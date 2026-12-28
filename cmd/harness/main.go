@@ -22,6 +22,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/session"
+	"github.com/blightedodyssey/hack.s/internal/skills"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/theme"
 	"github.com/blightedodyssey/hack.s/internal/ui"
@@ -41,6 +42,16 @@ const usage = `%[1]s shows Claude, ChatGPT and Antigravity side by side.
   %[1]s login [agent]         sign in with the agent's own tool
   %[1]s logout <agent>        sign out with the agent's own tool
   %[1]s status                show which agents are installed and signed in
+
+  %[1]s skills                list the skills all agents share
+  %[1]s skills starter        add those that come with %[1]s
+  %[1]s skills add <folder>   share a skill; skills remove <name>
+  %[1]s mcp                   list the MCP servers all agents share
+  %[1]s mcp add <name> -- <command>, or an https address
+                              share one in this project; mcp add alone names
+                              its options. Also mcp on, off, remove and login,
+                              with its name. add, on and off take --everywhere
+  %[1]s mcp update            be asked again about Antigravity's settings
 
   %[1]s clean                 remove copies of projects that are left over,
                               after asking about each one that holds work
@@ -84,8 +95,12 @@ func run(args []string) error {
 	if len(args) > 0 {
 		first = args[0]
 	}
+	ours := args
+	if i := slices.Index(args, "--"); i >= 0 {
+		ours = args[:i] // the rest is another program's
+	}
 	// These need no settings, so they work when the settings are broken.
-	if first == "help" || slices.Contains(args, "--help") || slices.Contains(args, "-h") {
+	if first == "help" || slices.Contains(ours, "--help") || slices.Contains(ours, "-h") {
 		say(os.Stdout, usage, brand.Name, config.Short(config.Path()))
 		return nil
 	}
@@ -99,11 +114,16 @@ func run(args []string) error {
 			return fmt.Errorf("%s %s takes nothing after it, but got %q; see %s help", brand.Name, first, args[1], brand.Name)
 		}
 	}
+	if err := config.Home(); err != nil {
+		return err
+	}
 	switch first {
 	case "sessions":
 		return sessions()
 	case "clean":
 		return clean(os.Stdin, os.Stdout)
+	case "skills":
+		return skill(args[1:], os.Stdin, os.Stdout)
 	case "setup":
 		if undo {
 			return undoSetup(os.Stdin, os.Stdout)
@@ -121,6 +141,8 @@ func run(args []string) error {
 		return status(cfg)
 	case "resume":
 		return resume(cfg, args[1:])
+	case "mcp":
+		return server(cfg, args[1:], os.Stdin, os.Stdout)
 	}
 	if strings.HasPrefix(first, "-") {
 		return fmt.Errorf("there is no option %s; see %s help", first, brand.Name)
@@ -179,6 +201,15 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 	if s != nil && procs.EndSession(s.ID) {
 		o.Notices = append(o.Notices, "Something that an agent had started was still running from the last time, so it was ended.")
 	}
+	var warn []string
+	others, err := skills.Changed()
+	if err != nil {
+		warn = append(warn, "It can't be told whether someone changed the shared skills. "+err.Error())
+	}
+	for _, e := range others {
+		warn = append(warn, changed(e))
+	}
+	o.Warning = strings.Join(warn, "\n\n")
 	for _, k := range keys {
 		if ag, ok := agents.Find(k); ok {
 			o.Agents = append(o.Agents, ag)

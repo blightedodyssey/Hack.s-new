@@ -164,7 +164,7 @@ func realClaude(t *testing.T) (run, *model) {
 	}
 	// Nothing else of the person's surroundings gets in, above all no account.
 	return open(t, provider.Options{Command: path, Dir: project, Env: []string{
-		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + os.TempDir(), "IS_SANDBOX=1",
+		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + t.TempDir(), "IS_SANDBOX=1",
 		"ANTHROPIC_BASE_URL=" + m.URL, "ANTHROPIC_API_KEY=made-up-for-a-test",
 		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "DISABLE_AUTOUPDATER=1",
 	}}), m

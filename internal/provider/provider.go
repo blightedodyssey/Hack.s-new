@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/blightedodyssey/hack.s/internal/mcp"
 )
 
 // Mode is how much the agent may do without asking.
@@ -245,6 +247,9 @@ type Options struct {
 	// Latest asks for the newest conversation in Dir when Resume is empty.
 	// Adapters that can't look one up start a new one.
 	Latest bool
+	// Servers are the shared MCP servers that are on in this project. The
+	// tool runs them and asks before it uses them.
+	Servers []mcp.Server
 }
 
 // outer describes the terminal harness itself runs in, or an agent it was

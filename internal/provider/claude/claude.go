@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
@@ -44,9 +45,10 @@ type Session struct {
 	// Only the goroutine that reads the messages uses these.
 	text    string // id of the message being written
 	texts   int
-	said    string // the last message of this turn
-	waits   string // what Claude waits for, as last shown
-	failure string // what Claude Code said about a failed request
+	said    string            // the last message of this turn
+	waits   string            // what Claude waits for, as last shown
+	failure string            // what Claude Code said about a failed request
+	servers map[string]string // how each MCP server is
 }
 
 // NewID makes a conversation id (a version 4 UUID).
@@ -69,6 +71,7 @@ func Args(o provider.Options, id string) []string {
 	if o.Model != "" {
 		a = append(a, "--model", o.Model)
 	}
+	a = append(a, servers(o.Servers)...)
 	if o.Resume != "" {
 		return append(a, "--resume", o.Resume)
 	}
@@ -76,7 +79,7 @@ func Args(o provider.Options, id string) []string {
 }
 
 // CLIArgs are the arguments for Claude Code's own screen.
-func CLIArgs(resume, model string, m provider.Mode) []string {
+func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server) []string {
 	a := []string{"--permission-mode", "default"}
 	if m == provider.Auto {
 		a[1] = "auto"
@@ -84,6 +87,7 @@ func CLIArgs(resume, model string, m provider.Mode) []string {
 	if model != "" {
 		a = append(a, "--model", model)
 	}
+	a = append(a, servers(shared)...)
 	if resume != "" {
 		a = append(a, "--resume", resume)
 	}
@@ -96,7 +100,7 @@ func Start(o provider.Options) (*Session, error) {
 	s := &Session{
 		o: o, id: o.Resume, spoken: o.Resume != "", model: o.Model,
 		mode: provider.Ask, chosen: provider.Ask,
-		pending: map[string]pending{}, control: map[string]func(reply){}, windows: map[string]provider.Window{},
+		pending: map[string]pending{}, control: map[string]func(reply){}, windows: map[string]provider.Window{}, servers: map[string]string{},
 		closing: make(chan struct{}), checked: make(chan struct{}),
 	}
 	if s.id == "" {
@@ -393,6 +397,10 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 		Compact   string `json:"compact_error"`
 		Level     string `json:"level"`
 		Content   string `json:"content"`
+		Servers   []struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+		} `json:"mcp_servers"`
 	}
 	_ = json.Unmarshal(raw, &v)
 	switch sub {
@@ -409,6 +417,13 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 		}
 		s.checkMode(v.Mode)
 		s.began()
+		for _, m := range v.Servers { // said again with every turn
+			why := map[string]string{"failed": "did not start", "needs-auth": "needs a sign-in, in Claude's own CLI with /mcp"}[m.Status]
+			if why != "" && s.servers[m.Name] != m.Status {
+				s.p.Emit(provider.Notice{Text: "The MCP server " + m.Name + " " + why + ", so Claude goes on without it.", Once: true})
+			}
+			s.servers[m.Name] = m.Status
+		}
 	case "status":
 		s.checkMode(v.Mode)
 		if v.Status == "compacting" {

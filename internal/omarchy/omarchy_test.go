@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/blightedodyssey/hack.s/internal/edit"
 )
 
 func write(t *testing.T, path, text string) {
@@ -50,6 +52,7 @@ func TestReadUsage(t *testing.T) {
 func TestMenuEdit(t *testing.T) {
 	d := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", d)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	for _, before := range []string{
 		"",
 		"{}",
@@ -99,6 +102,7 @@ func TestMenuEdit(t *testing.T) {
 func TestBindingEdit(t *testing.T) {
 	d := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", d)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	if _, _, err := BindingEdit(""); err == nil {
 		t.Error("made up a bindings file")
 	}
@@ -129,6 +133,7 @@ func TestBindingEdit(t *testing.T) {
 // In Lua a return is the last thing in a file.
 func TestNothingAfterAReturn(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	for text, ok := range map[string]bool{
 		"local o = {}\nreturn o\n":                           false,
 		"local o = {}\nreturn o\n\n-- the end\n":             false,
@@ -154,6 +159,7 @@ func TestNothingAfterAReturn(t *testing.T) {
 // Undo gives back the files as they were, and touches nothing of the person.
 func TestUndo(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	if edits, err := Undo(); len(edits) != 0 || err != nil {
 		t.Errorf("there is nothing to undo, but: %v %v", edits, err)
 	}
@@ -168,7 +174,7 @@ func TestUndo(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, e := range []*Edit{m, b} {
+		for _, e := range []*edit.Edit{m, b} {
 			if _, err := e.Apply(); err != nil {
 				t.Fatal(err)
 			}
@@ -223,6 +229,7 @@ func TestUndo(t *testing.T) {
 func TestApplyKeepsLinks(t *testing.T) {
 	d := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(d, "config"))
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	real := filepath.Join(d, "dotfiles", "bindings.lua")
 	write(t, real, "x\n")
 	_ = os.MkdirAll(filepath.Dir(BindingsPath()), 0o755)
@@ -248,6 +255,7 @@ func TestApplyKeepsLinks(t *testing.T) {
 func TestApplyFollowsALinkToNothing(t *testing.T) {
 	d := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(d, "config"))
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	// The folder is a link as well, and the file's link counts from there.
 	for _, dir := range []string{"config", "dotfiles/omarchy/extensions", "dotfiles/shared"} {
 		if err := os.MkdirAll(filepath.Join(d, dir), 0o755); err != nil {

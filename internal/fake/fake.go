@@ -54,7 +54,9 @@
 //
 // Environment: FAKE_LOG is a folder where it writes down its arguments and
 // everything it was sent. FAKE_SIGNED_OUT makes it start signed out until its
-// sign-in command has run. FAKE_SIGN_IN is how long that takes.
+// sign-in command has run. FAKE_SIGN_IN is how long that takes. The MCP server,
+// mcp-server, keeps its notes in the file FAKE_NOTES, with the value of
+// NOTES_KEY.
 package fake
 
 import (
@@ -124,6 +126,9 @@ func Main(args []string) int {
 		}
 		fmt.Println("Signed in")
 		return 0
+	case has("mcp", "get"):
+		fmt.Println("No MCP server named that.")
+		return 1
 	}
 	switch name {
 	case "claude":
@@ -136,6 +141,8 @@ func Main(args []string) int {
 		if has("app-server") {
 			return (&codex{pending: map[int]chan json.RawMessage{}}).run()
 		}
+	case "mcp-server":
+		return server()
 	}
 	return screen(name, a)
 }

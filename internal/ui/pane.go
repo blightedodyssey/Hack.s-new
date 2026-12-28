@@ -12,6 +12,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
+	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/term"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
@@ -147,13 +148,15 @@ func (a *App) start(p *pane) tea.Cmd {
 		p.state, p.why = missing, p.Missing
 		return nil
 	}
+	shared := a.shared(p)
 	if p.cli {
-		return a.startCLI(p)
+		return a.startCLI(p, shared)
 	}
 	p.loading()
 	p.wasReady = false
 	o := provider.Options{
 		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
+		Servers: shared,
 	}
 	gen, begin := p.gen, p.Start
 	return a.errands.do(func() tea.Msg {
@@ -162,11 +165,34 @@ func (a *App) start(p *pane) tea.Cmd {
 	})
 }
 
-func (a *App) startCLI(p *pane) tea.Cmd {
+// shared are the shared MCP servers for a tile. They are looked up in the
+// person's folder and not in the agent's copy of it, and at every start, so a
+// restart is all it takes after a change.
+func (a *App) shared(p *pane) []mcp.Server {
+	if p.Shared != nil {
+		return nil // it has them in its own settings
+	}
+	var on []mcp.Server
+	var missing []string
+	if list, err := mcp.Load(); err != nil {
+		missing = []string{p.Name + " starts without the shared MCP servers. " + err.Error()}
+	} else {
+		on, missing = list.For(a.dir, a.env)
+	}
+	for _, m := range missing {
+		p.sayOnce(m)
+	}
+	if p.cli && missing != nil { // where the conversation does not show
+		a.flash(strings.Join(missing, " "))
+	}
+	return on
+}
+
+func (a *App) startCLI(p *pane, shared []mcp.Server) tea.Cmd {
 	if p.newID && !p.used {
 		p.id = "" // nothing was ever said in it
 	}
-	c := agents.CLI{Resume: p.id, Model: p.want, Mode: p.mode, Used: p.used}
+	c := agents.CLI{Resume: p.id, Model: p.want, Mode: p.mode, Used: p.used, Servers: shared}
 	p.newID = false
 	if p.id == "" && p.NewID != nil {
 		p.id, p.newID = p.NewID(), true
@@ -428,19 +454,16 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 	case provider.Limits:
 		p.limits, p.limitsAt, p.limitsOld = e.Windows, time.Now(), false
 	case provider.Notice:
-		if e.Bad {
+		switch {
+		case e.Bad:
 			p.fail(e.Text)
 			if p.state == starting {
 				p.state, p.why = ended, textsafe.Line(e.Text)
 			}
-		} else if e.Text != "" && !(e.Once && p.once[e.Text]) {
+		case e.Once:
+			p.sayOnce(e.Text)
+		case e.Text != "":
 			p.say(e.Text)
-		}
-		if e.Once {
-			if p.once == nil {
-				p.once = map[string]bool{}
-			}
-			p.once[e.Text] = true
 		}
 	case provider.ModeChanged:
 		p.mode = e.Mode

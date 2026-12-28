@@ -150,7 +150,7 @@ plugins = false
 	}
 	r := run{dir: t.TempDir()}
 	o.Dir = r.dir
-	o.Env = []string{"HOME=" + home, "CODEX_HOME=" + home, "PATH=" + os.Getenv("PATH"), "TMPDIR=" + os.TempDir(), "LANG=C.UTF-8"}
+	o.Env = append([]string{"HOME=" + home, "CODEX_HOME=" + home, "PATH=" + os.Getenv("PATH"), "TMPDIR=" + t.TempDir(), "LANG=C.UTF-8"}, o.Env...)
 	s, err := Start(o)
 	if err != nil {
 		t.Fatal(err)

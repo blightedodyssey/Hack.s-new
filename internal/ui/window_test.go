@@ -1751,7 +1751,7 @@ func TestWaitingMessagesAreSaved(t *testing.T) {
 	}
 }
 
-// What a tool says at every start is said once.
+// What a tool says at every start is said once, until the person starts it again.
 func TestSaidOnce(t *testing.T) {
 	b := window(t, 130, 44, 1)
 	for range 2 {
@@ -1760,6 +1760,12 @@ func TestSaidOnce(t *testing.T) {
 	}
 	if s := b.screen(); strings.Count(s, "Line 3") != 1 || strings.Count(s, "Again and again.") != 2 {
 		t.Error(s)
+	}
+	b.run(b.restart(b.panes[0]))
+	b.panes[0].sess = &puppet{}
+	b.event(0, provider.Notice{Text: "Line 3 of your rules is wrong.", Once: true})
+	if s := b.screen(); strings.Count(s, "Line 3") != 2 {
+		t.Errorf("not said again after the person started it again:\n%s", s)
 	}
 }
 
