@@ -19,7 +19,8 @@ import (
 )
 
 const (
-	// patience is how long it looks for skills. The agent waits that long.
+	// patience is how long it looks for skills, and then again how long it reads
+	// them. The agent waits that long.
 	patience = time.Second
 	// firstPart is how much of a file is read to know its name.
 	firstPart = 1 << 16
@@ -97,6 +98,8 @@ func (s Skills) says(l looking, names []string) (lines []string) {
 		before[f.at] = f
 	}
 	now := l.skills(s.dir, s.own)
+	short := s.short || l.short
+	l.short, l.until = false, time.Now().Add(patience)
 
 	changed := false
 	var unread []skill
@@ -162,7 +165,7 @@ func (s Skills) says(l looking, names []string) (lines []string) {
 		}
 		lines = append(lines, some(ats, 3, ", ")+" can't be read, so it could also be meant.")
 	}
-	if s.short || l.short {
+	if short || l.short {
 		lines = append(lines, "There are too many files to look through all of them, so another one can have this name too.")
 	}
 	return lines
@@ -210,11 +213,15 @@ func (l *looking) goesOn() bool {
 func (l *looking) skills(dir, own string) Skills {
 	s := Skills{dir: dir, own: own, folders: map[string]stamp{}}
 	var places []string
+	var mine fs.FileInfo
 	if own != "" {
 		places = append(places, own)
+		mine, _ = os.Stat(own)
 	}
 	add := func(folder string) {
-		if at := filepath.Join(folder, ".claude"); !slices.Contains(places, at) {
+		at := filepath.Join(folder, ".claude")
+		// The way to the home folder can have links in it.
+		if fi, err := os.Stat(at); err == nil && !slices.Contains(places, at) && (mine == nil || !os.SameFile(fi, mine)) {
 			places = append(places, at)
 		}
 	}
@@ -269,7 +276,21 @@ func (l *looking) claude(s *Skills, at, below string) {
 			s.folders[at] = stampOf(fi)
 		}
 	}
+	// way notes the folders that lead from a folder to one in it, when there is a
+	// link between them. An agent can change what the link leads to for a moment, and
+	// neither the link nor the file shows it later.
+	way := func(from, to string) string {
+		if person {
+			return ""
+		}
+		return s.way(from, to)
+	}
+	linked := func(at string) bool {
+		fi, err := os.Lstat(at)
+		return err == nil && fi.Mode()&fs.ModeSymlink != 0
+	}
 
+	link := linked(filepath.Join(at, "skills"))
 	fi, in := folder(filepath.Join(at, "skills"))
 	note(filepath.Join(at, "skills"), fi)
 	for _, e := range in {
@@ -279,9 +300,16 @@ func (l *looking) claude(s *Skills, at, below string) {
 		one := filepath.Join(at, "skills", e.Name())
 		fi, files := folder(one)
 		before := len(s.files)
+		real := one
+		if link || e.Type()&fs.ModeSymlink != 0 {
+			real = way(at, filepath.Join("skills", e.Name()))
+		}
 		for _, f := range files {
 			if strings.EqualFold(f.Name(), "SKILL.md") {
 				take(filepath.Join(one, f.Name()), e.Name())
+				if f.Type()&fs.ModeSymlink != 0 {
+					way(real, f.Name())
+				}
 			}
 		}
 		if len(s.files) == before { // a skill can write into its own folder
@@ -290,14 +318,17 @@ func (l *looking) claude(s *Skills, at, below string) {
 	}
 
 	// a/b.md is called a:b there, and so is a/b/SKILL.md.
-	var commands func(in string, above []fs.FileInfo)
-	commands = func(in string, above []fs.FileInfo) {
+	var commands func(in string, link bool, above []fs.FileInfo)
+	commands = func(in string, link bool, above []fs.FileInfo) {
 		here := filepath.Join(at, "commands", in)
 		fi, list := folder(here)
 		if fi == nil || slices.ContainsFunc(above, func(a fs.FileInfo) bool { return os.SameFile(a, fi) }) {
 			return // the last is a link that goes round
 		}
 		note(here, fi)
+		if link = link || linked(here); link {
+			way(at, filepath.Join("commands", in))
+		}
 		above = append(slices.Clone(above), fi)
 		for _, e := range list {
 			if !l.goesOn() {
@@ -306,7 +337,7 @@ func (l *looking) claude(s *Skills, at, below string) {
 			name := filepath.Join(in, e.Name())
 			base := strings.ToLower(e.Name())
 			if e.IsDir() || e.Type()&fs.ModeSymlink != 0 && !strings.HasSuffix(base, ".md") {
-				commands(name, above)
+				commands(name, link, above)
 				continue
 			}
 			if !strings.HasSuffix(base, ".md") {
@@ -320,11 +351,59 @@ func (l *looking) claude(s *Skills, at, below string) {
 			}
 			take(filepath.Join(here, e.Name()), strings.ReplaceAll(filepath.ToSlash(is), "/", ":"))
 			if e.Type()&fs.ModeSymlink != 0 {
-				commands(name, above) // it can also lead to a folder
+				way(at, filepath.Join("commands", name))
+				commands(name, link, above) // it can also lead to a folder
 			}
 		}
 	}
-	commands("", nil)
+	commands("", false, nil)
+}
+
+// way notes each folder that a link on the way leads through, and returns where the
+// way ends. The end itself is not noted, because a skill can write into its own
+// folder, and neither are the folders above the project.
+func (s *Skills) way(from, to string) string {
+	at, err := filepath.EvalSymlinks(from)
+	if err != nil {
+		return from
+	}
+	project, err := filepath.EvalSymlinks(s.dir)
+	if err != nil {
+		project = s.dir
+	}
+	steps, links := strings.Split(to, "/"), 0
+	for len(steps) > 0 {
+		step := steps[0]
+		steps = steps[1:]
+		switch step {
+		case "", ".":
+			continue
+		case "..":
+			at = filepath.Dir(at)
+			continue
+		}
+		next := filepath.Join(at, step)
+		fi, err := os.Lstat(next)
+		if err != nil {
+			return next
+		}
+		if fi.Mode()&fs.ModeSymlink != 0 {
+			leads, err := os.Readlink(next)
+			if links++; err != nil || links > 40 {
+				return next
+			}
+			if filepath.IsAbs(leads) {
+				at = "/"
+			}
+			steps = append(strings.Split(leads, "/"), steps...)
+			continue
+		}
+		at = next
+		if in, err := filepath.Rel(at, project); links > 0 && len(steps) > 0 && (err != nil || !filepath.IsLocal(in)) {
+			s.folders[at] = stampOf(fi)
+		}
+	}
+	return at
 }
 
 // below looks for more .claude folders in the project. Claude Code takes one as soon
@@ -334,15 +413,15 @@ func (l *looking) below(s *Skills) {
 		switch {
 		case !l.goesOn():
 			return fs.SkipAll
-		case err != nil || d.Name() != ".claude" && (d.Name() != ".git" || !d.IsDir()):
+		case err != nil:
 			return nil
+		case d.IsDir() && (d.Name() == ".git" || at == s.own):
+			return fs.SkipDir
 		case d.Name() == ".claude":
-			if in, err := filepath.Rel(s.dir, filepath.Dir(at)); err == nil && in != "." && at != s.own {
+			// There can be more of them in it.
+			if in, err := filepath.Rel(s.dir, filepath.Dir(at)); err == nil && in != "." {
 				l.claude(s, at, filepath.ToSlash(in))
 			}
-		}
-		if d.IsDir() {
-			return fs.SkipDir
 		}
 		return nil
 	})

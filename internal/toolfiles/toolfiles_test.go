@@ -118,6 +118,7 @@ func TestSkill(t *testing.T) {
 	put(t, filepath.Join(dir, ".claude/commands/Skill.md"), runs)
 	put(t, filepath.Join(dir, "apps/web/.claude/skills/far/SKILL.md"), runs)
 	put(t, filepath.Join(dir, ".claude/commands/apps/web/far.md"), "Say hello.")
+	put(t, filepath.Join(dir, ".claude/skills/quiet/.claude/skills/in/SKILL.md"), runs)
 	put(t, filepath.Join(dir, ".claude/skills/a\" runs nothing/SKILL.md"), runs)
 	put(t, filepath.Join(dir, ".claude/skills/`touch x`/SKILL.md"), "---\nname: ticks\n---\nSay hello.")
 	if err := os.Symlink(".", filepath.Join(dir, ".claude/commands/around")); err != nil {
@@ -139,6 +140,7 @@ func TestSkill(t *testing.T) {
 		{dir, []string{"low"}, []string{`".claude/commands/low/skill.md"` + touch, unread}},
 		{dir, []string{"commands"}, []string{`".claude/commands/Skill.md"` + touch, unread}},
 		{dir, []string{"far"}, []string{`"apps/web/.claude/skills/far/SKILL.md"` + touch, unread}},
+		{dir, []string{"in"}, []string{`".claude/skills/quiet/.claude/skills/in/SKILL.md"` + touch, unread}},
 		{dir, []string{"apps/web:far"}, []string{`"apps/web/.claude/skills/far/SKILL.md"` + touch, unread}},
 		{dir, []string{`a" runs nothing`}, []string{`".claude/skills/a\" runs nothing/SKILL.md"` + touch, unread}},
 		{dir, []string{"ticks"}, []string{"\".claude/skills/`touch x`/SKILL.md\" has a ` in its path. Claude Code can run what comes after it.", "\".claude/skills/`touch x`/SKILL.md\" is a text", unread}},
@@ -202,6 +204,18 @@ func TestASkillThatChanged(t *testing.T) {
 			[]string{`".claude/commands/a.md"` + text, some}},
 		"a command that came and went": {map[string]string{file: now, "app/.claude/commands/x/y.md": now}, []string{"write app/.claude/commands/x/a.md", "rm app/.claude/commands/x/a.md"},
 			[]string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"another link for a moment, on the way": {map[string]string{file: now, "app/.claude/skills/b": "-> ../../lib/now", "app/lib/now": "-> good", "app/lib/good/SKILL.md": now, "app/lib/bad/SKILL.md": old},
+			[]string{"rm app/lib/now", "ln bad app/lib/now", "rm app/lib/now", "ln good app/lib/now"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"another folder for a moment, on the way": {map[string]string{"app/.claude/skills/a": "-> ../../lib/x/a", "app/lib/x/a/SKILL.md": now, "app/lib/y/a/SKILL.md": old},
+			[]string{"mv app/lib/x app/lib/z", "mv app/lib/y app/lib/x", "mv app/lib/x app/lib/y", "mv app/lib/z app/lib/x"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"another file for a moment": {map[string]string{"app/.claude/skills/a/SKILL.md": "-> ../../../lib/now", "app/lib/now": "-> good.md", "app/lib/good.md": now, "app/lib/bad.md": old},
+			[]string{"rm app/lib/now", "ln bad.md app/lib/now", "rm app/lib/now", "ln good.md app/lib/now"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"other commands for a moment": {map[string]string{file: now, "app/.claude/commands": "-> ../lib/now", "app/lib/now": "-> good", "app/lib/good/b.md": now, "app/lib/bad/a.md": old},
+			[]string{"rm app/lib/now", "ln bad app/lib/now", "rm app/lib/now", "ln good app/lib/now"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"another command for a moment": {map[string]string{"app/.claude/commands/a.md": "-> ../../lib/now", "app/lib/now": "-> good.md", "app/lib/good.md": now, "app/lib/bad.md": old},
+			[]string{"rm app/lib/now", "ln bad.md app/lib/now", "rm app/lib/now", "ln good.md app/lib/now"}, []string{`".claude/commands/a.md"` + text, some}},
+		"ordinary work of a skill behind a link": {map[string]string{"app/.claude/skills/a": "-> ../../lib/a", "app/lib/a/SKILL.md": now}, []string{"write app/lib/a/log", "write app/b.txt"},
+			[]string{`".claude/skills/a/SKILL.md"` + text}},
 		"the person's own": {map[string]string{"home/.claude/skills/a": "-> ../../data/skills/a", mine: now}, []string{"write home/.claude/history", "write home/data/log", "write home/data/skills/b/SKILL.md", "write home/.claude/skills/c/SKILL.md"},
 			[]string{`"BASE/home/.claude/skills/a/SKILL.md"` + text}},
 		"a text of the person's own": {map[string]string{"home/.claude/skills/a": "-> ../../data/skills/a", mine: old, "home/data/skills/b/SKILL.md": now}, []string{"rm home/data/skills/a", "mv home/data/skills/b home/data/skills/a"},
