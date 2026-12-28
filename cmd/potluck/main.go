@@ -169,8 +169,9 @@ func run(args []string) error {
 }
 
 // open runs the window. An empty dir means the current folder, or a choice
-// when that is the home folder or the top of the disk.
-func open(cfg config.Config, dir string, keys []string, s *session.Session, held *session.Held) error {
+// when that is the home folder or the top of the disk. The notices are for the
+// start of the window.
+func open(cfg config.Config, dir string, keys []string, s *session.Session, held *session.Held, notices ...string) error {
 	defer held.Release()
 	if !term.IsTerminal(os.Stdout.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
 		return errors.New("this needs a terminal")
@@ -193,7 +194,7 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 	if !asked && (dir == home || dir == "/") {
 		dir = ""
 	}
-	o := ui.Options{Dir: dir, Config: cfg, Theme: theme.Warm(), Session: s, Held: held}
+	o := ui.Options{Dir: dir, Config: cfg, Theme: theme.Warm(), Session: s, Held: held, Notices: notices}
 	if cfg.Theme == "omarchy" {
 		t, ok := theme.Omarchy(theme.OmarchyPath())
 		if ok {
@@ -274,7 +275,7 @@ func resume(cfg config.Config, args []string) error {
 	if len(args) > 2 {
 		return fmt.Errorf("%s resume takes a session id and a folder; see %s help", brand.Name, brand.Name)
 	}
-	id := ""
+	id, notices := "", []string(nil)
 	if len(args) > 0 {
 		id = args[0]
 	} else {
@@ -285,7 +286,11 @@ func resume(cfg config.Config, args []string) error {
 		if real, err := filepath.EvalSymlinks(dir); err == nil {
 			dir = real
 		}
-		if id = session.Latest(dir); id == "" {
+		var unsure bool
+		if id, unsure = session.Latest(dir); unsure {
+			notices = append(notices, fmt.Sprintf("A newer session can't be read, and it may be the one you want. %s sessions names it.", brand.Name))
+		}
+		if id == "" {
 			return fmt.Errorf("there is no saved session for this folder; %s sessions lists the others", brand.Name)
 		}
 	}
@@ -322,7 +327,7 @@ func resume(cfg config.Config, args []string) error {
 	for _, t := range s.Tiles {
 		keys = append(keys, t.Provider)
 	}
-	return open(cfg, s.Dir, keys, s, held)
+	return open(cfg, s.Dir, keys, s, held, notices...)
 }
 
 func isDir(p string) bool {

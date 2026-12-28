@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -323,6 +324,25 @@ exit 1`)
 		until(t, "the question to the tool", func() bool { return strings.Count(w.sent("asked"), "here") == i+1 })
 		s.Press("ctrl+c")
 		s.ended()
+		w.noneLeft()
+	}
+}
+
+// Nobody would see the answer any more when Potluck was killed.
+func TestCheckIsKilled(t *testing.T) {
+	w := newWorld(t).project().installed()
+	w.program(filepath.Join(w.home, "slow-claude"), `echo here >> "$FAKE_LOG/asked"
+exec sleep 600`)
+	w.config("[tools.claude]\ncommand = \"~/slow-claude\"\n")
+	for i, first := range []string{"", "trap '' HUP; "} { // the second as nohup does it
+		cmd := exec.Command("sh", "-c", first+`exec "$0" status`, w.binary)
+		cmd.Dir, cmd.Env = w.app, w.env
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		until(t, "the question to the tool", func() bool { return strings.Count(w.sent("asked"), "here") == i+1 })
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
 		w.noneLeft()
 	}
 }

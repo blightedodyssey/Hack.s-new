@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
 )
@@ -191,4 +192,16 @@ func TestUnknownAgentIsKept(t *testing.T) {
 	if w.read(file[0]) != "{ half" {
 		t.Error("the unreadable session was touched")
 	}
+	// It may be the one that the person wants, when they open the last one.
+	s = w.run(200, 50)
+	s.wait("ready")
+	s.say("another one")
+	s.wait("You said: another one")
+	s.quit()
+	if err := os.Chtimes(file[0], time.Time{}, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	s = w.run(200, 50, "resume")
+	s.wait("You said: another one", "A newer session can't be read")
+	s.quit()
 }

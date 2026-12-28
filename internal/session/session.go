@@ -264,10 +264,10 @@ func glance(id string) (s *Session, whole bool) {
 
 // ofDir finds the folder in the file of a session. It comes before all text
 // that somebody wrote.
-var ofDir = regexp.MustCompile(`"dir":\s*("(?:[^"\\]|\\.)*")`)
+var ofDir = regexp.MustCompile(`"dir"\s*:\s*("(?:[^"\\]|\\.)*")`)
 
 // ofTime finds the time of the last save, which comes right after that.
-var ofTime = regexp.MustCompile(`"updated":\s*("[^"\\]*")`)
+var ofTime = regexp.MustCompile(`"updated"\s*:\s*("[^"\\]*")`)
 
 // top reads the folder and the time of a session from the beginning of its file.
 func top(id string) (dir string, updated time.Time) {
@@ -306,11 +306,20 @@ func Others(mine string) []*Session {
 // know, and not get an older one instead. Like List it goes by the time in the
 // file. The file's own time can be another one, for example after a backup was
 // brought back. It reads no more than it has to, because there can be hundreds of
-// long files.
-func Latest(dir string) string {
+// long files. Unsure means that a newer file does not even say its folder.
+func Latest(dir string) (id string, unsure bool) {
 	at, _ := saved()
-	for id := range at {
-		if of, updated := top(id); of != dir {
+	var lost time.Time // the last one of these files
+	for id, wrote := range at {
+		of, updated := top(id)
+		if of == "" || updated.IsZero() { // damaged, or in the words of another program
+			s, _ := glance(id)
+			of, updated = s.Dir, s.Updated
+		}
+		if of == "" && wrote.After(lost) {
+			lost = wrote
+		}
+		if of != dir {
 			delete(at, id)
 		} else if !updated.IsZero() {
 			at[id] = updated
@@ -318,10 +327,10 @@ func Latest(dir string) string {
 	}
 	for _, id := range slices.SortedFunc(maps.Keys(at), func(a, b string) int { return at[b].Compare(at[a]) }) {
 		if s, whole := glance(id); !whole || s.Worth() {
-			return id
+			return id, lost.After(at[id])
 		}
 	}
-	return ""
+	return "", !lost.IsZero()
 }
 
 // Tidy removes what is left of windows that were killed: files that were only
@@ -340,7 +349,7 @@ func Tidy() {
 			}
 			held, err := Lock(id)
 			if err != nil {
-				continue // a window has just been opened
+				continue // a window has it
 			}
 			if _, err := os.Lstat(path(id)); errors.Is(err, fs.ErrNotExist) {
 				_ = os.Remove(lockPath(id))

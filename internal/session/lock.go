@@ -35,6 +35,8 @@ func Lock(id string) (*Held, error) {
 			return nil, err
 		}
 		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		// Two that look don't keep each other out, but a window does.
+		looks := errors.Is(err, syscall.EWOULDBLOCK) && syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) == nil
 		if err == nil && current(f, id) {
 			return &Held{f}, nil
 		}
@@ -43,8 +45,8 @@ func Lock(id string) (*Held, error) {
 		case err == nil:
 			// Another window deleted the session, and this file with it, after
 			// it was opened here. Its lock is worth nothing.
-		case errors.Is(err, syscall.EWOULDBLOCK) && try < 10:
-			// Somebody may only be looking, see Open. That takes no time.
+		case looks && try < 10:
+			// Somebody is only looking, see Open. That takes no time.
 			time.Sleep(aMoment)
 		case errors.Is(err, syscall.EWOULDBLOCK):
 			return nil, ErrOpen

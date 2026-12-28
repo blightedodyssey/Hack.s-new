@@ -414,6 +414,7 @@ func TestChangesAreNoticed(t *testing.T) {
 
 // What is moved away can be on another disk, and then it is copied.
 func TestNothingIsLostOnTheWay(t *testing.T) {
+	defer syscall.Umask(syscall.Umask(0o022))
 	h := home(t)
 	r, a, c := rename, removeAll, copyAll
 	t.Cleanup(func() { rename, removeAll, copyAll = r, a, c })

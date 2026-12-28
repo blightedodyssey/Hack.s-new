@@ -220,18 +220,20 @@ func TestSession(t *testing.T) {
 // A killed Potluck can't end anything, so the system has to.
 func TestToolEndsWithItsStarter(t *testing.T) {
 	const inside = "POTLUCK_TEST_STARTER"
-	if os.Getenv(inside) != "" {
+	if how := os.Getenv(inside); how != "" {
 		cmd := exec.Command("sleep", "987")
-		if err := Mark(cmd).Start(); err != nil {
+		tool := Mark(cmd)
+		start := map[string]func() error{"Start": tool.Start, "StartHere": tool.StartHere}[how]
+		if err := start(); err != nil {
 			t.Fatal(err)
 		}
 		fmt.Println("started", cmd.Process.Pid)
 		time.Sleep(time.Minute)
 	}
 	// nohup and some sandboxes start programs with this signal ignored.
-	for _, first := range []string{"", "trap '' HUP; "} {
-		cmd := exec.Command("sh", "-c", first+`exec "$0" "$1"`, os.Args[0], "-test.run=^"+t.Name()+"$")
-		cmd.Env = append(os.Environ(), inside+"=1")
+	for _, c := range [][2]string{{"Start", ""}, {"Start", "trap '' HUP; "}, {"StartHere", ""}, {"StartHere", "trap '' HUP; "}} {
+		cmd := exec.Command("sh", "-c", c[1]+`exec "$0" "$1"`, os.Args[0], "-test.run=^"+t.Name()+"$")
+		cmd.Env = append(os.Environ(), inside+"="+c[0])
 		out, err := cmd.StdoutPipe()
 		if err != nil {
 			t.Fatal(err)
@@ -245,7 +247,7 @@ func TestToolEndsWithItsStarter(t *testing.T) {
 		}
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		until(t, "the tool to end after "+strconv.Quote(first), func() bool { return !running(pid) })
+		until(t, fmt.Sprintf("the tool to end after %q", c), func() bool { return !running(pid) })
 	}
 }
 

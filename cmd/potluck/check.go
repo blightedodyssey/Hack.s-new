@@ -440,8 +440,7 @@ func ask(cmd *exec.Cmd) (string, error) {
 	var out beginning
 	cmd.Stdout, cmd.WaitDelay = &out, time.Second
 	tool := procs.Mark(cmd)
-	// Not in a group of its own, so Ctrl+C and a closed terminal end it as well.
-	if err := cmd.Start(); errors.Is(err, exec.ErrNotFound) {
+	if err := tool.StartHere(); errors.Is(err, exec.ErrNotFound) {
 		return "", err
 	} else if err != nil {
 		return "", fmt.Errorf("it does not run: %w", err)

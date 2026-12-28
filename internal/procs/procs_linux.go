@@ -42,8 +42,16 @@ var starter = sync.OnceValue(func() chan func() {
 // because it was killed, the system tells the tool what it would hear when a
 // terminal closes. Nobody would see any more what it does, or answer its
 // questions.
-func (t *Tool) Start() error {
-	t.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Pdeathsig: syscall.SIGHUP}
+func (t *Tool) Start() error { return t.start(&syscall.SysProcAttr{Setsid: true}) }
+
+// StartHere is for a tool that only answers a question. It stays in the group of
+// Potluck, so Ctrl+C and a closed terminal end it as well. It also ends when
+// Potluck is gone.
+func (t *Tool) StartHere() error { return t.start(&syscall.SysProcAttr{}) }
+
+func (t *Tool) start(how *syscall.SysProcAttr) error {
+	how.Pdeathsig = syscall.SIGHUP
+	t.cmd.SysProcAttr = how
 	err := make(chan error)
 	starter() <- func() { err <- t.cmd.Start() }
 	return <-err

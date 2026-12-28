@@ -1,11 +1,13 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 var rules = []Rule{
@@ -115,6 +117,26 @@ func TestWriteFile(t *testing.T) {
 	}
 	if l, _ := os.ReadDir(filepath.Dir(p)); len(l) != 1 {
 		t.Error("a temporary file was left behind")
+	}
+}
+
+// One that hangs with the lock must not stop all others for ever.
+func TestLockedByOneThatHangs(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	defer func(d time.Duration) { patience = d }(patience)
+	patience = 10 * time.Millisecond
+	ran := false
+	err := Locked(func() error {
+		if err := Locked(func() error { ran = true; return nil }); err == nil || !strings.Contains(err.Error(), "another Potluck") {
+			t.Error(err)
+		}
+		return errors.New("its own")
+	})
+	if err == nil || err.Error() != "its own" || ran {
+		t.Error(ran, err)
+	}
+	if err := Locked(func() error { ran = true; return nil }); err != nil || !ran {
+		t.Errorf("the lock is still held: %v", err)
 	}
 }
 

@@ -200,11 +200,13 @@ func TestTheirsStays(t *testing.T) {
 		t.Error(notes)
 	}
 	// Without its record, Potluck can't tell.
-	if err := os.WriteFile(record(), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if e, _, err := Shared([]mcp.Server{docs}); err == nil {
-		t.Errorf("Potluck forgot what it put there: %+v", e)
+	for _, damaged := range []string{"{", "null", ""} {
+		if err := os.WriteFile(record(), []byte(damaged), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if e, _, err := Shared([]mcp.Server{docs}); err == nil {
+			t.Errorf("with %q Potluck forgot what it put there: %+v", damaged, e)
+		}
 	}
 }
 

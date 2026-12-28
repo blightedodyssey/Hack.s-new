@@ -51,7 +51,7 @@ func TestSaveAndLoad(t *testing.T) {
 	if err := unused.Save(); err != nil {
 		t.Fatal(err)
 	}
-	if l := Latest("/home/me/app"); l != n.ID {
+	if l, _ := Latest("/home/me/app"); l != n.ID {
 		t.Errorf("%+v", l)
 	}
 	// Nobody gets an older one without a word when the newest can't be opened.
@@ -60,7 +60,7 @@ func TestSaveAndLoad(t *testing.T) {
 	if err := os.WriteFile(path(newer), fmt.Appendf(nil, `{"version": %d, "new": 1, "dir": "/home/me/app", "tiles": [{"provider": "codex", "used": true}]}`, version+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if l := Latest("/home/me/app"); l != newer {
+	if l, _ := Latest("/home/me/app"); l != newer {
 		t.Error(l)
 	}
 	time.Sleep(5 * time.Millisecond)
@@ -68,13 +68,13 @@ func TestSaveAndLoad(t *testing.T) {
 	if err := os.WriteFile(path(cut), []byte(`{"version":2,"id":"x","dir":"/home/me/a \"b\"","tiles":[{"prov`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if l := Latest(`/home/me/a "b"`); l != cut {
+	if l, _ := Latest(`/home/me/a "b"`); l != cut {
 		t.Error(l)
 	}
-	if l := Latest("/home/me/app"); l != newer {
+	if l, _ := Latest("/home/me/app"); l != newer {
 		t.Error(l)
 	}
-	if Latest("/elsewhere") != "" {
+	if l, _ := Latest("/elsewhere"); l != "" {
 		t.Error("found a session for another folder")
 	}
 	for _, bad := range []string{"../../etc/passwd", "", "20261227-120000-abcd/../x"} {
@@ -341,8 +341,33 @@ func TestLatestGoesByTheSession(t *testing.T) {
 		ids = append(ids, s.ID)
 		time.Sleep(time.Millisecond)
 	}
-	if list, _ := List(); len(list) != 3 || list[0].ID != ids[2] || Latest("/home/me/app") != ids[2] {
-		t.Errorf("the last one is %s, and resume opens %s", ids[2], Latest("/home/me/app"))
+	is := func(want string, sure bool) {
+		t.Helper()
+		if l, unsure := Latest("/home/me/app"); l != want || unsure == sure {
+			t.Errorf("the last one is %s, and resume opens %s, unsure: %v", want, l, unsure)
+		}
+		if list, _ := List(); len(list) == 0 || list[0].ID != want {
+			t.Errorf("the last one is not the first in the list: %+v", list)
+		}
+	}
+	is(ids[2], true)
+	// Another program can also write the same in other words.
+	write := func(id, text string) {
+		t.Helper()
+		if err := os.WriteFile(path(id), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Now().Add(time.Hour).Format(time.RFC3339)
+	for i, form := range []string{`{"version" : 2, "dir" : %[1]q, "updated" : %[2]q, "draft" : "x"}`, `{"Draft":"x","Updated":%[2]q,"DIR":%[1]q,"Version":2}`} {
+		write(ids[i], fmt.Sprintf(form, "/home/me/app", at))
+		is(ids[i], true)
+		write(ids[i], fmt.Sprintf(form, "/home/me/app", "2020-01-01T00:00:00Z"))
+	}
+	// Nobody can tell the folder of these. The person has to know that they are there.
+	for _, damaged := range []string{"", "null", strings.Repeat("\x00", 5000)} {
+		write("20990101-000000-aaaa", damaged)
+		is(ids[2], false)
 	}
 }
 
@@ -352,14 +377,16 @@ func TestTrustAtOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 16 {
 		wg.Go(func() {
-			if err := Trust(fmt.Sprint("/", i)); err != nil {
-				t.Error(err)
+			for n := range 8 {
+				if err := Trust(fmt.Sprint("/", i, "/", n)); err != nil {
+					t.Error(err)
+				}
 			}
 		})
 	}
 	wg.Wait()
-	if n := len(trusted()); n != 16 {
-		t.Errorf("%d of 16 are left", n)
+	if n := len(trusted()); n != 16*8 {
+		t.Errorf("%d of %d are left", n, 16*8)
 	}
 }
 

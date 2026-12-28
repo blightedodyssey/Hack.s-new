@@ -16,6 +16,8 @@ import (
 
 func TestLock(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	defer func(d time.Duration) { aMoment = d }(aMoment)
+	aMoment = time.Hour // nobody waits for a window
 	s := New("/home/me/app")
 	first, err := Lock(s.ID)
 	if err != nil {
