@@ -1147,6 +1147,10 @@ func TestGiveAmongOthers(t *testing.T) {
 		put(t, b.Path, "n", text("2", "6", "B"))
 		keep(t, b)
 		put(t, a.Path, "z", "z\n")
+		// The first one still has its own version, which is nowhere else. The later
+		// one has to go there before anything of it fits.
+		refused(t, a, "n")
+		give(t, a, b)
 		check(t, a, "A z")
 	})
 	t.Run("handed over while the person is asked", func(t *testing.T) {
