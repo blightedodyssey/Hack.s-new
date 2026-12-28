@@ -44,7 +44,7 @@ func TestNotifications(t *testing.T) {
 	away := func(does, want string) {
 		t.Helper()
 		s.say("away " + does)
-		s.wait("You said: away " + does[:10])
+		s.wait("You said: away " + does[:min(30, len(does))]) // more could go on in the next line
 		s.T.Focus(false)
 		told(want)
 		s.T.Focus(true)
