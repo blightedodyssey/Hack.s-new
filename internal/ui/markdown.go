@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"image/color"
 	"regexp"
 	"strings"
@@ -133,10 +134,17 @@ func hard(s string, w int, st canvas.Style) []canvas.Line {
 }
 
 var (
-	inlineRE  = regexp.MustCompile("`[^`\n]+`|\\*\\*[^*\n]+\\*\\*|__[^_\n]+__|\\[[^\\]\n]+\\]\\([^)\\s]+\\)|\\*[^*\\s][^*\n]*\\*|~~[^~\n]+~~")
+	// Marks stand around words. A star in *.go or 2*3, for example, is text.
+	inlineRE = regexp.MustCompile("```[^`\n]+```|``[^`\n]+``|`[^`\n]+`" +
+		`|\B\[[^\]\n]+\]\([^)\s]+\)` +
+		`|\B\*\*[^*\s/)](?:[^*\n]*[^*\s])?\*\*\B` +
+		`|\B~~[^~\s/)](?:[^~\n]*[^~\s])?~~\B` +
+		"|\\B\\*[\\w\"'(`\\[\\x{80}-\\x{10ffff}](?:[^*\n]*[^*\\s])?\\*\\B")
 	linkRE    = regexp.MustCompile(`^\[([^\]]+)\]\(([^)]+)\)$`)
+	fenceRE   = regexp.MustCompile("^(?:`{3,}[^`]*|~{3,}[^~]*)$")
 	bulletRE  = regexp.MustCompile(`^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$`)
-	headingRE = regexp.MustCompile(`^#{1,6}\s+(.*?)\s*#*$`)
+	headingRE = regexp.MustCompile(`^#{1,6}\s+(.*?)(?:\s+#+)?$`)
+	columnsRE = regexp.MustCompile(`^\s*\|[|: ]*-[|:\- ]*$`) // the row under the headings of a table
 	ruleRE    = regexp.MustCompile(`^\s*([-*_])(\s*[-*_]){2,}\s*$`)
 )
 
@@ -155,7 +163,9 @@ func inline(s string, base canvas.Style, p palette) canvas.Line {
 		switch {
 		case t[0] == '`':
 			st.Fg = p.code
-			add(t[1:len(t)-1], st)
+			add(strings.Trim(t, "`"), st)
+		case m[0] > 0 && strings.IndexByte(`*/\])`, s[m[0]-1]) >= 0, m[1] < len(s) && strings.IndexByte("*/", s[m[1]]) >= 0:
+			add(t, base) // part of a path or of code
 		case t[0] == '[':
 			l := linkRE.FindStringSubmatch(t)
 			if l == nil {
@@ -167,7 +177,7 @@ func inline(s string, base canvas.Style, p palette) canvas.Line {
 			if l[1] != l[2] { // always show where a link goes
 				add(" ("+l[2]+")", canvas.Style{Fg: p.muted})
 			}
-		case strings.HasPrefix(t, "**"), strings.HasPrefix(t, "__"):
+		case strings.HasPrefix(t, "**"):
 			st.Bold = true
 			add(t[2:len(t)-2], st)
 		case strings.HasPrefix(t, "~~"):
@@ -194,24 +204,29 @@ func markdown(src string, w int, p palette) []canvas.Line {
 			out = append(out, canvas.Line{})
 		}
 	}
+	code := func(l string) {
+		for _, r := range hard(l, w-2, canvas.Style{Fg: p.code}) {
+			out = append(out, append(canvas.Line{{Text: "│ ", Style: canvas.Style{Fg: p.muted}}}, r...))
+		}
+	}
 	for i := 0; i < len(lines); i++ {
 		l := strings.TrimRight(lines[i], " ")
 		t := strings.TrimSpace(l)
 		if fence != "" {
 			if strings.HasPrefix(t, fence) && strings.Trim(t, fence[:1]) == "" {
 				fence = ""
-				continue
-			}
-			st := canvas.Style{Fg: p.code}
-			for _, r := range hard(l, w-2, st) {
-				out = append(out, append(canvas.Line{{Text: "│ ", Style: canvas.Style{Fg: p.muted}}}, r...))
+			} else {
+				code(l)
 			}
 			continue
 		}
 		switch {
-		case strings.HasPrefix(t, "```"), strings.HasPrefix(t, "~~~"):
-			n := len(t) - len(strings.TrimLeft(t, t[:1]))
-			fence = t[:n]
+		case fenceRE.MatchString(t):
+			about := strings.TrimLeft(t, t[:1])
+			fence = t[:len(t)-len(about)]
+			if about = strings.TrimSpace(about); strings.Contains(about, " ") {
+				code(about) // it says more than the language
+			}
 		case t == "":
 			blank()
 		case ruleRE.MatchString(l):
@@ -220,30 +235,33 @@ func markdown(src string, w int, p palette) []canvas.Line {
 			blank()
 			h := headingRE.FindStringSubmatch(t)[1]
 			out = append(out, wrap(inline(h, canvas.Style{Fg: p.accent, Bold: true}, p), w, 0)...)
-		case strings.HasPrefix(t, "|") && strings.HasSuffix(t, "|") && len(t) > 1:
-			j := i
+		case strings.HasPrefix(t, "|") && i+1 < len(lines) && columnsRE.MatchString(lines[i+1]):
+			j := i + 2
 			for j < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[j]), "|") {
 				j++
 			}
-			out = append(out, table(lines[i:j], w, p)...)
+			out = append(out, table(t, lines[i+2:j], w, p)...)
 			i = j - 1
 		case strings.HasPrefix(t, ">"):
 			q := canvas.Style{Fg: p.muted, Italic: true}
-			for _, r := range wrap(inline(strings.TrimSpace(strings.TrimLeft(t, "> ")), q, p), w-2, 0) {
+			for _, r := range wrap(inline(strings.TrimSpace(t[1:]), q, p), w-2, 0) {
 				out = append(out, append(canvas.Line{{Text: "┃ ", Style: canvas.Style{Fg: p.accent}}}, r...))
 			}
 		case bulletRE.MatchString(l):
 			m := bulletRE.FindStringSubmatch(l)
 			lead := strings.Repeat(" ", min(len(m[1]), 8))
-			mark := m[2]
-			if len(mark) == 1 {
-				mark = "•"
+			mark, box, body := m[2], "", m[3]
+			switch {
+			case strings.HasPrefix(body, "[ ] "):
+				box, body = "☐", body[4:]
+			case strings.HasPrefix(body, "[x] "):
+				box, body = "☑", body[4:]
 			}
-			body := strings.TrimPrefix(m[3], "[ ] ")
-			if body != m[3] {
-				mark = "☐"
-			} else if strings.HasPrefix(body, "[x] ") {
-				body, mark = body[4:], "☑"
+			switch {
+			case len(mark) == 1: // no number
+				mark = cmp.Or(box, "•")
+			case box != "":
+				mark += " " + box
 			}
 			ls := append(canvas.Line{{Text: lead + mark + " ", Style: canvas.Style{Fg: p.accent}}}, inline(body, base, p)...)
 			out = append(out, wrap(ls, w, canvas.Width(lead+mark)+1)...)
@@ -259,51 +277,36 @@ func markdown(src string, w int, p palette) []canvas.Line {
 
 // table lays out a table. One that is too wide becomes a list, because cut
 // cells would hide things.
-func table(rows []string, w int, p palette) []canvas.Line {
-	var cells [][]string
+func table(head string, rows []string, w int, p palette) []canvas.Line {
+	names := cells(head, 0)
+	table := [][]string{names}
 	for _, r := range rows {
-		r = strings.Trim(strings.TrimSpace(r), "|")
-		if strings.Trim(r, "|-: ") == "" {
-			continue
-		}
-		var cs []string
-		for _, c := range strings.Split(r, "|") {
-			cs = append(cs, strings.TrimSpace(c))
-		}
-		cells = append(cells, cs)
+		table = append(table, cells(r, len(names)))
 	}
-	if len(cells) == 0 {
-		return nil
-	}
-	head := canvas.Style{Fg: p.accent, Bold: true}
+	bold := canvas.Style{Fg: p.accent, Bold: true}
 	base := canvas.Style{Fg: p.text}
-	widths := make([]int, len(cells[0]))
-	total := 0
-	for _, r := range cells {
+	widths := make([]int, len(names))
+	for _, r := range table {
 		for i, c := range r {
-			if i < len(widths) {
-				widths[i] = max(widths[i], inline(c, base, p).Width())
-			}
+			widths[i] = max(widths[i], inline(c, base, p).Width())
 		}
 	}
+	total := 0
 	for _, x := range widths {
 		total += x + 2
 	}
 	var out []canvas.Line
 	if total <= w+2 {
-		for i, r := range cells {
+		for i, r := range table {
+			st := base
+			if i == 0 {
+				st = bold
+			}
 			var l canvas.Line
 			for j, c := range r {
-				if j >= len(widths) {
-					break
-				}
-				st := base
-				if i == 0 {
-					st = head
-				}
 				s := inline(c, st, p)
 				l = append(l, s...)
-				if j < len(widths)-1 {
+				if j < len(r)-1 {
 					l = append(l, canvas.Span{Text: strings.Repeat(" ", widths[j]-s.Width()+2)})
 				}
 			}
@@ -311,19 +314,50 @@ func table(rows []string, w int, p palette) []canvas.Line {
 		}
 		return out
 	}
-	for _, r := range cells[1:] {
-		for j, c := range r {
-			lead := "  "
+	if len(rows) == 0 { // the headings are all there is
+		table, names = append(table, names), make([]string, len(names))
+	}
+	for _, r := range table[1:] {
+		for j, name := range names {
+			l := canvas.Line{{Text: "  ", Style: canvas.Style{Fg: p.accent}}}
 			if j == 0 {
-				lead = "• "
+				l[0].Text = "• "
 			}
-			l := canvas.Line{{Text: lead, Style: canvas.Style{Fg: p.accent}}}
-			if j < len(cells[0]) && cells[0][j] != "" {
-				l = append(l, canvas.Span{Text: cells[0][j] + ": ", Style: canvas.Style{Fg: p.muted}})
+			if name != "" {
+				l = append(l, canvas.Span{Text: name + ": ", Style: canvas.Style{Fg: p.muted}})
 			}
-			out = append(out, wrap(append(l, inline(c, base, p)...), w, 2)...)
+			if j < len(r) {
+				l = append(l, inline(r[j], base, p)...)
+			}
+			out = append(out, wrap(l, w, 2)...)
 		}
 	}
+	return out
+}
+
+// cells splits a row of a table into at most n cells, or as many as there are
+// for 0. A bar inside code or behind a backslash belongs to its cell, and so do
+// those that would make too many.
+func cells(row string, n int) []string {
+	row = strings.TrimPrefix(strings.TrimSpace(row), "|")
+	if !strings.HasSuffix(row, `\|`) {
+		row = strings.TrimSuffix(row, "|")
+	}
+	var out []string
+	add := func(s string) { out = append(out, strings.ReplaceAll(strings.TrimSpace(s), `\|`, "|")) }
+	start, code := 0, false
+	for i := 0; i < len(row); i++ {
+		switch {
+		case row[i] == '\\':
+			i++
+		case row[i] == '`':
+			code = !code && strings.Contains(row[i+1:], "`")
+		case row[i] == '|' && !code && len(out) != n-1:
+			add(row[start:i])
+			start = i + 1
+		}
+	}
+	add(row[start:])
 	return out
 }
 

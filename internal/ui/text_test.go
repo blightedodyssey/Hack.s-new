@@ -2,9 +2,11 @@ package ui
 
 import (
 	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -23,6 +25,10 @@ func jumble(r *rand.Rand, n int) string {
 	}
 	return b.String()
 }
+
+// language is the one thing a message may say that is not shown: what its code
+// is written in.
+var language = regexp.MustCompile("(?m)^ *(`{3,}|~{3,}) *\\S* *$")
 
 func squeeze(s string) string { return strings.Join(strings.Fields(s), "") }
 
@@ -50,6 +56,12 @@ func TestTextFitsAndNothingIsLost(t *testing.T) {
 		}
 		if kept.String() != line {
 			t.Fatalf("hard %d changed the text:\n%q\n%q", i, line, kept.String())
+		}
+		shown, said := textOf(markdown(src, w, palette{})), language.ReplaceAllString(src, "")
+		for _, c := range said {
+			if (unicode.IsLetter(c) || unicode.IsDigit(c)) && strings.Count(shown, string(c)) < strings.Count(said, string(c)) {
+				t.Fatalf("markdown %d lost a %q:\n%q\n%q", i, c, src, shown)
+			}
 		}
 		for name, rows := range map[string][]canvas.Line{
 			"wrap": wrapped, "hard": hard(line, w, canvas.Style{}), "markdown": markdown(src, w, palette{}),
@@ -99,25 +111,42 @@ func TestEveryCharacterOfACommandShows(t *testing.T) {
 
 func TestMarkdown(t *testing.T) {
 	for src, want := range map[string]string{
-		"# Title\ntext **bold** `code`":              "Title\ntext bold code",
-		"- one\n- two\n  - three":                    "• one\n• two\n  • three",
-		"3. x\n- [ ] todo\n- [x] done":               "3. x\n☐ todo\n☑ done",
-		"```go\nfunc a() {}\n  b\n```\nafter":        "│ func a() {}\n│   b\nafter",
-		"see [here](https://a.b)":                    "see here (https://a.b)",
-		"[https://bank.com](https://evil.com)":       "https://bank.com (https://evil.com)",
-		"> quote":                                    "┃ quote",
-		"| a | b |\n|---|---|\n| 1 | two |":          "a  b\n1  two",
-		"a\n\n\n\nb":                                 "a\n\nb",
-		"snake_case_name and 2 * 3 * 4 and a*b":      "snake_case_name and 2 * 3 * 4 and a*b",
-		"```\nnever closed":                          "│ never closed",
-		"a \x1b]0;title\x07b\x1b[2Jc":                "a bc",
-		"| name | a long explanation of it |\n|-|-|": "",
+		"# Title\ntext **bold** `code`":         "Title\ntext bold code",
+		"- one\n- two\n  - three":               "• one\n• two\n  • three",
+		"3. x\n- [ ] todo\n- [x] done":          "3. x\n☐ todo\n☑ done",
+		"```go\nfunc a() {}\n  b\n```\nafter":   "│ func a() {}\n│   b\nafter",
+		"see [here](https://a.b)":               "see here (https://a.b)",
+		"[https://bank.com](https://evil.com)":  "https://bank.com (https://evil.com)",
+		"> quote":                               "┃ quote",
+		"| a | b |\n|---|---|\n| 1 | two |":     "a  b\n1  two",
+		"a\n\n\n\nb":                            "a\n\nb",
+		"snake_case_name and 2 * 3 * 4 and a*b": "snake_case_name and 2 * 3 * 4 and a*b",
+		"```\nnever closed":                     "│ never closed",
+		"a \x1b]0;title\x07b\x1b[2Jc":           "a bc",
+
+		// Signs that look like marks are part of the text.
+		"I deleted *.go and *.md, and *that* is *all*.":     "I deleted *.go and *.md, and that is all.",
+		"foo__bar__baz, __init__ and 2**3**4":               "foo__bar__baz, __init__ and 2**3**4",
+		"count(*) + sum(*), src/*/a/*/b, **/x/** and **b**": "count(*) + sum(*), src/*/a/*/b, **/x/** and b",
+		"**one:** _two_, ~~three~~ and a~~b~~c":             "one: _two_, three and a~~b~~c",
+		"\\*so* call[i](x), f[0][i](x) (see [a](b))":        "\\*so* call[i](x), f[0][i](x) (see a (b))",
+		"## C#\n## Go ##":           "C#\n\nGo",
+		"> >= 5\n>>> print(1)":      "┃ >= 5\n┃ >> print(1)",
+		"```rm -r x```\n*after*":    "rm -r x\nafter",
+		"```sh {\"a\": 1}\nls\n```": "│ sh {\"a\": 1}\n│ ls",
+
+		// A table needs its second row, and shows all of the others.
+		"| only a line |": "| only a line |",
+		"| a |\n| b |":    "| a |\n| b |",
+		"| f | do |\n|:-|-:|\n| a | `x | y` | z || q |":      "f  do\na  x | y | z || q",
+		"| a | b |\n|---|---|\n| 1 |\n| x \\| y | \\|\n|--|": "a      b\n1\nx | y  |\n--",
 	} {
-		w := 40
-		got := textOf(markdown(src, w, palette{}))
-		if want != "" && got != want {
+		if got := textOf(markdown(src, 60, palette{})); got != want {
 			t.Errorf("%q:\n%q, want\n%q", src, got, want)
 		}
+	}
+	if got, want := textOf(markdown("| name | an explanation |\n|-|-|", 16, palette{})), "• name\n  an explanation"; got != want {
+		t.Errorf("a wide table without rows is %q, want %q", got, want)
 	}
 	if got := textOf(markdown("| name | what |\n|---|---|\n| x | "+strings.Repeat("long ", 10)+"|", 24, palette{})); !strings.Contains(got, "• name: x") || strings.Count(got, "long") != 10 {
 		t.Errorf("a wide table hides something:\n%s", got)
