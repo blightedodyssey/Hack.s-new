@@ -247,9 +247,14 @@ func (s *Session) newest(then func(id string)) {
 	})
 }
 
+// open begins the conversation or goes on with an earlier one. It has the rules
+// of ask until the first prompt, which brings those of the mode. With those of
+// auto, Codex 0.175 now and then fails here: for each file of instructions that
+// it reads it puts an empty .agents into the project and takes it away again,
+// and two of these can get in each other's way.
 func (s *Session) open(models []provider.Model, resume string) {
 	s.mu.Lock()
-	s.told = s.mode
+	s.told = provider.Ask
 	rule := rulesFor(s.told)
 	s.mu.Unlock()
 	params := map[string]any{"cwd": s.o.Dir, "approvalPolicy": approval, "approvalsReviewer": rule.reviewer, "permissions": rule.profile}
