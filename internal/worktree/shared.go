@@ -290,17 +290,18 @@ func (d delta) pair() string { return d.oldID + "-" + d.newID }
 // as the files of two trees that are made for this. A file that is not text has no
 // lines.
 func (r repo) compared(pairs map[string]delta) (map[string]compare, error) {
-	all, old, new := map[string]compare{}, "", ""
+	all := map[string]compare{}
+	var old, new strings.Builder // there can be many thousands
 	for name, d := range pairs {
 		all[name] = compare{}
-		old += "100644 blob " + d.oldID + "\t" + name + "\n"
-		new += "100644 blob " + d.newID + "\t" + name + "\n"
+		old.WriteString("100644 blob " + d.oldID + "\t" + name + "\n")
+		new.WriteString("100644 blob " + d.newID + "\t" + name + "\n")
 	}
-	from, err := r.do(old, "mktree")
+	from, err := r.do(old.String(), "mktree")
 	if err != nil {
 		return nil, err
 	}
-	to, err := r.do(new, "mktree")
+	to, err := r.do(new.String(), "mktree")
 	if err != nil {
 		return nil, err
 	}
