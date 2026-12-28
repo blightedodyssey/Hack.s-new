@@ -34,6 +34,8 @@ const usage = `%[1]s shows Claude, ChatGPT and Antigravity side by side.
                               In a git project each agent gets its own copy
   %[1]s claude [folder]       open one agent; also chatgpt, antigravity
                               It works directly in the folder, without a copy
+  %[1]s orchestrator [folder] open the tiles around an agent that plans, and
+                              hands out work to Claude and ChatGPT (a prototype)
   %[1]s resume [id] [folder]  open the last session of this folder, or a given
                               one, with the folder if you moved the project
   %[1]s sessions              list saved sessions
@@ -125,9 +127,11 @@ func run(args []string) error {
 	if strings.HasPrefix(first, "-") {
 		return fmt.Errorf("there is no option %s; see %s help", first, brand.Name)
 	}
-	keys := cfg.Tiles
+	keys, planner := cfg.Tiles, ""
 	if ag, ok := agents.Find(first); ok {
 		keys, args = []string{ag.Key}, args[1:]
+	} else if first == "orchestrator" {
+		planner, args = cfg.Orchestrator, args[1:]
 	}
 	if len(args) > 1 {
 		return fmt.Errorf("one folder at a time; see %s help", brand.Name)
@@ -139,12 +143,13 @@ func run(args []string) error {
 			return fmt.Errorf("%s is not a folder or a command; see %s help", dir, brand.Name)
 		}
 	}
-	return open(cfg, dir, keys, nil, nil)
+	return open(cfg, dir, keys, planner, nil, nil)
 }
 
 // open runs the window. An empty dir means the current folder, or a choice
-// when that is the home folder or the top of the disk.
-func open(cfg config.Config, dir string, keys []string, s *session.Session, held *session.Held) error {
+// when that is the home folder or the top of the disk. The planner is the agent
+// in the centre that hands out work, or "" for a window without one.
+func open(cfg config.Config, dir string, keys []string, planner string, s *session.Session, held *session.Held) error {
 	defer held.Release()
 	if !term.IsTerminal(os.Stdout.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
 		return errors.New("this needs a terminal")
@@ -183,6 +188,9 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 		if ag, ok := agents.Find(k); ok {
 			o.Agents = append(o.Agents, ag)
 		}
+	}
+	if ag, ok := agents.Find(planner); ok {
+		o.Orchestrator = &ag
 	}
 	if len(o.Agents) == 0 {
 		return errors.New("this session has no agents that are known here")
@@ -286,10 +294,16 @@ func resume(cfg config.Config, args []string) error {
 		return err
 	}
 	var keys []string
+	planner := ""
 	for _, t := range s.Tiles {
-		keys = append(keys, t.Provider)
+		switch t.Role {
+		case "":
+			keys = append(keys, t.Provider)
+		case "orchestrator":
+			planner = t.Provider
+		}
 	}
-	return open(cfg, s.Dir, keys, s, held)
+	return open(cfg, s.Dir, keys, planner, s, held)
 }
 
 func isDir(p string) bool {
@@ -355,7 +369,7 @@ func gone(s *session.Session, why string) error {
 	text := why + "\n" + ifMoved(s)
 	for _, t := range s.Tiles {
 		if t.Tree != nil && t.Tree.Exists() {
-			text += fmt.Sprintf("\nThe copy of %s is still here: %s", t.Provider, config.Short(t.Tree.Path))
+			text += fmt.Sprintf("\nThe copy of %s is still here: %s", t.Who(), config.Short(t.Tree.Path))
 		}
 	}
 	return errors.New(text)

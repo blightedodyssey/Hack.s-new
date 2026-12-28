@@ -80,7 +80,7 @@ func clean(stdin io.Reader, out io.Writer) error {
 				continue
 			}
 			found++
-			about := block(textsafe.Line(fmt.Sprintf("%s, from %s, in %s", t.Provider, s.Updated.Format("2 Jan 15:04"), config.Short(s.Dir))))
+			about := block(textsafe.Line(fmt.Sprintf("%s, from %s, in %s", t.Who(), s.Updated.Format("2 Jan 15:04"), config.Short(s.Dir))))
 			if t.Tree.Known() != nil {
 				about += block("\n  " + ifMoved(s))
 			}

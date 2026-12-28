@@ -7,6 +7,7 @@
 package provider
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -39,10 +40,16 @@ const (
 type Session interface {
 	// Events closes when the tool has ended.
 	Events() <-chan Event
-	Send(text string) error
+	// Send gives the agent a prompt. others is what the person did not write,
+	// such as the report of another agent. It goes first and can be empty. A
+	// tool that acts on marks in a prompt, such as the name of a file to
+	// attach, must not do that for others.
+	Send(text, others string) error
 	Interrupt() error
 	Approve(id string, d Decision) error
 	Reply(id string, answers map[string][]string) error
+	// Result answers a Call.
+	Result(id, text string, ok bool) error
 	SetModel(model string) error
 	SetMode(m Mode) error
 	// ID is what the tool needs to resume this conversation, or "" while
@@ -116,10 +123,16 @@ type (
 		ID    string
 		Items []QuestionItem
 	}
+	// Call is the agent using one of harness's own tools. It waits for
+	// Session.Result, or until Closed takes it back.
+	Call struct {
+		ID, Tool string
+		Args     json.RawMessage
+	}
 	// Forgot means that a new conversation began in the tool itself, such as
 	// after /clear. What was said before is not in it.
 	Forgot struct{}
-	// Closed means an approval or question no longer needs an answer.
+	// Closed means an approval, a question or a call no longer needs an answer.
 	Closed struct{ ID string }
 	// Limits reports how much of the plan is used.
 	Limits struct{ Windows []Window }
@@ -198,6 +211,7 @@ func (ToolOutput) event()   {}
 func (ToolDone) event()     {}
 func (Approval) event()     {}
 func (Question) event()     {}
+func (Call) event()         {}
 func (Closed) event()       {}
 func (Limits) event()       {}
 func (Notice) event()       {}
@@ -245,6 +259,40 @@ type Options struct {
 	// Latest asks for the newest conversation in Dir when Resume is empty.
 	// Adapters that can't look one up start a new one.
 	Latest bool
+	// Tools are harness's own, for the agent to use besides those it has.
+	Tools []Tool
+	// Brief is for an agent that only plans. It takes the place of the tool's
+	// own instructions. Such an agent can read files and use Tools. The
+	// adapter refuses everything that would change a file or run a command
+	// outside a sandbox that only reads, without asking the person.
+	Brief string
+	// Apart is for an agent in a window with an orchestrator. Agents work
+	// together there through Tools, where the person sees it. So no other
+	// session of the same tool may write to this one, wherever that runs.
+	Apart bool
+	// Alone is for one that another agent gave its task: it can't write to
+	// other sessions either.
+	Alone bool
+}
+
+// Tool is something harness does for an agent.
+type Tool struct {
+	Name, About string
+	Schema      json.RawMessage // of the input, as JSON Schema
+	// Title words a use of it for the log. Without it, that is its name.
+	Title func(args json.RawMessage) string
+}
+
+// Titled words the use of one of these tools, or returns "" for any other.
+func Titled(tools []Tool, name string, args json.RawMessage) string {
+	for _, t := range tools {
+		if t.Name == name && t.Title != nil {
+			return t.Title(args)
+		} else if t.Name == name {
+			return name
+		}
+	}
+	return ""
 }
 
 // outer describes the terminal harness itself runs in, or an agent it was

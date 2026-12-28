@@ -40,6 +40,7 @@ harness setup
 |---|---|
 | `harness` | Open the tiles in this folder. In a git project each agent gets its own copy |
 | `harness claude` | Open one agent. It works **directly in the folder**, without a copy |
+| `harness orchestrator` | A prototype: an agent in the centre that plans, and starts threads on the others. See [docs/orchestrator.md](docs/orchestrator.md) |
 | `harness resume` | Open the last session of this folder again |
 | `harness resume ID FOLDER` | The same after you moved the project |
 | `harness sessions` | List saved sessions, and which are open |
@@ -86,13 +87,15 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 - [docs/architecture.md](docs/architecture.md): the parts and the rules between them
 - [docs/adding-an-agent.md](docs/adding-an-agent.md): how to add a fourth one
 - [docs/settings.md](docs/settings.md): settings and keys
+- [docs/orchestrator.md](docs/orchestrator.md): the orchestrator and its threads, a prototype
 
 ```
 go test -race ./...
 HARNESS_REAL_TOOLS=PATH go test -count=1 ./internal/agents ./internal/provider/...
+HARNESS_REAL_TOOLS=PATH go test -count=1 -run Real ./cmd/harness
 ```
 
-The first line uses stand-ins for the official tools. The second uses the real, installed ones, with a small model inside the test, to see whether they still do what harness expects. Run it after an update of those tools. Neither uses an account. The real Codex may still contact OpenAI by itself, as it does whenever it starts.
+The first line uses stand-ins for the official tools. The others use the real, installed ones, with a small model inside the test, to see whether they still do what harness expects. Run them after an update of those tools. None of them uses an account. The real Codex may still contact OpenAI by itself, as it does whenever it starts.
 
 ## Whose tools these are
 

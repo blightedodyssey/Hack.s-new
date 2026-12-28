@@ -112,7 +112,7 @@ func (a *App) snapshot() *session.Session {
 	title := ""
 	for _, p := range a.panes {
 		_ = a.keepID(p)
-		t := session.Tile{Provider: p.Key, View: "built-in", ID: p.id, Model: p.want, Used: p.used}
+		t := session.Tile{Provider: p.Key, View: "built-in", ID: p.id, Model: p.want, Used: p.used, Role: string(p.role), News: slices.Clone(p.news)}
 		if p.cli {
 			t.View = "cli"
 		}
@@ -133,7 +133,18 @@ func (a *App) snapshot() *session.Session {
 			}
 		}
 		for _, m := range p.queue {
-			t.Waiting = append(t.Waiting, m.text)
+			switch {
+			case m.from == nil:
+				t.Waiting = append(t.Waiting, m.text)
+			case !m.task:
+				t.News = append(t.News, m.others)
+			}
+		}
+		if th := p.th; th != nil {
+			t.Thread = &session.Thread{ID: th.id, Title: th.title, Task: th.task, By: th.by.tag(), Depth: th.depth, Begun: th.begun, Owes: th.owes(), Stopped: p.rest == stopped}
+			if th.from != nil {
+				t.Thread.From = th.from.tag()
+			}
 		}
 		x.Tiles = append(x.Tiles, t)
 	}
@@ -228,6 +239,9 @@ func (a *App) settle(m tea.Msg) {
 		}
 	case freshMsg:
 		m.p.tree = &m.at.tree
+	case placedMsg:
+		m.note.p.given(m.tree)
+		m.note.p.say(m.note.text)
 	case noteMsg:
 		m.p.say(m.text)
 	}

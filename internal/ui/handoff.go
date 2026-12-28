@@ -28,6 +28,7 @@ type giftMsg struct {
 	gift   gift
 	text   string // for a tool's own screen, which the person pastes
 	placed bool
+	tree   *worktree.Tree // the copy they were placed in
 	err    error
 }
 
@@ -36,6 +37,10 @@ const maxGift = 40 << 10 // of diff text
 func (a *App) handOff(p *pane) tea.Cmd {
 	if len(a.panes) == 1 {
 		a.flash("There is no other agent to hand this to.")
+		return nil
+	}
+	if p.role == planner {
+		a.flash(onlyReads)
 		return nil
 	}
 	if a.tooEarly(p) {
@@ -47,19 +52,19 @@ func (a *App) handOff(p *pane) tea.Cmd {
 	}
 	d := &dialog{title: "Hand " + p.Name + "'s work to", pick: func(c choice) tea.Cmd {
 		for _, to := range a.panes {
-			if to.Key == c.value {
+			if to.tag() == c.value {
 				return a.wrapUp(p, to)
 			}
 		}
 		return nil
 	}}
 	for _, to := range a.panes {
-		if to != p {
+		if to != p && to.role != planner {
 			about := "It goes with your next message"
 			if to.cli {
 				about = "It is copied, for you to paste into its CLI"
 			}
-			d.items = append(d.items, choice{label: to.Name, about: about, value: to.Key})
+			d.items = append(d.items, choice{label: to.Name, about: about, value: to.tag()})
 		}
 	}
 	a.open(d)
@@ -72,6 +77,9 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 	g := gift{from: a.index(from), name: from.Name}
 	if !from.cli {
 		g.ask, g.reply = from.lastRequest(), from.lastReply()
+		if from.role == worker {
+			g.ask = from.th.task
+		}
 	}
 	var src, dst *worktree.Tree
 	if from.tree != nil {
@@ -108,6 +116,7 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 		}
 		if cli {
 			m.placed = g.place(dst)
+			m.tree = dst
 			m.text = g.words(m.placed)
 		}
 		m.gift = g
@@ -117,7 +126,12 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 
 // place puts the files into another agent's copy, if all of them fit there.
 func (g *gift) place(to *worktree.Tree) bool {
-	return to != nil && !g.change.Empty() && worktree.Put(to.Path, g.change) == nil
+	if to == nil || g.change.Empty() {
+		return false
+	}
+	now, err := to.Give(g.change)
+	*to = now
+	return err == nil
 }
 
 // words is what the other agent is told.
@@ -189,6 +203,8 @@ func (a *App) onGift(m giftMsg) tea.Cmd {
 	if m.text != "" {
 		s := "Copied " + m.gift.label + ". Paste it into " + m.to.Name + " with Ctrl+Shift+V."
 		if m.placed {
+			m.to.given(m.tree)
+			a.save()
 			s = "Copied " + m.gift.label + ", and the files are in " + m.to.Name + "'s copy. Paste with Ctrl+Shift+V."
 		}
 		a.flash(s)
@@ -196,6 +212,13 @@ func (a *App) onGift(m giftMsg) tea.Cmd {
 	}
 	m.to.gift = &m.gift
 	return nil
+}
+
+// given takes on the copy with the note of the work that was put into it.
+func (p *pane) given(t *worktree.Tree) {
+	if p.tree != nil && p.tree.Path == t.Path && p.tree.Base == t.Base {
+		p.tree = t
+	}
 }
 
 func (a *App) index(p *pane) int {

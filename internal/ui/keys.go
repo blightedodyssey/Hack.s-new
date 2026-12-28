@@ -40,6 +40,9 @@ var actions = []action{
 	{"wider", ">", "Make this tile larger (also right and down)"},
 	{"narrower", "<", "Make this tile smaller (also left and up)"},
 	{"even", "=", "Make all tiles the same size"},
+	{"threads", "t", "Show all threads, and go to one"},
+	{"waiting", "w", "Go to the next one that needs you"},
+	{"halt", "x", "Stop the orchestrator and all threads"},
 	{"help", "?", "Show all keys"},
 	{"quit", "q", "Quit"},
 }
@@ -55,8 +58,19 @@ func bindings(c config.Config) (map[string]string, error) {
 			return nil, fmt.Errorf("the settings file has a key for %q, but there are only: %s", name, strings.Join(all, ", "))
 		}
 	}
+	taken := func(k string) bool {
+		for name := range c.Keys {
+			if own, _ := keyNamed(c.Keys[name]); own == k {
+				return true
+			}
+		}
+		return false
+	}
 	for _, x := range actions {
 		k := x.key
+		if taken(k) && slices.Contains([]string{"threads", "waiting", "halt"}, x.name) {
+			k = "alt+" + k // these came later than the settings of some people
+		}
 		if c.Keys[x.name] != "" {
 			var ok bool
 			if k, ok = keyNamed(c.Keys[x.name]); !ok {
@@ -202,8 +216,10 @@ func (a *App) promptKey(p *pane, name string, k tea.KeyPressMsg) tea.Cmd {
 			a.setAll(false)
 		case p.state == working:
 			return a.interrupt(p)
-		case len(p.queue) > 0:
+		case slices.ContainsFunc(p.queue, func(m message) bool { return m.from == nil }):
 			a.unqueue(p)
+		case p.role == worker && p.th.owes():
+			return a.interrupt(p) // it has not begun, or waits for its own threads
 		default:
 			a.flashText, p.scroll = "", 0
 		}
@@ -302,10 +318,11 @@ func (a *App) setAll(on bool) {
 // command runs what the key after the leader stands for.
 func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 	p := a.pane()
-	if len(name) == 1 && name[0] >= '1' && name[0] <= '9' {
-		if i := int(name[0] - '1'); i < len(a.panes) {
-			a.setAll(false)
-			a.setFocus(a.focused, i)
+	if len(name) == 1 && name[0] >= '0' && name[0] <= '9' {
+		if i := int(name[0] - '1'); name == "0" && a.orch != nil {
+			a.goTo(a.orch)
+		} else if name != "0" && i < len(a.members()) {
+			a.goTo(a.turnTo(i))
 		}
 		return nil
 	}
@@ -341,10 +358,9 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 	case "next", "previous":
 		d := 1
 		if act == "previous" {
-			d = len(a.panes) - 1
+			d = len(a.front) - 1
 		}
-		a.setAll(false)
-		a.setFocus(a.focused, (a.focus+d)%len(a.panes))
+		a.goTo(a.front[(p.slot+d)%len(a.front)])
 	case "zoom":
 		if a.roomForOne() {
 			a.zoom = false
@@ -387,6 +403,12 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 		for i := range a.share {
 			a.share[i] = 1
 		}
+	case "threads":
+		a.showThreads()
+	case "waiting":
+		a.nextWaiting()
+	case "halt":
+		return a.haltAll()
 	case "help":
 		a.help()
 	case "quit":
@@ -399,13 +421,14 @@ func (a *App) resize(more bool) {
 	if len(a.panes) == 1 {
 		return
 	}
-	s := a.share[a.focus]
+	i := a.pane().slot
+	s := a.share[i]
 	if more {
 		s = min(3, s*1.15)
 	} else {
 		s = max(0.4, s/1.15)
 	}
-	a.share[a.focus] = s
+	a.share[i] = s
 }
 
 func (a *App) help() {
@@ -424,10 +447,15 @@ func (a *App) help() {
 			out = append(out, wrap(canvas.Line{{Text: a.whereLong(), Style: muted}}, w, 0)...)
 			out = append(out, nil)
 			out = append(out, canvas.Line{{Text: "Press " + a.leaderName() + ", let go, then:", Style: muted}})
-			if n := len(a.panes); n > 1 {
+			if n := len(a.members()); a.orch != nil {
+				add(line(fmt.Sprintf("0 to %d", min(9, n)), "Go to the orchestrator (0) or a tile. The same number again shows the next thread there"))
+			} else if n > 1 {
 				add(line(fmt.Sprintf("1 to %d", min(9, n)), "Go to a tile"))
 			}
 			for _, x := range actions {
+				if a.orch == nil && (x.name == "threads" || x.name == "halt") {
+					continue
+				}
 				add(line(a.keyFor(x.name), x.about))
 			}
 			add(line("PgUp, PgDn", "Scroll a tool's own CLI"))

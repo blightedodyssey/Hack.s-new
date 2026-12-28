@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,6 +46,7 @@ func (a *App) submit() tea.Cmd {
 		a.flash(p.gift.name + "'s work is still being collected. Press Enter again in a moment.")
 		return nil
 	}
+	a.alone = 0
 	a.edit.Remember(text)
 	a.edit.Clear()
 	return a.give(p, message{shown: text, text: text, gift: p.gift})
@@ -59,6 +61,9 @@ func (a *App) give(p *pane, m message) tea.Cmd {
 			m.text = m.shown
 		}
 		m.shown += "\n⤷ " + m.gift.label
+	}
+	if p.role != member || m.from != nil || slices.ContainsFunc(p.queue, func(x message) bool { return x.from != nil }) {
+		return tea.Sequence(a.lookAgain(p), a.pass(p, m))
 	}
 	if p.state != ready || p.sess == nil || len(p.queue) > 0 {
 		p.queue = append(p.queue, m)
@@ -82,6 +87,7 @@ func (a *App) submitAll(text string) tea.Cmd {
 		cmds = append(cmds, a.give(p, message{shown: text, text: text}))
 		got = p
 	}
+	a.alone = 0
 	a.edit.Remember(text)
 	a.edit.Clear()
 	a.setAll(false)
@@ -111,7 +117,7 @@ func (a *App) submitAll(text string) tea.Cmd {
 // reach says whom a message to all gets to: the built-in views, the tools'
 // own screens where the person has to paste it, and those that don't run.
 func (a *App) reach() (to struct{ sent, paste, not []*pane }) {
-	for _, p := range a.panes {
+	for _, p := range a.members() {
 		switch {
 		case p.cli && p.tile != nil && p.state != ended:
 			to.paste = append(to.paste, p)
@@ -137,6 +143,20 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 		a.flash("Stop it with its own key, usually Esc.")
 		return nil
 	}
+	if p.role == worker {
+		p.th.halt = false // also when an agent was about to stop it, the person has now
+	}
+	if p.state != working && (a.goesOn(p) || p.role != member && len(p.queue) > 0) {
+		// It has not begun, or waits for its threads.
+		a.unqueue(p)
+		a.hold(p)
+		if p.role == worker {
+			p.say("You stopped this thread. Write to it to let it go on.")
+		}
+		if p.sess == nil || p.unfinished() == "" {
+			return nil
+		}
+	}
 	if p.sess == nil {
 		a.flash(p.Name + " is not running.")
 		return nil
@@ -152,13 +172,7 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 	default:
 		a.flash("Told " + p.Name + " to stop, though it does not seem to be working.")
 	}
-	s := p.sess
-	return func() tea.Msg {
-		if err := s.Interrupt(); err != nil {
-			return noteMsg{p, "It could not be stopped: " + err.Error(), true}
-		}
-		return nil
-	}
+	return a.sendStop(p)
 }
 
 // inTheWay reports whether something would be cut off if the tool ended now,
@@ -178,6 +192,9 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		// What was in the way of a copy can be gone by now.
 		p.state = waiting
 		p.tree, p.old = p.old, nil
+		if p.role == worker {
+			return a.prepare(p)
+		}
 		return a.planCopies(p)
 	case missing, ended:
 		if p.tile != nil {
@@ -254,6 +271,10 @@ func (p *pane) startOver() {
 }
 
 func (a *App) switchView(p *pane) tea.Cmd {
+	if p.role != member {
+		a.flash("This only works in the built-in view, because harness has to see when it is done.")
+		return nil
+	}
 	if p.Start == nil {
 		a.flash(p.Name + " only runs in its own CLI. harness never drives it.")
 		return nil
@@ -297,6 +318,14 @@ func (p *pane) nextMode() provider.Mode {
 }
 
 func (a *App) switchMode(p *pane) tea.Cmd {
+	switch p.role {
+	case planner:
+		a.flash("The orchestrator only reads, so there is nothing it could do without asking.")
+		return nil
+	case worker:
+		a.flash("Threads always ask first.")
+		return nil
+	}
 	if p.cli {
 		a.flash("Change this inside " + p.Name + "'s own CLI.")
 		return nil

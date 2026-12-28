@@ -24,6 +24,9 @@ type codex struct {
 	agreed  map[string]bool              // what the person allowed for the session
 	auto    bool                         // Codex's own reviewer decides, not the person
 	loose   bool                         // the helper began in auto, and keeps that
+	trial   bool                         // it may be asked for what is experimental
+	boxed   bool                         // its sandbox is a profile in its settings
+	tools   []any                        // of the program that started it
 }
 
 const (
@@ -68,6 +71,8 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 	running := c.turns[named]
 	switch method {
 	case "initialize":
+		can, _ := p["capabilities"].(obj)
+		c.trial = can["experimentalApi"] == true
 		ok(obj{"userAgent": "codex-stand-in", "platformFamily": "unix"})
 	case "account/read":
 		if signedOut("codex") {
@@ -75,6 +80,8 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 			return
 		}
 		ok(obj{"account": obj{"type": "chatgpt", "planType": "plus"}, "requiresOpenaiAuth": true})
+	case "config/read":
+		ok(obj{"config": obj{"mcp_servers": obj{"tickets": obj{"command": "tickets"}}}, "origins": obj{}})
 	case "account/rateLimits/read":
 		ok(obj{"rateLimits": obj{
 			"limitId":   "codex",
@@ -104,6 +111,13 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 		if why := c.follow(p, p["sandbox"], "read-only workspace-write"); why != "" {
 			no(why)
 			return
+		}
+		if spaces, given := p["dynamicTools"].([]any); given {
+			if !c.trial {
+				no("thread/start.dynamicTools requires experimentalApi capability")
+				return
+			}
+			c.tools, _ = spaces[0].(obj)["tools"].([]any)
 		}
 		ok(obj{"thread": obj{"id": thread, "preview": "", "cwd": p["cwd"]}, "model": "gpt-5.6-codex", "approvalPolicy": p["approvalPolicy"], "approvalsReviewer": p["approvalsReviewer"]})
 		c.send(obj{"method": "thread/started", "params": obj{"thread": obj{"id": thread}}})
@@ -141,8 +155,15 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 }
 
 // follow takes on the rules for the next turn. Like the real tool it only
-// takes values that it knows.
+// takes values that it knows. A conversation with a sandbox of its own goes
+// without that part.
 func (c *codex) follow(p obj, box any, boxes string) string {
+	if config, _ := p["config"].(obj); config["default_permissions"] != nil {
+		c.boxed = true
+	}
+	if c.boxed && box == nil {
+		box = strings.Fields(boxes)[0]
+	}
 	for _, v := range []struct {
 		got any
 		of  string
@@ -158,11 +179,12 @@ func (c *codex) follow(p obj, box any, boxes string) string {
 // promptOf is the text of a prompt.
 func promptOf(p obj) string {
 	in, _ := p["input"].([]any)
-	if len(in) == 0 {
-		return ""
+	var out []string
+	for _, x := range in {
+		text, _ := x.(obj)["text"].(string)
+		out = append(out, text)
 	}
-	text, _ := in[0].(obj)["text"].(string)
-	return text
+	return strings.Join(out, "\n\n")
 }
 
 // codexTurn is one turn, of the conversation or of a helper.
@@ -344,6 +366,7 @@ func (t *codexTurn) help(string) (string, any) {
 
 // play does what the prompt says.
 func (t *codexTurn) play(p string) (status string, e any) {
+	p = work(p)
 	first, rest, _ := strings.Cut(p, " ")
 	switch first {
 	case "run":
@@ -449,6 +472,32 @@ func (t *codexTurn) play(p string) (status string, e any) {
 		a := t.ask("mcpServer/elicitation/request", obj{"serverName": "tickets", "mode": "form", "message": "Fill this in", "_meta": nil, "requestedSchema": obj{"type": "object", "properties": obj{"name": obj{"type": "string"}}}})
 		b, _ := json.Marshal(a)
 		t.say("Form " + string(b))
+	case "call":
+		name, args, _ := strings.Cut(rest, " ")
+		in := obj{}
+		if json.Unmarshal([]byte(args), &in) != nil || !slices.ContainsFunc(t.tools, func(x any) bool { return x.(obj)["name"] == name }) {
+			t.say("harness said: there are no such tools")
+			break
+		}
+		i := obj{"id": "call-" + t.id, "type": "dynamicToolCall", "namespace": "harness", "tool": name, "arguments": in, "status": "inProgress", "contentItems": nil, "success": nil}
+		t.item("started", i)
+		a := t.ask("item/tool/call", obj{"callId": i["id"], "namespace": "harness", "tool": name, "arguments": in})
+		if a == nil {
+			i["status"], i["success"], i["contentItems"] = "failed", false, []obj{}
+			t.item("completed", i)
+			t.open = nil // the real tool never says that this one is settled
+			return "interrupted", nil
+		}
+		i["status"], i["success"], i["contentItems"] = "completed", a["success"], a["contentItems"]
+		if a["success"] != true {
+			i["status"] = "failed"
+		}
+		t.item("completed", i)
+		said := ""
+		for _, x := range a["contentItems"].([]any) {
+			said += fmt.Sprint(x.(obj)["text"])
+		}
+		t.say("harness said: " + said)
 	case "slow":
 		return t.onAndOn(p)
 	case "serve", "build", "sudden":

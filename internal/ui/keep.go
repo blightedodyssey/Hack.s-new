@@ -38,6 +38,10 @@ func (a *App) keep(p *pane) tea.Cmd {
 	if a.tooEarly(p) {
 		return nil
 	}
+	if p.role != member && p.tree == nil {
+		a.flash(map[role]string{planner: onlyReads, worker: "This thread has no files yet."}[p.role])
+		return nil
+	}
 	if p.tree == nil {
 		a.flash(p.Name + " works in your folder itself, so its changes are already there.")
 		return nil
@@ -53,6 +57,8 @@ func (a *App) keep(p *pane) tea.Cmd {
 		return changesMsg{d, p, t, c, t.Missing(c.Files), cutOffs(t.Root, t.Root, t.Path), err}
 	})
 }
+
+const onlyReads = "The orchestrator only reads and plans, so it has no changes of its own."
 
 // tooEarly reports, and says, that a tile's copy is still being made.
 func (a *App) tooEarly(p *pane) bool {
@@ -91,6 +97,15 @@ func (a *App) onChanges(m changesMsg) {
 		}
 		a.found(m.d, dialog{body: a.para(append([]string{said}, stays...)...)})
 		return
+	}
+	var went []string // the threads that went on from these files
+	for _, x := range a.workers() {
+		if x.th.from == p && x.th.begun {
+			went = append(went, x.title())
+		}
+	}
+	if len(went) > 0 {
+		stays = append(stays, and(went)+" went on from these files. Put that work there instead of this, or after it. The other way round, what was corrected there comes back.")
 	}
 	pal := palette{a.theme.Text, a.theme.Muted, a.theme.Accent, a.theme.Muted, a.theme.Good, a.theme.Bad, a.theme.Warn}
 	a.found(m.d, dialog{
@@ -203,7 +218,7 @@ func names(files []string) string {
 type countMsg struct {
 	p     *pane
 	tree  worktree.Tree
-	files int
+	files []string
 	err   error
 }
 
@@ -220,7 +235,7 @@ func (a *App) count(p *pane) tea.Cmd {
 	t := *p.tree
 	return a.errands.do(func() tea.Msg {
 		files, err := t.Waiting()
-		return countMsg{p, t, len(files), err}
+		return countMsg{p, t, files, err}
 	})
 }
 
@@ -228,7 +243,10 @@ func (a *App) onCount(m countMsg) tea.Cmd {
 	p := m.p
 	p.counting = false
 	if m.err == nil && p.tree != nil && *p.tree == m.tree {
-		p.files = m.files
+		p.files = len(m.files)
+		if p.role == worker {
+			p.th.changed = m.files
+		}
 	}
 	if p.countAgain {
 		p.countAgain = false

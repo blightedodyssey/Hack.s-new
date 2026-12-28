@@ -53,11 +53,14 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 
 ### What the window asks for
 
-- `Send` starts a turn. If the prompt can't be sent, return the error and end the turn as well, or the tile works forever.
+- `Send` starts a turn. `others` is what the person did not write, such as the report of another agent. Put it first, and in a way that the tool does nothing by itself with what is in it, such as reading a file that is named with an `@`. If the prompt can't be sent, return the error and end the turn as well, or the tile works forever.
 - `Interrupt` stops the turn, its helpers and the commands it began. When the tool has stopped, send `TurnEnded` with `Interrupted`. What an earlier turn left running goes on. Without a turn, `Interrupt` ends that too, and when nothing runs it is no error.
 - `Approve` and `Reply` answer once. For an id that does not wait, or no longer does, return `provider.ErrStale` and send the tool nothing.
 - `SetMode` changes the mode. The tile shows the new one only after `ModeChanged`. If the tool refuses, send it with the mode that still holds and the reason in `Refused`. `SetModel` and `ModelChanged` work the same way.
 - `ID` returns what the tool needs to open the conversation again, or "" while there is nothing to open.
+- `Options.Tools` are harness's own tools, with which an agent starts threads. Offer them to the tool, send `Call` when it uses one, and let `Result` answer it. Send `Closed` when the tool no longer waits. A tool that can't take any goes without, and then only works as a thread.
+- `Options.Apart` and `Options.Alone` are for a tool whose sessions can write to each other by themselves. With the first, nobody else may write to this session. With the second, it can't write to others either.
+- `Options.Brief` is for an agent that only plans. Give it to the tool as its instructions, and make sure that such an agent can't change a file or run a command that does. Refuse that in the adapter, without an `Approval`.
 
 ### Rules that tests can't check for you
 

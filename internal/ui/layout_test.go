@@ -30,17 +30,7 @@ func TestLayoutEverySize(t *testing.T) {
 						}
 						continue
 					}
-					parts := append([]canvas.Rect{l.header, l.prompt, l.hint, l.strip}, l.panes...)
-					for i, a := range parts {
-						if a.X < 0 || a.Y < 0 || a.X+a.W > w || a.Y+a.H > h || a.W < 0 || a.H < 0 {
-							t.Fatalf("%dx%d, %d tiles, zoom %v: %+v is outside", w, h, n, zoom, a)
-						}
-						for _, b := range parts[i+1:] {
-							if overlap(a, b) {
-								t.Fatalf("%dx%d, %d tiles, zoom %v: %+v covers %+v", w, h, n, zoom, a, b)
-							}
-						}
-					}
+					apart(t, l, w, h)
 					for i, p := range l.panes {
 						hidden := p.W == 0
 						if hidden != (l.how == single && i != focus) {
@@ -62,6 +52,59 @@ func TestLayoutEverySize(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// apart checks that the parts of the window are in it, and next to each other.
+func apart(t *testing.T, l layout, w, h int) {
+	t.Helper()
+	parts := append([]canvas.Rect{l.header, l.prompt, l.hint, l.strip}, l.panes...)
+	for i, a := range parts {
+		if a.X < 0 || a.Y < 0 || a.X+a.W > w || a.Y+a.H > h || a.W < 0 || a.H < 0 {
+			t.Fatalf("%dx%d, %d tiles: %+v is outside", w, h, len(l.panes), a)
+		}
+		for _, b := range parts[i+1:] {
+			if overlap(a, b) {
+				t.Fatalf("%dx%d, %d tiles: %+v covers %+v", w, h, len(l.panes), a, b)
+			}
+		}
+	}
+}
+
+// With an orchestrator in the centre, every tile is large enough to use, or
+// the window goes back to one at a time.
+func TestCircleEverySize(t *testing.T) {
+	shares := [][]float64{{1, 1, 1, 1, 1}, {3, 0.4, 0.4, 1, 0.4}, {0.4, 3, 1, 0.4, 3}}
+	fit := 0
+	for w := 1; w <= 260; w += 3 {
+		for h := 1; h <= 90; h++ {
+			for n := 1; n <= 6; n++ {
+				for focus := range n {
+					l, ok := around(w, h, n, focus, 1+w%(h/4+1), append(shares[(w+h)%3], 1))
+					if !ok {
+						if w >= 200 && h >= 50 && n > 1 && n < 6 {
+							t.Fatalf("%dx%d has no room for %d tiles", w, h, n)
+						}
+						continue
+					}
+					fit++
+					apart(t, l, w, h)
+					sum := 0
+					for i, p := range l.panes {
+						if p.W < minCol || p.H < minRow {
+							t.Fatalf("%dx%d: tile %d of %d is only %+v", w, h, i, n, p)
+						}
+						sum += (p.W + 1) * p.H
+					}
+					if all := (w - 1) * (l.prompt.Y - 1); sum != all {
+						t.Fatalf("%dx%d, %d tiles: %d cells of %d are used", w, h, n, sum, all)
+					}
+				}
+			}
+		}
+	}
+	if fit == 0 {
+		t.Error("it never fits")
 	}
 }
 

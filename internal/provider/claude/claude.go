@@ -3,15 +3,18 @@
 // the permission checks; this only shows its messages and passes answers on.
 //
 // claude.go holds the conversation, turns.go what counts as working,
-// approvals.go and describe.go the questions, and limits.go the usage.
+// approvals.go and describe.go the questions, own.go the tools that harness
+// itself offers, and limits.go the usage.
 package claude
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
@@ -23,6 +26,8 @@ type Session struct {
 	closing chan struct{} // closed when the session ends
 	close   sync.Once
 	checked chan struct{} // closed when "claude auth status" has gone
+	listed  chan struct{} // closed when Claude Code knows harness's own tools
+	once    sync.Once
 
 	mu        sync.Mutex
 	id        string
@@ -35,6 +40,7 @@ type Session struct {
 	model     string
 	seq       int
 	pending   map[string]pending
+	calls     map[string]json.RawMessage // uses of harness's own tools, with their ids for Claude Code
 	control   map[string]func(reply)
 	windows   map[string]provider.Window
 
@@ -66,6 +72,22 @@ func Args(o provider.Options, id string) []string {
 		"--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--permission-prompt-tool", "stdio", "--permission-mode", "default",
 	}
+	// Claude can begin a plan by itself, and in a plan Claude Code would let
+	// its own reviewer decide about commands, also when the person is to be
+	// asked.
+	rules := `{"useAutoModeDuringPlan":false}`
+	if o.Apart {
+		rules = `{"useAutoModeDuringPlan":false,"crossSessionInbound":"refuse"}`
+	}
+	a = append(a, "--settings", rules)
+	if o.Alone {
+		a = append(a, "--disallowedTools", "SendMessage,ListAgents")
+	}
+	if o.Brief != "" {
+		// Nothing but the tools that read, and harness's own. No MCP servers
+		// either, because harness can't tell what those change.
+		a = append(a, "--tools", "Read,Glob,Grep", "--strict-mcp-config", "--disable-slash-commands", "--system-prompt", o.Brief)
+	}
 	if o.Model != "" {
 		a = append(a, "--model", o.Model)
 	}
@@ -96,8 +118,8 @@ func Start(o provider.Options) (*Session, error) {
 	s := &Session{
 		o: o, id: o.Resume, spoken: o.Resume != "", model: o.Model,
 		mode: provider.Ask, chosen: provider.Ask,
-		pending: map[string]pending{}, control: map[string]func(reply){}, windows: map[string]provider.Window{},
-		closing: make(chan struct{}), checked: make(chan struct{}),
+		pending: map[string]pending{}, calls: map[string]json.RawMessage{}, control: map[string]func(reply){}, windows: map[string]provider.Window{},
+		closing: make(chan struct{}), checked: make(chan struct{}), listed: make(chan struct{}),
 	}
 	if s.id == "" {
 		s.id = NewID()
@@ -126,7 +148,11 @@ func Start(o provider.Options) (*Session, error) {
 // initialize opens the connection. When Claude Code has already ended, the
 // event Exited says why, so a failed write is not reported here.
 func (s *Session) initialize() {
-	_ = s.ask(map[string]any{"subtype": "initialize"}, func(r reply) {
+	hello := map[string]any{"subtype": "initialize"}
+	if len(s.o.Tools) > 0 {
+		hello["sdkMcpServers"] = []string{server}
+	}
+	_ = s.ask(hello, func(r reply) {
 		if r.Error != "" {
 			s.p.Emit(provider.Notice{Text: "Claude Code could not start: " + r.Error, Bad: true})
 			return
@@ -147,7 +173,20 @@ func (s *Session) initialize() {
 		for _, m := range v.Models {
 			ev.Models = append(ev.Models, provider.Model{ID: m.Value, Full: m.Resolved, Name: m.DisplayName, About: m.Description})
 		}
-		s.p.Emit(ev)
+		// The first prompt can go out at once, and Claude has to have
+		// harness's own tools by then.
+		if len(s.o.Tools) > 0 {
+			go func() {
+				select {
+				case <-s.listed:
+				case <-s.closing:
+				case <-time.After(10 * time.Second):
+				}
+				s.p.Emit(ev)
+			}()
+		} else {
+			s.p.Emit(ev)
+		}
 		_ = s.ask(map[string]any{"subtype": "get_usage", "skip_behaviors": true}, func(r reply) {
 			if r.Error == "" {
 				s.usage(r.Response)
@@ -376,7 +415,8 @@ func (s *Session) message(raw json.RawMessage) {
 	case "control_request":
 		s.request(m.RequestID, m.Request)
 	case "control_cancel_request":
-		if _, ok := s.take(m.RequestID); ok {
+		_, asked := s.take(m.RequestID)
+		if _, called := s.called(m.RequestID); asked || called {
 			s.p.Emit(provider.Closed{ID: m.RequestID})
 		}
 	case "control_response":
@@ -540,6 +580,9 @@ func (s *Session) assistant(raw json.RawMessage, nested bool, fail string) {
 				continue
 			}
 			title, diff := Describe(b.Name, b.Input)
+			if name, ok := strings.CutPrefix(b.Name, "mcp__"+server+"__"); ok {
+				title = cmp.Or(provider.Titled(s.o.Tools, name, b.Input), title)
+			}
 			s.p.Emit(provider.ToolStarted{ID: b.ID, Title: title, Diff: diff, Nested: nested})
 		}
 	}

@@ -6,6 +6,7 @@ The settings file is `~/.config/harness/config.toml`. It does not exist until yo
 leader = "ctrl+]"       # the key before all others
 theme = "harness"       # or "omarchy", to follow your Omarchy theme
 tiles = ["claude", "chatgpt", "antigravity"]
+orchestrator = "claude" # or "chatgpt": who plans in the window that `harness orchestrator` opens
 worktrees = true        # false: all agents work in your folder itself
 use_api_keys = false    # true: tools see API keys such as ANTHROPIC_API_KEY, and may bill them
                         # An address such as ANTHROPIC_BASE_URL is always passed on
@@ -29,7 +30,7 @@ command = "agy"         # this one only has its own CLI, so it has no view, mode
 zoom = "f"              # any name from the table below
 ```
 
-A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The leader needs Ctrl or Alt, or has to be a function key, because plain keys belong to the text you type. A name that no terminal can send, two actions on one key, or an action on the leader key stops harness with a message too.
+A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The leader needs Ctrl or Alt, or has to be a function key, because plain keys belong to the text you type. A name that no terminal can send, two actions on one key, or an action on the leader key stops harness with a message too. Only `threads`, `waiting` and `halt` give way: when you use `t`, `w` or `x` for something else, they are on `alt+t`, `alt+w` and `alt+x`.
 
 ## Modes
 
@@ -46,7 +47,8 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 
 | Name | Key | What it does |
 |---|---|---|
-| | `1` to `9` | Go to a tile |
+| | `1` to `9` | Go to a tile. With an orchestrator, the same number again shows the next thread of that agent |
+| | `0` | Go to the orchestrator |
 | `next` | `tab` | Next tile |
 | `previous` | `shift+tab` | Previous tile |
 | `zoom` | `z` | Zoom this tile, or show all again |
@@ -65,6 +67,9 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 | `wider` | `>` | Make this tile larger. Right and down do the same |
 | `narrower` | `<` | Make this tile smaller. Left and up do the same |
 | `even` | `=` | Make all tiles the same size |
+| `threads` | `t` | Show all threads, and go to one |
+| `waiting` | `w` | Go to the next one that needs you |
+| `halt` | `x` | Stop the orchestrator and all threads |
 | `help` | `?` | Show all keys |
 | `quit` | `q` | Quit |
 | | `pgup`, `pgdown` | Scroll a tool's own CLI |
@@ -121,5 +126,5 @@ harness has questions of its own, such as whether to put changes into your folde
 | `~/.local/share/harness/sessions/ID.lock` | Shows that a window has the session open. It is empty |
 | `~/.local/share/harness/trusted.json` | Folders you said you trust |
 | Branches `harness/…` in your repository | One for each copy. If you have a branch called `harness`, they are `harness-copy/…` |
-| `refs/harness/base/…` in your repository | Protects the starting point of each copy. `harness clean` removes it with the copy |
+| `refs/harness/base/…` and `refs/harness/given/…` in your repository | Protect the starting point of each copy, and work of other agents that was put into it. `harness clean` removes it with the copy |
 | `refs/harness/before-keep/…` in your repository | Your files as they were, only while changes are put into your folder. When that was cut off they stay, until you delete them with `harness clean` |

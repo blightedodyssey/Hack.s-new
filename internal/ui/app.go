@@ -28,13 +28,16 @@ import (
 
 // Options open a window.
 type Options struct {
-	Dir     string // "" asks for a folder first
-	Agents  []agents.Agent
-	Config  config.Config
-	Theme   theme.Theme
-	Session *session.Session // to open again, or nil
-	Held    *session.Held    // the mark that Session is open, which the window gives back
-	Notices []string         // to show at the start
+	Dir    string // "" asks for a folder first
+	Agents []agents.Agent
+	// Orchestrator is the agent that plans and hands out work to the others,
+	// or nil for a window without one.
+	Orchestrator *agents.Agent
+	Config       config.Config
+	Theme        theme.Theme
+	Session      *session.Session // to open again, or nil
+	Held         *session.Held    // the mark that Session is open, which the window gives back
+	Notices      []string         // to show at the start
 }
 
 // App is the window.
@@ -46,8 +49,9 @@ type App struct {
 	keys  map[string]string // key name to action
 
 	dir   string
-	panes []*pane
-	share []float64 // of the space, for each tile
+	panes []*pane   // first those with a place of their own, then the threads
+	share []float64 // of the space, for each place
+	front []*pane   // the tile that shows in each place
 	focus int
 	zoom  bool
 	all   bool // the prompt goes to every agent
@@ -80,7 +84,13 @@ type App struct {
 	saving  bool // saveMsg is on its way
 	looked  bool // see lookAgain
 	errands *errands
-	ending  sync.WaitGroup // tools that were told to end
+	copying sync.Mutex // only one errand makes copies at a time
+
+	orch  *pane // the orchestrator, or nil
+	made  int   // threads so far
+	alone int   // messages between agents since the person last did something
+
+	ending sync.WaitGroup // tools that were told to end
 }
 
 type (
@@ -110,16 +120,23 @@ func New(o Options) (*App, error) {
 		return nil, err
 	}
 	a.sess = o.Session
-	for _, ag := range o.Agents {
+	add := func(ag agents.Agent, look theme.Pane) *pane {
 		tool := o.Config.Tools[ag.Key]
-		look := a.theme.Pane(ag.Key, ag.Name)
 		p := &pane{
 			Agent: ag, look: look, command: config.Expand(tool.Command), cli: tool.View == "cli" || ag.Start == nil,
-			mode: provider.Mode(tool.Mode), want: tool.Model, model: tool.Model, dir: a.dir,
+			mode: provider.Mode(tool.Mode), want: tool.Model, model: tool.Model, dir: a.dir, slot: len(a.front),
 			colors: palette{look.Text, look.Muted, look.Accent, look.Touches[len(look.Touches)-1], a.theme.Good, a.theme.Bad, a.theme.Warn},
 		}
-		a.panes = append(a.panes, p)
-		a.share = append(a.share, 1)
+		a.panes, a.share, a.front = append(a.panes, p), append(a.share, 1), append(a.front, p)
+		return p
+	}
+	for _, ag := range o.Agents {
+		add(ag, a.theme.Pane(ag.Key, ag.Name))
+	}
+	if o.Orchestrator != nil {
+		if err := a.addOrchestrator(*o.Orchestrator, add); err != nil {
+			return nil, err
+		}
 	}
 	if a.sess != nil {
 		a.restore()
@@ -130,7 +147,10 @@ func New(o Options) (*App, error) {
 // restore puts back what a saved session had.
 func (a *App) restore() {
 	for _, t := range a.sess.Tiles {
-		i := slices.IndexFunc(a.panes, func(p *pane) bool { return p.Key == t.Provider })
+		i := slices.IndexFunc(a.panes, func(p *pane) bool { return p.Key == t.Provider && string(p.role) == t.Role })
+		if t.Role == string(worker) {
+			i = a.restoreThread(t)
+		}
 		if i < 0 {
 			a.others = append(a.others, t)
 			a.opt.Notices = append(a.opt.Notices, "This session also has a tile for "+textsafe.Line(t.Provider)+", which this version does not know. It is kept, but not shown.")
@@ -138,11 +158,11 @@ func (a *App) restore() {
 		}
 		p := a.panes[i]
 		p.id, p.used, p.latest = t.ID, t.Used, t.Used && t.ID == ""
-		p.cli = p.Start == nil || t.View == "cli"
+		p.cli = p.Start == nil || t.View == "cli" && p.role == member
 		if t.Model != "" {
 			p.want, p.model = t.Model, t.Model
 		}
-		if t.Tree != nil {
+		if t.Tree != nil && p.role != planner {
 			tr := *t.Tree
 			p.tree = &tr
 		}
@@ -158,6 +178,7 @@ func (a *App) restore() {
 		for _, text := range t.Waiting {
 			p.queue = append(p.queue, message{shown: text, text: text})
 		}
+		p.news = append(t.News, p.news...)
 	}
 	for _, p := range a.panes {
 		a.unqueue(p)
@@ -216,15 +237,24 @@ func (a *App) begin() tea.Cmd {
 		a.pane().say(n)
 	}
 	a.opt.Notices = nil
-	copies := a.cfg.Worktrees && len(a.panes) > 1
-	for _, p := range a.panes {
+	agents := a.members()
+	copies := a.cfg.Worktrees && len(agents) > 1
+	for _, p := range agents {
 		p.dir, p.state = a.dir, waiting
 		copies = copies || p.tree != nil
 	}
-	if copies {
-		return tea.Batch(a.lookForCutOffs(), a.planCopies(a.panes...))
+	cmds := []tea.Cmd{a.lookForCutOffs()}
+	for _, t := range a.workers() {
+		cmds = append(cmds, a.count(t))
 	}
-	return tea.Batch(a.lookForCutOffs(), a.startHere(a.panes...))
+	if a.orch != nil { // it only reads, so it needs no copy
+		a.orch.dir = a.dir
+		cmds = append(cmds, a.start(a.orch))
+	}
+	if copies {
+		return tea.Batch(append(cmds, a.planCopies(agents...))...)
+	}
+	return tea.Batch(append(cmds, a.startHere(agents...))...)
 }
 
 // startHere starts agents in the person's folder itself. The session is saved
@@ -244,7 +274,7 @@ func (a *App) lookForOthers(p *pane) tea.Cmd {
 	dir, id := a.dir, a.sess.ID
 	return func() tea.Msg {
 		for _, s := range session.Others(id) {
-			if s.Dir == dir && slices.ContainsFunc(s.Tiles, func(t session.Tile) bool { return t.Tree == nil }) {
+			if s.Dir == dir && slices.ContainsFunc(s.Tiles, func(t session.Tile) bool { return t.Tree == nil && t.Role == "" }) {
 				return othersMsg{p}
 			}
 		}
@@ -255,7 +285,7 @@ func (a *App) lookForOthers(p *pane) tea.Cmd {
 // lookAgain does it once more before the first message, unless the person
 // knows already. The other window can have come later than this one.
 func (a *App) lookAgain(p *pane) tea.Cmd {
-	if a.looked || p.tree != nil {
+	if a.looked || p.tree != nil || p.role != member {
 		return nil
 	}
 	a.looked = true
@@ -331,7 +361,7 @@ func (a *App) tickIfNeeded() tea.Cmd {
 
 // Update handles one message.
 func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
-	cmd := a.update(m)
+	cmd := tea.Batch(a.update(m), a.tend())
 	if err := a.saver.failed(); err != nil {
 		a.flash("This session could not be saved: " + err.Error())
 	}
@@ -375,6 +405,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.onPlan(m)
 	case copiesMsg:
 		return a.onCopies(m)
+	case filesMsg:
+		return a.onFiles(m)
 	case foldersMsg:
 		a.onFolders(m)
 	case usageMsg:
@@ -388,6 +420,10 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.save()
 	case othersMsg:
 		a.onOthers(m.p)
+	case placedMsg:
+		m.note.p.given(m.tree)
+		a.save()
+		return tea.Batch(a.update(m.note), a.count(m.note.p))
 	case noteMsg:
 		if m.bad {
 			m.p.fail(m.text)
@@ -427,22 +463,38 @@ func (a *App) relayout() {
 	if a.pane().gift != nil && !a.all {
 		n++
 	}
-	a.lay = arrange(a.w, a.h, len(a.panes), a.focus, a.zoom, n, a.share)
-	for i, p := range a.panes {
-		p.box, p.body = a.lay.panes[i], canvas.Rect{}
+	a.bringForward()
+	a.lay = a.place(a.zoom, n)
+	for _, p := range a.panes {
+		p.box, p.body = canvas.Rect{}, canvas.Rect{}
+		if a.front[p.slot] == p {
+			p.box = a.lay.panes[p.slot]
+		}
 		if p.box.W == 0 {
 			continue
 		}
-		_, _, p.body, _ = inside(p.box, p.cli)
+		p.body = a.parts(p).body
 		if p.tile != nil && p.body.W > 0 && p.body.H > 0 {
 			p.tile.Resize(p.body.W, p.body.H)
 		}
 	}
 }
 
+// place works out the layout. With an orchestrator the others are around it.
+func (a *App) place(zoom bool, promptRows int) layout {
+	n, focus := len(a.front), a.pane().slot
+	if a.orch != nil && !zoom {
+		if l, ok := around(a.w, a.h, n, focus, promptRows, a.share); ok {
+			return l
+		}
+		zoom = true // rows of tiles would leave no room for the one in the centre
+	}
+	return arrange(a.w, a.h, n, focus, zoom, promptRows, a.share)
+}
+
 // roomForOne reports whether the window shows one tile also without zoom.
 func (a *App) roomForOne() bool {
-	return arrange(a.w, a.h, len(a.panes), a.focus, false, a.lay.prompt.H-2, a.share).how == single
+	return a.place(false, a.lay.prompt.H-2).how == single
 }
 
 // setFocus moves the keyboard to a tile, or notes that the whole window got

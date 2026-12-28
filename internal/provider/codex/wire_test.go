@@ -415,14 +415,14 @@ func TestErrors(t *testing.T) {
 		{`{"message":"no","codexErrorInfo":{"httpConnectionFailed":{"httpStatusCode":403}}}`, []provider.Event{provider.TurnEnded{Err: "no"}}},
 	} {
 		w := wire(t, provider.Ask)
-		_ = w.Send("x")
+		_ = w.Send("x", "")
 		w.events()
 		w.hear(`{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"1","status":"failed","error":` + c.err + `}}}`)
 		w.expect(c.want...)
 	}
 	// Codex can also turn the prompt itself down.
 	w := wire(t, provider.Ask)
-	_ = w.Send("x")
+	_ = w.Send("x", "")
 	w.events()
 	w.hear(`{"id":1,"error":{"code":-32600,"message":"{\"detail\":\"Too long\"}"}}`)
 	w.expect(provider.TurnEnded{Err: "Too long"})
@@ -453,7 +453,7 @@ func TestQuestionsOutliveTheTurn(t *testing.T) {
 // and until the person says something new.
 func TestStop(t *testing.T) {
 	w := wire(t, provider.Ask)
-	_ = w.Send("x")
+	_ = w.Send("x", "")
 	w.sent()
 	_ = w.Interrupt()
 	w.hear(`{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t1"}}}`)
@@ -464,7 +464,7 @@ func TestStop(t *testing.T) {
 	w.hear(`{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t2","status":"interrupted"}}}`)
 	w.expect(provider.TurnStarted{}, provider.TurnEnded{Interrupted: true}, provider.TurnStarted{}, provider.TurnEnded{Interrupted: true})
 
-	_ = w.Send("y")
+	_ = w.Send("y", "")
 	w.sent()
 	w.hear(`{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t3"}}}
 		{"method":"turn/started","params":{"threadId":"helper","turn":{"id":"h1"}}}
@@ -595,7 +595,7 @@ func TestModelDuringATurn(t *testing.T) {
 	w := wire(t, provider.Ask)
 	_ = w.SetModel("one")
 	w.expect(provider.ModelChanged{Model: "one"})
-	_ = w.Send("x")
+	_ = w.Send("x", "")
 	_ = w.SetModel("two")
 	w.expect(provider.TurnStarted{}, provider.ModelChanged{Model: "two"}, provider.Notice{Text: "ChatGPT uses this model from your next message on."})
 }
@@ -607,7 +607,7 @@ func TestModeTakesEffect(t *testing.T) {
 	stopped := provider.Notice{Text: "ChatGPT went on by itself, and still in auto. It was stopped. From your next message on it asks first."}
 
 	w := wire(t, provider.Auto)
-	_ = w.Send("x")
+	_ = w.Send("x", "")
 	w.sent()
 	w.hear(`{"id":1,"result":{"turn":{"id":"t1"}}}
 		{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t1"}}}`)
@@ -624,7 +624,7 @@ func TestModeTakesEffect(t *testing.T) {
 	w.expect(provider.ModeChanged{Mode: provider.Ask}, provider.TurnEnded{Interrupted: true})
 
 	// The next prompt meets a turn that Codex has just begun by itself.
-	_ = w.Send("y")
+	_ = w.Send("y", "")
 	w.sent()
 	w.hear(`{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t3"}}}
 		{"id":3,"result":{"turn":{"id":"t3"}}}`)
@@ -634,7 +634,7 @@ func TestModeTakesEffect(t *testing.T) {
 	w.events()
 
 	// Once a prompt has brought the change, Codex may go on by itself.
-	_ = w.Send("z")
+	_ = w.Send("z", "")
 	w.sent()
 	w.hear(`{"id":5,"result":{"turn":{"id":"t4"}}}
 		{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t4"}}}

@@ -86,7 +86,7 @@ func TestTurn(t *testing.T) {
 	if r.ID() != "" {
 		t.Error("there is nothing to resume yet")
 	}
-	if err := r.Send("hello"); err != nil {
+	if err := r.Send("hello", ""); err != nil {
 		t.Fatal(err)
 	}
 	ev, end := r.end(t)
@@ -108,7 +108,7 @@ func TestTurn(t *testing.T) {
 			t.Errorf("arguments %q lack %q", args, want)
 		}
 	}
-	_ = r.Send("limits")
+	_ = r.Send("limits", "")
 	if l = faketest.Next[provider.Limits](t, r); l.Windows[0].Used != 0.42 || l.Windows[1].Used != 0.05 {
 		t.Errorf("limits after an update: %+v", l)
 	}
@@ -116,7 +116,7 @@ func TestTurn(t *testing.T) {
 
 func TestQuestion(t *testing.T) {
 	r := open(t, provider.Options{})
-	_ = r.Send("question")
+	_ = r.Send("question", "")
 	q := faketest.Next[provider.Question](t, r)
 	if len(q.Items) != 2 || !q.Items[1].Many || q.Items[0].Options[0] != (provider.Option{Label: "Clay", About: "Warm and calm", Preview: "+------+\n| clay |\n+------+"}) {
 		t.Fatalf("%+v", q)
@@ -130,13 +130,13 @@ func TestQuestion(t *testing.T) {
 
 func TestInterruptAndWithdraw(t *testing.T) {
 	r := open(t, provider.Options{})
-	_ = r.Send("slow")
+	_ = r.Send("slow", "")
 	faketest.Next[provider.TextDone](t, r)
 	_ = r.Interrupt()
 	if _, end := r.end(t); !end.Interrupted || end.Err != "" {
 		t.Errorf("%+v", end)
 	}
-	_ = r.Send("withdraw")
+	_ = r.Send("withdraw", "")
 	a := faketest.Next[provider.Approval](t, r)
 	if c := faketest.Next[provider.Closed](t, r); c.ID != a.ID {
 		t.Errorf("closed %q, asked %q", c.ID, a.ID)
@@ -181,7 +181,7 @@ func TestModeThatChangedByItself(t *testing.T) {
 	}
 
 	r := open(t, provider.Options{})
-	_ = r.Send(status + `"acceptEdits"}`)
+	_ = r.Send(status+`"acceptEdits"}`, "")
 	ev := until(r, "acceptEdits")
 	if got := modes(ev); !slices.Equal(got, []provider.ModeChanged{{Mode: provider.Auto}, {Mode: provider.Ask}}) {
 		t.Errorf("put back: %+v", got)
@@ -190,15 +190,15 @@ func TestModeThatChangedByItself(t *testing.T) {
 
 	// The next turn says it too.
 	r = open(t, provider.Options{})
-	_ = r.Send(`raw {"type":"system","subtype":"init","permissionMode":"bypassPermissions"}`)
+	_ = r.Send(`raw {"type":"system","subtype":"init","permissionMode":"bypassPermissions"}`, "")
 	until(r, "bypassPermissions")
 
 	// When Claude Code refuses, the tile goes on showing what is true, and
 	// the mode that the person chose is not forgotten.
 	r = open(t, provider.Options{})
 	faketest.Next[provider.Limits](t, r) // two requests so far
-	_ = r.Send(status + `"acceptEdits"}` + "\n" + `{"type":"control_response","response":{"subtype":"error","request_id":"harness-3","error":"no"}}` +
-		"\n" + `{"type":"system","subtype":"status","permissionMode":"acceptEdits"}`)
+	_ = r.Send(status+`"acceptEdits"}`+"\n"+`{"type":"control_response","response":{"subtype":"error","request_id":"harness-3","error":"no"}}`+
+		"\n"+`{"type":"system","subtype":"status","permissionMode":"acceptEdits"}`, "")
 	ev = until(r, "acceptEdits")
 	if got := modes(ev); !slices.Equal(got, []provider.ModeChanged{{Mode: provider.Auto}, {Mode: provider.Auto, Refused: "no"}, {Mode: provider.Ask}}) {
 		t.Errorf("refused: %+v", got)
@@ -206,7 +206,7 @@ func TestModeThatChangedByItself(t *testing.T) {
 
 	// Planning allows less for a while, and is nothing to put back.
 	r = open(t, provider.Options{})
-	_ = r.Send(status + `"plan"}` + "\n" + `{"type":"system","subtype":"status","permissionMode":"default"}`)
+	_ = r.Send(status+`"plan"}`+"\n"+`{"type":"system","subtype":"status","permissionMode":"default"}`, "")
 	if ev, _ = r.end(t); len(modes(ev)) != 0 || count[provider.Notice](ev) != 0 {
 		t.Errorf("planning: %#v", ev)
 	}
@@ -214,7 +214,7 @@ func TestModeThatChangedByItself(t *testing.T) {
 	// Asking first is never undone, that would allow more.
 	r = open(t, provider.Options{Mode: provider.Auto})
 	faketest.Next[provider.ModeChanged](t, r)
-	_ = r.Send(status + `"default"}`)
+	_ = r.Send(status+`"default"}`, "")
 	ev = until(r, "asks first again")
 	if got := modes(ev); !slices.Equal(got, []provider.ModeChanged{{Mode: provider.Ask}}) {
 		t.Errorf("left auto: %+v", got)
@@ -258,7 +258,7 @@ func TestModels(t *testing.T) {
 	r.alone(t)
 
 	// It can change by itself, such as when the first one is overloaded.
-	_ = r.Send(`raw {"type":"system","subtype":"init","model":"claude-other","session_id":"another"}`)
+	_ = r.Send(`raw {"type":"system","subtype":"init","model":"claude-other","session_id":"another"}`, "")
 	if m := faketest.Next[provider.ModelChanged](t, r); m.Model != "claude-other" {
 		t.Errorf("%+v", m)
 	}
@@ -278,21 +278,21 @@ func TestModels(t *testing.T) {
 
 func TestCrash(t *testing.T) {
 	r := open(t, provider.Options{})
-	_ = r.Send("crash")
+	_ = r.Send("crash", "")
 	if _, end := r.end(t); end.Err == "" {
 		t.Error("the turn ended without saying why")
 	}
 	if e := faketest.Next[provider.Exited](t, r); !strings.Contains(e.Err, "crashed on purpose") {
 		t.Errorf("%+v", e)
 	}
-	if err := r.Send("hello"); err != provider.ErrGone {
+	if err := r.Send("hello", ""); err != provider.ErrGone {
 		t.Errorf("sending to a dead tool gave %v", err)
 	}
 }
 
 func TestOddMessages(t *testing.T) {
 	r := open(t, provider.Options{})
-	_ = r.Send("broken")
+	_ = r.Send("broken", "")
 	ev, end := r.end(t)
 	if last(ev) != "Still here." || end.Err != "" {
 		t.Errorf("%q, %+v", last(ev), end)
@@ -311,7 +311,7 @@ func TestForms(t *testing.T) {
 		"form":    provider.NoForm("tickets", "Fill this in", ""),
 		"address": provider.NoForm("tickets", "Sign in", "https://tickets.example/in"),
 	} {
-		_ = r.Send(prompt)
+		_ = r.Send(prompt, "")
 		ev, _ := r.end(t)
 		if last(ev) != `Form {"action":"decline"}` || !slices.Contains(ev, provider.Event(provider.Notice{Text: notice})) {
 			t.Errorf("%s: %q, %+v", prompt, last(ev), ev)
@@ -335,7 +335,7 @@ func closes(t *testing.T, r run) {
 
 func TestStuckToolIsStopped(t *testing.T) {
 	r := open(t, provider.Options{})
-	_ = r.Send("stuck")
+	_ = r.Send("stuck", "")
 	faketest.Next[provider.TextDone](t, r)
 	closes(t, r)
 	select {
@@ -361,5 +361,18 @@ func TestCLIArgs(t *testing.T) {
 	}
 	if a := strings.Join(CLIArgs("", "", provider.Auto), " "); a != "--permission-mode auto" {
 		t.Error(a)
+	}
+}
+
+// See TestRealApart and TestRealPlanAsks for what these do.
+func TestApart(t *testing.T) {
+	for want, o := range map[string]provider.Options{
+		`--settings {"useAutoModeDuringPlan":false} --session-id x`:                                                                         {},
+		`--settings {"useAutoModeDuringPlan":false,"crossSessionInbound":"refuse"} --session-id x`:                                          {Apart: true},
+		`--settings {"useAutoModeDuringPlan":false,"crossSessionInbound":"refuse"} --disallowedTools SendMessage,ListAgents --session-id x`: {Apart: true, Alone: true},
+	} {
+		if a := strings.Join(Args(o, "x"), " "); !strings.HasSuffix(a, "--permission-mode default "+want) {
+			t.Errorf("%q for %+v", a, o)
+		}
 	}
 }

@@ -92,7 +92,19 @@ func (a *App) drawHeader(c *canvas.Canvas) {
 		x := r.X + 1
 		x += c.Text(x, r.Y, r.W, theme.ClayPotSmall+" ", canvas.Style{Fg: t.Accent})
 		x += c.Text(x, r.Y, r.W, brand.Title+"  ", bold)
-		c.Text(x, r.Y, r.X+r.W-x, canvas.Truncate(where, r.X+r.W-x), muted)
+		end := r.X + r.W
+		if a.orch != nil {
+			s, loud := a.tally()
+			st := muted
+			if loud {
+				st = canvas.Style{Fg: t.Warn, Bold: true}
+			}
+			if n := canvas.Width(s); n > 0 && x+n+10 < end {
+				end -= n + 2
+				c.Text(end+1, r.Y, n, s, st)
+			}
+		}
+		c.Text(x, r.Y, end-x, canvas.Truncate(where, end-x), muted)
 		return
 	}
 	t.Mascot.Draw(c, r.X+2, r.Y+1, t.Bg, a.blink())
@@ -123,7 +135,7 @@ func (a *App) summary() string {
 // blink is true for a moment now and then while an agent works.
 func (a *App) blink() bool { return a.anyWorking() && a.frame%30 == 0 }
 
-func (p *pane) status() (string, bool) {
+func (a *App) status(p *pane) (string, bool) {
 	switch {
 	case p.needsYou():
 		return "needs you", true
@@ -131,6 +143,8 @@ func (p *pane) status() (string, bool) {
 		return "working", false
 	case p.state == idle:
 		return "", false
+	case p.role == worker && (p.state == parked || p.state == ready):
+		return a.shortState(p), false
 	case p.state == starting, p.state == waiting:
 		return "starting", false
 	case p.state == held:
@@ -151,24 +165,34 @@ func (p *pane) status() (string, bool) {
 
 func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 	k := p.look
-	focused := a.all || a.pane() == p
+	focused := a.all && p.role == member || !a.all && a.pane() == p
 	c.Fill(p.box, k.Text, k.Bg)
 	edge := canvas.Style{Fg: k.Edge, Bg: k.Bg}
 	if focused {
 		edge = canvas.Style{Fg: k.Accent, Bg: k.Bg, Bold: true}
 	}
 	c.Border(p.box, edge)
-	title, intro, body, foot := inside(p.box, p.cli)
+	in := a.parts(p)
+	title, intro, body, foot := in.title, in.intro, in.body, in.foot
 	muted := canvas.Style{Fg: k.Muted}
 
-	status, loud := p.status()
+	status, loud := a.status(p)
 	st := muted
 	if loud {
 		st = canvas.Style{Fg: p.colors.warn, Bold: true}
 	}
-	name := c.Text(title.X, title.Y, title.W, k.Glyph+" "+k.Name, canvas.Style{Fg: k.Accent, Bold: true})
-	if n := canvas.Width(status); name+n+2 <= title.W {
+	name, n := k.Glyph+" "+k.Name, canvas.Width(status)
+	if p.role == worker { // the title of a thread can be long, and what it does matters more
+		name = canvas.Truncate(name, max(12, title.W-n-2))
+	}
+	if w := c.Text(title.X, title.Y, title.W, name, canvas.Style{Fg: k.Accent, Bold: true}); w+n+2 <= title.W {
 		c.Text(title.X+title.W-n, title.Y, n, status, st)
+	}
+	for _, x := range in.links {
+		c.Line(x.r.X, x.r.Y, x.r.W, x.l)
+	}
+	if in.rule.W > 0 {
+		c.Text(in.rule.X, in.rule.Y, in.rule.W, strings.Repeat("─", in.rule.W), canvas.Style{Fg: k.Edge})
 	}
 	if intro.H > 0 {
 		k.Mascot.Draw(c, intro.X, intro.Y, k.Bg, p.state == working && a.frame%30 == 0)
@@ -208,6 +232,8 @@ func (p *pane) about() string {
 		return "Not started yet"
 	case idle, waiting, starting:
 		return "One moment"
+	case parked:
+		return "Not running"
 	}
 	if p.cli {
 		return "Its own CLI"
@@ -362,6 +388,15 @@ func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 func (a *App) card(p *pane, w int) []canvas.Line {
 	head, text, enter := "", p.why, ""
 	switch p.state {
+	case parked:
+		switch {
+		case p.th.line:
+			head, text = "In line", fmt.Sprintf("%d threads work at the same time. This one starts by itself when there is room. Esc takes it out of the line.", maxWorking)
+		case p.th.begun:
+			head, text = "Not running", "Write to it, and it goes on where it stopped."
+		default:
+			head, text = "Not started", "Write to it, and it starts with its task."
+		}
 	case waiting:
 		head, text = "Making a copy of the project", "Each agent gets its own, so they can't overwrite each other."
 	case held:
@@ -372,9 +407,15 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 		}
 		key := a.leaderName() + " "
 		head = p.Name + " has not answered for " + took(time.Since(p.since))
-		text = key + a.keyFor("restart") + " starts it again. " + key + a.keyFor("view") + " shows its own CLI, which may say what is wrong."
+		text = key + a.keyFor("restart") + " starts it again."
+		if p.role == member {
+			text += " " + key + a.keyFor("view") + " shows its own CLI, which may say what is wrong."
+		}
 	case signedOut:
-		head, enter = "Signed out", "Enter opens "+p.Name+"'s own sign-in"
+		head, enter = "Signed out", "Enter opens the sign-in of "+p.Command
+		if p.role == member {
+			enter = "Enter opens " + p.Name + "'s own sign-in"
+		}
 		if p.Login == nil {
 			enter = ""
 		}
@@ -413,6 +454,12 @@ func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 	auto := canvas.Style{Fg: p.colors.warn, Bold: true}
 	var views []canvas.Line // the longest that fits is shown
 	switch {
+	case p.role == planner:
+		views = []canvas.Line{{{Text: "only reads and plans", Style: muted}}, {{Text: "only plans", Style: muted}}}
+	case p.role == worker && p.mode == provider.Auto:
+		views = []canvas.Line{{{Text: "thread · own copy · ", Style: muted}, {Text: "auto", Style: auto}}, {{Text: "auto", Style: auto}}}
+	case p.role == worker:
+		views = []canvas.Line{{{Text: "thread · own copy · asks first", Style: muted}}, {{Text: "asks first", Style: muted}}}
 	case !p.cli && p.mode == provider.Auto:
 		views = []canvas.Line{{{Text: "built-in view · ", Style: muted}, {Text: "auto", Style: auto}}, {{Text: "auto", Style: auto}}}
 	case !p.cli:
@@ -520,6 +567,8 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 		hint = "y or n and Enter, or a message for later"
 	case !p.usable() && p.state != idle:
 		hint = enterHint
+	case p.role == worker:
+		hint = "Write to this thread"
 	}
 	c.Border(r, canvas.Style{Fg: accent, Bold: !inTile})
 	x := r.X + 2
@@ -590,28 +639,36 @@ func (a *App) drawHint(c *canvas.Canvas) {
 func (a *App) leaderKeys() (items [][2]string) {
 	p := a.pane()
 	many := len(a.panes) > 1
+	n := len(a.members())
 	add := func(when bool, key, what string) {
 		if when {
 			items = append(items, [2]string{key, what})
 		}
 	}
-	tiles := "1-" + fmt.Sprint(min(9, len(a.panes)))
-	add(many, tiles, "tile")
+	add(a.orch != nil && p != a.orch, "0", "orchestrator")
+	add(many, "1-"+fmt.Sprint(min(9, n)), "tile")
+	add(len(a.workers()) > 0, a.keyFor("threads"), "threads")
+	add(slices.ContainsFunc(a.panes, func(x *pane) bool { return x != p && x.needsYou() }), a.keyFor("waiting"), "needs you")
+	add(a.orch != nil && a.anyWorking(), a.keyFor("halt"), "stop all")
 	add(!a.roomForOne(), a.keyFor("zoom"), map[bool]string{false: "zoom tile", true: "show all"}[a.zoom])
 	add(many, a.keyFor("all"), "send to all")
 	if a.leader {
-		add(p.Start != nil && !p.cli, a.keyFor("view"), "its own CLI")
+		add(p.Start != nil && !p.cli && p.role == member, a.keyFor("view"), "its own CLI")
 		add(p.Start != nil && p.cli, a.keyFor("view"), "built-in view")
-		add(many, a.keyFor("handoff"), "hand over")
+		add(many && p.role != planner, a.keyFor("handoff"), "hand over")
 		add(p.tree != nil, a.keyFor("keep"), "keep changes")
 		add(!p.cli, a.keyFor("model"), "model")
-		add(!p.cli, a.keyFor("mode"), "ask or auto")
+		add(!p.cli && p.role == member, a.keyFor("mode"), "ask or auto")
 		add(!p.cli, a.keyFor("copy"), "copy reply")
 		add(!p.cli, a.keyFor("expand"), "more detail")
 		add(many && a.lay.how != single, "arrows", "resize")
 	}
 	ways := [][2]string{{a.keyFor("help"), "all keys"}, {a.keyFor("quit"), "quit"}}
-	if a.leader || a.lay.hint.W < 60 {
+	wide := canvas.Width(a.leaderName() + " then")
+	for _, it := range slices.Concat(items, ways) {
+		wide += 3 + canvas.Width(it[0]+" "+it[1])
+	}
+	if a.leader || a.lay.hint.W < wide {
 		// Not all of them fit. How to find the others and how to leave has to.
 		return append(ways, items...)
 	}
@@ -644,13 +701,22 @@ type stripEntry struct {
 // all of them, only their signs are shown.
 func (a *App) strip() []stripEntry {
 	line := func(short bool) []stripEntry {
-		out := make([]stripEntry, len(a.panes))
+		out := make([]stripEntry, len(a.front))
 		x := a.lay.strip.X
-		for i, p := range a.panes {
+		first := 0
+		if a.orch != nil {
+			first = a.orch.slot
+		}
+		for n := range a.front {
+			i := (first + n) % len(a.front)
 			if a.lay.panes[i].W > 0 {
 				continue
 			}
-			s, loud := p.status()
+			p, number := a.front[i], i+1
+			if p == a.orch {
+				number = 0
+			}
+			s, loud := a.status(p)
 			st := canvas.Style{Fg: a.theme.Muted}
 			if loud {
 				st = canvas.Style{Fg: a.theme.Warn, Bold: true}
@@ -663,7 +729,7 @@ func (a *App) strip() []stripEntry {
 				}
 			}
 			l := canvas.Line{
-				{Text: fmt.Sprintf("%d ", i+1), Style: canvas.Style{Fg: a.theme.Muted}},
+				{Text: fmt.Sprintf("%d ", number), Style: canvas.Style{Fg: a.theme.Muted}},
 				{Text: name, Style: canvas.Style{Fg: p.look.Accent, Bold: true}},
 				{Text: s + gap, Style: st},
 			}

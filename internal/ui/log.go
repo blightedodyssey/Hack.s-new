@@ -73,6 +73,8 @@ func (e *entry) layout(p *pane, w int) []canvas.Line {
 	switch e.Kind {
 	case "you":
 		lead("›", canvas.Style{Fg: pal.accent, Bold: true}, plainRows(e.Text, w-2, muted))
+	case "from":
+		lead("⤷", canvas.Style{Fg: pal.accent, Bold: true}, plainRows(e.Text, w-2, muted))
 	case "text":
 		lead("●", canvas.Style{Fg: pal.accent}, markdown(e.Text, w-2, pal))
 	case "tool":

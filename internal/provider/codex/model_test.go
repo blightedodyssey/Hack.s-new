@@ -118,6 +118,12 @@ func model(w http.ResponseWriter, r *http.Request) {
 // and nothing from this computer's own settings or accounts.
 func real(t *testing.T, o provider.Options) run {
 	t.Helper()
+	return realIn(t, t.TempDir(), o)
+}
+
+// realIn does it in a home folder that can have settings of the person.
+func realIn(t *testing.T, home string, o provider.Options) run {
+	t.Helper()
 	tools := os.Getenv("HARNESS_REAL_TOOLS")
 	if tools == "" {
 		t.Skip("set HARNESS_REAL_TOOLS to test against the real tools")
@@ -131,7 +137,7 @@ func real(t *testing.T, o provider.Options) run {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(model))
 	t.Cleanup(srv.Close)
-	home := t.TempDir()
+	theirs, _ := os.ReadFile(filepath.Join(home, "theirs.toml"))
 	config := `model = "gpt-5.5"
 model_provider = "test"
 [model_providers.test]
@@ -144,7 +150,7 @@ stream_max_retries = 1
 enabled = false
 [features]
 plugins = false
-`
+` + string(theirs)
 	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -3,6 +3,7 @@
 //
 //	"run ..."      asks to run the command, and ends the turn after a no
 //	"slow"         says something, then works until it is stopped
+//	"call echo {}" uses harness's own tool of this name, and repeats the answer
 //	"serve"        starts a command that goes on after the turn
 //	"crash"        writes "crashed on purpose" to its error output and ends
 //	anything else  gives a plain answer
@@ -10,6 +11,7 @@ package contracttest
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -41,7 +43,8 @@ func Run(t *testing.T, command string, start func(provider.Options) (provider.Se
 		k := &talk{T: t, mark: "CONTRACT_TEST=" + t.TempDir()}
 		s, err := start(provider.Options{
 			Command: command, Dir: t.TempDir(), Mode: provider.Ask,
-			Env: append(os.Environ(), "FAKE_PACE=0s", "FAKE_LOG=", "FAKE_SIGNED_OUT=", k.mark),
+			Env:   append(os.Environ(), "FAKE_PACE=0s", "FAKE_LOG=", "FAKE_SIGNED_OUT=", k.mark),
+			Tools: []provider.Tool{echo},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -55,6 +58,8 @@ func Run(t *testing.T, command string, start func(provider.Options) (provider.Se
 		"one end for each prompt":       (*talk).prompts,
 		"a mode is confirmed":           (*talk).modes,
 		"an answer counts once":         (*talk).answers,
+		"harness's own tool is used":    (*talk).calls,
+		"a stop takes a call back":      (*talk).stopCall,
 		"a stop ends the turn":          (*talk).stop,
 		"what goes on is told":          (*talk).goesOn,
 		"a crash is told":               (*talk).crash,
@@ -151,7 +156,7 @@ func (k *talk) rest() {
 
 func (k *talk) send(text string) {
 	k.Helper()
-	if err := k.Send(text); err != nil {
+	if err := k.Send(text, ""); err != nil {
 		k.Fatalf("%q was not sent: %v", text, err)
 	}
 }
@@ -234,6 +239,67 @@ func (k *talk) answers() {
 	k.turns(1)
 }
 
+// echo is a tool that harness could offer.
+var echo = provider.Tool{
+	Name: "echo", About: "Says it again", Schema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}}}`),
+	Title: func(args json.RawMessage) string { return "Say it again: " + string(args) },
+}
+
+func (k *talk) calls() {
+	for i, ok := range []bool{true, false} {
+		k.said = nil
+		k.send(`call echo {"text":"hi"}`)
+		c := wait[provider.Call](k)
+		var args struct{ Text string }
+		if json.Unmarshal(c.Args, &args) != nil || c.Tool != "echo" || args.Text != "hi" {
+			k.Errorf("%+v, %s", c, c.Args)
+		}
+		for _, e := range k.said {
+			if s, is := e.(provider.ToolStarted); is && s.Title != `Say it again: {"text":"hi"}` {
+				k.Errorf("the step is called %q", s.Title)
+			}
+			if a, is := e.(provider.Approval); is {
+				k.Errorf("harness decides about its own tools, and the person was asked %+v", a)
+			}
+		}
+		answer := fmt.Sprintf("answer <%d> & more", i)
+		if err := k.Result("nobody asked this", answer, ok); !errors.Is(err, provider.ErrStale) {
+			k.Errorf("a result for nothing gives %v", err)
+		}
+		if err := k.Result(c.ID, answer, ok); err != nil {
+			k.Error(err)
+		}
+		if err := k.Result(c.ID, answer, ok); !errors.Is(err, provider.ErrStale) {
+			k.Errorf("a second result gives %v", err)
+		}
+		if d := wait[provider.ToolDone](k); d.OK != ok || d.Output != answer {
+			k.Errorf("%+v", d)
+		}
+		if d := wait[provider.TextDone](k); !strings.Contains(d.Text, answer) {
+			k.Errorf("the agent got %q", d.Text)
+		}
+		wait[provider.TurnEnded](k)
+		k.turns(1)
+	}
+}
+
+func (k *talk) stopCall() {
+	k.send(`call echo {}`)
+	c := wait[provider.Call](k)
+	if err := k.Interrupt(); err != nil {
+		k.Fatal(err)
+	}
+	if e := wait[provider.Closed](k); e.ID != c.ID {
+		k.Errorf("%+v was closed, not %+v", e, c)
+	}
+	if e := wait[provider.TurnEnded](k); !e.Interrupted {
+		k.Errorf("%+v", e)
+	}
+	if err := k.Result(c.ID, "too late", true); !errors.Is(err, provider.ErrStale) {
+		k.Errorf("a late result gives %v", err)
+	}
+}
+
 func (k *talk) stop() {
 	k.send("slow")
 	wait[provider.TextDone](k)
@@ -282,7 +348,7 @@ func (k *talk) crash() {
 	if e, ok := k.said[len(k.said)-1].(provider.Exited); !ok || !strings.Contains(e.Err, "crashed on purpose") {
 		k.Errorf("the last event is not the end with the tool's own words: %#v", k.said[len(k.said)-1])
 	}
-	if err := k.Send("hello"); err == nil {
+	if err := k.Send("hello", ""); err == nil {
 		k.Error("a prompt was taken by a tool that has ended")
 	}
 }
@@ -300,7 +366,7 @@ func (k *talk) unheard(now string) {
 			k.Fatal("the stand-in did not close its input")
 		}
 	}
-	if err := k.Send("hello"); err == nil {
+	if err := k.Send("hello", ""); err == nil {
 		k.Error("the prompt went nowhere, and Send does not say so")
 	}
 	if e := wait[provider.TurnEnded](k); e.Err == "" || e.Interrupted {

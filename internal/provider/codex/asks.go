@@ -20,6 +20,7 @@ const asyncAsk = "async question"
 type pending struct {
 	id     json.RawMessage
 	method string
+	step   string // of a use of harness's own tools
 	perms  json.RawMessage
 	items  []provider.QuestionItem // of an async question
 	noAll  bool                    // "for this session" is not a valid answer
@@ -129,11 +130,11 @@ func (s *Session) replyLater(items []provider.QuestionItem, answers map[string][
 	thread, turn := s.thread, s.turns[s.thread]
 	s.mu.Unlock()
 	if turn == "" {
-		return s.Send(text)
+		return s.Send(text, "")
 	}
 	return s.call("turn/steer", map[string]any{"threadId": thread, "expectedTurnId": turn, "input": input(text)}, func(_ json.RawMessage, e string) {
 		if e != "" {
-			_ = s.Send(text) // the turn ended in this moment
+			_ = s.Send(text, "") // the turn ended in this moment
 		}
 	})
 }
@@ -203,6 +204,9 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		return
 	}
 	key := string(id)
+	if method == ownCall && s.use(id, raw) || s.o.Brief != "" && s.decline(id, method) {
+		return
+	}
 	s.mu.Lock()
 	about := s.steps[v.ItemID]
 	helper := v.ThreadID != "" && v.ThreadID != s.thread

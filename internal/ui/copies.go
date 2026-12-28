@@ -70,6 +70,8 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 		}
 	}
 	return a.errands.do(func() tea.Msg {
+		a.copying.Lock()
+		defer a.copying.Unlock()
 		m := planMsg{
 			panes: panes, there: map[*pane]place{}, had: len(have) > 0,
 			again: map[*pane]worktree.Tree{}, new: map[*pane]worktree.Tree{},
@@ -102,7 +104,7 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 			return m
 		}
 		for _, p := range todo {
-			t := worktree.Planned(root, base, config.DataDir(), id, p.Key)
+			t := worktree.Planned(root, base, config.DataDir(), id, p.tag())
 			if old, ok := have[p]; ok {
 				if old.Left() && old.Loss().Any() {
 					m.again[p] = old
@@ -130,6 +132,8 @@ func (a *App) onPlan(m planMsg) tea.Cmd {
 	a.saver.put(a.snapshot())
 	dir := a.dir
 	return a.errands.do(func() tea.Msg {
+		a.copying.Lock()
+		defer a.copying.Unlock()
 		out := copiesMsg{panes: m.panes, there: m.there, about: map[*pane]string{}, had: m.had}
 		if out.err = a.saver.wait(); out.err != nil {
 			return out
@@ -186,6 +190,9 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 		if !ok {
 			// What the session remembers stays in it, but isn't used.
 			p.old, p.tree = p.tree, nil
+			if p.role == worker {
+				p.dir = ""
+			}
 			none = append(none, p)
 			continue
 		}
@@ -197,7 +204,7 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 	}
 	lack := func(why string, dirs []string) {
 		n := len(dirs)
-		if n == 0 {
+		if n == 0 || m.panes[0].role == worker { // the tiles said so at the start
 			return
 		}
 		names := textsafe.Line(strings.Join(dirs[:min(n, 3)], ", "))
@@ -227,6 +234,8 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 		yes := p.why != "" && (!failed || p.failed)
 		p.failed = failed
 		switch {
+		case p.role == worker:
+			p.state, p.why = held, cmp.Or(m.about[p], why)+" A thread only works in a copy of its own."
 		case yes:
 			cmds = append(cmds, a.startHere(p))
 		case m.about[p] != "":
@@ -234,7 +243,7 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 		case m.had:
 			p.state, p.why = held, why+" It had a copy before. Now it would work directly in your folder."
 		case i == 0 && plain:
-			if len(a.panes) > 1 {
+			if len(a.members()) > 1 {
 				p.say(p.Name + " works directly in your folder. " + why)
 			}
 			cmds = append(cmds, a.startHere(p))
@@ -256,7 +265,7 @@ func (a *App) where() string {
 	dir := textsafe.Line(config.Short(a.dir))
 	var direct []string
 	copies, open := 0, true
-	for _, p := range a.panes {
+	for _, p := range a.members() {
 		open = open && p.state != idle && p.state != waiting
 		if p.tree != nil {
 			copies++
@@ -303,6 +312,12 @@ type freshMsg struct {
 // others go on from there after one agent's work was kept.
 func (a *App) fresh(p *pane) tea.Cmd {
 	switch {
+	case p.role == planner:
+		a.flash(onlyReads)
+		return nil
+	case p.role == worker && p.tree == nil:
+		a.flash("This thread has no copy yet. It gets a fresh one when it starts.")
+		return nil
 	case p.tree == nil:
 		a.flash(p.Name + " works in your folder itself, so it has everything already.")
 		return nil
@@ -355,7 +370,7 @@ func (a *App) onLoss(m lossMsg) {
 					out.err = err
 					return out
 				}
-				if t, out.err = worktree.Planned(t.Root, base, config.DataDir(), id, p.Key).InPlaceOf(t).Create(); out.err == nil {
+				if t, out.err = worktree.Planned(t.Root, base, config.DataDir(), id, p.tag()).InPlaceOf(t).Create(); out.err == nil {
 					out.at, out.err = placeIn(t, dir)
 				}
 				return out
@@ -375,6 +390,9 @@ func (a *App) onFresh(m freshMsg) tea.Cmd {
 		if !m.at.tree.Exists() {
 			p.state, p.why = held, "Its copy could not be made. It would work directly in your folder."
 			p.old, p.tree, p.dir = p.tree, nil, a.dir
+			if p.role == worker {
+				p.why, p.dir = "Its copy could not be made. A thread only works in a copy of its own.", ""
+			}
 			return nil
 		}
 	} else {
@@ -382,5 +400,5 @@ func (a *App) onFresh(m freshMsg) tea.Cmd {
 		p.say(p.Name + " has a fresh copy of your folder.")
 	}
 	a.save()
-	return a.start(p)
+	return tea.Batch(a.start(p), a.count(p))
 }

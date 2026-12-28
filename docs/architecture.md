@@ -1,6 +1,6 @@
 # How the parts fit
 
-harness starts the official tools and draws them. It does no agent work itself: no prompts of its own, no model calls, no tokens.
+harness starts the official tools and draws them. It does no agent work itself: no model calls and no tokens. It writes no prompts either, except in a window with an orchestrator: there it tells the agents who they are, and carries messages between them.
 
 ```
 cmd/harness                 commands, start and end of the window
@@ -34,7 +34,8 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 4. **Text from an agent is hostile.** It goes through `textsafe.Clean` before it is drawn, and through `Reveal` when it is something to approve. What is printed without a window goes through `say` in `cmd/harness`, which cleans it. That holds for names of files and folders too.
 5. **Say the mode every time.** The defaults of the tools change. Both tools have started to approve things by themselves in some versions.
 6. **Never lose work.** A copy that holds anything new is not deleted without a yes. "Keep" writes all files or none.
-7. **A question can open while the person types.** So no single key, and no sentence, answers one: only Enter does, on what is marked, and the first choice does no harm. A box that needs git opens at once and gets its choices later. They count from a moment after they came. What ends in the background never moves the keyboard to another tile.
+7. **Only the person says yes.** What one agent writes to another is information, and never an answer to a question. An agent can ask harness to start a thread, and harness asks the person.
+8. **A question can open while the person types.** So no single key, and no sentence, answers one: only Enter does, on what is marked, and the first choice does no harm. A box that needs git opens at once and gets its choices later. They count from a moment after they came. What ends in the background never moves the keyboard to another tile.
 
 ## The window
 
@@ -43,6 +44,21 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - Small files are read right there: the trusted folders, and the saved sessions and project folders for "Which project?".
 - Every start of a tool raises `pane.gen`. Messages carry it, so whatever a stopped tool still says is ignored.
 - Events are collected for 25 ms before a redraw. A clock only ticks while something moves, and the usage records are read once a minute, so an idle window uses next to no CPU.
+
+## Threads
+
+This is a prototype. [orchestrator.md](orchestrator.md) says how it is used.
+
+- A tile of the window (`pane`) has a role. A member is an agent as in every window. The planner is the orchestrator. A worker is a thread. It has everything an agent has, such as a log, questions and a copy, and shows in the place of the member that does its work. `board.go` decides which one is in front.
+- Agents use harness's own tools (`provider.Tool`). Claude Code takes them as an MCP server on the connection that is there already, Codex as dynamic tools. A use arrives as a `Call`, and `Session.Result` answers it. Nothing listens on the network, and no other program can call them.
+- `threads.go` does what a `Call` asks for, and holds all limits. `tend` runs after everything that happens in the window. It starts threads there is room for and hands on reports, so there is no timer and no loop that waits.
+- A start is a question like any other: `internal/answer` has to see all of it on the screen before a yes counts.
+- The planner gets a `Brief` in place of the tool's own instructions, and a session that can't change anything. Claude Code is only given tools that read. Codex gets a sandbox that only reads, as a profile that also forbids one file. That matters: Codex runs what a saved rule allows outside the sandbox, unless something is forbidden in it. The adapters refuse everything else without asking the person.
+- A worker that is not in its copy never starts. `start` sends it to `prepare` instead, whatever led there. It begins with the person's files, or with those of the agent that started it or that it is to review.
+- A message carries where it came from (`message.from`), and keeps what the person did not write apart (`message.others`). Those of the person go first.
+- `pane.rest` says how far the person made an agent rest: `finishing` after a no to going on, `stopped` after a stop. Both can't wake others and aren't woken. A thread's `waits` are the agents that get its report. When the person stops it, they are told instead.
+- `Options.Apart` and `Options.Alone` close the way that sessions of Claude Code have to write to each other.
+- A session with an orchestrator is saved as version 2, which an older harness refuses instead of opening half of it. Threads come back at rest and start when someone writes to them.
 
 ## Starting and ending tools
 
@@ -61,9 +77,10 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 
 - A copy starts from the project as it is, with uncommitted edits. `worktree.Start` writes those into a commit that no branch points to.
 - `Changes` is everything since the last keep, `Work` everything since the copy was made. Both store the files in git. `Waiting` only counts what `Changes` would bring, stores nothing, and is what the window asks after every turn.
+- `Give` is `Put` into another agent's copy, with a note (`Tree.Given`) of what that work was. When the project has that work as well, `Changes` compares with it instead of `Base`. Otherwise a file that the second agent put back as it was would look untouched, and the first version would stay in the project.
 - `Put` merges a change with the person's files as they are now, prepares every new file in a folder beside them, and moves them into place by renaming. It writes all or nothing.
 - `CutOffs` finds a `Put` that was stopped in the middle, by what it left: the commit with the files as they were, and its folder. A running one holds a lock on that folder. The window says it at the start, before the next keep and after a refused one, and `clean` offers to remove it.
-- After a keep, the copy's new starting point is stored under `refs/harness/base/`, so the next keep only brings what is new. The agent's commits belong to it, unless there is a file in them that did not come back in any version. Those still count.
+- After a keep, the copy's new starting point is stored under `refs/harness/base/` (and work that was put into it under `refs/harness/given/`), so the next keep only brings what is new. The agent's commits belong to it, unless there is a file in them that did not come back in any version. Those still count.
 - `Loss` says what deleting a copy would lose: files, commits, ignored files and repositories. When it can't tell, that counts as a loss, and `clean` says what it can't tell and asks. `Remove` is given the `Loss` that the person was shown, and deletes nothing when there is more by then.
 - Half a copy is never read as work, because the files it lacks would look deleted. git marks a copy that it is still making. One that is being deleted gets another name before its first file goes, and the next start or `harness clean` finishes that.
 - When only the folder of a copy is gone, `Again` makes it again with what the agent had committed or staged.
@@ -89,7 +106,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 | The messages of both connections that harness acts on, and broken ones | `internal/provider/...` |
 | The finished program, used through a terminal | `cmd/harness` |
 | Window sizes up to 260 by 90, the width in steps of 3. Random text and keys | `internal/ui` |
-| Options and settings against the real tools, and what they ask and change, with a model inside the test | `HARNESS_REAL_TOOLS`, see the README |
+| Options and settings against the real tools, what they ask and change, and an orchestrator with threads of both, with a model inside the test | `HARNESS_REAL_TOOLS`, see the README |
 
 A few rare messages of Codex are handled but have no test: a changed model or account, a plain warning, a web search, a picture it looks at, and tools that another client provides.
 

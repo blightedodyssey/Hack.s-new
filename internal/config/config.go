@@ -26,14 +26,16 @@ type Tool struct {
 
 // Config is the whole settings file.
 type Config struct {
-	Leader     string            `toml:"leader"`
-	Theme      string            `toml:"theme"` // "harness" or "omarchy"
-	Tiles      []string          `toml:"tiles"`
-	UseAPIKeys bool              `toml:"use_api_keys"`
-	Worktrees  bool              `toml:"worktrees"`
-	Projects   []string          `toml:"projects"`
-	Keys       map[string]string `toml:"keys"`
-	Tools      map[string]Tool   `toml:"tools"`
+	Leader string   `toml:"leader"`
+	Theme  string   `toml:"theme"` // "harness" or "omarchy"
+	Tiles  []string `toml:"tiles"`
+	// Orchestrator is the agent that plans in a window with an orchestrator.
+	Orchestrator string            `toml:"orchestrator"`
+	UseAPIKeys   bool              `toml:"use_api_keys"`
+	Worktrees    bool              `toml:"worktrees"`
+	Projects     []string          `toml:"projects"`
+	Keys         map[string]string `toml:"keys"`
+	Tools        map[string]Tool   `toml:"tools"`
 }
 
 // Rule is what the settings of one agent may be. The registry of agents
@@ -55,6 +57,9 @@ func Default(rules []Rule) Config {
 		Keys:     map[string]string{}, Tools: map[string]Tool{},
 	}
 	for _, r := range rules {
+		if c.Orchestrator == "" && !r.CLIOnly {
+			c.Orchestrator = r.Key
+		}
 		if r.Open {
 			c.Tiles = append(c.Tiles, r.Key)
 		}
@@ -170,6 +175,15 @@ func (c *Config) check(path string, rules []Rule) error {
 	}
 	if len(c.Tiles) == 0 {
 		return fmt.Errorf("%s: tiles is empty", path)
+	}
+	var driven []string
+	for _, r := range rules {
+		if !r.CLIOnly {
+			driven = append(driven, r.Key)
+		}
+	}
+	if !slices.Contains(driven, c.Orchestrator) {
+		return bad("orchestrator", c.Orchestrator, driven...)
 	}
 	for _, r := range rules {
 		t := c.Tools[r.Key]

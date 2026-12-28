@@ -23,7 +23,7 @@ import (
 
 // Entry is one thing in a tile's log.
 type Entry struct {
-	Kind   string    `json:"kind"` // you, text, tool, notice, error
+	Kind   string    `json:"kind"` // you, from (another agent), text, tool, notice, error
 	Text   string    `json:"text,omitempty"`
 	Output string    `json:"output,omitempty"`
 	Diff   string    `json:"diff,omitempty"`
@@ -42,18 +42,48 @@ type Tile struct {
 	Tree     *worktree.Tree `json:"tree,omitempty"`
 	Log      []Entry        `json:"log,omitempty"`
 	Waiting  []string       `json:"waiting,omitempty"` // messages that were not sent yet
+	Role     string         `json:"role,omitempty"`    // orchestrator, thread, or empty for an agent with a tile of its own
+	Thread   *Thread        `json:"thread,omitempty"`
+	News     []string       `json:"news,omitempty"` // what harness tells the agent with the next message
+}
+
+// Thread is what is remembered about an agent that another one started.
+type Thread struct {
+	ID    string `json:"id"` // also the name of its copy
+	Title string `json:"title"`
+	Task  string `json:"task"`
+	By    string `json:"by"`             // an agent's key, "orchestrator" or the id of a thread
+	From  string `json:"from,omitempty"` // whose files it begins with
+	Depth int    `json:"depth"`
+	Begun bool   `json:"begun"` // it got its task
+	Owes  bool   `json:"owes"`  // it had not reported back
+
+	Stopped bool `json:"stopped,omitempty"` // the person stopped it, so only they can let it go on
+}
+
+// Who names whose tile it is.
+func (t Tile) Who() string {
+	if t.Thread != nil {
+		return fmt.Sprintf("%s's thread %s, %s", t.Provider, t.Thread.ID, t.Thread.Title)
+	}
+	return t.Provider
 }
 
 // Empty reports whether nothing was said in the tile. What harness itself
 // notes there does not count.
 func (t Tile) Empty() bool {
-	return t.ID == "" && !t.Used && len(t.Waiting) == 0 &&
+	return t.ID == "" && !t.Used && len(t.Waiting) == 0 && t.Thread == nil &&
 		!slices.ContainsFunc(t.Log, func(e Entry) bool { return e.Kind != "notice" && e.Kind != "error" })
 }
 
-// version is the format that this harness writes. Files without a number are
-// from before there was one, and read the same.
-const version = 1
+// These are the formats that this harness writes. Only a session with an
+// orchestrator or threads gets the second one, so that an older harness still
+// opens all others. Files without a number are from before there was one, and
+// read the same.
+const (
+	version     = 1
+	withThreads = 2
+)
 
 // Session is one window of tiles in one folder.
 type Session struct {
@@ -73,6 +103,8 @@ var (
 	// The tools get their conversation id as an argument, so it must not look
 	// like an option.
 	okTalk = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
+	// A thread's copy is named after it.
+	okThread = regexp.MustCompile(`^t[1-9][0-9]{0,3}$`)
 )
 
 // New starts a session for a folder.
@@ -97,6 +129,9 @@ func (s *Session) Save() error {
 		return fmt.Errorf("the name of the folder %q can't be saved. Rename it to open this again later", s.Dir)
 	}
 	s.Version, s.Updated = version, time.Now()
+	if slices.ContainsFunc(s.Tiles, func(t Tile) bool { return t.Role != "" }) {
+		s.Version = withThreads
+	}
 	c := *s
 	c.Tiles = slices.Clone(s.Tiles)
 	for i := range c.Tiles {
@@ -145,7 +180,7 @@ func Load(id string) (*Session, error) {
 	}
 	// The number first: a newer format can differ in everything else.
 	var v struct{ Version int }
-	if err := json.Unmarshal(b, &v); err == nil && v.Version > version {
+	if err := json.Unmarshal(b, &v); err == nil && v.Version > withThreads {
 		return nil, errors.New("it was saved by a newer version of harness. Update harness to open it")
 	}
 	var s Session
@@ -163,6 +198,9 @@ func Load(id string) (*Session, error) {
 		}
 		if t.Tree != nil && !t.Tree.Below(config.DataDir()) {
 			t.Tree = nil
+		}
+		if t.Thread != nil && !okThread.MatchString(t.Thread.ID) {
+			t.Thread = nil
 		}
 	}
 	return &s, nil

@@ -73,6 +73,10 @@ type permission struct {
 	// Only this one call may be allowed.
 	NoRule    bool `json:"suppress_always_allow_rule"`
 	Unchecked bool `json:"auto_mode_unchecked"`
+	Server    struct {
+		Name   string `json:"name"`
+		Source string `json:"source"` // "sdk" is the program that started Claude Code
+	} `json:"mcp_server"`
 }
 
 // suggestion is a change of permissions that Claude Code would make for "do
@@ -103,6 +107,10 @@ func (s *Session) request(id string, raw json.RawMessage) {
 		s.p.Emit(provider.Notice{Text: provider.NoForm(e.Server, e.Message, e.URL)})
 		return
 	}
+	if r.Subtype == "mcp_message" && len(s.o.Tools) > 0 {
+		s.serve(id, raw)
+		return
+	}
 	if err != nil || r.Subtype != "can_use_tool" || r.Tool == "" || fields(r.Input) == nil {
 		// Every request must get an answer or Claude Code waits for ever.
 		_ = s.p.Write(map[string]any{"type": "control_response", "response": map[string]any{
@@ -112,6 +120,10 @@ func (s *Session) request(id string, raw json.RawMessage) {
 		return
 	}
 	p := pending{input: r.Input}
+	if s.own(r) {
+		_ = s.respond(id, map[string]any{"behavior": "allow", "updatedInput": r.Input})
+		return
+	}
 	if r.Tool == "AskUserQuestion" {
 		if items, err := questions(r.Input); err == nil {
 			s.wait(id, p)

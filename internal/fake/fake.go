@@ -21,6 +21,10 @@
 //	"form"         an MCP server wants a form filled in
 //	"signout"      reports that the account is signed out
 //	"fail"         ends with an error
+//	"call NAME {}" uses one of harness's own tools with these arguments, and
+//	               repeats what harness answered
+//
+// A thread does the first paragraph of the task that another agent gave it.
 //
 // Only the stand-in for Claude Code:
 //
@@ -83,6 +87,17 @@ func refused(name string, args []string) string {
 		}
 	}
 	return ""
+}
+
+// work is what a prompt asks for: all of it, or for a thread its task.
+func work(prompt string) string {
+	for _, mark := range []string{"\n# Task\n\n", ", who gave you your task:\n\n"} {
+		if _, s, ok := strings.Cut(prompt, mark); ok {
+			s, _, _ = strings.Cut(s, "\n\n")
+			return s
+		}
+	}
+	return prompt
 }
 
 // Main runs the stand-in and returns its exit code.

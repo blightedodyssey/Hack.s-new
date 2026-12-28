@@ -44,6 +44,9 @@ type item struct {
 			Text string `json:"text"`
 		} `json:"content"`
 	} `json:"result"`
+	Said []struct { // the same for harness's own tools
+		Text string `json:"text"`
+	} `json:"contentItems"`
 	Error struct {
 		Message string `json:"message"`
 	} `json:"error"`
@@ -158,6 +161,9 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 		s.remember(v.Item, v.TurnID)
 		s.tell()
 		if title, diff := describe(s.o.Dir, v.Item); title != "" {
+			if v.Item.Type == "dynamicToolCall" {
+				title = cmp.Or(provider.Titled(s.o.Tools, v.Item.Tool, v.Item.Arguments), title)
+			}
 			s.p.Emit(provider.ToolStarted{ID: v.Item.ID, Title: title, Diff: diff, Nested: nested || v.Item.Type == "subAgentActivity"})
 		}
 	case "item/fileChange/patchUpdated":
@@ -293,6 +299,9 @@ func (s *Session) completed(it item, turn string, nested bool) {
 	s.mu.Lock()
 	delete(s.steps, it.ID)
 	s.mu.Unlock()
+	if it.Type == "dynamicToolCall" {
+		s.unused(it.ID)
+	}
 	switch it.Type {
 	case "agentMessage":
 		if nested {
@@ -335,6 +344,9 @@ func result(it item) string {
 	var out []string
 	for _, c := range it.Result.Content {
 		out = append(out, cmp.Or(c.Text, "("+c.Type+")"))
+	}
+	for _, c := range it.Said {
+		out = append(out, c.Text)
 	}
 	if it.Error.Message != "" {
 		out = append(out, readable(it.Error.Message))

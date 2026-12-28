@@ -53,16 +53,21 @@ func (s *puppet) told() string {
 // Events ends whatever listens, because this agent says nothing by itself.
 func (s *puppet) Events() <-chan provider.Event { runtime.Goexit(); return nil }
 
-func (s *puppet) Send(t string) error { return s.note("send %s", t) }
-func (s *puppet) Interrupt() error    { return s.note("interrupt") }
+func (s *puppet) Send(t, others string) error {
+	return s.note("send %s", strings.TrimSpace(others+"\n\n"+t))
+}
+func (s *puppet) Interrupt() error { return s.note("interrupt") }
 func (s *puppet) Approve(id string, d provider.Decision) error {
 	return s.note("approve %s %d", id, d)
 }
 func (s *puppet) Reply(id string, a map[string][]string) error { return s.note("reply %s %v", id, a) }
 func (s *puppet) SetModel(m string) error                      { return s.note("model %s", m) }
 func (s *puppet) SetMode(m provider.Mode) error                { return s.note("mode %s", m) }
-func (s *puppet) ID() string                                   { return s.id }
-func (s *puppet) Close()                                       { _ = s.note("close") }
+func (s *puppet) Result(id, text string, ok bool) error {
+	return s.note("result %s %v %s", id, ok, text)
+}
+func (s *puppet) ID() string { return s.id }
+func (s *puppet) Close()     { _ = s.note("close") }
 
 type bench struct {
 	*testing.T

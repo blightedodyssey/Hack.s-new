@@ -125,7 +125,7 @@ func TestFilesThatCannotBeRead(t *testing.T) {
 		}
 	}
 	put("20250101-000000-aaaa.json", `{"dir": "/old", "tiles": [{"provider": "claude", "mode": "ask"}]}`) // before there was a number
-	put("20250101-000000-bbbb.json", `{"version": 2, "dir": {"path": "/new"}, "tiles": "others"}`)
+	put("20250101-000000-bbbb.json", `{"version": 3, "dir": {"path": "/new"}, "tiles": "others"}`)
 	put("20250101-000000-cccc.json", `{"dir": "/cut", "tiles": [{`)
 	put("20250101-000000-dddd.json", `null`)
 	put("20250101-000000-eeee.json", `{"dir": 5}`)

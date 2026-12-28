@@ -47,11 +47,19 @@ func (s *Session) change(do func(*work), end provider.TurnEnded) bool {
 }
 
 // Send gives Claude a prompt. The prompt has an id, so the result can name it.
-func (s *Session) Send(text string) error {
+//
+// Claude Code reads a file by itself when a prompt names it with an @, without
+// asking the person. It looks for that in the last part of a prompt only, so
+// what others wrote goes before it, in a part of its own.
+func (s *Session) Send(text, others string) error {
+	var content any = text
+	if others != "" {
+		content = []any{map[string]any{"type": "text", "text": others}, map[string]any{"type": "text", "text": text}}
+	}
 	id := NewID()
 	s.tasks.stopping(false)
 	s.change(func(w *work) { w.prompts = append(w.prompts, id) }, provider.TurnEnded{})
-	err := s.p.Write(map[string]any{"type": "user", "uuid": id, "message": map[string]any{"role": "user", "content": text}})
+	err := s.p.Write(map[string]any{"type": "user", "uuid": id, "message": map[string]any{"role": "user", "content": content}})
 	if err != nil {
 		s.change(func(w *work) { w.forget([]string{id}) }, provider.TurnEnded{Err: err.Error()})
 	}

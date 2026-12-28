@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -20,6 +21,10 @@ type ask struct {
 	approval *provider.Approval
 	question *provider.Question
 	gate     answer.Gate
+	// done is for a question of harness itself. It gets the answer instead of
+	// the agent.
+	done  func(provider.Decision) tea.Cmd
+	about string // what the log says it was about
 
 	scroll  int
 	visible int // rows of the body on the screen
@@ -129,12 +134,18 @@ func (a *App) answerWith(p *pane, k *ask, text string) (tea.Cmd, bool) {
 
 func (a *App) decide(p *pane, k *ask, d provider.Decision) tea.Cmd {
 	p.answered(k)
+	if d != provider.Deny {
+		a.alone = 0
+	}
 	said := map[provider.Decision]string{provider.Allow: "You said yes: ", provider.Deny: "You said no: ", provider.AllowSession: "You said yes for this session: "}[d]
-	what := k.approval.Subject
+	what := cmp.Or(k.about, k.approval.Subject)
 	if d == provider.AllowSession {
 		what = k.approval.Session
 	}
 	p.say(said + canvas.Truncate(textsafe.Line(what), 200))
+	if k.done != nil {
+		return k.done(d)
+	}
 	s := p.sess
 	if s == nil {
 		return nil
@@ -260,7 +271,13 @@ func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line) {
 	line := func(s string) string { return textsafe.Reveal(strings.ReplaceAll(s, "\n", " ")) }
 	if q := k.approval; q != nil {
 		title = wrap(canvas.Line{{Text: line(q.Question), Style: head}, {Text: count, Style: muted}}, w, 0)
-		add(hard(textsafe.Reveal(q.Subject), w, text)...)
+		if k.done == nil {
+			add(hard(textsafe.Reveal(q.Subject), w, text)...)
+		} else { // harness asks, so these are words and not a command
+			for _, l := range strings.Split(textsafe.Reveal(q.Subject), "\n") {
+				add(wrap(canvas.Line{{Text: l, Style: text}}, w, len(l)-len(strings.TrimLeft(l, " ")))...)
+			}
+		}
 		if q.Diff != "" {
 			add(diffRows(q.Diff, w, 0, pal, textsafe.Reveal)...)
 		}

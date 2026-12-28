@@ -11,6 +11,7 @@ const (
 	columns arrangement = iota
 	rows
 	single
+	circle // around the orchestrator
 )
 
 const (
@@ -80,6 +81,61 @@ func arrange(w, h, n, focus int, zoom bool, promptRows int, share []float64) lay
 		}
 	}
 	return l
+}
+
+// around puts the last tile in the centre and up to four others on its left
+// and right. The tile with the keyboard is larger. It reports false when the
+// window is too small for that.
+func around(w, h, n, focus, promptRows int, share []float64) (layout, bool) {
+	l := layout{how: circle, panes: make([]canvas.Rect, n)}
+	l.header = canvas.Rect{X: 1, Y: 0, W: w - 2, H: 1}
+	l.hint = canvas.Rect{X: 2, Y: h - 1, W: w - 4, H: 1}
+	ph := promptRows + 2
+	l.prompt = canvas.Rect{X: 1, Y: h - 1 - ph, W: w - 2, H: ph}
+	body := canvas.Rect{X: 1, Y: 1, W: w - 2, H: l.prompt.Y - 1}
+	// Which tiles are on the left, in the centre and on the right.
+	cols := [][]int{nil, {n - 1}, nil}
+	for i := range n - 1 {
+		cols[i%2*2] = append(cols[i%2*2], i)
+	}
+	if n == 2 {
+		cols = cols[:2]
+	}
+	if n < 2 || n > 5 || body.W < len(cols)*minCol+len(cols)-1 || body.H < len(cols[0])*minRow {
+		return l, false
+	}
+	var wide []float64
+	for c, in := range cols {
+		s := 0.0
+		for _, i := range in {
+			s = max(s, share[i])
+		}
+		switch {
+		case c == 1 && focus == n-1:
+			s *= 1.35
+		case focus < n-1 && focus%2*2 == c:
+			s *= 1.5
+		}
+		wide = append(wide, s)
+	}
+	x := body.X
+	for c, cw := range split(body.W-len(cols)+1, minCol, wide) {
+		var tall []float64
+		for _, i := range cols[c] {
+			s := share[i]
+			if i == focus {
+				s *= 2.2
+			}
+			tall = append(tall, s)
+		}
+		y := body.Y
+		for j, rh := range split(body.H, minRow, tall) {
+			l.panes[cols[c][j]] = canvas.Rect{X: x, Y: y, W: cw, H: rh}
+			y += rh
+		}
+		x += cw + 1
+	}
+	return l, true
 }
 
 // split divides total by share, with at least least for each.

@@ -44,6 +44,14 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 		if !p.box.Contains(e.X, e.Y) || p.box.W == 0 {
 			continue
 		}
+		if c, ok := m.(tea.MouseClickMsg); ok && c.Button == tea.MouseLeft {
+			if to := a.linkAt(p, c.X, c.Y); to != nil {
+				a.sel = selection{}
+				a.goTo(to)
+				a.picking = true
+				return nil
+			}
+		}
 		focused := i == a.focus && !a.all
 		inBody := p.body.Contains(e.X, e.Y)
 		x, y := e.X-p.body.X, e.Y-p.body.Y
@@ -109,8 +117,7 @@ func (a *App) dialogMouse(m tea.MouseMsg) tea.Cmd {
 func (a *App) stripClick(x int) tea.Cmd {
 	for i, e := range a.strip() {
 		if e.r.Contains(x, a.lay.strip.Y) {
-			a.setAll(false)
-			a.setFocus(a.focused, i)
+			a.goTo(a.front[i])
 		}
 	}
 	return nil

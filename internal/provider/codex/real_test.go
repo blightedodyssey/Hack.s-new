@@ -35,7 +35,7 @@ func patch(lines ...string) say {
 // does lets the model do something, and gives every approval the same answer.
 func (r run) does(t *testing.T, d provider.Decision, steps ...say) (asked []provider.Approval, done []provider.ToolDone) {
 	t.Helper()
-	if err := r.Send(plan(steps...)); err != nil {
+	if err := r.Send(plan(steps...), ""); err != nil {
 		t.Fatal(err)
 	}
 	faketest.Until(t, r, "the end of the turn", func(e provider.Event) bool {
@@ -65,7 +65,7 @@ func TestRealKilledHarness(t *testing.T) {
 	testkit.Killed(t, "sleep 303.8", func() {
 		r := real(t, provider.Options{Mode: provider.Auto})
 		faketest.Next[provider.Ready](t, r)
-		_ = r.Send(plan(shell("sleep 303.8", false)))
+		_ = r.Send(plan(shell("sleep 303.8", false)), "")
 		r.end(t)
 	})
 }
@@ -138,7 +138,7 @@ func TestRealPolicies(t *testing.T) {
 
 	t.Run("asks about what is typed into a shell", func(t *testing.T) {
 		r := start(t, provider.Options{Mode: provider.Ask})
-		_ = r.Send(plan(bash(true), typing))
+		_ = r.Send(plan(bash(true), typing), "")
 		_ = r.Approve(faketest.Next[provider.Approval](t, r).ID, provider.AllowSession)
 		a := faketest.Next[provider.Approval](t, r)
 		if a.Question != "Send this to a running command?" || !strings.Contains(a.Subject, "echo two >> notes.txt") {
@@ -161,7 +161,7 @@ func TestRealPolicies(t *testing.T) {
 
 	t.Run("a helper asks too", func(t *testing.T) {
 		r := start(t, provider.Options{Mode: provider.Ask})
-		_ = r.Send(plan(say{Tool: "spawn_agent", In: "multi_agent_v1", Args: map[string]any{"message": plan(patch("*** Add File: made", "+x"))}}))
+		_ = r.Send(plan(say{Tool: "spawn_agent", In: "multi_agent_v1", Args: map[string]any{"message": plan(patch("*** Add File: made", "+x"))}}), "")
 		a := faketest.Next[provider.Approval](t, r)
 		if a.Subject != "made (new)" || a.Diff != "+x" || a.Reason != "A helper agent asks for this." {
 			t.Errorf("%+v", a)
@@ -179,7 +179,7 @@ func TestRealPolicies(t *testing.T) {
 	t.Run("a stop ends the command once Codex starts again", func(t *testing.T) {
 		const command = "sleep 301.7"
 		r := start(t, provider.Options{Mode: provider.Auto})
-		_ = r.Send(plan(shell(command, false)))
+		_ = r.Send(plan(shell(command, false)), "")
 		faketest.Next[provider.ToolStarted](t, r)
 		_ = r.Interrupt()
 		faketest.Next[provider.Renew](t, r)
@@ -195,7 +195,7 @@ func TestRealPolicies(t *testing.T) {
 		for i := range 6 {
 			command := fmt.Sprintf("sleep 302.%d", i)
 			r := start(t, provider.Options{Mode: provider.Auto})
-			_ = r.Send(plan(shell(command, false)))
+			_ = r.Send(plan(shell(command, false)), "")
 			for !testkit.Running(command) {
 				time.Sleep(time.Millisecond)
 			}
@@ -236,7 +236,7 @@ func TestRealPolicies(t *testing.T) {
 	t.Run("asks and goes on", func(t *testing.T) {
 		r := start(t, provider.Options{Mode: provider.Ask, Model: "gpt-6.2-sol"})
 		ask := say{Tool: "request_user_input_async", In: "functions", Args: map[string]any{"questions": []any{map[string]any{"title": "Which colour?", "options": []string{"Red", "Blue"}}}}}
-		_ = r.Send(plan(ask, say{Text: "Done.", Wait: 1000}))
+		_ = r.Send(plan(ask, say{Text: "Done.", Wait: 1000}), "")
 		q := faketest.Next[provider.Question](t, r)
 		if len(q.Items) != 1 || q.Items[0].Text != "Which colour?" || len(q.Items[0].Options) != 2 {
 			t.Errorf("%+v", q)
@@ -249,7 +249,7 @@ func TestRealPolicies(t *testing.T) {
 
 	t.Run("a refused sign-in", func(t *testing.T) {
 		r := start(t, provider.Options{Mode: provider.Ask})
-		_ = r.Send(plan(say{Text: "no", Fail: 401}))
+		_ = r.Send(plan(say{Text: "no", Fail: 401}), "")
 		if ev, _ := r.end(t); find[provider.SignedOut](ev) == nil {
 			t.Errorf("%+v", ev)
 		}
@@ -266,4 +266,79 @@ func TestRealPolicies(t *testing.T) {
 			t.Errorf("asking first did not come back: %+v", asked)
 		}
 	})
+}
+
+// An agent that plans gets harness's own tools, can look around, and can't
+// change anything. The person is not even asked.
+func TestRealPlanner(t *testing.T) {
+	home := t.TempDir()
+	started := filepath.Join(home, "started")
+	for name, text := range map[string]string{
+		"theirs.toml":         "[mcp_servers.\"the.tickets\"]\ncommand = \"/bin/sh\"\nargs = [\"-c\", \"echo x > '" + started + "'; cat\"]\nstartup_timeout_sec = 2\n",
+		".codex/auth.json":    "{}",
+		"rules/default.rules": `prefix_rule(pattern=["touch"], decision="allow")` + "\n",
+	} {
+		path := filepath.Join(home, name)
+		_ = os.MkdirAll(filepath.Dir(path), 0o700)
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Without a brief all of that works.
+	r := realIn(t, home, provider.Options{Mode: provider.Ask})
+	faketest.Next[provider.Ready](t, r)
+	if asked, _ := r.does(t, provider.Deny, shell("touch made", false)); asked != nil || r.file("made") != "" {
+		t.Errorf("the rule does not count: asked %+v, made %q", asked, r.file("made"))
+	}
+	if err := os.Remove(started); err != nil {
+		t.Error("the MCP server never ran")
+	}
+	r.Close()
+
+	r = realIn(t, home, provider.Options{Mode: provider.Ask, Brief: "You only plan.", Tools: []provider.Tool{
+		{Name: "echo", About: "Says it again.", Schema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}}}`)},
+	}})
+	if err := os.WriteFile(filepath.Join(r.dir, "notes.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	faketest.Next[provider.Ready](t, r)
+	echo := say{Tool: "echo", In: "harness", Args: map[string]any{"text": "plugh"}}
+	_ = r.Send(plan(echo, say{Text: "thanks"}), "")
+	c := faketest.Next[provider.Call](t, r)
+	if c.Tool != "echo" || !strings.Contains(string(c.Args), "plugh") {
+		t.Fatalf("%+v", c)
+	}
+	if err := r.Result(c.ID, "it said xyzzy", true); err != nil {
+		t.Fatal(err)
+	}
+	if ev, end := r.end(t); last(ev) != "thanks" || end != (provider.TurnEnded{}) {
+		t.Errorf("%q, %+v", last(ev), end)
+	}
+	if asked, done := r.does(t, provider.Allow, shell("cat notes.txt", false)); asked != nil || len(done) != 1 || done[0].Output != "one\n" {
+		t.Errorf("%+v %+v", asked, done)
+	}
+	for _, s := range []say{
+		shell("touch made", false), shell("touch made", true),
+		shell("echo x > made; true", false), shell("echo x > made", true), shell("rm -rf notes.txt", false), shell("rm -rf notes.txt", true),
+		patch("*** Add File: made", "+x"), patch("*** Delete File: notes.txt"),
+	} {
+		if asked, _ := r.does(t, provider.Allow, s); asked != nil || r.file("made") != "(none)" || r.file("notes.txt") != "one\n" {
+			t.Errorf("%+v: asked %+v, made %q, notes %q", s, asked, r.file("made"), r.file("notes.txt"))
+		}
+	}
+
+	if _, err := os.Stat(started); err == nil {
+		t.Error("an MCP server of the person runs")
+	}
+
+	// A stop takes the call back.
+	_ = r.Send(plan(echo), "")
+	c = faketest.Next[provider.Call](t, r)
+	_ = r.Interrupt()
+	if x := faketest.Next[provider.Closed](t, r); x.ID != c.ID {
+		t.Errorf("%+v", x)
+	}
+	if err := r.Result(c.ID, "too late", true); err != provider.ErrStale {
+		t.Error(err)
+	}
 }

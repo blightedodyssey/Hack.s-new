@@ -4,7 +4,8 @@
 // this only shows its messages and passes answers on.
 //
 // codex.go starts it and tells it what the person wants, steps.go shows what
-// it does, and asks.go is about what it asks.
+// it does, asks.go is about what it asks, and own.go has the tools that
+// harness itself offers.
 package codex
 
 import (
@@ -110,9 +111,12 @@ func Start(o provider.Options) (*Session, error) {
 	s.p = p
 	p.Listen(s.message, s.ended)
 	// This only fails when Codex ended at once. Exited will say why.
-	_ = s.call("initialize", map[string]any{
-		"clientInfo": map[string]any{"name": brand.Name, "title": brand.Title, "version": brand.Version},
-	}, func(_ json.RawMessage, e string) {
+	hello := map[string]any{"clientInfo": map[string]any{"name": brand.Name, "title": brand.Title, "version": brand.Version}}
+	if len(o.Tools) > 0 {
+		// Codex calls tools of the program it was started from experimental.
+		hello["capabilities"] = map[string]any{"experimentalApi": true}
+	}
+	_ = s.call("initialize", hello, func(_ json.RawMessage, e string) {
 		if e != "" {
 			p.Emit(provider.Notice{Text: "Codex could not start: " + e, Bad: true})
 			return
@@ -199,6 +203,14 @@ func (s *Session) newest(then func(id string)) {
 }
 
 func (s *Session) open(models []provider.Model, plan, resume string) {
+	if s.o.Brief != "" {
+		s.bare(func(config map[string]any) { s.begin(models, plan, resume, config) })
+		return
+	}
+	s.begin(models, plan, resume, nil)
+}
+
+func (s *Session) begin(models []provider.Model, plan, resume string, config map[string]any) {
 	s.mu.Lock()
 	s.told = s.mode
 	r := rulesFor(s.told)
@@ -207,7 +219,15 @@ func (s *Session) open(models []provider.Model, plan, resume string) {
 	if s.o.Model != "" {
 		params["model"] = s.o.Model
 	}
+	if s.o.Brief != "" {
+		params["baseInstructions"] = s.o.Brief
+		params["config"] = config
+		delete(params, "sandbox")
+	}
 	method := "thread/start"
+	if len(s.o.Tools) > 0 && resume == "" { // Codex remembers them with the conversation
+		params["dynamicTools"] = []any{ownTools(s.o.Tools)}
+	}
 	if resume != "" {
 		method = "thread/resume"
 		params["threadId"], params["excludeTurns"] = resume, true
@@ -270,8 +290,9 @@ func (s *Session) call(method string, params any, then func(json.RawMessage, str
 	return s.p.Write(m)
 }
 
-// Send gives Codex a prompt.
-func (s *Session) Send(text string) error {
+// Send gives Codex a prompt. Codex does nothing by itself with what a prompt
+// names.
+func (s *Session) Send(text, others string) error {
 	s.mu.Lock()
 	thread, model := s.thread, s.model
 	if thread == "" {
@@ -288,8 +309,11 @@ func (s *Session) Send(text string) error {
 		box["type"] = "workspaceWrite"
 	}
 	params := map[string]any{
-		"threadId": thread, "input": input(text),
+		"threadId": thread, "input": input(others, text),
 		"approvalPolicy": approval, "approvalsReviewer": r.reviewer, "sandboxPolicy": box,
+	}
+	if s.o.Brief != "" {
+		delete(params, "sandboxPolicy") // it has its own, from the start
 	}
 	if model != "" {
 		params["model"] = model
@@ -324,8 +348,14 @@ func (s *Session) Send(text string) error {
 	return err
 }
 
-func input(text string) []any {
-	return []any{map[string]any{"type": "text", "text": text}}
+func input(texts ...string) []any {
+	var out []any
+	for _, t := range texts {
+		if t != "" {
+			out = append(out, map[string]any{"type": "text", "text": t})
+		}
+	}
+	return out
 }
 
 // started notes that Codex works on a turn. Most follow a prompt. Codex also

@@ -23,6 +23,7 @@ type state int
 
 const (
 	idle      state = iota // the folder is not open yet
+	parked                 // a thread that has not started yet, or not again
 	waiting                // for the copies of the project
 	held                   // for the person, because it would share a folder
 	starting               // the tool is loading
@@ -36,6 +37,14 @@ const (
 // pane is one tile.
 type pane struct {
 	agents.Agent
+	role role
+	th   *thread // what is special about a thread, or nil
+	slot int     // its place on the screen
+	may  bool    // the person lets it start threads without another question
+	rest rest    // the person stopped it, or keeps it from waking others
+	// news is what it should hear with its next message.
+	news []string
+
 	look    theme.Pane
 	colors  palette
 	command string // the tool, as set in the settings file
@@ -103,7 +112,7 @@ func (p *pane) palette() palette { return p.colors }
 
 // usable reports whether the tile takes messages, now or in a moment.
 func (p *pane) usable() bool {
-	return p.state == waiting || p.state == starting || p.state == ready || p.state == working
+	return p.state == parked || p.state == waiting || p.state == starting || p.state == ready || p.state == working
 }
 
 // needsYou reports whether the agent waits for the person.
@@ -134,15 +143,26 @@ type (
 		text string
 		bad  bool
 	}
+	// placedMsg says that another agent's work was put into a tile's copy.
+	placedMsg struct {
+		note noteMsg
+		tree *worktree.Tree
+	}
 )
 
 // start runs the tool in the tile's current view.
 func (a *App) start(p *pane) tea.Cmd {
+	if p.role == worker && (p.tree == nil || p.dir != p.tree.Path && !strings.HasPrefix(p.dir, p.tree.Path+"/")) {
+		return a.prepare(p) // it only works in its copy
+	}
 	p.gen++
 	p.cutOff()
 	p.why, p.bell, p.listening = "", false, false
 	p.logStart = len(p.log)
 	p.mode, p.chosen = p.nextMode(), "" // a new process begins with it
+	if p.role != member {
+		p.mode = provider.Ask
+	}
 	if _, err := exec.LookPath(p.command); err != nil {
 		p.state, p.why = missing, p.Missing
 		return nil
@@ -154,6 +174,10 @@ func (a *App) start(p *pane) tea.Cmd {
 	p.wasReady = false
 	o := provider.Options{
 		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
+		Tools: a.tools(p), Apart: a.orch != nil, Alone: p.role == worker,
+	}
+	if p.role == planner {
+		o.Brief = a.brief()
 	}
 	gen, begin := p.gen, p.Start
 	return a.errands.do(func() tea.Msg {
@@ -264,6 +288,13 @@ func (a *App) stop(p *pane) tea.Cmd {
 	a.keepID(p)
 	p.gen++
 	p.cutOff()
+	if p.role == worker {
+		p.th.halt = false
+		if p.state == working {
+			p.th.turns++
+			p.th.failed = "it was ended in the middle of its work"
+		}
+	}
 	s, t := p.sess, p.tile
 	p.sess, p.tile = nil, nil
 	done := make(chan struct{})
@@ -354,7 +385,16 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 		p.cutOff()
 		p.state, p.why = signedOut, textsafe.Line(e.Reason)
 	case provider.TurnStarted:
+		again := p.state != working && p.role != member && (p.rest == stopped || p.th != nil && p.th.off)
 		p.begin()
+		if again { // such as because a command in the background has ended
+			p.say(p.Name + " began again by itself after it was stopped, so harness stops it again.")
+			if p.th != nil {
+				p.th.halt = p.rest != stopped
+			}
+			p.stopAt = time.Now()
+			return a.sendStop(p)
+		}
 	case provider.TurnEnded:
 		return a.turnEnded(p, e)
 	case provider.Behind:
@@ -415,6 +455,8 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 		}
 	case provider.Approval:
 		return a.asked(p, &ask{id: e.ID, approval: &e})
+	case provider.Call:
+		return a.called(p, e)
 	case provider.Question:
 		return a.asked(p, &ask{id: e.ID, question: &e})
 	case provider.Forgot:
@@ -426,7 +468,11 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 			p.say(p.Name + " no longer needs an answer.")
 		}
 	case provider.Limits:
-		p.limits, p.limitsAt, p.limitsOld = e.Windows, time.Now(), false
+		for _, x := range a.panes { // the limits are those of the plan
+			if x == p || a.orch != nil && x.Key == p.Key {
+				x.limits, x.limitsAt, x.limitsOld = e.Windows, time.Now(), false
+			}
+		}
 	case provider.Notice:
 		if e.Bad {
 			p.fail(e.Text)
@@ -444,6 +490,10 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 		}
 	case provider.ModeChanged:
 		p.mode = e.Mode
+		if p.role != member && e.Mode != provider.Ask {
+			p.fail(p.Name + " was no longer in the mode that asks first, so harness starts it again.")
+			return a.again(p)
+		}
 		if e.Mode == p.chosen || e.Refused != "" {
 			p.chosen = ""
 		}
@@ -518,12 +568,38 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 	if p.state == working {
 		p.state = ready
 	}
+	halted := false // by another agent
+	if th := p.th; th != nil {
+		th.turns++
+		th.last, th.failed = time.Since(p.since), e.Err
+		if e.Interrupted {
+			th.failed = wasStopped
+		}
+		th.wait(th.later...)
+		th.later, halted, th.halt = nil, th.halt, false
+	}
+	if e.Interrupted || e.Err != "" {
+		// What other agents sent waits with the rest, for the same reasons.
+		for _, m := range p.takeBack() {
+			a.tell(p, m.others)
+		}
+	}
+	var rest tea.Cmd
 	switch {
 	case e.Interrupted:
 		p.say("Stopped.")
 		a.unqueue(p)
+		if !halted {
+			a.hold(p)
+		}
+		if p.role != member && len(p.behind) > 0 {
+			rest = a.sendStop(p) // the first stop was for the turn, this one is for what earlier turns left running
+		}
 	case e.Err != "" && p.state != signedOut:
 		p.fail(e.Err)
+		if p.role != worker {
+			p.rest = max(p.rest, finishing) // each report would fail as well
+		}
 		// What waited may build on this turn. And when a limit is used up,
 		// each of the messages would fail as well.
 		a.unqueue(p)
@@ -533,27 +609,31 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 		return tea.Batch(a.startedAgain(p), a.count(p))
 	}
 	if e.Interrupted || p.state != ready {
-		return a.count(p)
+		return tea.Batch(rest, a.count(p))
 	}
-	if !a.focused && len(p.queue) == 0 {
+	if !a.focused && len(p.queue) == 0 && !a.goesOn(p) {
 		return tea.Batch(a.count(p), ring())
 	}
 	return tea.Batch(a.next(p), a.count(p))
 }
 
-// unqueue puts messages that were not sent back in the prompt.
+// unqueue puts messages that were not sent back in the prompt. Those of other
+// agents stay.
 func (a *App) unqueue(p *pane) {
-	if len(p.queue) == 0 {
-		return
-	}
 	var text []string
-	for _, m := range p.queue {
+	p.queue = slices.DeleteFunc(p.queue, func(m message) bool {
+		if m.from != nil {
+			return false
+		}
 		text = append(text, m.text)
 		if m.gift != nil {
 			p.gift = m.gift
 		}
+		return true
+	})
+	if len(text) == 0 {
+		return
 	}
-	p.queue = nil
 	all := strings.Join(text, "\n\n")
 	if a.pane() == p && !a.all && a.edit.Empty() && !a.edit.secret {
 		a.edit.Set(all)
@@ -570,7 +650,11 @@ func ring() tea.Cmd { return tea.Raw("\a") }
 // message is a prompt: what the log shows, and what the agent gets.
 type message struct {
 	shown, text string
+	others      string // what other agents wrote, see provider.Session.Send
 	gift        *gift
+	from        *pane // the agent that sent it, or nil for the person
+	task        bool  // the first message to a thread
+	report      bool  // what a thread did
 }
 
 // next sends a message that waited for the agent to be ready.
@@ -579,20 +663,43 @@ func (a *App) next(p *pane) tea.Cmd {
 		return nil
 	}
 	m := p.queue[0]
+	if m.from != nil && !a.room(p) {
+		return nil
+	}
 	p.queue = p.queue[1:]
+	for m.from != nil && m.gift == nil && len(p.queue) > 0 && p.queue[0].from != nil && p.queue[0].gift == nil {
+		// Reports that came while it was busy go together.
+		m.shown += "\n\n" + p.queue[0].shown
+		m.others += "\n\n" + p.queue[0].others
+		p.queue = p.queue[1:]
+	}
 	return a.send(p, m)
 }
 
 // send gives the agent a prompt now.
 func (a *App) send(p *pane, m message) tea.Cmd {
-	p.add("you", "", m.shown)
+	if m.from != nil {
+		p.add("from", "", m.shown)
+		a.alone++
+	} else {
+		p.add("you", "", m.shown)
+		p.rest = active
+	}
+	if p.role == worker {
+		p.th.begun, p.th.later = true, nil
+		p.th.off = p.th.off && m.from != nil
+	}
+	if len(p.news) > 0 {
+		news := "What happened since your last message, from harness:\n\n" + strings.Join(p.news, "\n\n")
+		m.others, p.news = strings.TrimSpace(news+"\n\n"+m.others), nil
+	}
 	p.scroll = 0
 	p.begin()
 	a.save()
 	s, g := p.sess, m.gift
 	if g == nil {
 		return func() tea.Msg {
-			if err := s.Send(m.text); err != nil {
+			if err := s.Send(m.text, m.others); err != nil {
 				return noteMsg{p, "This was not sent: " + err.Error(), true}
 			}
 			return nil
@@ -605,16 +712,20 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 	}
 	return a.errands.do(func() tea.Msg {
 		placed := g.place(to)
-		if err := s.Send(m.text + "\n\n" + g.words(placed)); err != nil {
-			return noteMsg{p, "This was not sent: " + err.Error(), true}
+		err := s.Send(m.text, strings.TrimSpace(m.others+"\n\n"+g.words(placed)))
+		note := noteMsg{p, g.name + "'s files are in " + p.Name + "'s copy now.", false}
+		if err != nil {
+			note = noteMsg{p, "This was not sent: " + err.Error(), true}
 		}
 		switch {
 		case placed:
-			return noteMsg{p, g.name + "'s files are in " + p.Name + "'s copy now.", false}
-		case !g.change.Empty():
-			return noteMsg{p, p.Name + " got " + g.name + "'s changes as text, because they don't fit where it works.", false}
+			return placedMsg{note, to}
+		case err == nil && !g.change.Empty():
+			note.text = p.Name + " got " + g.name + "'s changes as text, because they don't fit where it works."
+		case err == nil:
+			return nil
 		}
-		return nil
+		return note
 	})
 }
 
@@ -626,6 +737,9 @@ func (p *pane) noSession(said string) bool {
 func (a *App) exited(p *pane, why string) tea.Cmd {
 	why = strings.TrimSpace(textsafe.Clean(why))
 	p.cutOff()
+	if p.th != nil {
+		p.th.halt = false
+	}
 	a.keepID(p)
 	p.sess = nil
 	if p.state == signedOut {
