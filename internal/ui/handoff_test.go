@@ -350,7 +350,8 @@ func TestWhatAToolReadsAndRuns(t *testing.T) {
 		"a script behind two links":   {there: []string{".claude/settings.json", runsIt, "run.sh", "> one/x", "one", "> two", "two/x", "echo"}, change: []string{"two/x", "echo 2", "two/y", "echo"}, want: "two/x"},
 		"links that go round":         {there: []string{".claude/settings.json", runsIt, "run.sh", "> b", "b", "> run.sh"}, change: []string{"x", "x"}},
 		"a folder that is run":        {there: []string{".claude/settings.json", runsTool, "tool/__main__.py", "1", "tool/data.txt", "1"}, change: []string{"tool/__main__.py", "2", "tool/data.txt", "2"}, want: "tool/__main__.py"},
-		"in the folder it is started": {sub: "sub", there: []string{"sub/.claude/settings.json", runsIt, "sub/run.sh", "echo"}, change: []string{"sub/run.sh", "echo 2", "run.sh", "echo"}, want: "sub/run.sh"},
+		"go run":                      {there: []string{".claude/settings.json", `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"go run ./x"}]}]}}`, "x/a.go", "1"}, change: []string{"x/a.go", "2", "x/y/a.go", "2"}, want: "x/a.go"},
+		"in the folder it is started": {sub: "sub", there: []string{"sub/.claude/settings.json", runsIt, "sub/run.sh", "echo"}, change: []string{"sub/run.sh", "echo 2", "sub/own", "x"}, want: "sub/run.sh"},
 		"from a folder above":         {sub: "sub", there: []string{".claude/settings.json", runsIt, "sub/run.sh", "echo"}, change: []string{"sub/run.sh", "echo 2", "own", "x"}, want: "sub/run.sh"},
 	} {
 		t.Run(name, func(t *testing.T) {
