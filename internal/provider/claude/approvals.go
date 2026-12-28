@@ -29,7 +29,7 @@ func (s *Session) respond(id string, body map[string]any) error {
 	}})
 }
 
-// refuse answers a request that harness can't put before the person. Every
+// refuse answers a request that Potluck can't put before the person. Every
 // request must get an answer or Claude Code waits for ever.
 func (s *Session) refuse(id, why string) {
 	_ = s.p.Write(map[string]any{"type": "control_response", "response": map[string]any{
@@ -100,7 +100,7 @@ type rule struct {
 func (s *Session) request(id string, raw json.RawMessage) {
 	if _, twice := s.take(id); twice {
 		// A yes to the one could count for the other, so both get a no.
-		const why = "harness got two requests with this id"
+		const why = "Potluck got two requests with this id"
 		s.refuse(id, why)
 		s.refuse(id, why)
 		s.p.Emit(provider.Closed{ID: id})
@@ -121,7 +121,7 @@ func (s *Session) request(id string, raw json.RawMessage) {
 		return
 	}
 	if err != nil || r.Subtype != "can_use_tool" || r.Tool == "" || fields(r.Input) == nil {
-		s.refuse(id, "harness does not support this request")
+		s.refuse(id, "Potluck does not support this request")
 		s.p.Emit(provider.Notice{Text: provider.NotShown("Claude Code", r.Subtype)})
 		return
 	}

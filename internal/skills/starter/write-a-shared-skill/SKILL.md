@@ -16,4 +16,4 @@ Make a folder with this in the project, not in the agents' own folders:
 6. In SKILL.md write the call with its full path, `bash ~/.agents/skills/<name>/scripts/<script>.sh`, what it prints, and when to stop. Under 30 lines.
 7. Leave out `allowed-tools`, `hooks`, commands that run when the skill is loaded, and files named with an @ before them. They are not shared, or stop the skill from being added.
 
-Run the script once and show the person its output. Then ask them to run `harness skills add <folder>` themselves. They see all of it before it is shared.
+Run the script once and show the person its output. Then ask them to run `potluck skills add <folder>` themselves. They see all of it before it is shared.

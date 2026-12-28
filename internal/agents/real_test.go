@@ -17,19 +17,19 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/theme"
 )
 
-// These tests ask the real tools whether they still take what harness gives
+// These tests ask the real tools whether they still take what Potluck gives
 // them. They need no account and send no prompt. Run them after an update:
 //
-//	HARNESS_REAL_TOOLS=path go test -count=1 ./internal/agents
+//	POTLUCK_REAL_TOOLS=path go test -count=1 ./internal/agents
 //
 // The path is a folder with the real tools, or "PATH" to use the installed
 // ones. Without -count=1, Go repeats an old result, because it does not notice
 // that a tool has changed.
 func realTool(t *testing.T, name string) (path string) {
 	t.Helper()
-	dir := os.Getenv("HARNESS_REAL_TOOLS")
+	dir := os.Getenv("POTLUCK_REAL_TOOLS")
 	if dir == "" {
-		t.Skip("set HARNESS_REAL_TOOLS to test against the real tools")
+		t.Skip("set POTLUCK_REAL_TOOLS to test against the real tools")
 	}
 	path = filepath.Join(dir, name)
 	if dir == "PATH" {
@@ -83,7 +83,7 @@ func TestRealToolsTakeOurOptions(t *testing.T) {
 	}
 	for _, a := range All {
 		if a.Start == nil {
-			continue // harness must not run this one by itself, not even here
+			continue // Potluck must not run this one by itself, not even here
 		}
 		t.Run(a.Key, func(t *testing.T) {
 			run := real(t, a.Command)
@@ -103,7 +103,7 @@ func TestRealToolsTakeOurOptions(t *testing.T) {
 				check(args)
 			}
 			check(a.Has("files"))
-			// harness takes a failure for "there is none".
+			// Potluck takes a failure for "there is none".
 			if out, err := run(a.Has("files")...); err == nil {
 				t.Errorf("%s says it has a server that is not there: %s", a.Command, out)
 			}
@@ -151,7 +151,7 @@ func TestRealCodexStarts(t *testing.T) {
 	}
 }
 
-// When a conversation is gone, harness starts a new one. It knows this only
+// When a conversation is gone, Potluck starts a new one. It knows this only
 // from the words of the tool.
 func TestRealToolsSayAConversationIsGone(t *testing.T) {
 	const nobody = "3f1c1a52-5c1e-4a53-9a43-5e0f4a3a0c11"

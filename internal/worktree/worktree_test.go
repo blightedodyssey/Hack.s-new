@@ -161,7 +161,7 @@ func TestSparseCheckout(t *testing.T) {
 
 func TestPlannedIsWhatCreateMakes(t *testing.T) {
 	t.Parallel()
-	for _, branch := range []string{"", "harness"} {
+	for _, branch := range []string{"", "potluck"} {
 		root := project(t)
 		if branch != "" {
 			run(t, root, "branch", branch)
@@ -170,7 +170,7 @@ func TestPlannedIsWhatCreateMakes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// git follows links in the name of the folder, so harness has to.
+		// git follows links in the name of the folder, so Potluck has to.
 		data, there := t.TempDir(), filepath.Join(t.TempDir(), "data")
 		if err := os.Symlink(data, there); err != nil {
 			t.Fatal(err)
@@ -193,7 +193,7 @@ func TestPlannedIsWhatCreateMakes(t *testing.T) {
 		if err := tr.Remove(Loss{}); err != nil {
 			t.Error(err)
 		}
-		if out := run(t, root, "for-each-ref", "refs/heads"); strings.Contains(out, session) || branch != "" && !strings.Contains(out, "refs/heads/harness\n") {
+		if out := run(t, root, "for-each-ref", "refs/heads"); strings.Contains(out, session) || branch != "" && !strings.Contains(out, "refs/heads/potluck\n") {
 			t.Errorf("%s", out)
 		}
 	}
@@ -418,7 +418,7 @@ func TestRenamedHome(t *testing.T) {
 func TestCopiesBehindALink(t *testing.T) {
 	t.Parallel()
 	for _, moved := range []string{"", "worktrees"} {
-		root, data := project(t), filepath.Join(t.TempDir(), "harness")
+		root, data := project(t), filepath.Join(t.TempDir(), "potluck")
 		base, err := Start(root)
 		if err != nil {
 			t.Fatal(err)
@@ -658,7 +658,7 @@ func TestAtTheSameTime(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if out := run(t, root, "for-each-ref") + run(t, root, "worktree", "list"); strings.Contains(out, "harness") {
+	if out := run(t, root, "for-each-ref") + run(t, root, "worktree", "list"); strings.Contains(out, "potluck") {
 		t.Errorf("left behind:\n%s", out)
 	}
 }
@@ -696,14 +696,14 @@ exec '`+git+`' "$@"
 	if err := tr.Remove(Loss{}); err != nil {
 		t.Fatal(err)
 	}
-	// A copy is made twice and removed once, and its branch is deleted. harness
+	// A copy is made twice and removed once, and its branch is deleted. Potluck
 	// looks for the branch in the list then, and before the first time.
 	if log := get(t, bin, "log"); strings.Contains(log, "not held") || strings.Count(log, "looked\n") != 6 {
 		t.Error(log)
 	}
 }
 
-// harness and its git were killed while they made the folder of a copy again,
+// Potluck and its git were killed while they made the folder of a copy again,
 // before any file was written. The files come the next time, and don't count as
 // deleted.
 func TestAgainAfterACutOff(t *testing.T) {
@@ -798,7 +798,7 @@ func TestKnown(t *testing.T) {
 	}
 }
 
-// Agents can make copies too, and they land beside those of harness.
+// Agents can make copies too, and they land beside those of Potluck.
 func TestStrayOfAnAgent(t *testing.T) {
 	t.Parallel()
 	root := project(t)

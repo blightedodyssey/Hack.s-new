@@ -50,7 +50,7 @@ func TestCutOffKeep(t *testing.T) {
 	clean(t, now)
 }
 
-// While a keep runs, nothing is said about it, and harness does not end in
+// While a keep runs, nothing is said about it, and Potluck does not end in
 // the middle of it.
 func TestRunningKeep(t *testing.T) {
 	main := project(t)
@@ -65,7 +65,7 @@ func TestRunningKeep(t *testing.T) {
 			}
 		}
 		if writing.TryLock() {
-			t.Error("harness could end now")
+			t.Error("Potluck could end now")
 		}
 	}
 	for i, root := range roots {
@@ -78,12 +78,12 @@ func TestRunningKeep(t *testing.T) {
 		}
 	}
 	if !writing.TryLock() {
-		t.Error("harness can't end after the keep")
+		t.Error("Potluck can't end after the keep")
 	}
 	writing.Unlock()
 }
 
-// begin prepares a keep. Then kill does what the system does when harness is
+// begin prepares a keep. Then kill does what the system does when Potluck is
 // killed.
 func begin(t *testing.T, root string) (s *swap, kill func()) {
 	t.Helper()

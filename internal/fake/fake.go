@@ -1,6 +1,6 @@
 // Package fake plays the official tools in tests and demos. It speaks the
 // same messages as the real ones (Claude Code 2.1.341 and Codex 0.175.0, as
-// recorded while harness was written) and does what the prompt says:
+// recorded while Potluck was written) and does what the prompt says:
 //
 //	"run ..."      asks to run a command
 //	"edit"         asks to change notes.txt, and changes it

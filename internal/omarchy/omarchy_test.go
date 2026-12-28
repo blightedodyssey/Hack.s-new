@@ -74,7 +74,7 @@ func TestMenuEdit(t *testing.T) {
 		}
 		got, _ := os.ReadFile(MenuPath())
 		m, err := parseMenu(string(got))
-		if err != nil || !strings.Contains(string(m["harness"]), launch) {
+		if err != nil || !strings.Contains(string(m["potluck"]), launch) {
 			t.Errorf("%q became %q: %v", before, got, err)
 		}
 		for _, l := range strings.Split(before, "\n") {
@@ -106,23 +106,23 @@ func TestBindingEdit(t *testing.T) {
 	if _, _, err := BindingEdit(""); err == nil {
 		t.Error("made up a bindings file")
 	}
-	write(t, BindingsPath(), "-- o.bind(\"SUPER + SHIFT + H\", \"Old\", \"x\")\no.bind(\"SUPER + CTRL + H\", \"Mine\", \"y\")\n")
-	e, key, err := BindingEdit("SUPER + SHIFT + H      → Something")
-	if err != nil || key != "SUPER + ALT + H" {
+	write(t, BindingsPath(), "-- o.bind(\"SUPER + SHIFT + P\", \"Old\", \"x\")\no.bind(\"SUPER + CTRL + P\", \"Mine\", \"y\")\n")
+	e, key, err := BindingEdit("SUPER + SHIFT + P      → Something")
+	if err != nil || key != "SUPER + ALT + P" {
 		t.Fatalf("%q %v", key, err)
 	}
 	write(t, BindingsPath(), "changed meanwhile\n")
 	if _, err := e.Apply(); err == nil {
 		t.Error("overwrote a change made in the meantime")
 	}
-	if e, key, _ = BindingEdit(""); key != "SUPER + SHIFT + H" {
+	if e, key, _ = BindingEdit(""); key != "SUPER + SHIFT + P" {
 		t.Error(key)
 	}
 	if _, err := e.Apply(); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(BindingsPath())
-	if !strings.HasPrefix(string(b), "changed meanwhile\n") || !strings.Contains(string(b), `o.bind("SUPER + SHIFT + H", "Harness", "omarchy-launch-or-focus-tui harness")`) {
+	if !strings.HasPrefix(string(b), "changed meanwhile\n") || !strings.Contains(string(b), `o.bind("SUPER + SHIFT + P", "Potluck", "omarchy-launch-or-focus-tui potluck")`) {
 		t.Errorf("%s", b)
 	}
 	if e, _, err := BindingEdit(""); e != nil || err != nil {
@@ -209,7 +209,7 @@ func TestUndo(t *testing.T) {
 	// The person changed things around the lines in the meantime.
 	setup()
 	write(t, MenuPath(), strings.Replace(read(MenuPath()), "\n}\n", ",\n  \"more\": {\"label\": \"More\"}\n}\n", 1))
-	write(t, BindingsPath(), strings.Replace(read(BindingsPath()), "SUPER + SHIFT + H", "SUPER + F9", 1)+"more()\n")
+	write(t, BindingsPath(), strings.Replace(read(BindingsPath()), "SUPER + SHIFT + P", "SUPER + F9", 1)+"more()\n")
 	undo(2)
 	m, err := parseMenu(read(MenuPath()))
 	if err != nil || len(m) != 2 || m["notes"] == nil || m["more"] == nil {
@@ -220,7 +220,7 @@ func TestUndo(t *testing.T) {
 	}
 
 	// An entry spread over several lines can't be taken out by the line.
-	write(t, MenuPath(), "{\n  // "+mark+"\n  \"harness\": {\n    \"label\": \"x\"\n  }\n}\n")
+	write(t, MenuPath(), "{\n  // "+mark+"\n  \"potluck\": {\n    \"label\": \"x\"\n  }\n}\n")
 	if edits, err := Undo(); len(edits) != 0 || err == nil {
 		t.Errorf("%v %v", edits, err)
 	}

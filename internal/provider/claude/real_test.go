@@ -142,11 +142,11 @@ func (m *model) answer(w http.ResponseWriter, r *http.Request) {
 
 // realClaude starts the real Claude Code with a model that this test plays. It
 // needs no account: the key is made up, and nothing goes to Anthropic. See
-// internal/agents/real_test.go for HARNESS_REAL_TOOLS.
+// internal/agents/real_test.go for POTLUCK_REAL_TOOLS.
 func realClaude(t *testing.T) (run, *model) {
-	dir := os.Getenv("HARNESS_REAL_TOOLS")
+	dir := os.Getenv("POTLUCK_REAL_TOOLS")
 	if dir == "" {
-		t.Skip("set HARNESS_REAL_TOOLS to test against the real tools")
+		t.Skip("set POTLUCK_REAL_TOOLS to test against the real tools")
 	}
 	path := "claude"
 	if dir != "PATH" {
@@ -364,8 +364,8 @@ func TestRealStopEndsCommands(t *testing.T) {
 	}
 }
 
-// Claude Code alone would finish its turn when harness was killed.
-func TestRealKilledHarness(t *testing.T) {
+// Claude Code alone would finish its turn when Potluck was killed.
+func TestRealKilledPotluck(t *testing.T) {
 	const command = "timeout 303.7 tail -f /dev/null"
 	testkit.Killed(t, command, func() {
 		r, m := realClaude(t)

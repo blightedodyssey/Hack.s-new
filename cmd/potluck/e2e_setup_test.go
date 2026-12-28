@@ -10,7 +10,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/config"
 )
 
-// installed puts harness itself where the shell finds it.
+// installed puts Potluck itself where the shell finds it.
 func (w *world) installed() *world {
 	w.first(filepath.Dir(w.binary))
 	return w
@@ -22,7 +22,7 @@ func (w *world) omarchy() (menu, keys string) {
 	bin := filepath.Join(w.home, "omarchy-bin")
 	w.program(filepath.Join(bin, "omarchy-launch-or-focus-tui"), "")
 	w.program(filepath.Join(bin, "omarchy-version"), "echo 4.6.3")
-	w.program(filepath.Join(bin, "omarchy"), "echo 'SUPER + SHIFT + H      → Something else'")
+	w.program(filepath.Join(bin, "omarchy"), "echo 'SUPER + SHIFT + P      → Something else'")
 	w.first(bin)
 	return filepath.Join(w.home, ".config/omarchy/extensions/omarchy-menu.jsonc"), filepath.Join(w.home, ".config/hypr/bindings.lua")
 }
@@ -57,15 +57,15 @@ func hasNot(t *testing.T, out string, not ...string) {
 
 const (
 	fine  = "\nNothing is missing.\n"
-	ready = "\nAll is ready. Go to a project and type: harness\n"
+	ready = "\nAll is ready. Go to a project and type: potluck\n"
 )
 
 func TestStatus(t *testing.T) {
 	w := newWorld(t).project().installed()
 	out := w.command("status")
-	has(t, out, "xterm-256color, 24-bit color", "claude, 2.1.358\n", "codex, 0.180.0\n", "harness does not ask it if you are signed in. Its own CLI shows that.", "Omarchy      Not found.", fine)
+	has(t, out, "xterm-256color, 24-bit color", "claude, 2.1.358\n", "codex, 0.180.0\n", "Potluck does not ask it if you are signed in. Its own CLI shows that.", "Omarchy      Not found.", fine)
 	if a := w.sent("agy.args"); a != "" {
-		t.Errorf("harness ran Antigravity's CLI by itself: %s", a)
+		t.Errorf("Potluck ran Antigravity's CLI by itself: %s", a)
 	}
 
 	bin := func(name, script string) string {
@@ -77,7 +77,7 @@ func TestStatus(t *testing.T) {
 	if err := os.MkdirAll(link, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(w.binary, filepath.Join(link, "harness")); err != nil {
+	if err := os.Symlink(w.binary, filepath.Join(link, "potluck")); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
@@ -85,13 +85,13 @@ func TestStatus(t *testing.T) {
 		want, not []string
 	}{
 		{"COLORTERM=", []string{"without 24-bit color", "1. Use a terminal with 24-bit color"}, nil},
-		{"NO_COLOR=1", []string{"NO_COLOR is set, so harness shows no colors.", "1. Take NO_COLOR out"}, []string{"Use a terminal"}},
+		{"NO_COLOR=1", []string{"NO_COLOR is set, so Potluck shows no colors.", "1. Take NO_COLOR out"}, []string{"Use a terminal"}},
 		{"NO_COLOR=", []string{"24-bit color", fine}, nil},
-		{"FAKE_VERSION=1.2.3", []string{"1.2.3. That is older than anything harness was tested with", "1.2.3. harness was last tested with 0.180.0", "1. Update Claude's tool."}, nil},
+		{"FAKE_VERSION=1.2.3", []string{"1.2.3. That is older than anything Potluck was tested with", "1.2.3. Potluck was last tested with 0.180.0", "1. Update Claude's tool."}, nil},
 		{"FAKE_VERSION=none", []string{"It does not say its version"}, nil},
 		{"PATH=" + system, []string{"Its folder is not in your PATH.", "1. Add ", "not installed", "Install Codex", "omarchy install ai cli agy"}, nil},
 		{"PATH=" + link + "/:" + system, []string{"not installed"}, []string{"PATH", "another one"}},
-		{bin("harness", "exit 1"), []string{"The menu and the shell start another one: ~/"}, []string{"PATH"}},
+		{bin("potluck", "exit 1"), []string{"The menu and the shell start another one: ~/"}, []string{"PATH"}},
 		{bin("git", "echo git version 2.39.5"), []string{"git          2.39.5, which is too old", "Update git to 2.40 or newer."}, nil},
 		{bin("git", "exit 1"), []string{"git          it ended with an error, so the agents may get no copies", "Try: git --version"}, nil},
 		{bin("git", "exec nothing-has-this-name"), []string{"git          it does not run: exit status 127", "Try: git --version"}, nil},
@@ -104,21 +104,21 @@ func TestStatus(t *testing.T) {
 }
 
 // Broken settings are no reason to say nothing else. A mistake in the keys is
-// one too: harness does not start with it. People show this to others who help
+// one too: Potluck does not start with it. People show this to others who help
 // them, so it never names their home folder.
 func TestStatusWithBrokenSettings(t *testing.T) {
 	for text, why := range map[string]string{
 		"[keys]\nzoom = \"tab\"\n": "uses the key tab for both",
-		"nope = 1\n":               "~/.config/harness/config.toml: there is no setting called \"nope\"",
-		"leader = 5\n":             "~/.config/harness/config.toml: ",
-		"":                         "~/.config/harness/config.toml: is a directory",
+		"nope = 1\n":               "~/.config/potluck/config.toml: there is no setting called \"nope\"",
+		"leader = 5\n":             "~/.config/potluck/config.toml: ",
+		"":                         "~/.config/potluck/config.toml: is a directory",
 	} {
 		w := newWorldIn(t).project().installed().config("tiles = [\"claude\"]\n[tools.claude]\ncommand = \"/nowhere/claude\"\n" + text)
 		if !strings.HasPrefix(text, "[") {
 			w.config(text)
 		}
 		if text == "" {
-			file := filepath.Join(w.home, ".config", "harness", "config.toml")
+			file := filepath.Join(w.home, ".config", "potluck", "config.toml")
 			if err := errors.Join(os.Remove(file), os.Mkdir(file, 0o700)); err != nil {
 				t.Fatal(err)
 			}
@@ -175,12 +175,12 @@ func TestStatusCountsCopies(t *testing.T) {
 	one := func() {
 		t.Helper()
 		out := w.command("status")
-		has(t, out, "Copies       1 kept from earlier sessions", "harness clean")
+		has(t, out, "Copies       1 kept from earlier sessions", "potluck clean")
 		hasNot(t, out, "my-app", w.home)
 	}
 	one()
 
-	files, _ := filepath.Glob(filepath.Join(w.home, ".local/share/harness/sessions/*.json"))
+	files, _ := filepath.Glob(filepath.Join(w.home, ".local/share/potluck/sessions/*.json"))
 	if len(files) != 1 {
 		t.Fatalf("%v", files)
 	}
@@ -198,7 +198,7 @@ func TestStatusCountsCopies(t *testing.T) {
 	// Its copy is still there when the session can't be read.
 	w.put(files[0], "{ half")
 	one()
-	has(t, w.command("status"), "Saved sessions that can't be read: 1. harness sessions names them.")
+	has(t, w.command("status"), "Saved sessions that can't be read: 1. potluck sessions names them.")
 }
 
 func TestStatusOnOmarchy(t *testing.T) {
@@ -207,22 +207,22 @@ func TestStatusOnOmarchy(t *testing.T) {
 	w.put(menu, "{ broken")
 	out := w.command("status")
 	has(t, out, "Omarchy      4.6.3, without a menu entry and a shortcut\n",
-		"1. Look at why harness setup can't add a menu entry: ~/.config/omarchy/extensions/omarchy-menu.jsonc can't be read as it is: ",
-		"2. Look at why harness setup can't add a shortcut: open ~/.config/hypr/bindings.lua: no such file")
+		"1. Look at why potluck setup can't add a menu entry: ~/.config/omarchy/extensions/omarchy-menu.jsonc can't be read as it is: ",
+		"2. Look at why potluck setup can't add a shortcut: open ~/.config/hypr/bindings.lua: no such file")
 	hasNot(t, out, w.home, "Get a")
 
 	w.put(menu, "{}\n")
 	w.put(keys, "return {}\n")
 	out = w.command("status")
-	has(t, out, "1. Look at why harness setup can't add a shortcut: ~/.config/hypr/bindings.lua ends with a return", "2. Get a menu entry: harness setup")
+	has(t, out, "1. Look at why potluck setup can't add a shortcut: ~/.config/hypr/bindings.lua ends with a return", "2. Get a menu entry: potluck setup")
 
 	w.put(keys, "")
-	has(t, w.command("status"), "1. Get a menu entry and a shortcut: harness setup")
+	has(t, w.command("status"), "1. Get a menu entry and a shortcut: potluck setup")
 	w.commandIn("y\ny\n", "setup")
-	has(t, w.command("status"), "Omarchy      4.6.3, with a menu entry and the shortcut SUPER+CTRL+H\n", fine)
+	has(t, w.command("status"), "Omarchy      4.6.3, with a menu entry and the shortcut SUPER+CTRL+P\n", fine)
 
 	// Someone can bind it in a way of their own.
-	w.put(keys, "o.bind(mine, \"Harness\", \"omarchy-launch-or-focus-tui harness\")\n")
+	w.put(keys, "o.bind(mine, \"Potluck\", \"omarchy-launch-or-focus-tui potluck\")\n")
 	has(t, w.command("status"), "with a menu entry and a shortcut\n", fine)
 	has(t, w.command("setup"), "There is already a shortcut.\n")
 }
@@ -230,15 +230,15 @@ func TestStatusOnOmarchy(t *testing.T) {
 // Setup asks only for what is missing, so it can be run again.
 func TestSetupStepByStep(t *testing.T) {
 	w := newWorld(t, "FAKE_SIGNED_OUT=1").project().installed().withoutSettings()
-	settings := filepath.Join(w.home, ".config", "harness", "config.toml")
+	settings := filepath.Join(w.home, ".config", "potluck", "config.toml")
 	out := w.commandIn("n\n\nn\n", "setup")
-	has(t, out, "Sign in to Claude now?", "Sign in to ChatGPT now?", "Make a settings file", "What is left to do:\n  1. Sign in to Claude: harness login claude\n  2. Sign in to ChatGPT")
+	has(t, out, "Sign in to Claude now?", "Sign in to ChatGPT now?", "Make a settings file", "What is left to do:\n  1. Sign in to Claude: potluck login claude\n  2. Sign in to ChatGPT")
 	if _, err := os.Stat(settings); err == nil || strings.Contains(out, "Signing in") {
 		t.Errorf("it did something after a no:\n%s", out)
 	}
 
 	out = w.commandIn("y\ny\ny\n", "setup")
-	has(t, out, "Claude: opening its own sign-in.", "ChatGPT: opening its own sign-in.", "Done: ~/.config/harness/config.toml", ready)
+	has(t, out, "Claude: opening its own sign-in.", "ChatGPT: opening its own sign-in.", "Done: ~/.config/potluck/config.toml", ready)
 	if w.read(settings) != config.Sample {
 		t.Errorf("%s", w.read(settings))
 	}
@@ -258,16 +258,16 @@ func TestSetupGoesOn(t *testing.T) {
 	w.put(keys, "")
 	out := w.commandIn("y\ny\ny\n", "setup")
 	has(t, out, "the sign-in did not work for Claude", "Signing in with the stand-in",
-		"No menu entry was added: ~/.config/omarchy/extensions/omarchy-menu.jsonc can't be read", "Add the shortcut SUPER + CTRL + H? [y/N] Done.",
-		"What is left to do:\n  1. Look at why harness setup can't add a menu entry", "Sign in to Claude: harness login claude\n", "harness: not every step worked, see above")
+		"No menu entry was added: ~/.config/omarchy/extensions/omarchy-menu.jsonc can't be read", "Add the shortcut SUPER + CTRL + P? [y/N] Done.",
+		"What is left to do:\n  1. Look at why potluck setup can't add a menu entry", "Sign in to Claude: potluck login claude\n", "potluck: not every step worked, see above")
 
 	// The settings file is the last step. Its folder leads nowhere here.
 	w = newWorldIn(t).project().installed().withoutSettings()
-	if err := os.Symlink("/nowhere/harness", filepath.Join(w.home, ".config", "harness")); err != nil {
+	if err := os.Symlink("/nowhere/potluck", filepath.Join(w.home, ".config", "potluck")); err != nil {
 		t.Fatal(err)
 	}
 	out = w.commandIn("y\n", "setup")
-	has(t, out, "No settings file was made: ", "harness: not every step worked, see above")
+	has(t, out, "No settings file was made: ", "potluck: not every step worked, see above")
 	hasNot(t, out, "All is ready", w.home)
 }
 
@@ -277,7 +277,7 @@ func TestSetupWithoutAHome(t *testing.T) {
 	for _, home := range []string{"HOME=", "HOME=relative"} {
 		for _, command := range []string{"status", "setup"} {
 			out := w.with(home, command)
-			has(t, out, "harness: there is no home folder")
+			has(t, out, "potluck: there is no home folder")
 			hasNot(t, out, "[y/N]", "mistake")
 		}
 	}
@@ -300,7 +300,7 @@ sleep 600`)
 	s.Press("ctrl+c")
 	s.wait("did not finish", "Sign in to ChatGPT now?")
 	s.say("n")
-	has(t, s.ended(), "What is left to do:", "harness: not every step worked, see above")
+	has(t, s.ended(), "What is left to do:", "potluck: not every step worked, see above")
 	w.noneLeft()
 
 	// At a question of its own it ends the setup.
@@ -310,7 +310,7 @@ sleep 600`)
 	hasNot(t, s.ended(), "ChatGPT now?")
 }
 
-// Ctrl+C while harness still waits for a tool ends that too, and what it has
+// Ctrl+C while Potluck still waits for a tool ends that too, and what it has
 // started.
 func TestCheckIsCutShort(t *testing.T) {
 	w := newWorld(t).project().installed()
@@ -327,7 +327,7 @@ exit 1`)
 	}
 }
 
-// When Omarchy does not list its shortcuts, harness can't find a free one. That
+// When Omarchy does not list its shortcuts, Potluck can't find a free one. That
 // does not matter once it has one.
 func TestSetupWithoutAListOfShortcuts(t *testing.T) {
 	w := newWorld(t).project().installed()
@@ -338,16 +338,16 @@ func TestSetupWithoutAListOfShortcuts(t *testing.T) {
 	w.first(filepath.Dir(list))
 	out := w.commandIn("y\nn\n", "setup")
 	has(t, out, "No shortcut was added: Omarchy did not list its shortcuts: omarchy: no list\n",
-		"1. Look at why harness setup can't add a shortcut: Omarchy did not list its shortcuts: omarchy: no list\n", "not every step worked")
+		"1. Look at why potluck setup can't add a shortcut: Omarchy did not list its shortcuts: omarchy: no list\n", "not every step worked")
 	hasNot(t, out, "Get a shortcut")
 
-	w.put(keys, `o.bind("SUPER + CTRL + H", "Harness", "omarchy-launch-or-focus-tui harness")`+"\n")
+	w.put(keys, `o.bind("SUPER + CTRL + P", "Potluck", "omarchy-launch-or-focus-tui potluck")`+"\n")
 	out = w.commandIn("n\n", "setup")
-	has(t, out, "There is already the shortcut SUPER+CTRL+H.", ready)
+	has(t, out, "There is already the shortcut SUPER+CTRL+P.", ready)
 	hasNot(t, out, "not every step worked")
 }
 
-// What someone types while harness still looks around is no answer to a
+// What someone types while Potluck still looks around is no answer to a
 // question that is not on the screen yet.
 func TestSetupTakesNoEarlyAnswers(t *testing.T) {
 	w := newWorld(t, "FAKE_SIGNED_OUT=1").project().installed()

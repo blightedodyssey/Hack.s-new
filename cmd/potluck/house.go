@@ -192,7 +192,7 @@ func tidy(in *bufio.Reader, out io.Writer, t worktree.Tree, about block) bool {
 	}
 	question := "Delete this work for good?"
 	if l.Err != nil {
-		say(out, "  harness can't tell all that is in it: %v\n", l.Err)
+		say(out, "  Potluck can't tell all that is in it: %v\n", l.Err)
 		question = "Delete it anyway, for good?"
 	}
 	if !yes(in, out, question) {

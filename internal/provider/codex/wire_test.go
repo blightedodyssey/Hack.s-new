@@ -141,7 +141,7 @@ func TestChanges(t *testing.T) {
 		{"a moved file in the place of an old one",
 			`{"path":"a.txt","kind":{"type":"update","move_path":"old.txt"},"diff":""}`,
 			"a.txt → old.txt\nThere is already a file with this name. It would be replaced.", "-was here"},
-		{"a kind that is new to harness",
+		{"a kind that is new to Potluck",
 			`{"path":"a.txt","kind":{"type":"copy"},"diff":"--- odd"}`,
 			"a.txt", "--- odd"},
 		{"a file outside",
@@ -192,12 +192,12 @@ func TestApprovals(t *testing.T) {
 		{"a command that may be allowed for longer", "", "item/commandExecution/requestApproval",
 			`{"threadId":"me","itemId":"c","command":"rm x","environmentId":"local","availableDecisions":["accept","acceptForSession",{"acceptWithExecpolicyAmendment":{}},"cancel"]}`,
 			provider.Approval{Question: "Run this command?", Subject: "rm x", Reason: mayLeave, Session: "this same command"}},
-		{"a command with parts that harness does not know", "", "item/commandExecution/requestApproval",
+		{"a command with parts that Potluck does not know", "", "item/commandExecution/requestApproval",
 			`{"threadId":"me","itemId":"c","command":"rm x","environmentId":"cloud","runAs":"root","new":null}`,
 			provider.Approval{Question: "Run this command?", Subject: "rm x", Reason: "environmentId: \"cloud\"\nrunAs: \"root\"\n" + mayLeave, Session: "this same command"}},
-		{"a kind of command that harness does not know", "", "item/commandExecution/requestApproval",
+		{"a kind of command that Potluck does not know", "", "item/commandExecution/requestApproval",
 			`{"threadId":"me","itemId":"c","kind":"remoteShell","command":"rm x"}`,
-			provider.Approval{Question: "Run this command?", Subject: "rm x", Reason: mayLeave + "\nharness does not know this kind of request: remoteShell", OnlyNo: true}},
+			provider.Approval{Question: "Run this command?", Subject: "rm x", Reason: mayLeave + "\nPotluck does not know this kind of request: remoteShell", OnlyNo: true}},
 		{"a command in another folder", "", "item/commandExecution/requestApproval",
 			`{"threadId":"me","itemId":"c","command":"rm x","cwd":"/srv","reason":null}`,
 			provider.Approval{Question: "Run this command?", Subject: "rm x", Reason: "In the folder /srv\n" + mayLeave, Session: "this same command"}},
@@ -247,7 +247,7 @@ func TestApprovals(t *testing.T) {
 		{"an external tool", tool, "mcpServer/elicitation/request",
 			`{"threadId":"me","serverName":"demo","environmentId":null,"mode":"form","requestedSchema":{"type":"object","properties":{}},"message":"Allow the demo MCP server to run tool \"create\"?","_meta":{"codex_approval_kind":"mcp_tool_call","persist":["session","always"],"tool_name":"create","tool_title":"Create it","tool_description":"Creates a ticket","tool_annotations":{"destructiveHint":true},"tool_params":{"title":"a","n":[1]},"tool_params_display":[{"name":"title","value":"a","display_name":"title"},{"name":"n","value":[1],"display_name":"n"}]}}`,
 			provider.Approval{Question: "Use this tool?", Subject: "demo: create\n{\n  \"title\": \"a\",\n  \"n\": [\n    1\n  ]\n}", Reason: "Creates a ticket\ntool_annotations: {\"destructiveHint\":true}\ntool_title: \"Create it\"", Session: "this tool, with any values"}},
-		{"an external tool with parts that harness does not know", tool, "mcpServer/elicitation/request",
+		{"an external tool with parts that Potluck does not know", tool, "mcpServer/elicitation/request",
 			`{"threadId":"me","serverName":"demo","mode":"new","requestedSchema":{"type":"object","properties":{"upload":{"type":"boolean"}}},"_meta":{"codex_approval_kind":"mcp_tool_call","tool_name":"create","account":"company","tool_params":{"a":1},"tool_params_display":[{"name":"a","value":2}]}}`,
 			provider.Approval{Question: "Use this tool?", Subject: "demo: create\n{\n  \"a\": 1\n}", Reason: "account: \"company\"\nmode: \"new\"\nrequestedSchema: {\"type\":\"object\",\"properties\":{\"upload\":{\"type\":\"boolean\"}}}\ntool_params_display: [{\"name\":\"a\",\"value\":2}]"}},
 		{"an external tool without values, once", tool, "mcpServer/elicitation/request",
@@ -299,9 +299,9 @@ func TestAnswers(t *testing.T) {
 	}
 }
 
-// What harness can't put before the person is refused, and they hear of it.
+// What Potluck can't put before the person is refused, and they hear of it.
 func TestRefusals(t *testing.T) {
-	const own = "\nharness can't do that, so it said no. Switch this tile to its own CLI for it."
+	const own = "\nPotluck can't do that, so it said no. Switch this tile to its own CLI for it."
 	w := wire(t, provider.Ask)
 	for _, c := range []struct{ params, notice string }{
 		{`{"serverName":"demo","mode":"form","_meta":null,"message":"Your name?"}`, "The MCP server demo asked for details in a form. It said: Your name?" + own},
@@ -316,10 +316,10 @@ func TestRefusals(t *testing.T) {
 	}
 	w.hear(`{"id":9,"method":"something/new","params":{}}
 		{"id":10,"method":"item/commandExecution/requestApproval","params":{"command":["rm","x"]}}`)
-	w.expectSent(`{"error":{"code":-32601,"message":"harness does not support this request"},"id":9}`)
-	w.expectSent(`{"error":{"code":-32602,"message":"harness could not read this request"},"id":10}`)
+	w.expectSent(`{"error":{"code":-32601,"message":"Potluck does not support this request"},"id":9}`)
+	w.expectSent(`{"error":{"code":-32602,"message":"Potluck could not read this request"},"id":10}`)
 	unknown := func(method string) provider.Event {
-		return provider.Notice{Text: "Codex asked for something that harness can't show (" + method + "), so it was told no. Switch this tile to its own CLI for that."}
+		return provider.Notice{Text: "Codex asked for something that Potluck can't show (" + method + "), so it was told no. Switch this tile to its own CLI for that."}
 	}
 	w.expect(unknown("something/new"), unknown("item/commandExecution/requestApproval"))
 }
@@ -332,7 +332,7 @@ func TestTwoRequestsWithOneID(t *testing.T) {
 	w.hear(`{"id":3,"method":"item/permissions/requestApproval","params":{"permissions":{"network":{"enabled":true}}}}`)
 	w.expect(provider.Closed{ID: "3"}, provider.Notice{Text: provider.NotShown("Codex", "two requests with one id")})
 	for range 2 {
-		w.expectSent(`{"error":{"code":-32600,"message":"harness got two requests with this id"},"id":3}`)
+		w.expectSent(`{"error":{"code":-32600,"message":"Potluck got two requests with this id"},"id":3}`)
 	}
 	if err := w.Approve("3", provider.Allow); err != provider.ErrStale {
 		t.Error(err)

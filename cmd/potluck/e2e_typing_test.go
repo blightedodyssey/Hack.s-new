@@ -11,7 +11,7 @@ import (
 // Antigravity writes down each byte it gets.
 
 // leave quits. A CLI that drew something a moment ago counts as working, and
-// then harness asks first.
+// then Potluck asks first.
 func (s screen) leave() {
 	s.w.t.Helper()
 	s.leader("q")

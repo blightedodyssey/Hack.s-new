@@ -2,7 +2,7 @@
 // in some projects or everywhere, and off in all others, so a session only
 // carries the tools it needs.
 //
-// harness starts no server itself. The list goes to an agent's tool when the
+// Potluck starts no server itself. The list goes to an agent's tool when the
 // tool starts, and the tool runs the servers and asks before it uses them.
 package mcp
 
@@ -386,7 +386,7 @@ func (l List) For(dir string, env []string) (on []Server, missing []string) {
 		}
 		need := slices.Concat(s.Pass, []string{s.Bearer})
 		if i := slices.IndexFunc(need, func(v string) bool { return v != "" && !set(v) }); i >= 0 {
-			missing = append(missing, fmt.Sprintf("The shared MCP server %s is left out: %s is not set where harness was started.", s.Name, need[i]))
+			missing = append(missing, fmt.Sprintf("The shared MCP server %s is left out: %s is not set where Potluck was started.", s.Name, need[i]))
 			continue
 		}
 		on = append(on, s)

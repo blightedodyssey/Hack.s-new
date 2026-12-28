@@ -28,12 +28,12 @@ import (
 var binary string
 
 // system is a folder with the few programs of the system that are needed. The
-// tests give harness no others, because it signs in with the tools it finds,
+// tests give Potluck no others, because it signs in with the tools it finds,
 // and those of the person who runs the tests must not be among them.
 var system string
 
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "harness-e2e-")
+	dir, err := os.MkdirTemp("", "potluck-e2e-")
 	if err != nil {
 		panic(err)
 	}
@@ -50,7 +50,7 @@ func TestMain(m *testing.M) {
 }
 
 func build(dir string, race bool) (string, error) {
-	to := filepath.Join(dir, "harness")
+	to := filepath.Join(dir, "potluck")
 	out, err := exec.Command("go", "build", fmt.Sprintf("-race=%v", race), "-o", to, ".").CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("%w: %s", err, out)
@@ -103,7 +103,7 @@ func newWorldIn(t *testing.T, env ...string) *world {
 	}
 	w.env = append([]string{
 		"HOME=" + home, "PATH=" + faketest.Tools(t) + ":" + system, "FAKE_LOG=" + w.log,
-		"TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8", "HARNESS_TEST=" + w.log,
+		"TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8", "POTLUCK_TEST=" + w.log,
 		"GORACE=log_path=" + filepath.Join(home, "race"),
 	}, env...)
 	w.config("")
@@ -158,7 +158,7 @@ func (w *world) program(path, script string) {
 	}
 }
 
-// first makes harness look into a folder before all others for a program.
+// first makes Potluck look into a folder before all others for a program.
 func (w *world) first(dir string) {
 	for i, e := range w.env {
 		if path, ok := strings.CutPrefix(e, "PATH="); ok {
@@ -171,7 +171,7 @@ func (w *world) config(text string) *world {
 	if !strings.HasPrefix(text, "tiles") {
 		text = allThree + text
 	}
-	w.put(filepath.Join(w.home, ".config", "harness", "config.toml"), text)
+	w.put(filepath.Join(w.home, ".config", "potluck", "config.toml"), text)
 	return w
 }
 
@@ -179,7 +179,7 @@ func (w *world) config(text string) *world {
 // time.
 func (w *world) withoutSettings() *world {
 	w.t.Helper()
-	if err := os.RemoveAll(filepath.Join(w.home, ".config", "harness")); err != nil {
+	if err := os.RemoveAll(filepath.Join(w.home, ".config", "potluck")); err != nil {
 		w.t.Fatal(err)
 	}
 	return w
@@ -313,7 +313,7 @@ func (w *world) left() []int {
 	var out []int
 	procs, _ := filepath.Glob("/proc/[0-9]*/environ")
 	for _, p := range procs {
-		if b, err := os.ReadFile(p); err == nil && bytes.Contains(b, []byte("HARNESS_TEST="+w.log)) {
+		if b, err := os.ReadFile(p); err == nil && bytes.Contains(b, []byte("POTLUCK_TEST="+w.log)) {
 			pid, _ := strconv.Atoi(strings.Split(p, "/")[2])
 			out = append(out, pid)
 		}
@@ -338,7 +338,7 @@ func (w *world) noneLeft() {
 
 // saved returns every session as it is on the disk now.
 func (w *world) saved() string {
-	files, _ := filepath.Glob(filepath.Join(w.home, ".local/share/harness/sessions/*.json"))
+	files, _ := filepath.Glob(filepath.Join(w.home, ".local/share/potluck/sessions/*.json"))
 	var all strings.Builder
 	for _, f := range files {
 		all.WriteString(w.read(f))
@@ -372,7 +372,7 @@ func TestFirstRun(t *testing.T) {
 	s.say("by hand")
 	s.wait("You said: by hand")
 	end := s.quit()
-	if !strings.Contains(end, "Open this again with: harness resume") {
+	if !strings.Contains(end, "Open this again with: potluck resume") {
 		t.Errorf("the last screen is:\n%s", end)
 	}
 	w.noneLeft()
@@ -382,8 +382,8 @@ func TestFirstRun(t *testing.T) {
 	if n := w.git(w.app, "worktree", "list"); strings.Count(n, "\n") != 1 {
 		t.Errorf("copies were left behind:\n%s", n)
 	}
-	// Everything harness writes can only be read by the person.
-	_ = filepath.Walk(filepath.Join(w.home, ".local", "share", "harness"), func(p string, fi os.FileInfo, err error) error {
+	// Everything Potluck writes can only be read by the person.
+	_ = filepath.Walk(filepath.Join(w.home, ".local", "share", "potluck"), func(p string, fi os.FileInfo, err error) error {
 		if err == nil && fi.Mode().Perm()&0o077 != 0 && !strings.Contains(p, "/worktrees/") {
 			t.Errorf("%s is %v", p, fi.Mode())
 		}
@@ -405,7 +405,7 @@ func TestNoTrustNoAgents(t *testing.T) {
 	if w.sent("claude.args")+w.sent("codex.args")+w.sent("agy.args") != "" {
 		t.Error("an agent ran in a folder that was not trusted")
 	}
-	if _, err := os.Stat(filepath.Join(w.home, ".local/share/harness/worktrees")); err == nil {
+	if _, err := os.Stat(filepath.Join(w.home, ".local/share/potluck/worktrees")); err == nil {
 		t.Error("a copy was made of a folder that was not trusted")
 	}
 }
@@ -426,7 +426,7 @@ func TestNothingIsTypedIntoACLI(t *testing.T) {
 	s.leader("m")
 	s.leader("o")
 	s.leader("v")
-	s.wait("harness never drives it")
+	s.wait("Potluck never drives it")
 	s.leader("y")
 	s.leader("k")
 	s.wait("Antigravity has not changed any files.")
@@ -445,7 +445,7 @@ func TestNothingIsTypedIntoACLI(t *testing.T) {
 	s.Resize(200, 50)
 	time.Sleep(300 * time.Millisecond)
 	if k := w.sent("agy.keys"); k != "" {
-		t.Fatalf("harness sent %q to Antigravity", k)
+		t.Fatalf("Potluck sent %q to Antigravity", k)
 	}
 	if a := w.sent("agy.args"); a != "\n" {
 		t.Errorf("Antigravity was started with %q", a)
@@ -648,7 +648,7 @@ func TestKeepAndHandOff(t *testing.T) {
 	s.wait("What ChatGPT changed is already in your folder.")
 	s.Press("esc")
 	s.leader("x") // so there is nothing of it to take out
-	s.wait("There is no change of ChatGPT's that harness can take back out.")
+	s.wait("There is no change of ChatGPT's that Potluck can take back out.")
 	s.Press("esc")
 	if end := s.quit(); !strings.Contains(end, "What ChatGPT changed is already in your folder. Its copy was kept: ") || strings.Contains(end, "have not put into") {
 		t.Errorf("%s", end)
@@ -740,7 +740,7 @@ func (w *world) commandIn(stdin string, args ...string) string {
 	cmd.Dir, cmd.Env, cmd.Stdin = w.app, w.env, strings.NewReader(stdin)
 	out, _ := cmd.CombinedOutput()
 	if ctx.Err() != nil {
-		w.t.Fatalf("harness %v does not end:\n%s", args, out)
+		w.t.Fatalf("Potluck %v does not end:\n%s", args, out)
 	}
 	return string(out)
 }
@@ -779,7 +779,7 @@ func TestSignIn(t *testing.T) {
 		}
 	}
 	w := newWorld(t, "FAKE_SIGNED_OUT=1").project()
-	if out := w.command("status"); strings.Count(out, "signed out. Sign in with: harness login") != asked {
+	if out := w.command("status"); strings.Count(out, "signed out. Sign in with: potluck login") != asked {
 		t.Errorf("%s", out)
 	}
 	s := w.open(200, 50)
@@ -793,20 +793,20 @@ func TestSignIn(t *testing.T) {
 	if out := w.command("login", "codex"); !strings.Contains(out, "Signing in with the stand-in") {
 		t.Errorf("%s", out)
 	}
-	if out := w.command("status"); strings.Count(out, "signed in\n") != asked || !strings.Contains(out, "harness does not ask it if you are signed in.") {
+	if out := w.command("status"); strings.Count(out, "signed in\n") != asked || !strings.Contains(out, "Potluck does not ask it if you are signed in.") {
 		t.Errorf("%s", out)
 	}
 	if out := w.command("logout", "claude"); !strings.Contains(out, "Signed out.") {
 		t.Errorf("%s", out)
 	}
-	if out := w.command("login", "antigravity"); !strings.Contains(out, "harness does not do this for agy. Open harness antigravity and do it there.") {
+	if out := w.command("login", "antigravity"); !strings.Contains(out, "Potluck does not do this for agy. Open potluck antigravity and do it there.") {
 		t.Errorf("%s", out)
 	}
 	if out := w.command("logout"); !strings.Contains(out, "say which agent") {
 		t.Errorf("%s", out)
 	}
 	if strings.Contains(w.sent("agy.args"), "log") {
-		t.Error("harness ran a command of Antigravity's by itself")
+		t.Error("Potluck ran a command of Antigravity's by itself")
 	}
 }
 
@@ -824,7 +824,7 @@ func TestCancelASignIn(t *testing.T) {
 		}
 		signsIn++
 		// It opens a browser, which the person goes on using.
-		if env := w.read(fmt.Sprintf("/proc/%d/environ", pid)); strings.Contains(env, "HARNESS_SESSION=") || strings.Contains(env, "HARNESS_TILE=") {
+		if env := w.read(fmt.Sprintf("/proc/%d/environ", pid)); strings.Contains(env, "POTLUCK_SESSION=") || strings.Contains(env, "POTLUCK_TILE=") {
 			t.Error("what the sign-in opens would end with the window")
 		}
 	}
@@ -984,7 +984,7 @@ func TestModelsAndModes(t *testing.T) {
 
 func TestSettings(t *testing.T) {
 	w := newWorld(t).project().config("theme = \"purple\"\n")
-	if out := w.command(); !strings.Contains(out, `theme is "purple", but it can only be harness or omarchy`) {
+	if out := w.command(); !strings.Contains(out, `theme is "purple", but it can only be potluck or omarchy`) {
 		t.Errorf("%s", out)
 	}
 	w.config("tiles = [\"chatgpt\", \"claude\"]\nleader = \"ctrl+g\"\n[keys]\nzoom = \"f\"\n[tools.claude]\nview = \"cli\"\n")
@@ -1050,7 +1050,7 @@ func TestCommands(t *testing.T) {
 	w := newWorld(t).project()
 	for args, want := range map[string]string{
 		"help":            "side by side",
-		"version":         "harness ",
+		"version":         "potluck ",
 		"--nope":          "there is no option --nope",
 		"nowhere":         "nowhere is not a folder or a command",
 		"resume":          "there is no saved session for this folder",
@@ -1076,26 +1076,26 @@ func TestSetup(t *testing.T) {
 	w.put(keys, "-- my keys\n")
 
 	out := w.commandIn("n\n\n", "setup")
-	if strings.Count(out, "Not changed.") != 2 || w.read(keys) != "-- my keys\n" || strings.Contains(w.read(menu), "harness") {
+	if strings.Count(out, "Not changed.") != 2 || w.read(keys) != "-- my keys\n" || strings.Contains(w.read(menu), "potluck") {
 		t.Fatalf("changed something after a no:\n%s", out)
 	}
 	out = w.commandIn("y\ny\n", "setup")
-	if !strings.Contains(out, "Add the shortcut SUPER + CTRL + H?") || strings.Count(out, "Done.") != 2 {
+	if !strings.Contains(out, "Add the shortcut SUPER + CTRL + P?") || strings.Count(out, "Done.") != 2 {
 		t.Errorf("%s", out)
 	}
-	if m := w.read(menu); !strings.Contains(m, "// mine") || !strings.Contains(m, `"notes"`) || !strings.Contains(m, "omarchy-launch-or-focus-tui harness") {
+	if m := w.read(menu); !strings.Contains(m, "// mine") || !strings.Contains(m, `"notes"`) || !strings.Contains(m, "omarchy-launch-or-focus-tui potluck") {
 		t.Errorf("%s", m)
 	}
-	if k := w.read(keys); !strings.HasPrefix(k, "-- my keys\n") || !strings.Contains(k, `o.bind("SUPER + CTRL + H", "Harness", "omarchy-launch-or-focus-tui harness")`) {
+	if k := w.read(keys); !strings.HasPrefix(k, "-- my keys\n") || !strings.Contains(k, `o.bind("SUPER + CTRL + P", "Potluck", "omarchy-launch-or-focus-tui potluck")`) {
 		t.Errorf("%s", k)
 	}
 	for _, f := range []string{menu, keys} {
-		if b, _ := filepath.Glob(f + ".harness-backup-*"); len(b) != 1 {
+		if b, _ := filepath.Glob(f + ".potluck-backup-*"); len(b) != 1 {
 			t.Errorf("%d backups of %s", len(b), f)
 		}
 	}
 	out = w.commandIn("y\ny\n", "setup")
-	if !strings.Contains(out, "already has an entry") || !strings.Contains(out, "There is already the shortcut SUPER+CTRL+H.") {
+	if !strings.Contains(out, "already has an entry") || !strings.Contains(out, "There is already the shortcut SUPER+CTRL+P.") {
 		t.Errorf("setup is not safe to run twice:\n%s", out)
 	}
 
@@ -1108,10 +1108,10 @@ func TestSetup(t *testing.T) {
 	if strings.Count(out, "This takes out of") != 2 || strings.Count(out, "Done.") != 2 {
 		t.Errorf("%s", out)
 	}
-	if k, m := w.read(keys), w.read(menu); k != "-- my keys\n" || strings.Contains(m, "harness") || !strings.Contains(m, `"notes"`) {
+	if k, m := w.read(keys), w.read(menu); k != "-- my keys\n" || strings.Contains(m, "potluck") || !strings.Contains(m, `"notes"`) {
 		t.Errorf("after undoing:\n%s\n%s", k, m)
 	}
-	if out = w.command("setup", "--undo"); !strings.Contains(out, "There is nothing of harness") {
+	if out = w.command("setup", "--undo"); !strings.Contains(out, "There is nothing of Potluck") {
 		t.Errorf("%s", out)
 	}
 	if out = w.command("setup", "--redo"); !strings.Contains(out, "takes nothing after it") {

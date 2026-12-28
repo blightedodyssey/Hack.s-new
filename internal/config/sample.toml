@@ -1,8 +1,8 @@
-# harness reads this file when it starts. To use a line, take the # off its front
+# Potluck reads this file when it starts. To use a line, take the # off its front
 # and change what it says. The project's docs/settings.md explains more.
 
 #leader = "ctrl+]"       # the key before all others
-#theme = "harness"       # or "omarchy", to follow your Omarchy theme
+#theme = "potluck"       # or "omarchy", to follow your Omarchy theme
 #tiles = ["claude", "chatgpt", "antigravity"]
 #worktrees = true        # false: all agents work in your folder itself
 #notify = "all"          # "needs-you": not when an agent is just done. "off": never

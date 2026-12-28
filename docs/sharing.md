@@ -39,40 +39,40 @@ Four MCP servers take 289 MB of memory with one agent and 615 MB with three, bef
 ## Skills
 
 ```
-harness skills                list them
-harness skills starter        add the three that come with harness
-harness skills add FOLDER     share one
-harness skills remove NAME    take one out again
+potluck skills                list them
+potluck skills starter        add the three that come with Potluck
+potluck skills add FOLDER     share one
+potluck skills remove NAME    take one out again
 ```
 
 The starter skills run a project's tests and show only the failures, find out why a GitHub check failed, and teach an agent to write more such skills. You are asked about each.
 
-- A skill is a folder with a `SKILL.md`: a name and a description at the top, then the steps. Before it is shared, you see all of it. If it is long, all of it is in a file that harness names until you answer. What is not text can't be shown, so harness names it.
+- A skill is a folder with a `SKILL.md`: a name and a description at the top, then the steps. Before it is shared, you see all of it. If it is long, all of it is in a file that Potluck names until you answer. What is not text can't be shown, so Potluck names it.
 - The name matters most. ChatGPT sees only the names until it opens a skill, so `run-tests-and-show-failures` works and `test-helper` doesn't. Claude and Antigravity see the description too.
-- Anything that would let an agent skip a question is left out, such as `allowed-tools` and `hooks`. Refused is a skill that makes Claude run commands while it loads, or read files outside the project. harness knows the ways to write that which tests with the real Claude Code found.
+- Anything that would let an agent skip a question is left out, such as `allowed-tools` and `hooks`. Refused is a skill that makes Claude run commands while it loads, or read files outside the project. Potluck knows the ways to write that which tests with the real Claude Code found.
 - A script may do no more than any other command. Claude asks before it runs one. ChatGPT runs it in its sandbox and asks when it needs more. If you say yes for the whole session to the script that runs tests, the agent can run anything it writes into a test.
-- They go to `~/.agents/skills`. ChatGPT and Antigravity look there, and Claude gets a link. A skill with the same name that harness did not add stays as it is, with one exception: when Claude has one of its own, and you share that one or have shared the name already, the link takes its place. harness tells you before you say yes. That way all agents have the same one.
-- If a shared skill is changed later, also by an agent, or something else takes the place of Claude's link to it, harness says so when you open a window, and asks before any agent starts. It doesn't look again while the window is open.
-- A skill you remove or replace is kept. It goes to `~/.local/share/harness/removed-skills`.
+- They go to `~/.agents/skills`. ChatGPT and Antigravity look there, and Claude gets a link. A skill with the same name that Potluck did not add stays as it is, with one exception: when Claude has one of its own, and you share that one or have shared the name already, the link takes its place. Potluck tells you before you say yes. That way all agents have the same one.
+- If a shared skill is changed later, also by an agent, or something else takes the place of Claude's link to it, Potluck says so when you open a window, and asks before any agent starts. It doesn't look again while the window is open.
+- A skill you remove or replace is kept. It goes to `~/.local/share/potluck/removed-skills`.
 
-They are there for the agents outside of harness too.
+They are there for the agents outside of Potluck too.
 
 ## MCP servers
 
 ```
-harness mcp                                   list them
-harness mcp add NAME -- COMMAND ...           share a program, in this project
-harness mcp add NAME https://...              share one with an address
-harness mcp on NAME, harness mcp off NAME     in this project
-harness mcp remove NAME
-harness mcp login NAME                        sign in, for one with an address
-harness mcp update                            be asked again about Antigravity's settings
+potluck mcp                                   list them
+potluck mcp add NAME -- COMMAND ...           share a program, in this project
+potluck mcp add NAME https://...              share one with an address
+potluck mcp on NAME, potluck mcp off NAME     in this project
+potluck mcp remove NAME
+potluck mcp login NAME                        sign in, for one with an address
+potluck mcp update                            be asked again about Antigravity's settings
 ```
 
 For example, in the project's folder:
 
 ```
-harness mcp add playwright -- npx -y @playwright/mcp@1.2.3 --headless
+potluck mcp add playwright -- npx -y @playwright/mcp@1.2.3 --headless
 ```
 
 Use the version you want. Without one, `npx` may fetch another each time.
@@ -81,15 +81,15 @@ Use the version you want. Without one, `npx` may fetch another each time.
 - Claude and ChatGPT ask before each use of a server's tools, also when the server says that a tool only reads. In auto, the provider's own reviewer decides.
 - A server can also offer documents to read. Claude asks before it reads one, also in auto. **ChatGPT reads them without a question**, and Codex has no setting to change that. Such a request can carry text from your project to the server.
 - **A server runs as you, outside of any sandbox, from the moment a tile starts.** Only add what you trust.
-- It runs in a folder of its own, `~/.local/share/harness/servers`, and not in your project. Otherwise an agent could put a file into the project that the server's command picks up. So harness writes places in the command out in full: what begins with `./` or `../`, and the names of files that are there, but not for `docker run` and `podman run`, where such a name can mean one in the container. There, write `./` before it. You see the result before you say yes. If a server needs to know your project, give it the folder.
-- What a server runs from a project, an agent that works there can change, and the change runs as you. When you add a server or turn it on, harness names the places in its command and settings that lie in this project, or in another one with git, also when a link leads there. It leaves out the folders of nvm, pyenv and the like, which use git too. It can't see what a program loads by itself.
-- harness believes its own list, `~/.config/harness/mcp.json`. What is written there by hand starts without a question.
-- Keys never go into the list. Set them in your shell and name the variable: `--pass GITHUB_TOKEN` for a program, `--bearer DOCS_KEY` for an address. If it isn't set, the server is left out and harness says so. For settings that are not secret there is `--env NAME=value`.
-- harness refuses what looks like a key in a command, a setting or an address. It can't recognize every key. If it takes something harmless for one, put the command into a small script and share that.
+- It runs in a folder of its own, `~/.local/share/potluck/servers`, and not in your project. Otherwise an agent could put a file into the project that the server's command picks up. So Potluck writes places in the command out in full: what begins with `./` or `../`, and the names of files that are there, but not for `docker run` and `podman run`, where such a name can mean one in the container. There, write `./` before it. You see the result before you say yes. If a server needs to know your project, give it the folder.
+- What a server runs from a project, an agent that works there can change, and the change runs as you. When you add a server or turn it on, Potluck names the places in its command and settings that lie in this project, or in another one with git, also when a link leads there. It leaves out the folders of nvm, pyenv and the like, which use git too. It can't see what a program loads by itself.
+- Potluck believes its own list, `~/.config/potluck/mcp.json`. What is written there by hand starts without a question.
+- Keys never go into the list. Set them in your shell and name the variable: `--pass GITHUB_TOKEN` for a program, `--bearer DOCS_KEY` for an address. If it isn't set, the server is left out and Potluck says so. For settings that are not secret there is `--env NAME=value`.
+- Potluck refuses what looks like a key in a command, a setting or an address. It can't recognize every key. If it takes something harmless for one, put the command into a small script and share that.
 - Claude and ChatGPT get the servers as options when their tile starts. Their own settings stay as they are, and servers you set up there still work. A shared one can't have the name of one of those. If you add one there later with the same name, ChatGPT may not start until one of the two has another name.
 - When a server doesn't start or needs a sign-in, the built-in view says so once and what to do, and the agent goes on without it.
-- Outside of harness, Claude and ChatGPT don't have the shared servers.
+- Outside of Potluck, Claude and ChatGPT don't have the shared servers.
 
-**Antigravity** takes MCP servers only from its own settings file, `~/.gemini/config/mcp_config.json`. So it gets those that are on everywhere, after you have seen the change and said yes. The old file is kept beside it. If you say no, `harness mcp` goes on telling you that the file differs. One that needs a key is left out, because the key would have to be written into that file. Whether Antigravity asks before it uses a server is up to its own settings. Sharing with Antigravity follows Google's documentation, but was not tried with the real tool yet.
+**Antigravity** takes MCP servers only from its own settings file, `~/.gemini/config/mcp_config.json`. So it gets those that are on everywhere, after you have seen the change and said yes. The old file is kept beside it. If you say no, `potluck mcp` goes on telling you that the file differs. One that needs a key is left out, because the key would have to be written into that file. Whether Antigravity asks before it uses a server is up to its own settings. Sharing with Antigravity follows Google's documentation, but was not tried with the real tool yet.
 
-`harness mcp login` signs ChatGPT in with Codex's own command. For Claude and Antigravity, open their own CLI in a tile and type `/mcp`.
+`potluck mcp login` signs ChatGPT in with Codex's own command. For Claude and Antigravity, open their own CLI in a tile and type `/mcp`.

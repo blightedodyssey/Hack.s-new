@@ -48,7 +48,7 @@ func (f *finding) does(line, todo string) {
 	}
 }
 
-// status shows what harness needs and what of it is there. It changes nothing.
+// status shows what Potluck needs and what of it is there. It changes nothing.
 // It names no projects, and writes the home folder as ~, so it can be shown to
 // others.
 func status(out io.Writer) {
@@ -177,7 +177,7 @@ func file(f *finding, wrong error) {
 	_, err := os.Stat(config.Path())
 	switch {
 	case wrong != nil:
-		f.does("There is a mistake in them, so "+brand.Name+" does not start. What follows goes by the usual ones.", "Correct the settings: "+plainly(wrong))
+		f.does("There is a mistake in them, so "+brand.Title+" does not start. What follows goes by the usual ones.", "Correct the settings: "+plainly(wrong))
 	case err != nil:
 		f.does("The usual ones. There is no "+path+".", "")
 	default:
@@ -188,7 +188,7 @@ func file(f *finding, wrong error) {
 func terminal(f *finding) {
 	text := cmp.Or(os.Getenv("TERM"), "It has no name")
 	if off, _ := strconv.ParseBool(os.Getenv("NO_COLOR")); off {
-		f.does(text+". NO_COLOR is set, so "+brand.Name+" shows no colors.", "Take NO_COLOR out of your environment to see the colors.")
+		f.does(text+". NO_COLOR is set, so "+brand.Title+" shows no colors.", "Take NO_COLOR out of your environment to see the colors.")
 		return
 	}
 	// The window finds it out in the same way.
@@ -202,7 +202,7 @@ func terminal(f *finding) {
 // desktop checks what setup adds to Omarchy.
 func desktop(f *finding) {
 	if !omarchy.Installed() {
-		f.does("Not found. "+brand.Name+" works without it, but has no menu entry and no shortcut then.", "")
+		f.does("Not found. "+brand.Title+" works without it, but has no menu entry and no shortcut then.", "")
 		return
 	}
 	version, err := ask(exec.Command("omarchy-version"))
@@ -258,7 +258,7 @@ func bindingEdit() (*edit.Edit, string, error) {
 }
 
 // shortcut names a shortcut that is there. The person can have written it in a
-// way that harness can't read.
+// way that Potluck can't read.
 func shortcut(key string) string {
 	if key == "" {
 		return "a shortcut"
@@ -284,7 +284,7 @@ func repositories(f *finding) {
 	}
 }
 
-// checkTool checks one agent. Of a tool that harness must not drive it only
+// checkTool checks one agent. Of a tool that Potluck must not drive it only
 // looks whether it is there.
 func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 	set := cfg.Tools[ag.Key].Command
@@ -301,7 +301,7 @@ func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 	in, err := signedIn(cfg, ag)
 	switch {
 	case ag.Status == nil:
-		f.does("installed. "+brand.Name+" does not ask it if you are signed in. Its own CLI shows that.", "")
+		f.does("installed. "+brand.Title+" does not ask it if you are signed in. Its own CLI shows that.", "")
 	case err != nil:
 		f.does(plainly(err), "Find out what is wrong with "+ag.Name+"'s tool. Try: "+config.Short(set)+" "+strings.Join(ag.Status, " "))
 		f.does(where, "")
@@ -314,7 +314,7 @@ func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 		f.out = true
 	}
 	if len(ag.Tested) == 0 {
-		f.does(where+", which "+brand.Name+" was never tested with", "")
+		f.does(where+", which "+brand.Title+" was never tested with", "")
 		return
 	}
 	said, _ := ask(command(cfg, ag, []string{"--version"}))
@@ -323,10 +323,10 @@ func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 	case v == "":
 		f.does(where+". It does not say its version", "")
 	case older(v, first):
-		f.does(where+", "+v+". That is older than anything "+brand.Name+" was tested with",
-			"Update "+ag.Name+"'s tool. "+brand.Name+" was tested with "+first+" to "+last+".")
+		f.does(where+", "+v+". That is older than anything "+brand.Title+" was tested with",
+			"Update "+ag.Name+"'s tool. "+brand.Title+" was tested with "+first+" to "+last+".")
 	case older(last, v):
-		f.does(where+", "+v+". "+brand.Name+" was last tested with "+last, "")
+		f.does(where+", "+v+". "+brand.Title+" was last tested with "+last, "")
 	default:
 		f.does(where+", "+v, "")
 	}

@@ -13,7 +13,7 @@ import (
 )
 
 // This file holds what only Linux has. There is none for other systems on
-// purpose: harness then does not build there, instead of leaving behind what
+// purpose: Potluck then does not build there, instead of leaving behind what
 // the agents have started without a word.
 
 // starter runs the starts of all tools on one thread that never ends. Linux
@@ -31,7 +31,7 @@ var starter = sync.OnceValue(func() chan func() {
 
 // Start starts the tool in a session of its own, without a terminal. Otherwise
 // sudo or ssh could ask for a password in the middle of the window, where
-// nobody could answer. If harness is gone without having ended the tool,
+// nobody could answer. If Potluck is gone without having ended the tool,
 // because it was killed, the system tells the tool what it would hear when a
 // terminal closes. Nobody would see any more what it does, or answer its
 // questions.

@@ -90,14 +90,14 @@ func (t Tree) Loss() Loss {
 		return Loss{} // the decision fell before its removal began
 	}
 	if t.Root == "" {
-		return Loss{Err: errors.New("harness does not know which project it belongs to")}
+		return Loss{Err: errors.New("Potluck does not know which project it belongs to")}
 	}
 	r, err := open(t.Root)
 	if err != nil {
 		return Loss{Err: err}
 	}
 	if t.Base == "" {
-		return Loss{Err: errors.New("an agent made this folder, not harness, so there is nothing to compare it with")}
+		return Loss{Err: errors.New("an agent made this folder, not Potluck, so there is nothing to compare it with")}
 	}
 	l := Loss{each: map[string]bool{}}
 	var deltas []delta
@@ -294,7 +294,7 @@ func (r repo) wasAt() (string, error) {
 // When there is more now, the error is the *Loss.
 func (t Tree) Remove(shown Loss) error {
 	if !t.made() {
-		return fmt.Errorf("%s with the branch %q is not a copy that harness made, so it stays", t.Path, t.Branch)
+		return fmt.Errorf("%s with the branch %q is not a copy that Potluck made, so it stays", t.Path, t.Branch)
 	}
 	if l := t.Loss(); l.more(shown) {
 		return &l
@@ -383,7 +383,7 @@ func (t Tree) aside() string { return t.Path + asideEnd }
 const asideEnd = ".being-deleted"
 
 // setAside takes the name from the copy's folder before its first file goes.
-// Deleting can take a while, and harness can be stopped in the middle. What is
+// Deleting can take a while, and Potluck can be stopped in the middle. What is
 // left then must not count as a copy in which the agent deleted files.
 func (t Tree) setAside() error {
 	if !isDir(t.Path) {
@@ -411,7 +411,7 @@ func (t Tree) deleteAside() error {
 	return err
 }
 
-const rubbishPrefix = ".harness-deleted-"
+const rubbishPrefix = ".potluck-deleted-"
 
 // Rubbish tries again to delete what stayed of deleted copies of a session, or
 // of all with "*". It returns a sentence about each folder that still can't be

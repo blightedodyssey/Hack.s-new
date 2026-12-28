@@ -20,11 +20,11 @@ import (
 // again runs one test in a new process that is started in a special way, and
 // tells whether this is that process.
 func again(t *testing.T, how func(cmd *exec.Cmd)) bool {
-	if os.Getenv("HARNESS_TEST_AGAIN") == t.Name() {
+	if os.Getenv("POTLUCK_TEST_AGAIN") == t.Name() {
 		return true
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
-	cmd.Env = append(os.Environ(), "HARNESS_TEST_AGAIN="+t.Name())
+	cmd.Env = append(os.Environ(), "POTLUCK_TEST_AGAIN="+t.Name())
 	how(cmd)
 	out, err := cmd.CombinedOutput()
 	if errors.Is(err, syscall.EPERM) || errors.Is(err, exec.ErrNotFound) {
@@ -372,21 +372,21 @@ func TestPutOnAFullDisk(t *testing.T) {
 func cutOff(t *testing.T, dir string, tr Tree, at int) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestPutKilledInTheMiddle$")
-	cmd.Env = append(os.Environ(), "HARNESS_TEST_PUT="+dir, "HARNESS_TEST_ROOT="+tr.Root, "HARNESS_TEST_COPY="+tr.Path, "HARNESS_TEST_BASE="+tr.Base, "HARNESS_TEST_STEP="+strconv.Itoa(at))
+	cmd.Env = append(os.Environ(), "POTLUCK_TEST_PUT="+dir, "POTLUCK_TEST_ROOT="+tr.Root, "POTLUCK_TEST_COPY="+tr.Path, "POTLUCK_TEST_BASE="+tr.Base, "POTLUCK_TEST_STEP="+strconv.Itoa(at))
 	out, err := cmd.CombinedOutput()
 	if s, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); !ok || s.Signal() != syscall.SIGKILL {
 		t.Fatalf("it was not killed: %v\n%s", err, out)
 	}
 }
 
-// harness is killed in one of the steps. Nothing of the person is lost: each
+// Potluck is killed in one of the steps. Nothing of the person is lost: each
 // file is the old one or the new one, and git has all the old ones.
 func TestPutKilledInTheMiddle(t *testing.T) {
 	const many, gone = 300, 30 // of these files, the first ones are deleted
 	name := func(i int) string { return fmt.Sprintf("src/%d/%03d.txt", i%20, i) }
-	if dir := os.Getenv("HARNESS_TEST_PUT"); dir != "" {
-		tr := Tree{Root: os.Getenv("HARNESS_TEST_ROOT"), Path: os.Getenv("HARNESS_TEST_COPY"), Base: os.Getenv("HARNESS_TEST_BASE")}
-		at, _ := strconv.Atoi(os.Getenv("HARNESS_TEST_STEP"))
+	if dir := os.Getenv("POTLUCK_TEST_PUT"); dir != "" {
+		tr := Tree{Root: os.Getenv("POTLUCK_TEST_ROOT"), Path: os.Getenv("POTLUCK_TEST_COPY"), Base: os.Getenv("POTLUCK_TEST_BASE")}
+		at, _ := strconv.Atoi(os.Getenv("POTLUCK_TEST_STEP"))
 		step = func(n int) {
 			if n == at {
 				_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
@@ -440,7 +440,7 @@ func TestPutKilledInTheMiddle(t *testing.T) {
 				t.Error("the project's git state changed")
 			}
 			// What the documentation says gets everything back.
-			ref := strings.TrimSpace(run(t, root, "for-each-ref", "--format=%(refname)", "refs/harness/before-keep"))
+			ref := strings.TrimSpace(run(t, root, "for-each-ref", "--format=%(refname)", "refs/potluck/before-keep"))
 			run(t, root, "restore", "--source="+ref, "--worktree", "--", ".")
 			same(t, "after getting the files back", before, files(t, root))
 			// And the change can still be kept.

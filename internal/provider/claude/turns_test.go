@@ -217,7 +217,7 @@ func TestPromptThatNoResultNames(t *testing.T) {
 	r.alone(t)
 }
 
-// Claude may have begun something that harness does not know about yet.
+// Claude may have begun something that Potluck does not know about yet.
 func TestStopIsAlwaysSent(t *testing.T) {
 	r := open(t, provider.Options{})
 	if err := r.Interrupt(); err != nil {

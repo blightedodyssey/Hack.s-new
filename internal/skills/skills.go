@@ -288,7 +288,7 @@ func why(key string) string {
 //go:embed all:starter
 var starter embed.FS
 
-// Starters are the skills that come with harness.
+// Starters are the skills that come with Potluck.
 func Starters() ([]*Skill, error) {
 	dirs, err := starter.ReadDir("starter")
 	if err != nil {

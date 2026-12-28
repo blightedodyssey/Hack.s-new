@@ -118,9 +118,9 @@ func Start(root string) (string, error) {
 }
 
 // prefixes are what the branches of the copies begin with. The second one is
-// for projects that have a branch called "harness", because git can't have
-// both that and "harness/...".
-var prefixes = []string{"harness", "harness-copy"}
+// for projects that have a branch called "potluck", because git can't have
+// both that and "potluck/...".
+var prefixes = []string{"potluck", "potluck-copy"}
 
 // Planned returns the copy that Create would make. A session that is saved
 // with it first can find the copy again, whatever happens while it is made.
@@ -151,20 +151,20 @@ func (t Tree) InPlaceOf(old Tree) Tree {
 
 var commitID = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
-// In returns the copy in harness's data folder, or why it can't be one that
-// harness made there. What a session file says decides where an agent works, and
+// In returns the copy in Potluck's data folder, or why it can't be one that
+// Potluck made there. What a session file says decides where an agent works, and
 // git gets the commits as arguments, so they must not look like options. When
 // the data folder has another place than before, for example because the home
 // folder was renamed, the copy is in the new one.
 func (t Tree) In(data string) (Tree, error) {
 	if !t.made() || !commitID.MatchString(t.Base) || t.First != "" && !commitID.MatchString(t.First) {
-		return t, errors.New("harness does not make such copies")
+		return t, errors.New("Potluck does not make such copies")
 	}
 	at := filepath.Join(real(data), copyName(t.Path))
 	switch {
 	case samePlace(t.Path, at): // under the name that the agent knows
 	case isDir(t.Path) && !isDir(at):
-		return t, errors.New("it is outside of harness's own folder")
+		return t, errors.New("it is outside of Potluck's own folder")
 	default:
 		t.Path = at
 	}
@@ -196,7 +196,7 @@ func real(p string) string {
 }
 
 // samePlace reports whether two paths lead to one place, where nothing has to be.
-// A person who needs room can move harness's folder and leave a link, and git
+// A person who needs room can move Potluck's folder and leave a link, and git
 // only knows where that leads. The last name counts as it is, because an agent
 // can put a link in the place of its copy.
 func samePlace(a, b string) bool {
@@ -204,7 +204,7 @@ func samePlace(a, b string) bool {
 }
 
 // sameCopy is samePlace for a path that git has stored. That can be the one
-// from before harness's data folder got another place.
+// from before Potluck's data folder got another place.
 func sameCopy(stored, now string) bool {
 	return samePlace(stored, now) || !isDir(stored) && copyName(stored) != "" && copyName(stored) == copyName(now)
 }
@@ -306,7 +306,7 @@ func (t Tree) top() string { return filepath.Dir(filepath.Dir(filepath.Dir(t.Pat
 // hold keeps the folders in top as they are while copies are made there
 // (LOCK_SH), or waits until none is being made (LOCK_EX). Otherwise removing
 // one copy could take away the empty folder that the next one is about to go
-// into, also when that is another harness. On a disk without locks, making
+// into, also when that is another Potluck. On a disk without locks, making
 // the copy fails and says so. A keep holds its own folder, see CutOff.
 func hold(top string, how int) (release func()) {
 	d, err := os.Open(top)
@@ -324,7 +324,7 @@ func hold(top string, how int) (release func()) {
 // must not end like the branch, or git takes one for the other.
 func (t Tree) ref() string {
 	_, name, _ := strings.Cut(t.Branch, "/")
-	return "refs/harness/base/" + name
+	return "refs/potluck/base/" + name
 }
 
 // open finds the copy in the project it was made from.
@@ -334,7 +334,7 @@ func (t Tree) open() (repo, error) {
 		return r, err
 	}
 	if !isDir(t.Path) {
-		return r, fmt.Errorf("the folder of this copy is gone: %s. What was committed in it is still on %s. To make the copy again from there, close harness and open this session again", config.Short(t.Path), t.branchIn())
+		return r, fmt.Errorf("the folder of this copy is gone: %s. What was committed in it is still on %s. To make the copy again from there, close Potluck and open this session again", config.Short(t.Path), t.branchIn())
 	}
 	return r.copyAt(t.Path)
 }
@@ -414,7 +414,7 @@ func Left(trees []Tree) []Tree {
 		have, asked := refs[t.Root]
 		if !asked {
 			if r, err := open(t.Root); err == nil {
-				out, _ := r.ask("for-each-ref", "--format=%(refname)", "refs/harness/base", "refs/heads/"+prefixes[0], "refs/heads/"+prefixes[1])
+				out, _ := r.ask("for-each-ref", "--format=%(refname)", "refs/potluck/base", "refs/heads/"+prefixes[0], "refs/heads/"+prefixes[1])
 				have = strings.Split(out, "\n")
 			}
 			refs[t.Root] = have

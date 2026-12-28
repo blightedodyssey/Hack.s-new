@@ -114,7 +114,7 @@ func TestRealSharedServerAtAnAddress(t *testing.T) {
 	}
 }
 
-// itsHome makes the home folder of a session the one that harness shares
+// itsHome makes the home folder of a session the one that Potluck shares
 // skills in.
 func itsHome(t *testing.T, o provider.Options) {
 	for _, kv := range o.Env {

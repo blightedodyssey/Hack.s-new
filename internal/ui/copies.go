@@ -68,7 +68,7 @@ func because(what string, err error) string {
 const notMade = "The copy could not be made"
 
 // planCopies finds out what is there for these tiles. The plan is saved before
-// anything is made, so whatever happens afterwards, `harness clean` knows
+// anything is made, so whatever happens afterwards, `potluck clean` knows
 // about it.
 func (a *App) planCopies(panes ...*pane) tea.Cmd {
 	dir, id := a.dir, a.sess.ID
@@ -372,7 +372,7 @@ func (a *App) onLoss(m lossMsg) {
 				body = append(body, "That does not bring the rest. To keep that, copy it yourself from "+textsafe.Line(config.Short(p.tree.Path))+".")
 			}
 		} else {
-			body = append(body, "harness can't put that into your folder. To keep it, copy it yourself from "+textsafe.Line(config.Short(p.tree.Path))+".")
+			body = append(body, "Potluck can't put that into your folder. To keep it, copy it yourself from "+textsafe.Line(config.Short(p.tree.Path))+".")
 		}
 		yes = "Delete that and make a fresh copy"
 	}

@@ -169,7 +169,7 @@ func TestSkillsAreShownBeforeTheyAreShared(t *testing.T) {
 			t.Error("not noticed")
 		}
 		out, err = tell(t, "y\n", "skills", "add", at)
-		want(t, out, "Claude gets this one too, in place of what is in ~/.claude/skills/greet, which is kept.", "What was there is now in ~/.local/share/harness/removed-skills/greet-", "Done.")
+		want(t, out, "Claude gets this one too, in place of what is in ~/.claude/skills/greet, which is kept.", "What was there is now in ~/.local/share/potluck/removed-skills/greet-", "Done.")
 		if to, _ := os.Readlink(mine); err != nil || changes(t) != 0 || to != filepath.Join(skills.Pool(), "greet") {
 			t.Error(out, err, to)
 		}
@@ -251,7 +251,7 @@ func TestAllOfASkillCanBeRead(t *testing.T) {
 	if list, err := skills.List(); err != nil || len(list) != 0 {
 		t.Errorf("shared all the same: %+v %v", list, err)
 	}
-	if left, err := os.Stat(filepath.Join(home, ".local/share/harness/to-read")); err == nil {
+	if left, err := os.Stat(filepath.Join(home, ".local/share/potluck/to-read")); err == nil {
 		t.Errorf("left behind: %v", left)
 	}
 }
@@ -316,12 +316,12 @@ func TestWhatIsSaidOfASkill(t *testing.T) {
 	write(t, filepath.Join(skills.Pool(), "greet/more.md"), "x")
 	write(t, filepath.Join(skills.Pool(), "od\x1b[2Jd/SKILL.md"), "---\nname: x\ndescription: \"a\\u001b[2Jb\"\n---\n")
 	out, _ = tell(t, "", "skills")
-	want(t, out, "so it was not checked", "skills add ~/.agents/skills/greet", "take it out with: harness skills remove greet")
+	want(t, out, "so it was not checked", "skills add ~/.agents/skills/greet", "take it out with: potluck skills remove greet")
 	if strings.Contains(out, "\x1b") {
 		t.Errorf("%q", out)
 	}
 	out, _ = tell(t, "y\n", "skills", "add", "greet")
-	want(t, out, "was changed after it was added", "takes the place of the one that is there", "What was there is now in ~/.local/share/harness/removed-skills/greet-")
+	want(t, out, "was changed after it was added", "takes the place of the one that is there", "What was there is now in ~/.local/share/potluck/removed-skills/greet-")
 	if err := os.RemoveAll(filepath.Join(skills.Pool(), "greet")); err != nil {
 		t.Fatal(err)
 	}
@@ -334,9 +334,9 @@ func TestWhatIsSaidOfASkill(t *testing.T) {
 	}
 	write(t, filepath.Join(mine, "SKILL.md"), greet+"Other.\n")
 	out, _ = tell(t, "", "skills")
-	want(t, out, "greet  (Claude)\n  Claude sees something else than the shared skill greet", "take it out with: harness skills remove greet, and delete what is there")
+	want(t, out, "greet  (Claude)\n  Claude sees something else than the shared skill greet", "take it out with: potluck skills remove greet, and delete what is there")
 	out, err = tell(t, "", "skills", "remove", "greet")
-	want(t, out, "greet is not shared any more", "Claude still has one with this name, which harness did not put there: ~/.claude/skills/greet")
+	want(t, out, "greet is not shared any more", "Claude still has one with this name, which Potluck did not put there: ~/.claude/skills/greet")
 	if err != nil {
 		t.Error(err)
 	}
@@ -405,7 +405,7 @@ func TestChangedWhileAsked(t *testing.T) {
 	}
 }
 
-// pager reads the file that harness names, and then says no, or yes after
+// pager reads the file that Potluck names, and then says no, or yes after
 // something happened to it.
 type pager struct {
 	t         *testing.T
@@ -635,7 +635,7 @@ func TestAntigravitysFile(t *testing.T) {
 	agy := filepath.Join(home, ".gemini/config/mcp_config.json")
 	write(t, agy, "{}")
 	out, err := tell(t, "y\ny\n", "mcp", "add", "docs", "--everywhere", "https://example.com/one")
-	want(t, out, `"serverUrl": "https://example.com/one"`, "The file as it was: ~/.gemini/config/mcp_config.json.harness-backup-")
+	want(t, out, `"serverUrl": "https://example.com/one"`, "The file as it was: ~/.gemini/config/mcp_config.json.potluck-backup-")
 	if err != nil {
 		t.Fatal(err)
 	}

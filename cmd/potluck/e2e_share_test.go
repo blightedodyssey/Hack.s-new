@@ -21,7 +21,7 @@ func TestSharedServersReachTheAgents(t *testing.T) {
 		all := strings.Split(strings.TrimSpace(strings.ReplaceAll(w.sent(name+".args"), "auth status\n", "")), "\n")
 		return all[len(all)-1]
 	}
-	in := filepath.Join(w.home, ".local/share/harness/servers")
+	in := filepath.Join(w.home, ".local/share/potluck/servers")
 	claude := `--mcp-config={"mcpServers":{"notes":{"args":["-C","` + in + `","notes-server","--help"]`
 	codex := `mcp_servers.notes={command="notes-server",args=["--help"],cwd="` + in + `"`
 	// Each agent works in a copy, and still has the servers of the project.
@@ -44,7 +44,7 @@ func TestSharedServersReachTheAgents(t *testing.T) {
 	s.leader("v")
 	s.gone("Claude Code (stand-in)")
 	until(t, "Claude to start without it", func() bool { return !strings.Contains(args("claude"), "mcp") })
-	w.put(filepath.Join(w.home, ".config/harness/mcp.json"), "{")
+	w.put(filepath.Join(w.home, ".config/potluck/mcp.json"), "{")
 	s.leader("v")
 	s.wait("Claude Code (stand-in)", "Claude starts without the shared MCP servers")
 	s.answer("")
@@ -87,7 +87,7 @@ func TestAChangedSkillIsSaid(t *testing.T) {
 	s.wait("Antigravity CLI (stand-in)")
 	s.quit()
 	// When it can't be told, that is no reason to say nothing.
-	w.put(filepath.Join(w.home, ".local/share/harness/skills.json"), "{")
+	w.put(filepath.Join(w.home, ".local/share/potluck/skills.json"), "{")
 	s = w.run(200, 50, "antigravity")
 	s.wait("Start the agents anyway?", "It can't be told whether someone changed the shared skills.")
 	s.Press("enter")

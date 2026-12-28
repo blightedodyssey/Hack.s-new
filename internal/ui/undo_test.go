@@ -173,7 +173,7 @@ func TestNothingMovesDuringAFreshCopy(t *testing.T) {
 		t.Errorf("moving: %v, new: %s", b.moving(), b.news(0))
 	}
 	b.keys("ctrl+]", "x")
-	b.shows("There is no change of Claude's that harness can take back out.")
+	b.shows("There is no change of Claude's that Potluck can take back out.")
 	b.keys("esc")
 
 	// The old copy is still in use when there can't be a new one.
@@ -396,7 +396,7 @@ func TestWhatWentWrongIsOnTheScreen(t *testing.T) {
 	b.shows("Take Claude's last changes back out", "The last changes could not be read: permission denied")
 }
 
-// When harness was stopped in the middle, the only complete version can be in
+// When Potluck was stopped in the middle, the only complete version can be in
 // the copy.
 func TestAnUndoThatFailed(t *testing.T) {
 	const cut, never = "Bring them back with git.", "don't give Claude a fresh copy"
@@ -434,7 +434,7 @@ func TestUndoNeedsTheSession(t *testing.T) {
 	b.kept(0, "new")
 	kept := *p.tree
 	stranger := kept // of an agent that this version does not know
-	stranger.Path, stranger.Branch = "/gone", "harness/x/goose"
+	stranger.Path, stranger.Branch = "/gone", "potluck/x/goose"
 	b.others = []session.Tile{{Provider: "goose", Tree: &stranger}}
 	if err := b.saver.wait(); err != nil {
 		t.Fatal(err)

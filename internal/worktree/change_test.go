@@ -420,7 +420,7 @@ func TestEditWithTheOldTime(t *testing.T) {
 	}
 }
 
-// harness can be started from a git hook or a shell with settings for git.
+// Potluck can be started from a git hook or a shell with settings for git.
 func TestVariablesDoNotMatter(t *testing.T) {
 	root := project(t, ".gitattributes", "a.txt filter=x\n")
 	mark := filepath.Join(t.TempDir(), "ran")
@@ -457,7 +457,7 @@ func TestVariablesDoNotMatter(t *testing.T) {
 	}
 }
 
-// Ctrl+C in the terminal goes to every program in harness's group, and git must
+// Ctrl+C in the terminal goes to every program in Potluck's group, and git must
 // finish what it is doing. A program that git starts could also ask something on
 // the terminal, in the middle of the window. In a session of its own, git has
 // no terminal.
@@ -473,7 +473,7 @@ func TestGitHasItsOwnSession(t *testing.T) {
 	}
 	group, session, _ := strings.Cut(strings.TrimSpace(get(t, "/", mark)), " ")
 	if group == "" || group != session || group == strconv.Itoa(syscall.Getpgrp()) {
-		t.Errorf("git runs in the group %q of the session %q, and harness in the group %d", group, session, syscall.Getpgrp())
+		t.Errorf("git runs in the group %q of the session %q, and Potluck in the group %d", group, session, syscall.Getpgrp())
 	}
 }
 

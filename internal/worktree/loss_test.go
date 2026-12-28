@@ -26,7 +26,7 @@ func TestRemove(t *testing.T) {
 	if err := tr.Remove(Loss{}); err != nil || tr.Exists() {
 		t.Fatalf("not removed: %v", err)
 	}
-	if out := run(t, root, "for-each-ref"); strings.Contains(out, "harness") {
+	if out := run(t, root, "for-each-ref"); strings.Contains(out, "potluck") {
 		t.Errorf("something was left behind:\n%s", out)
 	}
 	if out := run(t, root, "worktree", "list"); strings.Count(out, "\n") != 1 {
@@ -394,7 +394,7 @@ func TestABranchStaysWhenNotSure(t *testing.T) {
 }
 
 // A damaged session file must not delete a branch or a folder of the person.
-func TestOnlyWhatHarnessMade(t *testing.T) {
+func TestOnlyWhatPotluckMade(t *testing.T) {
 	t.Parallel()
 	root := project(t, "docs/x", "x")
 	run(t, root, "switch", "-qc", "feature")
@@ -436,7 +436,7 @@ func TestOnlyWhatHarnessMade(t *testing.T) {
 	run(t, root, "rev-parse", "--verify", "HEAD")
 }
 
-// harness can be stopped while it deletes a copy. What is left is no copy with
+// Potluck can be stopped while it deletes a copy. What is left is no copy with
 // deleted files, and the next one who comes along finishes the removal.
 func TestRemovalThatWasCutOff(t *testing.T) {
 	t.Parallel()
@@ -472,7 +472,7 @@ func TestRemovalThatWasCutOff(t *testing.T) {
 	if err := strays[0].Remove(Loss{}); err != nil || tr.Left() || len(Strays(data, "*", nil)) != 0 {
 		t.Errorf("not finished: %v", err)
 	}
-	if out := run(t, root, "for-each-ref"); strings.Contains(out, "harness") {
+	if out := run(t, root, "for-each-ref"); strings.Contains(out, "potluck") {
 		t.Errorf("left behind:\n%s", out)
 	}
 }
@@ -518,7 +518,7 @@ func TestCopiesOfThePersonStay(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr := create(t, root, "claude")
-	for range 2 { // once when harness ends, once when it opens again
+	for range 2 { // once when Potluck ends, once when it opens again
 		if err := tr.Remove(Loss{}); err != nil {
 			t.Error(err)
 		}

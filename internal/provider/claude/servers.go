@@ -42,7 +42,7 @@ func servers(list []mcp.Server) []string {
 	}
 }
 
-// settings are the arguments with harness's own settings for a session. They go
+// settings are the arguments with Potluck's own settings for a session. They go
 // in at one place, because of two such options only the last counts. asks says
 // that commands ask the person first.
 func settings(asks bool, shared []mcp.Server) []string {

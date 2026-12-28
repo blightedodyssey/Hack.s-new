@@ -14,8 +14,8 @@
       "model": "opus",
       "tree": {
         "root": "/home/me/code/my-app",
-        "path": "/home/me/.local/share/harness/worktrees/my-app-1d936584/20261227-120000-abcd/claude",
-        "branch": "harness/20261227-120000-abcd/claude",
+        "path": "/home/me/.local/share/potluck/worktrees/my-app-1d936584/20261227-120000-abcd/claude",
+        "branch": "potluck/20261227-120000-abcd/claude",
         "base": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
         "first": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
       },
@@ -33,8 +33,8 @@
       "used": true,
       "tree": {
         "root": "/home/me/code/my-app",
-        "path": "/home/me/.local/share/harness/worktrees/my-app-1d936584/20261227-120000-abcd/chatgpt",
-        "branch": "harness-copy/20261227-120000-abcd/chatgpt",
+        "path": "/home/me/.local/share/potluck/worktrees/my-app-1d936584/20261227-120000-abcd/chatgpt",
+        "branch": "potluck-copy/20261227-120000-abcd/chatgpt",
         "base": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
       }
     }

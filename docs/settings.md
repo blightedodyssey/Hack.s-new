@@ -1,10 +1,10 @@
 # Settings and keys
 
-The settings file is `~/.config/harness/config.toml`. You don't need one. `harness setup` offers to make it, with every line below switched off. A mistake in it stops harness with a message, so a typo in a safety setting can't go unnoticed.
+The settings file is `~/.config/potluck/config.toml`. You don't need one. `potluck setup` offers to make it, with every line below switched off. A mistake in it stops Potluck with a message, so a typo in a safety setting can't go unnoticed.
 
 ```toml
 leader = "ctrl+]"       # the key before all others
-theme = "harness"       # or "omarchy", to follow your Omarchy theme
+theme = "potluck"       # or "omarchy", to follow your Omarchy theme
 tiles = ["claude", "chatgpt", "antigravity"]
 worktrees = true        # false: all agents work in your folder itself
 notify = "all"          # "needs-you": not when an agent is just done. "off": never
@@ -33,7 +33,7 @@ zoom = "f"              # any name from the table in docs/settings.md
 
 An address such as `ANTHROPIC_BASE_URL` is always passed on to the tools, whatever `use_api_keys` says.
 
-A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The leader needs Ctrl or Alt, or has to be a function key, because plain keys belong to the text you type. A name that no terminal can send, two actions on one key, or an action on the leader key stops harness with a message too.
+A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The leader needs Ctrl or Alt, or has to be a function key, because plain keys belong to the text you type. A name that no terminal can send, two actions on one key, or an action on the leader key stops Potluck with a message too.
 
 ## Modes
 
@@ -42,20 +42,20 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 | `ask` | Asks before edits and commands. Commands that only read may run without a question. | Looks around without a question, inside a sandbox that can only read. Asks before it changes a file, uses the network or leaves that sandbox. A command you say yes to may run outside the sandbox. |
 | `auto` | Claude Code's own reviewer looks at each action and decides. | Changes files in its folder and in `/tmp`, and runs commands there, without a question or a review. Codex's own reviewer only decides about steps that need more, such as the network. |
 
-- harness passes the mode every time it starts a tool, and to ChatGPT with every message, so another default in the tool's own settings does not apply. Nor do the network access and the extra folders that `[sandbox_workspace_write]` in Codex's settings can give to every sandbox. If Claude Code changes its mode by itself, harness puts it back and tells you.
+- Potluck passes the mode every time it starts a tool, and to ChatGPT with every message, so another default in the tool's own settings does not apply. Nor do the network access and the extra folders that `[sandbox_workspace_write]` in Codex's settings can give to every sandbox. If Claude Code changes its mode by itself, Potluck puts it back and tells you.
 - **Rules you saved in a tool's own settings still count**, in both modes. A command that Claude Code or Codex was once told to always allow (for Codex in `~/.codex/rules`) runs without a question here too.
-- Claude takes on a new mode at once, ChatGPT with its next turn. Until then the tile shows the old one. Esc stops the turn. If ChatGPT had just gone on by itself in auto when you send your next message, harness stops that and sends the message again. If a helper of ChatGPT still works in auto, changing to `ask` starts ChatGPT again with the same conversation.
+- Claude takes on a new mode at once, ChatGPT with its next turn. Until then the tile shows the old one. Esc stops the turn. If ChatGPT had just gone on by itself in auto when you send your next message, Potluck stops that and sends the message again. If a helper of ChatGPT still works in auto, changing to `ask` starts ChatGPT again with the same conversation.
 
 ## Notifications
 
-While you are in another window, a notification says that an agent is done, needs you or has stopped. On Omarchy, a click on it goes to harness.
+While you are in another window, a notification says that an agent is done, needs you or has stopped. On Omarchy, a click on it goes to Potluck.
 
 - It names the agent, the reason and the project. What the agent wrote or wants to do is never in it, because others may see your screen.
 - Each agent has one notification at a time. A new one takes the place of the last.
 - "Is done" means that its turn is over. Work that it started in the background can still go on, and the tile says so. When the agent then goes on by itself, you hear from it again. As long as one of its questions is open, it needs you and is not done.
 - Without a program for notifications, and over SSH, the terminal rings instead.
-- harness only knows that you are in another window if the terminal says so. Alacritty does. tmux needs `set -g focus-events on` in its settings. Without that, there are no notifications.
-- In its own CLI, Antigravity and Codex say by themselves whether they work, wait or are done. The tile shows it, and you get the same notifications. Claude Code only says it to a terminal that answers its question, and harness never answers. So there only its bell counts, and Claude Code only rings with `"preferredNotifChannel": "terminal_bell"` in its settings (`/config`, Local notifications). Without that, its own CLI gives no notifications.
+- Potluck only knows that you are in another window if the terminal says so. Alacritty does. tmux needs `set -g focus-events on` in its settings. Without that, there are no notifications.
+- In its own CLI, Antigravity and Codex say by themselves whether they work, wait or are done. The tile shows it, and you get the same notifications. Claude Code only says it to a terminal that answers its question, and Potluck never answers. So there only its bell counts, and Claude Code only rings with `"preferredNotifChannel": "terminal_bell"` in its settings (`/config`, Local notifications). Without that, its own CLI gives no notifications.
 
 ## Keys after the leader
 
@@ -112,9 +112,9 @@ At the bottom right it says how much is used, for example `context 62% · 5h 82%
 - Numbers older than six hours show their age instead, without a color.
 - A narrow tile leaves out the times first, for the limits under 75% before the others. Then it leaves out the rest. Zoom it (`Ctrl+]` `z`) to see all of it.
 - In a tool's own CLI, ask the tool how full the conversation is: `/context` in Claude Code, `/status` in Codex. The limits come from Omarchy's records there, if it keeps any.
-- A tool's own CLI can ask if you trust the folder, although you told harness already. harness does not answer for you. In Claude Code, No is marked first and closes it, so go to Yes with the arrow before you press Enter.
+- A tool's own CLI can ask if you trust the folder, although you told Potluck already. Potluck does not answer for you. In Claude Code, No is marked first and closes it, so go to Yes with the arrow before you press Enter.
 
-A stop also ends the commands that the agent began in this turn. ChatGPT can't end them by itself, so harness then starts it again with the same conversation. A server from an earlier turn goes on. The tile names it, and the leader and `s` end it.
+A stop also ends the commands that the agent began in this turn. ChatGPT can't end them by itself, so Potluck then starts it again with the same conversation. A server from an earlier turn goes on. The tile names it, and the leader and `s` end it.
 
 ## Answering a question
 
@@ -132,7 +132,7 @@ An answer is typed into the prompt and sent with Enter, so no single key can app
 - Anything else you write is a message for the agent, and waits until it is done.
 - When a question goes away before you press Enter, what you typed as its answer is not sent. Press Enter again to send it as a message.
 
-harness has questions of its own, such as whether to put changes into your folder. They open in a box over the tiles.
+Potluck has questions of its own, such as whether to put changes into your folder. They open in a box over the tiles.
 
 - Up, Down or a number marks a choice. Enter takes the marked one, and so does a click on it. Esc closes the box.
 - Where a yes would write, delete or allow something, the first choice is the no.
@@ -142,18 +142,18 @@ harness has questions of its own, such as whether to put changes into your folde
 
 | Where | What |
 |---|---|
-| `~/.config/harness/config.toml` | Settings |
-| `~/.config/harness/mcp.json` | The MCP servers all agents share, and where they are on. `harness mcp` changes it |
+| `~/.config/potluck/config.toml` | Settings |
+| `~/.config/potluck/mcp.json` | The MCP servers all agents share, and where they are on. `potluck mcp` changes it |
 | `~/.agents/skills` | The skills all agents share, with a link to each in `~/.claude/skills` |
-| `~/.local/share/harness/skills.json` | Which of those skills harness added, and what they were |
-| `~/.local/share/harness/removed-skills` | Skills you removed or replaced. Delete them when you like |
-| `~/.local/share/harness/to-read` | A long skill, while harness asks you about it |
-| `~/.local/share/harness/servers` | Where the shared MCP servers run. What is in it, they put there |
-| `~/.local/share/harness/antigravity-servers.json` | What harness put into Antigravity's settings |
-| `~/.local/share/harness/sessions` | Saved sessions, readable only by you. They hold your conversations. To forget one, run `harness clean` for its copies, and then delete its file. `harness sessions` shows its name. If harness can't read a file, `harness clean` leaves its copies alone until you delete the file. The official tools keep their own records of the same conversations |
-| `~/.local/share/harness/worktrees` | The agents' copies of your projects |
-| `~/.local/share/harness/sessions/ID.lock` | How harness notices that a window has the session open. The file stays when the window closes, so finding it says nothing. Don't delete it while harness runs. `harness sessions` shows what is open |
-| `~/.local/share/harness/trusted.json` | Folders you said you trust |
-| Branches `harness/…` in your repository | One for each copy. If you have a branch called `harness`, they are `harness-copy/…` |
-| `refs/harness/base/…` in your repository | Protects the starting point of each copy, and your files as they were before each time you put changes into your folder. `harness clean` removes it with the copy |
-| `refs/harness/before-keep/…` in your repository | Your files as they were, only while changes are put into your folder or taken out. When that was cut off they stay, until you delete them with `harness clean` |
+| `~/.local/share/potluck/skills.json` | Which of those skills Potluck added, and what they were |
+| `~/.local/share/potluck/removed-skills` | Skills you removed or replaced. Delete them when you like |
+| `~/.local/share/potluck/to-read` | A long skill, while Potluck asks you about it |
+| `~/.local/share/potluck/servers` | Where the shared MCP servers run. What is in it, they put there |
+| `~/.local/share/potluck/antigravity-servers.json` | What Potluck put into Antigravity's settings |
+| `~/.local/share/potluck/sessions` | Saved sessions, readable only by you. They hold your conversations. To forget one, run `potluck clean` for its copies, and then delete its file. `potluck sessions` shows its name. If Potluck can't read a file, `potluck clean` leaves its copies alone until you delete the file. The official tools keep their own records of the same conversations |
+| `~/.local/share/potluck/worktrees` | The agents' copies of your projects |
+| `~/.local/share/potluck/sessions/ID.lock` | How Potluck notices that a window has the session open. The file stays when the window closes, so finding it says nothing. Don't delete it while Potluck runs. `potluck sessions` shows what is open |
+| `~/.local/share/potluck/trusted.json` | Folders you said you trust |
+| Branches `potluck/…` in your repository | One for each copy. If you have a branch called `potluck`, they are `potluck-copy/…` |
+| `refs/potluck/base/…` in your repository | Protects the starting point of each copy, and your files as they were before each time you put changes into your folder. `potluck clean` removes it with the copy |
+| `refs/potluck/before-keep/…` in your repository | Your files as they were, only while changes are put into your folder or taken out. When that was cut off they stay, until you delete them with `potluck clean` |

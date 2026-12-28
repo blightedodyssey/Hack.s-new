@@ -32,7 +32,7 @@ const (
 
 func b(c string, x, y, w, h int) Block { return Block{x * 2, y, w * 2, h, Hex(c)} }
 
-// clayPot is a flowerpot with a sprout. It is harness's own character, so it
+// clayPot is a flowerpot with a sprout. It is Potluck's own character, so it
 // must not look like the mascot or logo of one of the tools.
 func clayPot() Art {
 	clay, rim, foot := Hex("#d97757"), Hex("#e8916f"), Hex("#b85d3f")

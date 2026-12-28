@@ -72,7 +72,7 @@ func Own(name string) string {
 	return filepath.Join(ClaudeDir(), name)
 }
 
-// manifest says which skills harness installed, and what they were.
+// manifest says which skills Potluck installed, and what they were.
 type manifest map[string]record
 
 type record struct {
@@ -173,7 +173,7 @@ func measure(dir string) (now string, compiled []string) {
 type Plan struct {
 	*Skill
 	Same     bool   // it is installed already, just like this
-	Replaces bool   // an older one of harness's is moved away
+	Replaces bool   // an older one of Potluck's is moved away
 	Edited   bool   // and somebody changed that one after it was added
 	Link     bool   // Claude gets a link
 	Moves    string // what Claude has there now, which is moved away for it
@@ -182,9 +182,9 @@ type Plan struct {
 }
 
 // Prepare checks whether a skill from a folder can be added, or a starter
-// where from is "". It never takes the place of something harness did not put
+// where from is "". It never takes the place of something Potluck did not put
 // there, except when the person shares just that, or when it took the place of
-// harness's link.
+// Potluck's link.
 func Prepare(s *Skill, from string) (*Plan, error) {
 	m, err := load()
 	if err != nil {
@@ -338,7 +338,7 @@ const unfinished = "." + brand.Name + "-skill-"
 // used or is on another disk, it is made in the set.
 func build(pool string, files []File) (string, error) {
 	places := []string{filepath.Dir(pool), pool}
-	// What is there already is from a harness that was killed, because of the
+	// What is there already is from a Potluck that was killed, because of the
 	// lock.
 	for _, dir := range places {
 		left, _ := os.ReadDir(dir)
@@ -392,7 +392,7 @@ func write(dir string, files []File) error {
 // Tests put others in their place.
 var rename, removeAll, copyAll = os.Rename, os.RemoveAll, copyTree
 
-// moveAway takes a skill away from the agents and keeps it in harness's own
+// moveAway takes a skill away from the agents and keeps it in Potluck's own
 // folder. It can fail and still return a place. Then all of the skill is there,
 // and a part of it still where it was.
 func moveAway(from string) (string, error) {
@@ -480,7 +480,7 @@ func copyFile(from, to string, perm fs.FileMode) error {
 	return errors.Join(err, w.Close())
 }
 
-// Remove takes a skill out that harness added, with Claude's link to it. The
+// Remove takes a skill out that Potluck added, with Claude's link to it. The
 // folder is moved to where it returns.
 func Remove(name string) (old string, err error) {
 	err = config.Locked(func() error {
@@ -518,15 +518,15 @@ func remove(name string) (old string, err error) {
 // Entry is one skill as the agents see it.
 type Entry struct {
 	Name, Description string
-	Ours              bool // added by harness
-	Gone              bool // added by harness, but not there any more
+	Ours              bool // added by Potluck
+	Gone              bool // added by Potluck, but not there any more
 	Changed           bool // not what it was when it was added
 	Swapped           bool // Claude sees something else in place of the link it had
 	Claude            bool // Claude sees one with this name too
 	Tokens            int  // roughly what listing it costs a session
 }
 
-// List is every skill in the set, and those harness added that are gone. It
+// List is every skill in the set, and those Potluck added that are gone. It
 // throws away what Python compiled.
 func List() ([]Entry, error) { return list(onDisk) }
 

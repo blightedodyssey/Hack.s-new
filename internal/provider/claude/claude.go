@@ -197,7 +197,7 @@ func (s *Session) Close() {
 	<-s.checked
 }
 
-// reply answers a request that harness made.
+// reply answers a request that Potluck made.
 type reply struct {
 	Subtype   string          `json:"subtype"`
 	RequestID string          `json:"request_id"`
@@ -209,7 +209,7 @@ type reply struct {
 func (s *Session) ask(req map[string]any, then func(reply)) error {
 	s.mu.Lock()
 	s.seq++
-	id := fmt.Sprintf("harness-%d", s.seq)
+	id := fmt.Sprintf("potluck-%d", s.seq)
 	s.control[id] = then
 	s.mu.Unlock()
 	return s.p.Write(map[string]any{"type": "control_request", "request_id": id, "request": req})

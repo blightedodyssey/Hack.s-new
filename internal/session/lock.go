@@ -17,7 +17,7 @@ type Held struct{ file *os.File }
 func lockPath(id string) string { return filepath.Join(folder(), id+".lock") }
 
 // Lock takes a session for this window, or returns ErrOpen. The system lets
-// go of the lock when harness ends, also after a crash.
+// go of the lock when Potluck ends, also after a crash.
 func Lock(id string) (*Held, error) {
 	if !okID.MatchString(id) {
 		return nil, errID

@@ -107,7 +107,7 @@ func TestRealSharedServerAtAnAddress(t *testing.T) {
 		t.Errorf("%q", b)
 	}
 	if strings.Count(said, "The MCP server gone did not start") != 1 || strings.Contains(said, "server notes") ||
-		!strings.Contains(said, "The MCP server wrong wants a sign-in or another key") || !strings.Contains(said, "To sign in: harness mcp login door") {
+		!strings.Contains(said, "The MCP server wrong wants a sign-in or another key") || !strings.Contains(said, "To sign in: potluck mcp login door") {
 		t.Errorf("said %q", said)
 	}
 }

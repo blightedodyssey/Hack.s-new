@@ -45,7 +45,7 @@ func (r run) read(t *testing.T, name string) string {
 }
 
 // got waits until the stand-in was sent something. It writes that down a
-// moment after harness sent it.
+// moment after Potluck sent it.
 func (r run) got(t *testing.T, text string) {
 	t.Helper()
 	for limit := time.Now().Add(10 * time.Second); !strings.Contains(r.read(t, "claude.in"), text); time.Sleep(5 * time.Millisecond) {
@@ -197,7 +197,7 @@ func TestModeThatChangedByItself(t *testing.T) {
 	// the mode that the person chose is not forgotten.
 	r = open(t, provider.Options{})
 	faketest.Next[provider.Limits](t, r) // two requests so far
-	_ = r.Send(status+`"acceptEdits"}`+"\n"+`{"type":"control_response","response":{"subtype":"error","request_id":"harness-3","error":"no"}}`+
+	_ = r.Send(status+`"acceptEdits"}`+"\n"+`{"type":"control_response","response":{"subtype":"error","request_id":"potluck-3","error":"no"}}`+
 		"\n"+`{"type":"system","subtype":"status","permissionMode":"acceptEdits"}`, "")
 
 	ev = until(r, "acceptEdits")
@@ -304,7 +304,7 @@ func TestOddMessages(t *testing.T) {
 	r.got(t, "does not support this request")
 }
 
-// harness has no place for what an MCP server wants from the person, and says
+// Potluck has no place for what an MCP server wants from the person, and says
 // so to both.
 func TestForms(t *testing.T) {
 	r := open(t, provider.Options{})
