@@ -186,7 +186,8 @@ func (a *App) onPlan(m planMsg) tea.Cmd {
 // onCopies starts the agents that have a copy. The others would share the
 // person's folder. When that is how the project is, the first one starts
 // there. When copying failed, or worked the last time, none does, because the
-// person counts on copies. After Enter in a tile that said so, it starts there.
+// person counts on copies. Such a tile is held until the person says yes to
+// that in a box. Enter alone is not a yes: it can end a sentence for the agent.
 func (a *App) onCopies(m copiesMsg) tea.Cmd {
 	var cmds []tea.Cmd
 	var none []*pane
@@ -235,30 +236,46 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 		direct = " Now it would work directly in your folder."
 	}
 	for i, p := range none {
-		// The tile said this already, and then the person pressed Enter.
-		failed := !plain || m.about[p] != ""
-		yes := p.why != "" && (!failed || p.failed)
-		p.failed = failed
+		again := p.why != "" // it was held before, and then the person pressed Enter
 		switch {
-		case yes:
-			cmds = append(cmds, a.startHere(p))
 		case m.about[p] != "":
-			p.state, p.why = held, m.about[p]+direct
+			a.hold(p, m.about[p]+direct, again)
 		case m.had:
-			p.state, p.why = held, why+" It had a copy before."+direct
-		case i == 0 && plain:
+			a.hold(p, why+" It had a copy before."+direct, again)
+		case i == 0 && plain && !again:
 			if len(a.panes) > 1 {
 				p.say(p.Name + " works directly in your folder. " + why)
 			}
 			cmds = append(cmds, a.startHere(p))
 		case plain:
-			p.state, p.why = held, why+" Another agent already works in your folder, and both would change the same files."+later
+			a.hold(p, why+" Another agent already works in your folder, and both would change the same files."+later, again)
 		default:
-			p.state, p.why = held, why+direct
+			a.hold(p, why+direct, again)
 		}
 	}
 	a.save()
 	return tea.Batch(cmds...)
+}
+
+// hold keeps an agent from starting in the person's folder. What waited for it
+// was meant for an agent with a copy, so it goes back to the person.
+func (a *App) hold(p *pane, why string, ask bool) {
+	a.unqueue(p)
+	p.state, p.why = held, why
+	if !ask || a.dialog != nil {
+		return
+	}
+	a.open(&dialog{
+		title: "Let " + p.Name + " work directly in your folder?",
+		body:  a.para(why),
+		items: []choice{{label: "Don't start it"}, {label: "Start " + p.Name + " in your folder", value: "yes"}},
+		pick: func(c choice) tea.Cmd {
+			if c.value == "" || p.state != held {
+				return nil
+			}
+			return a.startHere(p)
+		},
+	})
 }
 
 // where says in the header what the agents work on.
@@ -344,7 +361,15 @@ func (a *App) onLoss(m lossMsg) {
 	gone := m.loss
 	gone.Files = m.missing
 	if gone.Any() {
-		body = append(body, "", "This would be deleted for good: "+textsafe.Line(gone.Error())+".", "To keep it instead, close this and press "+a.leaderName()+" "+a.keyFor("keep")+".")
+		body = append(body, "", "This would be deleted for good: "+textsafe.Line(gone.Error())+".")
+		if rest := gone; len(gone.Files) > 0 {
+			body = append(body, "To keep the changed files instead, close this and press "+a.leaderName()+" "+a.keyFor("keep")+".")
+			if rest.Files = nil; rest.Any() {
+				body = append(body, "That does not bring the rest. To keep that, copy it yourself from "+textsafe.Line(config.Short(p.tree.Path))+".")
+			}
+		} else {
+			body = append(body, "harness can't put that into your folder. To keep it, copy it yourself from "+textsafe.Line(config.Short(p.tree.Path))+".")
+		}
 		yes = "Delete that and make a fresh copy"
 	}
 	a.found(m.d, dialog{
@@ -386,7 +411,7 @@ func (a *App) onFresh(m freshMsg) tea.Cmd {
 			p.fail("There is no fresh copy: " + m.err.Error())
 		}
 		if !m.at.tree.Exists() {
-			p.state, p.why = held, "Its copy could not be made. It would work directly in your folder."
+			a.hold(p, "Its copy could not be made. It would work directly in your folder.", false)
 			p.old, p.tree, p.dir = p.tree, nil, a.dir
 			return nil
 		}

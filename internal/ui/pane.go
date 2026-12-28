@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -51,7 +52,6 @@ type pane struct {
 	dir    string
 	tree   *worktree.Tree // the copy it works in, or nil when it works in the person's folder
 	old    *worktree.Tree // a copy the session remembers but that can't be used now
-	failed bool           // the tile says that its copy could not be made
 
 	files                int  // in the copy that are not in the person's folder yet
 	counting, countAgain bool // see count
@@ -80,8 +80,10 @@ type pane struct {
 	rows     int // height of the log when it was last drawn, rowsW cells wide
 	rowsW    int
 	queue    []message
+	unsent   []string // messages that went back to the person, who can't see them now
 	asks     []*ask
 	gift     *gift           // work handed over, sent with the next prompt
+	giving   *giving         // a message whose handed-over files are still being placed
 	behind   []provider.Task // what the tool goes on with although no turn runs
 	renew    string          // why the tool has to start again when its turn is over
 	once     map[string]bool // notices that come with every start, and were shown
@@ -588,7 +590,11 @@ func (a *App) unqueue(p *pane) {
 		return
 	}
 	a.edit.Remember(all)
-	p.say("The waiting message was not sent. Press Up in the prompt to get it back.")
+	p.unsent = append(p.unsent, all)
+	const back = "The waiting message was not sent. Press Up in the prompt to get it back."
+	if n := len(p.log); n == 0 || p.log[n-1].Text != back {
+		p.say(back)
+	}
 }
 
 func ring() tea.Cmd { return tea.Raw("\a") }
@@ -629,8 +635,16 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 		t := *p.tree
 		to = &t
 	}
+	now := &giving{}
+	p.giving = now
 	return a.errands.do(func() tea.Msg {
+		if now.stopped() {
+			return notGivenMsg{p, now, m, false}
+		}
 		placed := g.place(to)
+		if !now.finish() {
+			return notGivenMsg{p, now, m, placed}
+		}
 		if err := s.Send(m.text + "\n\n" + g.words(placed)); err != nil {
 			return noteMsg{p, "This was not sent: " + err.Error(), true}
 		}
@@ -642,6 +656,44 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 		}
 		return nil
 	})
+}
+
+// giving is a message on its way to an agent, while the files that go with it
+// are put into the agent's copy. Until that is done there is no turn that the
+// tool could stop. So a stop is noted here, and either the message or the stop
+// comes first.
+type giving struct{ over atomic.Int32 }
+
+const (
+	givingSent = iota + 1
+	givingStopped
+)
+
+func (g *giving) finish() bool  { return g.over.CompareAndSwap(0, givingSent) }
+func (g *giving) stop() bool    { return g.over.CompareAndSwap(0, givingStopped) }
+func (g *giving) stopped() bool { return g.over.Load() == givingStopped }
+
+// notGivenMsg says that the person stopped a message before the agent had it.
+type notGivenMsg struct {
+	p      *pane
+	now    *giving
+	m      message
+	placed bool // its files are in the copy already
+}
+
+func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
+	p := m.p
+	p.say("Stopped before " + p.Name + " got this.")
+	if m.placed {
+		p.say(m.m.gift.name + "'s files are in " + p.Name + "'s copy already.")
+	}
+	p.queue = append([]message{m.m}, p.queue...)
+	a.unqueue(p)
+	if p.giving == m.now && p.state == working {
+		p.state = ready
+	}
+	a.save()
+	return a.count(p)
 }
 
 // noSession reports whether the tool said the conversation does not exist.

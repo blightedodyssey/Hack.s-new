@@ -132,12 +132,17 @@ func (a *App) snapshot() *session.Session {
 				title, _, _ = strings.Cut(e.Text, "\n")
 			}
 		}
+		t.Waiting = append(t.Waiting, p.unsent...)
 		for _, m := range p.queue {
 			t.Waiting = append(t.Waiting, m.text)
 		}
 		x.Tiles = append(x.Tiles, t)
 	}
 	x.Tiles = append(x.Tiles, a.others...)
+	x.Draft = ""
+	if !a.edit.secret {
+		x.Draft = a.edit.String()
+	}
 	if len(title) > 120 {
 		title = strings.ToValidUTF8(title[:120], "") + "…"
 	}
@@ -180,7 +185,7 @@ func (a *App) Close() []string {
 	wg.Wait()
 	said := slices.DeleteFunc(left, func(s string) bool { return s == "" })
 
-	unused := len(a.others) == 0
+	unused := len(a.others) == 0 && x.Draft == ""
 	var known []worktree.Tree
 	for _, t := range x.Tiles {
 		unused = unused && t.Empty()
@@ -230,6 +235,8 @@ func (a *App) settle(m tea.Msg) {
 		}
 	case freshMsg:
 		m.p.tree = &m.at.tree
+	case notGivenMsg:
+		a.onNotGiven(m)
 	case noteMsg:
 		m.p.say(m.text)
 	}

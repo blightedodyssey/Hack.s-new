@@ -70,6 +70,7 @@ type Session struct {
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
 	Title   string    `json:"title,omitempty"`
+	Draft   string    `json:"draft,omitempty"` // what was in the prompt and not sent
 	Tiles   []Tile    `json:"tiles"`
 }
 
@@ -132,6 +133,9 @@ func (s *Session) Delete() error {
 
 // Worth reports whether there is anything in the session to come back to.
 func (s *Session) Worth() bool {
+	if s.Draft != "" {
+		return true
+	}
 	for _, t := range s.Tiles {
 		if t.Tree != nil || !t.Empty() {
 			return true

@@ -163,6 +163,7 @@ func (a *App) restore() {
 			p.queue = append(p.queue, message{shown: text, text: text})
 		}
 	}
+	a.edit.Set(a.sess.Draft)
 	for _, p := range a.panes {
 		a.unqueue(p)
 	}
@@ -421,6 +422,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		} else {
 			m.p.say(m.text)
 		}
+	case notGivenMsg:
+		return a.onNotGiven(m)
 	case modeMsg:
 		m.p.chosen = ""
 		m.p.fail("The mode did not change: " + m.err.Error())

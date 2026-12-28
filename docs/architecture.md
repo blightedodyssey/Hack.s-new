@@ -46,6 +46,8 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - One goroutine owns all state in `ui` (Bubble Tea's). Starting and ending tools, git, and everything said to a tool run in commands and report back with a message. Sessions are saved in the background, less often the longer that takes.
 - What uses git goes through `errands`. Quitting waits for those, because git leaves files behind when it is stopped.
 - Small files are read right there: the trusted folders, the list of shared MCP servers, and the saved sessions and project folders for "Which project?".
+- An agent never starts in the person's folder by Enter alone. `hold` keeps it back, and asks in a box.
+- `giving` is a message whose files are still being put into the agent's copy. A stop that comes first wins, and the message goes back to the prompt.
 - Every start of a tool raises `pane.gen`. Messages carry it, so whatever a stopped tool still says is ignored.
 - Events are collected for 25 ms before a redraw. A clock only ticks while something moves, and the usage records are read once a minute, so an idle window uses next to no CPU.
 

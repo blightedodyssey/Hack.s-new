@@ -77,7 +77,7 @@ Use a small project you could lose, with git and something not committed in it. 
 | Change the same line yourself, then `Ctrl+]` `k` | Nothing is written. It says which file, where the agent's version is, and how to go on |
 | `Ctrl+]` `u` | The agent gets a fresh copy, after a question if that deletes work |
 | `harness clean` and `harness resume` in a second window | Both leave the open session alone |
-| `Ctrl+]` `q`, then `harness resume` | The same conversations are back |
+| `Ctrl+]` `q`, then `harness resume` | The same conversations are back. A half-written message is in the prompt again |
 | `Ctrl+]` `m` and `o` | Choose a model. Switch between asking first and auto |
 | `harness skills starter`, then ask each agent to run the project's tests | You see all of each skill before you say yes. The agents use the script, and show only what failed. With Antigravity this was never tried |
 | Add a line to `~/.agents/skills/write-a-shared-skill/SKILL.md`, then open harness | Before any agent starts, it says that the skill was changed, names both ways out and asks |

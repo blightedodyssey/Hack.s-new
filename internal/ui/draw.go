@@ -365,7 +365,7 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 	case waiting:
 		head, text = "Making a copy of the project", "Each agent gets its own, so they can't overwrite each other."
 	case held:
-		head, enter = "Not started yet", "Enter starts it anyway"
+		head, enter = "Not started yet", "Enter tries again and asks first"
 	case starting:
 		if time.Since(p.since) < 15*time.Second {
 			return nil

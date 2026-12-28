@@ -292,7 +292,7 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 		w := newWorld(t).project()
 		w.put(filepath.Join(w.home, ".local/share/harness/worktrees"), "in the way")
 		s := w.open(200, 50)
-		s.wait("The copy could not be made: ", "Enter starts it anyway")
+		s.wait("The copy could not be made: ", "Enter tries again and asks first")
 		s.leader("z")
 		s.wait("It would work directly in your folder.")
 		s.never("had a copy before")
@@ -301,6 +301,8 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 			t.Errorf("agents started in the folder without asking: %s", got)
 		}
 		s.Press("enter") // the person can still say yes
+		s.wait("Let Claude work directly in your folder?")
+		s.Press("2", "enter")
 		s.wait("Claude works directly in ~/code/my-app")
 		s.quit()
 	})

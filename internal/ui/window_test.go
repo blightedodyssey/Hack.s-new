@@ -1763,6 +1763,31 @@ func TestFreshCopyDeletesWhatWasShown(t *testing.T) {
 	}
 }
 
+// The advice for keeping what a fresh copy would delete helps with all of it.
+func TestAdviceBeforeAFreshCopy(t *testing.T) {
+	const press, rest, only = "To keep the changed files instead, close this and press Ctrl+] k.",
+		"That does not bring the rest. To keep that, copy it yourself from /c.", "harness can't put that into your folder. To keep it, copy it yourself from /c."
+	for _, c := range []struct {
+		loss worktree.Loss
+		want []string
+		not  []string
+	}{
+		{worktree.Loss{Files: []string{"M a.go"}}, []string{press}, []string{rest, only}},
+		{worktree.Loss{Files: []string{"M a.go"}, Ignored: []string{".env"}}, []string{press, rest}, []string{only}},
+		{worktree.Loss{Ignored: []string{".env"}}, []string{only}, []string{press, rest}},
+		{worktree.Loss{Commits: 1}, []string{only}, []string{press, rest}},
+	} {
+		b := window(t, 160, 50, 1)
+		p := b.panes[0]
+		p.tree = &worktree.Tree{Root: "/r", Path: "/c"}
+		b.do(lossMsg{b.look(p, "Start again?"), p, c.loss, c.loss.Files})
+		b.shows(c.want...)
+		for _, x := range c.not {
+			b.hides(x)
+		}
+	}
+}
+
 // Two windows with an agent in the same folder know of each other, also when
 // nothing was said in either, and whichever was there first.
 func TestAnotherWindowInThisFolder(t *testing.T) {
@@ -1831,7 +1856,7 @@ func TestAnotherWindowInThisFolder(t *testing.T) {
 }
 
 // Enter in a tile that waits looks again if there can be a copy by now. It
-// starts in the person's folder only when the tile has said why.
+// starts in the person's folder only after a yes in a box that says why.
 func TestEnterMakesThePromisedCopy(t *testing.T) {
 	b := window(t, 200, 50, 2)
 	p := b.panes[1]
@@ -1842,7 +1867,9 @@ func TestEnterMakesThePromisedCopy(t *testing.T) {
 		}
 	}
 	wait := func() {
-		p.sess, p.state, p.why, p.command = nil, waiting, "", "/nowhere/tool"
+		for _, p := range b.panes {
+			p.sess, p.state, p.why, p.command = nil, waiting, "", "/nowhere/tool"
+		}
 		b.do(copiesMsg{panes: b.panes, err: worktree.ErrNoCommit})
 		is(held, "After the first commit, Enter gives this one its own copy.")
 		b.focus = 1
@@ -1851,14 +1878,181 @@ func TestEnterMakesThePromisedCopy(t *testing.T) {
 
 	// There is no git here, so a copy can't be made. That is news.
 	wait()
+	const why = "The copy could not be made: git is not installed, or not in your PATH. It would work directly in your folder."
 	b.keys("enter")
-	is(held, "The copy could not be made: git is not installed, or not in your PATH. It would work directly in your folder.")
-	b.keys("enter")
+	is(held, why)
+	b.shows("Let ChatGPT work directly in your folder?", "The copy could not be made: git is not installed")
+	b.keys("enter") // the first choice is the no
+	is(held, why)
+	b.keys("enter", "down", "enter")
 	is(starts, "")
 
 	wait()
 	b.do(copiesMsg{panes: b.panes[1:], had: true, err: worktree.ErrNoCommit})
+	is(held, "It had a copy before.")
+	b.keys("down", "enter")
 	is(starts, "")
+}
+
+// Enter at the end of a sentence is for the agent, and never a yes to working
+// in the person's folder. A message that waited for an agent with a copy does
+// not go to one without.
+func TestASentenceIsNoYesToWorkingInTheFolder(t *testing.T) {
+	b := window(t, 200, 50, 2)
+	for _, p := range b.panes {
+		p.sess, p.state, p.command = nil, waiting, "/nowhere/tool"
+	}
+	b.write("delete the old tests")
+	b.keys("enter")
+	b.write("and then ")
+	b.do(copiesMsg{panes: b.panes, err: errors.New("disk full")})
+	b.write("the docs")
+	for range 3 {
+		b.keys("enter")
+		b.write("more")
+	}
+	for _, p := range b.panes {
+		if p.state != held || len(p.queue) != 0 {
+			t.Errorf("%s is in state %d, and %d messages wait", p.Name, p.state, len(p.queue))
+		}
+	}
+	b.keys("esc")
+	if got := b.edit.String(); !strings.HasPrefix(got, "and then the docs") {
+		t.Errorf("the prompt holds %q", got)
+	}
+	b.keys("ctrl+c", "up", "up")
+	if got := b.edit.String(); got != "delete the old tests" {
+		t.Errorf("Up brings %q", got)
+	}
+}
+
+// A tool that says that it can't work can still run. It ends before another
+// one is started.
+func TestEnterAfterAFailedStart(t *testing.T) {
+	b := window(t, 120, 40, 1)
+	p, tool := b.panes[0], b.agent(0)
+	p.state, p.command = starting, "/nowhere/tool"
+	b.event(0, provider.Notice{Text: "Codex could not read the account", Bad: true})
+	if p.state != ended {
+		t.Fatalf("it is in state %d", p.state)
+	}
+	b.keys("enter")
+	if tool.told() != "close" || p.sess != nil || p.state != missing {
+		t.Errorf("the first one was told %q, and the tile is in state %d", tool.told(), p.state)
+	}
+}
+
+// What comes too late from a start that is over changes nothing, and a tool
+// that comes too late ends.
+func TestLateStarts(t *testing.T) {
+	b := window(t, 120, 40, 1)
+	p, now := b.panes[0], b.agent(0)
+	late := &puppet{}
+	b.do(startedMsg{p: p, gen: p.gen - 1, sess: late})
+	b.do(restartMsg{p, p.gen - 1})
+	if late.told() != "close" || p.sess != now || now.told() != "" || p.state != ready {
+		t.Errorf("the late one was told %q, the present one %q, state %d", late.told(), now.told(), p.state)
+	}
+	late = &puppet{}
+	b.settle(startedMsg{p: p, gen: p.gen, sess: late})
+	if late.told() != "close" {
+		t.Error("a tool that started while the window closed goes on")
+	}
+}
+
+// After a restart nothing is sent by itself.
+func TestARestartSendsNothing(t *testing.T) {
+	b := window(t, 120, 40, 1)
+	p := b.panes[0]
+	b.write("one")
+	b.keys("enter")
+	b.write("two")
+	b.keys("enter")
+	p.command = "/nowhere/tool"
+	b.keys("ctrl+]", "r")
+	if len(p.queue) != 0 || b.edit.String() != "two" {
+		t.Errorf("%d messages wait, and the prompt holds %q", len(p.queue), b.edit.String())
+	}
+}
+
+// Esc also counts while the files that go with a message are on their way.
+func TestStopBeforeTheMessageArrives(t *testing.T) {
+	b := window(t, 120, 40, 2)
+	p, tool := b.panes[0], b.agent(0)
+	p.gift = &gift{name: "ChatGPT", label: "ChatGPT's work", reply: "I changed nothing"}
+	b.write("go on from there")
+	_, sending := b.App.Update(press("enter"))
+	b.keys("esc")
+	b.run(sending)
+	if tool.told() != "" || p.state != ready || p.gift == nil || b.edit.String() != "go on from there" {
+		t.Errorf("told %q, state %d, gift %v, prompt %q", tool.told(), p.state, p.gift, b.edit.String())
+	}
+	b.shows("Stopped before Claude got this.")
+	b.keys("enter")
+	if !strings.HasPrefix(tool.told(), "send go on from there\n\nThis is work handed over") {
+		t.Errorf("told %q", tool.told())
+	}
+	b.keys("esc") // now there is a turn to stop
+	if !strings.HasSuffix(tool.told(), "interrupt") {
+		t.Errorf("told %q", tool.told())
+	}
+}
+
+// What was written and not sent is there again when the session is opened.
+func TestUnsentWordsAreSaved(t *testing.T) {
+	b := window(t, 200, 50, 2)
+	again := func() *bench {
+		t.Helper()
+		x := b.snapshot()
+		if err := x.Save(); err != nil || !x.Worth() {
+			t.Fatal(err, x.Worth())
+		}
+		s, err := session.Load(x.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := New(Options{Dir: b.dir, Agents: b.opt.Agents, Config: b.cfg, Theme: b.theme, Session: s})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &bench{T: t, App: a, time: b.time}
+		a.clock, a.after = func() time.Time { return c.time }, b.after
+		c.do(tea.WindowSizeMsg{Width: 200, Height: 50})
+		return c
+	}
+	b.write("one")
+	b.keys("enter")
+	b.write("two")
+	b.keys("enter")
+	b.write("half a sent")
+	b.event(0, provider.TurnEnded{Interrupted: true})
+	const back = "The waiting message was not sent. Press Up in the prompt to get it back."
+	b.shows(back)
+	for range 2 { // also when it is opened and closed again
+		b = again()
+		if got := b.edit.String(); got != "half a sent" {
+			t.Fatalf("the prompt holds %q", got)
+		}
+		if n := strings.Count(b.screen(), "The waiting message was not sent."); n != 1 {
+			t.Errorf("it is said %d times", n)
+		}
+	}
+	b.keys("ctrl+c", "up", "up")
+	if got := b.edit.String(); got != "two" {
+		t.Errorf("Up brings %q", got)
+	}
+	// Once the person has gone on, it is no longer waiting.
+	b.panes[0].sess, b.panes[0].state = &puppet{}, ready
+	b.keys("enter")
+	if x := b.snapshot(); len(x.Tiles[0].Waiting) != 0 || x.Draft != "" {
+		t.Errorf("still kept: %q %q", x.Tiles[0].Waiting, x.Draft)
+	}
+	// A secret is never saved.
+	b.event(0, provider.Question{ID: "q", Items: []provider.QuestionItem{{ID: "a", Text: "Key?", Secret: true}}})
+	b.write("hunter2")
+	if x := b.snapshot(); x.Draft != "" {
+		t.Errorf("saved %q", x.Draft)
+	}
 }
 
 // The person hears what the agents can't see.

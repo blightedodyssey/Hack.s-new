@@ -697,8 +697,18 @@ func TestOutsideGit(t *testing.T) {
 		t.Error("agents that share a folder started without asking")
 	}
 	s.leader("2")
+	s.Type("tell me about a.txt") // the end of a sentence is no yes
 	s.Press("enter")
-	s.wait("GPT-5.6 Codex")
+	s.wait("Let ChatGPT work directly in your folder?")
+	s.Press("enter")
+	s.gone("Let ChatGPT work directly in your folder?")
+	if w.sent("codex.args") != "" {
+		t.Error("ChatGPT started in the folder without a yes")
+	}
+	s.Press("enter")
+	s.wait("Let ChatGPT work directly in your folder?")
+	s.Press("2", "enter")
+	s.wait("GPT-5.6 Codex", "ChatGPT › tell me about a.txt")
 	s.leader("k")
 	s.wait("works in your folder itself")
 	s.quit()

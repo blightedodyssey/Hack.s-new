@@ -58,6 +58,7 @@ func (a *App) submit() tea.Cmd {
 
 // give sends a message, or lets it wait when the agent is not ready.
 func (a *App) give(p *pane, m message) tea.Cmd {
+	p.unsent = nil // the person has gone on
 	if m.gift != nil {
 		p.gift = nil
 		if m.shown == "" {
@@ -158,6 +159,9 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 	default:
 		a.flash("Told " + p.Name + " to stop, though it does not seem to be working.")
 	}
+	if p.giving != nil && p.giving.stop() {
+		return nil
+	}
 	s := p.sess
 	return func() tea.Msg {
 		if err := s.Interrupt(); err != nil {
@@ -186,7 +190,7 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		p.tree, p.old = p.old, nil
 		return a.planCopies(p)
 	case missing, ended:
-		if p.tile != nil {
+		if p.tile != nil || p.sess != nil { // it can say that it can't work, and still run
 			return a.again(p)
 		}
 		return a.start(p)
