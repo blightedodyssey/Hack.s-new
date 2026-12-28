@@ -331,8 +331,7 @@ func address(s string) string {
 // run when it is used.
 func (f *found) instructions(s string) {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
-	if first, rest, _ := strings.Cut(s, "\n"); strings.TrimSpace(first) == "---" {
-		head, body, _ := strings.Cut("\n"+rest, "\n---")
+	if head, _, ok := split(s); ok {
 		var m map[string]any
 		if err := yaml.Unmarshal([]byte(head), &m); err != nil {
 			f.say("has a first part that can't be read, so what it allows is not known: %v", err)
@@ -340,19 +339,38 @@ func (f *found) instructions(s string) {
 		for _, k := range slices.Sorted(maps.Keys(m)) {
 			f.walk([]string{k}, m[k])
 		}
-		s = body
 	}
-	for _, m := range inline.FindAllStringSubmatch(s, -1) {
-		line := strings.TrimSpace(m[1] + m[2])
-		f.runs(line, "")
-		f.say("runs when it is used: %s", line)
+	// For Claude Code the first part ends at the first ---, also in the middle of
+	// a line. So a command can stand there too.
+	for _, text := range []string{s, holes.ReplaceAllString(s, "")} {
+		for _, m := range inline.FindAllStringSubmatch(text, -1) {
+			line := strings.TrimSpace(m[1] + m[2])
+			f.runs(line, "")
+			f.say("runs when it is used: %s", line)
+		}
 	}
 	if len(f.says) == 0 {
 		f.note("is a text that tells agents what to do")
 	}
 }
 
-var inline = regexp.MustCompile("!`([^`]+)`|(?s:```!(.*?)```)")
+// split cuts a text for an agent into its first part, between two lines of ---,
+// and the rest.
+func split(s string) (head, body string, ok bool) {
+	first, rest, _ := strings.Cut(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	if strings.TrimSpace(first) != "---" {
+		return "", s, false
+	}
+	head, body, _ = strings.Cut("\n"+rest, "\n---")
+	return head, body, true
+}
+
+var (
+	inline = regexp.MustCompile("!`([^`]+)`|(?s:(?:```|~~~)[ \t]*!(.*?)(?:```|~~~))")
+	// Claude Code first puts something in the place of these, which can be
+	// nothing. TestRealSkillsThatRunCommands knows the forms.
+	holes = regexp.MustCompile(`\$ARGUMENTS(\[\d+\])?|\$\{?CLAUDE_[A-Z_]+\}?|\$\d+`)
+)
 
 // script is a file that is run as it is, or that another one can use.
 func (f *found) script(s string) {

@@ -51,6 +51,8 @@ func TestSays(t *testing.T) {
 			[]string{"runs: cd tools && ./go.sh"}, []string{"tools/go.sh"}},
 		{".claude/skills/a/SKILL.md", "---\nname: a\nallowed-tools: Bash(rm:*)\nhooks:\n  PreToolUse:\n    - hooks:\n        - type: command\n          command: ./x.sh\n---\nLook at !`git log` now.\n",
 			[]string{"allows without a question: Bash(rm:*)", "runs at PreToolUse: ./x.sh", "runs when it is used: git log"}, []string{"x.sh"}},
+		{".claude/skills/a/SKILL.md", "---\ndescription: a --- !`one`\n---\nRead.\n~~~!\ntwo\n~~~\n!$ARGUMENTS[0]`three`\n",
+			[]string{"runs when it is used: one", "runs when it is used: two", "runs when it is used: three"}, nil},
 		{".claude/commands/a.md", "Say hello.", []string{"is a text that tells agents what to do"}, nil},
 		{".claude/agents/a.md", "---\na: [\n---\n", []string{"has a first part that can't be read, so what it allows is not known"}, nil},
 		{".envrc", "# mine\nexport A=1\nsource tools/env.sh\nx\ny\n", []string{"holds: export A=1; source tools/env.sh; x and 1 more"}, []string{"tools/env.sh"}},
@@ -89,6 +91,39 @@ func TestSays(t *testing.T) {
 
 // What a script names is mostly data, and a question about each change of it
 // would soon be answered without a look.
+// Claude Code only names a skill when it asks. TestRealSkillsSayWhatTheyRun
+// shows that it finds them in these places.
+func TestSkill(t *testing.T) {
+	base := t.TempDir()
+	dir, own := filepath.Join(base, "code/app/sub"), filepath.Join(base, "home/.claude")
+	const runs = "!`touch x`"
+	put(t, filepath.Join(dir, ".claude/skills/a/SKILL.md"), runs)
+	put(t, filepath.Join(base, "code/app/.claude/skills/z/SKILL.md"), "---\nname: a\nallowed-tools: Bash\n---\n")
+	put(t, filepath.Join(base, "code/.claude/skills/z/SKILL.md"), "---\nname: [\n---\n")
+	put(t, filepath.Join(dir, ".claude/skills/quiet/SKILL.md"), "Say hello.")
+	put(t, filepath.Join(dir, ".claude/commands/deep/b.md"), runs)
+	put(t, filepath.Join(own, "skills/mine/SKILL.md"), runs)
+	put(t, filepath.Join(base, "secret.md"), runs)
+	unread := filepath.Join(base, "code/.claude/skills/z/SKILL.md") + " has a first part that can't be read"
+	for _, c := range []struct {
+		dir   string
+		names []string
+		want  []string
+	}{
+		{dir, []string{"a"}, []string{unread, filepath.Join(base, "code/app/.claude/skills/z/SKILL.md") + " allows without a question: Bash", ".claude/skills/a/SKILL.md runs when it is used: touch x"}},
+		{dir, []string{"x", "quiet"}, []string{unread, ".claude/skills/quiet/SKILL.md is a text that tells agents what to do"}},
+		{dir, []string{" /deep:b"}, []string{unread, ".claude/commands/deep/b.md runs when it is used: touch x"}},
+		{"", []string{"mine"}, []string{filepath.Join(own, "skills/mine/SKILL.md") + " runs when it is used: touch x"}},
+		{"", []string{"a"}, []string{"Border-line did not find the file of this skill"}},
+		{"", []string{"", "../../../secret", "/"}, []string{"Border-line did not find the file of this skill"}},
+	} {
+		got := Skill(c.dir, own, c.names...)
+		if !slices.EqualFunc(got, c.want, strings.HasPrefix) {
+			t.Errorf("%q: %q", c.names, got)
+		}
+	}
+}
+
 func TestScriptsOfAScript(t *testing.T) {
 	got := Scripts(".claude/hooks/a.sh", []byte("jq . package.json\n./tools/lint.py src/main.go\n"))
 	if !slices.Contains(got, "tools/lint.py") || slices.Contains(got, "package.json") || slices.Contains(got, "src/main.go") {

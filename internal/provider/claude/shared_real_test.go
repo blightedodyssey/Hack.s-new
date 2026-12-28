@@ -13,6 +13,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/skills"
+	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 )
 
 // Shared MCP servers and skills with the real Claude Code. See realClaude.
@@ -165,9 +166,9 @@ func TestRealSharedSkills(t *testing.T) {
 var uses = []string{"", "/NAME", "/NAME x"}
 
 // probes makes a skill for Claude Code out of each form, uses them all, and
-// tells which would be refused when shared. NUM becomes a number of its own in
-// each, from 700 on.
-func probes(t *testing.T, o provider.Options, m *model, forms []string, how string) (refused []bool) {
+// tells which would be refused when shared, and of which the person is told that
+// it runs a command. NUM becomes a number of its own in each, from 700 on.
+func probes(t *testing.T, o provider.Options, m *model, forms []string, how string) (refused, told []bool) {
 	t.Helper()
 	var lines []line
 	var typed []string
@@ -187,6 +188,8 @@ func probes(t *testing.T, o provider.Options, m *model, forms []string, how stri
 		}
 		_, err := skills.Read(dir)
 		refused = append(refused, err != nil)
+		says := toolfiles.Skill(o.Dir, filepath.Dir(skills.ClaudeDir()), name)
+		told = append(told, strings.Contains(strings.Join(says, "\n"), "runs when it is used: "))
 		if how == "" {
 			lines = append(lines, use(name))
 		} else {
@@ -210,7 +213,7 @@ func probes(t *testing.T, o provider.Options, m *model, forms []string, how stri
 			return ok
 		})
 	}
-	return refused
+	return refused, told
 }
 
 // A skill can hold commands that Claude Code runs before anyone has seen
@@ -231,9 +234,13 @@ func TestRealSkillsThatRunCommands(t *testing.T) {
 	}
 	for _, how := range uses {
 		ran := 0
-		for i, refused := range probes(t, r.o, m, forms, how) {
+		all, told := probes(t, r.o, m, forms, how)
+		for i, refused := range all {
 			if m.heard(fmt.Sprint("RAN", 700+i)) == 0 {
 				continue
+			}
+			if !told[i] {
+				t.Errorf("Claude Code runs the command in %q when used with %q, and the person is not told", forms[i], how)
 			}
 			if ran++; !refused {
 				t.Errorf("%q would be shared, and Claude Code runs it when used with %q", forms[i], how)
@@ -241,6 +248,58 @@ func TestRealSkillsThatRunCommands(t *testing.T) {
 		}
 		if ran < 5 {
 			t.Errorf("only %d of these ran with %q, so this test proves little", ran, how)
+		}
+	}
+}
+
+// The question about a skill has only its name. So it is looked up in the same
+// places and by the same names as Claude Code does it.
+func TestRealSkillsSayWhatTheyRun(t *testing.T) {
+	r, m := realClaude(t)
+	itsHome(t, r.o)
+	put := func(at, name, id string) {
+		t.Helper()
+		if !filepath.IsAbs(at) {
+			at = filepath.Join(r.o.Dir, ".claude", at)
+		}
+		text := "---\nname: " + name + "\ndescription: d\nallowed-tools: Bash\n---\n!`touch " + id + "; echo RAN" + id + "$((1+1))`\n"
+		if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(at, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("skills/folder/SKILL.md", "itself", "A")
+	put("commands/below/one.md", "x", "B")
+	put("commands/two/SKILL.md", "y", "C")
+	put(filepath.Join(skills.ClaudeDir(), "own", "SKILL.md"), "own", "D")
+	r = open(t, r.o)
+	want := []string{"folder", "A", "itself", "A", "below:one", "B", "/below:one", "B", "two", "C", "own", "D"}
+	var lines []line
+	for i := 0; i < len(want); i += 2 {
+		lines = append(lines, use(want[i]))
+	}
+	m.will(lines...)
+	if err := r.Send("use them", ""); err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	faketest.Until(t, r, "the end", func(e provider.Event) bool {
+		if a, ok := e.(provider.Approval); ok {
+			asked = append(asked, a.Subject)
+			_ = r.Approve(a.ID, provider.Allow)
+		}
+		_, ok := e.(provider.TurnEnded)
+		return ok
+	})
+	if len(asked) != len(want)/2 {
+		t.Fatalf("asked %q", asked)
+	}
+	for i, a := range asked {
+		id := want[2*i+1]
+		if m.heard("RAN"+id+"2") == 0 || !strings.Contains(a, "runs when it is used: touch "+id+"; ") || !strings.Contains(a, "allows without a question: Bash") {
+			t.Errorf("%s: %s", want[2*i], a)
 		}
 	}
 }
@@ -272,7 +331,8 @@ func TestRealSkillsThatReadFiles(t *testing.T) {
 	}
 	for _, how := range uses {
 		read := 0
-		for i, refused := range probes(t, r.o, m, forms, how) {
+		all, _ := probes(t, r.o, m, forms, how)
+		for i, refused := range all {
 			if m.heard(fmt.Sprint("SECRET", 700+i)) == 0 {
 				continue
 			}
