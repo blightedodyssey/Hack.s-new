@@ -1,0 +1,257 @@
+.\" Manual page for borderline. Look at it with: man -l borderline.1
+.TH BORDERLINE 1 2026-12-28 borderline "User Commands"
+.SH NAME
+borderline \- Claude Code, Codex and Antigravity side by side in one terminal window
+.SH SYNOPSIS
+.SY borderline
+.RI [ folder ]
+.YS
+.SY borderline
+.RB { claude \||\| codex \||\| antigravity }
+.RI [ folder ]
+.YS
+.SY borderline
+.B resume
+.RI [ id \~[ folder ]]
+.YS
+.SY borderline
+.RB { sessions \||\| status \||\| clean \||\| version \||\| help }
+.YS
+.SY borderline
+.B login
+.RI [ agent ]
+.YS
+.SY borderline
+.B logout
+.I agent
+.YS
+.SY borderline
+.B setup
+.RB [ \-\-undo ]
+.YS
+.SY borderline
+.B skills
+.RI [ command ]
+.YS
+.SY borderline
+.B mcp
+.RI [ command ]
+.YS
+.SH DESCRIPTION
+Border-line starts the official tools of three coding agents and shows them in tiles, all in one window.
+In a git project each agent gets its own copy, a git worktree, so they can't overwrite each other.
+Only with
+.B worktrees
+off in the settings do they all work in your folder.
+You choose what goes from a copy into your folder.
+Claude Code and Codex are told to ask before they change files or run commands, unless you turn on auto for one of them.
+What only reads can run without a question, and so can what you allowed for good in a tool's own settings.
+Antigravity goes by its own settings.
+.PP
+Border-line makes no model calls of its own, and it never reads, copies or stores a sign\-in token.
+It is unfinished, and not safe for real work yet.
+Only try it on a project you could lose.
+.PP
+It is not made, checked or endorsed by Anthropic, OpenAI or Google.
+.SH COMMANDS
+.TP
+.B borderline \fR[\fIfolder\fR]
+Open the tiles in a folder, or in this one.
+In your home folder it first asks for a project.
+.TP
+.BR claude ", " codex ", " antigravity " [\fIfolder\fR]"
+Open one agent.
+It works directly in the folder, without a copy.
+.TP
+.BR resume " [\fIid\fR [\fIfolder\fR]]"
+Open the last session of this folder again, or the one with this
+.IR id .
+Give the folder too if you moved the project.
+.TP
+.B sessions
+List saved sessions, and which are open.
+.TP
+.BR login " [\fIagent\fR], " logout " \fIagent\fR"
+Sign in or out with the agent's own tool.
+For Antigravity, do it in its own window.
+.TP
+.B status
+Show what is installed, signed in and set up, and what to do about the rest.
+It changes nothing.
+.TP
+.B clean
+Remove copies of projects that are left over, and what is left when changing files in a folder was cut off.
+End programs that were left behind when Border-line was killed.
+It asks before it deletes work or something it can't check.
+.TP
+.BR setup " [" \-\-undo ]
+Get ready step by step: sign in, add Border-line to the Omarchy menu, set a shortcut, make a settings file.
+It asks before each step.
+With
+.B \-\-undo
+it takes the menu entry and the shortcut out again.
+.TP
+.BR version ", " \-\-version
+Show the version.
+.TP
+.BR help ", " \-\-help
+Show the commands.
+.SS Shared skills
+.TP
+.B skills
+List the skills all agents share.
+.TP
+.B skills starter
+Add those that come with Border-line.
+.TP
+.BI "skills add " folder
+Share a skill, after a look at it and a yes.
+.TP
+.BI "skills remove " name
+Take one out again.
+.SS Shared MCP servers
+.TP
+.B mcp
+List the MCP servers all agents share, and where they are on.
+.TP
+\fBmcp add\fI name \fR[\fIoptions\fR] \fB\-\-\fI command
+Share a program, in this project.
+It takes
+.BR \-\-everywhere ,
+.B \-\-pass
+and
+.BR \-\-env .
+.TP
+\fBmcp add\fI name \fR[\fIoptions\fR] \fIaddress
+Share one with an https address.
+It takes
+.B \-\-everywhere
+and
+.BR \-\-bearer .
+.TP
+.BI "mcp on " name "\fR, " "mcp off " name
+Turn one on or off in this project.
+.TP
+.BI "mcp remove " name
+Take one out again.
+.TP
+.BI "mcp login " name
+Sign Codex in, for one with an address.
+For Claude Code and Antigravity, type
+.B /mcp
+in the tool's own window.
+.TP
+.B mcp update
+Be asked again about Antigravity's settings.
+.PP
+These are the options of
+.BR "mcp add" :
+.TP
+.B \-\-everywhere
+In all projects, not only this one.
+.B mcp on
+and
+.B mcp off
+take it too.
+.TP
+.BI "\-\-pass " VARIABLE
+Give the program the value of this variable.
+Only the name is saved.
+.TP
+.BI "\-\-bearer " VARIABLE
+The variable that holds the key for an address.
+.TP
+.BI "\-\-env " NAME = value
+A setting that is not secret.
+.SH KEYS
+In the window, press
+.BR Ctrl+] ,
+let go, and then
+.B ?
+for all keys.
+.SH ENVIRONMENT
+.TP
+.BR XDG_CONFIG_HOME ", " XDG_DATA_HOME
+Used in place of
+.I ~/.config
+and
+.IR ~/.local/share ,
+when they hold a full path.
+.TP
+.B CLAUDE_CONFIG_DIR
+Used in place of
+.I ~/.claude
+for the links to the shared skills.
+.TP
+.B NO_COLOR
+Shows no colors when it is on, such as
+.BR 1 .
+.PP
+The tools don't see API keys such as
+.BR ANTHROPIC_API_KEY ,
+unless
+.B use_api_keys
+is on in the settings.
+.SH FILES
+.TP
+.I ~/.config/borderline/config.toml
+The settings.
+You don't need the file, and
+.B borderline setup
+offers to make it.
+.TP
+.I ~/.config/borderline/mcp.json
+The shared MCP servers.
+.TP
+.I ~/.local/share/borderline
+Saved sessions, the agents' copies, and the rest that Border-line keeps.
+.TP
+.I ~/.agents/skills
+The shared skills, with a link to each in
+.IR ~/.claude/skills .
+.TP
+.I /usr/share/doc/borderline/docs/settings.md
+All settings, keys and files.
+.TP
+.I /usr/share/doc/borderline/docs/sharing.md
+More about skills and MCP servers.
+.SH EXIT STATUS
+1 after an error, or when it was cut short.
+Otherwise 0.
+.SH NOTES
+If you built Border-line by hand before, delete
+.IR ~/.local/bin/borderline .
+Otherwise your shell may go on starting that one.
+.B borderline status
+shows which one runs.
+.SS Before you remove the package
+Removing the package leaves everything in your home folder as it is.
+To take that away too, do this first, while the command is still there:
+.IP 1. 3
+.B borderline clean
+removes the agents' copies.
+.IP 2.
+.B borderline setup \-\-undo
+takes the menu entry and the shortcut out of your Omarchy files.
+.IP 3.
+.BI "borderline skills remove " name
+and
+.BI "borderline mcp remove " name
+take out what is shared.
+Say yes to the change of Antigravity's settings.
+.PP
+Then delete Border-line's own files in
+.I ~/.config/borderline
+and
+.IR ~/.local/share/borderline .
+.I settings.md
+names each of them.
+Don't delete the whole folders, because another program with this name can keep its things there too.
+Backups of the files that Border\-line changed for you stay next to them, with
+.I borderline\-backup
+in the name.
+.SH SEE ALSO
+.BR git\-worktree (1)
+.PP
+The project's page is
+.IR https://github.com/blightedodyssey/Hack.s\-new .

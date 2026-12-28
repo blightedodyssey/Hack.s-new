@@ -1,0 +1,90 @@
+# Maintainer: <whoever uploads this puts a name here>
+#
+# Border-line as it is on the main branch now. The package for a release is next
+# to this one, in ../borderline.
+
+pkgname=borderline-git
+_repo=Hack.s-new
+pkgver=r162.7662b3d # makepkg writes the current one here
+pkgrel=1
+pkgdesc='Claude Code, Codex and Antigravity side by side in one terminal window'
+arch=('x86_64')
+url="https://github.com/blightedodyssey/$_repo"
+# Not to be uploaded before the project has its LICENSE file.
+license=('Apache-2.0')
+depends=('glibc' 'git>=2.40')
+# makepkg wants to see git here without a version, because the source is in git.
+# Arch's go has the epoch 2. Without it, any version would do.
+makedepends=('git' 'go>=2:1.27')
+# No package with debug symbols: debugedit can't read those that Go 1.27 writes.
+options=('!debug')
+optdepends=(
+  'openai-codex: the tile for Codex'
+  'claude-code: the tile for Claude Code (AUR)'
+  'antigravity-cli: the tile for Antigravity (AUR)'
+  'libnotify: notifications on a desktop other than Omarchy'
+  'git-lfs: projects that keep files in git-lfs'
+)
+provides=("borderline=$pkgver")
+conflicts=('borderline')
+source=("$_repo::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$_repo"
+  # Before the first tag: how many commits, and the last one. pacman takes
+  # 0.1.0 for newer than r162, so going over to tags is an update.
+  if git describe --tags --match 'v[0-9]*' >/dev/null 2>&1; then
+    # v0.1.0-alpha.1 becomes 0.1.0alpha.1, which counts as older than 0.1.0.
+    git describe --long --tags --match 'v[0-9]*' --abbrev=7 | sed 's/^v//;s/-\([0-9]*\)-g/.r\1.g/;s/-//'
+  else
+    printf 'r%s.%s\n' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+  fi
+}
+
+# Everything Go downloads or keeps stays in the build folder. GOTOOLCHAIN=local
+# stops it from fetching another Go.
+_go() {
+  export GOPATH="$srcdir/gopath" GOCACHE="$srcdir/gocache" GOTOOLCHAIN=local GOWORK=off CGO_ENABLED=1
+  export CGO_CPPFLAGS="$CPPFLAGS" CGO_CFLAGS="$CFLAGS" CGO_CXXFLAGS="$CXXFLAGS" CGO_LDFLAGS="$LDFLAGS"
+  export GOFLAGS='-buildmode=pie -trimpath -mod=readonly -modcacherw'
+}
+
+prepare() {
+  cd "$_repo"
+  _go
+  go mod download
+}
+
+build() {
+  cd "$_repo"
+  _go
+  # Go takes the version from git: a tag, or the date and the commit.
+  go build -ldflags=-linkmode=external -o "$srcdir/borderline" ./cmd/borderline
+}
+
+# Only whether it starts. The project's own tests take several minutes, and run
+# on GitHub with each push.
+check() {
+  cd "$_repo"
+  "$srcdir/borderline" version
+}
+
+package() {
+  cd "$_repo"
+  install -Dm755 "$srcdir/borderline" "$pkgdir/usr/bin/borderline"
+  install -Dm644 packaging/arch/borderline.1 "$pkgdir/usr/share/man/man1/borderline.1"
+  install -Dm644 packaging/arch/completions/borderline.bash "$pkgdir/usr/share/bash-completion/completions/borderline"
+  install -Dm644 packaging/arch/completions/_borderline "$pkgdir/usr/share/zsh/site-functions/_borderline"
+  install -Dm644 packaging/arch/completions/borderline.fish "$pkgdir/usr/share/fish/vendor_completions.d/borderline.fish"
+  install -Dm644 README.md -t "$pkgdir/usr/share/doc/borderline"
+  install -Dm644 docs/{settings,sharing,architecture,adding-an-agent}.md -t "$pkgdir/usr/share/doc/borderline/docs"
+  # What belongs to the licences of the program and of the modules in it, as
+  # soon as the project has these files.
+  local f
+  for f in NOTICE THIRD-PARTY-NOTICES.txt; do
+    if [[ -f $f ]]; then
+      install -Dm644 "$f" -t "$pkgdir/usr/share/licenses/$pkgname"
+    fi
+  done
+}
