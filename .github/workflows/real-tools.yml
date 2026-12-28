@@ -1,5 +1,5 @@
 name: real-tools
-# Once a week, whether the newest Claude Code and Codex still do what Potluck
+# Once a week, whether the newest Claude Code and Codex still do what Border-line
 # expects. docs/after-tool-updates.md says what to do when this is red. No merge
 # waits for this: it can fail without any change here, because the makers
 # changed something. For the same reason it is not a part of test.yml, where
@@ -32,8 +32,12 @@ jobs:
       # Codex builds its sandbox with what Ubuntu only gives to a program
       # without rights after this.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: go test -count=1 -v -run Real ./internal/agents ./internal/provider/...
+      # Some tests build a program with a home folder of their own.
+      - run: echo "GOMODCACHE=$(go env GOMODCACHE)" >>"$GITHUB_ENV" && echo "GOCACHE=$(go env GOCACHE)" >>"$GITHUB_ENV"
+      # One package after the other, because these tests look at what else is in
+      # the folder for temporary files.
+      - run: go test -p 1 -count=1 -v -run Real ./internal/agents ./internal/provider/...
         env:
-          POTLUCK_REAL_TOOLS: PATH
+          BORDERLINE_REAL_TOOLS: PATH
       - if: always()
         run: tools/names/check.sh

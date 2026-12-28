@@ -1,5 +1,5 @@
 #!/bin/sh
-# Looks up the names that Potluck uses in what the makers of Claude Code and
+# Looks up the names that Border-line uses in what the makers of Claude Code and
 # Codex publish about the installed version. It needs npm and the network, and
 # no account. docs/after-tool-updates.md says what to do about a missing name.
 #

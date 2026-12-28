@@ -1,25 +1,25 @@
 # After an update of Claude Code, Codex or Antigravity
 
-Potluck depends on the way these tools talk to it, and they change every few days. This page says how to notice a change that matters.
+Border-line depends on the way these tools talk to it, and they change every few days. This page says how to notice a change that matters.
 
 GitHub does steps 2 and 3 every Monday with the newest versions of Claude Code and Codex: [real-tools](https://github.com/blightedodyssey/Hack.s-new/actions/workflows/real-tools.yml). When that is green for your versions, only Antigravity is left. GitHub stops such weekly runs after 60 days without a change in the repository.
 
 ## 1. Which versions are there now?
 
-`potluck status` names each version, and says when it is newer than the last one tested. For Antigravity it says that no version was ever tested. The window itself says nothing about it.
+`borderline status` names each version, and says when it is newer than the last one tested. For Antigravity it says that no version was ever tested. The window itself says nothing about it.
 
-## 2. Do the real tools still do what Potluck expects?
+## 2. Do the real tools still do what Border-line expects?
 
-About two minutes, no account. In the folder of Potluck's source:
+About two minutes, no account. In the folder of Border-line's source:
 
 ```
-POTLUCK_REAL_TOOLS=PATH go test -count=1 -v -run Real ./internal/agents ./internal/provider/... | grep -E -- '^ *--- (FAIL|SKIP)|^(ok|FAIL)'
+BORDERLINE_REAL_TOOLS=PATH go test -p 1 -count=1 -v -run Real ./internal/agents ./internal/provider/... | grep -E -- '^ *--- (FAIL|SKIP)|^(ok|FAIL)'
 ```
 
 - **Only lines with `ok`:** go on.
 - **A SKIP:** that tool was not found, so nothing was tested.
 - **A test fails:** run it alone, twice. If it fails again, something changed. The comment above the test says what it watches over. Don't change the test to make it pass.
-- **One of these fails:** SessionYes, ModeIsPutBack, HelperAsks, PlanAsks, FilesNamed, StopEndsCommands, StopAtAnyTime, Policies, SharedServers, SharedServerAtAnAddress, CloudAccounts or a Skills test. Don't use that tool in Potluck until it is mended. These tests watch over questions, stops and who pays.
+- **One of these fails:** SessionYes, ModeIsPutBack, HelperAsks, PlanAsks, FilesNamed, StopEndsCommands, StopAtAnyTime, Policies, SharedServers, SharedServerAtAnAddress, CloudAccounts or a Skills test. Don't use that tool in Border-line until it is mended. These tests watch over questions, stops and who pays.
 
 ## 3. Are the names still the same?
 
@@ -29,7 +29,7 @@ A few seconds, no account. It needs npm.
 tools/names/check.sh
 ```
 
-The makers publish the names in the messages of their tools. This looks for most of those that Potluck uses. Search the code for a name that is missing: that is what no longer works, often without a word. It can't notice a name that got a new meaning.
+The makers publish the names in the messages of their tools. This looks for most of those that Border-line uses. Search the code for a name that is missing: that is what no longer works, often without a word. It can't notice a name that got a new meaning.
 
 ## 4. What does no test see?
 
