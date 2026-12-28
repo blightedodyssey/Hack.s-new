@@ -119,7 +119,7 @@ func (a *App) snapshot() *session.Session {
 	title := ""
 	for _, p := range a.panes {
 		_ = a.keepID(p)
-		t := session.Tile{Provider: p.Key, View: "built-in", ID: p.id, Model: p.want, Used: p.used, Role: string(p.role), News: slices.Clone(p.unheard())}
+		t := session.Tile{Provider: p.Key, View: "built-in", ID: p.id, Model: p.want, Used: p.used, Role: string(p.role), News: p.unheard()}
 		if p.cli {
 			t.View = "cli"
 		}
@@ -143,9 +143,6 @@ func (a *App) snapshot() *session.Session {
 			switch {
 			case m.from == nil:
 				t.Waiting = append(t.Waiting, m.text)
-				if m.others != "" { // a report that goes with it
-					t.News = append(t.News, m.others)
-				}
 			case !m.task && !m.back && m.others != "":
 				t.News = append(t.News, m.others)
 			}

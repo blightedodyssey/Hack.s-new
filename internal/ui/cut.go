@@ -68,7 +68,11 @@ func (p *pane) resend() bool {
 	}
 	next.asks = m.asks
 	next.others = strings.TrimSpace(m.others + "\n\n" + next.others)
-	return m.from == nil || m.others != "" || len(p.went) > 0
+	again := m.from == nil || m.others != "" || len(p.went) > 0
+	// From here on it only waits. Only how many entries in the log the agent did
+	// not take in stays, for the case that another one leads before it goes out.
+	p.sent, p.went, p.topic, p.toldSince = message{asks: m.asks}, nil, message{}, nil
+	return again
 }
 
 // An orchestrator that reads the whole project before it hands out any of the

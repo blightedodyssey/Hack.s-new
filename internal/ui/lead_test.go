@@ -559,6 +559,98 @@ func TestNothingTwice(t *testing.T) {
 	}
 }
 
+// harness can say the same thing twice, and the second time is news again.
+func TestTheSameNewsAgain(t *testing.T) {
+	const word = "The person stopped t9."
+	b := orchestraFor(t, 200, 58)
+	o := b.orch
+	o.leave(word)
+	b.ask("The first thing")
+	b.say(o, provider.TurnStarted{}, provider.TextDone{ID: "1", Text: "Let me see."})
+	b.leads("gpt mini")
+	b.ready(o)
+	b.turn(o, "The first answer.")
+	o.leave(word)
+	b.leads("claude haiku")
+	b.ready(o)
+	b.ask("The second thing")
+	if told := b.told(o); strings.Count(told, word) != 1 {
+		t.Errorf("it was told:\n%s", told)
+	}
+}
+
+// What the one before was done with, nobody hears again, also in a new
+// conversation because the earlier one is gone.
+func TestDoneWithIt(t *testing.T) {
+	const word = "The person stopped t9."
+	b := orchestraFor(t, 200, 58)
+	o := b.orch
+	o.leave(word)
+	b.ask("The first thing")
+	b.say(o, provider.TurnStarted{}, provider.TextDone{ID: "1", Text: "Let me see."})
+	b.leads("gpt mini")
+	b.ready(o)
+	has(t, b.told(o), word)
+	b.turn(o, "The first answer.")
+	b.leads("claude haiku")
+	b.say(o, provider.Exited{Err: "No conversation found with session ID: talk0"})
+	b.ready(o)
+	b.ask("The second thing")
+	told := b.told(o)
+	has(t, told, "from now on", "The first answer.")
+	hasNot(t, told, word)
+}
+
+// A conversation can end before its tool gave it an id. Then a new one begins,
+// which knows nothing, and hears nothing that another has dealt with.
+func TestAConversationWithoutAnID(t *testing.T) {
+	const word = "The person stopped t9."
+	begin := func() (*orchestra, *pane) {
+		b := orchestraFor(t, 200, 58)
+		b.orch.id, b.orch.sess.(*puppet).id = "", ""
+		b.orch.leave(word)
+		b.ask("The first thing")
+		return b, b.orch
+	}
+	b, o := begin() // it has begun, and the next one has not
+	b.say(o, provider.TurnStarted{}, provider.TextDone{ID: "1", Text: "Let me see."})
+	b.leads("gpt mini")
+	b.leads("claude haiku")
+	b.ready(o)
+	has(t, b.told(o), word, "\n\nThe first thing")
+
+	b, o = begin() // the other way round
+	b.leads("gpt mini")
+	b.ready(o)
+	has(t, b.told(o), word, "\n\nThe first thing")
+	b.turn(o, "The first answer.")
+	b.leads("claude haiku")
+	b.ready(o)
+	b.ask("The second thing")
+	told := b.told(o)
+	has(t, told, "from now on", "The first answer.")
+	hasNot(t, told, word)
+}
+
+// An orchestrator that is being stopped does nothing more with what it heard. So
+// the next one hears that too, but does not go on with the message.
+func TestStoppedWithNews(t *testing.T) {
+	const word = "The person stopped t9."
+	b := orchestraFor(t, 200, 58)
+	o := b.orch
+	o.leave(word)
+	b.ask("The first thing")
+	b.say(o, provider.TurnStarted{}, provider.TextDone{ID: "1", Text: "Let me see."})
+	b.keys("esc")
+	b.leads("gpt mini")
+	b.ready(o)
+	if told := b.told(o); told != "" {
+		t.Fatalf("it was told %q", told)
+	}
+	b.ask("The second thing")
+	has(t, b.told(o), word, "\n\nThe second thing")
+}
+
 // harness's own word about an answer is not what a new one has to go on with.
 func TestAReportAndAWordFromHarness(t *testing.T) {
 	report := "Did the first. " + strings.Repeat("Detail. ", 100) + lastWords
@@ -755,6 +847,15 @@ func TestTheLastChoiceCounts(t *testing.T) {
 	if c := chosen(); c.Orchestrator != "claude" || c.LeadModels["claude"] != "haiku" || c.LeadModels["chatgpt"] != "gpt-9.1" {
 		t.Errorf("%s leads, %v", c.Orchestrator, c.LeadModels)
 	}
+	// Another window chose since then. This one does not write its own again.
+	if err := config.Choose(func(c *config.Choices) { c.LeadModels["claude"] = "opus" }); err != nil {
+		t.Fatal(err)
+	}
+	b.run(choose("chatgpt", "gpt-9.1-mini"))
+	if c := chosen(); c.LeadModels["claude"] != "opus" || c.LeadModels["chatgpt"] != "gpt-9.1-mini" {
+		t.Errorf("the choice of the other window was lost: %v", c.LeadModels)
+	}
+
 	choose("claude", "sonnet")
 	b.Close()
 	if c := chosen(); c.LeadModels["claude"] != "sonnet" {
@@ -806,6 +907,150 @@ func withAReport(t *testing.T) (*orchestra, *pane) {
 	b.turn(t1, "Did it. "+strings.Repeat("Detail. ", 100)+lastWords)
 	b.shows("nothing is running, but 1 message waits")
 	return b, b.orch
+}
+
+// One whose conversation is gone, and that stops to lead before anyone wrote to
+// it, still knows nothing the next time.
+func TestLostBeforeAWord(t *testing.T) {
+	b := orchestraFor(t, 200, 58)
+	o := b.orch
+	b.ask("The first thing")
+	b.turn(o, "The first answer.")
+	b.leads("gpt mini")
+	b.ready(o)
+	b.ask("The second thing")
+	b.turn(o, "The second answer.")
+	b.leads("claude haiku")
+	b.say(o, provider.Exited{Err: "No conversation found with session ID: talk0"})
+	b.ready(o)
+	b.leads("gpt mini")
+	b.ready(o)
+	b.leads("claude haiku")
+	b.ready(o)
+	b.ask("The third thing")
+	told := b.told(o)
+	has(t, told, "from now on", "The first thing", "The first answer.", "The second thing", "The second answer.")
+	if strings.Count(told, storyBegins) != 1 {
+		t.Errorf("it was told:\n%s", told)
+	}
+
+	// Without a request and without threads there is nothing to tell.
+	b = orchestraFor(t, 200, 58)
+	b.say(b.orch, provider.Lost{Why: "no rollout found"})
+	b.ask("The first thing")
+	hasNot(t, b.told(b.orch), storyBegins)
+}
+
+// The person leaves behind what could not be answered, and begins anew. Then
+// another one that leads doesn't take it up again.
+func TestANewConversationAfterAFailure(t *testing.T) {
+	b := orchestraFor(t, 200, 58)
+	o := b.orch
+	b.ask("The first thing")
+	b.say(o, provider.TurnStarted{}, provider.TurnEnded{Err: "You've hit your limit"})
+	b.keys("ctrl+]")
+	b.write("n")
+	b.ready(o)
+	b.leads("gpt mini")
+	b.ready(o)
+	if told := b.told(o); told != "" {
+		t.Errorf("it was told %q", told)
+	}
+	hasNot(t, b.screen(), "Your last message goes to")
+}
+
+// A message that waits while the person stops the orchestrator goes back into
+// the prompt, and not to the next one by itself.
+func TestStoppedWithAMessageWaiting(t *testing.T) {
+	b := orchestraFor(t, 200, 58)
+	o := b.orch
+	b.ask("The first thing")
+	b.say(o, provider.TurnStarted{})
+	b.keys("esc")
+	b.ask("The second thing")
+	if len(o.queue) != 1 {
+		t.Fatalf("%d messages wait", len(o.queue))
+	}
+	b.leads("gpt mini")
+	b.ready(o)
+	if told := b.told(o); told != "" {
+		t.Errorf("it was told %q", told)
+	}
+	b.shows("Orchestrator › The second thing")
+}
+
+// The person writes before the agent has begun, and the turn is over before the
+// tool confirms the stop. What the turn was about waits with the new message
+// then: it is not lost, and nobody gets it twice.
+func TestBetweenTheStopAndTheMessage(t *testing.T) {
+	begin := func() (*orchestra, *pane) {
+		b := orchestraFor(t, 200, 58)
+		o := b.orch
+		b.ask("Improve the notes")
+		b.say(o, provider.TurnStarted{})
+		t1 := b.start(o, "First", "sonnet")
+		b.say(o, provider.TurnEnded{})
+		o.leave("The person stopped t9.")
+		b.turn(t1, "Did the first.")
+		b.say(o, provider.TurnStarted{})
+		b.write("Also fix the title")
+		b.App.Update(press("enter")) // and no answer to the stop
+		b.say(o, provider.TurnEnded{Interrupted: true})
+		o.sess.(*puppet).did = nil
+		return b, o
+	}
+	once := func(what, s string) {
+		t.Helper()
+		for _, x := range []string{"A report from t1", "The person stopped t9.", "Also fix the title"} {
+			if n := strings.Count(s, x); n != 1 {
+				t.Errorf("%s: %q is there %d times:\n%s", what, x, n, s)
+			}
+		}
+	}
+	b, o := begin()
+	i := slices.IndexFunc(b.snapshot().Tiles, func(x session.Tile) bool { return x.Role == string(planner) })
+	saved := b.snapshot().Tiles[i]
+	once("saved", strings.Join(append(saved.News, saved.Waiting...), "\n"))
+	b.keys("esc")
+	b.shows("Your waiting message is back in the prompt.")
+	b.do(cutMsg{o, o.gen, nil})
+	b.goTo(o)
+	b.keys("enter")
+	once("sent again", b.told(o))
+
+	b, o = begin()
+	b.leads("gpt mini")
+	b.ready(o)
+	once("the next one", b.told(o))
+	b.turn(o, "Done.")
+	b.leads("claude haiku")
+	b.ready(o)
+	b.ask("What now?")
+	has(t, b.told(o), "A report from t1", "The person stopped t9.", "Also fix the title")
+}
+
+// The same with a message that the agent had not begun with.
+func TestTwoMessagesAndNoStopYet(t *testing.T) {
+	b := orchestraFor(t, 200, 58)
+	o := b.orch
+	b.ask("Improve the notes")
+	b.say(o, provider.TurnStarted{})
+	b.write("Also fix the title")
+	b.App.Update(press("enter"))
+	b.say(o, provider.TurnEnded{Interrupted: true})
+	b.leads("gpt mini")
+	b.ready(o)
+	told := b.told(o)
+	if strings.Count(told, "send ") != 1 || strings.Count(told, "Also fix the title") != 1 || strings.Count(told, "\n\nImprove the notes") != 1 {
+		t.Errorf("it was told:\n%s", told)
+	}
+	b.turn(o, "Done.")
+	b.leads("claude haiku")
+	b.ready(o)
+	b.ask("What now?")
+	if told := b.told(o); strings.Count(told, "Improve the notes") != 1 || strings.Count(told, "Also fix the title") != 1 {
+		t.Errorf("the first one was told:\n%s", told)
+	}
 }
 
 // What was on its way when the plan was used up or the window closed still

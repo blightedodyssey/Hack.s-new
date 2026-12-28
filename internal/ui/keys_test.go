@@ -284,6 +284,24 @@ func TestNotSafeToClose(t *testing.T) {
 	b.say(b.orch, provider.Exited{Err: "broken"})
 	b.shows("nothing is running, but 1 message waits")
 
+	// A report came while it worked, and then its tool ended.
+	b = begin()
+	b.say(b.orch, provider.TurnStarted{})
+	b.turn(b.start(b.orch, "Notes", "sonnet"), "Did it.")
+	b.shows("1 not done, don't close yet")
+	b.say(b.orch, provider.Exited{Err: "killed"})
+	b.shows("nothing is running, but 1 message waits")
+
+	// The person stopped a thread before it began with its task. It keeps that.
+	b = begin()
+	b.say(b.orch, provider.TurnStarted{})
+	b.call(b.orch, "start_threads", one("Notes", "sonnet"))
+	b.answer(b.orch, "y")
+	b.shows("2 not done, don't close yet")
+	b.keys("ctrl+]", "!")
+	b.say(b.orch, provider.TurnEnded{Interrupted: true})
+	b.shows(safe)
+
 	// The conversation would be gone.
 	b = begin()
 	_ = b.saver.wait()

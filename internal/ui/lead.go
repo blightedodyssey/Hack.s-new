@@ -270,17 +270,23 @@ func (m message) with(news []string) []string {
 // unheard is what an agent did not take in yet, from harness and from other
 // agents, also when it is on its way.
 func (p *pane) unheard() []string {
+	news := slices.Clone(p.untold)
 	if p.open && !p.took {
-		return slices.Concat(p.sent.with(p.went), p.untold)
+		news = slices.Concat(p.sent.with(p.went), news)
 	}
-	return p.untold
+	for _, m := range p.queue {
+		if m.from == nil && m.others != "" { // see resend
+			news = append(news, m.others)
+		}
+	}
+	return news
 }
 
 // puts notes for an agent that stops to lead what it has not heard, so that it
 // misses nothing when it leads again. It returns what is missing for the mark in
 // the log.
 func (l *lead) puts(p *pane) (missed int) {
-	l.news = slices.Clone(p.unheard())
+	l.news = p.unheard()
 	switch {
 	case slices.ContainsFunc(l.news, isStory):
 		missed = -1
@@ -352,7 +358,7 @@ func (a *App) unanswered(p *pane) *message {
 		return nil
 	}
 	m := p.topic
-	m.others, m.note = "", "" // it is told that too, see gets
+	m.others = "" // it is told that too, see gets
 	return &m
 }
 
