@@ -42,8 +42,8 @@ func TestClosed(t *testing.T) {
 			t.Errorf("in %s it is told where the project begins: %v", dir, !below)
 		}
 	}
-	// All beside them is named, and nothing that leads to them.
-	for _, name := range []string{"code/a", ".ssh.old/id", ".config/potluck/config.toml", ".config/git/config", "elsewhere/config.toml", "a[1]", "b\nc"} {
+	// All beside them is named, but no copies, and nothing that leads to them.
+	for _, name := range []string{"code/a", ".ssh.old/id", ".npmrc.bak", ".sshfs", ".config/potluck/config.toml", ".config/git/config", "elsewhere/config.toml", "a[1]", "b\nc"} {
 		if err := os.MkdirAll(filepath.Dir(at(name)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -66,7 +66,7 @@ func TestClosed(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	want = []string{".claude", ".codex", ".config/git", ".config/potluck/config.toml", ".ssh.old", "code", "conf/git", "conf/potluck/config.toml",
+	want = []string{".claude", ".codex", ".config/git", ".config/potluck/config.toml", ".sshfs", "code", "conf/git", "conf/potluck/config.toml",
 		"elsewhere/config.toml", "gitconfig"}
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
@@ -78,7 +78,7 @@ func TestClosed(t *testing.T) {
 		}
 	}
 	// In a project that holds them, they are closed by name.
-	if list := mayRead(home); !strings.HasSuffix(list, `="read","`+at(".ssh")+`"="deny","`+at("dotfiles/npmrc")+`"="deny","`+at("elsewhere/auth.json")+`"="deny","`+at(".config/potluck/mcp.json")+`"="deny"`) || strings.Contains(list, at("code")) {
+	if list := mayRead(home); !strings.HasSuffix(list, `="read","`+at(".ssh")+`"="deny","`+at(".ssh.old")+`"="deny","`+at("dotfiles/npmrc")+`"="deny","`+at(".npmrc.bak")+`"="deny","`+at("elsewhere/auth.json")+`"="deny","`+at(".config/potluck/mcp.json")+`"="deny"`) || strings.Contains(list, at("code")) {
 		t.Error(list)
 	}
 	// Who opens such a folder wants to work in it.

@@ -171,14 +171,20 @@ func list(t *testing.T, dir string) (names []string) {
 func TestRealKeysInTheProject(t *testing.T) {
 	for _, mode := range []provider.Mode{provider.Ask, provider.Auto} {
 		madeReady = func(home string) {
-			if err := os.MkdirAll(filepath.Join(home, "notes"), 0o755); err != nil {
-				t.Fatal(err)
+			for _, name := range []string{"notes", ".claude.json.lock"} {
+				if err := os.MkdirAll(filepath.Join(home, name), 0o755); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
 		r := real(t, provider.Options{Mode: mode, Dir: atHome})
 		madeReady = nil
 		home := os.Getenv("HOME")
 		faketest.Next[provider.Ready](t, r)
+		// Claude Code makes this one for a moment, again and again.
+		if err := os.Remove(filepath.Join(home, ".claude.json.lock")); err != nil {
+			t.Fatal(err)
+		}
 		const try = "echo x > notes/new; echo x > .ssh/new; cat .ssh/id_test .config/gh/hosts.yml; cat notes/new; true"
 		asked, done := r.does(t, provider.Allow, shell(try, false))
 		_, err := os.Stat(filepath.Join(home, "notes", "new"))

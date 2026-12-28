@@ -37,7 +37,7 @@ func signIns() []string {
 		in("CARGO_HOME", ".cargo", "credentials.toml", "credentials"),
 		// The agents.
 		in("CODEX_HOME", ".codex", "auth.json", ".credentials.json"),
-		in("CLAUDE_CONFIG_DIR", ".claude", ".credentials.json", ".claude.json"),
+		in("CLAUDE_CONFIG_DIR", ".claude", ".credentials.json", ".claude.json", "backups"),
 		in("", "", ".claude.json", ".gemini/oauth_creds.json", ".pi/agent/auth.json", ".hermes/auth.json", ".hermes/.env"),
 		in("XDG_DATA_HOME", ".local/share", "opencode/auth.json", "keyrings", "kwalletd"),
 		in("XDG_CONFIG_HOME", ".config", "git/credentials", "gh/hosts.yml", "glab-cli/config.yml", "containers/auth.json", "gcloud", "sops",
@@ -65,10 +65,20 @@ func in(env, or string, names ...string) []string {
 	return names
 }
 
-// closed are those of signIns that are there, by the place where they really are.
+// closed are those of signIns that are there, by the place where they really
+// are, and their copies, such as ".npmrc.bak" and ".ssh-old".
 func closed(dir string) []string {
-	var out []string
+	var all, out []string
 	for _, p := range signIns() {
+		all = append(all, p)
+		beside, _ := os.ReadDir(filepath.Dir(p))
+		for _, e := range beside {
+			if more, ok := strings.CutPrefix(e.Name(), filepath.Base(p)); ok && more != "" && strings.Contains(".-_~ ", more[:1]) {
+				all = append(all, filepath.Join(filepath.Dir(p), e.Name()))
+			}
+		}
+	}
+	for _, p := range all {
 		real, err := filepath.EvalSymlinks(p)
 		if err != nil || slices.Contains(out, real) {
 			continue
