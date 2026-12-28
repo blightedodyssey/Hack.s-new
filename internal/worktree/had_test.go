@@ -490,3 +490,59 @@ func TestOnlyInACommitAfterAnUndo(t *testing.T) {
 		t.Errorf("%v would be lost", l)
 	}
 }
+
+// Some files of a change don't go along.
+func TestWithoutSomeFiles(t *testing.T) {
+	t.Parallel()
+	root := project(t, "x", toNine, "tool/old", "old\n", "gone", "gone\n")
+	a, b := create(t, root, "a"), create(t, root, "b")
+	line(t, a.Path, "x", "5", "five")
+	put(t, a.Path, "tool/new", "new\n")
+	put(t, a.Path, "tool/old", "changed\n")
+	if err := os.Remove(filepath.Join(a.Path, "gone")); err != nil {
+		t.Fatal(err)
+	}
+	commitAll(t, a.Path)
+	stay := []string{"tool/new", "tool/old", "gone", "no such file"}
+
+	w, err := workOf(t, a).Without(stay)
+	if err != nil || list(w.Files) != "M x" || strings.Contains(string(w.Patch), "tool") {
+		t.Fatalf("%v %v %s", w.Files, err, w.Patch)
+	}
+	if err := b.Give(w); err != nil {
+		t.Fatal(err)
+	}
+	if get(t, b.Path, "x") != get(t, a.Path, "x") || exists(b.Path, "tool/new") || get(t, b.Path, "tool/old") != "old\n" || !exists(b.Path, "gone") {
+		t.Errorf("%v", files(t, b.Path))
+	}
+
+	c, err := changes(t, a).Without(stay)
+	if err != nil || list(c.Files) != "M x" || strings.Contains(string(c.Patch), "tool") {
+		t.Fatalf("%v %v %s", c.Files, err, c.Patch)
+	}
+	if text, err := changes(t, a).Text("tool/new"); err != nil || string(text) != "new\n" {
+		t.Errorf("%q %v", text, err)
+	}
+	a = keepThis(t, a, c)
+	if get(t, root, "x") != get(t, a.Path, "x") || exists(root, "tool/new") || get(t, root, "tool/old") != "old\n" || !exists(root, "gone") {
+		t.Errorf("%v", files(t, root))
+	}
+	if got := list(changes(t, a).Files); got != "D gone|A tool/new|M tool/old" {
+		t.Errorf("still new: %q", got)
+	}
+	if l := a.Loss(); l.Commits != 1 {
+		t.Errorf("the commit has them, and yet: %v", l)
+	}
+	if w, err := b.Waiting(); err != nil || len(w) > 0 {
+		t.Errorf("waiting: %v %v", w, err)
+	}
+	// Now all of it goes, and then the other one has it too.
+	give(t, b, a)
+	if get(t, b.Path, "tool/old") != "changed\n" || !exists(b.Path, "tool/new") || exists(b.Path, "gone") {
+		t.Errorf("%v", files(t, b.Path))
+	}
+	keep(t, a)
+	if l := a.Loss(); l.Any() {
+		t.Errorf("%v would be lost", l)
+	}
+}

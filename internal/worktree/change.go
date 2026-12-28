@@ -65,6 +65,54 @@ func (t Tree) Changes() (Change, error) {
 	return c, c.read(r)
 }
 
+// Without returns the change without some of its files. They stay as they are
+// where it goes, and are still new in the copy it comes from.
+func (c Change) Without(paths []string) (Change, error) {
+	r, err := open(c.root)
+	if err == nil {
+		c, err = c.without(r, paths)
+	}
+	if err == nil {
+		c.Patch = nil
+		err = c.read(r)
+	}
+	return c, err
+}
+
+func (c Change) without(r repo, paths []string) (Change, error) {
+	stay := ""
+	for _, d := range c.deltas {
+		if slices.Contains(paths, d.path) {
+			stay += d.entry()
+		}
+	}
+	if stay == "" {
+		return c, nil
+	}
+	var err error
+	if c.To, err = r.edited(c.To, stay); err != nil {
+		return c, err
+	}
+	return c, c.list(r)
+}
+
+// Paths returns the names of the files, without the letters.
+func (c Change) Paths() []string { return c.paths() }
+
+// Text returns a file as it is after the change, or nothing if it is not there.
+func (c Change) Text(path string) ([]byte, error) {
+	i := slices.IndexFunc(c.deltas, func(d delta) bool { return d.path == path })
+	if i < 0 || c.deltas[i].new == absent || c.deltas[i].new == ownRepo {
+		return nil, nil
+	}
+	r, err := open(c.root)
+	if err != nil {
+		return nil, err
+	}
+	out, err := r.ask("cat-file", "blob", c.deltas[i].newID)
+	return []byte(out), err
+}
+
 // list fills in the files.
 func (c *Change) list(r repo) (err error) {
 	c.deltas, err = r.diff(c.From, c.To)

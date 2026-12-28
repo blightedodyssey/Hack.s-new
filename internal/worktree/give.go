@@ -9,7 +9,14 @@ import (
 // one.
 type Work struct {
 	Change
-	had []moment // what the copy it comes from had until then, see had.go
+	had  []moment // what the copy it comes from had until then, see had.go
+	stay []string // files that don't go along, see Without
+}
+
+// Without returns the work without some of its files.
+func (w Work) Without(paths []string) (Work, error) {
+	c, err := w.Change.Without(paths)
+	return Work{c, w.had, append(slices.Clone(w.stay), paths...)}, err
 }
 
 // Work reads it, and notes that it went out. See had.go.
@@ -42,7 +49,7 @@ func (t Tree) Work() (Work, error) {
 		return Work{Change: c}, err
 	}
 	had, err := t.had(project)
-	return Work{c, had}, err
+	return Work{Change: c, had: had}, err
 }
 
 // Give puts what another agent handed over into this copy: only what is new here,
@@ -74,6 +81,9 @@ func (t Tree) Give(w Work) error {
 		return err
 	}
 	if err := c.list(r); err != nil {
+		return err
+	}
+	if c, err = c.without(r, w.stay); err != nil {
 		return err
 	}
 	if c.like, err = t.like(r, c.From); err != nil {
