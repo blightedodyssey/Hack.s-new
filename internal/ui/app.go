@@ -458,6 +458,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		} else {
 			m.p.say(m.text)
 		}
+	case cutMsg:
+		return a.wasCut(m)
 	case modeMsg:
 		m.p.chosen = ""
 		m.p.fail("The mode did not change: " + m.err.Error())

@@ -146,7 +146,7 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 	if p.role == worker {
 		p.th.halt = false // also when an agent was about to stop it, the person has now
 	}
-	left, asked := a.leaveIt(p, sendBackID, goOnID)
+	left, asked := a.leaveIt(p, lastTurnID, goOnID)
 	if asked && p.state != working && !a.goesOn(p) && p.unfinished() == "" {
 		return left
 	}

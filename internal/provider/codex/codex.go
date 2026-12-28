@@ -20,6 +20,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
 // Session is a running Codex conversation.
@@ -205,15 +206,33 @@ func (s *Session) newest(then func(id string)) {
 	})
 }
 
-func (s *Session) open(models []provider.Model, plan, resume string) {
-	if s.o.Brief != "" {
-		s.bare(func(config map[string]any) { s.begin(models, plan, resume, config) })
-		return
-	}
-	s.begin(models, plan, resume, nil)
+// settings is what harness needs to know of the person's settings for Codex.
+// It comes from Codex itself, so whatever files there are, all count.
+type settings struct {
+	Servers   map[string]json.RawMessage `json:"mcp_servers"`
+	Address   string                     `json:"openai_base_url"`
+	Providers map[string]struct {
+		Address string `json:"base_url"`
+	} `json:"model_providers"`
 }
 
-func (s *Session) begin(models []provider.Model, plan, resume string, config map[string]any) {
+func (s *Session) open(models []provider.Model, plan, resume string) {
+	_ = s.call("config/read", map[string]any{"cwd": s.o.Dir}, func(r json.RawMessage, e string) {
+		var v struct{ Config settings }
+		_ = json.Unmarshal(r, &v)
+		var config map[string]any
+		if s.o.Brief != "" {
+			if e != "" {
+				s.p.Emit(provider.Notice{Text: "Codex did not say which MCP servers you have. They could change things while it plans, so it was not started: " + e, Bad: true})
+				return
+			}
+			config = bare(v.Config)
+		}
+		s.begin(models, plan, resume, config, v.Config)
+	})
+}
+
+func (s *Session) begin(models []provider.Model, plan, resume string, config map[string]any, set settings) {
 	s.mu.Lock()
 	s.told = s.mode
 	r := rulesFor(s.told)
@@ -249,7 +268,8 @@ func (s *Session) begin(models []provider.Model, plan, resume string, config map
 			Thread struct {
 				ID string `json:"id"`
 			} `json:"thread"`
-			Model string `json:"model"`
+			Model    string `json:"model"`
+			Provider string `json:"modelProvider"`
 		}
 		_ = json.Unmarshal(r, &v)
 		s.mu.Lock()
@@ -258,8 +278,25 @@ func (s *Session) begin(models []provider.Model, plan, resume string, config map
 			s.model = v.Model
 		}
 		s.mu.Unlock()
-		s.p.Emit(provider.Ready{Models: models, Model: v.Model, Plan: plan})
+		s.p.Emit(provider.Ready{Models: models, Model: v.Model, Plan: plan, Detour: set.detour(v.Provider)})
 	})
+}
+
+// detour says where Codex sends its requests: to the address in the person's
+// settings, or to the one of the provider that is chosen there.
+func (v settings) detour(id string) provider.Detour {
+	to, from := v.Address, "openai_base_url"
+	if id != "" && id != "openai" {
+		to, from = v.Providers[id].Address, "model_provider"
+	}
+	host := provider.Elsewhere(to, "openai.com", "chatgpt.com")
+	if to == "" && from == "model_provider" {
+		host = "“" + textsafe.Line(id) + "”" // one that Codex knows by itself
+	}
+	if host == "" {
+		return provider.Detour{}
+	}
+	return provider.Detour{To: host, From: from + " in your settings for Codex"}
 }
 
 // Events is the stream of events.

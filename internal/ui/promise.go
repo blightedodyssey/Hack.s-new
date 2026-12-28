@@ -31,7 +31,7 @@ func (a *App) promised(p *pane, again bool) tea.Cmd {
 	switch {
 	case kind != promise.None && again:
 		on := "After a no, harness leaves it at that. " + a.leaderName() + " " + a.keyFor("model") + " shows the model it runs on. Another one may do better."
-		a.asked(p, &ask{id: sendBackID, about: "send the orchestrator back", approval: &provider.Approval{
+		a.asked(p, &ask{id: lastTurnID, about: "send the orchestrator back", approval: &provider.Approval{
 			Question: "Send the orchestrator back once more?",
 			Subject:  "It announced work again, but started no thread.", Reason: on,
 		}, done: func(d provider.Decision) tea.Cmd {
@@ -49,12 +49,13 @@ func (a *App) promised(p *pane, again bool) tea.Cmd {
 	return nil
 }
 
-const sendBackID = "send back"
+// lastTurnID marks what harness itself asks about the orchestrator's last turn.
+const lastTurnID = "last turn"
 
-// moveOn takes back what harness wanted to do about an earlier answer, because
+// moveOn takes back what harness wanted to do about an earlier turn, because
 // there is something newer.
 func (p *pane) moveOn() {
-	p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool { return k.id == sendBackID })
+	p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool { return k.id == lastTurnID })
 	p.queue = slices.DeleteFunc(p.queue, func(m message) bool { return m.back })
 }
 

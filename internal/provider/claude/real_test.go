@@ -411,6 +411,95 @@ func TestRealStopAtAnyTime(t *testing.T) {
 	}
 }
 
+// Where harness says that the requests go is where Claude Code sends them.
+func TestRealDetour(t *testing.T) {
+	r, _ := realClaude(t)
+	r.Close()
+	for name, c := range detours {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			heard := make(chan string, 100)
+			to := func(who string) string {
+				m := &model{lines: []line{{text: "fine"}}}
+				s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					switch {
+					case r.Method == http.MethodConnect: // nothing gets out of this test
+						if strings.HasPrefix(r.Host, "api.anthropic.com") {
+							heard <- ""
+						}
+						http.Error(w, "no", http.StatusForbidden)
+						return
+					case strings.Contains(r.URL.Path, "/messages"):
+						heard <- who
+					}
+					m.answer(w, r)
+				}))
+				t.Cleanup(s.Close)
+				return s.URL
+			}
+			dir, env := detourIn(t, name, map[string]string{"a": to("a"), "b": to("b"), "official": "https://api.anthropic.com"})
+			env = append(env, "TMPDIR="+t.TempDir(), "IS_SANDBOX=1", "ANTHROPIC_API_KEY=made-up-for-a-test", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+				"DISABLE_AUTOUPDATER=1", "HTTPS_PROXY="+to("proxy"), "NO_PROXY=127.0.0.1")
+			r := open(t, provider.Options{Command: r.o.Command, Dir: dir, Env: env})
+			_ = r.Send("hello", "")
+			// It asks Anthropic for other things as well. So only an attempt
+			// that failed, because nothing gets out, says that this went there.
+			limit, tried := time.After(time.Minute), false
+			for went := false; !went; {
+				who := ""
+				select {
+				case e := <-r.Events():
+					s, ok := e.(provider.Status)
+					if went = ok && strings.Contains(s.Text, "trying again"); !went {
+						continue
+					}
+				case who = <-heard:
+					tried = tried || who == ""
+					if went = who != ""; !went {
+						continue
+					}
+				case <-limit:
+					t.Fatal("it went nowhere")
+				}
+				if who != c.want || who == "" && !tried {
+					t.Errorf("it went to %q, want %q", who, c.want)
+				}
+			}
+		})
+	}
+	for name, want := range map[string]string{"BEDROCK": "Amazon Bedrock", "VERTEX": "Google Vertex AI", "FOUNDRY": "Microsoft Foundry"} {
+		o := r.o
+		o.Env = append(slices.Clone(o.Env), "CLAUDE_CODE_USE_"+name+"=1")
+		r := open(t, o)
+		if d := faketest.Next[provider.Ready](t, r).Detour; d.To != want {
+			t.Errorf("%s: %+v", name, d)
+		}
+		r.Close()
+	}
+}
+
+// Harness ends a turn of the orchestrator when the person writes something. The
+// new message goes right behind the stop, gets a turn of its own, and Claude
+// still knows what was said before.
+func TestRealCutIn(t *testing.T) {
+	r, m := realClaude(t)
+	faketest.Next[provider.Ready](t, r)
+	for i := range 20 {
+		word := fmt.Sprintf("plugh%d.", i)
+		m.will(line{text: strings.Repeat("word ", 90), slow: true})
+		_ = r.Send(word, "")
+		time.Sleep(time.Duration(5+i*i) * time.Millisecond)
+		_ = r.Interrupt()
+		_, end := r.end(t)
+		m.will(line{text: "fine"})
+		_ = r.Send("next", "")
+		ev, after := r.end(t)
+		if m.heard(word) != 1 || last(ev) != "fine" || after != (provider.TurnEnded{}) || count[provider.TurnStarted](ev) != 1 {
+			t.Errorf("cut off after %d ms (%+v): it knows of it %d times, says %q, %+v", 5+i*i, end, m.heard(word), last(ev), after)
+		}
+	}
+}
+
 // When the computer goes down during the first answer, the conversation can
 // still be opened with the id that was known at that moment.
 func TestRealKilledInTheFirstTurn(t *testing.T) {
@@ -566,7 +655,7 @@ func TestRealPlannerWithSettings(t *testing.T) {
 		ev, _ := s.end(t)
 		foreign := 0
 		for _, e := range ev {
-			if n, ok := e.(provider.Notice); ok && strings.Contains(n.Text, "“"+want.model+"” here") {
+			if n, ok := e.(provider.Notice); ok && strings.Contains(n.Text, "is “"+want.model+"”") {
 				foreign++
 			}
 		}

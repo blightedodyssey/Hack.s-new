@@ -467,7 +467,7 @@ func sign(cfg config.Config, what string, args []string) error {
 			continue
 		}
 		if len(args) == 0 {
-			if in, _ := signedIn(cfg, ag); in {
+			if in, _, _ := signedIn(cfg, ag); in {
 				say(os.Stdout, "%s: already signed in.\n", ag.Name)
 				continue
 			}

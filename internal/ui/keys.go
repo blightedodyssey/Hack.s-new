@@ -233,7 +233,7 @@ func (a *App) promptKey(p *pane, name string, k tea.KeyPressMsg) tea.Cmd {
 			return a.interrupt(p) // it has not begun, or waits for its own threads
 		default:
 			a.flashText, p.scroll = "", 0
-			cmd, _ := a.leaveIt(p, sendBackID)
+			cmd, _ := a.leaveIt(p, lastTurnID)
 			return cmd
 		}
 		return nil

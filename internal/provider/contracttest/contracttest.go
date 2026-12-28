@@ -277,9 +277,6 @@ func (k *talk) calls() {
 			k.Errorf("%+v, %s", c, c.Args)
 		}
 		for _, e := range k.said {
-			if s, is := e.(provider.ToolStarted); is && s.Title != `Say it again: {"text":"hi"}` {
-				k.Errorf("the step is called %q", s.Title)
-			}
 			if a, is := e.(provider.Approval); is {
 				k.Errorf("harness decides about its own tools, and the person was asked %+v", a)
 			}
@@ -301,6 +298,17 @@ func (k *talk) calls() {
 			k.Errorf("the agent got %q", d.Text)
 		}
 		wait[provider.TurnEnded](k)
+		steps := 0
+		for _, e := range k.said {
+			if s, is := e.(provider.ToolStarted); is {
+				if steps++; s.Title != `Say it again: {"text":"hi"}` || !s.Own {
+					k.Errorf("the step is %+v", s)
+				}
+			}
+		}
+		if steps != 1 {
+			k.Errorf("%d steps", steps)
+		}
 		k.turns(1)
 	}
 }

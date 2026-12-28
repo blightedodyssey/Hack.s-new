@@ -28,6 +28,7 @@ type say struct {
 	Wait int            `json:"wait,omitempty"` // milliseconds before it
 	Fail int            `json:"fail,omitempty"` // answer with this HTTP status
 	Used int            `json:"used,omitempty"` // tokens in the conversation
+	Find string         `json:"find,omitempty"` // say how often the conversation has this, without this plan
 }
 
 // plan is a prompt that tells the model of a test what to say, in order.
@@ -79,6 +80,9 @@ func model(w http.ResponseWriter, r *http.Request) {
 	s := say{Text: "Done."}
 	if at < len(steps) {
 		s = steps[at]
+	}
+	if s.Find != "" {
+		s.Text = fmt.Sprint(strings.Count(string(raw), s.Find) - 1)
 	}
 	time.Sleep(time.Duration(s.Wait) * time.Millisecond)
 	if s.Fail != 0 {

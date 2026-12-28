@@ -41,6 +41,7 @@ type Session struct {
 	switching int // changes of mode that Claude Code has not confirmed yet
 	model     string
 	names     []string // short names of Claude's own models, such as opus
+	cloud     bool     // another company runs the models, see Cloud
 	seq       int
 	pending   map[string]pending
 	calls     map[string]json.RawMessage // uses of harness's own tools, with their ids for Claude Code
@@ -181,11 +182,18 @@ func (s *Session) initialize() {
 			} `json:"models"`
 			Account struct {
 				SubscriptionType string `json:"subscriptionType"`
+				Provider         string `json:"apiProvider"`
 			} `json:"account"`
 		}
 		_ = json.Unmarshal(r.Response, &v)
 		s.counts = v.Version != ""
-		ev := provider.Ready{Model: s.o.Model, Plan: v.Account.SubscriptionType}
+		ev := provider.Ready{Model: s.o.Model, Plan: v.Account.SubscriptionType, Detour: Detour(s.o.Dir, s.o.Env)}
+		if d := Cloud(v.Account.Provider); d.To != "" {
+			ev.Detour = d
+			s.mu.Lock()
+			s.cloud = true
+			s.mu.Unlock()
+		}
 		for _, m := range v.Models {
 			if claudes(m.Resolved) {
 				s.mu.Lock()
@@ -472,11 +480,16 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 			s.mu.Unlock()
 		}
 		if s.usesModel(v.Model) {
-			s.p.Emit(provider.ModelChanged{Model: v.Model})
+			s.p.Emit(provider.ModelChanged{Model: v.Model, Foreign: !s.knows(v.Model)})
 		}
 		s.checkMode(v.Mode)
 		s.began()
-		s.equipped(v.Tools, v.Model)
+		if !s.knows(v.Model) {
+			s.p.Emit(provider.Notice{Once: true, Text: "The model that answers here is “" + v.Model + "”, which is not one of Claude's own. " +
+				"Your settings for Claude Code may name it (model or ANTHROPIC_MODEL). " +
+				"Such a model may not do what harness tells it, or not get harness's tools."})
+		}
+		s.equipped(v.Tools)
 		for _, m := range v.Servers { // said again with every turn
 			why := map[string]string{"failed": "did not start", "needs-auth": "needs a sign-in, in Claude's own CLI with /mcp"}[m.Status]
 			if why != "" && m.Name != server && s.servers[m.Name] != m.Status { // equipped looks after harness's own
@@ -510,17 +523,9 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 
 // equipped looks, as a turn begins, if Claude has what an agent that hands
 // out work needs. A model that lacks the tools would only talk about it.
-func (s *Session) equipped(tools []string, model string) {
-	if len(s.o.Tools) == 0 || tools == nil {
+func (s *Session) equipped(tools []string) {
+	if tools == nil {
 		return
-	}
-	s.mu.Lock()
-	known := model == "" || claudes(model) || slices.Contains(s.names, model)
-	s.mu.Unlock()
-	if !known {
-		s.p.Emit(provider.Notice{Once: true, Text: "Claude Code uses “" + model + "” here, which is not a name of Claude's own models. " +
-			"Your settings for Claude Code may send it to another one (model, ANTHROPIC_MODEL or ANTHROPIC_BASE_URL). " +
-			"Such a model may not do what harness tells it, or not get harness's tools."})
 	}
 	for _, t := range s.o.Tools {
 		if !slices.Contains(tools, "mcp__"+server+"__"+t.Name) {
@@ -528,6 +533,14 @@ func (s *Session) equipped(tools []string, model string) {
 			return
 		}
 	}
+}
+
+// knows reports whether a model is one of Claude's own, going by its name. The
+// other companies that run them have names of their own for that.
+func (s *Session) knows(model string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return model == "" || s.cloud || claudes(model) || slices.Contains(s.names, model)
 }
 
 func claudes(model string) bool { return strings.Contains(strings.ToLower(model), "claude") }
@@ -643,10 +656,11 @@ func (s *Session) assistant(raw json.RawMessage, nested bool, fail string) {
 				continue
 			}
 			title, diff := Describe(b.Name, b.Input)
+			own := ""
 			if name, ok := strings.CutPrefix(b.Name, "mcp__"+server+"__"); ok {
-				title = cmp.Or(provider.Titled(s.o.Tools, name, b.Input), title)
+				own = provider.Titled(s.o.Tools, name, b.Input)
 			}
-			s.p.Emit(provider.ToolStarted{ID: b.ID, Title: title, Diff: diff, Nested: nested})
+			s.p.Emit(provider.ToolStarted{ID: b.ID, Title: cmp.Or(own, title), Diff: diff, Nested: nested, Own: own != ""})
 		}
 	}
 }

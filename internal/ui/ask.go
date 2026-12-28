@@ -75,6 +75,7 @@ func (a *App) asking() *ask {
 }
 
 func (p *pane) answered(k *ask) {
+	p.looks.n = 0 // it has something new to go by, and the time to answer is not its own
 	for i, x := range p.asks {
 		if x == k {
 			p.asks = append(p.asks[:i:i], p.asks[i+1:]...)

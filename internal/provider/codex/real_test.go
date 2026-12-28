@@ -289,6 +289,26 @@ func TestRealPolicies(t *testing.T) {
 	})
 }
 
+// Harness ends a turn of the orchestrator when the person writes something. The
+// new message goes right behind the stop, gets a turn of its own, and Codex
+// still knows what was said before.
+func TestRealCutIn(t *testing.T) {
+	r := real(t, provider.Options{Mode: provider.Ask, Brief: "You plan."})
+	faketest.Next[provider.Ready](t, r)
+	for i := range 20 {
+		word := fmt.Sprintf("plugh%d.", i)
+		_ = r.Send(word+plan(shell("ls", false), say{Text: "Done.", Wait: 20 * i}), "")
+		time.Sleep(time.Duration(5+i*i) * time.Millisecond)
+		_ = r.Interrupt()
+		_, end := r.end(t)
+		_ = r.Send(plan(say{Text: "", Find: word}), "")
+		ev, after := r.end(t)
+		if last(ev) != "1" || after != (provider.TurnEnded{}) {
+			t.Errorf("cut off after %d ms (%+v): it knows of it %q times, %+v, %#v", 5+i*i, end, last(ev), after, ev)
+		}
+	}
+}
+
 // An agent that plans gets harness's own tools, can look around, and can't
 // change anything. The person is not even asked.
 func TestRealPlanner(t *testing.T) {

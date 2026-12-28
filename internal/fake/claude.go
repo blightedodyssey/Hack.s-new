@@ -1,6 +1,7 @@
 package fake
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -225,7 +226,7 @@ func (c *claude) control(id string, r obj) {
 				go c.connect()
 			}
 		}()
-		hello := obj{"models": claudeModels, "account": obj{"subscriptionType": "Claude Max"}}
+		hello := obj{"models": claudeModels, "account": obj{"subscriptionType": "Claude Max", "apiProvider": cmp.Or(os.Getenv("FAKE_PROVIDER"), "firstParty")}}
 		if os.Getenv("FAKE_OLD") == "" {
 			hello["claude_code_version"] = "2.1.358"
 		}

@@ -74,37 +74,23 @@ func (s *Session) Result(id, text string, ok bool) error {
 
 // bare works out the settings of a conversation in which Codex only plans:
 // none of the person's MCP servers, apps and plugins, because harness can't
-// tell what those change. Their names come from Codex itself, so whatever
-// settings files there are, all count.
-func (s *Session) bare(then func(config map[string]any)) {
-	_ = s.call("config/read", map[string]any{"cwd": s.o.Dir}, func(r json.RawMessage, e string) {
-		if e != "" {
-			s.p.Emit(provider.Notice{Text: "Codex did not say which MCP servers you have. They could change things while it plans, so it was not started: " + e, Bad: true})
-			return
-		}
-		var v struct {
-			Config struct {
-				Servers map[string]json.RawMessage `json:"mcp_servers"`
-			} `json:"config"`
-		}
-		_ = json.Unmarshal(r, &v)
-		servers := map[string]any{}
-		for name := range v.Config.Servers {
-			servers[name] = map[string]any{"enabled": false}
-		}
-		then(map[string]any{
-			"include_permissions_instructions": false, "mcp_servers": servers,
-			"features": map[string]any{"apps": false, "plugins": false},
-			// The sandbox that only reads, and that can't read one file. As
-			// long as something is forbidden, Codex also runs a command in it
-			// that a saved rule of the person allows. Otherwise it would run
-			// that outside.
-			"default_permissions": "harness",
-			"permissions": map[string]any{"harness": map[string]any{
-				"extends": ":read-only", "filesystem": map[string]any{"~/.codex/auth.json": "deny"},
-			}},
-		})
-	})
+// tell what those change.
+func bare(v settings) map[string]any {
+	servers := map[string]any{}
+	for name := range v.Servers {
+		servers[name] = map[string]any{"enabled": false}
+	}
+	return map[string]any{
+		"include_permissions_instructions": false, "mcp_servers": servers,
+		"features": map[string]any{"apps": false, "plugins": false},
+		// The sandbox that only reads, and that can't read one file. As long as
+		// something is forbidden, Codex also runs a command in it that a saved
+		// rule of the person allows. Otherwise it would run that outside.
+		"default_permissions": "harness",
+		"permissions": map[string]any{"harness": map[string]any{
+			"extends": ":read-only", "filesystem": map[string]any{"~/.codex/auth.json": "deny"},
+		}},
+	}
 }
 
 // decline refuses what an agent that only plans must not do, so the person

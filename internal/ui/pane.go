@@ -40,12 +40,17 @@ const (
 type pane struct {
 	agents.Agent
 	role     role
-	th       *thread  // what is special about a thread, or nil
-	slot     int      // its place on the screen
-	may      bool     // the person lets it start threads without another question
-	rest     rest     // the person stopped it, or keeps it from waking others
-	did      bool     // it gave work to a thread in this turn, or the person said no to that
-	sentBack bool     // this turn is about its own last answer, see promised
+	th       *thread // what is special about a thread, or nil
+	slot     int     // its place on the screen
+	may      bool    // the person lets it start threads without another question
+	rest     rest    // the person stopped it, or keeps it from waking others
+	did      bool    // it gave work to a thread in this turn, or the person said no to that
+	sentBack bool    // this turn is about its own last answer, see promised
+	looks    looks   // before it hands out work
+	cut      cutting
+	sent     message  // what this turn is about
+	took     bool     // it has begun to work on that
+	went     []string // what it was told with that, see untold
 	untold   []string // what it should hear with its next message
 
 	look    theme.Pane
@@ -82,9 +87,11 @@ type pane struct {
 	chosen   provider.Mode // what the person chose, until the tool works like that
 	want     string        // the model the person chose, or "" for the tool's default
 	model    string        // the model in use
+	foreign  string        // a model that is not one of the company that makes the tool
 	wanted   string        // want and model before the last choice, in case it is refused
 	had      string
 	models   []provider.Model
+	detour   provider.Detour // where its requests go, if not to the company that makes it
 	log      []*entry
 	logStart int // where the running session's entries begin
 	long     bool
@@ -316,7 +323,7 @@ func (p *pane) cutOff() {
 	if len(p.asks) > 0 {
 		p.say("The open question was not answered.")
 	}
-	p.asks, p.note, p.renew, p.late = nil, "", "", false
+	p.asks, p.note, p.renew, p.late, p.cut = nil, "", "", false, cutting{}
 }
 
 // endSteps marks steps the tool never finished, but not those it said it goes
@@ -422,6 +429,10 @@ func (a *App) onEvents(m eventsMsg) tea.Cmd {
 
 func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 	switch e.(type) {
+	case provider.Text, provider.TextDone, provider.ToolStarted, provider.Approval, provider.Call, provider.Question:
+		p.took = true
+	}
+	switch e.(type) {
 	case provider.Limits, provider.Context: // they say nothing about the work
 	default:
 		p.note = ""
@@ -431,9 +442,12 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 		p.note = textsafe.Line(e.Text)
 	case provider.Ready:
 		p.wasReady, p.latest = true, false
-		p.models = e.Models
+		p.models, p.detour = e.Models, e.Detour
 		if e.Model != "" {
 			p.model = e.Model
+		}
+		if p.detour.To != "" {
+			p.sayOnce("What you write here goes to " + p.detour.To + " and not to " + p.Maker + ", because of " + p.detour.From + ". So another model may answer here, and your plan may not be used.")
 		}
 		if p.state == starting {
 			p.state = ready
@@ -488,8 +502,12 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 		if t == nil {
 			t = p.add("tool", e.ID, "")
 		}
+		again := t.State != ""
 		t.Text, t.Diff, t.Nested, t.State, t.Output = e.Title, e.Diff, e.Nested, "running", ""
 		t.changed()
+		if !again && !e.Own && !e.Nested {
+			return a.looksAt(p)
+		}
 	case provider.ToolOutput:
 		if t := p.find("tool", e.ID); t != nil {
 			t.Output = tail(t.Output+e.Delta, maxOutput)
@@ -523,7 +541,7 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 	case provider.Closed:
 		n := len(p.asks)
 		p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool { return k.id == e.ID })
-		if len(p.asks) != n && p.stopAt.IsZero() { // else "Stopped." says it
+		if len(p.asks) != n && p.stopAt.IsZero() && !p.cut.turn { // else it is clear why
 			p.say(p.Name + " no longer needs an answer.")
 		}
 		if len(p.asks) == 0 {
@@ -567,6 +585,9 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 			break
 		}
 		p.model = e.Model
+		if e.Foreign {
+			p.foreign = e.Model
+		}
 	case provider.Lacks:
 		return a.lacks(p, e.Why)
 	case provider.Exited:
@@ -655,7 +676,20 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 		th.wait(th.later...)
 		th.later, halted, th.halt = nil, th.halt, false
 	}
-	if e.Interrupted || e.Err != "" {
+	// What waits goes in now, unless the person has stopped it meanwhile.
+	wasCut := p.cut.turn && e.Interrupted && p.stopAt.IsZero()
+	if p.cut.turn && !e.Interrupted {
+		p.moveOn() // it was done by itself
+	}
+	p.cut.turn, p.looks = false, looks{}
+	if e.Interrupted && !wasCut && !p.took {
+		// It may not know of this at all.
+		p.untold, p.took = slices.Concat(p.went, p.untold), true
+		if m := p.sent; m.from != nil && !m.back {
+			p.leave(m.others)
+		}
+	}
+	if !wasCut && (e.Interrupted || e.Err != "") {
 		// What other agents sent waits with the rest, for the same reasons.
 		for _, m := range p.takeBack() {
 			if !m.back {
@@ -667,6 +701,16 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 	p.did, p.sentBack = false, false
 	var rest tea.Cmd
 	switch {
+	case wasCut:
+		if len(p.queue) > 0 && p.queue[0].from == nil {
+			p.say("harness ended this turn, so that your message goes in now.")
+			why := "harness ended your turn, so that this message of the person reaches you at once. What they asked before still counts, unless this message changes it."
+			if !p.took {
+				p.resend()
+				why += " The turn had hardly begun, so what it was about is in here once more."
+			}
+			p.leave(why)
+		}
 	case e.Interrupted:
 		p.say("Stopped.")
 		a.unqueue(p)
@@ -684,8 +728,11 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 		// What waited may build on this turn. And when a limit is used up,
 		// each of the messages would fail as well.
 		a.unqueue(p)
-	case !p.stopAt.IsZero() && !halted:
-		a.rests(p) // the stop came too late for this turn, but it holds for what would follow
+	case !p.stopAt.IsZero(): // too late for this turn, but it holds for what would follow
+		a.unqueue(p)
+		if !halted {
+			a.rests(p)
+		}
 	case p.role == planner && !did && p.state == ready:
 		rest = a.promised(p, again)
 	}
@@ -694,7 +741,7 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 		return tea.Batch(rest, a.count(p))
 	}
 	switch {
-	case e.Interrupted, len(p.queue) > 0:
+	case e.Interrupted && !wasCut, len(p.queue) > 0:
 	case e.Err == "" && len(p.asks) > 0:
 		p.late = true // it is not done, it needs the person
 	default:
@@ -745,12 +792,13 @@ type message struct {
 	from        *pane // the agent that sent it, or nil for the person
 	task        bool  // the first message to a thread
 	report      bool  // what a thread did
-	back        bool  // harness sends the orchestrator's own answer back
+	back        bool  // harness sends the orchestrator back to work
+	looked      bool  // and that because it only looked at files, not for its answer
 }
 
 // next sends a message that waited for the agent to be ready.
 func (a *App) next(p *pane) tea.Cmd {
-	if len(p.queue) == 0 || p.state != ready || p.sess == nil {
+	if len(p.queue) == 0 || p.state != ready || p.sess == nil || p.cut.stop {
 		return nil
 	}
 	m := p.queue[0]
@@ -758,14 +806,26 @@ func (a *App) next(p *pane) tea.Cmd {
 		return nil // tend tries again
 	}
 	p.queue = p.queue[1:]
-	for m.from != nil && m.gift == nil && len(p.queue) > 0 && p.queue[0].from != nil && p.queue[0].gift == nil {
-		// Reports that came while it was busy go together.
-		m.shown += "\n\n" + p.queue[0].shown
-		m.others += "\n\n" + p.queue[0].others
-		m.back = m.back || p.queue[0].back
+	for len(p.queue) > 0 && m.goesWith(p.queue[0], p.role) {
+		// Reports that came while it was busy go together. So does what the
+		// person wrote to the orchestrator, which should not wait for a turn.
+		x := p.queue[0]
+		m.shown += "\n\n" + x.shown
+		m.others = strings.TrimSpace(m.others + "\n\n" + x.others)
+		switch {
+		case m.from == nil:
+			m.text += "\n\n" + x.text
+		case x.back:
+			m.text, m.back, m.looked = x.text, true, x.looked
+		}
 		p.queue = p.queue[1:]
 	}
 	return a.send(p, m)
+}
+
+// goesWith reports whether next can go to an agent in the same prompt.
+func (m message) goesWith(next message, to role) bool {
+	return m.gift == nil && next.gift == nil && (m.from == nil) == (next.from == nil) && (m.from != nil || to == planner)
 }
 
 // send gives the agent a prompt now.
@@ -777,11 +837,13 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 		p.add("you", "", m.shown)
 		p.rest = active
 	}
-	p.did, p.sentBack = false, m.back
+	p.did, p.sentBack = false, m.back && !m.looked
+	p.looks = looks{on: p.role == planner && (m.from == nil || m.back), again: m.back}
 	if p.role == worker {
 		p.th.begun, p.th.later = true, nil
 		p.th.off = p.th.off && m.from != nil
 	}
+	p.sent, p.went, p.took = m, p.untold, false
 	if len(p.untold) > 0 {
 		news := "What happened since your last message, from harness:\n\n" + strings.Join(p.untold, "\n\n")
 		m.others, p.untold = strings.TrimSpace(news+"\n\n"+m.others), nil

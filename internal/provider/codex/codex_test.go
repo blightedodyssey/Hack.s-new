@@ -594,3 +594,24 @@ func TestPlanner(t *testing.T) {
 		t.Errorf("another sandbox than its own: %+v, %+v", start.Params, turn.Params)
 	}
 }
+
+// Settings of the person can send Codex's requests to another company.
+func TestRequestsThatGoElsewhere(t *testing.T) {
+	const by = "model_provider in your settings for Codex"
+	for name, c := range map[string]struct {
+		id, config string
+		want       provider.Detour
+	}{
+		"nothing":                 {"", `{}`, provider.Detour{}},
+		"another address":         {"openai", `{"openai_base_url": "http://me:made-up@localhost:1/v1?key=made-up"}`, provider.Detour{To: "localhost:1", From: "openai_base_url in your settings for Codex"}},
+		"OpenAI's own":            {"openai", `{"openai_base_url": "https://eu.api.openai.com/v1"}`, provider.Detour{}},
+		"another provider":        {"mine", `{"openai_base_url": "http://localhost:1", "model_providers": {"mine": {"base_url": "http://localhost:2"}}}`, provider.Detour{To: "localhost:2", From: by}},
+		"another name for OpenAI": {"mine", `{"model_providers": {"mine": {"base_url": "https://api.openai.com/v1"}}}`, provider.Detour{}},
+		"one that Codex knows":    {"oll\x1b[31mama", `{"model_providers": {}}`, provider.Detour{To: "“ollama”", From: by}},
+	} {
+		r := open(t, provider.Options{}, "FAKE_PROVIDER="+c.id, "FAKE_CONFIG="+c.config)
+		if d := faketest.Next[provider.Ready](t, r).Detour; d != c.want {
+			t.Errorf("%s: %+v, want %+v", name, d, c.want)
+		}
+	}
+}

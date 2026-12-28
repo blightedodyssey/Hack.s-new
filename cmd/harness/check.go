@@ -298,7 +298,7 @@ func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 		return
 	}
 	where := config.Short(path)
-	in, err := signedIn(cfg, ag)
+	in, said, err := signedIn(cfg, ag)
 	switch {
 	case ag.Status == nil:
 		f.does("installed. "+brand.Name+" does not ask it if you are signed in. Its own CLI shows that.", "")
@@ -308,6 +308,13 @@ func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 		return
 	case in:
 		f.does("signed in", "")
+		if ag.Detour != nil {
+			dir, _ := os.Getwd()
+			env, _ := agents.Env(cfg.UseAPIKeys)
+			if d := ag.Detour(dir, env, said); d.To != "" {
+				f.does("Its requests go to "+d.To+" and not to "+ag.Maker+".", "If you did not want "+ag.Name+"'s requests to go to "+d.To+", take out "+d.From+".")
+			}
+		}
 	default:
 		login := brand.Name + " login " + ag.Key
 		f.does("signed out. Sign in with: "+login, "Sign in to "+ag.Name+": "+login)
@@ -317,7 +324,7 @@ func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 		f.does(where+", which "+brand.Name+" was never tested with", "")
 		return
 	}
-	said, _ := ask(command(cfg, ag, []string{"--version"}))
+	said, _ = ask(command(cfg, ag, []string{"--version"}))
 	first, last := ag.Tested[0], ag.Tested[len(ag.Tested)-1]
 	switch v := number.FindString(said); {
 	case v == "":
@@ -415,16 +422,17 @@ func leftovers(f *finding) {
 }
 
 // signedIn asks the official tool. One without a command for it is not asked.
-// The error says that the tool did not get to answer.
-func signedIn(cfg config.Config, ag agents.Agent) (bool, error) {
+// It also returns what the tool said. The error says that the tool did not get
+// to answer.
+func signedIn(cfg config.Config, ag agents.Agent) (in bool, said string, err error) {
 	if ag.Status == nil {
-		return false, nil
+		return false, "", nil
 	}
-	_, err := ask(command(cfg, ag, ag.Status))
+	said, err = ask(command(cfg, ag, ag.Status))
 	if errors.Is(err, errNo) {
-		return false, nil
+		return false, said, nil
 	}
-	return err == nil, err
+	return err == nil, said, err
 }
 
 var (

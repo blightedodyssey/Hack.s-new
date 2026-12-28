@@ -2,7 +2,7 @@
 
 > **A prototype.** It is on a branch of its own and not part of a release. Only try it on a project you could lose.
 
-`harness orchestrator` opens a window with an orchestrator in the centre and your agents around it. You tell the orchestrator what you want. It reads the project, splits the work up, and starts **threads**: agents with one task each, on any model of Claude or ChatGPT.
+`harness orchestrator` opens a window with an orchestrator in the centre and your agents around it. You tell the orchestrator what you want. It takes a quick look, splits the work up, and starts **threads**: agents with one task each, on any model of Claude or ChatGPT.
 
 ```
 harness orchestrator            # in the project's folder
@@ -16,8 +16,9 @@ harness resume                  # opens it again, with its threads
 2. It asks to start threads. A card shows the title, the model and the whole task of each one. `y` starts them, `n` doesn't, and `s` starts them and lets this agent start more in this window without asking.
 3. Each thread works in its own copy of the project. When it needs a permission, its tile and the list say "needs you", and the question comes to you. No agent can answer it for you.
 4. When a thread is done, its last words and the list of files it changed go to whoever started it. The orchestrator then goes on, or tells you what it found.
-5. When the orchestrator says that it starts something but starts no thread, harness sends that answer back once. You see it in its tile as "harness sent this back". If it still only talks, harness stops and asks you. Esc says no to that question, and so does writing something else.
-6. What a thread changed is only in its copy. `Ctrl+]` `k` in its tile shows it and puts it into your folder, as with every agent, and `Ctrl+]` `x` takes that out again.
+5. The orchestrator is there to hand out work, and not to read the whole project while you wait. When it has looked at more than 8 things or for more than a minute and has given no work to a thread, harness ends its turn and tells it to hand out the work or to answer. You see that as "harness cut in". If it then still only looks, harness asks you if it may go on. While a question to you is open, nothing of that counts.
+6. When the orchestrator says that it starts something but starts no thread, harness sends that answer back once. You see it in its tile as "harness sent this back". If it still only talks, harness stops and asks you. Esc says no to that question, and so does writing something else.
+7. What a thread changed is only in its copy. `Ctrl+]` `k` in its tile shows it and puts it into your folder, as with every agent, and `Ctrl+]` `x` takes that out again.
 
 ## Following and stepping in
 
@@ -35,6 +36,8 @@ The orchestrator's tile lists all threads: who works, who needs you, what each o
 A click on a thread or a tab goes there too.
 
 While you are in another window, you get a notification when a thread needs you, and when the orchestrator is done with everything. In between, when a report comes in and the work goes on, there is none.
+
+What you write to the orchestrator goes in at once, also when it is in the middle of something. harness ends its turn for that. It only reads and plans, so nothing gets lost, and it still knows what it has read and what you asked before. What you write in several messages goes in together. A question of its own that was open then is taken back, and what it was about to start is not started. Esc still stops it, and puts a message that has not gone in yet back into the prompt. Every other agent finishes what it is at first.
 
 You can write to any thread, like to any agent. It answers you, and the one that started it isn't woken by that. It is told that you stepped in when it looks at the thread the next time.
 
@@ -85,13 +88,15 @@ They are at the top of `internal/ui/threads.go`.
 - In this window no other Claude Code session on your computer can write to these ones, and threads can't write to other sessions. Claude Code has a way of its own for that, and it would go past every question and limit here.
 - What agents write goes to Claude Code apart from your own words, so a file name with an `@` in it is not read. In what you write yourself, `@file` works as always.
 - Settings of your own Claude Code count here too, with two exceptions: the orchestrator runs without your default agent (`agent`) and your output style, because those would take its job away. A rule that forbids MCP tools also forbids harness's. Then harness stops the orchestrator and says so.
-- If your settings send Claude Code to a model that is not Claude's, harness names it once. Such a model may not follow what harness tells it.
+- The model that answers stands under the greeting of a tile. When your settings send Claude Code or Codex to another address, such as a router on your computer, harness says so when the agent starts, and the tile shows it next to the model: "main, through localhost:20128". `harness status` says it too, for Claude. harness reads the address from the settings, takes nothing else from there, and shows only the name of the computer it leads to. When the model is not one of Claude's, harness names it. Such a model may not follow what harness tells it, and your plan may not be what pays for it.
 - MCP servers that you share with `harness mcp` are there for threads, as for every agent. The orchestrator doesn't get them, because it only plans.
 - As the orchestrator, ChatGPT runs without your MCP servers, apps and plugins, and commands that your saved Codex rules allow stay in a sandbox that only reads. Claude only gets tools that read.
 
 ## What is not right yet
 
-- **It has hardly run with a real account.** On the first try the orchestrator didn't use ChatGPT and only wrote about threads. What we found and changed since, such as sending such answers back, is not tried with a real model yet. It was tested with the real programs of Claude Code (2.1.341 and 2.1.358) and Codex (0.175.0 and 0.180.0) and a made-up model. How well a real model plans, and how much of a plan that uses, is unknown.
+- **It has hardly run with a real account.** On the first try the orchestrator didn't use ChatGPT and only wrote about threads. On the second it read files for minutes instead of handing out work, and what the person wrote meanwhile waited. Both times a router on that computer had sent the requests to another model, so Claude itself has never been the orchestrator with a real account so far. What we changed since, such as sending such answers back and cutting in, is not tried with one either. It was tested with the real programs of Claude Code (2.1.341 and 2.1.358) and Codex (0.175.0 and 0.180.0) and a made-up model. How well a real model plans, and how much of a plan that uses, is unknown.
+- harness can't tell a look that is needed from one that isn't. It only counts them. A question about the project that takes more than 8 looks is cut off once too, and the orchestrator then answers with what it has seen or gives the rest to a thread.
+- harness finds out where Claude Code sends its requests by reading its settings, in the same order as Claude Code. A router that gets in between in another way, such as a proxy for the whole computer, stays unnoticed unless the name of the model gives it away. When Claude Code refuses a settings file because of some other mistake in it, harness still names the address in there, although it doesn't count then.
 - harness notices an empty promise by its wording, and only in English. In another language, or in words it doesn't know, it takes it for an ordinary answer. The other way round, it can send back an answer that was only a plan. The orchestrator is then told to say so and to start nothing. While threads are at work, or after an `s` on a start card, only a plain "I'll start a thread" goes back, because an ordinary summary must not start work that nobody asked for.
 - Reports and tasks are only text to an agent. One that was led astray by something it read can write a misleading report. harness puts it in a frame and names the sender, but can't tell if it is true.
 - When a thread is stopped, what it has changed stays in its copy half done. A thread that begins with those files begins with that.

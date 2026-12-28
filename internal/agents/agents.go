@@ -29,6 +29,7 @@ type CLI struct {
 type Agent struct {
 	Key     string // used in settings, file names and commands
 	Name    string // shown to the person
+	Maker   string // the company
 	Command string // the official tool
 	// Default agents open when the settings don't name the tiles.
 	Default bool
@@ -69,6 +70,11 @@ type Agent struct {
 	// with code 0 when signed in.
 	Login, Logout, Status []string
 
+	// Detour finds out if the tool's requests would go somewhere else than to
+	// the company that makes it, also from what Status said. It is nil when
+	// only a session can tell.
+	Detour func(dir string, env []string, status string) provider.Detour
+
 	// Gone is what the tool says when a conversation to resume does not
 	// exist, so harness can start a new one instead.
 	Gone string
@@ -90,7 +96,7 @@ type Agent struct {
 // All are the agents, in the order they are shown.
 var All = []Agent{
 	{
-		Key: "claude", Name: "Claude", Command: "claude", Usage: "claude", Default: true,
+		Key: "claude", Name: "Claude", Maker: "Anthropic", Command: "claude", Usage: "claude", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(claude.Start(o)) },
 		Args: func(c CLI) []string {
 			a := claude.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers)
@@ -107,6 +113,12 @@ var All = []Agent{
 		NewID:     claude.NewID,
 		Has:       func(name string) []string { return []string{"mcp", "get", name} },
 		Login:     []string{"auth", "login", "--claudeai"}, Logout: []string{"auth", "logout"}, Status: []string{"auth", "status"},
+		Detour: func(dir string, env []string, status string) provider.Detour {
+			if d := claude.CloudOf(status); d.To != "" {
+				return d
+			}
+			return claude.Detour(dir, env)
+		},
 		Gone: "No conversation found",
 		APIKeys: []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
 			"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"},
@@ -114,7 +126,7 @@ var All = []Agent{
 		Tested:  []string{"2.1.341", "2.1.358"},
 	},
 	{
-		Key: "chatgpt", Name: "ChatGPT", Command: "codex", Usage: "codex", Default: true,
+		Key: "chatgpt", Name: "ChatGPT", Maker: "OpenAI", Command: "codex", Usage: "codex", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(codex.Start(o)) },
 		Args: func(c CLI) []string {
 			a := codex.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers)
@@ -143,7 +155,7 @@ var All = []Agent{
 		// Google suspends accounts for driving Antigravity from other
 		// programs. So this one has no Start, no commands harness could run
 		// by itself, and nothing here may ever send it a prompt.
-		Key: "antigravity", Name: "Antigravity", Command: "agy", Usage: "agy", Default: true,
+		Key: "antigravity", Name: "Antigravity", Maker: "Google", Command: "agy", Usage: "agy", Default: true,
 		Args: func(c CLI) []string {
 			if c.Used {
 				return []string{"--continue"}

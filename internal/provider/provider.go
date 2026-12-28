@@ -69,6 +69,7 @@ type (
 		Models []Model
 		Model  string
 		Plan   string // such as "Max" or "Plus", if the tool says
+		Detour Detour
 	}
 	// SignedOut means the person has to sign in first.
 	SignedOut struct{ Reason string }
@@ -98,6 +99,7 @@ type (
 		ID, Title string
 		Diff      string // unified-style lines, for file changes
 		Nested    bool   // done by a helper agent
+		Own       bool   // it uses one of harness's own tools
 	}
 	// ToolOutput adds to a step's output.
 	ToolOutput struct{ ID, Delta string }
@@ -161,6 +163,7 @@ type (
 	// ModelChanged says which model is in use, and why another was refused.
 	ModelChanged struct {
 		Model   string
+		Foreign bool // not a model of the company that makes the tool
 		Refused string
 	}
 	// Lacks says that the tool did not give the agent all of Options.Tools,
@@ -169,6 +172,11 @@ type (
 	// Exited means the tool ended.
 	Exited struct{ Err string }
 )
+
+// Detour is where a tool sends its requests when that is not the company that
+// makes it, and which setting says so. Then the model that answers can be any,
+// and the person's plan may have no part in it.
+type Detour struct{ To, From string }
 
 // Model is a model the tool offers.
 type Model struct {

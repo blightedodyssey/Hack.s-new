@@ -1,6 +1,7 @@
 package fake
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -83,7 +84,10 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 		}
 		ok(obj{"account": obj{"type": "chatgpt", "planType": "plus"}, "requiresOpenaiAuth": true})
 	case "config/read":
-		ok(obj{"config": obj{"mcp_servers": obj{"tickets": obj{"command": "tickets"}}}, "origins": obj{}})
+		config := obj{}
+		_ = json.Unmarshal([]byte(os.Getenv("FAKE_CONFIG")), &config)
+		config["mcp_servers"] = obj{"tickets": obj{"command": "tickets"}}
+		ok(obj{"config": config, "origins": obj{}})
 	case "account/rateLimits/read":
 		ok(obj{"rateLimits": obj{
 			"limitId":   "codex",
@@ -121,7 +125,7 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 			}
 			c.tools, _ = spaces[0].(obj)["tools"].([]any)
 		}
-		ok(obj{"thread": obj{"id": thread, "preview": "", "cwd": p["cwd"]}, "model": "gpt-5.6-codex", "approvalPolicy": p["approvalPolicy"], "approvalsReviewer": p["approvalsReviewer"]})
+		ok(obj{"thread": obj{"id": thread, "preview": "", "cwd": p["cwd"]}, "model": "gpt-5.6-codex", "modelProvider": cmp.Or(os.Getenv("FAKE_PROVIDER"), "openai"), "approvalPolicy": p["approvalPolicy"], "approvalsReviewer": p["approvalsReviewer"]})
 		c.send(obj{"method": "thread/started", "params": obj{"thread": obj{"id": thread}}})
 	case "turn/start":
 		if running != nil { // the prompt joins the turn that runs

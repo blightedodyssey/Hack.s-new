@@ -193,8 +193,12 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 	if p.role == worker { // the title of a thread can be long, and what it does matters more
 		name = canvas.Truncate(name, max(12, title.W-n-2))
 	}
+	odd := canvas.Style{Fg: p.colors.warn}
 	if w := c.Text(title.X, title.Y, title.W, name, canvas.Style{Fg: k.Accent, Bold: true}); w+n+2 <= title.W {
 		c.Text(title.X+title.W-n, title.Y, n, status, st)
+		if free := title.W - w - n - 4; intro.H == 0 && free > 8 && p.odd() != "" && p.usable() {
+			c.Text(title.X+w+2, title.Y, free, canvas.Truncate(p.about(), free), odd)
+		}
 	}
 	for _, x := range in.links {
 		c.Line(x.r.X, x.r.Y, x.r.W, x.l)
@@ -206,7 +210,11 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 		k.Mascot.Draw(c, intro.X, intro.Y, k.Bg, p.state == working && a.frame%30 == 0)
 		x, w := intro.X+theme.MascotW+2, intro.W-theme.MascotW-2
 		c.Text(x, intro.Y+1, w, canvas.Truncate(p.hello(), w), canvas.Style{Fg: k.Accent, Bold: true})
-		c.Text(x, intro.Y+2, w, canvas.Truncate(p.about(), w), muted)
+		about := muted
+		if p.odd() != "" && p.usable() {
+			about = odd
+		}
+		c.Text(x, intro.Y+2, w, canvas.Truncate(p.about(), w), about)
 		c.Text(intro.X, intro.Y+intro.H-1, intro.W, strings.Repeat("─", intro.W), canvas.Style{Fg: k.Edge})
 	}
 	var cur *tea.Cursor
@@ -246,10 +254,24 @@ func (p *pane) about() string {
 	if p.cli {
 		return "Its own CLI"
 	}
-	if m := p.modelName(); m != "" {
-		return m
+	return cmp.Or(p.modelName(), "Signed in") + p.odd()
+}
+
+// odd goes behind the name of the model when another one answers than the person
+// may expect.
+func (p *pane) odd() string {
+	if p.detour.To == "" && p.foreign != "" && p.foreign == p.model {
+		return ", not a model of " + p.Maker
 	}
-	return "Signed in"
+	return p.through()
+}
+
+// through says where the requests go, if not to the maker of the tool.
+func (p *pane) through() string {
+	if p.detour.To == "" {
+		return ""
+	}
+	return ", through " + p.detour.To
 }
 
 func (p *pane) modelName() string {

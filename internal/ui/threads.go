@@ -137,8 +137,9 @@ The agents you have:
 
 How to work:
 - Only start_threads starts work. Threads that you list in an answer don't exist. When the person wants something done and the plan is clear, call it at once. Don't ask whether or when to start, because harness shows the person each start and asks for their yes.
-- Look at the project before you split up the work. Ask the person when a decision is theirs. Answer yourself what you can answer by reading.
-- Hand out work with start_threads. Each thread is an agent with its own copy of the project. It knows nothing but the task you write, so say what the goal is, which files matter, what to leave alone, how to check the work, and what to report.
+- Hand out work first, and read little. The person waits while you read, and the threads read the project themselves. When the person says who should do what, start those threads right away. Otherwise one look at the list of files and at two or three of them is enough to split up the work. Finding the cause of a fault, or how something works, is work for a thread. harness cuts in when you only read.
+- When you don't know what the person wants, ask in one line instead of reading. Ask too when a decision is theirs.
+- Each thread is an agent with its own copy of the project. It knows nothing but the task you write, so say what the goal is, what to leave alone, how to check the work, and what to report. What you don't know yet, tell it to find out.
 - Threads that work at the same time must not change the same files. When one builds on another, wait for the first report, then start the next one with files_from.
 - Use the smaller models for simple work. read_thread without a thread lists the models and how much of each plan is used up.
 - After you started threads, tell the person in a line or two what you started, and end your turn. Reports come to you as messages. Never wait or check in a loop.
@@ -161,7 +162,7 @@ func (a *App) reminder() string {
 			fmt.Fprintf(&b, "- %s: ready for threads, with the model \"%s\" or one of its own models.\n", p.Name, p.Key)
 		}
 	}
-	b.WriteString("To give one of them work, call the tool start_threads. Writing about threads starts nothing. If you don't have that tool, say so and stop.")
+	b.WriteString("To give one of them work, call the tool start_threads. Do that before you read files. Writing about threads starts nothing. If you don't have that tool, say so and stop.")
 	return b.String()
 }
 
@@ -275,6 +276,9 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 	}
 	if (c.Tool == "start_threads" || c.Tool == "message_thread") && (p.rest != active || !p.stopAt.IsZero()) {
 		return no("The person stopped this. You can't start or wake other agents until the person writes to you. End your turn.")
+	}
+	if p.cut.turn && c.Tool != "read_thread" {
+		return no("harness did not do this, because it is ending this turn: there is something new for you. Read that first, and do this again if it still fits.")
 	}
 	if c.Tool == "start_threads" {
 		return a.wanted(p, c.ID, in.Threads)
@@ -583,7 +587,7 @@ func (a *App) startCard(p *pane, want []wish, warn []string) *provider.Approval 
 		if i > 0 {
 			b.WriteString("\n\n")
 		}
-		fmt.Fprintf(&b, "%d. %s\n   %s, %s", i+1, w.Title, w.lead.Name, cmp.Or(w.model, "its default model"))
+		fmt.Fprintf(&b, "%d. %s\n   %s, %s", i+1, w.Title, w.lead.Name, cmp.Or(w.model, "its default model")+w.lead.through())
 		switch {
 		case w.files == p: // it may have changed some in this turn, which nobody has counted yet
 			b.WriteString("\n   Begins with the files as " + p.title() + " has them")
@@ -637,7 +641,7 @@ func (a *App) newWorker(lead *pane, model string, th *thread) *pane {
 		Agent: lead.Agent, look: lead.look, colors: lead.colors, command: lead.command,
 		role: worker, th: th, slot: lead.slot, state: parked,
 		mode: provider.Ask, want: model, model: model, models: lead.models,
-		limits: lead.limits, limitsAt: lead.limitsAt, limitsOld: lead.limitsOld,
+		limits: lead.limits, limitsAt: lead.limitsAt, limitsOld: lead.limitsOld, detour: lead.detour,
 	}
 	t.Agent.Name = lead.Name + " " + th.id
 	t.look.Name, t.look.Greeting = th.id+" "+th.title, th.title
@@ -704,6 +708,8 @@ func (a *App) pass(p *pane, m message) tea.Cmd {
 		return a.prepare(p)
 	case p.state == parked:
 		p.th.line = true
+	case m.from == nil && p.state == working:
+		return a.cutIn(p)
 	case m.from == nil:
 		return a.next(p)
 	}

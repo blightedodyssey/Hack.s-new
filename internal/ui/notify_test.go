@@ -264,6 +264,22 @@ func TestNewsOfThreads(t *testing.T) {
 		b.say(o, provider.TurnStarted{}, provider.TextDone{ID: id, Text: "I'll start a thread now."}, provider.TurnEnded{})
 	}
 	hears("7 Orchestrator needs you: It asks for permission")
+
+	// The same goes for one that only looks at files.
+	b.goTo(o)
+	b.write("Do this")
+	b.keys("enter")
+	b.do(tea.BlurMsg{})
+	news()
+	for range 2 {
+		hears("")
+		b.say(o, provider.TurnStarted{})
+		for range maxLooks + 1 {
+			b.look(o)
+		}
+		b.say(o, provider.TurnEnded{Interrupted: true})
+	}
+	hears("7 Orchestrator needs you: It asks for permission")
 }
 
 // The terminal says nothing about the focus while a sign-in has it. So from
