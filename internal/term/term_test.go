@@ -122,12 +122,60 @@ func TestPieces(t *testing.T) {
 	} {
 		var got []string
 		for b := []byte(strings.Join(want, "")); len(b) > 0; {
-			i := piece(b)
-			got = append(got, string(b[:i]))
-			b = b[i:]
+			end, next := piece(b)
+			got = append(got, string(b[:end]))
+			b = b[next:]
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
+// A letter can have accents without end. The rest of them is left out.
+func TestOneLetterIsNotLong(t *testing.T) {
+	b := []byte("xe" + strings.Repeat("\u0301", 1000) + "y")
+	end, next := piece(b)
+	if got := string(b[:end]); got != "xe"+strings.Repeat("\u0301", 31) || string(b[next:]) != "y" {
+		t.Errorf("%d bytes are written, and %d left", end, len(b)-next)
+	}
+}
+
+// What a tool prints is kept for every character of thousands of lines. None may
+// take up more than a real one does.
+func TestCharactersStaySmall(t *testing.T) {
+	tl, _ := start(t, `printf '\033]8;;https://example.org/%0999d\033\\link\033]8;;\033\\ '
+		for i in {1..1500}; do many+='\314\201'; done; printf "a${many}b🏴󠁧󠁢󠁥󠁮󠁧󠁿c\r\n\r\n\r\n"; read end`, 20, 3)
+	waitFor(t, "the lines to go by", func() bool { return tl.emu.ScrollbackLen() == 1 })
+	var got strings.Builder
+	for x := range 12 {
+		c := tl.emu.ScrollbackCellAt(x, 0)
+		if c == nil {
+			continue
+		}
+		if len(c.Content) > 64 || c.Link.URL != "" {
+			t.Errorf("one character takes up %d bytes, and %d for its link", len(c.Content), len(c.Link.URL))
+		}
+		got.WriteString(c.Content)
+	}
+	// How many accents are left depends on how much was read at once.
+	if strings.ReplaceAll(got.String(), "\u0301", "") != "link ab🏴󠁧󠁢󠁥󠁮󠁧󠁿c" {
+		t.Errorf("%q", got.String())
+	}
+}
+
+// What can't be seen must not get into the window, where a drag would copy it.
+func TestOnlyWhatIsSeen(t *testing.T) {
+	for _, x := range []struct {
+		in   string
+		w    int
+		want string
+	}{
+		{"a", 1, "a"}, {"é", 1, "é"}, {"e\u0301", 1, "e\u0301"}, {"漢", 2, "漢"}, {"❤️", 2, "❤ "},
+		{"a\u200b", 1, "a"}, {"a\U000e0041\U000e0042", 1, "a"}, {"\u3164", 2, "  "},
+	} {
+		if got := fit(x.in, x.w); got != x.want {
+			t.Errorf("%q: %q, want %q", x.in, got, x.want)
 		}
 	}
 }

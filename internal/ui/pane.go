@@ -50,6 +50,7 @@ type pane struct {
 	cli     bool // shows the tool's own screen
 	state   state
 	why     string    // one line about the state, when there is more to say
+	login   bool      // its sign-in is about to open, or open
 	note    string    // what the tool waits for while it works
 	since   time.Time // the current work, or loading, began
 	stopAt  time.Time // the person asked it to stop
@@ -80,6 +81,7 @@ type pane struct {
 	model    string        // the model in use
 	wanted   string        // want and model before the last choice, in case it is refused
 	had      string
+	choosing time.Time // when that was, until the tool has answered
 	models   []provider.Model
 	log      []*entry
 	logStart int // where the running session's entries begin
@@ -91,7 +93,7 @@ type pane struct {
 	unsent   []string // messages that went back to the person, who can't see them now
 	asks     []*ask
 	gift     *gift              // work handed over, sent with the next prompt
-	giving   *giving            // a message on its way to the agent
+	giving   *giving            // the last message, which can still be on its way
 	hush     context.CancelFunc // ends what the tool was asked, or nil. See ask
 	decides  *again             // the question that it waits for, see askAgain
 	coming   *coming            // a start the window has not heard of yet
@@ -183,7 +185,7 @@ func (a *App) start(p *pane) tea.Cmd {
 func (a *App) startNow(p *pane) tea.Cmd {
 	p.gen++
 	p.cutOff()
-	p.why, p.over, p.bell, p.listening = "", ending{}, false, false
+	p.why, p.over, p.bell, p.listening, p.login, p.choosing = "", ending{}, false, false, false, time.Time{}
 	p.logStart = len(p.log)
 	p.mode, p.chosen = p.nextMode(), "" // a new process begins with it
 	if _, err := exec.LookPath(p.command); err != nil {
@@ -606,11 +608,7 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 			p.fail(p.Name + " stayed in " + string(e.Mode) + " mode: " + textsafe.Line(e.Refused))
 		}
 	case provider.ModelChanged:
-		if e.Refused != "" {
-			p.refused(e.Model, e.Refused)
-			break
-		}
-		p.model = e.Model
+		p.modelChanged(e)
 	case provider.Exited:
 		return a.exited(p, e.Err)
 	}
@@ -729,29 +727,36 @@ func (a *App) unqueue(p *pane) {
 	if len(p.queue) == 0 {
 		return
 	}
-	var text, lost []string
+	var text []string
+	var lost []*gift
 	apart := p.gift != nil // what waited has nothing to do with that work
 	for _, m := range p.queue {
 		text = append(text, m.text)
-		switch {
-		case m.gift == nil:
-		case p.gift == nil:
+		if p.gift == nil {
 			p.gift = m.gift
-		case !slices.Contains(lost, m.gift.name+"'s"):
-			lost = append(lost, m.gift.name+"'s")
+		} else {
+			lost = append(lost, m.gift)
 		}
 	}
 	p.queue = nil
-	if len(lost) > 0 {
-		p.say(noLonger(and(lost)))
+	if s := noLonger(lost...); s != "" {
+		p.say(s)
 	}
 	a.giveBack(p, strings.Join(text, "\n\n"), apart)
 }
 
-// noLonger says that work was taken off a message. whose is such as "Claude
-// Code's".
-func noLonger(whose string) string {
-	return whose + " work is no longer attached to your message. Hand it over again if it should go along."
+// noLonger says that work was taken off a message, if there is any.
+func noLonger(work ...*gift) string {
+	var whose []string
+	for _, g := range work {
+		if g != nil && !slices.Contains(whose, g.name+"'s") {
+			whose = append(whose, g.name+"'s")
+		}
+	}
+	if len(whose) == 0 {
+		return ""
+	}
+	return and(whose) + " work is no longer attached. Hand it over again if it should go along with your next message."
 }
 
 // giveBack puts text into the prompt, or where Up finds it. That is also for text
@@ -779,7 +784,8 @@ func (a *App) giveBack(p *pane, all string, apart bool) {
 type message struct {
 	shown, text string
 	gift        *gift
-	undecided   bool // the person has to say first what of that work goes along
+	undecided   bool   // the person has to say first what of that work goes along
+	entry       *entry // in the log, once it is on its way
 }
 
 // holds reports whether the first message that waits needs a decision about this
@@ -819,7 +825,7 @@ func (a *App) sendLate() tea.Cmd {
 
 // send gives the agent a prompt now.
 func (a *App) send(p *pane, m message) tea.Cmd {
-	p.add("you", "", m.shown)
+	m.entry = p.add("you", "", m.shown)
 	p.scroll, p.halting = 0, false
 	p.dropStopped()
 	p.begin()
@@ -843,7 +849,7 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 				return notGivenMsg{p, now, m, false, nil}
 			}
 			if err := s.Send(m.text, ""); err != nil {
-				return noteMsg{p, "This was not sent: " + err.Error(), true}
+				return notGivenMsg{p, now, m, false, err}
 			}
 			return nil
 		})
@@ -860,7 +866,10 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 		if msg := unseen(); msg != nil {
 			return msg
 		}
-		placed, why, err := g.place(to, a.putIn)
+		var went worktree.Change
+		placed, why, err := g.place(to, func(t worktree.Tree, w worktree.Work, ok func(worktree.Change) error) error {
+			return a.putIn(t, w, func(c worktree.Change) error { went = c; return ok(c) })
+		})
 		if err != nil || !now.finish() {
 			return notGivenMsg{p, now, m, placed, err}
 		}
@@ -869,7 +878,7 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 		}
 		switch {
 		case placed:
-			return agreedMsg{dir, comeWith(g.change.Change, slices.Collect(maps.Keys(g.yes)), to.Path, dir, look), noteMsg{p, g.name + "'s files are in " + p.Name + "'s copy now.", false}}
+			return agreedMsg{dir, comeWith(went, slices.Collect(maps.Keys(g.yes)), to.Path, dir, look), noteMsg{p, g.name + "'s files are in " + p.Name + "'s copy now.", false}}
 		case why != "":
 			return noteMsg{p, p.Name + " got " + g.name + "'s changes as text, because " + why + ".", false}
 		}
@@ -896,9 +905,8 @@ type placedMsg struct {
 
 // giving is a message on its way to an agent, while the settings of its tools
 // are looked at and the files that go with it are put into the agent's copy.
-// Until that is done there is no turn that the
-// tool could stop. So a stop is noted here, and either the message or the stop
-// comes first.
+// Until that is done there is no turn that the tool could stop. So a stop is
+// noted here, and either the message or the stop comes first.
 type giving struct{ over atomic.Int32 }
 
 const (
@@ -927,6 +935,9 @@ func (m notGivenMsg) said() string {
 func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 	p := m.p
 	ask, ok := errors.AsType[unasked](m.err)
+	if ok && m.now.stopped() {
+		ok, m.err = false, nil
+	}
 	if ok {
 		p.say("Your message waits, because " + m.m.gift.name + "'s work has files that set up a tool. You decide about these first.")
 	} else if m.err != nil {
@@ -941,7 +952,7 @@ func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 	}
 	a.takeBack(m)
 	if ok {
-		return tea.Batch(a.count(p), a.askTools(giftMsg{to: p, wait: m.m.gift, gift: *m.m.gift, tools: ask.files, patch: ask.patch}))
+		return tea.Batch(a.count(p), a.askTools(giftMsg{to: p, wait: m.m.gift, gift: *m.m.gift, tools: ask.setUp}))
 	}
 	return a.count(p)
 }
@@ -952,6 +963,11 @@ func (a *App) takeBack(m notGivenMsg) {
 	p := m.p
 	_, ok := errors.AsType[unasked](m.err)
 	m.m.undecided = ok
+	if ok {
+		p.forget(m.m.entry) // it stands with those that wait
+	} else if m.m.entry != nil {
+		m.m.entry.State = notGiven
+	}
 	p.queue = append([]message{m.m}, p.queue...)
 	if !ok {
 		a.unqueue(p)

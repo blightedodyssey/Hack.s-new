@@ -324,7 +324,7 @@ func (a *App) where() string {
 		open = open && p.state != idle && p.state != waiting
 		if p.tree != nil {
 			copies++
-		} else if p.state != held {
+		} else if p.state != held && p.state != missing {
 			direct = append(direct, p.Name)
 		}
 	}
@@ -397,7 +397,7 @@ func (a *App) onLoss(m lossMsg) {
 	gone.Files = m.missing
 	if gone.Any() {
 		body = append(body, "", "This would be deleted for good: "+textsafe.Line(gone.Error())+".")
-		body = append(body, a.howToKeep(gone, p.tree.Path)...)
+		body = append(body, a.howToKeep(gone, m.tree.Path)...)
 		yes = "Delete that and make a fresh copy"
 	}
 	a.found(m.d, dialog{

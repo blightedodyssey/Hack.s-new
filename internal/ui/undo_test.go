@@ -414,7 +414,7 @@ func TestAnUndoThatFailed(t *testing.T) {
 		"Putting Claude Code's changes into your folder failed. ":       keptMsg{p: b.panes[0], err: half, cut: "It was cut off:\ngit restore"},
 		"Taking Claude Code's last changes out of your folder failed. ": undoneMsg{p: b.panes[0], err: half, cut: "It was cut off:\ngit restore"},
 	} {
-		want := []string{what + "This went wrong in the middle, so your folder is not as it was before: disk gone", "It was cut off:", "git restore"}
+		want := []string{what + "This went wrong in the middle, so your folder is not as it was before: disk gone.", "It was cut off:", "git restore"}
 		if got := b.settle(m); !slices.Equal(got, want) {
 			t.Errorf("%q", got)
 		}

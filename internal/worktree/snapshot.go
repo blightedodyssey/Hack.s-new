@@ -93,14 +93,14 @@ func (r repo) changed(from, like string) ([]string, error) {
 	// git compares a file only with the staging area. One that differs from
 	// that gets an id of zeros, and can still be as it is in the commit. So
 	// look again, with the commit's version of it in the staging area.
-	again := ""
+	var again strings.Builder
 	for _, d := range ds {
 		if d.status != 'D' && d.old != absent && strings.Trim(d.newID, "0") == "" {
-			again += d.old + " " + d.oldID + "\t" + d.path + "\x00"
+			again.WriteString(d.old + " " + d.oldID + "\t" + d.path + "\x00")
 		}
 	}
-	if again != "" {
-		if _, err := r.do(again, "update-index", "-z", "--replace", "--index-info"); err != nil {
+	if again.Len() > 0 {
+		if _, err := r.do(again.String(), "update-index", "-z", "--replace", "--index-info"); err != nil {
 			return nil, err
 		}
 		if ds, err = compare(); err != nil {
@@ -176,14 +176,14 @@ func (r repo) align(like string) ([]entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	fix := ""
+	var fix strings.Builder
 	for _, d := range ds {
 		if d.status == 'D' || d.new == ownRepo {
-			fix += d.entry()
+			fix.WriteString(d.entry())
 		}
 	}
-	if fix != "" {
-		if _, err := r.do(fix, "update-index", "-z", "--replace", "--index-info"); err != nil {
+	if fix.Len() > 0 {
+		if _, err := r.do(fix.String(), "update-index", "-z", "--replace", "--index-info"); err != nil {
 			return nil, err
 		}
 	}
@@ -192,7 +192,7 @@ func (r repo) align(like string) ([]entry, error) {
 		return nil, err
 	}
 	var assumed, skipped []string
-	unknown := ""
+	var unknown strings.Builder
 	for _, f := range files {
 		if strings.ToLower(f.flag) == f.flag {
 			assumed = append(assumed, f.path)
@@ -200,14 +200,14 @@ func (r repo) align(like string) ([]entry, error) {
 		if strings.ToUpper(f.flag) == "S" {
 			skipped = append(skipped, f.path)
 		} else {
-			unknown += f.line + "\x00"
+			unknown.WriteString(f.line + "\x00")
 		}
 	}
-	if r.filtered && unknown != "" {
+	if r.filtered && unknown.Len() > 0 {
 		// What the agent has added went through the filters, and can be less than
 		// the file holds. Written like this, the index has no time and size of a
 		// file, so git doesn't take one for unchanged without reading it.
-		if _, err := r.do(unknown, "update-index", "-z", "--index-info"); err != nil {
+		if _, err := r.do(unknown.String(), "update-index", "-z", "--index-info"); err != nil {
 			return nil, err
 		}
 	}

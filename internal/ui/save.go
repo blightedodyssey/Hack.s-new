@@ -122,6 +122,13 @@ func (a *App) snapshot() *session.Session {
 				title, _, _ = strings.Cut(e.Text, "\n")
 			}
 		}
+		lost := []*gift{p.gift}
+		for _, m := range p.queue {
+			lost = append(lost, m.gift)
+		}
+		if s := noLonger(lost...); s != "" { // the next window has only the text
+			t.Log = append(t.Log, session.Entry{Kind: "notice", Text: s, At: time.Now()})
+		}
 		x.Tiles = append(x.Tiles, t)
 	}
 	x.Tiles = append(x.Tiles, a.others...)

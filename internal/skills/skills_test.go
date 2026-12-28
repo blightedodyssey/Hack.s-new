@@ -44,7 +44,7 @@ func folder(t *testing.T, files map[string]string) string {
 
 func others(t *testing.T) []Entry {
 	t.Helper()
-	list, err := Changed()
+	list, _, err := Changed()
 	if err != nil {
 		t.Error(err)
 	}
@@ -407,7 +407,7 @@ func TestChangesAreNoticed(t *testing.T) {
 	if err := os.WriteFile(manifestPath(), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Changed(); err == nil {
+	if _, _, err := Changed(); err == nil {
 		t.Error("no error without the list")
 	}
 }
@@ -942,5 +942,161 @@ func TestStarters(t *testing.T) {
 	}
 	if len(others(t)) != 0 {
 		t.Error("changed right after adding")
+	}
+}
+
+// Only what Python compiled goes. The rest somebody put there.
+func TestOtherFilesBesideWhatPythonLeaves(t *testing.T) {
+	h := home(t)
+	add(t, folder(t, map[string]string{"SKILL.md": good}))
+	cached := filepath.Join(h, ".agents/skills/say-hello/__pycache__")
+	mine := filepath.Join(cached, "notes.txt")
+	if err := os.CopyFS(cached, os.DirFS(folder(t, map[string]string{"notes.txt": "mine", "a.pyc": "x"}))); err != nil {
+		t.Fatal(err)
+	}
+	if c := others(t); len(c) != 1 || !c[0].Changed {
+		t.Errorf("nobody is told about it: %+v", c)
+	}
+	if b, err := os.ReadFile(mine); string(b) != "mine" {
+		t.Errorf("deleted: %v", err)
+	}
+	// A folder can have any name.
+	if err := errors.Join(os.RemoveAll(cached), os.MkdirAll(filepath.Join(cached, "a.pyc"), 0o755), os.WriteFile(filepath.Join(cached, "a.pyc/b"), nil, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	if c := others(t); len(c) != 1 {
+		t.Errorf("nobody is told about it: %+v", c)
+	}
+}
+
+// Another program can put a skill there, and an agent can too.
+func TestNewSkillsOfOthers(t *testing.T) {
+	h := home(t)
+	put := func(name string) {
+		t.Helper()
+		if err := os.CopyFS(filepath.Join(h, ".agents/skills", name), os.DirFS(folder(t, map[string]string{"SKILL.md": good}))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	said := func(want ...string) {
+		t.Helper()
+		var got []string
+		for _, e := range others(t) {
+			if e.New {
+				got = append(got, e.Name)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("named %q, want %q", got, want)
+		}
+	}
+	put("old")
+	said()
+	add(t, folder(t, map[string]string{"SKILL.md": good}))
+	said()
+	put("new")
+	put("odd\nna\xffme")
+	agree := func() {
+		t.Helper()
+		_, agreed, err := Changed()
+		if err := errors.Join(err, agreed()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	said("new", "odd\nna\xffme")
+	said("new", "odd\nna\xffme") // nobody has said yes yet
+	agree()
+	said()
+	// It comes back.
+	if err := os.RemoveAll(filepath.Join(h, ".agents/skills/old")); err != nil {
+		t.Fatal(err)
+	}
+	said()
+	put("old")
+	said("old")
+	agree()
+	said()
+}
+
+// What Claude Code had before the first time is the one to go back to.
+func TestWhereClaudesOwnWent(t *testing.T) {
+	h := home(t)
+	claude := filepath.Join(h, ".claude/skills/say-hello")
+	own := func(text string) {
+		t.Helper()
+		if err := errors.Join(os.RemoveAll(claude), os.CopyFS(claude, os.DirFS(folder(t, map[string]string{"SKILL.md": good + text})))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := func() string {
+		b, _ := os.ReadFile(filepath.Join(Before("say-hello"), "SKILL.md"))
+		return strings.TrimPrefix(string(b), good)
+	}
+	own("mine")
+	add(t, claude)
+	if first() != "mine" {
+		t.Errorf("%q", Before("say-hello"))
+	}
+	add(t, folder(t, map[string]string{"SKILL.md": good + "newer"}))
+	own("from an agent")
+	add(t, filepath.Join(h, ".agents/skills/say-hello"))
+	if first() != "mine" {
+		t.Errorf("forgotten: %q", Before("say-hello"))
+	}
+	if err := os.RemoveAll(Before("say-hello")); err != nil {
+		t.Fatal(err)
+	}
+	if at := Before("say-hello"); at != "" {
+		t.Errorf("%s is not there", at)
+	}
+	if _, err := Remove("say-hello"); err != nil {
+		t.Fatal(err)
+	}
+	add(t, folder(t, map[string]string{"SKILL.md": good}))
+	if at := Before("say-hello"); at != "" {
+		t.Errorf("it had none, but: %s", at)
+	}
+}
+
+// The list as an earlier Border-line wrote it, and as this one does. If this
+// test fails, every skill that somebody shared would count as changed.
+func TestTheListOfBefore(t *testing.T) {
+	h := home(t)
+	at := filepath.Join(h, ".agents/skills")
+	for _, name := range []string{"say-hello", "say-more"} {
+		text := strings.Replace(good, "say-hello", name, 1)
+		if err := os.CopyFS(filepath.Join(at, name), os.DirFS(folder(t, map[string]string{"SKILL.md": text, "scripts/hi.sh": "#!/bin/sh\necho hi\n", "Größe \"1\".txt": "\x00\n"}))); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(filepath.Join(at, name, "scripts/hi.sh"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := os.ReadFile("testdata/skills.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.WriteFile(filepath.Join(h, ".local/share/borderline/skills.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	list, err := List()
+	if err != nil || len(list) != 2 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	for _, e := range list {
+		if !e.Ours || e.Changed {
+			m, _ := measure(filepath.Join(at, e.Name))
+			t.Errorf("%+v is %s now", e, m)
+		}
+	}
+	m, err := load()
+	if err != nil || m["say-hello"].Own != "" || m["say-more"].Own != "/home/ada/.local/share/borderline/removed-skills/say-more-20261228-120000" {
+		t.Errorf("%+v %v", m, err)
+	}
+	if err := m.save(); err != nil {
+		t.Fatal(err)
+	}
+	if now, err := os.ReadFile(manifestPath()); err != nil || string(now) != string(b) {
+		t.Errorf("%v: it is written as\n%s", err, now)
 	}
 }

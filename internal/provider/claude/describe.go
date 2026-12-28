@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/skills"
+	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 )
 
 // fields reads a tool's input. It is nil when that is not an object. Numbers
@@ -96,8 +98,9 @@ func toolName(tool string) string {
 
 // approval words a permission request. It shows every input, because what is
 // shown is what would run. Only Claude Code's own description of a command is
-// left out: nothing checks that it is true.
-func approval(dir string, r permission) provider.Approval {
+// left out: nothing checks that it is true. known are the skills that there were
+// when Claude Code started.
+func approval(dir string, known toolfiles.Skills, r permission) provider.Approval {
 	in := fields(r.Input)
 	var a provider.Approval
 	main := func(question, key string) {
@@ -169,6 +172,9 @@ func approval(dir string, r permission) provider.Approval {
 		in = fields(r.Input)
 	}
 	a.Subject = strings.TrimPrefix(a.Subject+list(in), "\n")
+	if r.Tool == "Skill" {
+		a.Subject += "\n" + strings.Join(known.Says(skillNames(r)...), "\n")
+	}
 	if name, outside := provider.Place(dir, r.Blocked); outside != "" && remark == "" {
 		remark = name + "\n" + outside
 	}
@@ -180,6 +186,20 @@ func approval(dir string, r permission) provider.Approval {
 	}
 	a.Reason = strings.TrimSpace(r.Reason + "\n" + strings.TrimSpace(remark))
 	return a
+}
+
+// skillNames are the names of the skill that a request is about: the one that
+// was asked for, and the one that Claude Code's own rule for it has.
+func skillNames(r permission) []string {
+	names := []string{str(fields(r.Input), "skill")}
+	for _, u := range r.Suggestions {
+		for _, x := range u.Rules {
+			if x.Tool == "Skill" && !slices.Contains(names, x.Content) {
+				names = append(names, x.Content)
+			}
+		}
+	}
+	return names
 }
 
 // file is the file a request would change, or "" when it is about something
@@ -242,4 +262,13 @@ func list(in map[string]any) string {
 		fmt.Fprintf(&b, "\n%s: %s", k, strings.ReplaceAll(text, "\n", "\n  "))
 	}
 	return b.String()
+}
+
+// skillsOf finds the skills that Claude Code can use with these options.
+func skillsOf(o provider.Options) toolfiles.Skills {
+	dir := o.Dir
+	if o.Limited {
+		dir = ""
+	}
+	return toolfiles.SkillsOf(dir, filepath.Dir(skills.ClaudeDir()))
 }

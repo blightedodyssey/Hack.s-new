@@ -143,19 +143,33 @@ func fit(dir string, c Change) (f fitted, err error) {
 
 func (f fitted) like() string { return cmp.Or(f.change.like, f.change.From) }
 
-// ask gives allow those files of the change that differ in the folder.
+// goes is what it really does there. A file that both sides changed is put together
+// from the two, so this can be a version that neither of them has. It has no patch.
+func (f fitted) goes() Change {
+	return Change{From: f.was, To: f.now, Files: named(f.deltas), root: f.change.root, deltas: f.deltas}
+}
+
 func (f fitted) ask(allow func(Change) error) error {
 	if len(f.deltas) == 0 {
 		return nil
 	}
-	there := slices.DeleteFunc(f.change.paths(), func(p string) bool {
-		return slices.ContainsFunc(f.deltas, func(d delta) bool { return d.path == p })
-	})
-	c, err := f.change.without(f.repo, there)
-	if err != nil {
-		return err
+	return allow(f.goes())
+}
+
+// goesOr is goes for a change that may not fit. Then nothing gets there, and all there
+// is to see is the change itself.
+func (f fitted) goesOr(c Change, err error) (Change, error) {
+	if isConflict(err) {
+		return c, nil
 	}
-	return allow(c)
+	return f.goes(), err
+}
+
+// Into returns what the change would do in the project's folder now, without a
+// patch, or the change itself when it doesn't fit there.
+func (c Change) Into(dir string) (Change, error) {
+	f, err := fit(dir, c)
+	return f.goesOr(c, err)
 }
 
 // write puts it there. With an error, w says nothing.
@@ -236,18 +250,18 @@ func (r repo) asKept(files string, c Change) (string, error) {
 	if err := r.write(tmp, c.From, paths); err != nil {
 		return "", err
 	}
-	fix := ""
+	var fix strings.Builder
 	for _, d := range differ {
 		kept, errA := os.ReadFile(filepath.Join(tmp, d.path))
 		now, errB := os.ReadFile(filepath.Join(r.dir, d.path))
 		if errA == nil && errB == nil && bytes.Equal(kept, now) {
-			fix += d.after()
+			fix.WriteString(d.after())
 		}
 	}
-	if fix == "" {
+	if fix.Len() == 0 {
 		return files, nil
 	}
-	return r.edited(files, fix)
+	return r.edited(files, fix.String())
 }
 
 // write puts files of a tree into an empty folder. git does it, so line
@@ -278,11 +292,11 @@ func (r repo) write(dir, tree string, files []string) error {
 
 // zeroed is a list of names the way git reads it.
 func zeroed(names []string) string {
-	list := ""
+	var list strings.Builder
 	for _, n := range names {
-		list += n + "\x00"
+		list.WriteString(n + "\x00")
 	}
-	return list
+	return list.String()
 }
 
 // takesOut makes merge fit for a change that takes something out. For files

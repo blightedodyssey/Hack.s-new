@@ -42,6 +42,7 @@ type Options struct {
 	Direct  bool                // the person named a single agent, which works in Dir itself
 	Notices []string            // to show at the start
 	Warning string              // to agree to before any agent starts
+	Agreed  func() error        // called then
 }
 
 // App is the window.
@@ -94,7 +95,8 @@ type App struct {
 	view      tea.View
 	last      *canvas.Canvas
 	sel       selection
-	picking   bool      // the mouse button that chose a tile or an answer is still down
+	back      time.Time // the person came back to this window
+	pressed   *pane     // where the mouse button that is down was pressed for a tool's own CLI
 	later     []giftMsg // work with a question that has to wait
 
 	sess    *session.Session
@@ -210,10 +212,10 @@ func (a *App) restore() {
 		a.aside = a.aside[1:]
 	}
 	a.edit.Set(a.sess.Draft)
-	a.oldText = a.sess.Draft != ""
 	for _, p := range a.everyone() {
 		a.unqueue(p)
 	}
+	a.oldText = !a.edit.Empty()
 }
 
 // dropped says what of a tile could not be put back.
@@ -249,6 +251,11 @@ func (a *App) begin() tea.Cmd {
 					return tea.Quit
 				}
 				a.opt.Warning = ""
+				if a.opt.Agreed != nil {
+					if err := a.opt.Agreed(); err != nil {
+						a.opt.Notices = append(a.opt.Notices, "Your answer about new skills could not be saved, so the next window asks again. "+err.Error())
+					}
+				}
 				return a.begin()
 			},
 			cancel: func() tea.Cmd { return tea.Quit },
@@ -455,6 +462,7 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	switch m.(type) {
 	case tea.FocusMsg, tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg:
 		if !a.focused {
+			a.back = a.clock()
 			a.here()
 		}
 	}

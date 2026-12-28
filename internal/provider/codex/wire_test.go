@@ -432,8 +432,24 @@ func TestNotices(t *testing.T) {
 			{"method":"error","params":{"threadId":"me","willRetry":false,"error":{"message":"It broke"}}}`,
 			[]provider.Event{
 				provider.Status{Text: "Reconnecting, 1 of 5"},
-				provider.Text{ID: "m1", Delta: "The answ"}, provider.Status{Text: "Waiting for a free place: All are busy"}, provider.TextDone{ID: "m1"},
-				provider.TextDone{ID: "m2", Text: "The answer"}, provider.Status{Text: "Reconnecting, 2 of 5"},
+				provider.Text{ID: "m1", Delta: "The answ"}, provider.Status{Text: "Waiting for a free place: All are busy"},
+				provider.TextDone{ID: "m1"}, provider.TextDone{ID: "m2", Text: "The answer"}, provider.Status{Text: "Reconnecting, 2 of 5"},
+			}},
+		{"trying again, and then something else", `
+			{"method":"item/agentMessage/delta","params":{"threadId":"me","itemId":"m1","delta":"Let me"}}
+			{"method":"error","params":{"threadId":"me","willRetry":true,"error":{"message":"Reconnecting... 1/5"}}}
+			{"method":"item/started","params":{"threadId":"me","item":{"type":"reasoning","id":"r"}}}
+			{"method":"error","params":{"threadId":"me","willRetry":true,"error":{"message":"Reconnecting... 2/5"}}}
+			{"method":"item/started","params":{"threadId":"helper","item":{"type":"commandExecution","id":"h","command":"ls"}}}
+			{"method":"item/started","params":{"threadId":"me","item":{"type":"commandExecution","id":"a","command":"ls"}}}
+			{"method":"item/agentMessage/delta","params":{"threadId":"me","itemId":"m2","delta":"There"}}
+			{"method":"item/agentMessage/delta","params":{"threadId":"me","itemId":"m2","delta":" it is"}}`,
+			[]provider.Event{
+				provider.Text{ID: "m1", Delta: "Let me"}, provider.Status{Text: "Reconnecting, 1 of 5"}, provider.Status{Text: "Reconnecting, 2 of 5"},
+				// What a helper does is no reason to drop the answer.
+				provider.Behind{Tasks: []provider.Task{{Step: "h", What: "ls"}}}, provider.ToolStarted{ID: "h", Title: "Run ls", Nested: true},
+				provider.Behind{Tasks: []provider.Task{{Step: "a", What: "ls"}, {Step: "h", What: "ls"}}}, provider.TextDone{ID: "m1"}, provider.ToolStarted{ID: "a", Title: "Run ls"},
+				provider.Text{ID: "m2", Delta: "There"}, provider.Text{ID: "m2", Delta: " it is"},
 			}},
 		{"mistakes in the person's settings", `
 			{"method":"configWarning","params":{"summary":"Error parsing rules; custom rules not applied.","details":"expected a string","path":"/home/me/.codex/rules/default.rules","range":{"start":{"line":3,"column":1},"end":{"line":3,"column":4}}}}
@@ -569,8 +585,27 @@ func TestRefusedStop(t *testing.T) {
 	w.stopping = false
 	refused("2")
 	w.expect(provider.TurnStarted{})
-	checks[1]()
-	w.expect(provider.Notice{Text: "Codex did not stop: no active turn to interrupt", Bad: true})
+	checks[1]() // the news of the end got lost
+	w.expect(provider.TurnEnded{Interrupted: true})
+
+	w.stopping = false
+	w.hear(`{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t3"}}}`)
+	_ = w.Interrupt()
+	w.hear(`{"id":3,"error":{"message":"too busy"}}`)
+	checks[2]()
+	w.expect(provider.TurnStarted{}, provider.Notice{Text: "Codex did not stop: too busy", Bad: true})
+}
+
+// The end of an earlier turn says nothing about the one that runs. A stop still
+// has to reach that.
+func TestEndOfAnEarlierTurn(t *testing.T) {
+	w := wire(t, provider.Ask)
+	w.hear(`{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t1"}}}
+		{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t2"}}}
+		{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t1","status":"completed"}}}`)
+	w.expect(provider.TurnStarted{})
+	_ = w.Interrupt()
+	w.expectSent(`{"id":1,"method":"turn/interrupt","params":{"threadId":"me","turnId":"t2"}}`)
 }
 
 // Neither a stop nor the end of a turn ends the commands that it began. The
@@ -740,10 +775,10 @@ func TestStopWithdrawsQuestions(t *testing.T) {
 func TestModelDuringATurn(t *testing.T) {
 	w := wire(t, provider.Ask)
 	_ = w.SetModel("one")
-	w.expect(provider.ModelChanged{Model: "one"})
+	w.expect(provider.ModelChanged{Model: "one", Answer: true, For: "one"})
 	_ = w.Send("x", "")
 	_ = w.SetModel("two")
-	w.expect(provider.TurnStarted{}, provider.ModelChanged{Model: "two"}, provider.Notice{Text: "Codex uses this model from your next message on."})
+	w.expect(provider.TurnStarted{}, provider.ModelChanged{Model: "two", Answer: true, For: "two"}, provider.Notice{Text: "Codex uses this model from your next message on."})
 }
 
 // The window may only say that Codex asks first when that is true for what
@@ -887,6 +922,23 @@ func TestNoConversation(t *testing.T) {
 		t.Error("a prompt went nowhere without an error")
 	}
 	w.expect(provider.TurnStarted{}, provider.TurnEnded{Err: "Codex is not ready yet"})
+}
+
+// Only a conversation that is gone makes way for a new one. The id of any other
+// would be lost with that.
+func TestEarlierConversationDoesNotOpen(t *testing.T) {
+	w := wire(t, provider.Ask)
+	w.open(nil, "old")
+	w.sent()
+	w.hear(`{"id":1,"error":{"message":"database is locked"}}`)
+	w.expect(provider.Notice{Text: "Codex could not open the earlier conversation old: database is locked", Bad: true})
+	w.open(nil, "old")
+	w.sent()
+	w.hear(`{"id":2,"error":{"message":"no rollout found for thread id old"}}`)
+	w.expect(provider.Notice{Text: "Codex no longer has the earlier conversation old, so this is a new one."})
+	if got := w.sent(); !strings.Contains(got, `"thread/start"`) {
+		t.Error(got)
+	}
 }
 
 func TestAPIKeyIsNamed(t *testing.T) {

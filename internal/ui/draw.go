@@ -404,6 +404,9 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 		head, enter = "Not installed: "+p.command, "Enter looks again"
 	case ended:
 		head, enter = p.Name+" stopped", "Enter starts it again"
+		if !p.wasReady && (p.id != "" || p.latest) { // the conversation may never open
+			enter += ". " + a.leaderName() + " " + a.keyFor("new") + " begins a new conversation"
+		}
 	default:
 		return nil
 	}

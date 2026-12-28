@@ -2,6 +2,8 @@ package claude
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -216,6 +218,130 @@ func TestPromptThatNoResultNames(t *testing.T) {
 		t.Errorf("%+v after %#v", end, ev)
 	}
 	r.alone(t)
+}
+
+// scripted is a Claude Code that reads a line into $l and does what the cases
+// say. $id is the number of the request in it.
+func scripted(t *testing.T, cases string) run {
+	t.Helper()
+	tool := filepath.Join(t.TempDir(), "claude")
+	script := "#!/bin/sh\n[ \"$1\" = auth ] && exit\nwhile read -r l; do id=${l#*borderline-}; id=${id%%\\\"*}\ncase $l in\n" + cases + "\nesac; done\n"
+	if err := os.WriteFile(tool, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return open(t, provider.Options{Command: tool})
+}
+
+const (
+	begins = `echo '{"type":"system","subtype":"init","session_id":"x"}'`
+	stops  = `echo '{"type":"control_response","response":{"subtype":"success","request_id":"borderline-'$id'","response":{}}}'`
+)
+
+// began waits for that many turns.
+func (r run) began(t *testing.T, turns int) {
+	t.Helper()
+	for i := 0; ; i++ {
+		r.work.mu.Lock()
+		n := r.work.turns
+		r.work.mu.Unlock()
+		if n == turns {
+			return
+		}
+		if i > 20000 {
+			t.Fatalf("%d turns began, not %d", n, turns)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// When the end of a turn is what got lost, a stop still ends the work on it.
+func TestEndThatGotLost(t *testing.T) {
+	r := scripted(t, `*'"type":"user"'*) `+begins+`
+		echo 'a hook {"a": {"type":"result","subtype":"success"}' ;;
+	*'"interrupt"'*) echo x >>"$FAKE_LOG/stops"; `+stops+` ;;`)
+	r.later = func(f func()) { f() }
+	_ = r.Send("hello", "")
+	faketest.Next[provider.Notice](t, r)
+	_ = r.Interrupt()
+	if _, end := r.end(t); end != (provider.TurnEnded{Interrupted: true}) {
+		t.Errorf("%+v", end)
+	}
+	if n := faketest.Next[provider.Notice](t, r); !strings.Contains(n.Text, "did not say that it stopped") {
+		t.Errorf("%q", n.Text)
+	}
+	if n := strings.Count(r.read(t, "stops"), "x"); n != 2 {
+		t.Errorf("it was asked %d times to stop", n)
+	}
+}
+
+// But Claude Code can also just need longer to stop. It is asked again, and the
+// next prompt waits until it is done.
+func TestSlowStop(t *testing.T) {
+	r := scripted(t, `*'"first"'*'"type":"user"'*) `+begins+`; echo 'a hook {"a": {"b":"c"}' ;;
+	*'"type":"user"'*) ;;
+	*'"interrupt"'*'"cancel_queued":true'* | *'"cancel_queued":true'*'"interrupt"'*) `+stops+` ;;
+	*'"interrupt"'*) `+stops+`; echo '{"type":"result","subtype":"success","terminal_reason":"aborted_tools","user_message_uuids":["x"]}'; `+begins+` ;;`)
+	moment := make(chan func(), 1)
+	r.later = func(f func()) { moment <- f }
+	_ = r.Send("first", "")
+	faketest.Next[provider.Notice](t, r)
+	_ = r.Interrupt()
+	then := <-moment
+	_ = r.Send("second", "")
+	then()
+	then = <-moment
+	r.began(t, 2)
+	then()
+	r.work.mu.Lock()
+	defer r.work.mu.Unlock()
+	if r.work.turns != 2 || !r.work.running {
+		t.Errorf("%d turns, the last one runs: %v", r.work.turns, r.work.running)
+	}
+}
+
+// What got lost before a turn began says nothing about its end. Claude Code can
+// need longer to stop.
+func TestLostBeforeTheTurn(t *testing.T) {
+	r := scripted(t, `*'"first"'*'"type":"user"'*) `+begins+`
+		echo 'a hook {"a": {"b":"c"}'
+		echo '{"type":"result","subtype":"success"}' ;;
+	*'"type":"user"'*) `+begins+` ;;
+	*'"interrupt"'*) echo '{"type":"control_response","response":{"subtype":"success","request_id":"borderline-'$id'","response":{}}}' ;;`)
+	moment := make(chan func(), 1)
+	r.later = func(f func()) { moment <- f }
+	_ = r.Send("first", "")
+	r.end(t)
+	_ = r.Send("second", "")
+	r.began(t, 2)
+	_ = r.Interrupt()
+	(<-moment)()
+	r.work.mu.Lock()
+	defer r.work.mu.Unlock()
+	if r.p.Lost() != 1 || !r.work.running {
+		t.Errorf("%d lost, the turn runs: %v", r.p.Lost(), r.work.running)
+	}
+}
+
+// The answer to a stop can come after the next prompt was sent.
+func TestPromptAfterAStop(t *testing.T) {
+	r := scripted(t, `*'"interrupt"'*) stop=$id; echo '{"type":"result","subtype":"success"}' ;;
+	*'"first"'*'"type":"user"'*) `+begins+` ;;
+	*'"type":"user"'*) echo '{"type":"control_response","response":{"subtype":"success","request_id":"borderline-'$stop'","response":{}}}' ;;`)
+	moment := make(chan func(), 1)
+	r.later = func(f func()) { moment <- f }
+	_ = r.Send("first", "")
+	_ = r.Interrupt()
+	r.end(t)
+	if r.work.turns != 1 {
+		t.Fatal("the first prompt began no turn")
+	}
+	_ = r.Send("second", "")
+	(<-moment)()
+	r.work.mu.Lock()
+	defer r.work.mu.Unlock()
+	if !r.work.busy() {
+		t.Error("the stop took the next prompt along")
+	}
 }
 
 // Claude Code can be slow to take a question back. Until then only a no gets

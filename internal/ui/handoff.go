@@ -36,9 +36,8 @@ type giftMsg struct {
 	gift   gift
 	text   string // for a tool's own screen, which the person pastes
 	placed bool
-	why    string     // when the files are not in the other agent's copy
-	tools  []toolFile // files among them that need a yes of their own first
-	patch  []byte     // what changes in these
+	why    string // when the files are not in the other agent's copy
+	tools  setUp  // what among them needs a yes of its own first
 	err    error
 }
 
@@ -94,11 +93,13 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 	}
 	// Without a copy it may get one until the files go in. Until then they are
 	// looked at as if they came into the project.
+	var goes func(worktree.Work) (worktree.Change, error)
 	into := ""
 	switch {
 	case to.tree != nil:
-		into = to.tree.Path
+		goes, into = to.tree.Gets, to.tree.Path
 	case src != nil:
+		goes = func(w worktree.Work) (worktree.Change, error) { return w.Into(src.Root) }
 		into = src.Root
 	}
 	m, collecting := giftMsg{to: to}, "Collecting "+from.Name+"'s work…"
@@ -122,11 +123,16 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 			return m
 		}
 		m.gift = g
-		if m.tools, m.err = toolFiles(g.change.Change, into, g.sub); m.err == nil {
-			m.patch, m.err = linesOf(g.change.Change, m.tools)
-		}
-		if m.err != nil || len(m.tools) > 0 {
-			return m
+		if !g.change.Empty() {
+			var c worktree.Change
+			if c, m.err = goes(g.change); m.err != nil {
+				m.err = fmt.Errorf("the files where %s works could not be read: %w", to.Name, m.err)
+			} else {
+				m.tools, m.err = setsUp(c, into, g.sub, nil)
+			}
+			if m.err != nil || len(m.tools.files) > 0 {
+				return m
+			}
 		}
 		return place(m)
 	})
@@ -152,7 +158,7 @@ func (a *App) wrap(to *pane, f func(place func(giftMsg) giftMsg) tea.Msg) tea.Cm
 			if cli {
 				m.placed, m.why, m.err = g.place(dst, a.putIn)
 				if u, ok := errors.AsType[unasked](m.err); ok {
-					m.tools, m.patch, m.err = u.files, u.patch, nil
+					m.tools, m.err = u.setUp, nil
 				} else if m.err == nil {
 					m.text = g.words(m.placed)
 				}
@@ -166,19 +172,15 @@ func (a *App) wrap(to *pane, f func(place func(giftMsg) giftMsg) tea.Msg) tea.Cm
 // choice leaves them out.
 func (a *App) askTools(m giftMsg) tea.Cmd {
 	g, to := m.gift, m.to
-	names := toolNames(m.tools)
+	names := toolNames(m.tools.files)
 	on := func(all bool) tea.Cmd {
 		if all {
-			yes := maps.Clone(g.yes)
-			if yes == nil {
-				yes = map[string]string{}
-			}
-			for _, f := range m.tools {
-				yes[f.name] = f.version
-			}
+			yes := map[string]string{}
+			maps.Copy(yes, g.yes)
+			maps.Copy(yes, versions(m.tools.files))
 			m.gift.yes = yes
 		}
-		m.tools = nil
+		m.tools = setUp{}
 		return a.wrap(to, func(place func(giftMsg) giftMsg) tea.Msg {
 			if !all {
 				if m.gift.change, m.err = g.change.Without(names); m.err != nil {
@@ -201,11 +203,15 @@ func (a *App) askTools(m giftMsg) tea.Cmd {
 	if t := g.from.tree; t != nil {
 		rest = "The files are in " + textsafe.Line(config.Short(t.Path)) + "."
 	}
+	others := "The rest goes to " + to.Name + "."
+	if !slices.ContainsFunc(g.change.Paths(), func(p string) bool { return !slices.Contains(names, p) }) {
+		others = "No other file goes to " + to.Name + "."
+	}
 	items := []choice{
-		{label: "Leave " + these(len(names)) + " out", about: "The rest goes to " + to.Name + "."},
+		{label: "Leave " + these(len(names)) + " out", about: others},
 		{label: "Hand over " + these(len(names)) + " too", about: to.Name + " can run what is named above.", value: "yes", read: true},
 	}
-	if tooLong(m.patch) {
+	if tooLong(m.tools.patch) {
 		items = items[:1]
 		rest = "That is too long to be shown here, so it can't be handed over. " + rest
 	}
@@ -213,8 +219,8 @@ func (a *App) askTools(m giftMsg) tea.Cmd {
 		title: g.name + "'s work changes what a tool runs",
 		body: func(w int) []canvas.Line {
 			out := append(a.para(byItself)(w), nil)
-			out = append(append(out, a.aboutTools(m.tools)(w)...), nil)
-			return append(out, toolRows(m.patch, w, rest, a.colors())...)
+			out = append(append(out, a.aboutTools(m.tools.files)(w)...), nil)
+			return append(out, toolRows(m.tools.patch, w, rest, a.colors())...)
 		},
 		items: items,
 		from:  a.clock().Add(answer.Pause),
@@ -247,7 +253,7 @@ func (a *App) decided(p *pane, g *gift) tea.Cmd {
 func (a *App) withoutWork(p *pane) tea.Cmd {
 	m := p.queue[0]
 	p.queue = p.queue[1:]
-	p.say(noLonger(m.gift.name + "'s"))
+	p.say(noLonger(m.gift))
 	a.giveBack(p, m.text, p.gift != nil)
 	a.save()
 	return a.next(p)
@@ -276,19 +282,11 @@ func (g *gift) place(to *worktree.Tree, give func(worktree.Tree, worktree.Work, 
 // asked gives an error when files that set up a tool would come into this folder
 // without a yes to just that version of them.
 func (g *gift) asked(c worktree.Change, into string) error {
-	files, err := toolFiles(c, into, g.sub)
-	if err != nil {
-		return err
+	s, err := setsUp(c, into, g.sub, g.yes)
+	if err == nil && len(s.files) > 0 {
+		err = unasked{s}
 	}
-	files = slices.DeleteFunc(files, func(f toolFile) bool { return g.yes[f.name] == f.version })
-	if len(files) > 0 {
-		patch, err := linesOf(c, files)
-		if err != nil {
-			return err
-		}
-		return unasked{files, patch}
-	}
-	return nil
+	return err
 }
 
 func (g *gift) came(err error) (placed bool, why string, _ error) {
@@ -372,7 +370,7 @@ func (a *App) onGift(m giftMsg) tea.Cmd {
 		switch {
 		case !held && m.to.gift != m.wait:
 			return nil // the person took it back
-		case m.err == nil && len(m.tools) > 0:
+		case m.err == nil && len(m.tools.files) > 0:
 			return a.askTools(m) // until then it waits where it is
 		case held && m.err == nil:
 			return a.decided(m.to, &m.gift)
@@ -387,7 +385,7 @@ func (a *App) onGift(m giftMsg) tea.Cmd {
 		a.flash("Nothing was handed over: " + m.err.Error() + ".")
 		return nil
 	}
-	if len(m.tools) > 0 {
+	if len(m.tools.files) > 0 {
 		return a.askTools(m)
 	}
 	if m.text != "" {

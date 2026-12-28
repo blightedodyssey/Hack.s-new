@@ -294,3 +294,27 @@ func TestApplyFollowsALinkToNothing(t *testing.T) {
 		t.Error("a link to itself was written to")
 	}
 }
+
+// Files as setup left them at the end of 2026. Undo has to find its lines there
+// for as long as somebody can have them.
+func TestUndoOfBefore(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	left := map[string]string{MenuPath(): "{\n  \"notes\": {\"label\": \"Notes\"},\n}\n", BindingsPath(): "o.bind(\"SUPER + N\", \"Notes\", \"notes\")\n"}
+	for path := range left {
+		b, err := os.ReadFile(filepath.Join("testdata", filepath.Base(path)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, path, string(b))
+	}
+	edits, err := Undo()
+	if err != nil || len(edits) != 2 {
+		t.Fatalf("%v %v", edits, err)
+	}
+	for _, e := range edits {
+		if string(e.Result) != left[e.Path] {
+			t.Errorf("%s:\n%s", e.Path, e.Result)
+		}
+	}
+}

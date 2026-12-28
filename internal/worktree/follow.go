@@ -23,19 +23,22 @@ import (
 // first had that of the base is no change of it: a copy that began without a line,
 // and got it later, has not taken it out. And when it got two versions of a line
 // one after the other, and the project goes back to the first, this copy has not.
+// Neither has it when what another agent handed over took the line out again, or put
+// it back: that one may think again.
 //
 // was are the files of the project before that, if only what has changed since then
 // counts. now are those it has.
 //
 // An undo also has first, what the copy began with. Then every line that left the
 // project is out, except for those, and every line that came back is in if the copy
-// ever had it. So nothing counts as in the project that has left it.
-func (r repo) follow(base string, had []string, was, now, first string) (string, error) {
+// ever had it, and no hand-over took it out. So nothing counts as in the project that
+// has left it.
+func (r repo) follow(base string, had []moment, was, now, first string) (string, error) {
 	changed, err := r.diff(base, now)
 	if err != nil || len(changed) == 0 {
 		return base, err
 	}
-	trees := append([]string{now}, had...)
+	trees := append([]string{now}, filesOf(had)...)
 	for _, more := range []string{was, first} {
 		if more != "" {
 			trees = append(trees, more)
@@ -56,7 +59,10 @@ func (r repo) follow(base string, had []string, was, now, first string) (string,
 		}
 		same := all[path][0]
 		same.new, same.newID = same.old, same.oldID
-		s := turn{base: version{same.old, same.oldID}, now: vs[0], had: vs[1 : 1+len(had)]}
+		s := turn{base: version{same.old, same.oldID}, now: vs[0], had: vs[1 : 1+len(had)], given: make([]bool, len(had))}
+		for i, m := range had {
+			s.given[i] = m.given > 0
+		}
 		vs = vs[1+len(had):]
 		if was != "" {
 			s.was, vs = &vs[0], vs[1:]
@@ -91,6 +97,7 @@ func (v version) contents() version {
 type turn struct {
 	base       version
 	had        []version
+	given      []bool   // by a hand-over, right after the one before
 	was, first *version // or nil
 	now        version
 }
@@ -143,14 +150,17 @@ func (s turn) each(f func(version) version) turn {
 
 // whole decides about a file that is only ever changed as a whole.
 func (s turn) whole() version {
+	isNow := func(v version) bool { return v == s.now }
 	switch {
 	case s.now == s.base, s.was != nil && *s.was == s.now:
 		return s.base
-	case slices.Contains(s.had[slices.Index(s.had, s.base)+1:], s.now):
+	case s.did(isNow):
 		return s.now
 	case s.first == nil:
 		return s.base
-	case slices.Contains(s.had, s.now) || *s.first == s.now:
+	case s.base.mode == absent && undone(s.had, s.given, isNow):
+		return s.base
+	case s.ever(isNow):
 		return s.now
 	case s.was.mode != absent:
 		return *s.first
@@ -158,22 +168,35 @@ func (s turn) whole() version {
 	return s.base
 }
 
-// mode decides whether a file can be run, no matter what is in it. That is like a
-// line that is in the file or not.
+// mode decides whether a file can be run, no matter what is in it.
 func (s turn) mode() string {
-	runs := func(v version) bool { return v.mode == program }
-	asNow := func(v version) bool { return runs(v) == runs(s.now) }
-	had, changed := s.had, !asNow(s.base) && (s.was == nil || !s.was.usual() || !asNow(*s.was))
-	if s.first != nil {
-		had = append([]version{*s.first}, had...)
-	}
-	switch {
-	case changed && s.first == nil && did(had, asNow), changed && s.first != nil && slices.ContainsFunc(had, asNow):
-		return s.now.mode
-	case s.base.usual():
-		return s.base.mode
+	if s.about(func(v version) bool { return v.mode == program }) {
+		return program
 	}
 	return "100644"
+}
+
+// about decides something that is so for a file or not. That is like a line that is
+// in the file or not.
+func (s turn) about(is func(version) bool) bool {
+	so := is(s.now)
+	asNow := func(v version) bool { return is(v) == so }
+	changed := !asNow(s.base) && (s.was == nil || !s.was.usual() || !asNow(*s.was))
+	if changed && (s.did(asNow) || s.ever(asNow) && !(so && undone(s.had, s.given, asNow))) {
+		return so
+	}
+	return is(s.base)
+}
+
+// did reports whether the copy has changed something to what the project has now,
+// and no hand-over has changed that back.
+func (s turn) did(asNow func(version) bool) bool {
+	return did(s.had, asNow) && !undone(s.had, s.given, asNow)
+}
+
+// ever reports, for an undo, whether the copy ever had what the project has now.
+func (s turn) ever(asNow func(version) bool) bool {
+	return s.first != nil && (asNow(*s.first) || slices.ContainsFunc(s.had, asNow))
 }
 
 // gone is git's id for no file.
@@ -194,6 +217,7 @@ func (know *reader) lines(s turn) (lines []string, isText bool) {
 	after := f.after()
 
 	some := false // of them are in both
+	ends := false // the last one is only in the project, where it has an end
 	i, k := 0, 0
 	for i < len(f.base) || k < len(f.now) {
 		switch {
@@ -202,19 +226,14 @@ func (know *reader) lines(s turn) (lines []string, isText bool) {
 		case k < len(f.now) && f.nowBase[k] < 0 && !comes[k]:
 			k++
 		case i < len(f.base) && k < len(f.now) && f.baseNow[i] == k:
-			lines, some = append(lines, f.base[i]), some || says(f.base[i])
+			lines, some, ends = append(lines, f.base[i]), some || says(f.base[i]), false
 			i, k = i+1, k+1
 		case k == len(f.now) || f.nowBase[k] >= 0 || i < len(f.base) && f.baseNow[i] < 0 && after[i] < k:
-			lines = append(lines, f.base[i])
+			lines, ends = append(lines, f.base[i]), false
 			i++
 		default:
-			lines, some = append(lines, f.now[k]), some || says(f.now[k])
+			lines, some, ends = append(lines, f.now[k]), some || says(f.now[k]), strings.HasSuffix(f.now[k], "\n")
 			k++
-		}
-	}
-	for i := range lines {
-		if i < len(lines)-1 && !strings.HasSuffix(lines[i], "\n") {
-			lines[i] += "\n"
 		}
 	}
 	// Two files are not the same one because of their name, or of a bracket.
@@ -223,9 +242,21 @@ func (know *reader) lines(s turn) (lines []string, isText bool) {
 		return nil, true
 	}
 	if lines == nil {
-		lines = []string{}
+		return []string{}, true
+	}
+	for i := range lines {
+		lines[i] = strings.TrimSuffix(lines[i], "\n") + "\n"
+	}
+	if last := len(lines) - 1; last >= 0 && !ends && s.about(know.noEnd) {
+		lines[last] = strings.TrimSuffix(lines[last], "\n")
 	}
 	return lines, true
+}
+
+// noEnd reports whether the last line of a file has no end.
+func (know *reader) noEnd(v version) bool {
+	lines := know.split(v)
+	return len(lines) > 0 && !strings.HasSuffix(lines[len(lines)-1], "\n")
 }
 
 // sides has the lines of a file in the base and in the project. The other numbers
@@ -236,6 +267,7 @@ type sides struct {
 	baseNow, nowBase []int
 	baseWas, nowWas  []int // in the project before, if that matters
 	had              []held
+	given            []bool // see turn
 }
 
 // held is a file as the copy had it at a moment.
@@ -262,6 +294,10 @@ func (know *reader) sides(s turn) (f sides, isText bool) {
 	if s.first != nil {
 		had = append([]version{*s.first}, had...)
 	}
+	given := s.given
+	if s.first != nil {
+		given = append([]bool{false}, given...)
+	}
 	type matches struct{ base, now, before match }
 	var all []matches
 	before := version{mode: absent}
@@ -270,7 +306,7 @@ func (know *reader) sides(s turn) (f sides, isText bool) {
 		inNow, ok2 := know.match(v, s.now)
 		if ok1 && ok2 {
 			m, _ := know.match(before, v)
-			all, before = append(all, matches{inBase, inNow, m}), v
+			all, before, f.given = append(all, matches{inBase, inNow, m}), v, append(f.given, given[i])
 		} else if i == 0 && s.first != nil {
 			isText = false
 		}
@@ -317,6 +353,18 @@ func (know *reader) sides(s turn) (f sides, isText bool) {
 func did[T any](had []T, changed func(T) bool) bool {
 	since := slices.IndexFunc(had, func(h T) bool { return !changed(h) })
 	return slices.ContainsFunc(had[since+1:], changed)
+}
+
+// undone reports whether a hand-over has changed back what the copy had changed.
+// given says for each moment if it is what a hand-over made of the one before.
+func undone[T any](had []T, given []bool, changed func(T) bool) bool {
+	last := -1
+	for i, h := range had {
+		if changed(h) {
+			last = i
+		}
+	}
+	return last >= 0 && last+1 < len(had) && given[last+1]
 }
 
 func (f sides) out(i int) func(held) bool { return func(h held) bool { return h.base[i] < 0 } }
@@ -369,7 +417,7 @@ func (f sides) stays(undo bool, since struct{ base, now []int }) []bool {
 		case undo:
 			stays[i] = !slices.ContainsFunc(f.had, f.out(i))
 		default:
-			stays[i] = !did(f.had[since.base[i]:], f.out(i))
+			stays[i] = !did(f.had[since.base[i]:], f.out(i)) || undone(f.had, f.given, f.out(i))
 		}
 	}
 	return stays
@@ -390,8 +438,8 @@ func (f sides) comes(undo bool, since struct{ base, now []int }, stays []bool) [
 	for _, h := range slices.Backward(f.had) {
 		for i, at := range h.now {
 			switch {
-			case at < 0 || comes[i] || used[h.number[at]]:
-			case f.came(i) && (undo || did(f.had[since.now[i]:], f.in(i))):
+			case at < 0 || comes[i] || used[h.number[at]] || !f.came(i) || undone(f.had, f.given, f.in(i)):
+			case undo || did(f.had[since.now[i]:], f.in(i)):
 				comes[i], used[h.number[at]] = true, true
 			}
 		}
@@ -453,7 +501,7 @@ func (know *reader) back(out, was, now version) bool {
 			return false
 		}
 	}
-	return true
+	return know.noEnd(out) == know.noEnd(was) || know.noEnd(now) == know.noEnd(was)
 }
 
 // place is where two versions of a file differ: so many lines after so many ones.
@@ -502,7 +550,39 @@ func (know *reader) match(old, new version) (m match, ok bool) {
 	if known && both.places == nil {
 		return match{none: true}, false
 	}
+	if both.noEnd {
+		return match{places: sameEnd(both.places, know.split(old), know.split(new))}, true
+	}
 	return match{places: both.places}, true
+}
+
+// sameEnd takes a line out of the last place where two versions differ, if the only
+// difference is that it has no end in one of them. For git these are two lines.
+func sameEnd(places []place, old, new []string) []place {
+	last := places[len(places)-1]
+	if last.old+last.olds > len(old) || last.new+last.news > len(new) {
+		return places // the texts are not there yet
+	}
+	a, b := old[last.old:last.old+last.olds], new[last.new:last.new+last.news]
+	if len(a) == 0 || len(b) == 0 {
+		return places
+	}
+	i, k := len(a)-1, len(b)-1
+	if at := slices.Index(b, a[i]+"\n"); at >= 0 {
+		k = at
+	} else if i = slices.Index(a, b[k]+"\n"); i < 0 {
+		return places
+	}
+	places = slices.Clone(places[:len(places)-1])
+	for _, p := range []place{
+		{last.old, i, last.new, k},
+		{last.old + i + 1, last.olds - i - 1, last.new + k + 1, last.news - k - 1},
+	} {
+		if p.olds > 0 || p.news > 0 {
+			places = append(places, p)
+		}
+	}
+	return places
 }
 
 // of returns for each of n lines of the old version which one it is in the new one,

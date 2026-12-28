@@ -5,7 +5,7 @@
 This is enough for any tool that runs in a terminal.
 
 1. Add an entry to `More` in `internal/agents/agents.go`, as those in `clis.go` are, or to `All` if `setup`, `login` and `status` should ask for the tool too. The comments of `Agent` explain every field.
-   - `Key`, `Name`, `Command`, `Args` and `Missing` are needed. Leave `Start` and `Modes` out.
+   - `Key`, `Name`, `Command`, `Args` and `Missing` are needed. So is a way for the shared MCP servers (see `Servers` below) for a tool in `All`. Leave `Start` and `Modes` out.
    - `APIKeys` are the variables that would make the tool bill an API or cloud account. Look them up in its documentation. Nothing can check this list for you, and as long as one is missing, the promise that nobody is billed by surprise does not hold.
    - Try what the tool does without a question, and say it in `Asks`, which its tile shows. `Unasked` marks that as a warning. If the tool can be told to ask, do that in `Args` or `Env`.
    - Set `AnyKey` if the tool picks an account by any variable it knows. It then gets none that looks like a key.
@@ -17,7 +17,7 @@ This is enough for any tool that runs in a terminal.
    - `Inside` are the variables that the tool sets for the commands it starts, so that another one of it knows where it runs. Border-line removes them, because it can be started from such a command too.
    - If the tool can say how it is doing with OSC 7501, its tile shows that. Should it need a variable to do so, put it in `Env`, which only its own screen gets.
    - Set `Login`, `Logout` and `Status` if the tool has such commands. `Status` must end with code 0 only when signed in.
-   - `Servers` in `CLI` are the shared MCP servers. Turn them into options in `Args`, in a form that makes the tool ask before each use. If the tool takes none that way, set `Shared`, as Antigravity does. If it takes them, set `Has` too, so that a name is never used twice.
+   - `Servers` in `CLI` are the shared MCP servers. Turn them into options in `Args`, in a form that makes the tool ask before each use. If the tool takes none that way, set `Shared`, as Antigravity does. If it takes them, set `Has` too, so that a name is never used twice. A test asks for one of the two ways: `borderline mcp` has no words yet for an agent that can't use servers.
    - Shared skills need nothing if the tool reads `~/.agents/skills`. If it doesn't, it needs a link to each skill, as Claude Code has: see `internal/skills/pool.go`, and `listSkills` in `cmd/borderline/share.go`.
 2. Add its look to `Warm` in `internal/theme/theme.go` under the same key. A test asks for the entry. What it leaves out comes from the window, so you can start with `{}` and add:
    - `Glyph`, `Greeting`, the six colors from `Bg` to `Accent`, and a `Mascot` (see `mascot.go`)
@@ -45,7 +45,7 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 - Send events with `Emit`. It waits when the window is behind. The window asks for the `ID` between two events, so never hold a lock that `ID` needs while you call `Emit`.
 - The window calls your other functions from goroutines of their own. They can run at the same time as each other and as the two functions of `Listen`, so protect what they share. `SetMode`, `SetModel` and `Interrupt` can come before `Ready`. They may wait for a lock that is held during `Emit`, as `change` in the Claude Code adapter does to send the beginning and the end of a turn in the right order.
 - Return `provider.ErrSignedOut` from `Start` if you can tell that early.
-- Open the conversation `Options.Resume`. If it is gone, start a new one and say so with a `Notice`. With `Latest` and no `Resume`, open the newest one in this folder, if the tool can look that up.
+- Open the conversation `Options.Resume`. If it is gone, start a new one and say so with a `Notice`. Any other error is a `Notice` with `Bad` set: the conversation may open the next time, and with a new one its id would be lost. With `Latest` and no `Resume`, open the newest one in this folder, if the tool can look that up.
 
 ### Events
 
@@ -89,5 +89,5 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 - Copy the option checks too (`refused` in `fake.go`): a stand-in that takes everything hides mistakes.
 - `go test ./internal/agents` then checks the promises above with every adapter in the list. It finds the new one by itself.
 - Copy the tests of an existing adapter for what is special about the tool: streaming, its kinds of approval, broken messages.
-- The tests in `cmd/borderline` always open the same three agents, so a new one does not change them. Only `TestNoSettings` opens every agent with `Default`.
+- The tests in `cmd/borderline` that open the window name the same three agents in the settings, so a new one does not change them. Only `TestNoSettings` opens every agent with `Default`. Those that list the agents, such as the ones for skills, take them from `All`.
 - `internal/agents/real_test.go` asks the real tool about the options in the list. Add a check of the options that `Start` uses.

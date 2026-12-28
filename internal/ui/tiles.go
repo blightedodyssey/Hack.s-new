@@ -325,7 +325,7 @@ func (a *App) sameNext() tea.Cmd {
 func (a *App) putAside(p, now *pane) tea.Cmd {
 	a.unqueue(p)
 	if p.gift != nil {
-		p.say(noLonger(p.gift.name + "'s"))
+		p.say(noLonger(p.gift))
 		p.gift = nil
 	}
 	stop := a.stop(p)
@@ -526,8 +526,8 @@ type talkMsg struct {
 	err error
 }
 
-// patience is how long a tool gets to say which conversations it has.
-const patience = 20 * time.Second
+// lastTalk is how long a tool gets to say which conversations it has.
+const lastTalk = 20 * time.Second
 
 // ask asks a tool for the last conversation in the folder of a tile. The window
 // does not wait for the answer when it closes, and nor does stop.
@@ -538,7 +538,7 @@ func (a *App) ask(p *pane, answer func(id string, err error) tea.Msg) tea.Cmd {
 	p.hush = hush
 	return func() tea.Msg {
 		defer hush()
-		ctx, cancel := context.WithTimeout(life, patience)
+		ctx, cancel := context.WithTimeout(life, lastTalk)
 		defer cancel()
 		if real, err := filepath.EvalSymlinks(dir); err == nil {
 			dir = real // the tool goes by that

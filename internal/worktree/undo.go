@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -18,6 +19,8 @@ type Last struct {
 	// is the one that was asked for. The others have some of the same work. It
 	// leaves the project, so there it has to count as new again.
 	Steps []Step
+	// Goes is what an undo would do in the project's folder now, see Change.Into.
+	Goes Change
 	// Newer lists those of the files that are not in the agent's copy as they
 	// were kept, because it went on. That version is nowhere after this.
 	Newer []string
@@ -106,14 +109,11 @@ func (t Tree) Last(others ...Tree) (Last, error) {
 	if err := l.list(r); err != nil {
 		return Last{}, err
 	}
-	before, after := l.From, l.To
-	switch f, err := fit(l.root, l.Change); {
-	case err == nil:
-		before, after = f.was, f.now
-	case !isConflict(err): // that one is said when the person says yes
-		return Last{}, err
+	f, err := fit(l.root, l.Change)
+	if l.Goes, err = f.goesOr(l.Change, err); err != nil {
+		return Last{}, err // a conflict is said when the person says yes
 	}
-	if l.Steps, err = l.steps(r, before, after); err != nil {
+	if l.Steps, err = l.steps(r, l.Goes.From, l.Goes.To); err != nil {
 		return Last{}, err
 	}
 	l.Steps = slices.DeleteFunc(l.Steps, func(s Step) bool { return !slices.Contains(l.who, s.Was) })
@@ -170,15 +170,15 @@ func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
 			if tree = from; again {
 				tree = t.First
 			}
-			if tree, err = r.follow(tree, []string{now.Base}, "", after, ""); err != nil {
+			if tree, err = r.follow(tree, []moment{{files: now.Base}}, "", after, ""); err != nil {
 				return nil, err
 			}
 		}
-		if tree, err = r.follow(tree, filesOf(had), before, after, t.First); err != nil {
+		if tree, err = r.follow(tree, had, before, after, t.First); err != nil {
 			return nil, err
 		}
 		// All that counted as in the project, and does it still?
-		still, err := r.follow(t.First, []string{from}, "", tree, "")
+		still, err := r.follow(t.First, []moment{{files: from}}, "", tree, "")
 		if err != nil {
 			return nil, err
 		}
@@ -280,14 +280,14 @@ func (r repo) outAgain(t Tree, ends []string) ([]string, error) {
 }
 
 // edited returns a tree with other files in some places, as git update-index
-// takes them.
+// takes them. Without a tree it begins with none.
 func (r repo) edited(tree, entries string) (string, error) {
 	r, done, err := r.staging()
 	if err != nil {
 		return "", err
 	}
 	defer done()
-	if _, err := r.do("", "read-tree", tree); err != nil {
+	if _, err := r.do("", "read-tree", cmp.Or(tree, "--empty")); err != nil {
 		return "", err
 	}
 	if _, err := r.do(entries, "update-index", "-z", "--replace", "--index-info"); err != nil {

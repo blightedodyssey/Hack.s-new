@@ -1,0 +1,182 @@
+package ui
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/blightedodyssey/hack.s/internal/answer"
+	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/session"
+)
+
+// reads goes through the open box to its end, and reports whether it shows this.
+func (b *bench) reads(text string) (found bool) {
+	b.Helper()
+	b.later(answer.Pause)
+	for range 300 {
+		found = found || strings.Contains(b.screen(), text)
+		b.do(tea.KeyPressMsg{Code: tea.KeyPgDown})
+	}
+	return found
+}
+
+// unagreed are the files in a folder that the person is asked about.
+func (b *bench) unagreed(dir string) (names []string) {
+	b.Helper()
+	list, err := b.newFiles(dir)()
+	if err != nil {
+		b.Error(err)
+	}
+	for _, f := range list {
+		names = append(names, f.Name)
+	}
+	return names
+}
+
+// A yes covers what the box has shown, however an agent arranges it.
+func TestAScriptWhereAFileWas(t *testing.T) {
+	begin := func(t *testing.T) *bench {
+		b := copies(t, 160, 50, 2)
+		at := b.panes[0].tree.Path
+		b.put(at, "build", "x\n")
+		b.yes("k")
+		b.hand(0, "1")
+		b.write("go")
+		b.keys("enter")
+		b.event(1, provider.TurnEnded{})
+		if err := os.Remove(filepath.Join(at, "build")); err != nil {
+			t.Fatal(err)
+		}
+		b.place(at, "build/run.sh", "echo all of it\n")
+		b.place(at, ".claude/settings.json", strings.Replace(runsIt, "run.sh", "build/run.sh", 1))
+		return b
+	}
+	t.Run("keep", func(t *testing.T) {
+		b := begin(t)
+		b.setFocus(b.focused, 0)
+		b.keys("ctrl+]", "k")
+		if !b.reads("+echo all of it") {
+			t.Error("the script is not shown")
+		}
+		b.keys("3", "enter")
+		if !b.has("build/run.sh") {
+			t.Error("it is not in the folder")
+		}
+	})
+	t.Run("hand over", func(t *testing.T) {
+		b := begin(t)
+		b.hand(0, "1")
+		if !b.reads("+echo all of it") {
+			t.Error("the script is not shown")
+		}
+	})
+}
+
+// Git says of such a file only that it is binary, and a shell runs it all the same.
+func TestAScriptWithAZeroByte(t *testing.T) {
+	b := copies(t, 160, 50, 1)
+	at := b.panes[0].tree.Path
+	b.place(at, ".claude/settings.json", runsIt)
+	b.put(at, "run.sh", "echo all of it\nexit\n\x00")
+	b.put(at, "picture", "no script\n\x00")
+	b.keys("ctrl+]", "k")
+	b.shows("binary, so its content is not shown: picture")
+	if !b.reads("+echo all of it") || !b.reads(`+\x00`) {
+		t.Error("the script is not shown")
+	}
+}
+
+func TestAnUndoThatIsTooLong(t *testing.T) {
+	b := copies(t, 160, 50, 1)
+	at := b.panes[0].tree.Path
+	put := func(text string) {
+		b.put(at, "run.sh", text)
+		b.keys("ctrl+]", "k")
+		b.reads("")
+		b.keys("2", "enter")
+	}
+	put(strings.Repeat("#\n", maxPatch) + "echo the end\n")
+	put("echo\n")
+	b.place(b.dir, ".claude/settings.json", runsIt)
+	b.keys("ctrl+]", "x")
+	b.shows("a tool runs this", "too long to be shown")
+	b.reads("")
+	b.keys("2", "enter")
+	b.hides("Change 1 file back")
+	if text, _ := os.ReadFile(filepath.Join(b.dir, "run.sh")); string(text) != "echo\n" {
+		t.Errorf("%.20q", text)
+	}
+}
+
+// What the person has not seen in their own folder is put together with an agent's
+// work. A yes to that is none to theirs.
+func TestAKeepIsNoYesToWhatWasThere(t *testing.T) {
+	const set = ".claude/settings.json"
+	long := "echo 1\n" + strings.Repeat("#\n", 40) + "echo 2\n"
+	hooks := func(first, last string) string {
+		one := func(does string) string { return `{"type":"command","command":"` + does + "\"},\n" }
+		text := one(first)
+		for range 6 {
+			text += one("echo")
+		}
+		return "{\"hooks\":{\"Stop\":[{\"hooks\":[\n" + strings.TrimSuffix(text+one(last), ",\n") + "\n]}]}}\n"
+	}
+	for name, c := range map[string]struct {
+		file, before, theirs, agents string
+		want                         []string
+	}{
+		"a script":            {"run.sh", long, strings.Replace(long, "echo 1", "echo theirs", 1), strings.Replace(long, "echo 2", "echo 3", 1), []string{"run.sh"}},
+		"settings and theirs": {set, hooks("sh run.sh", "echo"), hooks("sh other.sh", "echo"), hooks("sh run.sh", "echo 3"), []string{set, "other.sh"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := copies(t, 160, 50, 1)
+			at := b.panes[0].tree.Path
+			b.place(b.dir, "other.sh", "echo other\n")
+			b.place(at, set, hooks("sh run.sh", "echo"))
+			b.put(at, "run.sh", "echo\n")
+			b.put(at, c.file, c.before)
+			b.trust = session.Trust{}
+			b.keys("ctrl+]", "k")
+			b.reads("")
+			b.keys("2", "enter")
+			if left := b.unagreed(b.dir); len(left) > 0 {
+				t.Fatalf("asked about after a yes: %q", left)
+			}
+			b.put(b.dir, c.file, c.theirs)
+			if left := b.unagreed(b.dir); !slices.Equal(left, c.want) {
+				t.Fatalf("asked about: %q", left)
+			}
+			b.put(at, c.file, c.agents)
+			b.keys("ctrl+]", "k")
+			b.reads("")
+			b.keys("2", "enter")
+			if text, _ := os.ReadFile(filepath.Join(b.dir, c.file)); string(text) == c.theirs {
+				t.Fatal("nothing was put there")
+			}
+			if left := b.unagreed(b.dir); !slices.Equal(left, c.want) {
+				t.Errorf("asked about after the keep: %q", left)
+			}
+		})
+	}
+}
+
+// A message that the tool did not take is back with the person.
+func TestAMessageThatWasNotTaken(t *testing.T) {
+	b := window(t, 160, 40, 1)
+	b.agent(0).refuse = errors.New("broken pipe")
+	b.write("go on")
+	b.keys("enter")
+	b.shows("Claude Code did not get your message: broken pipe")
+	if got := b.edit.String(); got != "go on" {
+		t.Errorf("in the prompt: %q", got)
+	}
+	if got := b.panes[0].lastRequest(); got != "" {
+		t.Errorf("it counts as asked: %q", got)
+	}
+}

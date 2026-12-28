@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path"
@@ -293,22 +294,60 @@ func (p *pane) startsIn() string {
 }
 
 // unasked says that nobody has said yes to these files yet.
-type unasked struct {
-	files []toolFile
-	patch []byte // what changes in them
-}
+type unasked struct{ setUp }
 
 func (unasked) Error() string {
 	return "it has files that set up a tool, and you decide about these first"
 }
 
-// linesOf is what a change does in these files.
-func linesOf(c worktree.Change, files []toolFile) ([]byte, error) {
-	if len(files) == 0 {
-		return nil, nil
+// setUp is what a change does to files that set up a tool.
+type setUp struct {
+	files []toolFile
+	patch []byte // all that changes in them
+}
+
+// setsUp finds that out, without the versions of files that have a yes already. c is
+// the change as it goes into dir, see worktree.Change.Into.
+//
+// When some of these files are left out, others can set up a tool that did not
+// before, for instance behind a link that stays. So they belong to them.
+func setsUp(c worktree.Change, dir, sub string, yes map[string]string) (s setUp, err error) {
+	seen := map[string]string{}
+	maps.Copy(seen, yes)
+	for rest := c; ; {
+		files, err := toolFiles(rest, dir, sub)
+		if err != nil {
+			return s, err
+		}
+		if files = without(files, seen); len(files) == 0 {
+			break
+		}
+		maps.Copy(seen, versions(files))
+		s.files = append(s.files, files...)
+		if rest, err = rest.Without(toolNames(files)); err != nil {
+			return s, err
+		}
 	}
-	c, err := c.Only(toolNames(files))
-	return c.Patch, err
+	if len(s.files) == 0 {
+		return s, nil
+	}
+	s.patch, err = c.Shown(toolNames(s.files), true)
+	if n := bytes.Count(append([]byte("\n"), s.patch...), []byte("\ndiff --git ")); err == nil && n < len(s.files) {
+		// Nobody can say yes to what they have not seen.
+		err = errors.New("git does not show all of what sets up a tool")
+	}
+	return s, err
+}
+
+// apart is what a change does to files that set up a tool, as it goes into dir, and
+// the patch of all the others as they are in the change.
+func apart(c, goes worktree.Change, dir, sub string) (s setUp, others []byte, err error) {
+	if s, err = setsUp(goes, dir, sub, nil); err != nil || len(s.files) == 0 {
+		return s, c.Patch, err
+	}
+	tools := toolNames(s.files)
+	others, err = c.Shown(slices.DeleteFunc(c.Paths(), func(p string) bool { return slices.Contains(tools, p) }), false)
+	return s, others, err
 }
 
 // tooLong reports whether that is more than a dialog can show. Nobody can say yes to
@@ -329,19 +368,30 @@ func toolRows(patch []byte, w int, rest string, p palette) []canvas.Line {
 // onlyAsked is for changes to the person's folder: what sets up a tool there now
 // has to be what the box had named, in just that version. sub is as in toolFiles.
 func onlyAsked(named []toolFile, dir, sub string) func(worktree.Change) error {
+	yes := versions(named)
 	return func(c worktree.Change) error {
 		files, err := toolFiles(c, dir, sub)
 		if err != nil {
 			return err
 		}
-		files = slices.DeleteFunc(files, func(f toolFile) bool {
-			return slices.ContainsFunc(named, func(x toolFile) bool { return x.name == f.name && x.version == f.version })
-		})
-		if len(files) > 0 {
+		if files = without(files, yes); len(files) > 0 {
 			return fmt.Errorf("something changed meanwhile, and %s would set up a tool there now. Look at it again", names(toolNames(files)))
 		}
 		return nil
 	}
+}
+
+// versions are the files by name, as a yes to them is noted.
+func versions(files []toolFile) map[string]string {
+	yes := map[string]string{}
+	for _, f := range files {
+		yes[f.name] = f.version
+	}
+	return yes
+}
+
+func without(files []toolFile, yes map[string]string) []toolFile {
+	return slices.DeleteFunc(files, func(f toolFile) bool { return yes[f.name] == f.version })
 }
 
 func toolNames(files []toolFile) (list []string) {

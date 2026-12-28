@@ -13,8 +13,8 @@ type Kept struct {
 // the agent did after the change was read still counts as new. The error is
 // that of Put.
 //
-// allow gets what of the change is not in the project yet, as it is now, and with
-// an error of its nothing is written.
+// allow gets what this really does in the project, see Into, and with an error of
+// its nothing is written.
 //
 // The files move first. If the computer stops before the copy is marked, its
 // work counts as new, and nothing of it gets deleted.
@@ -95,7 +95,7 @@ func (t Tree) kept(r repo, c Change, w written) (Tree, error) {
 		return t, err
 	}
 	now[t.ref()] = base
-	if now[t.hadRef()], err = t.has(r, c.To); err != nil {
+	if now[t.hadRef()], err = t.has(r, moment{files: c.To}); err != nil {
 		return t, err
 	}
 	if err := r.update(now); err != nil {

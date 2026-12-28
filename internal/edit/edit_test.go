@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -102,5 +103,29 @@ func TestOneAfterTheOther(t *testing.T) {
 	}
 	if err := <-second; err == nil || text(t, path) != "first" {
 		t.Errorf("%v: the file is now %q", err, text(t, path))
+	}
+}
+
+// A full disk cuts a backup off, as this limit does. Nobody should take that
+// for the old file.
+func TestNoHalfBackup(t *testing.T) {
+	old := strings.Repeat("x", 1000)
+	path := file(t, old)
+	var was syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &was); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: 100, Max: was.Max}); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := (&Edit{Path: path, Old: []byte(old), Result: []byte("new")}).Apply()
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &was); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(err, syscall.EFBIG) || backup != "" || text(t, path) != old {
+		t.Errorf("%q %v", backup, err)
+	}
+	if all, _ := os.ReadDir(filepath.Dir(path)); len(all) != 1 {
+		t.Errorf("left behind: %v", all)
 	}
 }
