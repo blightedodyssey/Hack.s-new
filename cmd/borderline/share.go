@@ -28,7 +28,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
-// skill runs "potluck skills ...".
+// skill runs "borderline skills ...".
 func skill(args []string, stdin io.Reader, out io.Writer) error {
 	in := bufio.NewReader(stdin)
 	what := ""
@@ -75,7 +75,7 @@ func skill(args []string, stdin io.Reader, out io.Writer) error {
 		}
 		say(out, "%s is not shared any more.\n", args[1])
 		if own := skills.Own(args[1]); own != "" {
-			say(out, "Claude still has one with this name, which %s did not put there: %s\n", brand.Title, config.Short(own))
+			say(out, "Claude Code still has one with this name, which %s did not put there: %s\n", brand.Title, config.Short(own))
 		}
 		return nil
 	}
@@ -131,7 +131,7 @@ func changed(e skills.Entry) string {
 	case e.Changed:
 		also := ""
 		if e.Swapped {
-			also = "\nClaude sees something else again, which is in " + config.Short(filepath.Join(skills.ClaudeDir(), e.Name)) + ". Look at both before you do either."
+			also = "\nClaude Code sees something else again, which is in " + config.Short(filepath.Join(skills.ClaudeDir(), e.Name)) + ". Look at both before you do either."
 		}
 		return fmt.Sprintf("The shared skill %s was changed after you added it. If that was you, confirm it with: %s\nIf not, %s%s", e.Name, add(skills.Pool()), remove, also)
 	case !e.Gone:
@@ -139,7 +139,7 @@ func changed(e skills.Entry) string {
 	default:
 		remove += ", and delete what is there"
 	}
-	return fmt.Sprintf("Claude sees something else than the shared skill %s, because its link to it was replaced. If that was you, share what is there now with: %s\nIf not, %s", e.Name, add(skills.ClaudeDir()), remove)
+	return fmt.Sprintf("Claude Code sees something else than the shared skill %s, because its link to it was replaced. If that was you, share what is there now with: %s\nIf not, %s", e.Name, add(skills.ClaudeDir()), remove)
 }
 
 // longest is how many lines of a skill are shown in the terminal, and widest
@@ -207,7 +207,7 @@ func addSkill(in *bufio.Reader, out io.Writer, s *skills.Skill, from string) err
 		say(out, "It takes the place of the one that is there, which is kept.\n")
 	}
 	if p.Moves != "" {
-		say(out, "Claude gets this one too, in place of what is in %s, which is kept.\n", config.Short(p.Moves))
+		say(out, "Claude Code gets this one too, in place of what is in %s, which is kept.\n", config.Short(p.Moves))
 	}
 	if !yes(in, out, "Share this with all agents?") {
 		say(out, "Not changed.\n")
@@ -261,7 +261,7 @@ func toRead(text string) (name string, done func(), err error) {
 	return f.Name(), done, err
 }
 
-// server runs "potluck mcp ...".
+// server runs "borderline mcp ...".
 func server(cfg config.Config, args []string, stdin io.Reader, out io.Writer) error {
 	in := bufio.NewReader(stdin)
 	list, err := mcp.Load()

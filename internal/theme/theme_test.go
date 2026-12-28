@@ -36,7 +36,7 @@ func TestOmarchyTheme(t *testing.T) {
 		if th.Bg != Hex("#1a1b26") || th.Text != Hex("#a9b1d6") || th.Accent == nil || th.Bad == nil || th.Good == nil || th.Warn == nil {
 			t.Errorf("%q: %+v", text, th)
 		}
-		for _, k := range []string{"claude", "chatgpt", "antigravity", "nobody"} {
+		for _, k := range []string{"claude", "codex", "antigravity", "nobody"} {
 			p := th.Pane(k, k)
 			for i, c := range p.ANSI {
 				if c == nil {
@@ -101,8 +101,8 @@ color15 = "#acb0d0"
 		text, claude                string
 		black, white, gray, brightW string
 	}{
-		{names, "#eb927b", "#1a1b26", "#a9b1d6", "#414868", "#c0caf5"},
-		{numbers, "#ec937b", "#32344a", "#787c99", "#444b6a", "#acb0d0"},
+		{names, "#ad8ee6", "#1a1b26", "#a9b1d6", "#414868", "#c0caf5"},
+		{numbers, "#ad8ee6", "#32344a", "#787c99", "#444b6a", "#acb0d0"},
 	} {
 		path := filepath.Join(t.TempDir(), "colors.toml")
 		if err := os.WriteFile(path, []byte(c.text), 0o600); err != nil {
@@ -115,7 +115,7 @@ color15 = "#acb0d0"
 		if th.Bad != Hex("#f7768e") || th.Good != Hex("#9ece6a") || th.Warn != Hex("#e0af68") || th.Accent != Hex("#7aa2f7") {
 			t.Errorf("%v %v %v %v", th.Bad, th.Good, th.Warn, th.Accent)
 		}
-		for key, want := range map[string]string{"claude": c.claude, "chatgpt": "#9ece6a", "antigravity": "#7aa2f7"} {
+		for key, want := range map[string]string{"claude": c.claude, "codex": "#9ece6a", "antigravity": "#7aa2f7"} {
 			p := th.Pane(key, "")
 			if p.Accent != Hex(want) {
 				t.Errorf("%s has the accent %v", key, p.Accent)
@@ -223,7 +223,7 @@ func TestFollow(t *testing.T) {
 func TestALookIsFilledIn(t *testing.T) {
 	th := Warm()
 	th.Panes["plain"] = Pane{Bg: Hex("#102030"), Greeting: "Hi."}
-	for _, key := range []string{"claude", "chatgpt", "antigravity", "plain", "nobody"} {
+	for _, key := range []string{"claude", "codex", "antigravity", "plain", "nobody"} {
 		p := th.Pane(key, "Some Name")
 		v := reflect.ValueOf(p)
 		for i := range v.NumField() {
@@ -242,6 +242,35 @@ func TestALookIsFilledIn(t *testing.T) {
 	}
 	if p := th.Pane("plain", ""); p.Bg != Hex("#102030") || p.Greeting != "Hi." || p.Text != th.Text {
 		t.Errorf("its own parts were replaced: %+v", p)
+	}
+}
+
+// Tiles take the colors for good, bad and warnings from the window. The orange
+// that the window once had and its red were 0.059 apart, and hard to tell from
+// each other.
+func TestColorsCanBeReadAndToldApart(t *testing.T) {
+	th := Warm()
+	looks := map[string]Pane{"window": {Bg: th.Bg, BgHi: th.BgHi, Text: th.Text, Muted: th.Muted, Accent: th.Accent}}
+	for k := range th.Panes {
+		looks[k] = th.Pane(k, "")
+	}
+	for name, p := range looks {
+		means := map[string]color.Color{"accent": p.Accent, "good": th.Good, "bad": th.Bad, "warn": th.Warn}
+		for what, c := range means {
+			for other, d := range means {
+				if n := distance(c, d); what < other && n < 0.075 {
+					t.Errorf("%s: %s and %s are only %.3f apart", name, what, other, n)
+				}
+			}
+		}
+		means["text"], means["muted"] = p.Text, p.Muted
+		for what, c := range means {
+			for where, bg := range map[string]color.Color{"the background": p.Bg, "a box": p.BgHi} {
+				if n := contrast(c, bg); n < legible {
+					t.Errorf("%s: %s has a contrast of %.1f on %s", name, what, n, where)
+				}
+			}
+		}
 	}
 }
 

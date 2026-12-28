@@ -30,8 +30,8 @@ func (w *world) contains(what, text string, want ...string) {
 	}
 }
 
-// The system ends the agents of a Potluck that was killed, but not what they
-// had started. The next Potluck that has the session does.
+// The system ends the agents of a Border-line that was killed, but not what
+// they had started. The next Border-line that has the session does.
 func TestWhatAKillLeavesRunning(t *testing.T) {
 	w := newWorld(t).project()
 	kill := func(s screen, times int) {
@@ -66,18 +66,18 @@ func TestCutOffKeep(t *testing.T) {
 	s.settled()
 	// What a keep leaves when it is killed.
 	old := strings.TrimSpace(w.git(w.app, "commit-tree", "HEAD^{tree}", "-m", "x"))
-	w.git(w.app, "update-ref", "refs/potluck/before-keep/7", old)
-	w.put(filepath.Join(w.app, ".git/.potluck-keep-7/old/x"), "x")
+	w.git(w.app, "update-ref", "refs/borderline/before-keep/7", old)
+	w.put(filepath.Join(w.app, ".git/.borderline-keep-7/old/x"), "x")
 	mine := "one\ntwo\nhalf\n"
 	w.put(filepath.Join(w.app, "notes.txt"), mine)
 
 	said := "Changing files in ~/code/my-app was cut off"
-	command := "git restore --source=refs/potluck/before-keep/7 --worktree -- ."
+	command := "git restore --source=refs/borderline/before-keep/7 --worktree -- ."
 	s.leader("z")
 	s.leader("k")
-	s.wait("Put Claude's changes into", "M notes.txt", said, command)
+	s.wait("Put Claude Code's changes into", "M notes.txt", said, command)
 	s.answer("2")
-	s.wait("Nothing was written, because notes.txt changed", "don't give Claude a fresh copy")
+	s.wait("Nothing was written, because notes.txt changed", "don't give Claude Code a fresh copy")
 	s.never("Two ways to go on")
 	w.is("notes.txt", mine)
 	s.quit()
@@ -87,14 +87,14 @@ func TestCutOffKeep(t *testing.T) {
 		s = w.run(200, 50, args...)
 		s.wait("ready")
 		s.leader("z")
-		s.wait(said, command, "potluck clean takes this message away")
+		s.wait(said, command, "borderline clean takes this message away")
 		s.quit()
 	}
 	w.contains("clean", w.commandIn("\n\n", "clean"), said, command, "Delete the files as they were for good")
 	w.git(w.app, strings.Fields(command)[1:]...)
 	w.is("notes.txt", first)
 	w.contains("clean", w.commandIn("y\n\n", "clean"), "Removed what was left of changing files in ~/code/my-app")
-	if out := w.command("clean"); strings.Contains(out, "cut off") || w.exists(filepath.Join(w.app, ".git/.potluck-keep-7")) {
+	if out := w.command("clean"); strings.Contains(out, "cut off") || w.exists(filepath.Join(w.app, ".git/.borderline-keep-7")) {
 		t.Errorf("%s", out)
 	}
 	s = w.run(200, 50, "resume", id)
@@ -111,7 +111,7 @@ func TestCutOffKeep(t *testing.T) {
 func TestLeaveWhileFilesArrive(t *testing.T) {
 	w := newWorld(t).project()
 	busy, goOn := filepath.Join(w.home, "busy"), filepath.Join(w.home, "go-on")
-	w.wrapGit("case \"$*\" in *'update-ref refs/potluck/before-keep'*) : > " + busy + "; while [ ! -e " + goOn + " ]; do sleep 0.05; done;; esac")
+	w.wrapGit("case \"$*\" in *'update-ref refs/borderline/before-keep'*) : > " + busy + "; while [ ! -e " + goOn + " ]; do sleep 0.05; done;; esac")
 	s := w.open(200, 50)
 	s.wait("ready", where)
 	s.say("write new.txt")
@@ -132,7 +132,7 @@ func TestLeaveWhileFilesArrive(t *testing.T) {
 	if w.read(filepath.Join(w.app, "new.txt")) == "" {
 		t.Error("the file did not arrive")
 	}
-	if left := w.git(w.app, "for-each-ref", "refs/potluck/before-keep"); left != "" {
+	if left := w.git(w.app, "for-each-ref", "refs/borderline/before-keep"); left != "" {
 		t.Errorf("the keep was cut off: %s", left)
 	}
 }
@@ -152,23 +152,23 @@ func TestAnotherProjectInItsPlace(t *testing.T) {
 	}
 	w.git(w.home, "clone", "-q", at, w.app)
 	started := w.sent("claude.args")
-	w.contains("resume", w.run(200, 50, "resume").ended(), "another one has its name now: ~/code/my-app", "potluck resume "+id+" <new folder>", "is still here: ")
-	w.contains("clean", w.commandIn("\n", "clean"), "potluck resume "+id+" <new folder>", "Delete it anyway, for good?")
+	w.contains("resume", w.run(200, 50, "resume").ended(), "another one has its name now: ~/code/my-app", "borderline resume "+id+" <new folder>", "is still here: ")
+	w.contains("clean", w.commandIn("\n", "clean"), "borderline resume "+id+" <new folder>", "Delete it anyway, for good?")
 	if w.sent("claude.args") != started {
 		t.Error("the agent was started")
 	}
 	w.contains("the old name", w.command("resume", id, w.home), "don't belong to ~")
 	s = w.run(200, 50, "resume", id, at)
 	s.wait("Do you trust this folder?")
-	s.Press("2", "enter")
+	s.answer("2")
 	s.wait("ready", "Each agent has its own copy of ~/code/my-app-old", "1 file not in your folder yet")
 	s.quit()
 	// While the project is there, another folder is a mistake.
 	w.contains("resume", w.command("resume", id, w.app), "the project of this session is still there", "~/code/my-app-old")
 }
 
-// The person moved Potluck's folder to a disk with more room and left a link.
-// The copies are still those of the session, and new ones work as before.
+// The person moved Border-line's folder to a disk with more room and left a
+// link. The copies are still those of the session, and new ones work as before.
 func TestDataFolderBehindALink(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(200, 50, ".")
@@ -176,7 +176,7 @@ func TestDataFolderBehindALink(t *testing.T) {
 	s.say("write mine.txt")
 	s.wait("I wrote mine.txt")
 	s.quit()
-	data, big := filepath.Join(w.home, ".local/share/potluck"), filepath.Join(w.home, "big")
+	data, big := filepath.Join(w.home, ".local/share/borderline"), filepath.Join(w.home, "big")
 	if err := errors.Join(os.Rename(data, big), os.Symlink(big, data)); err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestDataFolderBehindALink(t *testing.T) {
 	}
 	s = w.run(200, 50, "resume")
 	s.wait("ready", where, "1 file not in your folder yet")
-	w.put(filepath.Join(w.copyOf("chatgpt"), "other.txt"), "work\n")
+	w.put(filepath.Join(w.copyOf("codex"), "other.txt"), "work\n")
 	s.leader("2")
 	s.leader("k")
 	s.wait("Put 1 file there")
@@ -217,10 +217,10 @@ func TestRenamedHome(t *testing.T) {
 		w.env[i] = strings.ReplaceAll(w.env[i], was, w.home)
 	}
 	w.app, w.log = filepath.Join(w.home, "code", "my-app"), filepath.Join(w.home, "log")
-	w.contains("resume", w.command("resume", id), "potluck resume "+id+" <new folder>", "The copy of claude is still here: ~/.local/share/potluck/worktrees/")
+	w.contains("resume", w.command("resume", id), "borderline resume "+id+" <new folder>", "The copy of claude is still here: ~/.local/share/borderline/worktrees/")
 	s = w.run(200, 50, "resume", id, w.app)
 	s.wait("Do you trust this folder?")
-	s.Press("2", "enter")
+	s.answer("2")
 	s.wait("ready", where, "1 file not in your folder yet")
 	s.leader("k")
 	s.wait("Put 1 file there")
@@ -232,8 +232,8 @@ func TestRenamedHome(t *testing.T) {
 	}
 }
 
-// A session that a newer Potluck saved still has its copies, although this one
-// can't read which they are.
+// A session that a newer Border-line saved still has its copies, although this
+// one can't read which they are.
 func TestCleanWithASessionItCannotRead(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(200, 50, ".")
@@ -241,10 +241,10 @@ func TestCleanWithASessionItCannotRead(t *testing.T) {
 	s.say("write mine.txt")
 	s.wait("I wrote mine.txt")
 	s.quit()
-	file := filepath.Join(w.home, ".local/share/potluck/sessions", strings.Fields(w.command("sessions"))[0]+".json")
+	file := filepath.Join(w.home, ".local/share/borderline/sessions", strings.Fields(w.command("sessions"))[0]+".json")
 	for _, by := range []struct{ field, with, why string }{
-		{`{"version":`, `{"version":9`, "it was saved by a newer version of Potluck"},
-		{`"tiles":[{`, `"tiles":[{"role":"thread",`, "another version of Potluck saved it, with something that this one would lose"},
+		{`{"version":`, `{"version":9`, "it was saved by a newer version of Border-line"},
+		{`"tiles":[{`, `"tiles":[{"role":"thread",`, "another version of Border-line saved it, with something that this one would lose"},
 	} {
 		mine := w.read(file)
 		other := strings.Replace(mine, by.field, by.with, 1)
@@ -254,7 +254,7 @@ func TestCleanWithASessionItCannotRead(t *testing.T) {
 			w.contains("resume", w.command(args...), "the session "+id+" can't be opened: "+by.why)
 		}
 		out := w.commandIn("y\ny\n", "clean")
-		w.contains("clean", out, by.why, "Left alone, because its session can't be read: ~/.local/share/potluck/worktrees/my-app-")
+		w.contains("clean", out, by.why, "Left alone, because its session can't be read: ~/.local/share/borderline/worktrees/my-app-")
 		if len(w.copies()) != 1 || strings.Contains(out, "for good") || w.read(file) != other {
 			t.Errorf("%s", out)
 		}
@@ -284,16 +284,16 @@ func TestFolderOfACopyIsDeleted(t *testing.T) {
 	if err := os.RemoveAll(at); err != nil {
 		t.Fatal(err)
 	}
-	branch := strings.TrimSpace(w.git(w.app, "branch", "--list", "--format=%(refname:short)", "potluck/*/claude"))
+	branch := strings.TrimSpace(w.git(w.app, "branch", "--list", "--format=%(refname:short)", "borderline/*/claude"))
 	s.leader("z")
 	s.leader("k")
 	s.wait("the folder of this copy is gone", branch)
 	s.Press("esc")
 	s.leader("q")
-	w.contains("quit", s.ended(), "Claude has 1 changed file and 1 commit", "the branch "+branch+" in ~/code/my-app")
+	w.contains("quit", s.ended(), "Claude Code has 1 changed file and 1 commit", "the branch "+branch+" in ~/code/my-app")
 	w.contains("clean", w.commandIn("\n", "clean"), "the branch "+branch, "A staged.txt", "commits: 1", "Delete this work for good?")
 	s = w.run(200, 50, "resume")
-	s.wait("ready", where, "The folder of Claude's copy was gone. It was made again from", "2 files not in your folder yet")
+	s.wait("ready", where, "The folder of Claude Code's copy was gone. It was made again", "from what git still had of it.", "2 files not in your folder yet")
 	s.never("waiting for you")
 	if w.read(filepath.Join(at, "deep.txt")) != "work\n" || w.read(filepath.Join(at, "staged.txt")) != "work\n" {
 		t.Error("the work is not back")
@@ -315,10 +315,10 @@ func TestCopyThatCannotComeBack(t *testing.T) {
 	w.put(at, "in the way")
 	s = w.run(200, 50, "resume")
 	s.wait("waiting for you", "Its copy could not be made again")
-	s.wait("ChatGPT", "ready")
-	branch := strings.TrimSpace(w.git(w.app, "branch", "--list", "--format=%(refname:short)", "potluck/*/claude"))
+	s.wait("Codex", "ready")
+	branch := strings.TrimSpace(w.git(w.app, "branch", "--list", "--format=%(refname:short)", "borderline/*/claude"))
 	s.leader("q")
-	w.contains("quit", s.ended(), "Claude has 1 commit", "the branch "+branch)
+	w.contains("quit", s.ended(), "Claude Code has 1 commit", "the branch "+branch)
 }
 
 // With the project gone nobody knows what is in a copy. It is only deleted
@@ -335,7 +335,7 @@ func TestCleanWithoutTheProject(t *testing.T) {
 	}
 	w.app = w.home
 	out := w.commandIn("\n", "clean")
-	w.contains("clean", out, "Potluck can't tell all that is in it: there is no git project in ~/code/my-app any more", "Delete it anyway, for good? [y/N]")
+	w.contains("clean", out, "Border-line can't tell all that is in it: there is no git project in ~/code/my-app any more", "Delete it anyway, for good? [y/N]")
 	if len(w.copies()) != 1 {
 		t.Fatal("the copy is gone without a yes")
 	}
@@ -357,7 +357,7 @@ func TestFolderOfAnAgent(t *testing.T) {
 	hasNot(t, w.command("status"), "Copies") // it is in use, and clean leaves it alone
 	w.contains("quit", s.quit(), "An agent made a folder itself", "/feature")
 	out := w.commandIn("\n", "clean")
-	w.contains("clean", out, "/feature", "an agent made this folder, not Potluck", "Delete it anyway, for good?")
+	w.contains("clean", out, "/feature", "an agent made this folder, not Border-line", "Delete it anyway, for good?")
 	if strings.Contains(out, "fatal") || w.read(filepath.Join(filepath.Dir(at), "feature", "x.txt")) != "work\n" {
 		t.Errorf("%s", out)
 	}

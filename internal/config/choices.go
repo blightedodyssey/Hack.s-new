@@ -13,7 +13,7 @@ import (
 
 // Choices are what the person chose in a window, for the windows after it.
 // They have a file of their own, because the settings file belongs to the
-// person: Potluck never writes to that. What was chosen last counts, so
+// person: Border-line never writes to that. What was chosen last counts, so
 // choices win over the settings.
 type Choices struct {
 	Theme string `json:"theme,omitempty"` // as in Config
@@ -38,7 +38,7 @@ func choices() (Choices, error) {
 }
 
 // Choose changes the choices. A file that can't be read is replaced, because
-// it holds nothing else. What a newer version of Potluck has written there
+// it holds nothing else. What a newer version of Border-line has written there
 // stays.
 func Choose(change func(*Choices)) error {
 	return Locked(func() error {

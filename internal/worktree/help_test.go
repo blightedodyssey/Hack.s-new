@@ -14,7 +14,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if store := os.Getenv("POTLUCK_TEST_LFS"); store != "" {
+	if store := os.Getenv("BORDERLINE_TEST_LFS"); store != "" {
 		lfs(store, os.Args[1:])
 		return
 	}
@@ -105,6 +105,9 @@ func commitAll(t *testing.T, dir string) {
 
 const session = "20261227-120000-abcd"
 
+// all lets a whole change go into a copy.
+func all(Change) error { return nil }
+
 // Create makes a copy of the project for one agent.
 func Create(root, base, data, session, name string) (Tree, error) {
 	return Planned(root, base, data, session, name).Create()
@@ -144,7 +147,7 @@ func keep(t *testing.T, tr Tree) Tree {
 
 func keepThis(t *testing.T, tr Tree, c Change) Tree {
 	t.Helper()
-	k, err := tr.Keep(c)
+	k, err := tr.Keep(c, all)
 	if err != nil || k.After != nil {
 		t.Fatal(err, k.After)
 	}
@@ -217,7 +220,7 @@ func state(t *testing.T, dir string) string {
 // clean makes sure that no keep left anything behind.
 func clean(t *testing.T, root string) {
 	t.Helper()
-	if out := run(t, root, "for-each-ref", "refs/potluck/before-keep"); out != "" {
+	if out := run(t, root, "for-each-ref", "refs/borderline/before-keep"); out != "" {
 		t.Errorf("left behind: %s", out)
 	}
 	for _, dir := range []string{strings.TrimSpace(run(t, root, "rev-parse", "--absolute-git-dir")), filepath.Dir(root)} {

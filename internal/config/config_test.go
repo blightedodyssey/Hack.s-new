@@ -127,7 +127,7 @@ func TestLockedByOneThatHangs(t *testing.T) {
 	patience = 10 * time.Millisecond
 	ran := false
 	err := Locked(func() error {
-		if err := Locked(func() error { ran = true; return nil }); err == nil || !strings.Contains(err.Error(), "another Potluck") {
+		if err := Locked(func() error { ran = true; return nil }); err == nil || !strings.Contains(err.Error(), "another Border-line") {
 			t.Error(err)
 		}
 		return errors.New("its own")
@@ -194,7 +194,7 @@ func TestSample(t *testing.T) {
 	if !strings.HasSuffix(Sample, "\n\n"+off.String()) {
 		t.Errorf("sample.toml is not the example of docs/settings.md with every setting switched off:\n%s", off.String())
 	}
-	all := []Rule{{Key: "claude", Open: true, Default: Tool{Command: "claude", View: "built-in", Mode: "ask"}}, {Key: "chatgpt", Default: Tool{Command: "codex", View: "built-in", Mode: "ask"}},
+	all := []Rule{{Key: "claude", Open: true, Default: Tool{Command: "claude", View: "built-in", Mode: "ask"}}, {Key: "codex", Default: Tool{Command: "codex", View: "built-in", Mode: "ask"}},
 		{Key: "antigravity", CLIOnly: true, Default: Tool{Command: "agy", View: "cli"}}}
 	path := filepath.Join(t.TempDir(), "config.toml")
 	if err := os.WriteFile(path, []byte(Sample), 0o600); err != nil {

@@ -42,31 +42,31 @@ func (a *App) onTheme(t *theme.Theme) tea.Cmd {
 // follows reports whether the person wants the colors of the desktop.
 func (a *App) follows() bool { return a.cfg.Theme != "own" }
 
-// colors are those that the window should have now.
-func (a *App) colors() theme.Theme {
+// wantedTheme is the one that the window should have now.
+func (a *App) wantedTheme() theme.Theme {
 	if a.follows() && a.opt.Desktop != nil {
 		return *a.opt.Desktop
 	}
 	return a.opt.Theme
 }
 
-// otherColors changes between the desktop's colors and Potluck's own.
+// otherColors changes between the desktop's colors and Border-line's own.
 func (a *App) otherColors() tea.Cmd {
 	back := a.leaderName() + " " + a.keyFor("colors")
 	switch {
 	case a.follows():
 		a.cfg.Theme = "own"
-		a.flash("These are Potluck's own colors. " + back + " follows your Omarchy theme again.")
+		a.flash("These are Border-line's own colors. " + back + " follows your Omarchy theme again.")
 	case a.opt.Desktop == nil:
 		a.cfg.Theme = "omarchy"
-		a.flash("No Omarchy theme can be read here, so these are still Potluck's own colors.")
+		a.flash("No Omarchy theme can be read here, so these are still Border-line's own colors.")
 	default:
 		a.cfg.Theme = "omarchy"
-		a.flash("The colors follow your Omarchy theme. " + back + " brings Potluck's own back.")
+		a.flash("The colors follow your Omarchy theme. " + back + " brings Border-line's own back.")
 	}
-	a.paint(a.colors())
+	a.paint(a.wantedTheme())
 	to := a.cfg.Theme
-	return a.remember(func(c *config.Choices) { c.Theme = to })
+	return a.forLater(func(c *config.Choices) { c.Theme = to })
 }
 
 // paint gives the window, its tiles and the CLIs in them the colors of t. What
@@ -127,8 +127,8 @@ func (c *chooser) write() error {
 	})
 }
 
-// remember keeps a choice for the windows after this one.
-func (a *App) remember(choice func(*config.Choices)) tea.Cmd {
+// forLater keeps a choice for the windows after this one.
+func (a *App) forLater(choice func(*config.Choices)) tea.Cmd {
 	a.chooser.add(choice)
 	return a.errands.do(func() tea.Msg {
 		if err := a.chooser.write(); err != nil {

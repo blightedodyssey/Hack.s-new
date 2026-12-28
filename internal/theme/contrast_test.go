@@ -113,8 +113,8 @@ func TestAgentsLookDifferent(t *testing.T) {
 	}
 	// A theme whose green is its blue.
 	th := themeOf(t, "1b1d2a c3c9e0 80a4f0 f07a8c 80a4f0 deb070 80a4f0 b090e4 52a6b4")
-	if a, c := th.Panes["antigravity"].Accent, th.Panes["chatgpt"].Accent; a != Hex("#80a4f0") || distance(a, c) < similar {
-		t.Errorf("Antigravity has %v and ChatGPT %v", a, c)
+	if a, c := th.Panes["antigravity"].Accent, th.Panes["codex"].Accent; a != Hex("#80a4f0") || distance(a, c) < similar {
+		t.Errorf("Antigravity has %v and Codex %v", a, c)
 	}
 }
 

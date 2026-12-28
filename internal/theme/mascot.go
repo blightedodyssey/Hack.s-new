@@ -32,10 +32,33 @@ const (
 
 func b(c color.Color, x, y, w, h int) Block { return Block{x * 2, y, w * 2, h, c} }
 
-// clayPot is a flowerpot with a sprout. It is Potluck's own character, so it
-// must not look like the mascot or logo of one of the tools.
+// borderPost is a striped post on a dashed line. It is Border-line's own
+// character, so it must not look like the mascot or logo of one of the tools.
+func borderPost() Art {
+	return post(Hex("#f1e7d6"), Hex("#b0607c"), Hex("#b3aa9b"), Hex("#211f1c"))
+}
+
+func postIn(p Pane) Art { return post(p.Text, p.Accent, p.Muted, p.Bg) }
+
+func post(cream, berry, line, eye color.Color) Art {
+	return Art{
+		Blocks: []Block{
+			{8, 0, 8, 1, berry}, {6, 1, 12, 1, berry}, {6, 2, 12, 3, cream},
+			{6, 5, 12, 1, berry}, {6, 6, 12, 1, cream}, {6, 7, 12, 1, berry},
+			{0, 8, 3, 1, line}, {5, 8, 14, 1, line}, {21, 8, 3, 1, line},
+		},
+		Eyes: []Block{{8, 2, 2, 2, eye}, {14, 2, 2, 2, eye}},
+	}
+}
+
+// BorderPostSmall is the same post on its line in three cells, for a window
+// without room for it.
+const BorderPostSmall = "▁▇▁"
+
+// clayPot is a flowerpot with a sprout, in a cream glaze. It stands for Claude
+// Code, and must not look like that tool's own mascot or logo.
 func clayPot() Art {
-	return pot(Hex("#d97757"), Hex("#e8916f"), Hex("#b85d3f"), Hex("#9dbb74"), Hex("#7d9a58"), Hex("#211f1c"))
+	return pot(Hex("#dcc6a4"), Hex("#efe2cb"), Hex("#b3966f"), Hex("#9dbb74"), Hex("#7d9a58"), Hex("#211f1c"))
 }
 
 func potIn(p Pane) Art {
@@ -54,16 +77,13 @@ func pot(clay, rim, foot, leaf, shade, eye color.Color) Art {
 	}
 }
 
-// ClayPotSmall is the same pot in three cells, for a window without room for it.
-const ClayPotSmall = "▜█▛"
-
-func chatgptMascot() Art {
-	return chatgpt(Hex("#f3f5f4"), Hex("#c4cbc8"), Hex("#3fd0a4"), Hex("#141515"))
+func codexMascot() Art {
+	return codex(Hex("#f3f5f4"), Hex("#c4cbc8"), Hex("#3fd0a4"), Hex("#141515"))
 }
 
-func chatgptIn(p Pane) Art { return chatgpt(p.Text, Mix(p.Text, p.Bg, 0.2), p.Accent, p.Bg) }
+func codexIn(p Pane) Art { return codex(p.Text, Mix(p.Text, p.Bg, 0.2), p.Accent, p.Bg) }
 
-func chatgpt(body, shade, light, eye color.Color) Art {
+func codex(body, shade, light, eye color.Color) Art {
 	return Art{
 		Blocks: []Block{
 			b(body, 3, 1, 6, 1), b(body, 2, 2, 8, 1), b(body, 1, 3, 10, 3),

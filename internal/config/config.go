@@ -1,4 +1,4 @@
-// Package config finds Potluck's folders and reads its settings.
+// Package config finds Border-line's folders and reads its settings.
 package config
 
 import (
@@ -87,7 +87,7 @@ func Path() string { return filepath.Join(dir("XDG_CONFIG_HOME", ".config"), "co
 func DataDir() string { return dir("XDG_DATA_HOME", filepath.Join(".local", "share")) }
 
 // Home is an error when there is no home folder. Without one, everything
-// Potluck and the tools save would end up in the project.
+// Border-line and the tools save would end up in the project.
 func Home() error {
 	if h := os.Getenv("HOME"); !filepath.IsAbs(h) {
 		return fmt.Errorf("there is no home folder: HOME is %q, and it has to be a full path", h)
@@ -199,7 +199,7 @@ func (c *Config) check(path string, rules []Rule) error {
 		t := c.Tools[r.Key]
 		if r.CLIOnly {
 			if t.View != "cli" {
-				return fmt.Errorf("%s: tools.%s.view can only be cli, because Potluck never drives this agent", path, r.Key)
+				return fmt.Errorf("%s: tools.%s.view can only be cli, because Border-line never drives this agent", path, r.Key)
 			}
 			if t.Model != "" || t.Mode != "" {
 				return fmt.Errorf("%s: set the model and mode of %s in its own CLI, not here", path, r.Key)
@@ -241,8 +241,9 @@ func Short(p string) string {
 // while it writes, so after that time something is wrong.
 var patience = 10 * time.Second
 
-// Locked runs a change to files that several Potluck commands could make at
-// the same time. The lock is on Potluck's data folder, so it leaves no file.
+// Locked runs a change to files that several Border-line commands could make at
+// the same time. The lock is on Border-line's data folder, so it leaves no
+// file.
 func Locked(change func() error) error {
 	if err := os.MkdirAll(DataDir(), 0o700); err != nil {
 		return err
@@ -258,7 +259,7 @@ func Locked(change func() error) error {
 		case err == nil:
 			return change()
 		case err == syscall.EWOULDBLOCK && time.Now().After(end):
-			return errors.New("another Potluck is writing its files, and does not get done with that")
+			return errors.New("another Border-line is writing its files, and does not get done with that")
 		case err != syscall.EWOULDBLOCK && err != syscall.EINTR:
 			return err
 		}
@@ -267,9 +268,9 @@ func Locked(change func() error) error {
 }
 
 // Unfinished is what the name of a file begins with until all of it is written.
-// Potluck deletes old ones, and another program can use the same folder. So it
-// is a name that nobody else gives.
-const Unfinished = ".potluck-unfinished-"
+// Border-line deletes old ones, and another program can use the same folder. So
+// it is a name that nobody else gives.
+const Unfinished = ".borderline-unfinished-"
 
 // ShortIn writes the home folder as ~ wherever a text names it.
 func ShortIn(text string) string {

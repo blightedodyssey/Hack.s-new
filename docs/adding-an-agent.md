@@ -7,24 +7,24 @@ This is enough for any tool that runs in a terminal.
 1. Add an entry to `All` in `internal/agents/agents.go`. The comments of `Agent` explain every field.
    - `Key`, `Name`, `Command`, `Args` and `Missing` are needed. Leave `Start` and `Modes` out.
    - `APIKeys` are the variables that would make the tool bill an API or cloud account. Look them up in its documentation. Nothing can check this list for you, and as long as one is missing, the promise that nobody is billed by surprise does not hold.
-   - `Tested` are the versions you tried Potluck with. `potluck status` then asks the tool for its own with `--version`, and tells people when theirs is older. Leave it out until you have tried the real tool.
-   - `Default: true` opens its tile for everyone who has no `tiles` in the settings. Without it, `potluck <key>` or `tiles` opens it.
+   - `Tested` are the versions you tried Border-line with. `borderline status` then asks the tool for its own with `--version`, and tells people when theirs is older. Leave it out until you have tried the real tool.
+   - `Default: true` opens its tile for everyone who has no `tiles` in the settings. Without it, `borderline <key>` or `tiles` opens it.
    - If the tool can hand its work to a background service that all its windows share, turn that off in `Args`, or with a variable in `Always`, which every start of a tool gets. Otherwise closing a tile can end work in other windows.
-   - `Inside` are the variables that the tool sets for the commands it starts, so that another one of it knows where it runs. Potluck removes them, because it can be started from such a command too.
+   - `Inside` are the variables that the tool sets for the commands it starts, so that another one of it knows where it runs. Border-line removes them, because it can be started from such a command too.
    - If the tool can say how it is doing with OSC 7501, its tile shows that. Should it need a variable to do so, put it in `Env`, which only its own screen gets.
    - Set `Login`, `Logout` and `Status` if the tool has such commands. `Status` must end with code 0 only when signed in.
    - `Servers` in `CLI` are the shared MCP servers. Turn them into options in `Args`, in a form that makes the tool ask before each use. If the tool takes none that way, set `Shared`, as Antigravity does. If it takes them, set `Has` too, so that a name is never used twice.
-   - Shared skills need nothing if the tool reads `~/.agents/skills`. If it doesn't, it needs a link to each skill, as Claude has: see `internal/skills/pool.go`, and `listSkills` in `cmd/potluck/share.go`.
+   - Shared skills need nothing if the tool reads `~/.agents/skills`. If it doesn't, it needs a link to each skill, as Claude Code has: see `internal/skills/pool.go`, and `listSkills` in `cmd/borderline/share.go`.
 2. Add its look to `Warm` in `internal/theme/theme.go` under the same key. A test asks for the entry. What it leaves out comes from the window, so you can start with `{}` and add:
    - `Glyph`, `Greeting`, the six colors from `Bg` to `Accent`, and a `Mascot` (see `mascot.go`)
    - `Touches`: small bright colors for lists and marks
    - `ANSI`: the sixteen colors its CLI draws with
-   - `Omarchy`: the color of an Omarchy theme that stands for it, such as `"green"`. Where that looks like the color of another agent, it gets one that is still free
+   - `Omarchy`: the color of an Omarchy theme that stands for it, such as `"green"`. Not red or yellow, because errors and warnings have those. Where it looks like the color of another agent, it gets one that is still free
    - `Drawn`: draws the mascot in the colors of an Omarchy theme
 3. Teach the stand-in to play it: its command in `Names` in `internal/fake/faketest/faketest.go`, and a color and a title in `internal/fake/screen.go`. If signing in works with other words than `login`, `login status` and `logout`, with or without `auth` before them, add them to `Main` in `internal/fake/fake.go`.
-4. Name it where people read: `usage` and the first comment in `cmd/potluck/main.go`, `README.md`, and the example in `docs/settings.md`. `internal/config/sample.toml` holds the same example with every setting switched off. `TestSample` compares the two, and has a list of the agents that needs the new one.
+4. Name it where people read: `usage` and the first comment in `cmd/borderline/main.go`, `README.md`, and the example in `docs/settings.md`. `internal/config/sample.toml` holds the same example with every setting switched off. `TestSample` compares the two, and has a list of the agents that needs the new one.
 
-It is now a tile, a command (`potluck <key>`), and a `[tools.<key>]` table in the settings. "Send to all" and hand-over use the clipboard for it.
+It is now a tile, a command (`borderline <key>`), and a `[tools.<key>]` table in the settings. "Send to all" and hand-over use the clipboard for it.
 
 ## With a built-in view
 
@@ -39,7 +39,7 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 - `Write` queues a message for the tool and never waits, so any of your functions may call it. The messages arrive in that order. If the tool no longer takes them, the pipe ends it, because it could not hear of a stop either.
 - `Events` and `Close` come from the pipe. It closes the events after `Exited`, and `Close` also ends everything the tool started.
 - Send events with `Emit`. It waits when the window is behind. The window asks for the `ID` between two events, so never hold a lock that `ID` needs while you call `Emit`.
-- The window calls your other functions from goroutines of their own. They can run at the same time as each other and as the two functions of `Listen`, so protect what they share. `SetMode`, `SetModel` and `Interrupt` can come before `Ready`. They may wait for a lock that is held during `Emit`, as `change` in the Claude adapter does to send the beginning and the end of a turn in the right order.
+- The window calls your other functions from goroutines of their own. They can run at the same time as each other and as the two functions of `Listen`, so protect what they share. `SetMode`, `SetModel` and `Interrupt` can come before `Ready`. They may wait for a lock that is held during `Emit`, as `change` in the Claude Code adapter does to send the beginning and the end of a turn in the right order.
 - Return `provider.ErrSignedOut` from `Start` if you can tell that early.
 - Open the conversation `Options.Resume`. If it is gone, start a new one and say so with a `Notice`. With `Latest` and no `Resume`, open the newest one in this folder, if the tool can look that up.
 
@@ -85,5 +85,5 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 - Copy the option checks too (`refused` in `fake.go`): a stand-in that takes everything hides mistakes.
 - `go test ./internal/agents` then checks the promises above with every adapter in the list. It finds the new one by itself.
 - Copy the tests of an existing adapter for what is special about the tool: streaming, its kinds of approval, broken messages.
-- The tests in `cmd/potluck` always open the same three agents, so a new one does not change them. Only `TestNoSettings` opens every agent with `Default`.
+- The tests in `cmd/borderline` always open the same three agents, so a new one does not change them. Only `TestNoSettings` opens every agent with `Default`.
 - `internal/agents/real_test.go` asks the real tool about the options in the list. Add a check of the options that `Start` uses.

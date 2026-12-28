@@ -31,7 +31,7 @@ type Pane struct {
 	// that isn't ours. Without it, the mascot keeps its own colors.
 	Drawn func(Pane) Art
 	// Omarchy names the color of an Omarchy theme that stands for this agent
-	// when Potluck follows that theme, such as "green".
+	// when Border-line follows that theme, such as "green". It is one of names.
 	Omarchy string
 	// ANSI is the 16-color palette given to a real CLI in this pane, so
 	// anything it draws with the terminal's own colors matches the pane.
@@ -76,34 +76,35 @@ func palette(hex ...string) (p [16]color.Color) {
 	return p
 }
 
-// Warm is the default look: charcoal and clay, with a theme for each pane.
+// Warm is the default look: charcoal and cream, with a theme for each pane. A
+// test checks that its colors can be read and told apart.
 func Warm() Theme {
 	t := Theme{
 		Bg: Hex("#211f1c"), BgHi: Hex("#2b2925"), Edge: Hex("#4a463f"),
 		Text: Hex("#f4efe4"), Muted: Hex("#b3aa9b"),
-		Accent: Hex("#d97757"), Good: Hex("#a3b88c"), Bad: Hex("#e58a7b"), Warn: Hex("#e3b866"),
-		Mascot: clayPot(),
-		ANSI: palette("#211f1c", "#e58a7b", "#a3b88c", "#e3b866", "#8fb4cf", "#c9a0b8", "#94bdb0", "#d9cfc0",
+		Accent: Hex("#d68aa3"), Good: Hex("#a3b88c"), Bad: Hex("#ee7b6b"), Warn: Hex("#ecc252"),
+		Mascot: borderPost(),
+		ANSI: palette("#211f1c", "#ee7b6b", "#a3b88c", "#ecc252", "#8fb4cf", "#c9a0b8", "#94bdb0", "#d9cfc0",
 			"#7d6f63", "#f0a596", "#bccfa6", "#f0cd87", "#adcbe0", "#dcb9cd", "#b1d3c8", "#f4efe4"),
 	}
 	t.Panes = map[string]Pane{
 		"claude": {
-			Name: "Claude", Glyph: "✻", Greeting: "What are we making?",
-			Omarchy: "orange",
+			Name: "Claude Code", Glyph: "◆", Greeting: "What shall we grow?",
+			Omarchy: "magenta", // yellow is also what warnings have there
 			Bg:      Hex("#2b2723"), BgHi: Hex("#38322c"), Edge: Hex("#5a4a40"),
-			Text: Hex("#f4efe4"), Muted: Hex("#bcab9b"), Accent: Hex("#e58c6d"),
-			Touches: []color.Color{Hex("#d97757"), Hex("#e3b866"), Hex("#a3b88c")},
+			Text: Hex("#f4efe4"), Muted: Hex("#bcab9b"), Accent: Hex("#dbb592"),
+			Touches: []color.Color{Hex("#dbb592"), Hex("#ecc252"), Hex("#a3b88c")},
 			Mascot:  clayPot(), Drawn: potIn,
-			ANSI: palette("#2b2723", "#e58a7b", "#a3b88c", "#e3b866", "#8fb4cf", "#c9a0b8", "#94bdb0", "#d9cfc0",
+			ANSI: palette("#2b2723", "#ee7b6b", "#a3b88c", "#ecc252", "#8fb4cf", "#c9a0b8", "#94bdb0", "#d9cfc0",
 				"#7d6f63", "#f0a596", "#bccfa6", "#f0cd87", "#adcbe0", "#dcb9cd", "#b1d3c8", "#f4efe4"),
 		},
-		"chatgpt": {
-			Name: "ChatGPT", Glyph: "●", Greeting: "Ready when you are.",
+		"codex": {
+			Name: "Codex", Glyph: "●", Greeting: "Ready when you are.",
 			Omarchy: "green",
 			Bg:      Hex("#141515"), BgHi: Hex("#212424"), Edge: Hex("#3d4240"),
 			Text: Hex("#f3f5f4"), Muted: Hex("#a9b0ad"), Accent: Hex("#3fd0a4"),
 			Touches: []color.Color{Hex("#3fd0a4"), Hex("#f3f5f4"), Hex("#c4cbc8")},
-			Mascot:  chatgptMascot(), Drawn: chatgptIn,
+			Mascot:  codexMascot(), Drawn: codexIn,
 			ANSI: palette("#141515", "#f08a80", "#3fd0a4", "#e6c46a", "#7fb3e6", "#c3a3e0", "#6fd3d0", "#c4cbc8",
 				"#6c7471", "#f7aaa2", "#7ce3c3", "#f0d68f", "#a6cbf0", "#d7c0ec", "#9be5e2", "#f3f5f4"),
 		},
@@ -126,7 +127,7 @@ func Warm() Theme {
 func (t Theme) Pane(key, name string) Pane {
 	p := t.Panes[key]
 	p.Name = cmp.Or(p.Name, name)
-	p.Glyph = cmp.Or(p.Glyph, "◆")
+	p.Glyph = cmp.Or(p.Glyph, "◇")
 	p.Greeting = cmp.Or(p.Greeting, "Hello.")
 	p.Bg, p.BgHi, p.Edge = cmp.Or(p.Bg, t.Bg), cmp.Or(p.BgHi, t.BgHi), cmp.Or(p.Edge, t.Edge)
 	p.Text, p.Muted, p.Accent = cmp.Or(p.Text, t.Text), cmp.Or(p.Muted, t.Muted), cmp.Or(p.Accent, t.Accent)
@@ -165,7 +166,7 @@ func Omarchy(path string) (Theme, bool) {
 }
 
 // read returns what a file says. Something else in its place, such as a pipe,
-// could keep Potluck waiting forever.
+// could keep Border-line waiting forever.
 func read(path string) (string, error) {
 	fi, err := os.Stat(path)
 	if err == nil && (!fi.Mode().IsRegular() || fi.Size() > 1<<20) {
@@ -307,7 +308,7 @@ func omarchy(text string) (Theme, bool) {
 		}
 		t.Panes[k] = p
 	}
-	t.Mascot = potIn(t.Pane("", ""))
+	t.Mascot = postIn(t.Pane("", ""))
 	return t, true
 }
 

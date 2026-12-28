@@ -5,15 +5,15 @@ import (
 	"testing"
 )
 
-// The tile may not say that ChatGPT asks first while it works on in auto.
-func TestChatGPTAsksFirstWhenItIsTrue(t *testing.T) {
+// The tile may not say that Codex asks first while it works on in auto.
+func TestCodexAsksFirstWhenItIsTrue(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(200, 50)
-	s.wait("What are we making?", "5h 31%")
+	s.wait("What shall we grow?", "5h 31%")
 	s.leader("2")
-	s.wait("ChatGPT ›")
+	s.wait("Codex ›")
 	s.leader("o")
-	s.wait("Let ChatGPT work without asking you?")
+	s.wait("Let Codex work without asking you?")
 	s.Press("2", "enter")
 	s.wait("built-in view · auto")
 	s.say("slow")
@@ -33,13 +33,13 @@ func TestChatGPTAsksFirstWhenItIsTrue(t *testing.T) {
 	s.quit()
 }
 
-// What ChatGPT begins by itself is work that can be seen and stopped.
-func TestChatGPTGoesOnByItself(t *testing.T) {
+// What Codex begins by itself is work that can be seen and stopped.
+func TestCodexGoesOnByItself(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(200, 50)
-	s.wait("What are we making?", "5h 31%")
+	s.wait("What shall we grow?", "5h 31%")
 	s.leader("2")
-	s.wait("ChatGPT ›")
+	s.wait("Codex ›")
 	s.say("background")
 	s.wait("I will go on in the background.", "Working on it.", "Esc stops")
 	s.Press("esc")

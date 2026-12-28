@@ -33,7 +33,7 @@ func TestChoices(t *testing.T) {
 			t.Fatal(err)
 		}
 		c, err := set.Chosen()
-		if c.Theme != "own" || (err != nil) != broken || broken && !strings.Contains(err.Error(), "~/.local/share/potluck/choices.json") {
+		if c.Theme != "own" || (err != nil) != broken || broken && !strings.Contains(err.Error(), "~/.local/share/borderline/choices.json") {
 			t.Errorf("%s: %q %v", text, c.Theme, err)
 		}
 	}

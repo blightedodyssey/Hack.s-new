@@ -136,7 +136,7 @@ func TestOwnColors(t *testing.T) {
 	}
 	b.shows("No Omarchy theme can be read here")
 	b.opt.Desktop = &light
-	b.paint(b.colors())
+	b.paint(b.wantedTheme())
 	at := func(step, theme string, bg color.Color) {
 		t.Helper()
 		b.screen()
