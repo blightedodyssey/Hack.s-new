@@ -201,9 +201,7 @@ func (a *App) shared(p *pane) []mcp.Server {
 	}
 	for _, m := range missing {
 		p.sayOnce(m)
-	}
-	if p.cli && missing != nil { // where the conversation does not show
-		a.flash(strings.Join(missing, " "))
+		a.cover(p, m)
 	}
 	return on
 }
@@ -679,7 +677,7 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 	s, g := p.sess, m.gift
 	if g == nil {
 		return func() tea.Msg {
-			if err := s.Send(m.text); err != nil {
+			if err := s.Send(m.text, ""); err != nil {
 				return noteMsg{p, "This was not sent: " + err.Error(), true}
 			}
 			return nil
@@ -700,7 +698,7 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 		if err != nil || !now.finish() {
 			return notGivenMsg{p, now, m, placed, err}
 		}
-		if err := s.Send(m.text + "\n\n" + g.words(placed)); err != nil {
+		if err := s.Send(m.text, g.words(placed)); err != nil {
 			return noteMsg{p, "This was not sent: " + err.Error(), true}
 		}
 		switch {
@@ -780,7 +778,7 @@ func (a *App) exited(p *pane, why string) tea.Cmd {
 	}
 	if !p.wasReady && p.noSession(why) {
 		p.id = ""
-		p.say(p.Name + " could not find the earlier conversation, so this is a new one.")
+		a.inform(p, p.Name+" could not find the earlier conversation, so this is a new one.", false)
 		return a.start(p)
 	}
 	p.state, p.why = ended, why

@@ -54,7 +54,7 @@ func (r repo) snapshot(like string) (snapshot, error) {
 	}
 	s.tree = strings.TrimSpace(out)
 	if r.copy {
-		err = r.ignored(&s)
+		err = r.ignored(&s, files)
 	}
 	return s, err
 }
@@ -189,12 +189,23 @@ func (r repo) align(like string) ([]entry, error) {
 		return nil, err
 	}
 	var assumed, skipped []string
+	unknown := ""
 	for _, f := range files {
 		if strings.ToLower(f.flag) == f.flag {
 			assumed = append(assumed, f.path)
 		}
 		if strings.ToUpper(f.flag) == "S" {
 			skipped = append(skipped, f.path)
+		} else {
+			unknown += f.line + "\x00"
+		}
+	}
+	if r.filtered && unknown != "" {
+		// What the agent has added went through the filters, and can be less than
+		// the file holds. Written like this, the index has no time and size of a
+		// file, so git doesn't take one for unchanged without reading it.
+		if _, err := r.do(unknown, "update-index", "-z", "--index-info"); err != nil {
+			return nil, err
 		}
 	}
 	if len(skipped) > 0 {
@@ -226,6 +237,7 @@ type entry struct {
 	flag string // H, or S for skip-worktree, in small letters for assume-unchanged
 	mode string
 	path string
+	line string // as update-index takes it
 }
 
 func (r repo) tracked() ([]entry, error) {
@@ -237,7 +249,7 @@ func (r repo) tracked() ([]entry, error) {
 	for l := range strings.SplitSeq(out, "\x00") {
 		about, p, _ := strings.Cut(l, "\t")
 		if f := strings.Fields(about); len(f) == 4 {
-			list = append(list, entry{flag: f[0], mode: f[1], path: p})
+			list = append(list, entry{flag: f[0], mode: f[1], path: p, line: strings.Join(f[1:], " ") + "\t" + p})
 		}
 	}
 	return list, nil
@@ -324,16 +336,26 @@ func holds(dir string) bool {
 }
 
 // ignored adds the files and folders that git ignores and that are not in the
-// index. A folder that is ignored as a whole ends with a slash.
-func (r repo) ignored(s *snapshot) error {
+// index, which holds files. A folder that is ignored as a whole ends with a
+// slash.
+func (r repo) ignored(s *snapshot, files []entry) error {
+	own := map[string]bool{}
+	for _, f := range files {
+		// These two only keep an empty folder there.
+		if name := path.Base(f.path); name != ".gitkeep" && name != ".gitignore" {
+			for d := range parents(f.path) {
+				own[d] = true
+			}
+		}
+	}
 	out, unread, err := r.look("ls-files", "-o", "-i", "--exclude-standard", "--directory", "--no-empty-directory", "-z")
 	for p := range strings.SplitSeq(out, "\x00") {
-		if p != "" && !within(strings.TrimSuffix(p, "/"), s.nested) && !rebuildable(p) {
+		if p != "" && !within(strings.TrimSuffix(p, "/"), s.nested) && !rebuildable(p, own) {
 			s.ignored = append(s.ignored, p)
 		}
 	}
 	for _, p := range unread {
-		if !within(p, s.unread) && !rebuildable(p+"/") {
+		if !within(p, s.unread) && !rebuildable(p+"/", own) {
 			s.unread = append(s.unread, p)
 		}
 	}
@@ -341,17 +363,22 @@ func (r repo) ignored(s *snapshot) error {
 }
 
 // rebuildable reports whether a path is something tools make again by
-// themselves. The names are only looked at for what git ignores already.
-func rebuildable(p string) bool {
-	parts := strings.Split(p, "/")
-	for _, dir := range parts[:len(parts)-1] {
-		switch dir {
+// themselves. The names are only looked at for what git ignores already. own
+// are the folders with files of the project. One of those is not only a tool's,
+// whatever its name is.
+func rebuildable(p string, own map[string]bool) bool {
+	for dir := range parents(p) {
+		if own[dir] {
+			continue
+		}
+		switch path.Base(dir) {
 		case "node_modules", "target", "dist", "build", "out", ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache",
 			".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".gradle", ".cache":
 			return true
 		}
 	}
-	switch name := parts[len(parts)-1]; path.Ext(name) {
+	name := p[strings.LastIndex(p, "/")+1:]
+	switch path.Ext(name) {
 	case ".pyc", ".o", ".class", ".tsbuildinfo":
 		return true
 	default:

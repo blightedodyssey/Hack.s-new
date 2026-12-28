@@ -40,7 +40,7 @@ func TestSignedOut(t *testing.T) {
 	faketest.Next[provider.SignedOut](t, r)
 
 	r = open(t, provider.Options{})
-	_ = r.Send("signout")
+	_ = r.Send("signout", "")
 	if s := faketest.Next[provider.SignedOut](t, r); s.Reason != "Not logged in" {
 		t.Errorf("%+v", s)
 	}

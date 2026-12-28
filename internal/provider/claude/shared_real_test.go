@@ -88,7 +88,7 @@ func TestRealSharedServerAtAnAddress(t *testing.T) {
 		line{call: "mcp__notes__write_note", args: map[string]any{"text": "hello"}})
 	said := ""
 	for range 3 { // each turn tells how the servers are
-		if err := r.Send("write it"); err != nil {
+		if err := r.Send("write it", ""); err != nil {
 			t.Fatal(err)
 		}
 		faketest.Until(t, r, "the end of the turn", func(e provider.Event) bool {
@@ -199,7 +199,7 @@ func probes(t *testing.T, o provider.Options, m *model, forms []string, how stri
 	r := open(t, o)
 	m.will(lines...)
 	for _, text := range typed {
-		if err := r.Send(text); err != nil {
+		if err := r.Send(text, ""); err != nil {
 			t.Fatal(err)
 		}
 		faketest.Until(t, r, "the end", func(e provider.Event) bool {

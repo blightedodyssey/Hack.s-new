@@ -47,11 +47,18 @@ func (s *Session) change(do func(*work), end provider.TurnEnded) bool {
 }
 
 // Send gives Claude a prompt. The prompt has an id, so the result can name it.
-func (s *Session) Send(text string) error {
+// Claude Code reads the files that a prompt names with @ and adds them, without
+// a question. It only looks for names in the last part, so what others wrote is
+// a part of its own before that.
+func (s *Session) Send(text, others string) error {
+	var content any = text
+	if others != "" {
+		content = []any{map[string]any{"type": "text", "text": others}, map[string]any{"type": "text", "text": text}}
+	}
 	id := NewID()
 	s.tasks.stopping(false)
 	s.change(func(w *work) { w.prompts = append(w.prompts, id) }, provider.TurnEnded{})
-	err := s.p.Write(map[string]any{"type": "user", "uuid": id, "message": map[string]any{"role": "user", "content": text}})
+	err := s.p.Write(map[string]any{"type": "user", "uuid": id, "message": map[string]any{"role": "user", "content": content}})
 	if err != nil {
 		s.change(func(w *work) { w.forget([]string{id}) }, provider.TurnEnded{Err: err.Error()})
 	}

@@ -132,11 +132,11 @@ func (s *Session) replyLater(items []provider.QuestionItem, answers map[string][
 	thread, turn := s.thread, s.turns[s.thread]
 	s.mu.Unlock()
 	if turn == "" {
-		return s.Send(text)
+		return s.Send(text, "")
 	}
 	return s.call("turn/steer", map[string]any{"threadId": thread, "expectedTurnId": turn, "input": input(text)}, func(_ json.RawMessage, e string) {
 		if e != "" {
-			_ = s.Send(text) // the turn ended in this moment
+			_ = s.Send(text, "") // the turn ended in this moment
 		}
 	})
 }

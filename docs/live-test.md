@@ -16,7 +16,7 @@ It starts with what is known to be missing or weak. Then come installing, a test
 
 **Work that can get lost or stay behind**
 
-- The folders `build`, `out`, `dist` and `.cache` in a copy are deleted with it without a question when git ignores them. The other ignored files are asked about.
+- The folders `build`, `out`, `dist`, `target` and `.cache` in a copy are deleted with it without a question when git ignores them and the project has no files of its own in them, other than `.gitkeep` and `.gitignore`. The other ignored files are asked about.
 - Nothing mentions what an agent put into `git stash`. It is in your own `git stash list`.
 - Commits that an agent replaced itself, by amending or with a rebase, are not noticed when its copy is deleted.
 - What an agent puts into a submodule is named, but stays in the copy.
@@ -24,12 +24,17 @@ It starts with what is known to be missing or weak. Then come installing, a test
 
 **Weak spots**
 
-- When harness itself was killed, it finds what an agent had started by a mark in the program's environment. A few servers hide theirs, such as Redis, PostgreSQL and nginx. These go on running then.
+- When harness itself was killed, it finds what an agent had started by a mark in the program's environment. A few servers hide theirs, such as Redis and nginx. These go on running then, and also when a tile closes.
+- The built-in view has no place for a password. A command that asks for one, such as `sudo` or `ssh`, fails at once. The agent hears why.
+- Another Claude Code session on your computer can write to the one in a tile, and so begin a turn there. That is a feature of Claude Code, and harness leaves it on.
+- When you paste another agent's work into Claude Code's own CLI, it takes a name after an `@` in that text as a file to read. Codex's own CLI takes a name after a `$` as a skill to load. The built-in views do neither.
 - Codex can't end a command that it left running. To end one, harness starts Codex again with the same conversation.
 - There is one tile for each agent. Two Claude tiles in one window are not possible.
 - harness depends on the way the official tools talk to it. An update of one of them can break its tile. `HARNESS_REAL_TOOLS`, below, shows that without an account.
 
 ## Install
+
+Other programs are called harness too. If `~/.local/bin/harness`, `~/.config/harness` or `~/.local/share/harness` is there before you install this one for the first time, stop here. They would get in each other's way.
 
 In the folder where you keep the project, such as `~/.agentop/harness`:
 
@@ -112,6 +117,10 @@ Start with [architecture.md](architecture.md). The parts where a mistake would h
 1. `harness clean` removes the agents' copies. It asks before it deletes work you have not put into your folder.
 2. If you ran `harness setup`: run `harness setup --undo`. It shows what it takes out of your two Omarchy files. Backups of them are next to them, with `harness-backup` in the name.
 3. `harness skills` and `harness mcp` list what is shared. Take out each with `harness skills remove NAME` and `harness mcp remove NAME`, and say yes to the change of Antigravity's settings. A backup of those is next to them. Do this before the next step, because afterwards nothing knows any more what harness added.
-4. Delete `~/.local/bin/harness`, `~/.config/harness` and `~/.local/share/harness`.
+4. Delete what is left of harness, and nothing else. Another program with this name can keep its own things in the same folders, also its sign-ins. [settings.md](settings.md) says what each of these is:
+   - `~/.local/bin/harness`
+   - in `~/.config/harness`: `config.toml` and `mcp.json`
+   - in `~/.local/share/harness`: `sessions`, `worktrees`, `servers`, `removed-skills`, `to-read`, `skills.json`, `antigravity-servers.json` and `trusted.json`
+   - these two folders, if they are empty then
 
 Your sign-ins belong to the official tools and stay as they are.

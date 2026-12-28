@@ -502,17 +502,14 @@ func TestQuestionsInASmallWindow(t *testing.T) {
 		for i := range 40 {
 			b.put(p.tree.Path, "file"+string(rune('a'+i%26))+strings.Repeat("x", i/26), "x\n")
 		}
-		for _, k := range []string{"k", "x"} {
-			b.keys("ctrl+]", k)
-			for l := range strings.Lines(b.screen()) {
-				if strings.Contains(l, "PgUp PgDn  ") && strings.Contains(l, "Claude's") {
-					t.Errorf("%v: the mark is over the title: %s", size, l)
-				}
-			}
+		for _, k := range [][2]string{{"k", "Put Claude's changes into ~/project?"}, {"x", "Take Claude's last changes back out of ~/project?"}} {
+			b.keys("ctrl+]", k[0])
 			b.shows("PgUp PgDn  ")
 			words := strings.FieldsFunc(b.screen(), func(r rune) bool { return strings.ContainsRune(" \n│╭╮╰╯─", r) })
-			if s := strings.Join(words, " "); !strings.Contains(s, "If any part does not fit, nothing is written.") {
-				t.Errorf("%v: the promise is cut off:\n%s", size, b.screen())
+			for _, x := range []string{k[1], "If any part does not fit, nothing is written."} {
+				if !strings.Contains(strings.Join(words, " "), x) {
+					t.Errorf("%v: %q is cut off:\n%s", size, x, b.screen())
+				}
 			}
 			b.agree()
 		}

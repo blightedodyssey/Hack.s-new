@@ -3,6 +3,7 @@
 package session
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -159,12 +160,22 @@ func Load(id string) (*Session, error) {
 	}
 	// The number first: a newer format can differ in everything else.
 	var v struct{ Version int }
-	if err := json.Unmarshal(b, &v); err == nil && v.Version > version {
+	if err := json.Unmarshal(b, &v); err != nil {
+		return nil, fmt.Errorf("the file is damaged: %w", err)
+	}
+	if v.Version > version {
 		return nil, errors.New("it was saved by a newer version of harness. Update harness to open it")
 	}
 	var s Session
 	if err := json.Unmarshal(b, &s); err != nil {
 		return nil, fmt.Errorf("the file is damaged: %w", err)
+	}
+	// What is not read here would be gone with the next save. A harness from
+	// another branch can write such a file, with a number that is not newer.
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if err := d.Decode(new(Session)); err != nil && v.Version > 0 {
+		return nil, fmt.Errorf("another version of harness saved it, with something that this one would lose (%w). Open it with that version", err)
 	}
 	if s.Dir == "" {
 		return nil, errors.New("the file is damaged: it names no folder")
@@ -236,8 +247,27 @@ func List() ([]*Session, []Bad) {
 	return out, bad
 }
 
-// Others returns the sessions that other windows have open. Which ones are
-// open comes first, because reading every session can take a while.
+// glance reads as much of a session as it can, also of one that Load does not
+// open. It is only for looking at. Of a file that was cut off it only finds the
+// folder, and it says so.
+func glance(id string) (s *Session, whole bool) {
+	b, _ := os.ReadFile(path(id))
+	s = &Session{}
+	_, cut := errors.AsType[*json.SyntaxError](json.Unmarshal(b, s))
+	if m := ofDir.FindSubmatch(b); cut && m != nil {
+		_ = json.Unmarshal(m[1], &s.Dir)
+	}
+	s.ID = id
+	return s, !cut
+}
+
+// ofDir finds the folder in the file of a session. It comes before all text
+// that somebody wrote.
+var ofDir = regexp.MustCompile(`"dir":("(?:[^"\\]|\\.)*")`)
+
+// Others returns the sessions that other windows have open, which can be of
+// another version of harness. Which ones are open comes first, because reading
+// every session can take a while.
 func Others(mine string) []*Session {
 	ids, _ := saved()
 	var out []*Session
@@ -247,27 +277,26 @@ func Others(mine string) []*Session {
 		}
 		held, err := Lock(id)
 		held.Release()
-		if !errors.Is(err, ErrOpen) {
-			continue
-		}
-		if s, err := Load(id); err == nil {
+		if errors.Is(err, ErrOpen) {
+			s, _ := glance(id)
 			out = append(out, s)
 		}
 	}
 	return out
 }
 
-// Latest returns the newest session for a folder that has something to come
-// back to, or nil. It reads no more files than it has to, because there can be
-// hundreds of long ones.
-func Latest(dir string) *Session {
+// Latest returns the id of the newest session for a folder that has something
+// to come back to, or "". When Load does not open that one, the person has to
+// know, and not get an older one instead. It reads no more files than it has
+// to, because there can be hundreds of long ones.
+func Latest(dir string) string {
 	ids, _ := saved()
 	for _, id := range ids {
-		if s, err := Load(id); err == nil && s.Dir == dir && s.Worth() {
-			return s
+		if s, whole := glance(id); s.Dir == dir && (!whole || s.Worth()) {
+			return id
 		}
 	}
-	return nil
+	return ""
 }
 
 // Tidy removes what is left of windows that were killed: files that were only

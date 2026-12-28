@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -137,7 +139,15 @@ func real(t *testing.T, o provider.Options, settings ...string) run {
 	if _, err := exec.LookPath(o.Command); err != nil {
 		t.Skip("codex is not installed")
 	}
-	srv := httptest.NewServer(http.HandlerFunc(model))
+	r := run{dir: t.TempDir(), heard: &atomic.Value{}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodPost {
+			b, _ := io.ReadAll(req.Body)
+			r.heard.Store(string(b))
+			req.Body = io.NopCloser(bytes.NewReader(b))
+		}
+		model(w, req)
+	}))
 	t.Cleanup(srv.Close)
 	home := t.TempDir()
 	config := `model = "gpt-5.5"
@@ -156,7 +166,6 @@ plugins = false
 	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r := run{dir: t.TempDir()}
 	o.Dir = r.dir
 	o.Env = append([]string{"HOME=" + home, "CODEX_HOME=" + home, "PATH=" + os.Getenv("PATH"), "TMPDIR=" + t.TempDir(), "LANG=C.UTF-8"}, o.Env...)
 	s, err := Start(o)

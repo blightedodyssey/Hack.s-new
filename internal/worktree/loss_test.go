@@ -165,12 +165,27 @@ func TestIgnoredFilesCount(t *testing.T) {
 	}
 }
 
+// A folder can have the name of one that tools make, and be the project's own.
+func TestIgnoredFilesBesideTheProjects(t *testing.T) {
+	t.Parallel()
+	root := project(t, "build/config.yml", "x\n", "dist/.gitkeep", "", "used/out/.gitignore", "*\n!.gitignore\n")
+	put(t, root, ".gitignore", "build/*\n!build/config.yml\ndist/*\n!dist/.gitkeep\n")
+	commitAll(t, root)
+	tr := create(t, root, "claude")
+	for _, n := range []string{"build/release.sh", "build/deep/x", "build/node_modules/a.js", "build/a.o", "dist/app.js", "used/out/app.js"} {
+		put(t, tr.Path, n, "x\n")
+	}
+	if l := tr.Loss(); list(l.Ignored) != "build/deep/|build/release.sh" {
+		t.Errorf("%v", l.Ignored)
+	}
+}
+
 // What can't be read may be work. git goes on as if it was not there.
 func TestFoldersThatCannotBeRead(t *testing.T) {
 	t.Parallel()
 	asOwner(t, func(t *testing.T) {
-		root := project(t, "half/tracked", "x\n", "half/below/tracked", "x\n", "names only/tracked", "x\n")
-		put(t, root, ".gitignore", "notes/\nnode_modules/\n")
+		root := project(t, "half/tracked", "x\n", "half/below/tracked", "x\n", "names only/tracked", "x\n", "build/config.yml", "x\n")
+		put(t, root, ".gitignore", "notes/\nnode_modules/\nbuild/*\n!build/config.yml\n")
 		commitAll(t, root)
 		mine := filepath.Join(root, "mine/data")
 		put(t, mine, "x", "x\n")
@@ -185,7 +200,7 @@ func TestFoldersThatCannotBeRead(t *testing.T) {
 		}
 		put(t, tr.Path, "names only/tracked", "hours of work\n")
 		_ = os.Chmod(filepath.Join(tr.Path, "names only"), 0o444)
-		names := []string{"half", "new\nline", "notes/deep", "used/node_modules"}
+		names := []string{"half", "new\nline", "notes/deep", "used/node_modules", "build/ours"}
 		for _, n := range names {
 			put(t, tr.Path, n+"/plan.txt", "hours of work\n")
 		}
@@ -194,7 +209,7 @@ func TestFoldersThatCannotBeRead(t *testing.T) {
 			for _, n := range names {
 				_ = os.Chmod(filepath.Join(tr.Path, n), mode)
 			}
-			if c := changes(t, tr); list(c.Files) != "M a.txt" || list(c.Unread) != "half|names only|new\nline|notes/deep" {
+			if c := changes(t, tr); list(c.Files) != "M a.txt" || list(c.Unread) != "half|names only|new\nline|notes/deep|build/ours" {
 				t.Errorf("%v: files %v, can't be read %v", mode, c.Files, c.Unread)
 			}
 			if err := tr.Remove(Loss{}); !isLoss(err) || !strings.HasPrefix(err.Error(), "1 changed file, half (can't be read), ") || !tr.Exists() {

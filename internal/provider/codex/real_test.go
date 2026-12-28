@@ -50,7 +50,7 @@ func patch(lines ...string) say {
 // does lets the model do something, and gives every approval the same answer.
 func (r run) does(t *testing.T, d provider.Decision, steps ...say) (asked []provider.Approval, done []provider.ToolDone) {
 	t.Helper()
-	if err := r.Send(plan(steps...)); err != nil {
+	if err := r.Send(plan(steps...), ""); err != nil {
 		t.Fatal(err)
 	}
 	faketest.Until(t, r, "the end of the turn", func(e provider.Event) bool {
@@ -91,7 +91,7 @@ func TestRealKilledHarness(t *testing.T) {
 	testkit.Killed(t, "sleep 303.8", func() {
 		r := real(t, provider.Options{Mode: provider.Auto})
 		faketest.Next[provider.Ready](t, r)
-		_ = r.Send(plan(shell("sleep 303.8", false)))
+		_ = r.Send(plan(shell("sleep 303.8", false)), "")
 		r.end(t)
 	})
 }
@@ -164,7 +164,7 @@ func TestRealPolicies(t *testing.T) {
 
 	t.Run("asks about what is typed into a shell", func(t *testing.T) {
 		r := start(t, provider.Options{Mode: provider.Ask})
-		_ = r.Send(plan(bash(true), typing))
+		_ = r.Send(plan(bash(true), typing), "")
 		_ = r.Approve(faketest.Next[provider.Approval](t, r).ID, provider.AllowSession)
 		a := faketest.Next[provider.Approval](t, r)
 		if a.Question != "Send this to a running command?" || !strings.Contains(a.Subject, "echo two >> notes.txt") {
@@ -187,7 +187,7 @@ func TestRealPolicies(t *testing.T) {
 
 	t.Run("a helper asks too", func(t *testing.T) {
 		r := start(t, provider.Options{Mode: provider.Ask})
-		_ = r.Send(plan(say{Tool: "spawn_agent", In: "multi_agent_v1", Args: map[string]any{"message": plan(patch("*** Add File: made", "+x"))}}))
+		_ = r.Send(plan(say{Tool: "spawn_agent", In: "multi_agent_v1", Args: map[string]any{"message": plan(patch("*** Add File: made", "+x"))}}), "")
 		a := faketest.Next[provider.Approval](t, r)
 		if a.Subject != "made (new)" || a.Diff != "+x" || a.Reason != "A helper agent asks for this." {
 			t.Errorf("%+v", a)
@@ -220,7 +220,7 @@ func TestRealPolicies(t *testing.T) {
 	t.Run("a stop ends the command once Codex starts again", func(t *testing.T) {
 		const command = "sleep 301.7"
 		r := start(t, provider.Options{Mode: provider.Auto})
-		_ = r.Send(plan(shell(command, false)))
+		_ = r.Send(plan(shell(command, false)), "")
 		faketest.Next[provider.ToolStarted](t, r)
 		_ = r.Interrupt()
 		faketest.Next[provider.Renew](t, r)
@@ -236,7 +236,7 @@ func TestRealPolicies(t *testing.T) {
 		for i := range 6 {
 			command := fmt.Sprintf("sleep 302.%d", i)
 			r := start(t, provider.Options{Mode: provider.Auto})
-			_ = r.Send(plan(shell(command, false)))
+			_ = r.Send(plan(shell(command, false)), "")
 			for !testkit.Running(command) {
 				time.Sleep(time.Millisecond)
 			}
@@ -280,12 +280,12 @@ func TestRealPolicies(t *testing.T) {
 		for limit := time.Now().Add(10 * time.Second); r.file("began") != "" && time.Now().Before(limit); time.Sleep(5 * time.Millisecond) {
 		}
 		message := plan(patch("*** Add File: made", "+x"))
-		_ = r.Send(message)
+		_ = r.Send(message, "")
 		close(sent)
 		faketest.Until(t, r, "question", func(e provider.Event) bool {
 			switch e := e.(type) {
 			case provider.Renew: // the command was still running, so the person was told to send it again
-				_ = r.Send(message)
+				_ = r.Send(message, "")
 			case provider.Approval:
 				_ = r.Approve(e.ID, provider.Deny)
 				return true
@@ -317,7 +317,7 @@ func TestRealPolicies(t *testing.T) {
 	t.Run("asks and goes on", func(t *testing.T) {
 		r := start(t, provider.Options{Mode: provider.Ask, Model: "gpt-6.2-sol"})
 		ask := say{Tool: "request_user_input_async", In: "functions", Args: map[string]any{"questions": []any{map[string]any{"title": "Which colour?", "options": []string{"Red", "Blue"}}}}}
-		_ = r.Send(plan(ask, say{Text: "Done.", Wait: 1000}))
+		_ = r.Send(plan(ask, say{Text: "Done.", Wait: 1000}), "")
 		q := faketest.Next[provider.Question](t, r)
 		if len(q.Items) != 1 || q.Items[0].Text != "Which colour?" || len(q.Items[0].Options) != 2 {
 			t.Errorf("%+v", q)
@@ -330,7 +330,7 @@ func TestRealPolicies(t *testing.T) {
 
 	t.Run("tells how full the conversation is", func(t *testing.T) {
 		r := start(t, provider.Options{Mode: provider.Ask})
-		_ = r.Send(plan(say{Text: "Done.", Used: 100000}))
+		_ = r.Send(plan(say{Text: "Done.", Used: 100000}), "")
 		c := faketest.Next[provider.Context](t, r)
 		if c.Used < 0.1 || c.Used > 0.9 {
 			t.Errorf("%+v", c)
@@ -351,7 +351,7 @@ func TestRealPolicies(t *testing.T) {
 
 	t.Run("a refused sign-in", func(t *testing.T) {
 		r := start(t, provider.Options{Mode: provider.Ask})
-		_ = r.Send(plan(say{Text: "no", Fail: 401}))
+		_ = r.Send(plan(say{Text: "no", Fail: 401}), "")
 		if ev, _ := r.end(t); find[provider.SignedOut](ev) == nil {
 			t.Errorf("%+v", ev)
 		}

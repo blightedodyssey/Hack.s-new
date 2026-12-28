@@ -444,17 +444,40 @@ func TestErrors(t *testing.T) {
 		{`{"message":"no","codexErrorInfo":{"httpConnectionFailed":{"httpStatusCode":403}}}`, []provider.Event{provider.TurnEnded{Err: "no"}}},
 	} {
 		w := wire(t, provider.Ask)
-		_ = w.Send("x")
+		_ = w.Send("x", "")
 		w.events()
 		w.hear(`{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"1","status":"failed","error":` + c.err + `}}}`)
 		w.expect(c.want...)
 	}
 	// Codex can also turn the prompt itself down.
 	w := wire(t, provider.Ask)
-	_ = w.Send("x")
+	_ = w.Send("x", "")
 	w.events()
 	w.hear(`{"id":1,"error":{"code":-32600,"message":"{\"detail\":\"Too long\"}"}}`)
 	w.expect(provider.TurnEnded{Err: "Too long"})
+	// Or what another agent wrote. Then the prompt that is about it must wait.
+	w = wire(t, provider.Ask)
+	_ = w.Send("x", "y")
+	w.events()
+	w.hear(`{"id":1,"error":{"code":-32600,"message":"No room"}}`)
+	w.expect(provider.TurnEnded{Err: "No room"})
+	if len(w.calls) > 0 {
+		t.Error("the prompt went out without what it is about")
+	}
+	w = wire(t, provider.Ask)
+	_ = w.Send("x", "y")
+	_ = w.Interrupt()
+	w.events()
+	w.hear(`{"id":1,"result":{}}`)
+	w.expect(provider.TurnEnded{Interrupted: true})
+	if len(w.calls) > 0 {
+		t.Error("the prompt went out after a stop")
+	}
+	w = wire(t, provider.Ask)
+	w.p.Close()
+	if err := w.Send("x", "y"); err != provider.ErrGone {
+		t.Error(err)
+	}
 }
 
 // A question of a helper is still open when the turn is over.
@@ -482,7 +505,7 @@ func TestQuestionsOutliveTheTurn(t *testing.T) {
 // and until the person says something new.
 func TestStop(t *testing.T) {
 	w := wire(t, provider.Ask)
-	_ = w.Send("x")
+	_ = w.Send("x", "")
 	w.sent()
 	_ = w.Interrupt()
 	w.hear(`{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t1"}}}`)
@@ -493,7 +516,7 @@ func TestStop(t *testing.T) {
 	w.hear(`{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t2","status":"interrupted"}}}`)
 	w.expect(provider.TurnStarted{}, provider.TurnEnded{Interrupted: true}, provider.TurnStarted{}, provider.TurnEnded{Interrupted: true})
 
-	_ = w.Send("y")
+	_ = w.Send("y", "")
 	w.sent()
 	w.hear(`{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t3"}}}
 		{"method":"turn/started","params":{"threadId":"helper","turn":{"id":"h1"}}}
@@ -647,7 +670,7 @@ func TestModelDuringATurn(t *testing.T) {
 	w := wire(t, provider.Ask)
 	_ = w.SetModel("one")
 	w.expect(provider.ModelChanged{Model: "one"})
-	_ = w.Send("x")
+	_ = w.Send("x", "")
 	_ = w.SetModel("two")
 	w.expect(provider.TurnStarted{}, provider.ModelChanged{Model: "two"}, provider.Notice{Text: "ChatGPT uses this model from your next message on."})
 }
@@ -659,7 +682,7 @@ func TestModeTakesEffect(t *testing.T) {
 	stopped := provider.Notice{Text: "ChatGPT went on by itself, and still in auto. It was stopped. From your next message on it asks first."}
 
 	w := wire(t, provider.Auto)
-	_ = w.Send("x")
+	_ = w.Send("x", "")
 	w.sent()
 	w.hear(`{"id":1,"result":{"turn":{"id":"t1"}}}
 		{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t1"}}}`)
@@ -676,7 +699,7 @@ func TestModeTakesEffect(t *testing.T) {
 	w.expect(provider.ModeChanged{Mode: provider.Ask}, provider.TurnEnded{Interrupted: true})
 
 	// Once a prompt has brought the change, Codex may go on by itself.
-	_ = w.Send("y")
+	_ = w.Send("y", "")
 	w.sent()
 	w.hear(`{"id":3,"result":{"turn":{"id":"t4"}}}
 		{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t4"}}}
@@ -705,7 +728,7 @@ func TestPromptMeetsATurn(t *testing.T) {
 	)
 	ask, auto := provider.ModeChanged{Mode: provider.Ask}, provider.ModeChanged{Mode: provider.Auto}
 	meet := func(t *testing.T, w *wired, turn string) (prompt string) {
-		_ = w.Send("x")
+		_ = w.Send("x", "")
 		prompt = w.sent()
 		w.hear(turn + "\n" + `{"id":1,"result":{"turn":{"id":"t1"}}}`)
 		return prompt
@@ -789,7 +812,7 @@ func TestNoConversation(t *testing.T) {
 	w.open(nil, "")
 	w.hear(`{"id":1,"result":{"thread":{}}}`)
 	w.expect(provider.Notice{Text: "Codex could not start a conversation: it did not name one", Bad: true})
-	if err := w.Send("hello"); err == nil {
+	if err := w.Send("hello", ""); err == nil {
 		t.Error("a prompt went nowhere without an error")
 	}
 	w.expect(provider.TurnStarted{}, provider.TurnEnded{Err: "Codex is not ready yet"})

@@ -92,6 +92,17 @@ func refused(name string, args []string) string {
 	return ""
 }
 
+// together joins the parts of a prompt. The last one is what the person wrote.
+// It comes first here, because the first word says what to do.
+func together(parts []any) string {
+	var out []string
+	for i := len(parts) - 1; i >= 0; i-- {
+		text, _ := parts[i].(obj)["text"].(string)
+		out = append(out, text)
+	}
+	return strings.Join(out, "\n\n")
+}
+
 // Main runs the stand-in and returns its exit code.
 func Main(args []string) int {
 	name := filepath.Base(args[0])

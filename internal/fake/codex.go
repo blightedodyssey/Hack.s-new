@@ -25,6 +25,7 @@ type codex struct {
 	auto    bool                         // Codex's own reviewer decides, not the person
 	loose   bool                         // the helper began in auto, and keeps that
 	tokens  int                          // in the conversation
+	added   []any                        // to the conversation, since the last prompt
 }
 
 const (
@@ -114,6 +115,8 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 			no(why)
 			return
 		}
+		in, _ := p["input"].([]any)
+		p["input"], c.added = append(c.added, in...), nil
 		if running != nil { // the prompt joins the turn that runs, which keeps its rules
 			running.said <- promptOf(p)
 			ok(obj{"turn": obj{"id": running.id, "status": "inProgress"}})
@@ -122,6 +125,18 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 		t := c.begin(thread)
 		ok(obj{"turn": obj{"id": t.id, "items": []obj{}, "status": "inProgress", "error": nil}})
 		go t.run(promptOf(p), t.play)
+	case "thread/inject_items":
+		items, _ := p["items"].([]any)
+		if len(items) == 0 {
+			no("items must not be empty")
+			return
+		}
+		for _, i := range items {
+			i, _ := i.(obj)
+			content, _ := i["content"].([]any)
+			c.added = append(c.added, content...)
+		}
+		ok(obj{})
 	case "turn/steer":
 		if why := running.not(p["expectedTurnId"], "steer"); why != "" {
 			no(why)
@@ -159,11 +174,7 @@ func (c *codex) follow(p obj, box any, boxes string) string {
 // promptOf is the text of a prompt.
 func promptOf(p obj) string {
 	in, _ := p["input"].([]any)
-	if len(in) == 0 {
-		return ""
-	}
-	text, _ := in[0].(obj)["text"].(string)
-	return text
+	return together(in)
 }
 
 // codexTurn is one turn, of the conversation or of a helper.

@@ -72,8 +72,14 @@ func TestOthers(t *testing.T) {
 		}
 		all = append(all, s)
 	}
-	if got := Others(all[0].ID); len(got) != 1 || got[0].Dir != "/home/me/app1" {
-		t.Errorf("%+v", got)
+	// The other window can be of a version that saves more.
+	for range 2 {
+		if got := Others(all[0].ID); len(got) != 1 || got[0].Dir != "/home/me/app1" {
+			t.Errorf("%+v", got)
+		}
+		if err := os.WriteFile(path(all[1].ID), fmt.Appendf(nil, `{"version": %d, "new": 1, "dir": "/home/me/app1"}`, version+1), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if again, err := Lock(all[2].ID); err != nil {
 		t.Errorf("looking kept a session that nobody has open: %v", err)

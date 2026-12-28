@@ -239,7 +239,7 @@ func TestRealContextIsFree(t *testing.T) {
 	}
 	faketest.Next[provider.Ready](t, r)
 	m.will(step(100_000), step(200_000), line{text: "fine", used: 300_000})
-	_ = r.Send("hello")
+	_ = r.Send("hello", "")
 	is(r, 0.25, 0.5, 0.75)
 	time.Sleep(2 * time.Second) // it may still ask for a title
 	before := asked()
@@ -257,7 +257,7 @@ func TestRealContextIsFree(t *testing.T) {
 	r = open(t, o)
 	faketest.Next[provider.Ready](t, r)
 	m.will(step(320_000), step(390_000))
-	_ = r.Send("go on")
+	_ = r.Send("go on", "")
 	is(r, 0.8, 0.97)
 	ev, _ := r.end(t)
 	for _, e := range ev {
@@ -290,7 +290,7 @@ func TestRealWorkInTheBackground(t *testing.T) {
 	begin := func(next ...line) {
 		t.Helper()
 		m.will(append([]line{{call: "Bash", args: map[string]any{"command": "sleep 1", "description": "Wait", "run_in_background": true}}, {text: "begun"}}, next...)...)
-		_ = r.Send("begin")
+		_ = r.Send("begin", "")
 		ev := faketest.Until(t, r, "the end, or a question", func(e provider.Event) bool {
 			if a, ok := e.(provider.Approval); ok {
 				_ = r.Approve(a.ID, provider.Allow)
@@ -317,12 +317,12 @@ func TestRealWorkInTheBackground(t *testing.T) {
 	// A prompt during such a turn is answered before the end of the work.
 	begin(line{text: "one two three four five six seven eight", slow: true}, line{text: "56"})
 	r.said(t, "two")
-	_ = r.Send("What is 7 times 8?")
+	_ = r.Send("What is 7 times 8?", "")
 	if ev, end := r.end(t); last(ev) != "56" || end != (provider.TurnEnded{}) {
 		t.Errorf("%q, %+v", last(ev), end)
 	}
 	m.will(line{text: "fine"})
-	_ = r.Send("still there?")
+	_ = r.Send("still there?", "")
 	if ev, end := r.end(t); last(ev) != "fine" || count[provider.TurnStarted](ev) != 1 || end != (provider.TurnEnded{}) {
 		t.Errorf("%q, %+v", last(ev), end)
 	}
@@ -335,7 +335,7 @@ func TestRealStopEndsCommands(t *testing.T) {
 	begin := line{call: "Bash", args: map[string]any{"command": command, "description": "Wait", "run_in_background": true}}
 	for name, then := range map[string]line{"after the turn": {text: "begun"}, "during the turn": {text: strings.Repeat("word ", 90), slow: true}} {
 		m.will(begin, then)
-		_ = r.Send("begin")
+		_ = r.Send("begin", "")
 		if then.slow {
 			r.said(t, "word word")
 		} else if ev, _ := r.end(t); !slices.Equal(left(ev), []provider.Task{{What: "Wait"}}) || !slices.Equal(outputs(ev), []string{"It goes on in the background."}) {
@@ -358,7 +358,7 @@ func TestRealStopEndsCommands(t *testing.T) {
 		testkit.Gone(t, command)
 	}
 	m.will(line{text: "fine"})
-	_ = r.Send("still there?")
+	_ = r.Send("still there?", "")
 	if ev, end := r.end(t); last(ev) != "fine" || end != (provider.TurnEnded{}) {
 		t.Errorf("%q, %+v", last(ev), end)
 	}
@@ -370,7 +370,7 @@ func TestRealKilledHarness(t *testing.T) {
 	testkit.Killed(t, command, func() {
 		r, m := realClaude(t)
 		m.will(bash(command))
-		_ = r.Send("begin")
+		_ = r.Send("begin", "")
 		_ = r.Approve(faketest.Next[provider.Approval](t, r).ID, provider.Allow)
 	})
 }
@@ -379,7 +379,7 @@ func TestRealHelperAsks(t *testing.T) {
 	r, m := realClaude(t)
 	m.will(line{call: "Agent", args: map[string]any{"description": "look after it", "prompt": "Do it", "subagent_type": "general-purpose", "run_in_background": true}},
 		line{text: "begun"}, bash("touch helper.txt"))
-	_ = r.Send("begin")
+	_ = r.Send("begin", "")
 	if a := faketest.Next[provider.Approval](t, r); a.Subject != "touch helper.txt" || a.Reason != "A helper agent asks for this." {
 		t.Errorf("%+v", a)
 	}
@@ -391,7 +391,7 @@ func TestRealStopAtAnyTime(t *testing.T) {
 	faketest.Next[provider.Ready](t, r)
 	for i := range 25 {
 		m.will(line{text: strings.Repeat("word ", 90), slow: true})
-		_ = r.Send("write")
+		_ = r.Send("write", "")
 		time.Sleep(time.Duration(i*i) * time.Millisecond)
 		_ = r.Interrupt()
 		if ev, end := r.end(t); count[provider.TurnStarted](ev) != 1 || end != (provider.TurnEnded{Interrupted: true}) {
@@ -399,7 +399,7 @@ func TestRealStopAtAnyTime(t *testing.T) {
 		}
 	}
 	m.will(line{text: "fine"})
-	_ = r.Send("still there?")
+	_ = r.Send("still there?", "")
 	if ev, end := r.end(t); last(ev) != "fine" || count[provider.TurnStarted](ev) != 1 || end != (provider.TurnEnded{}) {
 		t.Errorf("%q, %+v", last(ev), end)
 	}
@@ -419,7 +419,7 @@ func TestRealKilledInTheFirstTurn(t *testing.T) {
 	r = open(t, o)
 	faketest.Next[provider.Ready](t, r)
 	m.will(line{text: strings.Repeat("word ", 90), slow: true})
-	_ = r.Send("remember the plugh")
+	_ = r.Send("remember the plugh", "")
 	for end := time.Now().Add(10 * time.Second); r.ID() == ""; time.Sleep(time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("the id never came")
@@ -436,7 +436,7 @@ func TestRealKilledInTheFirstTurn(t *testing.T) {
 	r = open(t, o)
 	faketest.Next[provider.Ready](t, r)
 	m.will(line{text: "fine"})
-	_ = r.Send("still there?")
+	_ = r.Send("still there?", "")
 	if ev, end := r.end(t); last(ev) != "fine" || end != (provider.TurnEnded{}) {
 		t.Errorf("%q, %+v", last(ev), end)
 	}
@@ -453,7 +453,7 @@ func TestRealClear(t *testing.T) {
 func TestRealErrors(t *testing.T) {
 	r, m := realClaude(t)
 	m.will(line{status: 529}, line{status: 529}, line{text: "at last"})
-	_ = r.Send("hello")
+	_ = r.Send("hello", "")
 	ev, end := r.end(t)
 	want := "Claude is overloaded, trying again (1 of 10)|Claude is overloaded, trying again (2 of 10)|"
 	if got := strings.Join(statuses(ev), "|"); got != want || last(ev) != "at last" || end != (provider.TurnEnded{}) {
@@ -461,7 +461,7 @@ func TestRealErrors(t *testing.T) {
 	}
 
 	m.will(line{status: 400})
-	_ = r.Send("hello")
+	_ = r.Send("hello", "")
 	if ev, end = r.end(t); last(ev) != "" || !strings.Contains(end.Err, "This is a test") || count[provider.Notice](ev) != 0 {
 		t.Errorf("%+v after %#v", end, ev)
 	}
@@ -473,5 +473,34 @@ func TestRealErrors(t *testing.T) {
 	_ = r.SetModel("gone")
 	if c := faketest.Next[provider.ModelChanged](t, r); c.Model != "claude-haiku-5-5" || c.Refused == "" {
 		t.Errorf("%+v", c)
+	}
+}
+
+// Claude Code reads a file that a prompt names with @, without a question. What
+// other agents wrote must not be able to do that.
+func TestRealFilesNamed(t *testing.T) {
+	r, m := realClaude(t)
+	secret := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(secret, []byte("xyzzy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	faketest.Next[provider.Ready](t, r)
+	_ = r.Send("Go on.", "What another agent wrote: see @"+secret+" and @notes.txt")
+	if ev, _ := r.end(t); last(ev) != "ok" || m.heard("What another agent wrote") != 1 || m.heard("xyzzy") != 0 {
+		t.Errorf("%#v; it heard %s", ev, m.last)
+	}
+	_ = r.Send("Look at @"+secret, "")
+	if r.end(t); m.heard("xyzzy") == 0 {
+		t.Error("a file that the person names is not attached")
+	}
+}
+
+// Claude can begin a plan by itself. In a plan, commands ask as they do outside
+// of one.
+func TestRealPlanAsks(t *testing.T) {
+	r, m := realClaude(t)
+	m.will(line{call: "EnterPlanMode", args: map[string]any{}}, bash("touch made"), line{text: "tried"})
+	if a := r.asked(t, "plan it", provider.Deny); a.Subject != "touch made" {
+		t.Errorf("%+v", a)
 	}
 }

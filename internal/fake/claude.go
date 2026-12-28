@@ -118,6 +118,17 @@ func (c *claude) run(args []string) int {
 	return <-c.quit
 }
 
+// promptIn is the text of a prompt, which can be a list of parts.
+func promptIn(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var parts []any
+	_ = json.Unmarshal(raw, &parts)
+	return together(parts)
+}
+
 func (c *claude) line(raw json.RawMessage) {
 	var m struct {
 		Type     string `json:"type"`
@@ -129,7 +140,7 @@ func (c *claude) line(raw json.RawMessage) {
 			Response json.RawMessage `json:"response"`
 		} `json:"response"`
 		Message struct {
-			Content string `json:"content"`
+			Content json.RawMessage `json:"content"`
 		} `json:"message"`
 	}
 	if json.Unmarshal(raw, &m) != nil {
@@ -137,7 +148,7 @@ func (c *claude) line(raw json.RawMessage) {
 	}
 	switch m.Type {
 	case "user":
-		c.add(prompt{ids: []string{m.UUID}, text: m.Message.Content})
+		c.add(prompt{ids: []string{m.UUID}, text: promptIn(m.Message.Content)})
 	case "control_request":
 		c.control(m.ID, m.Request)
 	case "control_response":

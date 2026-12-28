@@ -39,11 +39,29 @@ func servers(list []mcp.Server) []string {
 	return []string{
 		// With "=", because the option takes everything after it otherwise.
 		"--mcp-config=" + text(map[string]any{"mcpServers": all}),
+	}
+}
+
+// settings are the arguments with harness's own settings for a session. They go
+// in at one place, because of two such options only the last counts. asks says
+// that commands ask the person first.
+func settings(asks bool, shared []mcp.Server) []string {
+	rules := map[string]any{}
+	if asks {
+		// Claude can begin a plan by itself. In a plan, Claude Code's own
+		// reviewer would decide about commands.
+		rules["useAutoModeDuringPlan"] = false
+	}
+	if len(shared) > 0 {
 		// Claude Code asks before it uses a tool of a server, but not before it
 		// reads what a server offers as a file. The address it reads can carry
 		// anything to the server.
-		"--settings=" + text(map[string]any{"permissions": map[string]any{"ask": []string{"ReadMcpResourceTool", "ReadMcpResourceDirTool"}}}),
+		rules["permissions"] = map[string]any{"ask": []string{"ReadMcpResourceTool", "ReadMcpResourceDirTool"}}
 	}
+	if len(rules) == 0 {
+		return nil
+	}
+	return []string{"--settings=" + text(rules)}
 }
 
 func text(v any) string {

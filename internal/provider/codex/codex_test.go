@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
@@ -15,6 +16,7 @@ import (
 type run struct {
 	*Session
 	dir, log string
+	heard    *atomic.Value // the last request to the model, with real
 }
 
 func open(t *testing.T, o provider.Options, env ...string) run {
@@ -83,7 +85,7 @@ func find[E provider.Event](events []provider.Event) *E {
 
 func TestTurn(t *testing.T) {
 	r := open(t, provider.Options{})
-	if err := r.Send("too early"); err == nil {
+	if err := r.Send("too early", ""); err == nil {
 		t.Error("a prompt was accepted before there was a conversation")
 	}
 	var limits provider.Limits
@@ -107,7 +109,7 @@ func TestTurn(t *testing.T) {
 	if r.ID() != "" {
 		t.Error("there is nothing to resume yet")
 	}
-	_ = r.Send("hello")
+	_ = r.Send("hello", "")
 	ev, end := r.end(t)
 	if end.Err != "" || last(ev) != "You said: **hello**" {
 		t.Fatalf("%+v %q", end, last(ev))
@@ -123,11 +125,11 @@ func TestTurn(t *testing.T) {
 func TestRules(t *testing.T) {
 	r := open(t, provider.Options{Mode: provider.Ask})
 	faketest.Next[provider.Ready](t, r)
-	_ = r.Send("one")
+	_ = r.Send("one", "")
 	r.end(t)
 	_ = r.SetMode(provider.Auto)
 	_ = r.SetModel("gpt-5.6-mini")
-	_ = r.Send("two")
+	_ = r.Send("two", "")
 	r.end(t)
 	want := []string{
 		`thread/start {"approvalPolicy":"on-request","approvalsReviewer":"user","cwd":"` + r.dir + `","sandbox":"read-only"}`,
@@ -153,7 +155,7 @@ func TestApproval(t *testing.T) {
 		d    provider.Decision
 		want string
 	}{{provider.Allow, "Done. The command ran."}, {provider.Deny, "Okay, I did not run it."}, {provider.AllowSession, "Done. The command ran."}} {
-		_ = r.Send("run go test ./auth")
+		_ = r.Send("run go test ./auth", "")
 		a := faketest.Next[provider.Approval](t, r)
 		if a.Subject != "/bin/bash -lc 'go test ./auth'" || a.Reason == "" || a.Session != "" {
 			t.Fatalf("%+v", a)
@@ -177,7 +179,7 @@ func TestFileChange(t *testing.T) {
 	r := open(t, provider.Options{})
 	faketest.Next[provider.Ready](t, r)
 	_ = os.WriteFile(filepath.Join(r.dir, "notes.txt"), []byte("one\n"), 0o644)
-	_ = r.Send("edit")
+	_ = r.Send("edit", "")
 	a := faketest.Next[provider.Approval](t, r)
 	if a.Subject != "notes.txt" || !strings.Contains(a.Diff, "+A line from ChatGPT") {
 		t.Fatalf("%+v", a)
@@ -187,13 +189,13 @@ func TestFileChange(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(r.dir, "notes.txt")); string(b) != "one\nA line from ChatGPT\n" {
 		t.Errorf("%q", b)
 	}
-	_ = r.Send("edit")
+	_ = r.Send("edit", "")
 	if a = faketest.Next[provider.Approval](t, r); a.Session == "" {
 		t.Errorf("%+v", a)
 	}
 	_ = r.Approve(a.ID, provider.AllowSession)
 	r.end(t)
-	_ = r.Send("edit")
+	_ = r.Send("edit", "")
 	if ev, _ := r.end(t); last(ev) != "I added a line to `notes.txt`." || find[provider.Approval](ev) != nil {
 		t.Errorf("asked again after a yes for the session: %+v", ev)
 	}
@@ -202,7 +204,7 @@ func TestFileChange(t *testing.T) {
 func TestOtherRequests(t *testing.T) {
 	r := open(t, provider.Options{})
 	faketest.Next[provider.Ready](t, r)
-	_ = r.Send("question")
+	_ = r.Send("question", "")
 	q := faketest.Next[provider.Question](t, r)
 	if len(q.Items) != 2 || !q.Items[1].Secret {
 		t.Fatalf("%+v", q)
@@ -211,7 +213,7 @@ func TestOtherRequests(t *testing.T) {
 	if ev, _ := r.end(t); !strings.Contains(last(ev), `"q1":{"answers":["Login"]}`) {
 		t.Errorf("%q", last(ev))
 	}
-	_ = r.Send("access")
+	_ = r.Send("access", "")
 	a := faketest.Next[provider.Approval](t, r)
 	if !strings.Contains(a.Subject, "Use the network") || !strings.Contains(a.Subject, "/etc") {
 		t.Fatalf("%+v", a)
@@ -220,12 +222,12 @@ func TestOtherRequests(t *testing.T) {
 	if ev, _ := r.end(t); last(ev) != `Got {"permissions":{},"scope":"turn"}` {
 		t.Errorf("a refusal granted something: %q", last(ev))
 	}
-	_ = r.Send("form")
+	_ = r.Send("form", "")
 	ev, _ := r.end(t)
 	if n := find[provider.Notice](ev); last(ev) != `Form {"action":"decline"}` || n == nil || n.Text != provider.NoForm("tickets", "Fill this in", "") {
 		t.Errorf("%q %+v", last(ev), n)
 	}
-	_ = r.Send("broken")
+	_ = r.Send("broken", "")
 	if ev, _ := r.end(t); last(ev) != "Still here." {
 		t.Errorf("%q", last(ev))
 	}
@@ -235,7 +237,7 @@ func TestOtherRequests(t *testing.T) {
 func TestHelperAsks(t *testing.T) {
 	r := open(t, provider.Options{})
 	faketest.Next[provider.Ready](t, r)
-	_ = r.Send("helper")
+	_ = r.Send("helper", "")
 	var a provider.Approval
 	var nested []string
 	ended := false
@@ -277,7 +279,7 @@ func TestExternalTool(t *testing.T) {
 		d    provider.Decision
 		want string
 	}{{provider.Deny, "The ticket: failed."}, {provider.Allow, "The ticket: completed."}, {provider.AllowSession, "The ticket: completed."}} {
-		_ = r.Send("tool")
+		_ = r.Send("tool", "")
 		a := faketest.Next[provider.Approval](t, r)
 		if a.Question != "Use this tool?" || !strings.HasPrefix(a.Subject, "tickets: create_ticket\n") || !strings.Contains(a.Subject, `"title": "Fix the login"`) || a.Session == "" {
 			t.Fatalf("%+v", a)
@@ -287,7 +289,7 @@ func TestExternalTool(t *testing.T) {
 			t.Errorf("decision %d: %q", c.d, last(ev))
 		}
 	}
-	_ = r.Send("tool")
+	_ = r.Send("tool", "")
 	if ev, _ := r.end(t); last(ev) != "The ticket: completed." || find[provider.Approval](ev) != nil {
 		t.Errorf("asked again after a yes for the session: %+v", ev)
 	}
@@ -297,7 +299,7 @@ func TestExternalTool(t *testing.T) {
 func TestTypingIntoAShell(t *testing.T) {
 	r := open(t, provider.Options{})
 	faketest.Next[provider.Ready](t, r)
-	_ = r.Send("shell")
+	_ = r.Send("shell", "")
 	_ = r.Approve(faketest.Next[provider.Approval](t, r).ID, provider.Allow)
 	a := faketest.Next[provider.Approval](t, r)
 	if a.Question != "Send this to a running command?" || !strings.Contains(a.Subject, "echo changed") || !strings.Contains(a.Reason, "It goes to: /bin/bash -lc 'bash'") {
@@ -315,7 +317,7 @@ func TestTypingIntoAShell(t *testing.T) {
 func TestGoesOnByItself(t *testing.T) {
 	r := open(t, provider.Options{})
 	faketest.Next[provider.Ready](t, r)
-	_ = r.Send("background")
+	_ = r.Send("background", "")
 	r.end(t)
 	faketest.Next[provider.TurnStarted](t, r)
 	faketest.Next[provider.TextDone](t, r)
@@ -332,7 +334,7 @@ func TestGoesOnByItself(t *testing.T) {
 func TestLeftRunning(t *testing.T) {
 	r := open(t, provider.Options{})
 	faketest.Next[provider.Ready](t, r)
-	_ = r.Send("serve")
+	_ = r.Send("serve", "")
 	ev, _ := r.end(t)
 	if b := find[provider.Behind](ev); b == nil || len(b.Tasks) != 1 || b.Tasks[0].What != "sleep 3600" {
 		t.Errorf("%+v", ev)
@@ -348,7 +350,7 @@ func TestLeftRunning(t *testing.T) {
 	for prompt, again := range map[string]bool{"build": true, "sudden": true, "slow": false} {
 		r = open(t, provider.Options{})
 		faketest.Next[provider.Ready](t, r)
-		_ = r.Send(prompt)
+		_ = r.Send(prompt, "")
 		faketest.Next[provider.TextDone](t, r)
 		_ = r.Interrupt()
 		ev, end := r.end(t)
@@ -362,7 +364,7 @@ func TestLeftRunning(t *testing.T) {
 func TestHelperKeepsAuto(t *testing.T) {
 	r := open(t, provider.Options{Mode: provider.Auto})
 	faketest.Next[provider.Ready](t, r)
-	_ = r.Send("helper")
+	_ = r.Send("helper", "")
 	r.end(t)
 	_ = r.SetMode(provider.Ask)
 	if n := faketest.Next[provider.Renew](t, r); !strings.Contains(n.Why, "its helpers ask first") {
@@ -375,7 +377,7 @@ func TestHelperKeepsAuto(t *testing.T) {
 func TestModeDuringATurn(t *testing.T) {
 	r := open(t, provider.Options{Mode: provider.Auto})
 	faketest.Next[provider.Ready](t, r)
-	_ = r.Send("slow")
+	_ = r.Send("slow", "")
 	faketest.Next[provider.TextDone](t, r)
 	_ = r.SetMode(provider.Ask)
 	if n := faketest.Next[provider.Notice](t, r); !strings.Contains(n.Text, "keeps working in auto until this turn ends") {
@@ -386,7 +388,7 @@ func TestModeDuringATurn(t *testing.T) {
 	if m := find[provider.ModeChanged](ev); m == nil || m.Mode != provider.Ask {
 		t.Errorf("%+v", ev)
 	}
-	_ = r.Send("run ls")
+	_ = r.Send("run ls", "")
 	_ = r.Approve(faketest.Next[provider.Approval](t, r).ID, provider.Deny)
 	r.end(t)
 }
@@ -396,7 +398,7 @@ func TestModeDuringATurn(t *testing.T) {
 func TestAsksAndGoesOn(t *testing.T) {
 	r := open(t, provider.Options{})
 	faketest.Next[provider.Ready](t, r)
-	_ = r.Send("later")
+	_ = r.Send("later", "")
 	q := faketest.Next[provider.Question](t, r)
 	if len(q.Items) != 1 || q.Items[0].Text != "Which colour should it have?" || len(q.Items[0].Options) != 2 || q.Items[0].Options[1].Label != "Green" {
 		t.Fatalf("%+v", q)
@@ -412,7 +414,7 @@ func TestAsksAndGoesOn(t *testing.T) {
 		t.Errorf("%d prompts, but the answer belongs into the running turn", n)
 	}
 
-	_ = r.Send("later end")
+	_ = r.Send("later end", "")
 	q = provider.Question{}
 	ev, _ := r.end(t)
 	if p := find[provider.Question](ev); p != nil {
@@ -447,7 +449,7 @@ func TestAnswerAfterTheTurn(t *testing.T) {
 func TestShortened(t *testing.T) {
 	r := open(t, provider.Options{})
 	faketest.Next[provider.Ready](t, r)
-	_ = r.Send("compact")
+	_ = r.Send("compact", "")
 	ev, _ := r.end(t)
 	if n := find[provider.Notice](ev); n == nil || !strings.Contains(n.Text, "shortened the earlier conversation") {
 		t.Errorf("%+v", ev)
@@ -457,7 +459,7 @@ func TestShortened(t *testing.T) {
 func TestInterruptFailCrash(t *testing.T) {
 	r := open(t, provider.Options{})
 	faketest.Next[provider.Ready](t, r)
-	_ = r.Send("run sleep 100")
+	_ = r.Send("run sleep 100", "")
 	a := faketest.Next[provider.Approval](t, r)
 	_ = r.Interrupt()
 	if _, end := r.end(t); !end.Interrupted {
@@ -467,7 +469,7 @@ func TestInterruptFailCrash(t *testing.T) {
 	if c := faketest.Next[provider.Closed](t, r); c.ID != a.ID {
 		t.Errorf("%+v", c)
 	}
-	_ = r.Send("fail")
+	_ = r.Send("fail", "")
 	ev, end := r.end(t)
 	if !strings.Contains(end.Err, "stream disconnected") {
 		t.Errorf("%+v", end)
@@ -478,11 +480,11 @@ func TestInterruptFailCrash(t *testing.T) {
 	if d := find[provider.TextDone](ev); d == nil || d.ID != "cut-0" || d.Text != "" {
 		t.Errorf("the message that was cut off stays: %+v", d)
 	}
-	_ = r.Send("signout")
+	_ = r.Send("signout", "")
 	if ev, _ := r.end(t); find[provider.SignedOut](ev) == nil {
 		t.Errorf("%+v", ev)
 	}
-	_ = r.Send("crash")
+	_ = r.Send("crash", "")
 	if _, end := r.end(t); end.Err == "" {
 		t.Error("no reason given")
 	}
