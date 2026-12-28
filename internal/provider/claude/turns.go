@@ -73,6 +73,12 @@ func (s *Session) Interrupt() error {
 	s.work.mu.Lock()
 	busy := s.work.busy()
 	s.work.mu.Unlock()
+	s.mu.Lock()
+	for id, p := range s.pending {
+		p.stopped = true
+		s.pending[id] = p
+	}
+	s.mu.Unlock()
 	for _, id := range s.tasks.stop(busy) {
 		s.endTask(id)
 	}

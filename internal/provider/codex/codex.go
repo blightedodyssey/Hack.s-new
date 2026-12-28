@@ -484,7 +484,10 @@ func (s *Session) Interrupt() error {
 		if p.method == asyncAsk {
 			asked = append(asked, id)
 			delete(s.pending, id)
+			continue
 		}
+		p.stopped = true
+		s.pending[id] = p
 	}
 	s.mu.Unlock()
 	for _, id := range asked {

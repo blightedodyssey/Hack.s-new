@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -215,6 +216,27 @@ func TestPromptThatNoResultNames(t *testing.T) {
 		t.Errorf("%+v after %#v", end, ev)
 	}
 	r.alone(t)
+}
+
+// Claude Code can be slow to take a question back. Until then only a no gets
+// through.
+func TestNoYesAfterAStop(t *testing.T) {
+	r := open(t, provider.Options{})
+	r.Session.mu.Lock()
+	r.pending["7"] = pending{}
+	r.Session.mu.Unlock()
+	_ = r.Interrupt()
+	for _, d := range []provider.Decision{provider.Allow, provider.AllowSession} {
+		if err := r.Approve("7", d); !errors.Is(err, provider.ErrStale) {
+			t.Errorf("%d gives %v", d, err)
+		}
+	}
+	if err := r.Reply("7", nil); !errors.Is(err, provider.ErrStale) {
+		t.Errorf("a reply gives %v", err)
+	}
+	if err := r.Approve("7", provider.Deny); err != nil {
+		t.Error(err)
+	}
 }
 
 // Claude may have begun something that Potluck does not know about yet.

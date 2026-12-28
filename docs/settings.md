@@ -128,7 +128,8 @@ An answer is typed into the prompt and sent with Enter, so no single key can app
 | a number, or your own words | Answers a question that is not about permission |
 
 - A yes only counts when all of the command or change has been on your screen. Scroll with PgDn or the wheel. A no always counts. An answer in your own words counts when you have had all of the question on your screen, and a number when you have had that choice there too.
-- An answer that comes within a moment of the question appearing does not count, because it was probably meant for something else. The same text counts when you press Enter again.
+- An answer that comes within a moment of the question appearing does not count, because it was probably meant for something else. It stays in the prompt, and Enter alone does not make it count: delete it and type your answer again. Longer text of your own counts once you change it. The same goes for what you type while the window is not responding.
+- Once you have told an agent to stop, its open questions take no yes any more.
 - Anything else you write is a message for the agent, and waits until it is done.
 - When a question goes away before you press Enter, what you typed as its answer is not sent. Press Enter again to send it as a message.
 

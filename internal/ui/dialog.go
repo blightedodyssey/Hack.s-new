@@ -136,6 +136,7 @@ func (a *App) choose(i int) tea.Cmd {
 	}
 	if a.clock().Before(d.from) {
 		a.flash(tooEarly)
+		d.typed, d.sentence, d.sel = 0, false, 0 // the first one does no harm, should Enter be held down
 		return nil
 	}
 	a.dialog = nil

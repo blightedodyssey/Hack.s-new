@@ -388,7 +388,7 @@ func (s *Session) message(raw json.RawMessage) {
 	case "control_request":
 		s.request(m.RequestID, m.Request)
 	case "control_cancel_request":
-		if _, ok := s.take(m.RequestID); ok {
+		if _, ok := s.take(m.RequestID, true); ok {
 			s.p.Emit(provider.Closed{ID: m.RequestID})
 		}
 	case "control_response":

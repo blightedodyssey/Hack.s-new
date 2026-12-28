@@ -21,6 +21,7 @@ type ask struct {
 	approval *provider.Approval
 	question *provider.Question
 	gate     answer.Gate
+	stopped  bool // the person has stopped the tool since it asked
 
 	scroll  int
 	visible int // rows of the body on the screen
@@ -84,7 +85,12 @@ func (p *pane) answered(k *ask) {
 	}
 }
 
-const tooEarly = "This question only just appeared. Read it, then press Enter again."
+const (
+	tooEarly = "This question only just appeared. Read it, then press Enter again."
+	typedToo = "This question only just appeared. Read it, delete what is in the prompt, and type your answer."
+	wordsToo = "This question only just appeared. Change your text to answer it with that, then press Enter."
+	stopped  = " was told to stop, so only no is possible here."
+)
 
 // answerWith handles Enter while something waits for an answer. It reports
 // false when text is a message instead.
@@ -96,9 +102,17 @@ func (a *App) answerWith(p *pane, k *ask, text string) (tea.Cmd, bool) {
 			return nil, true
 		}
 		picked := answer.Pick(text, len(it.Options), it.Many)
-		switch k.gate.Choose(now, a.begun, k.laid.rowsOf(picked)) {
+		if k.stopped {
+			a.flash(p.Name + " was told to stop, so it takes no answer to this.")
+			return nil, true
+		}
+		counts, early := k.gate.Choose(a.begun, k.laid.rowsOf(picked)), typedToo
+		if picked == nil {
+			counts, early = k.gate.Words(now, a.begun, a.edited, k.laid.rowsOf(picked)), wordsToo
+		}
+		switch counts {
 		case answer.Early:
-			a.flash("This question only just appeared. Press Enter again to answer it with your text.")
+			a.flash(early)
 			return nil, true
 		case answer.Unread:
 			switch {
@@ -129,10 +143,13 @@ func (a *App) answerWith(p *pane, k *ask, text string) (tea.Cmd, bool) {
 	case x != answer.No && k.approval.OnlyNo:
 		a.flash("Only no is possible here, because " + p.Name + " did not say what this would do.")
 		return nil, true
+	case x != answer.No && k.stopped:
+		a.flash(p.Name + stopped)
+		return nil, true
 	}
-	switch k.gate.Enter(now, a.begun, x) {
+	switch k.gate.Enter(a.begun, x) {
 	case answer.Early:
-		a.flash(tooEarly)
+		a.flash(typedToo)
 		return nil, true
 	case answer.Unread:
 		a.flash("Scroll down to see all of it first (PgDn), then press Enter.")
@@ -266,6 +283,8 @@ func (a *App) keysFor(p *pane, k *ask, w int) canvas.Line {
 		typed = answer.None
 	}
 	switch {
+	case typed != answer.None && k.gate.Early(a.begun):
+		return first("Delete this first, then type your answer", "Delete this first")
 	case typed == answer.No:
 		return first("*Enter* says no", "*Enter*")
 	case k.approval.OnlyNo && text == "":

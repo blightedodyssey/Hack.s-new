@@ -2,6 +2,7 @@ package codex
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -684,6 +685,25 @@ func TestHelperInAuto(t *testing.T) {
 	_ = w.SetMode(provider.Auto)
 	_ = w.SetMode(provider.Ask)
 	w.expect(provider.ModeChanged{Mode: provider.Auto}, provider.ModeChanged{Mode: provider.Ask})
+}
+
+// Codex can be slow to take a question back. Until then only a no gets through.
+func TestNoYesAfterAStop(t *testing.T) {
+	w := wire(t, provider.Ask)
+	w.keep("7", pending{id: json.RawMessage("7"), method: "item/commandExecution/requestApproval"})
+	_ = w.Interrupt()
+	for _, d := range []provider.Decision{provider.Allow, provider.AllowSession} {
+		if err := w.Approve("7", d); !errors.Is(err, provider.ErrStale) {
+			t.Errorf("%d gives %v", d, err)
+		}
+	}
+	if err := w.Reply("7", nil); !errors.Is(err, provider.ErrStale) {
+		t.Errorf("a reply gives %v", err)
+	}
+	if err := w.Approve("7", provider.Deny); err != nil {
+		t.Error(err)
+	}
+	w.expectSent(`{"id":7,"result":{"decision":"decline"}}`)
 }
 
 // A stop takes back what Codex asked without waiting for the answer.

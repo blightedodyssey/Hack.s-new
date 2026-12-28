@@ -157,7 +157,11 @@ func (b *bench) write(text string) {
 	}
 }
 
-func (b *bench) later(d time.Duration) { b.time = b.time.Add(d) }
+// later lets time go by, in which the window has nothing to do.
+func (b *bench) later(d time.Duration) { b.time, b.beat = b.time.Add(d), b.time.Add(d) }
+
+// stands lets time go by in which the window does nothing, whatever comes.
+func (b *bench) stands(d time.Duration) { b.time = b.time.Add(d) }
 
 func (b *bench) event(i int, e provider.Event) {
 	b.Helper()
@@ -410,6 +414,13 @@ func TestAnswerRules(t *testing.T) {
 			t.Fatalf("the second one had just appeared, but the answers went out: %s", got)
 		}
 		b.later(time.Second)
+		b.keys("enter")
+		if got := b.agent(0).told(); got != "" {
+			t.Fatalf("an answer from before the second one went out: %s", got)
+		}
+		b.later(time.Second)
+		b.keys("backspace")
+		b.write("2")
 		b.keys("enter")
 		if got := b.agent(0).told(); got != "reply 7 map[a:[Red] b:[Blue]]" {
 			t.Fatalf("told %q", got)
@@ -879,6 +890,8 @@ func TestChoicesThatComeLate(t *testing.T) {
 		at := b.dialog.rows[1].r
 		b.do(tea.MouseClickMsg{X: at.X + 5, Y: at.Y, Button: tea.MouseLeft})
 		open()
+		b.shows("› 1 ") // what was marked too early is taken back
+		b.keys("down")
 		b.later(1)
 		b.App.Update(press("enter"))
 		if b.dialog != nil {
@@ -987,6 +1000,146 @@ func TestReadingBeginsAgainInAnotherSize(t *testing.T) {
 		if got := b.agent(0).told(); got != fmt.Sprintf("approve 7 %d", provider.Allow) {
 			t.Errorf("%s: told %q", name, got)
 		}
+	}
+}
+
+// Only an answer that was typed after the question was there counts, whatever
+// happens to the Enter key.
+func TestAnswersFromBefore(t *testing.T) {
+	for name, c := range map[string]struct {
+		do   func(b *bench)
+		told string
+	}{
+		"Enter held down": {func(b *bench) {
+			b.write("y")
+			b.event(0, approval("7", "ls"))
+			for _, d := range []time.Duration{0, 660, 1300, 33, 33, 5000} {
+				b.later(d * time.Millisecond)
+				b.keys("enter")
+			}
+			b.shows("only just appeared", "Claude › y")
+		}, ""},
+		"for this session": {func(b *bench) {
+			b.write("s")
+			b.event(0, approval("7", "ls"))
+			b.later(time.Hour)
+			b.keys("enter", "enter")
+		}, ""},
+		"the window stood still": {func(b *bench) {
+			b.event(0, approval("7", "ls"))
+			b.stands(time.Hour)
+			b.write("y")
+			b.keys("enter")
+		}, ""},
+		"it stood still, and then a tick": {func(b *bench) {
+			b.event(0, approval("7", "ls"))
+			b.stands(time.Hour)
+			b.do(tickMsg{})
+			b.write("y")
+			b.keys("enter")
+		}, ""},
+		"it stood still after one Enter": {func(b *bench) {
+			b.write("y")
+			b.event(0, approval("7", "ls"))
+			b.keys("enter")
+			b.stands(time.Hour)
+			b.keys("enter")
+		}, ""},
+		"many keys wait": {func(b *bench) {
+			b.event(0, approval("7", "ls"))
+			for range 20 {
+				b.later(50 * time.Millisecond)
+				b.keys("down")
+			}
+			b.write("y")
+			b.keys("enter")
+		}, ""},
+		"a number": {func(b *bench) {
+			b.write("1")
+			b.event(0, provider.Question{ID: "9", Items: []provider.QuestionItem{{ID: "a", Text: "Which?", Options: []provider.Option{{Label: "A"}, {Label: "B"}}}}})
+			b.keys("enter")
+			b.later(time.Hour)
+			b.keys("enter")
+		}, ""},
+		"own words": {func(b *bench) {
+			b.write("the first")
+			b.event(0, provider.Question{ID: "9", Items: []provider.QuestionItem{{ID: "a", Text: "Which?", Options: []provider.Option{{Label: "A"}, {Label: "B"}}}}})
+			b.keys("enter")
+			b.later(time.Hour)
+			b.keys("enter")
+			b.shows("Change your text")
+			b.later(time.Hour)
+			b.write(".")
+			b.keys("enter")
+		}, "reply 9 map[a:[the first.]]"},
+		"typed anew": {func(b *bench) {
+			b.write("y")
+			b.event(0, approval("7", "ls"))
+			b.keys("enter")
+			b.later(time.Hour)
+			b.shows("Delete this first")
+			b.keys("backspace")
+			b.write("y")
+			b.keys("enter")
+		}, fmt.Sprintf("approve 7 %d", provider.Allow)},
+		"typed before it stood still": {func(b *bench) {
+			b.event(0, approval("7", "ls"))
+			b.later(time.Hour)
+			b.write("y")
+			b.stands(time.Hour)
+			b.keys("enter")
+		}, fmt.Sprintf("approve 7 %d", provider.Allow)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := window(t, 120, 40, 1)
+			c.do(b)
+			if got := b.agent(0).told(); got != c.told {
+				t.Errorf("told %q, want %q", got, c.told)
+			}
+		})
+	}
+}
+
+// Nor does a box take what was typed before it was there.
+func TestChoicesFromBefore(t *testing.T) {
+	for name, do := range map[string]func(b *bench){
+		"it stood still": func(b *bench) { b.stands(time.Hour); b.keys("down", "enter") },
+		"held down":      func(b *bench) { b.keys("down", "enter"); b.later(660 * time.Millisecond); b.keys("enter") },
+	} {
+		b := window(t, 120, 40, 1)
+		picked := -1
+		d := &dialog{title: "Delete it?", items: []choice{{label: "No", value: "0"}, {label: "Yes", value: "1"}}}
+		d.pick = func(c choice) tea.Cmd { picked = int(c.value[0] - '0'); return nil }
+		b.open(d)
+		d.from = b.time.Add(answer.Pause)
+		b.do(nil)
+		if do(b); picked == 1 {
+			t.Errorf("%s: a yes from before the question counted", name)
+		}
+	}
+}
+
+// After a stop, an open question takes no yes any more.
+func TestNoYesAfterAStop(t *testing.T) {
+	b := window(t, 120, 40, 1)
+	b.event(0, provider.TurnStarted{})
+	b.event(0, approval("7", "ls"))
+	b.event(0, approval("8", "ls"))
+	b.later(time.Hour)
+	b.write("y")
+	b.keys("esc", "enter")
+	b.shows("Claude was told to stop, so only no is possible here.")
+	b.keys("backspace")
+	b.write("s")
+	b.keys("enter")
+	if got := b.agent(0).told(); got != "interrupt" {
+		t.Fatalf("told %q", got)
+	}
+	b.keys("backspace")
+	b.write("n")
+	b.keys("enter")
+	if got := b.agent(0).told(); got != fmt.Sprintf("interrupt\napprove 7 %d", provider.Deny) {
+		t.Errorf("told %q", got)
 	}
 }
 
@@ -1352,9 +1505,9 @@ func TestSecretText(t *testing.T) {
 		t.Fatalf("told %q", got)
 	}
 	b.keys("ctrl+c")
+	b.later(time.Second)
 	b.write("plugh")
 	b.hides("plugh")
-	b.later(time.Second)
 	b.keys("enter")
 	if got := b.agent(0).told(); got != "reply 9 map[a:[plugh]]" {
 		t.Fatalf("told %q", got)

@@ -13,12 +13,18 @@ import (
 type pending struct {
 	input   json.RawMessage
 	session []map[string]any // what "yes for this session" adds, if offered
+	stopped bool             // the person has stopped Claude since then
 }
 
-func (s *Session) take(id string) (pending, bool) {
+// take returns a question that gets its answer. After a stop that can only be a
+// no. The question stays until Claude Code takes it back.
+func (s *Session) take(id string, no bool) (pending, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, ok := s.pending[id]
+	if p.stopped && !no {
+		return p, false
+	}
 	delete(s.pending, id)
 	return p, ok
 }
@@ -39,7 +45,7 @@ func (s *Session) refuse(id, why string) {
 
 // Approve answers a permission request.
 func (s *Session) Approve(id string, d provider.Decision) error {
-	p, ok := s.take(id)
+	p, ok := s.take(id, d == provider.Deny)
 	if !ok {
 		return provider.ErrStale
 	}
@@ -55,7 +61,7 @@ func (s *Session) Approve(id string, d provider.Decision) error {
 
 // Reply answers a question Claude asked.
 func (s *Session) Reply(id string, answers map[string][]string) error {
-	p, ok := s.take(id)
+	p, ok := s.take(id, false)
 	if !ok {
 		return provider.ErrStale
 	}
@@ -98,7 +104,7 @@ type rule struct {
 }
 
 func (s *Session) request(id string, raw json.RawMessage) {
-	if _, twice := s.take(id); twice {
+	if _, twice := s.take(id, true); twice {
 		// A yes to the one could count for the other, so both get a no.
 		const why = "Potluck got two requests with this id"
 		s.refuse(id, why)

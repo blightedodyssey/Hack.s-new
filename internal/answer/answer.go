@@ -81,7 +81,7 @@ const (
 // Gate watches one question and lets an answer through, or not.
 type Gate struct {
 	since  time.Time // in front of the person since then; zero while it is not
-	warned time.Time // the last answer that came too early
+	warned time.Time // the last answer in words that came too early
 
 	width, rows int
 	upTo        int // all rows above this one were on the screen
@@ -117,14 +117,17 @@ func (g *Gate) SeenTo(rows int) bool { return g.upTo >= rows }
 // Unseen is how many rows were not on the screen yet.
 func (g *Gate) Unseen() int { return max(0, g.rows-g.upTo) }
 
+// Early reports whether an answer that was begun at that time is from before the
+// person can have read the question. It stays so, however often they press Enter:
+// an answer that counts is typed anew.
+func (g *Gate) Early(begun time.Time) bool {
+	return g.since.IsZero() || begun.Sub(g.since) < Pause
+}
+
 // Enter is called when the person presses Enter on an answer they began to
-// type at begun, and says whether it counts. After an answer that came too
-// early, the same text counts when Enter is pressed again a pause later.
-func (g *Gate) Enter(now, begun time.Time, x Answer) Refusal {
-	onTime := !g.since.IsZero() && begun.Sub(g.since) >= Pause
-	again := !g.warned.IsZero() && now.Sub(g.warned) >= Pause
-	if !onTime && !again {
-		g.warned = now
+// type at begun, and says whether it counts.
+func (g *Gate) Enter(begun time.Time, x Answer) Refusal {
+	if g.Early(begun) {
 		return Early
 	}
 	if (x == Yes || x == Session) && !g.Seen() {
@@ -135,9 +138,23 @@ func (g *Gate) Enter(now, begun time.Time, x Answer) Refusal {
 
 // Choose is Enter for options that are taken by their numbers. rows is how
 // many rows, counted from the first, have to be seen to know them all.
-func (g *Gate) Choose(now, begun time.Time, rows int) Refusal {
-	if r := g.Enter(now, begun, No); r != Fine {
-		return r
+func (g *Gate) Choose(begun time.Time, rows int) Refusal {
+	if g.Early(begun) {
+		return Early
+	}
+	if !g.SeenTo(rows) {
+		return Unread
+	}
+	return Fine
+}
+
+// Words is Enter for an answer in the person's own words, which they last
+// changed at edited. Words from before the question can be long, so they count
+// as well once the person was told and has changed them since.
+func (g *Gate) Words(now, begun, edited time.Time, rows int) Refusal {
+	if g.Early(begun) && (g.warned.IsZero() || !edited.After(g.warned)) {
+		g.warned = now
+		return Early
 	}
 	if !g.SeenTo(rows) {
 		return Unread

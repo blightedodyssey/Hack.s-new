@@ -29,12 +29,19 @@ type pending struct {
 	onlyNo bool
 	about  step // what a question about an edit has shown
 	itemID string
+	// The person has stopped Codex since then.
+	stopped bool
 }
 
-func (s *Session) take(id string) (pending, bool) {
+// take returns a question that gets its answer. After a stop that can only be a
+// no. The question stays until Codex takes it back.
+func (s *Session) take(id string, no bool) (pending, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, ok := s.pending[id]
+	if p.stopped && !no {
+		return p, false
+	}
 	delete(s.pending, id)
 	return p, ok
 }
@@ -61,7 +68,7 @@ func (s *Session) notShown(what string) {
 
 // Approve answers an approval.
 func (s *Session) Approve(id string, d provider.Decision) error {
-	p, ok := s.take(id)
+	p, ok := s.take(id, d == provider.Deny)
 	if !ok {
 		return provider.ErrStale
 	}
@@ -96,7 +103,7 @@ func (s *Session) Approve(id string, d provider.Decision) error {
 
 // Reply answers questions by their id.
 func (s *Session) Reply(id string, answers map[string][]string) error {
-	p, ok := s.take(id)
+	p, ok := s.take(id, false)
 	if !ok {
 		return provider.ErrStale
 	}
@@ -203,7 +210,7 @@ func repeats(display, params json.RawMessage) bool {
 // told about what a yes would do.
 func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage) {
 	key := string(id)
-	if _, twice := s.take(key); twice {
+	if _, twice := s.take(key, true); twice {
 		// A yes to the one could count for the other, so both get a no.
 		const why = "Potluck got two requests with this id"
 		s.refuse(id, -32600, why)
