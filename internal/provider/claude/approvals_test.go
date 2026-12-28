@@ -18,7 +18,7 @@ func TestApproval(t *testing.T) {
 		d    provider.Decision
 		want string
 	}{{provider.Allow, "Done. The command ran."}, {provider.Deny, "Okay, I did not run it."}, {provider.AllowSession, "Done. The command ran."}} {
-		_ = r.Send("run go test ./...")
+		_ = r.Send("run go test ./...", "")
 		a := faketest.Next[provider.Approval](t, r)
 		if a.Subject != "go test ./..." || a.Session != "Bash: go test ./..." {
 			t.Fatalf("approval: %+v", a)
@@ -50,7 +50,7 @@ func TestApproval(t *testing.T) {
 // none comes.
 func (r run) asked(t *testing.T, prompt string, d provider.Decision) provider.Approval {
 	t.Helper()
-	_ = r.Send(prompt)
+	_ = r.Send(prompt, "")
 	a := faketest.Next[provider.Approval](t, r)
 	if err := r.Approve(a.ID, d); err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func (r run) asked(t *testing.T, prompt string, d provider.Decision) provider.Ap
 // unasked sends a prompt that must run without a question.
 func (r run) unasked(t *testing.T, prompt string) {
 	t.Helper()
-	_ = r.Send(prompt)
+	_ = r.Send(prompt, "")
 	ev, end := r.end(t)
 	if end.Err != "" {
 		t.Errorf("%s: %+v", prompt, end)
@@ -318,7 +318,7 @@ func TestFilesInAnApproval(t *testing.T) {
 // A yes to the one that is on the screen could count for the other.
 func TestTwoRequestsWithOneID(t *testing.T) {
 	r := open(t, provider.Options{})
-	_ = r.Send("run ls")
+	_ = r.Send("run ls", "")
 	a := faketest.Next[provider.Approval](t, r)
 	r.message(json.RawMessage(`{"type":"control_request","request_id":"` + a.ID + `","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm x"}}}`))
 	if c := faketest.Next[provider.Closed](t, r); c.ID != a.ID {

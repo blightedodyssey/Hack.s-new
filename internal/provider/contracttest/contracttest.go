@@ -8,7 +8,7 @@
 //	"flood"        says something in thousands of pieces
 //	"serve"        starts a command that goes on after the turn
 //	"crash"        writes "crashed on purpose" to its error output and ends
-//	anything else  gives a plain answer
+//	anything else  gives a plain answer that repeats all parts, the last first
 //
 // With each plain answer it has to say that the conversation is fuller.
 //
@@ -86,6 +86,7 @@ func Run(t *testing.T, command string, start func(provider.Options) (provider.Se
 	for name, check := range map[string]func(*talk){
 		"one end for each prompt":         (*talk).prompts,
 		"it says how full it is":          (*talk).context,
+		"others are told apart":           (*talk).others,
 		"a mode reaches the tool":         (*talk).modes,
 		"a model reaches the tool":        (*talk).models,
 		"a conversation is opened again":  (*talk).resumes,
@@ -190,7 +191,7 @@ func (k *talk) rest() {
 
 func (k *talk) send(text string) {
 	k.Helper()
-	if err := k.Send(text); err != nil {
+	if err := k.Send(text, ""); err != nil {
 		k.Fatalf("%q was not sent: %v", text, err)
 	}
 }
@@ -241,6 +242,18 @@ func (k *talk) prompts() {
 	k.Close()
 	k.rest()
 	k.turns(2)
+}
+
+// others checks that what the person did not write reaches the tool too, and as
+// a part of its own. The stand-in answers with the last part first.
+func (k *talk) others() {
+	if err := k.Send("hello", "a report"); err != nil {
+		k.Fatal(err)
+	}
+	if text := wait[provider.TextDone](k).Text; !strings.Contains(text, "hello\n\na report") {
+		k.Errorf("it got %q", text)
+	}
+	wait[provider.TurnEnded](k)
 }
 
 // context checks that the conversation fills up. An adapter may only find out
@@ -520,7 +533,7 @@ func (k *talk) crash() {
 	if e, ok := k.said[len(k.said)-1].(provider.Exited); !ok || !strings.Contains(e.Err, "crashed on purpose") {
 		k.Errorf("the last event is not the end with the tool's own words: %#v", k.said[len(k.said)-1])
 	}
-	if err := k.Send("hello"); err == nil {
+	if err := k.Send("hello", ""); err == nil {
 		k.Error("a prompt was taken by a tool that has ended")
 	}
 }
@@ -539,7 +552,7 @@ func (k *talk) unheard(now string) {
 			k.Fatal("the stand-in did not close its input")
 		}
 	}
-	_ = k.Send("hello") // the adapter may only find out later
+	_ = k.Send("hello", "") // the adapter may only find out later
 	if e := wait[provider.TurnEnded](k); e.Err == "" || e.Interrupted {
 		k.Errorf("%+v", e)
 	}
@@ -548,7 +561,7 @@ func (k *talk) unheard(now string) {
 	if e, ok := k.said[len(k.said)-1].(provider.Exited); !ok || e.Err == "" {
 		k.Errorf("the last event does not say why the tool was ended: %#v", k.said[len(k.said)-1])
 	}
-	if err := k.Send("hello"); err == nil {
+	if err := k.Send("hello", ""); err == nil {
 		k.Error("a prompt was taken for a tool that has ended")
 	}
 	k.closed()

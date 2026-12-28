@@ -45,7 +45,7 @@ type Session struct {
 	mode     provider.Mode     // what the person chose
 	told     provider.Mode     // what Codex heard last: every turn that begins goes by it
 	works    provider.Mode     // what the running turn goes by, auto when that is not sure
-	again    string            // a prompt to send again when its turn has stopped
+	again    []any             // a prompt to send again when its turn has stopped
 	model    string
 	pending  map[string]pending
 	steps    map[string]step // running steps by item, for the approvals about them
@@ -280,26 +280,49 @@ func (s *Session) call(method string, params any, then func(json.RawMessage, str
 	return s.p.Write(m)
 }
 
-// Send gives Codex a prompt.
-func (s *Session) Send(text string) error {
+// Send gives Codex a prompt. Codex loads the skill that a prompt names with $.
+// So what others wrote goes into the conversation before the prompt, where
+// Codex does nothing by itself with it.
+func (s *Session) Send(text, others string) error {
 	s.mu.Lock()
-	ready := s.thread != ""
-	if ready {
+	thread := s.thread
+	if thread != "" {
 		s.busy, s.stopping = true, false
 		s.before = s.p.Helpers()
 	}
 	s.mu.Unlock()
 	s.p.Emit(provider.TurnStarted{})
-	if !ready {
+	if thread == "" {
 		err := errors.New("Codex is not ready yet")
 		s.p.Emit(provider.TurnEnded{Err: err.Error()})
 		return err
 	}
-	return s.prompt(text)
+	if others == "" {
+		return s.prompt(input(text))
+	}
+	item := map[string]any{"type": "message", "role": "user", "content": []any{map[string]any{"type": "input_text", "text": others}}}
+	err := s.call("thread/inject_items", map[string]any{"threadId": thread, "items": []any{item}}, func(_ json.RawMessage, e string) {
+		if e != "" {
+			s.finish(false, readable(e))
+			return
+		}
+		s.mu.Lock()
+		stopping := s.stopping
+		s.mu.Unlock()
+		if stopping {
+			s.finish(true, "")
+			return
+		}
+		_ = s.prompt(input(text))
+	})
+	if err != nil {
+		s.finish(false, err.Error())
+	}
+	return err
 }
 
 // prompt sends a prompt, and with it the rules of the mode.
-func (s *Session) prompt(text string) error {
+func (s *Session) prompt(in []any) error {
 	s.mu.Lock()
 	thread, model, mode := s.thread, s.model, s.mode
 	if s.told != provider.Auto { // until the answer, the old rules can still hold
@@ -313,7 +336,7 @@ func (s *Session) prompt(text string) error {
 		box["type"] = "workspaceWrite"
 	}
 	params := map[string]any{
-		"threadId": thread, "input": input(text),
+		"threadId": thread, "input": in,
 		"approvalPolicy": approval, "approvalsReviewer": r.reviewer, "sandboxPolicy": box,
 	}
 	if model != "" {
@@ -341,7 +364,7 @@ func (s *Session) prompt(text string) error {
 		}
 		s.mu.Unlock()
 		if joined {
-			s.guard(thread, v.Turn.ID, text)
+			s.guard(thread, v.Turn.ID, in)
 		}
 	})
 	if err != nil {
@@ -376,14 +399,14 @@ func (s *Session) started(thread, turn string) {
 	if stopping {
 		_ = s.stop(thread, turn)
 	} else if byItself {
-		s.guard(thread, turn, "")
+		s.guard(thread, turn, nil)
 	}
 }
 
 // guard stops a turn that may work in auto although the person chose to be
 // asked. Codex only learns of new rules with a prompt, and a turn that it has
 // begun by itself by then goes on without them.
-func (s *Session) guard(thread, turn, prompt string) {
+func (s *Session) guard(thread, turn string, prompt []any) {
 	s.mu.Lock()
 	loose := s.works == provider.Auto && s.mode == provider.Ask && !s.stopping
 	if loose {
@@ -394,7 +417,7 @@ func (s *Session) guard(thread, turn, prompt string) {
 		return
 	}
 	s.p.Emit(provider.ModeChanged{Mode: provider.Auto})
-	if prompt == "" {
+	if prompt == nil {
 		s.p.Emit(provider.Notice{Text: "ChatGPT went on by itself, and still in auto. It was stopped. From your next message on it asks first."})
 	}
 	_ = s.stop(thread, turn)
@@ -404,9 +427,9 @@ func (s *Session) guard(thread, turn, prompt string) {
 // When Codex has to be started again first, only the person can do that.
 func (s *Session) resend(interrupted bool) bool {
 	s.mu.Lock()
-	text, mode := s.again, s.mode
-	s.again = ""
-	if text == "" || !interrupted || s.stopping {
+	prompt, mode := s.again, s.mode
+	s.again = nil
+	if prompt == nil || !interrupted || s.stopping {
 		s.mu.Unlock()
 		return false
 	}
@@ -418,7 +441,7 @@ func (s *Session) resend(interrupted bool) bool {
 	}
 	s.p.Emit(provider.ModeChanged{Mode: mode})
 	s.p.Emit(provider.Notice{Text: "ChatGPT may still have been in auto when your message came. It was stopped, and your message was sent again."})
-	_ = s.prompt(text)
+	_ = s.prompt(prompt)
 	return true
 }
 

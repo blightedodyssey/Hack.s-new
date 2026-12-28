@@ -35,7 +35,7 @@ func (r run) said(t *testing.T, text string) []provider.Event {
 // beginning, one end and its own answer.
 func (r run) alone(t *testing.T) {
 	t.Helper()
-	_ = r.Send("and now")
+	_ = r.Send("and now", "")
 	ev, end := r.end(t)
 	if count[provider.TurnStarted](ev) != 1 || last(ev) != "You said: **and now**" || end != (provider.TurnEnded{}) {
 		t.Errorf("the next turn: %d beginnings, %q, %+v", count[provider.TurnStarted](ev), last(ev), end)
@@ -45,7 +45,7 @@ func (r run) alone(t *testing.T) {
 func TestWorkInTheBackground(t *testing.T) {
 	r := open(t, provider.Options{})
 	faketest.Next[provider.Limits](t, r) // the last event of the start
-	_ = r.Send("background 100ms")
+	_ = r.Send("background 100ms", "")
 	ev, _ := r.end(t)
 	if last(ev) != "I started it in the background." {
 		t.Fatalf("%q", last(ev))
@@ -71,7 +71,7 @@ func TestWorkInTheBackground(t *testing.T) {
 
 func TestStopWorkInTheBackground(t *testing.T) {
 	r := open(t, provider.Options{})
-	_ = r.Send("background 1m")
+	_ = r.Send("background 1m", "")
 	r.end(t)
 	r.said(t, "looking at it.")
 	if err := r.Interrupt(); err != nil {
@@ -113,13 +113,13 @@ func TestStopEndsCommands(t *testing.T) {
 			return ok && len(b.Tasks) == n
 		})
 	}
-	_ = r.Send("serve")
+	_ = r.Send("serve", "")
 	ev, _ := r.end(t)
 	server := []provider.Task{{What: "Serve the page"}}
 	if got := left(ev); !slices.Equal(got, server) {
 		t.Fatalf("in the background: %+v", got)
 	}
-	_ = r.Send("build")
+	_ = r.Send("build", "")
 	r.said(t, "Working on it.")
 	_ = r.Interrupt()
 	ev, end := r.end(t)
@@ -149,10 +149,10 @@ func TestPromptDuringWorkInTheBackground(t *testing.T) {
 	for name, when := range map[string]string{"same turn": "looking at it.", "next turn": "The background"} {
 		t.Run(name, func(t *testing.T) {
 			r := open(t, provider.Options{}, "FAKE_PACE=50ms")
-			_ = r.Send("background 500ms")
+			_ = r.Send("background 500ms", "")
 			r.end(t)
 			r.said(t, when)
-			_ = r.Send("hello")
+			_ = r.Send("hello", "")
 			ev, end := r.end(t)
 			answered := slices.ContainsFunc(ev, func(e provider.Event) bool {
 				d, ok := e.(provider.TextDone)
@@ -171,7 +171,7 @@ func TestPromptDuringWorkInTheBackground(t *testing.T) {
 func TestStopAtOnce(t *testing.T) {
 	r := open(t, provider.Options{})
 	for range 20 {
-		_ = r.Send("slow")
+		_ = r.Send("slow", "")
 		_ = r.Interrupt()
 		if ev, end := r.end(t); count[provider.TurnStarted](ev) != 1 || end != (provider.TurnEnded{Interrupted: true}) {
 			t.Fatalf("%+v after %#v", end, ev)
@@ -182,9 +182,9 @@ func TestStopAtOnce(t *testing.T) {
 
 func TestStopDropsWaitingPrompts(t *testing.T) {
 	r := open(t, provider.Options{})
-	_ = r.Send("slow")
+	_ = r.Send("slow", "")
 	r.said(t, "Working on it.")
-	_ = r.Send("hello")
+	_ = r.Send("hello", "")
 	_ = r.Interrupt()
 	if ev, end := r.end(t); last(ev) != "Working on it." || end != (provider.TurnEnded{Interrupted: true}) {
 		t.Errorf("%q, %+v", last(ev), end)
@@ -209,7 +209,7 @@ func TestPromptThatNoResultNames(t *testing.T) {
 	r.later = func(f func()) { moment <- f }
 	_ = r.Interrupt()
 	then := <-moment
-	_ = r.Send("hello")
+	_ = r.Send("hello", "")
 	then()
 	if ev, end := r.end(t); last(ev) == "" || end != (provider.TurnEnded{}) {
 		t.Errorf("%+v after %#v", end, ev)
@@ -230,7 +230,7 @@ func TestStopIsAlwaysSent(t *testing.T) {
 // A helper goes on after the turn that started it, and can still ask.
 func TestHelperAsksAfterTheTurn(t *testing.T) {
 	r := open(t, provider.Options{})
-	_ = r.Send("helper")
+	_ = r.Send("helper", "")
 	ev, _ := r.end(t)
 	if got := left(ev); !slices.Equal(got, []provider.Task{{What: "a helper (look after it)"}}) {
 		t.Errorf("in the background: %+v", got)
@@ -246,7 +246,7 @@ func TestHelperAsksAfterTheTurn(t *testing.T) {
 		t.Errorf("%q", last(ev))
 	}
 
-	_ = r.Send("helper")
+	_ = r.Send("helper", "")
 	r.end(t)
 	a = faketest.Next[provider.Approval](t, r)
 	_ = r.Interrupt()
@@ -258,7 +258,7 @@ func TestHelperAsksAfterTheTurn(t *testing.T) {
 
 func TestHelpersWordsAreNotTheReply(t *testing.T) {
 	r := open(t, provider.Options{})
-	_ = r.Send("helper")
+	_ = r.Send("helper", "")
 	r.end(t)
 	nested := false
 	ev := faketest.Until(t, r, "a question", func(e provider.Event) bool {
@@ -287,14 +287,14 @@ func statuses(events []provider.Event) (out []string) {
 
 func TestWaitingIsShown(t *testing.T) {
 	r := open(t, provider.Options{})
-	_ = r.Send("retry 10ms")
+	_ = r.Send("retry 10ms", "")
 	ev, _ := r.end(t)
 	want := []string{"Claude is overloaded, trying again (1 of 10)", "Claude is overloaded, trying again (2 of 10)", "Claude is overloaded, trying again (3 of 10)", ""}
 	if got := statuses(ev); !slices.Equal(got, want) || last(ev) != "That took a while." {
 		t.Errorf("%q, then %q", got, last(ev))
 	}
 
-	_ = r.Send("retry 1m")
+	_ = r.Send("retry 1m", "")
 	faketest.Next[provider.Status](t, r)
 	_ = r.Interrupt()
 	ev, end := r.end(t)
@@ -302,20 +302,21 @@ func TestWaitingIsShown(t *testing.T) {
 		t.Errorf("after a stop: %q, %+v", got, end)
 	}
 
-	_ = r.Send("/compact")
+	_ = r.Send("/compact", "")
 	ev, end = r.end(t)
 	want = []string{"Claude is shortening the conversation to make room", ""}
 	if got := statuses(ev); !slices.Equal(got, want) || count[provider.Notice](ev) != 1 || end != (provider.TurnEnded{}) {
 		t.Errorf("shortening: %q, %d notices, %+v", got, count[provider.Notice](ev), end)
 	}
 
-	_ = r.Send(`raw {"type":"system","subtype":"status","status":null,"compact_error":"No room"}`)
+	_ = r.Send(`raw {"type":"system","subtype":"status","status":null,"compact_error":"No room"}`, "")
 	if n := faketest.Next[provider.Notice](t, r); n != (provider.Notice{Text: "Claude could not shorten the conversation: No room", Bad: true}) {
 		t.Errorf("%+v", n)
 	}
 	r.end(t)
-	_ = r.Send(`raw {"type":"system","subtype":"informational","level":"info","content":"Nothing much"}` + "\n" +
-		`{"type":"system","subtype":"informational","level":"notice","content":"A hook said no"}`)
+	_ = r.Send(`raw {"type":"system","subtype":"informational","level":"info","content":"Nothing much"}`+"\n"+
+		`{"type":"system","subtype":"informational","level":"notice","content":"A hook said no"}`, "")
+
 	if n := faketest.Next[provider.Notice](t, r); n != (provider.Notice{Text: "A hook said no"}) {
 		t.Errorf("%+v", n)
 	}
@@ -331,16 +332,16 @@ func TestContext(t *testing.T) {
 		}
 	}
 	faketest.Next[provider.Ready](t, r) // before that it is not known if a count is free
-	_ = r.Send("hello")
+	_ = r.Send("hello", "")
 	is(0.04)
-	_ = r.Send("full 87")
+	_ = r.Send("full 87", "")
 	is(0.87)
 	_ = r.SetModel("haiku")
 	is(0.87)
-	_ = r.Send("/compact")
+	_ = r.Send("/compact", "")
 	is(0.02)
-	_ = r.Send("full unknown") // no count is not the same as empty
-	_ = r.Send("full 30")
+	_ = r.Send("full unknown", "") // no count is not the same as empty
+	_ = r.Send("full 30", "")
 	is(0.3)
 
 	// Before the first answer an opened conversation has a wrong count.
@@ -348,7 +349,7 @@ func TestContext(t *testing.T) {
 	faketest.Next[provider.Ready](t, r)
 	_ = r.SetModel("haiku")
 	faketest.Next[provider.ModelChanged](t, r)
-	_ = r.Send("hello")
+	_ = r.Send("hello", "")
 	is(0.54)
 }
 
@@ -357,7 +358,7 @@ func TestNoCountFromAnOldVersion(t *testing.T) {
 	r := open(t, provider.Options{}, "FAKE_OLD=1")
 	faketest.Next[provider.Ready](t, r)
 	for range 2 { // the second time everything from the first one is written down
-		_ = r.Send("hello")
+		_ = r.Send("hello", "")
 		r.end(t)
 	}
 	if strings.Contains(r.read(t, "claude.in"), "get_context_usage") {
@@ -384,21 +385,22 @@ func TestWhyClaudeTriesAgain(t *testing.T) {
 // Claude Code sends an error twice, as a message and as the end of the turn.
 func TestErrorsAreShownOnce(t *testing.T) {
 	r := open(t, provider.Options{})
-	_ = r.Send("fail")
+	_ = r.Send("fail", "")
 	ev, end := r.end(t)
 	if end.Err != "API Error: Connection error." || last(ev) != "" || count[provider.Notice](ev) != 0 {
 		t.Errorf("%+v after %#v", end, ev)
 	}
 
 	// The end can also repeat a normal reply.
-	_ = r.Send(`raw {"type":"assistant","message":{"content":[{"type":"text","text":"All good."}]}}` + "\n" +
-		`{"type":"result","subtype":"success","is_error":true,"result":"All good."}`)
+	_ = r.Send(`raw {"type":"assistant","message":{"content":[{"type":"text","text":"All good."}]}}`+"\n"+
+		`{"type":"result","subtype":"success","is_error":true,"result":"All good."}`, "")
+
 	if ev, end = r.end(t); last(ev) != "All good." || end != (provider.TurnEnded{}) {
 		t.Errorf("%q, %+v", last(ev), end)
 	}
 
 	// Should the end not say it, the message still counts.
-	_ = r.Send(`raw {"type":"assistant","error":"server_error","message":{"content":[{"type":"text","text":"Oops"}]}}`)
+	_ = r.Send(`raw {"type":"assistant","error":"server_error","message":{"content":[{"type":"text","text":"Oops"}]}}`, "")
 	ev, end = r.end(t)
 	if last(ev) != "Sent." || end != (provider.TurnEnded{}) {
 		t.Errorf("%q, %+v", last(ev), end)
@@ -415,10 +417,10 @@ func TestClear(t *testing.T) { clears(t, open(t, provider.Options{}), func(strin
 func clears(t *testing.T, r run, will func(string)) {
 	t.Helper()
 	will("yes")
-	_ = r.Send("hello")
+	_ = r.Send("hello", "")
 	r.end(t)
 	before := r.ID()
-	_ = r.Send("/clear")
+	_ = r.Send("/clear", "")
 	ev, end := r.end(t)
 	if !slices.Contains(ev, provider.Event(provider.Forgot{})) || end != (provider.TurnEnded{}) {
 		t.Errorf("%+v, %+v", ev, end)
@@ -427,7 +429,7 @@ func clears(t *testing.T, r run, will func(string)) {
 		t.Errorf("the id is %q, and was %q", r.ID(), before)
 	}
 	will("again")
-	_ = r.Send("hello again")
+	_ = r.Send("hello again", "")
 	if ev, end := r.end(t); last(ev) == "" || end != (provider.TurnEnded{}) || slices.Contains(ev, provider.Event(provider.Forgot{})) {
 		t.Errorf("%+v, %+v", ev, end)
 	}

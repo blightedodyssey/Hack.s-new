@@ -56,8 +56,10 @@ func (s *puppet) told() string {
 // Events ends whatever listens, because this agent says nothing by itself.
 func (s *puppet) Events() <-chan provider.Event { runtime.Goexit(); return nil }
 
-func (s *puppet) Send(t string) error { return s.note("send %s", t) }
-func (s *puppet) Interrupt() error    { return s.note("interrupt") }
+func (s *puppet) Send(t, others string) error {
+	return s.note("send %s", strings.TrimSpace(others+"\n\n"+t))
+}
+func (s *puppet) Interrupt() error { return s.note("interrupt") }
 func (s *puppet) Approve(id string, d provider.Decision) error {
 	return s.note("approve %s %d", id, d)
 }
@@ -1244,7 +1246,7 @@ func TestHandOver(t *testing.T) {
 	b.run(done)
 	b.shows("ChatGPT › ⤷ Claude's work  (Backspace")
 	b.keys("enter")
-	if got := b.agent(1).told(); !strings.HasPrefix(got, "send review this\n\nThis is work handed over") || !strings.Contains(got, "I made it") {
+	if got := b.agent(1).told(); !strings.HasPrefix(got, "send This is work handed over") || !strings.HasSuffix(got, "\n\nreview this") || !strings.Contains(got, "I made it") {
 		t.Errorf("ChatGPT was told %q", got)
 	}
 
@@ -2228,7 +2230,7 @@ func TestStopBeforeTheMessageArrives(t *testing.T) {
 	}
 	b.shows("Stopped before Claude got this.")
 	b.keys("enter")
-	if !strings.HasPrefix(tool.told(), "send go on from there\n\nThis is work handed over") {
+	if !strings.HasPrefix(tool.told(), "send This is work handed over") || !strings.HasSuffix(tool.told(), "\n\ngo on from there") {
 		t.Errorf("told %q", tool.told())
 	}
 	b.keys("esc") // now there is a turn to stop

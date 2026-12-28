@@ -41,7 +41,11 @@ const (
 type Session interface {
 	// Events closes when the tool has ended.
 	Events() <-chan Event
-	Send(text string) error
+	// Send gives the agent a prompt. others is what the person did not write,
+	// such as the work of another agent. It goes first and can be empty. A
+	// tool that acts on marks in a prompt, such as the name of a file to
+	// attach, must not do that for others.
+	Send(text, others string) error
 	Interrupt() error
 	Approve(id string, d Decision) error
 	Reply(id string, answers map[string][]string) error
