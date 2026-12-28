@@ -15,8 +15,8 @@ import (
 // itself, such as when a command in the background has ended.
 type work struct {
 	// The lock is held while events are sent, so that the window gets the
-	// beginning and the end in the right order. Nothing the window calls from
-	// its own goroutine may take it.
+	// beginning and the end in the right order. ID may never take it, because
+	// the window takes no events while it waits for that.
 	mu      sync.Mutex
 	running bool
 	prompts []string // ids of the prompts that no turn has answered yet

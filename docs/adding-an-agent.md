@@ -34,7 +34,8 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 - `Listen` calls your first function for each line of JSON, one after the other. It calls the second one when the tool has ended. That one ends a turn that is still open with `TurnEnded` and an `Err`, and then sends `Exited` with the text it was given.
 - `Write` queues a message for the tool and never waits, so any of your functions may call it. The messages arrive in that order. If the tool no longer takes them, the pipe ends it, because it could not hear of a stop either.
 - `Events` and `Close` come from the pipe. It closes the events after `Exited`, and `Close` also ends everything the tool started.
-- Send events with `Emit`. It waits when the window is behind, so never hold a lock of your own while you call it.
+- Send events with `Emit`. It waits when the window is behind. The window asks for the `ID` between two events, so never hold a lock that `ID` needs while you call `Emit`.
+- The window calls your other functions from goroutines of their own. They can run at the same time as each other and as the two functions of `Listen`, so protect what they share. `SetMode`, `SetModel` and `Interrupt` can come before `Ready`. They may wait for a lock that is held during `Emit`, as `change` in the Claude adapter does to send the beginning and the end of a turn in the right order.
 - Return `provider.ErrSignedOut` from `Start` if you can tell that early.
 - Open the conversation `Options.Resume`. If it is gone, start a new one and say so with a `Notice`. With `Latest` and no `Resume`, open the newest one in this folder, if the tool can look that up.
 
@@ -57,7 +58,7 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 ### What the window asks for
 
 - `Send` starts a turn. If the prompt can't be sent, return the error and end the turn as well, or the tile works forever.
-- `Interrupt` stops the turn, its helpers and the commands it began. When the tool has stopped, send `TurnEnded` with `Interrupted`. What an earlier turn left running goes on. Without a turn, `Interrupt` ends that too, and when nothing runs it is no error.
+- `Interrupt` stops the turn, its helpers and the commands it began. When the tool has stopped, send `TurnEnded` with `Interrupted`, and `Closed` for every question of that turn that is still open. The window leaves them on the screen until then, and a yes to one of them must not reach the tool. What an earlier turn left running goes on. Without a turn, `Interrupt` ends that too, and when nothing runs it is no error.
 - `Approve` and `Reply` answer once. For an id that does not wait, or no longer does, return `provider.ErrStale` and send the tool nothing.
 - `SetMode` changes the mode. The tile shows the new one only after `ModeChanged`. If the tool refuses, send it with the mode that still holds and the reason in `Refused`. Send it too when the tool changes its mode by itself, and say `auto` when you are not sure. `SetModel` and `ModelChanged` work the same way.
 - `ID` returns what the tool needs to open the conversation again, or "" while there is nothing to open. It is saved with the session and can come back to the tool as an argument. So only letters, digits, `-` and `_` are allowed in it, and `-` not at the beginning. If the ids of a tool have other characters, the adapter has to translate them.
@@ -75,7 +76,7 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 
 ### Tests
 
-- Record real messages and play them in a new file in `internal/fake`. Start it from the `switch` at the end of `Main` in `fake.go`. The stand-in has to know the prompts that `internal/provider/contracttest` describes.
+- Record real messages and play them in a new file in `internal/fake`. Start it from the `switch` at the end of `Main` in `fake.go`. The stand-in has to know the prompts that `internal/provider/contracttest` describes. It also has to write down what it was sent (`lines` does that) and call `ran` for each command it would run. That is how the tests see whether a no was a no, and whether the mode, the model and the conversation reached the tool.
 - Copy the option checks too (`refused` in `fake.go`): a stand-in that takes everything hides mistakes.
 - `go test ./internal/agents` then checks the promises above with every adapter in the list. It finds the new one by itself.
 - Copy the tests of an existing adapter for what is special about the tool: streaming, its kinds of approval, broken messages.

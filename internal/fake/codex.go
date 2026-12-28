@@ -359,6 +359,7 @@ func (t *codexTurn) play(p string) (status string, e any) {
 			t.say("Okay, I did not run it.")
 			break
 		}
+		ran(rest)
 		t.tell("item/commandExecution/outputDelta", obj{"itemId": i["id"], "delta": "ran: " + rest + "\n"})
 		i["status"], i["aggregatedOutput"], i["exitCode"] = "completed", "ran: "+rest+"\nok\n", 0
 		t.item("completed", i)
@@ -481,6 +482,8 @@ func (t *codexTurn) play(p string) (status string, e any) {
 		t.say("I still know what matters.")
 	case "evil":
 		t.say(evil)
+	case "flood":
+		t.say(strings.Repeat("word ", 3000))
 	case "crash":
 		t.say("Oh no.")
 		fmt.Fprintln(os.Stderr, "fatal: the stand-in crashed on purpose")

@@ -52,11 +52,11 @@
 //	"compact"      shortens the conversation to make room
 //	"fail"         tries to reconnect, then gives up
 //
-// Environment: FAKE_LOG is a folder where it writes down its arguments and
-// everything it was sent. FAKE_SIGNED_OUT makes it start signed out until its
-// sign-in command has run. FAKE_SIGN_IN is how long that takes. The MCP server,
-// mcp-server, keeps its notes in the file FAKE_NOTES, with the value of
-// NOTES_KEY.
+// Environment: FAKE_LOG is a folder where it writes down its arguments,
+// everything it was sent and, in the file "ran", every command that it would
+// have run. FAKE_SIGNED_OUT makes it start signed out until its sign-in command
+// has run. FAKE_SIGN_IN is how long that takes. The MCP server, mcp-server,
+// keeps its notes in the file FAKE_NOTES, with the value of NOTES_KEY.
 package fake
 
 import (
@@ -159,6 +159,9 @@ func note(file, text string) {
 	defer f.Close()
 	_, _ = f.WriteString(text)
 }
+
+// ran notes a command at the moment when the real tool would run it.
+func ran(command string) { note("ran", command+"\n") }
 
 func signedIn(name string) string {
 	dir := os.Getenv("FAKE_LOG")

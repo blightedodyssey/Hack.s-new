@@ -391,12 +391,13 @@ func (c *claude) wants(r obj) (string, chan json.RawMessage) {
 
 // may reports whether a rule or the mode allows something without a question.
 // Changes to files in the folder are all that acceptEdits allows. With rm and
-// touch those are more than the edits its name promises.
+// touch those are more than the edits its name promises. In auto Claude Code's
+// own reviewer says yes.
 func (c *claude) may(tool, what, file string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	inside := strings.HasPrefix(file, c.dir+"/")
-	return slices.Contains(c.allowed, tool+" "+what) || c.mode == "acceptEdits" && inside ||
+	return c.mode == "auto" || slices.Contains(c.allowed, tool+" "+what) || c.mode == "acceptEdits" && inside ||
 		tool == "Edit" && inside && slices.Contains(c.allowed, "Edit /"+c.dir+"/**")
 }
 
@@ -418,7 +419,7 @@ func (c *claude) writes(cmd string) string {
 
 // command runs a command, or rather says so. It returns false when the person
 // stopped it.
-func (c *claude) command(until context.Context, helper, cmd string) (ran, ok bool) {
+func (c *claude) command(until context.Context, helper, cmd string) (yes, ok bool) {
 	in := obj{"command": cmd, "description": "Run it"}
 	id := c.tool(helper, "Bash", in)
 	file := c.writes(cmd)
@@ -444,6 +445,7 @@ func (c *claude) command(until context.Context, helper, cmd string) (ran, ok boo
 			return false, true
 		}
 	}
+	ran(cmd)
 	c.done(id, "ran: "+cmd+"\nok", false)
 	return true, true
 }
