@@ -81,7 +81,7 @@ const (
 // Gate watches one question and lets an answer through, or not.
 type Gate struct {
 	since  time.Time // in front of the person since then; zero while it is not
-	warned time.Time // the last answer in words that came too early
+	warned time.Time // the last answer that came too early
 
 	width, rows int
 	upTo        int // all rows above this one were on the screen
@@ -91,7 +91,11 @@ type Gate struct {
 // rows of width cells, of which the rows from up to, but not including, to are
 // on the screen. Call it every time it is drawn.
 func (g *Gate) Shown(now time.Time, width, rows, from, to int) {
-	if g.since.IsZero() {
+	switch {
+	case rows > 0 && to <= from:
+		g.since = time.Time{} // there is only its title, or not even that
+		return
+	case g.since.IsZero():
 		g.since = now
 	}
 	if width != g.width || rows != g.rows {
@@ -125,9 +129,14 @@ func (g *Gate) Early(begun time.Time) bool {
 }
 
 // Enter is called when the person presses Enter on an answer they began to
-// type at begun, and says whether it counts.
-func (g *Gate) Enter(begun time.Time, x Answer) Refusal {
+// type at begun, and says whether it counts. A no does no harm, so an early one
+// counts when they press Enter again after a pause.
+func (g *Gate) Enter(now, begun time.Time, x Answer) Refusal {
 	if g.Early(begun) {
+		if x == No && !g.warned.IsZero() && now.Sub(g.warned) >= Pause {
+			return Fine
+		}
+		g.warned = now
 		return Early
 	}
 	if (x == Yes || x == Session) && !g.Seen() {
@@ -150,9 +159,9 @@ func (g *Gate) Choose(begun time.Time, rows int) Refusal {
 
 // Words is Enter for an answer in the person's own words, which they last
 // changed at edited. Words from before the question can be long, so they count
-// as well once the person was told and has changed them since.
+// as well when the person was told, and changed them a pause or more after that.
 func (g *Gate) Words(now, begun, edited time.Time, rows int) Refusal {
-	if g.Early(begun) && (g.warned.IsZero() || !edited.After(g.warned)) {
+	if g.Early(begun) && (g.warned.IsZero() || edited.Sub(g.warned) < Pause) {
 		g.warned = now
 		return Early
 	}

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/mcp"
@@ -38,6 +39,7 @@ type Session struct {
 	model     string
 	seq       int
 	pending   map[string]pending
+	halting   atomic.Bool // the turn that was told to stop still runs
 	control   map[string]func(reply)
 	windows   map[string]provider.Window
 

@@ -439,7 +439,7 @@ func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (a *App) update(m tea.Msg) tea.Cmd {
-	a.arrives(m)
+	a.arrives()
 	switch m.(type) {
 	case tea.FocusMsg, tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg:
 		if !a.focused {
@@ -586,7 +586,7 @@ func (a *App) setFocus(window bool, i int) {
 // person empties the prompt.
 func (a *App) syncSecret() {
 	k := a.asking()
-	want := k != nil && k.now() != nil && k.now().Secret && (a.edit.secret || a.edit.Empty())
+	want := k != nil && k.now() != nil && !k.stopped && k.now().Secret && (a.edit.secret || a.edit.Empty())
 	if a.edit.secret && !want {
 		a.edit.Clear()
 	}

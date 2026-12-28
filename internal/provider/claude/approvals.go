@@ -153,6 +153,7 @@ func (s *Session) request(id string, raw json.RawMessage) {
 func (s *Session) wait(id string, p pending) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	p.stopped = s.halting.Load()
 	s.pending[id] = p
 }
 

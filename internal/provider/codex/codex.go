@@ -48,6 +48,7 @@ type Session struct {
 	again    []any             // a prompt to send again when its turn has stopped
 	model    string
 	pending  map[string]pending
+	halting  bool            // the turn that was told to stop still runs
 	steps    map[string]step // running steps by item, for the approvals about them
 	windows  map[string]provider.Window
 
@@ -287,7 +288,7 @@ func (s *Session) Send(text, others string) error {
 	s.mu.Lock()
 	thread := s.thread
 	if thread != "" {
-		s.busy, s.stopping = true, false
+		s.busy, s.stopping, s.halting = true, false, false
 		s.before = s.p.Helpers()
 	}
 	s.mu.Unlock()
@@ -472,7 +473,7 @@ func (s *Session) stop(thread, turn string) error {
 // the next prompt: a turn may only just be starting and have no id yet.
 func (s *Session) Interrupt() error {
 	s.mu.Lock()
-	s.stopping = true
+	s.stopping, s.halting = true, s.busy
 	turns := maps.Clone(s.turns)
 	if !s.busy {
 		for _, st := range s.steps {
@@ -620,7 +621,7 @@ func (s *Session) finish(interrupted bool, e string) {
 		s.mu.Unlock()
 		return
 	}
-	s.busy = false
+	s.busy, s.halting = false, false
 	mode, changed := s.mode, s.mode != s.works
 	s.mu.Unlock()
 	s.tell()

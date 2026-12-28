@@ -49,6 +49,7 @@ func (s *Session) take(id string, no bool) (pending, bool) {
 func (s *Session) keep(id string, p pending) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	p.stopped = p.stopped || s.halting
 	s.pending[id] = p
 }
 

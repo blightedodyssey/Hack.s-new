@@ -706,6 +706,25 @@ func TestNoYesAfterAStop(t *testing.T) {
 	w.expectSent(`{"id":7,"result":{"decision":"decline"}}`)
 }
 
+// What the stopped turn asks after the stop takes no yes either.
+func TestNoYesToWhatComesAfterAStop(t *testing.T) {
+	w := wire(t, provider.Ask)
+	w.mu.Lock()
+	w.busy = true
+	w.mu.Unlock()
+	_ = w.Interrupt()
+	ask := pending{id: json.RawMessage("7"), method: "item/commandExecution/requestApproval"}
+	w.keep("7", ask)
+	if err := w.Approve("7", provider.Allow); !errors.Is(err, provider.ErrStale) {
+		t.Errorf("a yes gives %v", err)
+	}
+	w.finish(true, "")
+	w.keep("8", ask)
+	if err := w.Approve("8", provider.Allow); err != nil {
+		t.Errorf("after the turn: %v", err)
+	}
+}
+
 // A stop takes back what Codex asked without waiting for the answer.
 func TestStopWithdrawsQuestions(t *testing.T) {
 	w := wire(t, provider.Ask)

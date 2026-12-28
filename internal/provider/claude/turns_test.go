@@ -239,6 +239,22 @@ func TestNoYesAfterAStop(t *testing.T) {
 	}
 }
 
+// What the stopped turn asks after the stop takes no yes either.
+func TestNoYesToWhatComesAfterAStop(t *testing.T) {
+	r := open(t, provider.Options{})
+	r.change(func(w *work) { w.running = true }, provider.TurnEnded{})
+	_ = r.Interrupt()
+	r.wait("7", pending{})
+	if err := r.Approve("7", provider.Allow); !errors.Is(err, provider.ErrStale) {
+		t.Errorf("a yes gives %v", err)
+	}
+	r.change(func(w *work) { w.running = false }, provider.TurnEnded{Interrupted: true})
+	r.wait("8", pending{})
+	if err := r.Approve("8", provider.Allow); err != nil {
+		t.Errorf("after the turn: %v", err)
+	}
+}
+
 // Claude may have begun something that Potluck does not know about yet.
 func TestStopIsAlwaysSent(t *testing.T) {
 	r := open(t, provider.Options{})

@@ -44,16 +44,17 @@ type pane struct {
 	colors  palette
 	command string // the tool, as set in the settings file
 
-	cli    bool // shows the tool's own screen
-	state  state
-	why    string    // one line about the state, when there is more to say
-	note   string    // what the tool waits for while it works
-	since  time.Time // the current work, or loading, began
-	stopAt time.Time // the person asked it to stop
-	word   int
-	dir    string
-	tree   *worktree.Tree // the copy it works in, or nil when it works in the person's folder
-	old    *worktree.Tree // a copy the session remembers but that can't be used now
+	cli     bool // shows the tool's own screen
+	state   state
+	why     string    // one line about the state, when there is more to say
+	note    string    // what the tool waits for while it works
+	since   time.Time // the current work, or loading, began
+	stopAt  time.Time // the person asked it to stop
+	halting bool      // the turn that was told to stop still runs, and what it asks takes no yes
+	word    int
+	dir     string
+	tree    *worktree.Tree // the copy it works in, or nil when it works in the person's folder
+	old     *worktree.Tree // a copy the session remembers but that can't be used now
 
 	files                int  // in the copy that are not in the person's folder yet
 	counting, countAgain bool // see count
@@ -327,7 +328,7 @@ func (p *pane) cutOff() {
 	if len(p.asks) > 0 {
 		p.say("The open question was not answered.")
 	}
-	p.asks, p.note, p.renew, p.late = nil, "", "", false
+	p.asks, p.note, p.renew, p.late, p.halting = nil, "", "", false, false
 }
 
 // endSteps marks steps the tool never finished, but not those it said it goes
@@ -639,6 +640,8 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 	// Open questions stay: a helper that works in the background may wait for
 	// an answer. The adapter says when one is no longer needed.
 	p.endSteps(e.Interrupted)
+	p.halting = false
+	p.dropStopped()
 	if p.state == working {
 		p.state = ready
 	}
@@ -723,7 +726,8 @@ func (a *App) next(p *pane) tea.Cmd {
 // send gives the agent a prompt now.
 func (a *App) send(p *pane, m message) tea.Cmd {
 	p.add("you", "", m.shown)
-	p.scroll = 0
+	p.scroll, p.halting = 0, false
+	p.dropStopped()
 	p.begin()
 	a.save()
 	s, g := p.sess, m.gift

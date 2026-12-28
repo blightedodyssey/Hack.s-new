@@ -254,17 +254,25 @@ func (a *App) promptKey(p *pane, name string, k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 	}
-	before := a.edit.Empty()
+	a.types()
+	before := a.edit.String()
 	a.edit.Key(k)
-	a.edited = a.typing
-	if before && !a.edit.Empty() {
+	if a.edit.String() != before {
+		a.edited = a.typing
+	}
+	if before == "" && !a.edit.Empty() {
 		a.begins(a.asking())
 	}
 	return nil
 }
 
 // begins notes that text comes into the empty prompt, and what it answers.
-func (a *App) begins(k *ask) { a.begun, a.replyTo, a.oldText = a.typing, k, false }
+func (a *App) begins(k *ask) {
+	if k != nil && k.question != nil && k.stopped {
+		k = nil // it takes no answer
+	}
+	a.begun, a.replyTo, a.oldText = a.typing, k, false
+}
 
 // Keys can wait while the window is busy, and nothing says when they were
 // pressed. So those that come one right after the other count as from when the
@@ -275,8 +283,8 @@ const (
 	stoodStill = 4 * tick
 )
 
-// arrives notes when what comes now can have been typed.
-func (a *App) arrives(m tea.Msg) {
+// arrives notes whether the window has stood still until now.
+func (a *App) arrives() {
 	now := a.clock()
 	if a.ticking && now.Sub(a.beat) >= stoodStill {
 		a.beat, a.stood = now, now
@@ -284,16 +292,18 @@ func (a *App) arrives(m tea.Msg) {
 			d.from = now.Add(answer.Pause)
 		}
 	}
-	switch m.(type) {
-	case tea.KeyPressMsg, tea.PasteMsg:
-		if now.Sub(a.lastKey) >= oneRun {
-			a.typing = now
-		}
-		if !a.stood.IsZero() && now.Sub(a.stood) < answer.Pause {
-			a.typing = time.Time{}
-		}
-		a.lastKey = now
+}
+
+// types notes when what comes into the prompt now can have been typed.
+func (a *App) types() {
+	now := a.clock()
+	if now.Sub(a.lastKey) >= oneRun {
+		a.typing = now
 	}
+	if !a.stood.IsZero() && now.Sub(a.stood) < answer.Pause {
+		a.typing = time.Time{}
+	}
+	a.lastKey = now
 }
 
 func (a *App) scroll(p *pane, n int) {
@@ -329,11 +339,14 @@ func (a *App) paste(m tea.PasteMsg) tea.Cmd {
 		}
 		return nil
 	}
+	a.types()
 	if a.edit.Empty() {
 		a.begins(a.asking())
 	}
+	if m.Content != "" {
+		a.edited = a.typing
+	}
 	a.edit.Insert(m.Content)
-	a.edited = a.typing
 	a.syncSecret()
 	return nil
 }

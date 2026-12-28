@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -152,7 +153,12 @@ func (a *App) dialogKey(k tea.KeyPressMsg) tea.Cmd {
 	if k.Text == "" {
 		a.flashText = "" // the keys are shown again, but not while the person types on
 	}
-	switch key := keyName(k); key {
+	key := keyName(k)
+	if len(d.items) > 0 && a.clock().Before(d.from) && slices.Contains([]string{"up", "shift+tab", "ctrl+p", "down", "tab", "ctrl+n"}, key) {
+		a.flash(tooSoon)
+		return nil
+	}
+	switch key {
 	case "esc", "ctrl+c":
 		a.dialog = nil
 		if d.cancel != nil {
