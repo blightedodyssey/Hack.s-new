@@ -75,7 +75,7 @@ func (a *App) undo(p *pane) tea.Cmd {
 	if a.tooEarly(p) || a.moving() || a.noCopy(p, "so Border-line can't take its changes out.") {
 		return nil
 	}
-	d := a.look(p, "Take "+p.Name+"'s last changes back out of "+textsafe.Line(config.Short(p.tree.Root))+"?")
+	d := a.look(p, "Take "+p.Name+"'s last changes out of "+textsafe.Line(config.Short(p.tree.Root))+"?")
 	trees := []worktree.Tree{*p.tree}
 	for _, s := range a.spots() {
 		if s.p != p {

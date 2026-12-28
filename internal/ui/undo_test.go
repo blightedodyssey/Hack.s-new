@@ -206,7 +206,7 @@ func TestUndoSaysWhatItDoes(t *testing.T) {
 	b.yes("k")
 	b.put(claude.tree.Path, "new", "rewritten\n")
 	b.keys("ctrl+]", "x")
-	b.shows("Claude Code's copy no longer has new like this, so that", "version will be gone. If you may want it back, commit it first.")
+	b.shows("Claude Code's copy no longer has new like this, so", "that version will be gone. If you may want it back, commit it first.")
 	b.hides("still has them")
 	_ = os.Remove(filepath.Join(b.dir, "new"))
 	b.agree()
@@ -266,7 +266,7 @@ func TestOnlyOneMoveAtATime(t *testing.T) {
 		}
 		b.run(moving)
 		b.keys("ctrl+]", "x")
-		b.shows("Take Claude Code's last changes back out")
+		b.shows("Take Claude Code's last changes out")
 	}
 
 	// Codex has not kept anything when Claude Code's undo is asked for, and so
@@ -393,7 +393,7 @@ func TestWhatWentWrongIsOnTheScreen(t *testing.T) {
 	// What git says before there is a question is in the box that waits for it.
 	b.undo(p)
 	b.do(lastMsg{d: b.dialog, p: p, err: os.ErrPermission})
-	b.shows("Take Claude Code's last changes back out", "The last changes could not be read: permission denied")
+	b.shows("Take Claude Code's last changes out", "The last changes could not be read: permission denied")
 }
 
 // When Border-line was stopped in the middle, the only complete version can be
@@ -502,7 +502,7 @@ func TestQuestionsInASmallWindow(t *testing.T) {
 		for i := range 40 {
 			b.put(p.tree.Path, "file"+string(rune('a'+i%26))+strings.Repeat("x", i/26), "x\n")
 		}
-		for _, k := range [][2]string{{"k", "Put Claude Code's changes into ~/project?"}, {"x", "Take Claude Code's last changes back out of ~/project?"}} {
+		for _, k := range [][2]string{{"k", "Put Claude Code's changes into ~/project?"}, {"x", "Take Claude Code's last changes out of ~/project?"}} {
 			b.keys("ctrl+]", k[0])
 			b.shows("PgUp PgDn  ")
 			words := strings.FieldsFunc(b.screen(), func(r rune) bool { return strings.ContainsRune(" \n│╭╮╰╯─", r) })

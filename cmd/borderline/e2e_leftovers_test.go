@@ -293,7 +293,7 @@ func TestFolderOfACopyIsDeleted(t *testing.T) {
 	w.contains("quit", s.ended(), "Claude Code has 1 changed file and 1 commit", "the branch "+branch+" in ~/code/my-app")
 	w.contains("clean", w.commandIn("\n", "clean"), "the branch "+branch, "A staged.txt", "commits: 1", "Delete this work for good?")
 	s = w.run(200, 50, "resume")
-	s.wait("ready", where, "The folder of Claude Code's copy was gone. It was made again from", "2 files not in your folder yet")
+	s.wait("ready", where, "The folder of Claude Code's copy was gone. It was made again", "from what git still had of it.", "2 files not in your folder yet")
 	s.never("waiting for you")
 	if w.read(filepath.Join(at, "deep.txt")) != "work\n" || w.read(filepath.Join(at, "staged.txt")) != "work\n" {
 		t.Error("the work is not back")

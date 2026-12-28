@@ -303,7 +303,7 @@ func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 	case ag.Status == nil:
 		f.does("installed. "+brand.Title+" does not ask it if you are signed in. Its own CLI shows that.", "")
 	case err != nil:
-		f.does(plainly(err), "Find out what is wrong with "+ag.Name+"'s tool. Try: "+config.Short(set)+" "+strings.Join(ag.Status, " "))
+		f.does(plainly(err), "Find out what is wrong with "+ag.Name+". Try: "+config.Short(set)+" "+strings.Join(ag.Status, " "))
 		f.does(where, "")
 		return
 	case in:
@@ -324,7 +324,7 @@ func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 		f.does(where+". It does not say its version", "")
 	case older(v, first):
 		f.does(where+", "+v+". That is older than anything "+brand.Title+" was tested with",
-			"Update "+ag.Name+"'s tool. "+brand.Title+" was tested with "+first+" to "+last+".")
+			"Update "+ag.Name+". "+brand.Title+" was tested with "+first+" to "+last+".")
 	case older(last, v):
 		f.does(where+", "+v+". "+brand.Title+" was last tested with "+last, "")
 	default:

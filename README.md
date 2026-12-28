@@ -7,7 +7,7 @@ One terminal window for three coding agents: Claude Code, Codex and Antigravity.
 The command is `borderline`.
 
 - **Three tiles, all visible.** Side by side in a wide window, stacked in a narrow one, one at a time in a small one.
-- **Two kinds of view.** The built-in view is drawn by Border-line. The other is the tool's own CLI, running for real inside the tile. One key switches Claude Code or Codex between them without losing the conversation.
+- **Two kinds of view.** The built-in view is drawn by Border-line. The other is the tool's own CLI, running for real inside the tile. One key switches the tile of Claude Code or Codex between them without losing the conversation.
 - **A copy of the project for each agent** (a git worktree), so they can't overwrite each other. You choose what goes into your folder.
 - **Send one message to all, hand work over, resume later.**
 - **One set of skills for all three, and one list of MCP servers**, each on only in the projects that need it. [docs/sharing.md](docs/sharing.md) says how, and what each costs.
@@ -89,7 +89,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 - What is said there is remembered by the tool, but the built-in view does not show it.
 - Emoji made of several parts, and joined letters as in Hindi and Thai, often don't fit there and show as `…`. The built-in view shows them.
 - Copying with a tool's own shortcut inside a tile does not reach your clipboard. Drag over the text instead.
-- Codex looks around without a question, inside a sandbox that can only read. It has to ask before it changes a file or uses the network. Codex has no setting that asks before every command.
+- Codex looks around without a question, inside a sandbox that can only read. It has to ask before it changes a file or uses the network. It has no setting that asks before every command.
 - The built-in view can't ask for a password. So a command that needs one, such as `sudo`, fails right away, and the agent is told why.
 - When a tile closes, everything its tool started ends too, such as a development server in the background. Only a browser stays open, and what you opened from it. If Border-line itself is killed, the tools end with it. What they started ends when you open the session again, or with `borderline clean`.
 - A few programs can't be found, so they go on until you end them yourself: those that overwrite their environment, such as Redis and nginx, and those that can't be looked into, such as `ssh-agent`.

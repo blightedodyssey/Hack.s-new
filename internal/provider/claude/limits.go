@@ -61,8 +61,8 @@ func (s *Session) usage(raw json.RawMessage) {
 // requests to count the tokens instead, so they are never asked. Only versions
 // from 2.1.296 on say which one they are, and that is enough to tell.
 //
-// Before Claude Code's first answer, Claude Code measures an opened
-// conversation against more room than there is: 35% where 88% is right.
+// Before its first answer, Claude Code measures an opened conversation against
+// more room than there is: 35% where 88% is right.
 func (s *Session) askContext() {
 	if !s.counts || !s.heard {
 		return

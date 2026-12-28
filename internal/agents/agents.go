@@ -148,7 +148,7 @@ var All = []Agent{
 			provider.Auto: {"--ask-for-approval", "on-request", "--sandbox", "workspace-write", "-c", `approvals_reviewer="auto_review"`,
 				"-c", "sandbox_workspace_write.network_access=false", "-c", "sandbox_workspace_write.writable_roots=[]"},
 		},
-		AutoMeans: "Codex then changes files in its folder and in /tmp, and runs commands there, without a question or a review. Codex's own automatic reviewer only decides about steps that need more, such as the network.",
+		AutoMeans: "Codex then changes files in its folder and in /tmp, and runs commands there, without a question or a review. Its own automatic reviewer only decides about steps that need more, such as the network.",
 		Has:       func(name string) []string { return []string{"mcp", "get", name, "--json"} },
 		SignIn:    codex.SignIn,
 		Login:     []string{"login"}, Logout: []string{"logout"}, Status: []string{"login", "status"},

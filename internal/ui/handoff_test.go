@@ -387,7 +387,7 @@ func TestToolFilesThatAnUndoBringsBack(t *testing.T) {
 	b.put(at, ".claude/settings.json", "{}")
 	b.yes("k")
 	b.keys("ctrl+]", "x")
-	b.shows("Take Claude Code's last changes back out", byItself, "sh run.sh")
+	b.shows("Take Claude Code's last changes out", byItself, "sh run.sh")
 }
 
 // It does not matter how a tool gets to a file.

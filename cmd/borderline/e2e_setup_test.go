@@ -91,7 +91,7 @@ func TestStatus(t *testing.T) {
 		{"COLORTERM=", []string{"without 24-bit color", "1. Use a terminal with 24-bit color"}, nil},
 		{"NO_COLOR=1", []string{"NO_COLOR is set, so Border-line shows no colors.", "1. Take NO_COLOR out"}, []string{"Use a terminal"}},
 		{"NO_COLOR=", []string{"24-bit color", fine}, nil},
-		{"FAKE_VERSION=1.2.3", []string{"1.2.3. That is older than anything Border-line was tested with", "1.2.3. Border-line was last tested with 0.180.0", "1. Update Claude Code's tool."}, nil},
+		{"FAKE_VERSION=1.2.3", []string{"1.2.3. That is older than anything Border-line was tested with", "1.2.3. Border-line was last tested with 0.180.0", "1. Update Claude Code."}, nil},
 		{"FAKE_VERSION=none", []string{"It does not say its version"}, nil},
 		{"PATH=" + system, []string{"Its folder is not in your PATH.", "1. Add ", "not installed", "Install Codex", "omarchy install ai cli agy"}, nil},
 		{"PATH=" + link + "/:" + system, []string{"not installed"}, []string{"PATH", "another one"}},
@@ -153,7 +153,7 @@ func TestStatusOfAToolThatDoesNotWork(t *testing.T) {
 	} {
 		w.program(tool, script)
 		out := w.command("status")
-		has(t, out, "Claude Code       "+why, "1. Find out what is wrong with Claude Code's tool. Try: ~/tools/claude auth status")
+		has(t, out, "Claude Code  "+why, "1. Find out what is wrong with Claude Code. Try: ~/tools/claude auth status")
 		hasNot(t, out, "Sign in to Claude Code")
 		hasNot(t, w.command("setup"), "Sign in to Claude Code")
 	}
@@ -163,7 +163,7 @@ func TestStatusOfAToolThatDoesNotWork(t *testing.T) {
 	// The person does not use it, so there is nothing to do about it.
 	w.config("tiles = [\"antigravity\"]\n")
 	out = w.command("status")
-	has(t, out, "Codex      signed out", fine)
+	has(t, out, "Codex        signed out", fine)
 	hasNot(t, w.command("setup"), "[y/N] Sign", "Sign in to Codex")
 }
 

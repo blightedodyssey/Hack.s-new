@@ -49,7 +49,7 @@ The starter skills run a project's tests and show only the failures, find out wh
 
 - A skill is a folder with a `SKILL.md`: a name and a description at the top, then the steps. Before it is shared, you see all of it. If it is long, all of it is in a file that Border-line names until you answer. What is not text can't be shown, so Border-line names it.
 - The name matters most. Codex sees only the names until it opens a skill, so `run-tests-and-show-failures` works and `test-helper` doesn't. Claude Code and Antigravity see the description too.
-- Anything that would let an agent skip a question is left out, such as `allowed-tools` and `hooks`. Refused is a skill that makes Claude Code run commands while it loads, or read files outside the project. Border-line knows the ways to write that which tests with the real Claude Code found.
+- Anything that would let an agent skip a question is left out, such as `allowed-tools` and `hooks`. Refused is a skill that makes Claude Code run commands while it loads, or read files outside the project. Border-line knows the ways to write that which tests with the real tool found.
 - A script may do no more than any other command. Claude Code asks before it runs one. Codex runs it in its sandbox and asks when it needs more. If you say yes for the whole session to the script that runs tests, the agent can run anything it writes into a test.
 - They go to `~/.agents/skills`. Codex and Antigravity look there, and Claude Code gets a link. A skill with the same name that Border-line did not add stays as it is, with one exception: when Claude Code has one of its own, and you share that one or have shared the name already, the link takes its place. Border-line tells you before you say yes. That way all agents have the same one.
 - If a shared skill is changed later, also by an agent, or something else takes the place of Claude Code's link to it, Border-line says so when you open a window, and asks before any agent starts. It doesn't look again while the window is open.
@@ -63,7 +63,7 @@ They are there for the agents outside of Border-line too.
 borderline mcp                                   list them
 borderline mcp add NAME -- COMMAND ...           share a program, in this project
 borderline mcp add NAME https://...              share one with an address
-borderline mcp on NAME, borderline mcp off NAME     in this project
+borderline mcp on NAME                           in this project; mcp off is the opposite
 borderline mcp remove NAME
 borderline mcp login NAME                        sign in, for one with an address
 borderline mcp update                            be asked again about Antigravity's settings
@@ -79,7 +79,7 @@ Use the version you want. Without one, `npx` may fetch another each time.
 
 - A server is on in the project where you add it, and off elsewhere. `add`, `on` and `off` take `--everywhere`. A git project inside another folder counts as a project of its own. After a change, restart a tile with `Ctrl+]` `r`.
 - Claude Code and Codex ask before each use of a server's tools, also when the server says that a tool only reads. In auto, the provider's own reviewer decides.
-- A server can also offer documents to read. Claude Code asks before it reads one, also in auto. **Codex reads them without a question**, and Codex has no setting to change that. Such a request can carry text from your project to the server.
+- A server can also offer documents to read. Claude Code asks before it reads one, also in auto. **Codex reads them without a question**, and has no setting to change that. Such a request can carry text from your project to the server.
 - **A server runs as you, outside of any sandbox, from the moment a tile starts.** Only add what you trust.
 - It runs in a folder of its own, `~/.local/share/borderline/servers`, and not in your project. Otherwise an agent could put a file into the project that the server's command picks up. So Border-line writes places in the command out in full: what begins with `./` or `../`, and the names of files that are there, but not for `docker run` and `podman run`, where such a name can mean one in the container. There, write `./` before it. You see the result before you say yes. If a server needs to know your project, give it the folder.
 - What a server runs from a project, an agent that works there can change, and the change runs as you. When you add a server or turn it on, Border-line names the places in its command and settings that lie in this project, or in another one with git, also when a link leads there. It leaves out the folders of nvm, pyenv and the like, which use git too. It can't see what a program loads by itself.
@@ -92,4 +92,4 @@ Use the version you want. Without one, `npx` may fetch another each time.
 
 **Antigravity** takes MCP servers only from its own settings file, `~/.gemini/config/mcp_config.json`. So it gets those that are on everywhere, after you have seen the change and said yes. The old file is kept beside it. If you say no, `borderline mcp` goes on telling you that the file differs. One that needs a key is left out, because the key would have to be written into that file. Whether Antigravity asks before it uses a server is up to its own settings. Sharing with Antigravity follows Google's documentation, but was not tried with the real tool yet.
 
-`borderline mcp login` signs Codex in with Codex's own command. For Claude Code and Antigravity, open their own CLI in a tile and type `/mcp`.
+`borderline mcp login` starts Codex's own command for the sign-in. For Claude Code and Antigravity, open their own CLI in a tile and type `/mcp`.

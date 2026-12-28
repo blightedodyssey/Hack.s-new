@@ -48,7 +48,7 @@ func servers(list []mcp.Server) []string {
 func settings(asks bool, shared []mcp.Server) []string {
 	rules := map[string]any{}
 	if asks {
-		// Claude Code can begin a plan by itself. In a plan, Claude Code's own
+		// Claude Code can begin a plan by itself. In a plan, its own
 		// reviewer would decide about commands.
 		rules["useAutoModeDuringPlan"] = false
 	}

@@ -2835,7 +2835,7 @@ func TestStopBeforeTheMessageArrives(t *testing.T) {
 		"stopped": {true, nil, "Codex's files are in Claude Code's copy already."},
 		"failed":  {false, worktree.Halfway{Err: errors.New("the disk is gone")}, "Claude Code did not get your message: putting Codex's files into its copy"},
 	} {
-		b := window(t, 160, 40, 2)
+		b := window(t, 170, 40, 2)
 		p, tool := b.panes[0], b.agent(0)
 		p.gift = &gift{name: "Codex", label: "Codex's work", change: worktree.Work{Change: worktree.Change{Files: []string{"M a.go"}, Patch: []byte("+x")}}}
 		p.tree = &worktree.Tree{Root: "/nowhere", Path: "/nowhere/copy"}

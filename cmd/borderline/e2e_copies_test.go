@@ -138,9 +138,9 @@ func TestUndo(t *testing.T) {
 	s.say("slow")
 	s.wait("Working on it.")
 	s.leader("x")
-	s.wait("Take Claude Code's last changes back out of ~/code/my-app?", "D new.txt", "You put them there 1 minute ago.")
+	s.wait("Take Claude Code's last changes out of ~/code/my-app?", "D new.txt", "You put them there 1 minute ago.")
 	s.answer("1")
-	s.gone("back out of ~/code/my-app?")
+	s.gone("last changes out of ~/code/my-app?")
 	w.is("new.txt", written)
 	s.leader("x")
 	s.wait("Change 1 file back")
@@ -361,7 +361,7 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 	t.Run("a failure", func(t *testing.T) {
 		w := newWorld(t).project()
 		w.put(filepath.Join(w.home, ".local/share/borderline/worktrees"), "in the way")
-		s := w.open(200, 50)
+		s := w.open(260, 50) // the long path is there twice, and what follows is to stay in one row
 		s.wait("The copy could not be made: ", "Enter tries again and asks first")
 		s.leader("z")
 		s.wait("It would work directly in your folder.")

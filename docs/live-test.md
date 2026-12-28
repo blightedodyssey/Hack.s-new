@@ -61,7 +61,7 @@ Use a small project you could lose, with git and something not committed in it. 
 | Try | What should happen |
 |---|---|
 | Open it for the first time | It asks if you trust the folder. `2`, then Enter, says yes. Enter alone closes it. If the project has hooks, servers or helpers for a tool, they are listed there. `3` starts the agents without them |
-| Open it full screen | Three tiles side by side. No text cut off, colors as in the mockup |
+| Open it full screen | Three tiles side by side. No text cut off, and each tile in colors of its own |
 | Make the window half as wide, then small | Tiles stack, then show one at a time. Nothing overlaps |
 | A tile says "signed out": press Enter in it | The official tool's own sign-in opens. Afterwards the tile says "ready" |
 | Antigravity's tile | Google's own screen. Sign in there yourself |
@@ -75,7 +75,7 @@ Use a small project you could lose, with git and something not committed in it. 
 | Ask Codex to run `sleep 300`, and press Esc while it runs | It says that Codex was started again. `pgrep -a sleep` finds nothing, and the conversation goes on |
 | Ask each to start a small web server in the background | The tile says "1 still running" and names it. `Ctrl+]` `s` ends it. `Ctrl+]` `q` before that names it and asks |
 | `Ctrl+]` `a`, a question, Enter | Claude Code and Codex get it. It is copied for Antigravity, and nothing appears there until you paste |
-| `Ctrl+]` `v` on Claude Code, then again | Its own CLI with the same conversation, then back. The first time, Claude Code asks itself if you trust the folder. No is marked first, so go to Yes with the arrow before Enter |
+| `Ctrl+]` `v` on Claude Code, then again | Its own CLI with the same conversation, then back. The first time, that asks if you trust the folder. No is marked first, so go to Yes with the arrow before Enter |
 | `Ctrl+]` `v` on Codex, then again | The same, also with a question about trust the first time. This has never been tried with a signed-in account |
 | `Ctrl+]` `h` | Choose who gets one agent's work. It goes there with your next message |
 | `Ctrl+]` `k` | Shows an agent's changes. `2`, then Enter, puts them into your folder, not committed |
