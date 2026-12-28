@@ -1,0 +1,32 @@
+# What the check for leaked keys looks for: the scanner's own list, and what
+# opens the accounts of two agents. The scanner lacks it, or finds it only whole
+# and by itself: a terminal breaks long lines, and colors them with codes that
+# stand right before a word.
+
+# Made-up values in tests, each in full. A real key never belongs here: everybody
+# could read it, so it has to be revoked.
+filter = '''
+finding["secret"] in [
+  // internal/provider/provider_test.go
+  "/etc/passwd|outside",
+  // internal/mcp/mcp_test.go
+  "0f8fad5b-d9cb-469f-a165-70867728950e",
+  "AKIAABCDEFGHIJKLMNOP",
+  "ASIAABCDEFGHIJKLMNOP",
+]
+'''
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "claude-account"
+description = "A sign-in of Claude Code or an Anthropic API key, or a part of one. Whoever has it can use the account."
+regex = '''sk-ant-(?:api|oat|ort)\d\d-[\w-]{20,}'''
+keywords = ["sk-ant-api", "sk-ant-oat", "sk-ant-ort"]
+
+[[rules]]
+id = "google-account"
+description = "A sign-in of a Google tool such as Antigravity. Whoever has it can use the account."
+regex = '''ya29\.[\w.-]{50,}|1//0[\w-]{50,}'''
+keywords = ["ya29.", "1//0"]
