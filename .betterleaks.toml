@@ -1,24 +1,31 @@
-# What the check for leaked keys looks for: the scanner's own list, and two kinds
-# of sign-ins that it lacks. It finds those of ChatGPT already.
+# What the check for leaked keys looks for: the scanner's own list, and the
+# sign-ins of two agents, which it lacks or finds only whole and by themselves.
+# A terminal breaks long lines, and puts color codes right before a word.
+
+# Made-up values in tests, each in full. A real key never belongs here: everybody
+# could read it, so it has to be revoked.
+filter = '''
+finding["secret"] in [
+  // internal/provider/provider_test.go
+  "/etc/passwd|outside",
+  // internal/mcp/mcp_test.go
+  "0f8fad5b-d9cb-469f-a165-70867728950e",
+  "AKIAABCDEFGHIJKLMNOP",
+  "ASIAABCDEFGHIJKLMNOP",
+]
+'''
+
 [extend]
 useDefault = true
 
 [[rules]]
 id = "claude-sign-in"
-description = "A sign-in of Claude Code: whoever has it can use the account."
-regex = '''\bsk-ant-o[ar]t\d\d-[\w-]{80,}'''
+description = "A sign-in of Claude Code, or a part of one. Whoever has it can use the account."
+regex = '''sk-ant-o[ar]t\d\d-[\w-]{20,}'''
 keywords = ["sk-ant-oat", "sk-ant-ort"]
 
 [[rules]]
 id = "google-sign-in"
-description = "A sign-in of a Google tool such as Antigravity: whoever has it can use the account."
-regex = '''\b(?:ya29\.[\w-]{50,}|1//0[\w-]{50,}|GOCSPX-[\w-]{28})'''
-keywords = ["ya29.", "1//0", "gocspx-"]
-
-# Made-up values in tests, each with the place where it stands. Never a real key:
-# that has to be revoked, since everybody could read it.
-# A "filter" up here would replace the scanner's own instead of adding to it.
-[[allowlists]]
-regexes = [
-  '''^0f8fad5b-d9cb-469f-a165-70867728950e$''', # internal/mcp/mcp_test.go
-]
+description = "A sign-in of a Google tool such as Antigravity. Whoever has it can use the account."
+regex = '''ya29\.[\w.-]{50,}|1//0[\w-]{50,}'''
+keywords = ["ya29.", "1//0"]

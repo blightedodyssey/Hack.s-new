@@ -1,8 +1,9 @@
 name: test
 # Only for pushes, which covers the pull requests of this repository. With
 # pull_request each of them got a second, skipped "test", and GitHub takes a
-# skipped check for a passed one. A pull request from a fork has no check: push
-# it to a branch here first.
+# skipped check for a passed one. So a pull request from a fork has no check.
+# Read it first, above all .github, which would run with this repository's
+# rights. Then push it to a branch here.
 on:
   push:
   workflow_dispatch: # to repeat a check by hand
@@ -22,9 +23,12 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.27.5'
-      # Leaked keys, also in commits that took them out again and in merges. This
-      # comes first, so that a failed test can't hide one.
-      - run: go run github.com/betterleaks/betterleaks@v1.10.1 git -c .betterleaks.toml -v --redact --no-banner --log-opts='--diff-merges=first-parent HEAD' .
+      # Leaked keys, also in commit messages, in merges and in what was taken out
+      # again. This comes first, so that a failed test can't hide one.
+      - run: >-
+          go run github.com/betterleaks/betterleaks/v2@v2.0.3 git
+          --config .betterleaks.toml --revision=HEAD --include=merges,commit-messages
+          --no-allow-signatures --redact --no-banner .
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       # Two tests need a disk and a process list of their own. Ubuntu only gives
