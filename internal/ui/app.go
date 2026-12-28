@@ -73,7 +73,7 @@ type App struct {
 	view      tea.View
 	last      *canvas.Canvas
 	sel       selection
-	picking   bool // the mouse button that chose a tile is still down
+	picking   bool // the mouse button that chose a tile or an answer is still down
 
 	sess    *session.Session
 	held    *session.Held
@@ -476,7 +476,7 @@ func (a *App) roomForOne() bool {
 // or lost it.
 func (a *App) setFocus(window bool, i int) {
 	was := a.pane()
-	a.focused, a.focus = window, i
+	a.focused, a.focus, a.leader = window, i, false
 	now := a.pane()
 	if was != now && was.tile != nil {
 		was.tile.Focus(false)

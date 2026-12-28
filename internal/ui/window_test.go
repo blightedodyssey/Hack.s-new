@@ -202,12 +202,22 @@ func (b *bench) ownCLI(i int, script string, args ...string) (sent func() string
 	}
 	b.Cleanup(func() { tool.Close(0) })
 	p.tile = tool
-	for limit := time.Now().Add(20 * time.Second); !strings.Contains(tool.Text(), "ready"); time.Sleep(5 * time.Millisecond) {
+	b.waitFor("ready", tool.Text)
+	return func() string { mu.Lock(); defer mu.Unlock(); return got.String() }
+}
+
+func (b *bench) waitFor(text string, in func() string) {
+	b.Helper()
+	for limit := time.Now().Add(20 * time.Second); !strings.Contains(in(), text); time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(limit) {
-			b.Fatalf("the tool shows only:\n%s", tool.Text())
+			b.Fatalf("there is no %q, only:\n%s", text, in())
 		}
 	}
-	return func() string { mu.Lock(); defer mu.Unlock(); return got.String() }
+}
+
+func (b *bench) click(x, y int) {
+	b.Helper()
+	b.do(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 }
 
 func approval(id, command string) provider.Approval {
@@ -686,6 +696,58 @@ func TestDialogsAreAnsweredWithEnter(t *testing.T) {
 	b.do(tea.MouseClickMsg{X: at.X + 5, Y: at.Y, Button: tea.MouseLeft})
 	if got := b.agent(0).told(); got != "mode auto\nmode auto" {
 		t.Fatalf("told %q", got)
+	}
+}
+
+// The leader is for the next key, unless the person did something else first.
+func TestTheLeaderIsTakenBack(t *testing.T) {
+	for name, meanwhile := range map[string]func(*bench){
+		"another window": func(b *bench) { b.do(tea.BlurMsg{}); b.do(tea.FocusMsg{}) },
+		"another tile":   func(b *bench) { b.click(b.panes[1].body.X, b.panes[1].body.Y) },
+		"this tile":      func(b *bench) { b.click(b.panes[0].body.X, b.panes[0].body.Y) },
+		"the prompt":     func(b *bench) { b.click(b.lay.prompt.X+5, b.lay.prompt.Y+1) },
+		"a paste":        func(b *bench) { b.do(tea.PasteMsg{Content: "oh "}) },
+	} {
+		b := window(t, 160, 40, 2)
+		b.keys("ctrl+]")
+		meanwhile(b)
+		b.write("no, wait")
+		if got := strings.TrimPrefix(b.edit.String(), "oh "); got != "no, wait" || b.pane().gen != 1 {
+			t.Errorf("%s: the prompt has %q", name, got)
+		}
+	}
+}
+
+// A click that harness acts on lasts until the button is let go. A tool that
+// asked for the mouse hears nothing of it.
+func TestClicksThatAreNotForTheTool(t *testing.T) {
+	b := window(t, 160, 40, 2)
+	sent := b.ownCLI(0, `printf '\033[?1002h\033[?1006h'`)
+	body := b.panes[0].body
+	for i, press := range []func(){
+		func() { // a choice in a box
+			b.open(&dialog{title: "Which?", items: []choice{{label: "One"}, {label: "Two"}}})
+			b.shows("Two")
+			b.click(b.dialog.rows[1].r.X+5, b.dialog.rows[1].r.Y)
+		},
+		func() { // another tile
+			b.keys("ctrl+]", "2")
+			b.click(body.X+3, body.Y+3)
+		},
+		func() { // the name of another tile, above a zoomed one
+			b.keys("ctrl+]", "z", "ctrl+]", "2")
+			b.click(b.strip()[0].r.X, b.lay.strip.Y)
+		},
+	} {
+		before := sent()
+		press()
+		b.do(tea.MouseMotionMsg{X: body.X + 4, Y: body.Y + 4, Button: tea.MouseLeft})
+		b.do(tea.MouseReleaseMsg{X: body.X + 4, Y: body.Y + 4, Button: tea.MouseLeft})
+		b.write("z")
+		b.waitFor("z", func() string { return sent()[len(before):] })
+		if got := sent()[len(before):]; got != "z" || b.focus != 0 {
+			t.Errorf("click %d: the tool was sent %q", i, got)
+		}
 	}
 }
 

@@ -17,10 +17,13 @@ type selection struct {
 
 func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 	e := m.Mouse()
+	if _, ok := m.(tea.MouseClickMsg); ok {
+		a.leader = false // it was for the next key, not for one much later
+	}
 	if a.dialog != nil {
 		return a.dialogMouse(m)
 	}
-	if a.picking { // the rest of the click that chose a tile
+	if a.picking { // the rest of a click that chose something
 		_, done := m.(tea.MouseReleaseMsg)
 		if _, moved := m.(tea.MouseMotionMsg); done || moved {
 			a.picking = !done
@@ -38,6 +41,7 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 	if w, ok := m.(tea.MouseClickMsg); ok && a.lay.strip.Contains(w.X, w.Y) && w.Button == tea.MouseLeft {
+		a.picking = true
 		return a.stripClick(w.X)
 	}
 	for i, p := range a.panes {
@@ -93,7 +97,9 @@ func (a *App) dialogMouse(m tea.MouseMsg) tea.Cmd {
 	case tea.MouseClickMsg:
 		for _, r := range a.dialog.rows {
 			if m.Button == tea.MouseLeft && r.r.Contains(e.X, e.Y) {
-				return a.choose(r.i)
+				cmd := a.choose(r.i)
+				a.picking = a.dialog == nil
+				return cmd
 			}
 		}
 	case tea.MouseWheelMsg:

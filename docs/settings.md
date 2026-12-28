@@ -70,6 +70,8 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 | | `pgup`, `pgdown` | Scroll a tool's own CLI |
 | | the leader again | Send the leader key itself to a tool's own CLI |
 
+A click, a paste or going to another window takes the leader back, and the next key is an ordinary one.
+
 ## Keys in the prompt
 
 | Key | What it does |
