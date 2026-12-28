@@ -17,6 +17,9 @@ type Held struct{ file *os.File }
 
 func lockPath(id string) string { return filepath.Join(folder(), id+".lock") }
 
+// aMoment is how long Lock waits before it tries again.
+var aMoment = 20 * time.Millisecond
+
 // Lock takes a session for this window, or returns ErrOpen. The system lets
 // go of the lock when Potluck ends, also after a crash.
 func Lock(id string) (*Held, error) {
@@ -42,7 +45,7 @@ func Lock(id string) (*Held, error) {
 			// it was opened here. Its lock is worth nothing.
 		case errors.Is(err, syscall.EWOULDBLOCK) && try < 10:
 			// Somebody may only be looking, see Open. That takes no time.
-			time.Sleep(20 * time.Millisecond)
+			time.Sleep(aMoment)
 		case errors.Is(err, syscall.EWOULDBLOCK):
 			return nil, ErrOpen
 		case !errors.Is(err, syscall.EINTR):

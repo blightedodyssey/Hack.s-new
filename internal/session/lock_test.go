@@ -152,12 +152,14 @@ func TestLockAfterACrash(t *testing.T) {
 // opened that file must not believe to have the session.
 func TestLockWhileOthersDelete(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	defer func(d time.Duration) { aMoment = d }(aMoment)
+	aMoment = 0 // who waits is in nobody's way
 	s := New("/home/me/app")
 	var holders, got atomic.Int32
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			for range 2000 {
+			for range 4000 {
 				h, err := Lock(s.ID)
 				if errors.Is(err, ErrOpen) {
 					continue
@@ -171,6 +173,7 @@ func TestLockWhileOthersDelete(t *testing.T) {
 					return
 				}
 				got.Add(1)
+				runtime.Gosched() // somebody opens the file now
 				holders.Add(-1)
 				_ = s.Delete()
 				h.Release()
