@@ -15,23 +15,22 @@ import (
 // harness sends such an answer back, where the person can see it. Once is
 // enough: after that, again is true and the person decides.
 func (a *App) promised(p *pane, again bool) tea.Cmd {
-	if p.asleep() || len(p.asks) > 0 || slices.ContainsFunc(p.queue, func(m message) bool { return m.from == nil }) {
-		return nil // the person has the next word already
+	if p.asleep() || len(p.asks) > 0 || len(p.queue) > 0 {
+		return nil // the person has the next word, or it gets another turn already
 	}
 	var names []string
 	for _, t := range a.workers() {
 		names = append(names, t.th.id, t.th.title)
 	}
-	kind := promise.In(p.answer(), names, a.waitsFor(p))
+	// When no card stands in between, being sent back for nothing could start
+	// threads that nobody wants.
+	kind := promise.In(p.answer(), names, p.may || a.waitsFor(p))
 	if kind == promise.Asks && p.may {
 		kind = promise.None // no card would come, so this question is the only one
 	}
 	switch {
 	case kind != promise.None && again:
-		on := "After a no it waits for your next message."
-		if m := p.modelName(); m != "" {
-			on += " It runs on " + m + ". " + a.leaderName() + " " + a.keyFor("model") + " changes the model, and another one may do better."
-		}
+		on := "After a no, harness leaves it at that. " + a.leaderName() + " " + a.keyFor("model") + " shows the model it runs on. Another one may do better."
 		a.asked(p, &ask{id: sendBackID, about: "send the orchestrator back", approval: &provider.Approval{
 			Question: "Send the orchestrator back once more?",
 			Subject:  "It announced work again, but started no thread.", Reason: on,
@@ -52,16 +51,23 @@ func (a *App) promised(p *pane, again bool) tea.Cmd {
 
 const sendBackID = "send back"
 
-// gave notes that an agent gave work to a thread, or that the person said no
-// to that. Either way it did what it could.
-func (p *pane) gave() {
-	p.did = true
-	p.withdraw(sendBackID)
+// moveOn takes back what harness wanted to do about an earlier answer, because
+// there is something newer.
+func (p *pane) moveOn() {
+	p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool { return k.id == sendBackID })
+	p.queue = slices.DeleteFunc(p.queue, func(m message) bool { return m.back })
 }
 
-// withdraw takes back a question that harness itself asked.
-func (p *pane) withdraw(ids ...string) {
-	p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool { return slices.Contains(ids, k.id) })
+// leaveIt says no to questions that harness itself asks, because the person did
+// something that means no. It reports whether there was one.
+func (a *App) leaveIt(p *pane, ids ...string) (tea.Cmd, bool) {
+	var cmds []tea.Cmd
+	for _, k := range slices.Clone(p.asks) {
+		if slices.Contains(ids, k.id) {
+			cmds = append(cmds, a.decide(p, k, provider.Deny))
+		}
+	}
+	return tea.Batch(cmds...), len(cmds) > 0
 }
 
 func (a *App) sendBack(p *pane) tea.Cmd {
@@ -73,14 +79,15 @@ func (a *App) sendBack(p *pane) tea.Cmd {
 	})
 }
 
-// answer is what an agent said at the end of its turn, after its last step.
+// answer is what an agent said last in its turn, after its last step if it said
+// something there.
 func (p *pane) answer() string {
 	var said []string
 	for i := len(p.log) - 1; i >= p.logStart && i >= 0; i-- {
 		switch e := p.log[i]; {
 		case e.Kind == "text":
 			said = append(said, e.Text)
-		case e.Kind == "you", e.Kind == "from", e.Kind == "tool" && !e.Nested:
+		case e.Kind == "you", e.Kind == "from", e.Kind == "tool" && !e.Nested && len(said) > 0:
 			i = 0
 		}
 	}

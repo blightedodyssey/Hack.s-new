@@ -298,7 +298,7 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 			return no(tooLong)
 		}
 		pass := func() tea.Cmd {
-			p.gave()
+			p.did = true
 			t.rest, t.th.off = active, false
 			t.th.wait(p)
 			m := message{from: p, shown: p.title() + " writes:\n" + text, others: "A message from " + p.title() + ":\n\n" + quote(text), text: "Go on with your task as this message says."}
@@ -313,7 +313,7 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 		}, done: func(d provider.Decision) tea.Cmd {
 			switch {
 			case d == provider.Deny:
-				p.gave()
+				p.did = true
 				return no("The person stopped " + t.title() + " and does not want it to go on. Ask them what they would like instead.")
 			case !t.usable():
 				return no(t.title() + " is not running: " + t.trouble() + ".")
@@ -401,7 +401,7 @@ func (a *App) wanted(p *pane, id string, want []wish) tea.Cmd {
 	}
 	k := &ask{id: id, approval: a.startCard(p, want, warn), about: "start " + and(titles), done: func(d provider.Decision) tea.Cmd {
 		if d == provider.Deny {
-			p.gave()
+			p.did = true
 			return a.result(p, id, "The person said no to this. Don't try it another way. Ask them what they would like instead.", false)
 		}
 		p.may = p.may || d == provider.AllowSession
@@ -601,7 +601,7 @@ func (a *App) startCard(p *pane, want []wish, warn []string) *provider.Approval 
 
 // launch starts threads that the person has agreed to.
 func (a *App) launch(p *pane, id string, want []wish) tea.Cmd {
-	p.gave()
+	p.did = true
 	var said []string
 	for _, w := range want {
 		a.made++
@@ -770,6 +770,7 @@ func (a *App) goOn() {
 
 // calm lets an agent finish what it is at, but nothing after that.
 func (a *App) calm(p *pane) {
+	p.moveOn()
 	p.rest = max(p.rest, finishing)
 	missed := p.role == worker && !p.th.begun && p.th.owes()
 	for _, m := range p.takeBack() {
@@ -868,7 +869,8 @@ func (a *App) haltAll() tea.Cmd {
 		return nil
 	}
 	p := a.orch
-	p.withdraw(goOnID, sendBackID)
+	p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool { return k.id == goOnID })
+	p.moveOn()
 	a.unqueue(p)
 	cmds := []tea.Cmd{a.quit(p)}
 	p.rest = stopped
@@ -908,6 +910,7 @@ func (a *App) rests(p *pane) {
 	if a.orch == nil {
 		return
 	}
+	p.moveOn()
 	for _, m := range p.takeBack() {
 		if m.report {
 			p.leave(m.others)

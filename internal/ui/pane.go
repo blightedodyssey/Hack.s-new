@@ -579,6 +579,7 @@ func (p *pane) begin() {
 	if p.state != working {
 		p.since = time.Now()
 		p.word = (p.word + 1 + int(p.since.UnixNano()/1e6)%7) % len(words)
+		p.moveOn()
 	}
 	p.state, p.stopAt, p.late = working, time.Time{}, false
 }
@@ -683,6 +684,8 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 		// What waited may build on this turn. And when a limit is used up,
 		// each of the messages would fail as well.
 		a.unqueue(p)
+	case !p.stopAt.IsZero() && !halted:
+		a.rests(p) // the stop came too late for this turn, but it holds for what would follow
 	case p.role == planner && !did && p.state == ready:
 		rest = a.promised(p, again)
 	}

@@ -146,6 +146,10 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 	if p.role == worker {
 		p.th.halt = false // also when an agent was about to stop it, the person has now
 	}
+	left, asked := a.leaveIt(p, sendBackID, goOnID)
+	if asked && p.state != working && !a.goesOn(p) && p.unfinished() == "" {
+		return left
+	}
 	if p.state != working && (a.goesOn(p) || p.role != member && len(p.queue) > 0) {
 		// It has not begun, or waits for its threads.
 		a.unqueue(p)
@@ -154,7 +158,7 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 			p.say("You stopped this thread. Write to it to let it go on.")
 		}
 		if p.sess == nil || p.unfinished() == "" {
-			return nil
+			return left
 		}
 	}
 	if p.sess == nil {
@@ -172,7 +176,7 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 	default:
 		a.flash("Told " + p.Name + " to stop, though it does not seem to be working.")
 	}
-	return a.sendStop(p)
+	return tea.Batch(left, a.sendStop(p))
 }
 
 // inTheWay reports whether something would be cut off if the tool ended now,

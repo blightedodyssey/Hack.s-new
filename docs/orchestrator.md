@@ -16,7 +16,7 @@ harness resume                  # opens it again, with its threads
 2. It asks to start threads. A card shows the title, the model and the whole task of each one. `y` starts them, `n` doesn't, and `s` starts them and lets this agent start more in this window without asking.
 3. Each thread works in its own copy of the project. When it needs a permission, its tile and the list say "needs you", and the question comes to you. No agent can answer it for you.
 4. When a thread is done, its last words and the list of files it changed go to whoever started it. The orchestrator then goes on, or tells you what it found.
-5. When the orchestrator says that it starts something but starts no thread, harness sends that answer back once. You see it in its tile as "harness sent this back". If it still only talks, harness stops and asks you.
+5. When the orchestrator says that it starts something but starts no thread, harness sends that answer back once. You see it in its tile as "harness sent this back". If it still only talks, harness stops and asks you. Esc says no to that question, and so does writing something else.
 6. What a thread changed is only in its copy. `Ctrl+]` `k` in its tile shows it and puts it into your folder, as with every agent, and `Ctrl+]` `x` takes that out again.
 
 ## Following and stepping in
@@ -92,7 +92,7 @@ They are at the top of `internal/ui/threads.go`.
 ## What is not right yet
 
 - **It has hardly run with a real account.** On the first try the orchestrator didn't use ChatGPT and only wrote about threads. What we found and changed since, such as sending such answers back, is not tried with a real model yet. It was tested with the real programs of Claude Code (2.1.341 and 2.1.358) and Codex (0.175.0 and 0.180.0) and a made-up model. How well a real model plans, and how much of a plan that uses, is unknown.
-- harness notices an empty promise by its wording, and only in English. In another language, or in words it doesn't know, it takes it for an ordinary answer. The other way round, it can send back an answer that was only a plan. The orchestrator is then told to say so and to start nothing.
+- harness notices an empty promise by its wording, and only in English. In another language, or in words it doesn't know, it takes it for an ordinary answer. The other way round, it can send back an answer that was only a plan. The orchestrator is then told to say so and to start nothing. While threads are at work, or after an `s` on a start card, only a plain "I'll start a thread" goes back, because an ordinary summary must not start work that nobody asked for.
 - Reports and tasks are only text to an agent. One that was led astray by something it read can write a misleading report. harness puts it in a frame and names the sender, but can't tell if it is true.
 - When a thread is stopped, what it has changed stays in its copy half done. A thread that begins with those files begins with that.
 - When the folder of a thread's copy was deleted while harness was closed, harness makes it again from what was committed and says so only once the thread starts.
