@@ -31,6 +31,25 @@ func TestExplained(t *testing.T) {
 	}
 }
 
+// Only Claude's auto mode asks a reviewer about everything. ChatGPT's edits files
+// and runs commands without one, so nothing may promise that for all.
+func TestNobodyIsPromisedAReviewer(t *testing.T) {
+	for _, x := range actions {
+		if x.name == "mode" && (!strings.Contains(x.about, "auto") || strings.Contains(x.about, "reviewer")) {
+			t.Errorf("the help says about %s: %s", x.key, x.about)
+		}
+	}
+	doc, err := os.ReadFile("../../docs/settings.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range strings.Split(string(doc), "\n") {
+		if strings.HasPrefix(l, "| `mode` |") && (!strings.Contains(l, "auto") || strings.Contains(l, "reviewer")) {
+			t.Errorf("docs/settings.md says: %s", l)
+		}
+	}
+}
+
 // The documentation lists every key and every setting, with the right key.
 func TestDocsAreComplete(t *testing.T) {
 	b, err := os.ReadFile("../../docs/settings.md")
