@@ -37,6 +37,7 @@ var always = []string{
 	// Older versions of git do this whatever the setting says.
 	"merge.renames=true", "merge.directoryRenames=false", "merge.renormalize=false",
 	"core.quotePath=false", "diff.suppressBlankEmpty=false",
+	"i18n.commitEncoding=UTF-8", "i18n.logOutputEncoding=UTF-8",
 	// What is stored here is the only other copy of somebody's work, so it
 	// must survive a power cut.
 	"core.fsync=committed,reference", "core.fsyncMethod=batch",
@@ -313,9 +314,10 @@ func (r repo) resolve(name string) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
-// commit stores a tree as a commit that is on no branch.
+// commit stores a tree, or the files of another commit, as a commit that is on
+// no branch.
 func (r repo) commit(tree, msg string, parents ...string) (string, error) {
-	args := []string{"commit-tree", tree, "-m", msg}
+	args := []string{"commit-tree", tree + "^{tree}", "-m", msg}
 	for i, p := range parents {
 		if p != "" && !slices.Contains(parents[:i], p) {
 			args = append(args, "-p", p)
@@ -341,9 +343,13 @@ type delta struct {
 // it takes the new one out.
 func (d delta) entry() string { return d.old + " " + d.oldID + "\t" + d.path + "\x00" }
 
+// after is the same for the new file.
+func (d delta) after() string { return d.new + " " + d.newID + "\t" + d.path + "\x00" }
+
 const (
 	absent  = "000000"
 	program = "100755"
+	link    = "120000"
 	ownRepo = "160000" // a link to a repository of its own, such as a submodule
 )
 

@@ -2,13 +2,13 @@ package worktree
 
 import (
 	"bytes"
-	"cmp"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // Change is what an agent did in its copy.
@@ -31,6 +31,7 @@ type Change struct {
 	ends   []string // the copy's last commits at that moment
 	deltas []delta  // Files, as git has them
 	back   bool     // it takes out what an earlier change put there
+	like   string   // for a folder it goes into, see snapshot. Without one, From is
 }
 
 // Empty reports whether no file changed.
@@ -47,22 +48,93 @@ func (c Change) paths() []string {
 }
 
 // Changes returns what is new since the last keep. It includes commits the
-// agent made, edits it did not commit, and new files.
-func (t Tree) Changes() (Change, error) { return t.since(t.Base) }
-
-// Work returns everything since the copy was made.
-func (t Tree) Work() (Change, error) { return t.since(cmp.Or(t.First, t.Base)) }
-
-func (t Tree) since(from string) (Change, error) {
+// agent made, edits it did not commit, and new files. Work of other agents that
+// came into the copy is in it too, as far as the project does not have that.
+func (t Tree) Changes() (Change, error) {
 	r, err := t.open()
 	if err != nil {
 		return Change{}, err
 	}
-	c, err := t.compare(r, from)
+	if t, err = t.counts(r); err != nil {
+		return Change{}, err
+	}
+	c, err := t.compare(r, t.Base)
 	if err != nil {
 		return c, err
 	}
 	return c, c.read(r)
+}
+
+// Without returns the change without some of its files. They stay as they are
+// where it goes, and are still new in the copy it comes from.
+func (c Change) Without(paths []string) (Change, error) {
+	r, err := open(c.root)
+	if err == nil {
+		c, err = c.without(r, paths)
+	}
+	if err == nil {
+		c.Patch = nil
+		err = c.read(r)
+	}
+	return c, err
+}
+
+// Only returns the change with nothing but these files.
+func (c Change) Only(paths []string) (Change, error) {
+	return c.Without(slices.DeleteFunc(c.paths(), func(p string) bool { return slices.Contains(paths, p) }))
+}
+
+func (c Change) without(r repo, paths []string) (Change, error) {
+	stay := ""
+	for _, d := range c.deltas {
+		if slices.Contains(paths, d.path) {
+			stay += d.entry()
+		}
+	}
+	if stay == "" {
+		return c, nil
+	}
+	var err error
+	if c.To, err = r.edited(c.To, stay); err != nil {
+		return c, err
+	}
+	return c, c.list(r)
+}
+
+// Paths returns the names of the files, without the letters.
+func (c Change) Paths() []string { return c.paths() }
+
+func (c Change) at(path string) delta {
+	for _, d := range c.deltas {
+		if d.path == path {
+			return d
+		}
+	}
+	return delta{}
+}
+
+// Version tells what a file is after the change from everything else it can be.
+func (c Change) Version(path string) string {
+	d := c.at(path)
+	return d.new + " " + d.newID
+}
+
+// IsLink reports whether a file is a link after the change. Text is what it leads
+// to then.
+func (c Change) IsLink(path string) bool { return c.at(path).new == link }
+
+// Text returns a file as it is after the change, or nothing if it is not there.
+func (c Change) Text(path string) ([]byte, error) {
+	d := c.at(path)
+	if d.new == "" || d.new == absent || d.new == ownRepo {
+		return nil, nil
+	}
+	r, err := open(c.root)
+	if err != nil {
+		return nil, err
+	}
+	out, err := r.ask("cat-file", "blob", d.newID)
+	return []byte(out), err
 }
 
 // list fills in the files.
@@ -72,11 +144,15 @@ func (c *Change) list(r repo) (err error) {
 	return err
 }
 
-// read fills in the patch.
+// read fills in the patch. A .gitattributes in the project can say that git shall
+// not show what is in a file. The person decides by this patch, so git reads it in
+// a place that has none.
 func (c *Change) read(r repo) error {
 	if c.Empty() {
 		return nil
 	}
+	r.dir = r.common
+	r = r.with("GIT_DIR="+r.common, "GIT_WORK_TREE="+r.common, "GIT_INDEX_FILE="+filepath.Join(r.common, "no-index"))
 	patch, err := r.ask("diff-tree", "-r", "-p", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color",
 		"--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0", "--ignore-submodules=all", c.From, c.To)
 	c.Patch = []byte(patch)
@@ -94,7 +170,11 @@ func (t Tree) compare(r repo, from string) (Change, error) {
 	if c.ends, err = t.ends(r, true); err != nil {
 		return c, err
 	}
-	s, err := r.snapshot(t.Base)
+	like, err := t.like(r)
+	if err != nil {
+		return c, err
+	}
+	s, err := r.snapshot(like)
 	if err != nil {
 		return c, err
 	}
@@ -184,8 +264,8 @@ func (t Tree) Missing(files []string) []string {
 	})
 }
 
-// Waiting returns the same for the changes since the last keep, without storing
-// anything in the project.
+// Waiting returns those of the files that Changes lists and the project does
+// not have like this, without storing the agent's files in the project.
 func (t Tree) Waiting() ([]string, error) {
 	r, err := t.open()
 	if err == nil {
@@ -194,7 +274,14 @@ func (t Tree) Waiting() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := r.changed(t.Base)
+	if t, err = t.counts(r); err != nil {
+		return nil, err
+	}
+	like, err := t.like(r)
+	if err != nil {
+		return nil, err
+	}
+	files, err := r.changed(t.Base, like)
 	return t.Missing(files), err
 }
 
@@ -204,7 +291,9 @@ func equal(a, b string) bool {
 	x, errA := os.Lstat(a)
 	y, errB := os.Lstat(b)
 	if errA != nil || errB != nil {
-		return errors.Is(errA, fs.ErrNotExist) && errors.Is(errB, fs.ErrNotExist)
+		// There is also none where its folder is a file.
+		none := func(err error) bool { return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) }
+		return none(errA) && none(errB)
 	}
 	const run = 0o100 // the only permission git knows
 	switch {

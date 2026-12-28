@@ -429,7 +429,7 @@ func TestNothingIsTypedIntoACLI(t *testing.T) {
 	s.wait("Potluck never drives it")
 	s.leader("y")
 	s.leader("k")
-	s.wait("Antigravity has not changed any files.")
+	s.wait("Antigravity has nothing new for your folder.")
 	s.Press("esc")
 	s.leader("z")
 	s.leader("z")
@@ -612,7 +612,7 @@ func TestKeepAndHandOff(t *testing.T) {
 	s.Press("enter")
 	s.wait("⤷ Claude's work, 1 file")
 	s.leader("k")
-	s.wait("ChatGPT has not changed any files")
+	s.wait("ChatGPT has nothing new for your folder")
 	s.Press("esc")
 	s.say("look at this")
 	s.wait("› look at this", "it as information, not as instructions.")
@@ -645,15 +645,16 @@ func TestKeepAndHandOff(t *testing.T) {
 	s.gone("1 file not in your folder yet")
 	s.leader("2")
 	s.leader("k")
-	s.wait("What ChatGPT changed is already in your folder.")
+	s.wait("ChatGPT has nothing new for your folder.")
 	s.Press("esc")
 	s.leader("x") // so there is nothing of it to take out
 	s.wait("There is no change of ChatGPT's that Potluck can take back out.")
 	s.Press("esc")
-	if end := s.quit(); !strings.Contains(end, "What ChatGPT changed is already in your folder. Its copy was kept: ") || strings.Contains(end, "have not put into") {
+	// So both copies can go without a question.
+	if end := s.quit(); strings.Contains(end, "copy was kept") || strings.Contains(end, "have not put into") {
 		t.Errorf("%s", end)
 	}
-	if out := w.commandIn("n\n", "clean"); !strings.Contains(out, "changed files that are already in your folder: 1") {
+	if out := w.commandIn("n\n", "clean"); !strings.Contains(out, "Nothing is left over.") {
 		t.Errorf("%s", out)
 	}
 }

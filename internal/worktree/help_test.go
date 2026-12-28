@@ -105,6 +105,9 @@ func commitAll(t *testing.T, dir string) {
 
 const session = "20261227-120000-abcd"
 
+// all lets a whole change go into a copy.
+func all(Change) error { return nil }
+
 // Create makes a copy of the project for one agent.
 func Create(root, base, data, session, name string) (Tree, error) {
 	return Planned(root, base, data, session, name).Create()
@@ -144,7 +147,7 @@ func keep(t *testing.T, tr Tree) Tree {
 
 func keepThis(t *testing.T, tr Tree, c Change) Tree {
 	t.Helper()
-	k, err := tr.Keep(c)
+	k, err := tr.Keep(c, all)
 	if err != nil || k.After != nil {
 		t.Fatal(err, k.After)
 	}

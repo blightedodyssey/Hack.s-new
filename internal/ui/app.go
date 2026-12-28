@@ -57,12 +57,17 @@ type App struct {
 
 	leader  bool
 	edit    editor
-	begun   time.Time        // when the text in the prompt was begun
+	begun   time.Time // when the text in the prompt was begun
+	edited  time.Time // when it was last changed
+	typing  time.Time // see arrives, for this and the next three
+	lastKey time.Time
+	beat    time.Time        // the last tick
+	stood   time.Time        // when the window last went on after it had stood still
 	replyTo *ask             // what that text answers, or nil for a message
 	oldText bool             // that text is from before the session was opened again
 	clock   func() time.Time // for what tests have to set
 	after   func(time.Duration, func() tea.Msg) tea.Cmd
-	putIn   func(dir string, c worktree.Change) error
+	putIn   func(worktree.Tree, worktree.Work, func(worktree.Change) error) error
 	ctrlC   time.Time
 	dialog  *dialog
 	flashed time.Time
@@ -79,7 +84,8 @@ type App struct {
 	view      tea.View
 	last      *canvas.Canvas
 	sel       selection
-	picking   bool // the mouse button that chose a tile or an answer is still down
+	picking   bool      // the mouse button that chose a tile or an answer is still down
+	later     []giftMsg // work with a question that has to wait
 
 	sess    *session.Session
 	held    *session.Held
@@ -105,7 +111,7 @@ type (
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
-	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Put, boxed: map[string]bool{}}
+	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}}
 	var removed []string
 	a.env, removed = agents.Env(o.Config.UseAPIKeys)
 	if len(removed) > 0 {
@@ -409,26 +415,21 @@ const tick = 120 * time.Millisecond
 
 // tickIfNeeded keeps the clock running only while something moves.
 func (a *App) tickIfNeeded() tea.Cmd {
-	every := time.Duration(0)
-	for _, p := range a.panes {
-		if p.state == starting {
-			every = time.Second // only to say when it takes too long
-		}
-	}
-	if a.flashText != "" || a.anyWorking() {
-		every = tick
-	}
-	if every == 0 || a.ticking {
+	starts := slices.ContainsFunc(a.panes, func(p *pane) bool { return p.state == starting }) // to say when it takes too long
+	// While a question is open, it shows whether the window keeps up.
+	asks := a.asking() != nil || a.dialog != nil && !a.dialog.from.IsZero()
+	if a.ticking || a.flashText == "" && !a.anyWorking() && !starts && !asks {
 		return nil
 	}
-	a.ticking = true
-	return a.after(every, func() tea.Msg { return tickMsg{} })
+	a.ticking, a.beat = true, a.clock()
+	return a.after(tick, func() tea.Msg { return tickMsg{} })
 }
 
 // Update handles one message.
 func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := a.update(m)
 	a.showCovered()
+	cmd = tea.Batch(cmd, a.sendLate())
 	news := a.sendNews()
 	if err := a.saver.failed(); err != nil {
 		a.flash("This session could not be saved: " + err.Error())
@@ -440,6 +441,7 @@ func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (a *App) update(m tea.Msg) tea.Cmd {
+	a.arrives()
 	switch m.(type) {
 	case tea.FocusMsg, tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg:
 		if !a.focused {
@@ -507,6 +509,9 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.inform(m.p, m.text, m.bad)
 	case flashMsg:
 		a.flash(string(m))
+	case placedMsg:
+		m.p.moving = false
+		return a.update(m.then)
 	case notGivenMsg:
 		return a.onNotGiven(m)
 	case refusedMsg:
@@ -586,7 +591,7 @@ func (a *App) setFocus(window bool, i int) {
 // person empties the prompt.
 func (a *App) syncSecret() {
 	k := a.asking()
-	want := k != nil && k.now() != nil && k.now().Secret && (a.edit.secret || a.edit.Empty())
+	want := k != nil && k.now() != nil && !k.stopped && k.now().Secret && (a.edit.secret || a.edit.Empty())
 	if a.edit.secret && !want {
 		a.edit.Clear()
 	}

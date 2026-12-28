@@ -607,7 +607,7 @@ func TestPutWhatGitDoesNotSee(t *testing.T) {
 		root, tr := start(t)
 		put(t, root, "a.nb", "code 1\n"+result+"code 2\n")
 		before := files(t, root)
-		_, err := tr.Keep(changes(t, tr))
+		_, err := tr.Keep(changes(t, tr), all)
 		if err == nil || err.Error() != `a.nb holds more than git sees, because the filter "strip" of the project leaves something out. That would be lost` {
 			t.Errorf("%v", err)
 		}
@@ -620,7 +620,7 @@ func TestPutWhatGitDoesNotSee(t *testing.T) {
 		kept := keep(t, tr)
 		put(t, root, "new.nb", code+result+"more\n")
 		before := files(t, root)
-		if _, err := last(t, kept).Undo(); err == nil || !strings.Contains(err.Error(), "new.nb holds more than git sees") {
+		if _, err := last(t, kept).Undo(all); err == nil || !strings.Contains(err.Error(), "new.nb holds more than git sees") {
 			t.Errorf("%v", err)
 		}
 		same(t, "the project", before, files(t, root))

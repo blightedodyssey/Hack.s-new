@@ -17,7 +17,9 @@ type lastMsg struct {
 	p     *pane
 	trees []worktree.Tree // all copies as they were then, first the one of p
 	last  worktree.Last
-	cut   string // see cutOffs
+	sub   string     // see startsIn
+	tools []toolFile // what comes back and sets up a tool
+	cut   string     // see cutOffs
 	err   error
 }
 
@@ -80,9 +82,13 @@ func (a *App) undo(p *pane) tea.Cmd {
 			trees = append(trees, **s.tree)
 		}
 	}
+	sub := p.startsIn()
 	return a.errands.do(func() tea.Msg {
-		l, err := trees[0].Last(trees[1:]...)
-		return lastMsg{d, p, trees, l, cutOffs(trees[0].Root, trees[0].Root), err}
+		m := lastMsg{d: d, p: p, trees: trees, sub: sub, cut: cutOffs(trees[0].Root, trees[0].Root)}
+		if m.last, m.err = trees[0].Last(trees[1:]...); m.err == nil {
+			m.tools, m.err = toolFiles(m.last.Change, trees[0].Root, sub)
+		}
+		return m
 	})
 }
 
@@ -110,19 +116,19 @@ func (a *App) onLast(m lastMsg) {
 	for i, s := range m.last.Steps {
 		was = append(was, s.Was)
 		for _, x := range a.spots() {
-			if i > 0 && x.p != nil && **x.tree == s.Was {
+			if i > 0 && s.New && x.p != nil && **x.tree == s.Was {
 				too = append(too, x.p.Name)
 			}
 		}
 	}
 	if len(too) > 0 {
-		notes = append(notes, and(too)+" made some of the same changes. They leave your folder too, and count as new there.")
+		notes = append(notes, and(too)+"'s work has some of these changes too. They count as new there after this.")
 	}
 	a.found(m.d, dialog{
-		body: a.listed(listing{cut: m.cut, files: m.last.Files, notes: notes, color: color, patch: m.last.Patch}),
+		body: a.listed(listing{cut: m.cut, files: m.last.Files, tools: m.tools, notes: notes, color: color, patch: m.last.Patch, path: m.trees[0].Root}),
 		items: []choice{
 			{label: "Not now"},
-			{label: "Change " + plural(len(m.last.Files), "file") + " back", about: "What you changed since then stays. " + orNothing, value: "yes"},
+			{label: "Change " + plural(len(m.last.Files), "file") + " back", about: "What you changed since then stays. " + orNothing, value: "yes", read: true},
 		},
 		pick: func(c choice) tea.Cmd {
 			// Also the copies that have nothing to do with it have to be as they
@@ -145,7 +151,7 @@ func (a *App) onLast(m lastMsg) {
 					out.err = fmt.Errorf("the session could not be saved: %w", err)
 					return out
 				}
-				if out.done, out.err = m.last.Undo(); out.err != nil {
+				if out.done, out.err = m.last.Undo(onlyAsked(m.tools, was[0].Root, m.sub)); out.err != nil {
 					out.cut = cutOffs(was[0].Root, was[0].Root)
 				}
 				return out

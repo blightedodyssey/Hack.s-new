@@ -196,7 +196,7 @@ func TestUndoSaysWhatItDoes(t *testing.T) {
 	b.kept(1, "too")
 	b.setFocus(b.focused, 0)
 	b.keys("ctrl+]", "x")
-	b.shows("Claude's copy still has them.", "ChatGPT made some of the same changes. They leave your folder too, and count as new")
+	b.shows("Claude's copy still has them.", "ChatGPT's work has some of these changes too. They count as new there")
 	b.agree()
 	b.shows("Took Claude's last changes back out of", "1 file. Its copy stays as it is.")
 	if b.has("new") || !b.has("too") || b.news(0) != "A new" || b.news(1) != "A new" || claude.files != 1 || chatgpt.files != 1 {
@@ -221,7 +221,7 @@ func TestUndoSaysWhatItDoes(t *testing.T) {
 	b.shows("Put 1 file into ")
 	b.setFocus(b.focused, 0)
 	b.keys("ctrl+]", "x")
-	b.shows("ChatGPT made some of the same changes.")
+	b.shows("ChatGPT's work has some of these changes too.")
 	chatgpt.moving = true
 	b.agree()
 	b.shows(onTheWay)
@@ -275,7 +275,7 @@ func TestOnlyOneMoveAtATime(t *testing.T) {
 	b.put(b.panes[1].tree.Path, "new", "x\n")
 	b.kept(0, "new")
 	b.keys("ctrl+]", "x")
-	b.hides("ChatGPT made")
+	b.hides("ChatGPT's work")
 	asked := b.dialog
 	b.dialog = nil
 	b.kept(1, "too")
@@ -325,7 +325,7 @@ func TestUndoForACopyThatIsNotUsed(t *testing.T) {
 	}
 	b.setFocus(b.focused, 0)
 	b.keys("ctrl+]", "x")
-	b.shows("ChatGPT made some of the same changes.")
+	b.shows("ChatGPT's work has some of these changes too.")
 	b.later(answer.Pause)
 	moving := b.choose(1)
 	b.setFocus(b.focused, 1)
@@ -510,6 +510,9 @@ func TestQuestionsInASmallWindow(t *testing.T) {
 				if !strings.Contains(strings.Join(words, " "), x) {
 					t.Errorf("%v: %q is cut off:\n%s", size, x, b.screen())
 				}
+			}
+			for i := 0; i < 50 && !b.dialog.gate.Seen(); i++ { // a yes counts only then
+				b.do(tea.KeyPressMsg{Code: tea.KeyPgDown})
 			}
 			b.agree()
 		}

@@ -160,7 +160,7 @@ func TestWorkIsEverythingSinceTheStart(t *testing.T) {
 	if err != nil || list(c.Files) != "A first.txt|A second.txt|A third.txt" {
 		t.Fatalf("%v %v", c.Files, err)
 	}
-	if err := Put(to.Path, c); err != nil {
+	if err := Put(to.Path, c.Change); err != nil {
 		t.Fatal(err)
 	}
 	if got := changes(t, to); list(got.Files) != list(c.Files) || !bytes.Equal(got.Patch, c.Patch) {
@@ -853,7 +853,7 @@ func TestWaitingIsWhatAKeepBrings(t *testing.T) {
 				case "touch":
 					_ = os.Chtimes(file, time.Now(), time.Now().Add(-time.Hour))
 				case "keep":
-					k, err := tr.Keep(changes(t, tr))
+					k, err := tr.Keep(changes(t, tr), all)
 					if err != nil {
 						what += " (refused)"
 					} else if k.After != nil {
@@ -861,7 +861,7 @@ func TestWaitingIsWhatAKeepBrings(t *testing.T) {
 					}
 					tr = k.Tree
 				case "undo":
-					u, err := last(t, tr).Undo()
+					u, err := last(t, tr).Undo(all)
 					if err != nil {
 						what += " (refused)"
 					}
@@ -885,6 +885,7 @@ func TestMissing(t *testing.T) {
 	put(t, root, "tool.sh", "run\n")
 	put(t, root, "old.txt", "old\n")
 	put(t, root, "gone.txt", "gone\n")
+	put(t, root, "moved/x", "x\n")
 	commitAll(t, root)
 	tr := create(t, root, "claude")
 	for _, dir := range []string{root, tr.Path} {
@@ -893,12 +894,14 @@ func TestMissing(t *testing.T) {
 		_ = os.Symlink("to "+filepath.Base(dir), filepath.Join(dir, "link"))
 		_ = os.Symlink("a.txt", filepath.Join(dir, "same link"))
 		_ = os.Remove(filepath.Join(dir, "gone.txt"))
+		_ = os.RemoveAll(filepath.Join(dir, "moved"))
 	}
+	put(t, root, "moved", "a file\n")
 	_ = os.Remove(filepath.Join(tr.Path, "old.txt"))
 	_ = os.Chmod(filepath.Join(tr.Path, "tool.sh"), 0o755)
 	put(t, tr.Path, "new.txt", "new\n")
 	all := changes(t, tr).Files
-	if list(all) != "M a.txt|A dir/there too.txt|D gone.txt|A link|A new.txt|D old.txt|A same link|M tool.sh" {
+	if list(all) != "M a.txt|A dir/there too.txt|D gone.txt|A link|D moved/x|A new.txt|D old.txt|A same link|M tool.sh" {
 		t.Errorf("%v", all)
 	}
 	if got := list(tr.Missing(all)); got != "M a.txt|A link|A new.txt|D old.txt|M tool.sh" {
@@ -916,5 +919,24 @@ func TestKeptAndChangedInTheProject(t *testing.T) {
 	put(t, root, "a.txt", "kept\nand more\n")
 	if c := changes(t, tr); len(c.Files) != 0 {
 		t.Errorf("%v", c.Files)
+	}
+}
+
+// What the project says about its files must not hide what is in them.
+func TestPatchShowsWhatAttributesHide(t *testing.T) {
+	t.Parallel()
+	root := project(t, "x", "1\n", ".gitattributes", "x -diff\n")
+	a := create(t, root, "a")
+	put(t, a.Path, "x", "2\n")
+	put(t, a.Path, "y", "3\n")
+	put(t, a.Path, ".gitattributes", "* -diff\n")
+	c := changes(t, a)
+	for _, l := range []string{"-1\n+2\n", "+3\n", "+* -diff\n"} {
+		if !strings.Contains(string(c.Patch), l) {
+			t.Errorf("%q is not in %s", l, c.Patch)
+		}
+	}
+	if o, err := c.Only([]string{"x"}); err != nil || !strings.Contains(string(o.Patch), "+2") || strings.Contains(string(o.Patch), "+3") {
+		t.Errorf("only x is %v, %s", err, o.Patch)
 	}
 }

@@ -451,6 +451,13 @@ func (k *talk) stop() {
 func (k *talk) stopAsking() {
 	k.send("run echo hi")
 	a := wait[provider.Approval](k)
+	if err := k.Interrupt(); err != nil {
+		k.Fatal(err)
+	}
+	// Also while the tool has not closed its question yet.
+	if err := k.Approve(a.ID, provider.Allow); !errors.Is(err, provider.ErrStale) {
+		k.Errorf("a yes right after the stop gives %v", err)
+	}
 	k.stopped(a.ID)
 	if err := k.Approve(a.ID, provider.Allow); !errors.Is(err, provider.ErrStale) {
 		k.Errorf("a yes after the stop gives %v", err)

@@ -241,14 +241,23 @@ func (t Tree) Create() (Tree, error) {
 		release := hold(t.top(), syscall.LOCK_SH)
 		err = os.MkdirAll(filepath.Dir(t.Path), 0o700)
 		if err == nil {
-			err = r.add(t.Path, t.Base, "-b", t.Branch)
+			var c repo
+			if c, err = r.add(t.Path, t.Base, "-b", t.Branch); err == nil {
+				err = c.fill()
+			}
+			if err == nil {
+				err = c.finish()
+			}
 		}
 		release()
 	}
 	if err == nil {
 		// Without this, git could clean up the commit after the agent has
 		// rewritten its branch.
-		_, err = r.do("", "update-ref", t.ref(), t.Base)
+		var had string
+		if had, err = r.note(t.Base, ""); err == nil {
+			err = r.update(refs{t.ref(): t.Base, t.hadRef(): had})
+		}
 	}
 	if err != nil {
 		_ = t.discard()
@@ -257,9 +266,9 @@ func (t Tree) Create() (Tree, error) {
 	return t, nil
 }
 
-// add has git add a copy at dir to its list, and writes the files of start, a
-// commit or a branch.
-func (r repo) add(dir, start string, options ...string) error {
+// add has git add a copy at dir to its list, for start, a commit or a branch.
+// It has no files yet, and does not count until finish.
+func (r repo) add(dir, start string, options ...string) (repo, error) {
 	// git goes on with a reflog that is there, whatever the person has set.
 	// Some of the agent's commits are only in that.
 	args := append([]string{"-c", "core.logAllRefUpdates=true", "worktree", "add", "--quiet", "--no-checkout", "--lock", "--reason=" + unfinished}, options...)
@@ -267,14 +276,9 @@ func (r repo) add(dir, start string, options ...string) error {
 	_, err := r.do("", append(args, dir, start)...)
 	release()
 	if err != nil {
-		return err
+		return repo{}, err
 	}
-	// This can take long, and other copies can be made meanwhile.
-	c, err := r.copyAt(dir)
-	if err != nil {
-		return err
-	}
-	return c.fill()
+	return r.copyAt(dir)
 }
 
 // list waits until nobody else reads or changes git's list of the copies. git
@@ -285,20 +289,28 @@ func (r repo) add(dir, start string, options ...string) error {
 func (r repo) list() (release func()) { return hold(r.common, syscall.LOCK_EX) }
 
 // fill writes the files of a copy that git has locked as unfinished: what is
-// staged, or for a new copy the last commit. Then the copy counts.
+// staged, or for a new copy the last commit. This can take long, and other
+// copies can be made meanwhile.
 func (r repo) fill() error {
 	// Nobody works in it yet. So this is from a git that was killed here before,
 	// and the next one would give up because of it.
 	_ = os.Remove(filepath.Join(r.gitDir, "index.lock"))
 	args := []string{"checkout-index", "--all", "--force", "--index"}
-	if _, err := os.Stat(filepath.Join(r.gitDir, "index")); errors.Is(err, fs.ErrNotExist) {
+	if !r.hasIndex() {
 		args = []string{"reset", "--hard", "--quiet", "--no-recurse-submodules"}
 	}
-	if _, err := r.do("", args...); err != nil {
-		return err
-	}
-	return os.Remove(filepath.Join(r.gitDir, "locked"))
+	_, err := r.do("", args...)
+	return err
 }
+
+// hasIndex reports whether git knows any file of a copy yet.
+func (r repo) hasIndex() bool {
+	_, err := os.Stat(filepath.Join(r.gitDir, "index"))
+	return !errors.Is(err, fs.ErrNotExist)
+}
+
+// finish makes a copy count.
+func (r repo) finish() error { return os.Remove(filepath.Join(r.gitDir, "locked")) }
 
 // top is the folder that all copies are in, by project and then by session.
 func (t Tree) top() string { return filepath.Dir(filepath.Dir(filepath.Dir(t.Path))) }
@@ -318,13 +330,6 @@ func hold(top string, how int) (release func()) {
 			return func() { _ = d.Close() }
 		}
 	}
-}
-
-// ref protects Base, and through its parents First, from git's clean-up. It
-// must not end like the branch, or git takes one for the other.
-func (t Tree) ref() string {
-	_, name, _ := strings.Cut(t.Branch, "/")
-	return "refs/potluck/base/" + name
 }
 
 // open finds the copy in the project it was made from.
@@ -361,7 +366,8 @@ func (t Tree) Known() error {
 }
 
 // Again makes the folder of a copy again, after somebody deleted it. All that
-// the agent committed or staged is in it.
+// the agent committed or staged is in it. Until it is through, the copy counts as
+// one without a folder.
 func (t Tree) Again() error {
 	r, err := open(t.Root)
 	if err != nil {
@@ -370,19 +376,61 @@ func (t Tree) Again() error {
 	defer hold(t.top(), syscall.LOCK_SH)()
 	c, err := r.copyAt(t.Path)
 	if err != nil { // git has tidied up, and only the branch is left
-		return r.add(t.Path, t.Branch)
+		if c, err = r.add(t.Path, t.Branch); err != nil {
+			return err
+		}
+	} else {
+		// Until it is finished it does not count, as when git makes one.
+		if err := os.WriteFile(filepath.Join(c.gitDir, "locked"), []byte(unfinished), 0o600); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(t.Path, 0o700); err != nil {
+			return err
+		}
+		if err := c.connect(); err != nil {
+			return err
+		}
 	}
-	// Until it is finished it does not count, as when git makes one.
-	if err := os.WriteFile(filepath.Join(c.gitDir, "locked"), []byte(unfinished), 0o600); err != nil {
+	if err := c.fill(); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(t.Path, 0o700); err != nil {
+	if err := t.countAgain(r, c); err != nil {
 		return err
 	}
-	if err := c.connect(); err != nil {
+	return c.finish()
+}
+
+// madeAgain is the message of a starting point after that.
+const madeAgain = "The copy was made again"
+
+// countAgain finds the starting point for a copy that git has just written again.
+// What was kept or came from another agent, and was never committed, is not in the
+// copy any more. It must not look as if the agent had taken it out.
+func (t Tree) countAgain(r, c repo) error {
+	noting.Lock()
+	defer noting.Unlock()
+	t, err := t.counts(r)
+	if err != nil {
 		return err
 	}
-	return c.fill()
+	s, err := c.snapshot(t.Base)
+	if err != nil {
+		return err
+	}
+	had, err := r.note(s.tree, "")
+	if err != nil {
+		return err
+	}
+	if t.First != "" {
+		files, err := r.follow(t.First, []string{s.tree}, "", t.Base, "")
+		if err != nil {
+			return err
+		}
+		if t.Base, err = r.counting(files, madeAgain, t.Base); err != nil {
+			return err
+		}
+	}
+	return r.update(refs{t.ref(): t.Base, t.hadRef(): had})
 }
 
 // connect writes the file in a copy that leads to its project. Writing it
@@ -392,9 +440,23 @@ func (r repo) connect() error {
 }
 
 // Exists reports whether the copy is there. One that git was still making
-// when it was stopped is not.
+// when it was stopped is not, also when it had only made the empty folder and
+// maybe not even noted that.
 func (t Tree) Exists() bool {
-	return isDir(t.Path) && lockedBy(gitFile(t.Path)) != unfinished
+	if !isDir(t.Path) {
+		return false
+	}
+	own := gitFile(t.Path)
+	if own == "" {
+		if r, err := open(t.Root); err == nil {
+			c, err := r.copyAt(t.Path)
+			if errors.Is(err, ErrUnknown) && !holds(t.Path) {
+				return false
+			}
+			own = c.gitDir
+		}
+	}
+	return lockedBy(own) != unfinished
 }
 
 // Left reports whether anything of the copy is there.
@@ -508,6 +570,7 @@ func stray(top, project, name string) Tree {
 	}
 	t.Root = root
 	t.Base, _ = r.resolve(t.ref())
+	t.First = r.first(t.Base)
 	for _, p := range prefixes {
 		if tip, _ := r.resolve("refs/heads/" + p + "/" + name); tip != "" {
 			t.Branch = p + "/" + name

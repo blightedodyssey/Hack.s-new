@@ -61,14 +61,17 @@ func (r repo) snapshot(like string) (snapshot, error) {
 
 // changed names the files that differ from a commit, as Change does. It stores
 // nothing in the project. After every turn somebody asks for it, and git would
-// keep each version of each file for weeks.
-func (r repo) changed(from string) ([]string, error) {
+// keep each version of each file for weeks. like is as in snapshot.
+func (r repo) changed(from, like string) ([]string, error) {
 	r, done, err := r.staging()
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	files, err := r.align(from)
+	files, err := r.align(like)
+	if err == nil && from != like { // it can have a file where like has a folder
+		files, err = r.align(from)
+	}
 	if err != nil {
 		return nil, err
 	}

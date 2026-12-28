@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -77,7 +76,7 @@ func (a *App) give(p *pane, m message) tea.Cmd {
 		}
 		m.shown += "\n⤷ " + m.gift.label
 	}
-	if p.state != ready || p.sess == nil || len(p.queue) > 0 {
+	if p.state != ready || p.sess == nil || len(p.queue) > 0 || m.gift != nil && a.halfway() {
 		p.queue = append(p.queue, m)
 		p.scroll = 0
 		return a.lookAgain(p)
@@ -154,6 +153,10 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 		a.flash("Stop it with its own key, usually Esc.")
 		return nil
 	}
+	if p.state != working && len(p.queue) > 0 {
+		a.unqueue(p) // it would begin with that in a moment
+		return nil
+	}
 	if p.sess == nil {
 		a.flash(p.Name + " is not running.")
 		return nil
@@ -172,6 +175,11 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 	if p.giving != nil && p.giving.stop() {
 		return nil
 	}
+	for _, k := range p.asks {
+		k.stopped = true // a yes could reach the tool before the stop does
+	}
+	p.halting = p.state == working
+	a.syncSecret()
 	return refusal(p, "It could not be stopped: ", p.sess.Interrupt)
 }
 
@@ -233,7 +241,7 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 	case held:
 		// Files may be on their way into the folder that would be copied, and an
 		// undo can be changing what the old copy counts from.
-		if slices.ContainsFunc(a.panes, func(x *pane) bool { return x.moving }) {
+		if a.halfway() {
 			a.flash(onTheWay)
 			return nil
 		}

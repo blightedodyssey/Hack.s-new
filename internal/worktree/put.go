@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -49,6 +50,9 @@ func (h Halfway) Error() string { return h.Err.Error() }
 // The error is a *Conflict when the change does not fit, and Halfway when the
 // folder is not as it was. With every other error nothing was written.
 func Put(dir string, c Change) error {
+	if c.Empty() {
+		return nil
+	}
 	_, err := deliver(dir, c)
 	return err
 }
@@ -59,82 +63,125 @@ type written struct {
 	was, then string // git trees with all files before and after it
 }
 
-func deliver(dir string, c Change) (w written, err error) {
-	if c.Empty() {
-		return w, nil
+// deliver is Put that says what it did.
+func deliver(dir string, c Change) (written, error) {
+	f, err := fit(dir, c)
+	if err != nil {
+		return written{}, err
 	}
+	return f.write()
+}
+
+// fitted is a change that fits into a folder, before anything is written there.
+type fitted struct {
+	repo   repo
+	change Change
+	before snapshot // of the folder
+	was    string   // the same files as a tree, see asKept
+	mine   string   // and that as a commit
+	now    string   // the files with the change, as a tree
+	deltas []delta  // between these two
+}
+
+func fit(dir string, c Change) (f fitted, err error) {
 	if err := checkVersion(); err != nil {
-		return w, err
+		return f, err
 	}
 	r, err := open(c.root)
 	if err != nil {
-		return w, err
+		return f, err
 	}
 	if dir != c.root {
 		if r, err = r.copyAt(dir); err != nil {
-			return w, err
+			return f, err
 		}
 		if err := r.whole(); err != nil {
-			return w, err
+			return f, err
 		}
 	}
-	before, err := r.snapshot(c.From)
-	if err != nil {
-		return w, err
+	f = fitted{repo: r, change: c}
+	if f.before, err = r.snapshot(f.like()); err != nil {
+		return f, err
 	}
-	files, err := r.asKept(before.tree, c)
-	if err != nil {
-		return w, err
+	if c.Empty() {
+		f.was, f.now = f.before.tree, f.before.tree
+		return f, nil
+	}
+	if f.was, err = r.asKept(f.before.tree, c); err != nil {
+		return f, err
 	}
 	head, err := r.resolve("HEAD")
 	if err != nil {
-		return w, err
+		return f, err
 	}
-	mine, err := r.commit(files, beforeSaid+dir, head)
-	if err != nil {
-		return w, err
+	if f.mine, err = r.commit(f.was, beforeSaid+dir, head); err != nil {
+		return f, err
 	}
 	theirs, err := r.commit(c.To, "The changes")
 	if err != nil {
-		return w, err
+		return f, err
 	}
 	with := r
 	if c.back {
 		with = r.takesOut()
 	}
-	merged, err := with.merge(c.From, mine, theirs)
+	if f.now, err = with.merge(c.From, f.mine, theirs); err != nil {
+		return f, err
+	}
+	if f.deltas, err = r.diff(f.was, f.now); err != nil || len(f.deltas) == 0 {
+		return f, err
+	}
+	bad, err := r.elsewhere(f.deltas, c, f.was)
 	if err != nil {
-		return w, err
+		return f, err
 	}
-	ds, err := r.diff(files, merged)
-	if err != nil || len(ds) == 0 {
-		return w, err
+	if bad = append(bad, r.inTheWay(f.deltas, f.before.nested)...); len(bad) > 0 {
+		return f, &Conflict{bad}
 	}
-	bad, err := r.elsewhere(ds, c, files)
-	if err != nil {
-		return w, err
-	}
-	if bad = append(bad, r.inTheWay(ds, before.nested)...); len(bad) > 0 {
-		return w, &Conflict{bad}
-	}
+	return f, nil
+}
 
-	s, err := r.newSwap(ds)
+func (f fitted) like() string { return cmp.Or(f.change.like, f.change.From) }
+
+// ask gives allow those files of the change that differ in the folder.
+func (f fitted) ask(allow func(Change) error) error {
+	if len(f.deltas) == 0 {
+		return nil
+	}
+	there := slices.DeleteFunc(f.change.paths(), func(p string) bool {
+		return slices.ContainsFunc(f.deltas, func(d delta) bool { return d.path == p })
+	})
+	c, err := f.change.without(f.repo, there)
+	if err != nil {
+		return err
+	}
+	return allow(c)
+}
+
+// write puts it there. With an error, w says nothing.
+func (f fitted) write() (w written, err error) {
+	w = written{len(f.deltas), f.was, f.now}
+	if len(f.deltas) == 0 {
+		return w, nil
+	}
+	r := f.repo
+	s, err := r.newSwap(f.deltas)
 	if err != nil {
 		return w, err
 	}
 	defer s.close()
-	if err := s.unseen(r, files); err != nil {
+	if err := s.unseen(r, f.was); err != nil {
 		return w, err
 	}
-	if err := s.prepare(r, merged); err != nil {
+	if err := s.prepare(r, f.now); err != nil {
 		return w, err
 	}
 	// Preparing can take a while, and the person can save a file meanwhile.
-	after, err := r.snapshot(c.From)
+	after, err := r.snapshot(f.like())
 	if err != nil {
 		return w, err
 	}
-	edits, err := r.diff(before.tree, after.tree)
+	edits, err := r.diff(f.before.tree, after.tree)
 	if err != nil {
 		return w, err
 	}
@@ -146,14 +193,14 @@ func deliver(dir string, c Change) (w written, err error) {
 	writing.RLock()
 	defer writing.RUnlock()
 	ref := beforeKeep + strings.TrimPrefix(path.Base(s.stage), stagePrefix)
-	if _, err := r.do("", "update-ref", ref, mine); err != nil {
+	if _, err := r.do("", "update-ref", ref, f.mine); err != nil {
 		return w, err
 	}
 	err = s.all()
 	if !s.keep {
 		_, _ = r.do("", "update-ref", "-d", ref)
 	}
-	return written{len(ds), files, merged}, err
+	return w, err
 }
 
 // asKept returns the person's files, with those that are still as the last
@@ -194,7 +241,7 @@ func (r repo) asKept(files string, c Change) (string, error) {
 		kept, errA := os.ReadFile(filepath.Join(tmp, d.path))
 		now, errB := os.ReadFile(filepath.Join(r.dir, d.path))
 		if errA == nil && errB == nil && bytes.Equal(kept, now) {
-			fix += d.new + " " + d.newID + "\t" + d.path + "\x00"
+			fix += d.after()
 		}
 	}
 	if fix == "" {

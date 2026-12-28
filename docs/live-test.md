@@ -107,7 +107,7 @@ Start with [architecture.md](architecture.md). The parts where a mistake would h
 |---|---|
 | Can something be approved by accident or unseen? | `internal/answer`, `internal/ui/ask.go` |
 | Can Potluck type into a tool's own CLI? | `internal/term/term.go`, `internal/ui/keys.go`, `internal/term/guard_test.go` |
-| Can work be lost? | `keep.go`, `undo.go`, `put.go`, `loss.go` and `snapshot.go` in `internal/worktree`, `internal/session/lock.go`, `internal/ui/save.go`, `internal/ui/errands.go`, `cmd/potluck/house.go` |
+| Can work be lost? | All of `internal/worktree`, above all `put.go`, `keep.go`, `had.go`, `undo.go` and `loss.go`, `internal/session/lock.go`, `internal/ui/save.go`, `internal/ui/errands.go`, `cmd/potluck/house.go` |
 | What do the tools get told about asking first? | `internal/provider/claude`, `internal/provider/codex` |
 | Can a shared skill or MCP server do something unasked? | `internal/skills/skills.go`, `internal/mcp/mcp.go`, `servers.go` in both adapters |
 | What is changed in Antigravity's settings? | `internal/provider/antigravity`, `internal/edit` |

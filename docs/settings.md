@@ -69,7 +69,7 @@ While you are in another window, a notification says that an agent is done, need
 | `view` | `v` | Switch between the built-in view and the tool's own CLI |
 | `stop` | `s` | Stop what the agent is doing. When it isn't working: end the commands and helpers it left running |
 | `model` | `m` | Choose the model |
-| `mode` | `o` | Ask first, or let the provider's reviewer decide |
+| `mode` | `o` | Switch between asking first and auto, where the agent works by itself |
 | `handoff` | `h` | Hand this agent's work to another |
 | `keep` | `k` | Put this agent's changes into your folder |
 | `undo` | `x` | Take this agent's last changes back out of your folder |
@@ -128,7 +128,8 @@ An answer is typed into the prompt and sent with Enter, so no single key can app
 | a number, or your own words | Answers a question that is not about permission |
 
 - A yes only counts when all of the command or change has been on your screen. Scroll with PgDn or the wheel. A no always counts. An answer in your own words counts when you have had all of the question on your screen, and a number when you have had that choice there too.
-- An answer that comes within a moment of the question appearing does not count, because it was probably meant for something else. The same text counts when you press Enter again.
+- An answer that comes within a moment of the question appearing does not count, because it was probably meant for something else. It stays in the prompt, and Enter alone does not make it count: delete it and type your answer again. Longer text of your own counts once you change it, a moment after Potluck has said so. A no only needs Enter again after a moment. The same goes for what you type while the window is not responding.
+- Once you have told an agent to stop, its questions take no yes any more, until its turn has ended. A question that is not about permission is then out of the way: what you type is a message.
 - Anything else you write is a message for the agent, and waits until it is done.
 - When a question goes away before you press Enter, what you typed as its answer is not sent. Press Enter again to send it as a message.
 
@@ -136,6 +137,7 @@ Potluck has questions of its own, such as whether to put changes into your folde
 
 - Up, Down or a number marks a choice. Enter takes the marked one, and so does a click on it. Esc closes the box.
 - Where a yes would write, delete or allow something, the first choice is the no.
+- A yes that puts changes into your folder, or takes them out again, only counts when all that the box shows has been on your screen, as with a command. The box says how many rows are still to come. PgDn, held down, goes through a long change quickly. Of a very long change it shows the first 3000 rows and a line for each file, and says how many lines are missing and where the files are.
 - If a box opens while you are typing a sentence, the sentence chooses nothing, and Enter tells you that the box is open. What was in the prompt before is still there.
 
 ## Files
@@ -156,4 +158,5 @@ Potluck has questions of its own, such as whether to put changes into your folde
 | `~/.local/share/potluck/trusted.json` | Folders you said you trust |
 | Branches `potluck/…` in your repository | One for each copy. If you have a branch called `potluck`, they are `potluck-copy/…` |
 | `refs/potluck/base/…` in your repository | Protects the starting point of each copy, and your files as they were before each time you put changes into your folder. `potluck clean` removes it with the copy |
+| `refs/potluck/had/…` in your repository | The files of each copy when it was made and whenever its work was handed over or kept. Goes with the copy |
 | `refs/potluck/before-keep/…` in your repository | Your files as they were, only while changes are put into your folder or taken out. When that was cut off they stay, until you delete them with `potluck clean` |
