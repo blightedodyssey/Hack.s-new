@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -76,13 +77,26 @@ func (a *App) offer() (cmd tea.Cmd) {
 	return cmd
 }
 
+// ending is how it went with a tile, until its next turn.
+type ending struct {
+	why  string
+	free time.Time // when the limit that ended it starts again
+}
+
+// How a message or a start can go wrong, as in the notifications.
+const (
+	notUp  = "It could not start"
+	notGot = "It did not get your message"
+)
+
 // howEnded says how a turn has ended. It is asked only then, because a limit
 // that is used up later has nothing to do with it.
-func (a *App) howEnded(p *pane, failed bool) string {
+func (a *App) howEnded(p *pane, failed bool) ending {
 	if failed {
-		return a.whyFailed(p)
+		why, free := a.whyFailed(p)
+		return ending{why, free}
 	}
-	return "Its turn is over"
+	return ending{why: "Its turn is over"}
 }
 
 // doing is what a tile does, why, and whether its agent asks for permission.
@@ -100,7 +114,7 @@ func (a *App) doing(p *pane) (state, why string, approval bool) {
 		// Text that a command prints in the tile can say this too, so it
 		// never counts as the agent asking for permission.
 		return feed.Blocked, whyBlocked(p.report.Kind), false
-	case p.needsYou(), p.state == held:
+	case p.needsYou(), p.state == held, len(p.queue) > 0 && p.queue[0].undecided:
 		return feed.Blocked, "It waits for you", false
 	case p.atWork():
 		return feed.Working, "", false
@@ -113,14 +127,20 @@ func (a *App) doing(p *pane) (state, why string, approval bool) {
 	case signedOut:
 		return feed.Blocked, whyBlocked("auth"), false
 	case ended:
+		if p.over.why == notUp {
+			return feed.Blocked, notUp, false // for a yes, or for something that the person has to put right
+		}
 		return feed.Idle, "It has stopped", false
 	}
 	if p.cli && p.report.State == "" {
 		return feed.Unknown, "Its own CLI does not say what it does", false
 	}
-	state, why = feed.Idle, p.over
+	state, why = feed.Idle, p.over.why
 	if why != "" {
 		state = feed.Done
+	}
+	if t := p.over.free; !t.IsZero() && !a.clock().Before(t) {
+		why = "A limit was used up, and has started again"
 	}
 	if n := len(p.behind); n > 0 {
 		if why != "" {

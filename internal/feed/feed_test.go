@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/blightedodyssey/hack.s/internal/sock"
 )
 
 // place gives the test a folder for sockets of its own. A path to a socket has
@@ -151,6 +153,79 @@ func TestManyChanges(t *testing.T) {
 	}
 }
 
+func waits(t *testing.T, d time.Duration) {
+	was := sock.Patience
+	t.Cleanup(func() { sock.Patience = was })
+	sock.Patience = d
+}
+
+var huge = []Card{{ID: "1", Summary: strings.Repeat("x", 1<<20)}} // more than a socket holds
+
+// Nobody waits for a reader that takes nothing, least of all the window.
+func TestStuckReader(t *testing.T) {
+	waits(t, time.Hour)
+	place(t)
+	f := open(t, "a")
+	f.Show(huge)
+	r := dial(t, f)
+	r.ask("hello")
+	r.ask("watch")
+	if _, err := r.Read(make([]byte, len(ack)+2)); err != nil { // so the feed is about to send all of that, or does already
+		t.Fatal(err)
+	}
+	if _, err := r.Read(make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		for i := range 3 {
+			f.Show([]Card{{ID: fmt.Sprint(i)}})
+		}
+		f.Close()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		_ = r.Close()
+		t.Fatal("it waits for the reader")
+	}
+}
+
+// Such a reader is cut off, and so is one that says nothing.
+func TestSilentReaders(t *testing.T) {
+	waits(t, 50*time.Millisecond)
+	for name, says := range map[string][]string{"says nothing": nil, "takes nothing": {"hello", "watch"}} {
+		t.Run(name, func(t *testing.T) {
+			place(t)
+			f := open(t, "a")
+			f.Show(huge)
+			for range maxReaders {
+				r := dial(t, f)
+				for _, x := range says {
+					r.ask(x)
+				}
+			}
+			getsIn(t, f)
+		})
+	}
+}
+
+// getsIn waits until there is room for one more reader.
+func getsIn(t *testing.T, f *Feed) {
+	t.Helper()
+	for limit := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		r := dial(t, f)
+		_, _ = r.Write([]byte(`{"protocol":"borderline.ipc.v1","kind":"hello"}` + "\n"))
+		if r.next() == ack {
+			return
+		}
+		if time.Now().After(limit) {
+			t.Fatal("a reader that has gone still counts")
+		}
+	}
+}
+
 // Nobody can do anything here but read.
 func TestOnlyReading(t *testing.T) {
 	place(t)
@@ -215,14 +290,5 @@ func TestTooManyReaders(t *testing.T) {
 	}
 	dial(t, f).says("")
 	_ = all[0].Close()
-	for limit := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		r := dial(t, f)
-		_, _ = r.Write([]byte(`{"protocol":"borderline.ipc.v1","kind":"hello"}` + "\n"))
-		if r.next() == ack {
-			return
-		}
-		if time.Now().After(limit) {
-			t.Fatal("a reader that has gone still counts")
-		}
-	}
+	getsIn(t, f)
 }

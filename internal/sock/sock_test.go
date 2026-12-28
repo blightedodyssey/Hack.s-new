@@ -128,4 +128,14 @@ func TestNowhere(t *testing.T) {
 	if _, err := Open("sources", "a", 1, hangUp); err == nil {
 		t.Fatal("others could look into this folder")
 	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	if err := errors.Join(os.Chmod(filepath.Dir(dir), 0o700), os.Chmod(other, 0o700), os.Symlink(other, dir)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open("sources", "a", 1, hangUp); err == nil {
+		t.Fatal("it follows a link")
+	}
 }

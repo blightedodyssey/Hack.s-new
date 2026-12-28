@@ -23,7 +23,7 @@ var ErrNowhere = errors.New("there is no folder for sockets (XDG_RUNTIME_DIR)")
 
 // Patience is how long to wait for a program that says nothing or takes
 // nothing.
-const Patience = 2 * time.Second
+var Patience = 2 * time.Second
 
 // Socket is one socket of a window.
 type Socket struct {
