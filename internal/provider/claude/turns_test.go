@@ -192,6 +192,31 @@ func TestStopDropsWaitingPrompts(t *testing.T) {
 	r.alone(t)
 }
 
+// Should a result ever leave out a prompt, a stop still ends the work on it.
+func TestPromptThatNoResultNames(t *testing.T) {
+	r := open(t, provider.Options{})
+	faketest.Next[provider.Ready](t, r)
+	leave := func() { r.change(func(w *work) { w.prompts = []string{"left out"} }, provider.TurnEnded{}) }
+	leave()
+	r.later = func(f func()) { f() }
+	_ = r.Interrupt()
+	if _, end := r.end(t); end != (provider.TurnEnded{Interrupted: true}) {
+		t.Errorf("%+v", end)
+	}
+	// A prompt that was sent since then goes on.
+	leave()
+	moment := make(chan func(), 1)
+	r.later = func(f func()) { moment <- f }
+	_ = r.Interrupt()
+	then := <-moment
+	_ = r.Send("hello")
+	then()
+	if ev, end := r.end(t); last(ev) == "" || end != (provider.TurnEnded{}) {
+		t.Errorf("%+v after %#v", end, ev)
+	}
+	r.alone(t)
+}
+
 // Claude may have begun something that harness does not know about yet.
 func TestStopIsAlwaysSent(t *testing.T) {
 	r := open(t, provider.Options{})

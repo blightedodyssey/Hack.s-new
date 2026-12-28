@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
@@ -24,6 +25,7 @@ type Session struct {
 	closing chan struct{} // closed when the session ends
 	close   sync.Once
 	checked chan struct{} // closed when "claude auth status" has gone
+	later   func(func())  // runs something in a moment
 
 	mu        sync.Mutex
 	id        string
@@ -102,6 +104,7 @@ func Start(o provider.Options) (*Session, error) {
 		mode: provider.Ask, chosen: provider.Ask,
 		pending: map[string]pending{}, control: map[string]func(reply){}, windows: map[string]provider.Window{}, servers: map[string]string{},
 		closing: make(chan struct{}), checked: make(chan struct{}),
+		later: func(f func()) { time.AfterFunc(2*time.Second, f) },
 	}
 	if s.id == "" {
 		s.id = NewID()

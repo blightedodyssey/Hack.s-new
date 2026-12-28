@@ -79,7 +79,16 @@ func (s *Session) Interrupt() error {
 		}
 		_ = json.Unmarshal(r.Response, &v)
 		// No result will come for these. A turn that runs still sends one.
-		s.change(func(w *work) { w.forget(v.Cancelled) }, provider.TurnEnded{Interrupted: true})
+		var left []string
+		s.change(func(w *work) {
+			w.forget(v.Cancelled)
+			left = slices.Clone(w.prompts)
+		}, provider.TurnEnded{Interrupted: true})
+		// A result could have left out one of the others. Without this, the tile
+		// would work on it for ever.
+		s.later(func() {
+			s.change(func(w *work) { w.forget(left) }, provider.TurnEnded{Interrupted: true})
+		})
 	})
 }
 
