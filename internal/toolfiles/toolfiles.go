@@ -70,6 +70,9 @@ func (f *found) scripts(name string) []string {
 	}
 	for _, c := range f.commands {
 		text := here.ReplaceAllString(c.text, ".")
+		for _, m := range modules.FindAllStringSubmatch(text, -1) {
+			text += " " + strings.ReplaceAll(m[1], ".", "/")
+		}
 		folders := []string{"", home, path.Join(home, here.ReplaceAllString(c.dir, "."))}
 		for _, m := range moves.FindAllStringSubmatch(text, -1) {
 			folders = append(folders, path.Join(home, strings.Trim(m[1], `"'`)))
@@ -77,8 +80,24 @@ func (f *found) scripts(name string) []string {
 		slices.Sort(folders)
 		for _, folder := range slices.Compact(folders) {
 			for _, word := range words(text) {
-				if !c.loose || program(word) {
-					add(folder, word)
+				if c.loose && !program(word) {
+					continue
+				}
+				add(folder, word)
+				if c.loose {
+					continue
+				}
+				for _, name := range stands[word] {
+					add(folder, name)
+				}
+				// A tool also takes a folder, and a name without its end.
+				if path.Ext(word) == "" {
+					for _, end := range []string{".js", ".mjs", ".cjs", ".ts", ".py"} {
+						add(folder, word+end)
+					}
+				}
+				for _, name := range inFolder {
+					add(folder, path.Join(word, name))
 				}
 			}
 		}
@@ -93,8 +112,21 @@ var (
 	// here are the ways to write the folder of the project.
 	here = regexp.MustCompile(`"` + folder + `"|` + folder)
 	// moves is a change of the folder within a command.
-	moves  = regexp.MustCompile(`\b(?:cd|pushd)\s+("[^"]+"|'[^']+'|[^\s;&|]+)`)
-	quoted = regexp.MustCompile(`"([^"]+)"|'([^']+)'`)
+	moves = regexp.MustCompile(`\b(?:cd|pushd)\s+("[^"]+"|'[^']+'|[^\s;&|]+)`)
+	// modules are how Python names a file in a folder.
+	modules = regexp.MustCompile(`\s-m\s+([\w.]+)`)
+	quoted  = regexp.MustCompile(`"([^"]+)"|'([^']+)'`)
+)
+
+var (
+	makefiles = []string{"GNUmakefile", "makefile", "Makefile"}
+	// stands are the files that a program reads without being told their name.
+	stands = map[string][]string{
+		"make": makefiles, "gmake": makefiles, "just": {"justfile", "Justfile", ".justfile"},
+		"npm": {"package.json"}, "pnpm": {"package.json"}, "yarn": {"package.json"}, "bun": {"package.json"}, "deno": {"deno.json", "deno.jsonc"},
+	}
+	// inFolder are the files that stand for the folder they are in.
+	inFolder = append([]string{"__main__.py", "__init__.py", "package.json", "index.js", "index.mjs", "index.cjs", "index.ts"}, makefiles...)
 )
 
 // words are the parts of a command that can be a file. One in quotes counts as
