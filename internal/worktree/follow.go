@@ -158,32 +158,22 @@ func (s turn) whole() version {
 	return s.base
 }
 
-// mode decides whether a file can be run, no matter what is in it. The copy never
-// counts from an answer that it did not have itself.
+// mode decides whether a file can be run, no matter what is in it. That is like a
+// line that is in the file or not.
 func (s turn) mode() string {
-	var had []string
-	for _, v := range s.had {
-		if v.usual() {
-			had = append(had, v.mode)
-		}
+	runs := func(v version) bool { return v.mode == program }
+	asNow := func(v version) bool { return runs(v) == runs(s.now) }
+	had, changed := s.had, !asNow(s.base) && (s.was == nil || !s.was.usual() || !asNow(*s.was))
+	if s.first != nil {
+		had = append([]version{*s.first}, had...)
 	}
-	ever := had
-	if s.first != nil && s.first.usual() {
-		ever = append([]string{s.first.mode}, had...)
-	}
-	base, now := s.base.mode, s.now.mode
 	switch {
-	case !s.base.usual():
-		if !slices.Contains(ever, now) && len(ever) > 0 {
-			return ever[len(ever)-1]
-		}
-		return now
-	case s.was != nil && s.was.mode == now:
-		return base
-	case slices.Contains(had[slices.Index(had, base)+1:], now), s.first != nil && slices.Contains(ever, now):
-		return now
+	case changed && s.first == nil && did(had, asNow), changed && s.first != nil && slices.ContainsFunc(had, asNow):
+		return s.now.mode
+	case s.base.usual():
+		return s.base.mode
 	}
-	return base
+	return "100644"
 }
 
 // gone is git's id for no file.
@@ -324,8 +314,8 @@ func (know *reader) sides(s turn) (f sides, isText bool) {
 
 // did reports whether the copy has changed a line at one of these moments. What it
 // had before it first was as in the base does not count.
-func did(had []held, changed func(held) bool) bool {
-	since := slices.IndexFunc(had, func(h held) bool { return !changed(h) })
+func did[T any](had []T, changed func(T) bool) bool {
+	since := slices.IndexFunc(had, func(h T) bool { return !changed(h) })
 	return slices.ContainsFunc(had[since+1:], changed)
 }
 

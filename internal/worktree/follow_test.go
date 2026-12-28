@@ -10,16 +10,20 @@ import (
 )
 
 // made is a file for this test. Each of its lines has a place of its own among all
-// the lines there are, so it is known which ones are the same.
+// the lines there are, so it is known which ones are the same. The last one is no
+// line, it says whether the file can be run.
 type made []bool
 
+func (f made) lines() made { return f[:len(f)-1] }
+func (f made) runs() bool  { return f[len(f)-1] }
+
 // any reports whether there is such a file. One without a line is none.
-func (f made) any() bool { return slices.Contains(f, true) }
+func (f made) any() bool { return slices.Contains(f.lines(), true) }
 
 // text writes the lines. Some of them look like others, as in real files.
 func (f made) text(alike bool) string {
 	text := ""
-	for i, in := range f {
+	for i, in := range f.lines() {
 		switch {
 		case in && alike && i%3 == 0:
 			text += "}\n"
@@ -56,7 +60,7 @@ func TestFollow(t *testing.T) {
 				// The order is base, had, was, now, first.
 				trees := make([][]made, moments+4)
 				for range cases {
-					base := like(make(made, 12))
+					base := like(make(made, 13))
 					was := like(base)
 					now, first := like(was), like(base)
 					trees[0] = append(trees[0], base)
@@ -87,7 +91,7 @@ func TestFollow(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				texts := textsIn(t, r, got)
+				texts, canRun := textsIn(t, r, got)
 				for c := range cases {
 					text, is := texts[name(c)]
 					var vs []made
@@ -101,7 +105,7 @@ func TestFollow(t *testing.T) {
 					about := func() string {
 						all := ""
 						for _, f := range vs {
-							all += fmt.Sprintf("\n%q", f.text(alike))
+							all += fmt.Sprintf("\n%q %v", f.text(alike), f.runs())
 						}
 						return all
 					}
@@ -128,7 +132,11 @@ func TestFollow(t *testing.T) {
 						}
 						continue
 					}
-					want := expected(vs[0], vs[1:1+moments], vs[moments+1], vs[moments+2], vs[moments+3], kind).text(false)
+					file := expected(vs[0], vs[1:1+moments], vs[moments+1], vs[moments+2], vs[moments+3], kind)
+					want := file.text(false)
+					if is && canRun[name(c)] != file.runs() {
+						t.Errorf("that it can be run is %v, want %v of%s", !file.runs(), file.runs(), about())
+					}
 					if !maps.Equal(count(text), count(want)) {
 						t.Errorf("it is %q, want %q of%s", text, want, about())
 					}
@@ -153,12 +161,50 @@ func TestFollow(t *testing.T) {
 	}
 }
 
-func expected(base made, had []made, was, now, first made, kind string) made {
-	undo, want := kind == "an undo", slices.Clone(base)
-	if w := whole(base, had, was, now, first, kind); !now.any() || !base.any() && slices.Equal(w, now) {
+func expected(base made, had []made, was, now, first made, kind string) (want made) {
+	only := made.lines
+	hadLines := []made{}
+	for _, f := range had {
+		hadLines = append(hadLines, only(f))
+	}
+	want = slices.Clone(expectedLines(only(base), hadLines, only(was), only(now), only(first), kind))
+	if !now.any() {
+		return append(want, slices.Equal(want, only(base)) && base.runs() || !slices.Equal(want, only(base)) && first.runs())
+	}
+	// Whether it can be run is like a line in a place of its own. No file can't be.
+	runs := func(f made) made { return made{f.any() && f.runs()} }
+	var hadRuns []made
+	for _, f := range had {
+		hadRuns = append(hadRuns, runs(f))
+	}
+	before := runs(was)
+	if !was.any() {
+		before[0] = !now.runs() // it is new, so this is too
+	}
+	return append(want, byLines(runs(base), hadRuns, before, runs(now), runs(first), kind)...)
+}
+
+func expectedLines(base made, had []made, was, now, first made, kind string) made {
+	some := func(f made) bool { return slices.Contains(f, true) }
+	if w := whole(base, had, was, now, first, kind); !some(now) || !some(base) && slices.Equal(w, now) {
 		return w // no file has no lines, and a new one that is the same is just that
 	}
-	changes := func(i int) bool { return base[i] != now[i] && (kind == "any change" || was[i] != now[i]) }
+	want := byLines(base, had, was, now, first, kind)
+	if kind == "an undo" && !some(first) {
+		for i := range want {
+			if want[i] && now[i] {
+				return want
+			}
+		}
+		return make(made, len(base)) // two files are not the same one because of their name
+	}
+	return want
+}
+
+// byLines tells the rules for lines.
+func byLines(base made, had []made, was, now, first made, kind string) made {
+	undo, want := kind == "an undo", slices.Clone(base)
+	changed := func(i int) bool { return base[i] != now[i] && (kind == "any change" || was[i] != now[i]) }
 	// at returns when the copy first had line i as in the base, and whether it has
 	// changed that later to what the project has now.
 	at := func(i, from int) (first int, did bool) {
@@ -180,7 +226,7 @@ func expected(base made, had []made, was, now, first made, kind string) made {
 		}
 		from := 0
 		for i := begin; i < end; i++ {
-			if first, did := at(i, 0); changes(i) && !did {
+			if first, did := at(i, 0); changed(i) && !did {
 				from = max(from, first)
 			}
 		}
@@ -188,7 +234,7 @@ func expected(base made, had []made, was, now, first made, kind string) made {
 			_, did := at(i, from)
 			ever := first[i] == now[i] || slices.ContainsFunc(had, func(f made) bool { return f[i] == now[i] })
 			switch {
-			case !changes(i):
+			case !changed(i):
 			case undo:
 				if ever {
 					want[i] = now[i]
@@ -198,14 +244,6 @@ func expected(base made, had []made, was, now, first made, kind string) made {
 			}
 		}
 		begin = end + 1
-	}
-	if undo && !first.any() {
-		for i := range want {
-			if want[i] && now[i] {
-				return want
-			}
-		}
-		return make(made, len(base)) // two files are not the same one because of their name
 	}
 	return want
 }
@@ -222,7 +260,7 @@ func whole(base made, had []made, was, now, first made, kind string) made {
 		return base
 	case same(now)(first), slices.ContainsFunc(had, same(now)):
 		return now
-	case was.any():
+	case slices.Contains(was, true):
 		return first
 	}
 	return base
@@ -238,26 +276,26 @@ func count(text string) map[string]int {
 	return n
 }
 
-func textsIn(t *testing.T, r repo, tree string) map[string]string {
+func textsIn(t *testing.T, r repo, tree string) (texts map[string]string, canRun map[string]bool) {
 	t.Helper()
 	list, err := r.ask("ls-tree", tree)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids := map[string]string{}
+	ids, canRun := map[string]string{}, map[string]bool{}
 	for l := range strings.Lines(list) {
 		f := strings.Fields(l)
-		ids[f[3]] = f[2]
+		ids[f[3]], canRun[f[3]] = f[2], f[0] == "100755"
 	}
 	all, err := r.blobs(slices.Compact(slices.Sorted(maps.Values(ids))))
 	if err != nil {
 		t.Fatal(err)
 	}
-	texts := map[string]string{}
+	texts = map[string]string{}
 	for f, id := range ids {
 		texts[f] = all[id]
 	}
-	return texts
+	return texts, canRun
 }
 
 func treeOf(t *testing.T, r repo, files []made, alike bool) string {
@@ -275,7 +313,11 @@ func treeOf(t *testing.T, r repo, files []made, alike bool) string {
 	list := ""
 	for i, f := range files {
 		if f.any() {
-			list += "100644 blob " + ids[name(i)] + "\t" + name(i) + "\n"
+			mode := "100644"
+			if f.runs() {
+				mode = "100755"
+			}
+			list += mode + " blob " + ids[name(i)] + "\t" + name(i) + "\n"
 		}
 	}
 	tree, err := r.do(list, "mktree")
@@ -344,7 +386,9 @@ func TestFollowOneFile(t *testing.T) {
 		{"can be run in the project only", "a b", "a b|a b c", "a b", "*a b c", "", "a b c"},
 		{"can be run, and more lines", "a b", "a b|*a b", "a b", "*a b c", "", "*a b"},
 		{"can no longer be run after an undo", "*a b c", "a b|*a b c", "*a b c", "a b", "a b", "a b"},
-		{"a new one that can no longer be run after an undo", "*a b", "-|*a b", "*a b", "a b", "-", "*a b"},
+		{"a new one that can no longer be run after an undo", "*a b", "-|*a b", "*a b", "a b", "-", "a b"},
+		{"new, and it can be run only in the copy", "-", "-|*a", "-", "a", "", "a"},
+		{"it could be run from the beginning, and after an undo no longer", "*a b", "*a b", "*a b", "a b", "*a b", "*a b"},
 		{"back after an undo, and can be run now", "a b", "a b", "-", "*a b", "a b", "a b"},
 		{"no text, and can be run in the project only", "~a", "~a|~b", "~a", "*~b", "", "~b"},
 		{"a link in between", "a b", "a b|>x|*a b", "a b", "*a b", "", "*a b"},
@@ -394,7 +438,8 @@ func TestFollowOneFile(t *testing.T) {
 		}
 		if want := one(t, r, c.want); got != want {
 			ds, _ := r.diff(want, got)
-			t.Errorf("%s: want %q, and it differs by %v with %q", c.about, c.want, ds, textsIn(t, r, got))
+			texts, _ := textsIn(t, r, got)
+			t.Errorf("%s: want %q, and it differs by %v with %q", c.about, c.want, ds, texts)
 		}
 	}
 }

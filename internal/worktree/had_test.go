@@ -364,6 +364,29 @@ func TestGiveToAnAgentThatDoesNothing(t *testing.T) {
 	}
 }
 
+// What makes a file one that can be run is work too. The other agent left it out.
+func TestGiveAFileThatCanBeRun(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	a, b := create(t, root, "a"), create(t, root, "b")
+	put(t, b.Path, "new", "one\n")
+	if err := os.Chmod(filepath.Join(b.Path, "new"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	give(t, a, b)
+	if err := os.Chmod(filepath.Join(a.Path, "new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	keep(t, a)
+	if c := changes(t, b); len(c.Files) != 1 || !b.Loss().Any() {
+		t.Errorf("it offers only %q", c.Files)
+	}
+	keep(t, b)
+	if fi, err := os.Stat(filepath.Join(root, "new")); err != nil || fi.Mode()&0o111 == 0 {
+		t.Errorf("it can't be run in the project: %v, %v", fi, err)
+	}
+}
+
 // Both agents go on with a new file after it was handed over. Both versions don't
 // fit into the project, but the second agent can put them together.
 func TestGiveIsTheWayOut(t *testing.T) {
