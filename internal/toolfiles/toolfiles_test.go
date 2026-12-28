@@ -179,7 +179,7 @@ func TestSkillsThatCantBeListed(t *testing.T) {
 	}
 	want := []string{`".claude/skills/a/SKILL.md" runs when it is used: touch x`, `".claude/commands/a.md" is a text`, `"in/.claude/skills/a/SKILL.md" runs when it is used: touch y`,
 		`".claude/skills/b", ".claude/skills/a", "in" can't be read, so it could also be meant.`}
-	if os.Geteuid() == 0 { // who can list them all
+	if _, err := os.ReadDir(filepath.Join(dir, "in")); err == nil { // root can list them all
 		want = want[:3]
 	}
 	if got := SkillsOf(dir, "").Says("a"); !slices.EqualFunc(got, want, strings.HasPrefix) {
