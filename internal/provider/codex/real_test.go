@@ -269,6 +269,34 @@ func TestRealPolicies(t *testing.T) {
 		})
 	})
 
+	t.Run("asks about a message that meets a turn in auto", func(t *testing.T) {
+		r := start(t, provider.Options{Mode: provider.Auto})
+		r.does(t, provider.Deny, say{Text: "One."})
+		_ = r.SetMode(provider.Ask)
+		// Until the message is on its way, nothing that Codex says is heard.
+		sent := make(chan bool)
+		_ = r.call("thread/goal/set", map[string]any{"threadId": r.thread, "objective": plan(shell("touch began", false), say{Text: "Two.", Wait: 3000}), "origin": "user", "status": "active"},
+			func(json.RawMessage, string) { <-sent })
+		for limit := time.Now().Add(10 * time.Second); r.file("began") != "" && time.Now().Before(limit); time.Sleep(5 * time.Millisecond) {
+		}
+		message := plan(patch("*** Add File: made", "+x"))
+		_ = r.Send(message)
+		close(sent)
+		faketest.Until(t, r, "question", func(e provider.Event) bool {
+			switch e := e.(type) {
+			case provider.Renew: // the command was still running, so the person was told to send it again
+				_ = r.Send(message)
+			case provider.Approval:
+				_ = r.Approve(e.ID, provider.Deny)
+				return true
+			}
+			return false
+		})
+		if r.file("made") != "(none)" {
+			t.Error("the file was made without a yes")
+		}
+	})
+
 	t.Run("the person's own settings don't open the sandbox", func(t *testing.T) {
 		site := httptest.NewServer(nil)
 		defer site.Close()

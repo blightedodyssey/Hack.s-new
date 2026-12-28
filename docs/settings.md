@@ -40,7 +40,7 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 
 - harness passes the mode every time it starts a tool, and to ChatGPT with every message, so another default in the tool's own settings does not apply. Nor do the network access and the extra folders that `[sandbox_workspace_write]` in Codex's settings can give to every sandbox. If Claude Code changes its mode by itself, harness puts it back and tells you.
 - **Rules you saved in a tool's own settings still count**, in both modes. A command that Claude Code or Codex was once told to always allow (for Codex in `~/.codex/rules`) runs without a question here too.
-- Claude takes on a new mode at once, ChatGPT with its next turn. Until then the tile shows the old one. Esc stops the turn. If a helper of ChatGPT still works in auto, changing to `ask` starts ChatGPT again with the same conversation.
+- Claude takes on a new mode at once, ChatGPT with its next turn. Until then the tile shows the old one. Esc stops the turn. If ChatGPT had just gone on by itself in auto when you send your next message, harness stops that and sends the message again. If a helper of ChatGPT still works in auto, changing to `ask` starts ChatGPT again with the same conversation.
 
 ## Keys after the leader
 

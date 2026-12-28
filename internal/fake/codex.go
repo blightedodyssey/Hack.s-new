@@ -108,14 +108,14 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 		ok(obj{"thread": obj{"id": thread, "preview": "", "cwd": p["cwd"]}, "model": "gpt-5.6-codex", "approvalPolicy": p["approvalPolicy"], "approvalsReviewer": p["approvalsReviewer"]})
 		c.send(obj{"method": "thread/started", "params": obj{"thread": obj{"id": thread}}})
 	case "turn/start":
-		if running != nil { // the prompt joins the turn that runs
-			running.said <- promptOf(p)
-			ok(obj{"turn": obj{"id": running.id, "status": "inProgress"}})
-			return
-		}
 		box, _ := p["sandboxPolicy"].(obj)
 		if why := c.follow(p, box["type"], "readOnly workspaceWrite"); why != "" {
 			no(why)
+			return
+		}
+		if running != nil { // the prompt joins the turn that runs, which keeps its rules
+			running.said <- promptOf(p)
+			ok(obj{"turn": obj{"id": running.id, "status": "inProgress"}})
 			return
 		}
 		t := c.begin(thread)

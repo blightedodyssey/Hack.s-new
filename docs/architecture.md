@@ -63,6 +63,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - An adapter's tool that closes its output or its input has ended for harness, and is stopped if it runs on. Without its output a question could be missed, and without its input it would not hear of a stop.
 - A stop has to end the commands too, and the tools' own stop does not. Claude Code lists what is in its background and ends each one when asked. Codex has no such request outside its experimental ones, so harness starts it again with the same conversation. It does that only when a command of the stopped turn is left. Codex does not tell of one that it was just starting, so harness also looks for programs that began during the turn.
 - A helper that Codex began in auto keeps that, whatever the next prompt says. Changing to ask starts Codex again in that case.
+- A turn that Codex begins by itself goes by the rules of the last prompt. A prompt that meets such a turn becomes part of it, and its rules only count for the turns after that. If the turn may work in auto although you chose `ask`, harness stops it and sends the prompt again. If the turn has left a command or a helper, Codex has to be started again first, and then you are asked to send it yourself. Codex tells of the prompt's own turn only after it has answered the prompt, and that is how harness knows one from the other.
 
 ## The copies
 

@@ -661,25 +661,15 @@ func TestModeTakesEffect(t *testing.T) {
 
 	// Codex goes on by itself. It has not heard of the change yet.
 	w.hear(`{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t2"}}}`)
-	w.expect(provider.TurnStarted{}, stopped)
+	w.expect(provider.TurnStarted{}, provider.ModeChanged{Mode: provider.Auto}, stopped)
 	w.expectSent(`{"id":2,"method":"turn/interrupt","params":{"threadId":"me","turnId":"t2"}}`)
 	w.hear(`{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t2","status":"interrupted"}}}`)
 	w.expect(provider.ModeChanged{Mode: provider.Ask}, provider.TurnEnded{Interrupted: true})
 
-	// The next prompt meets a turn that Codex has just begun by itself.
+	// Once a prompt has brought the change, Codex may go on by itself.
 	_ = w.Send("y")
 	w.sent()
-	w.hear(`{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t3"}}}
-		{"id":3,"result":{"turn":{"id":"t3"}}}`)
-	w.expect(provider.TurnStarted{}, stopped)
-	w.expectSent(`{"id":4,"method":"turn/interrupt","params":{"threadId":"me","turnId":"t3"}}`)
-	w.hear(`{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t3","status":"interrupted"}}}`)
-	w.events()
-
-	// Once a prompt has brought the change, Codex may go on by itself.
-	_ = w.Send("z")
-	w.sent()
-	w.hear(`{"id":5,"result":{"turn":{"id":"t4"}}}
+	w.hear(`{"id":3,"result":{"turn":{"id":"t4"}}}
 		{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t4"}}}
 		{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t4","status":"completed"}}}
 		{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t5"}}}`)
@@ -692,6 +682,70 @@ func TestModeTakesEffect(t *testing.T) {
 	w.expect(provider.ModeChanged{Mode: provider.Ask})
 	w.hear(`{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t5","status":"completed"}}}`)
 	w.expect(provider.TurnEnded{})
+}
+
+// A turn that begins before Codex answers the prompt can be one that it began
+// by itself. It then goes by the rules from before the prompt.
+func TestPromptMeetsATurn(t *testing.T) {
+	const (
+		begins = `{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t1"}}}`
+		helper = `{"method":"turn/started","params":{"threadId":"helper","turn":{"id":"h"}}}`
+		stops  = `{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t1","status":"interrupted"}}}`
+		ends   = `{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t1","status":"completed"}}}`
+		again  = "ChatGPT was started again, so that its helpers ask first too."
+	)
+	ask, auto := provider.ModeChanged{Mode: provider.Ask}, provider.ModeChanged{Mode: provider.Auto}
+	meet := func(t *testing.T, w *wired, turn string) (prompt string) {
+		_ = w.Send("x")
+		prompt = w.sent()
+		w.hear(turn + "\n" + `{"id":1,"result":{"turn":{"id":"t1"}}}`)
+		return prompt
+	}
+
+	w := wire(t, provider.Ask)
+	_ = w.SetMode(provider.Auto)
+	meet(t, w, begins+"\n"+helper)
+	_ = w.SetMode(provider.Ask)
+	w.hear(ends)
+	w.expect(auto, provider.TurnStarted{}, provider.Notice{Text: "ChatGPT keeps working in auto until this turn ends. Press Esc to stop it now."},
+		helping, provider.Renew{Why: again}, provider.TurnEnded{})
+
+	for _, c := range []struct {
+		what, more string
+		do         func(*wired)
+		want       []provider.Event
+		resent     bool
+	}{
+		{"it is stopped", stops, nil, []provider.Event{ask,
+			provider.Notice{Text: "ChatGPT may still have been in auto when your message came. It was stopped, and your message was sent again."}}, true},
+		{"it was faster than the stop", ends, nil, []provider.Event{ask, provider.TurnEnded{}}, false},
+		{"the person stops it too", stops, func(w *wired) { _ = w.Interrupt() }, []provider.Event{ask, provider.TurnEnded{Interrupted: true}}, false},
+		{"Codex has to be started again", helper + "\n" + stops, nil, []provider.Event{
+			provider.Notice{Text: "ChatGPT may still have been in auto when your message came, so it was stopped. Send your message again."},
+			helping, provider.Renew{Why: again}, provider.TurnEnded{Interrupted: true}}, false},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			w := wire(t, provider.Auto)
+			_ = w.SetMode(provider.Ask)
+			prompt := meet(t, w, begins)
+			w.expect(ask, provider.TurnStarted{}, auto)
+			w.expectSent(`{"id":2,"method":"turn/interrupt","params":{"threadId":"me","turnId":"t1"}}`)
+			if c.do != nil {
+				c.do(w)
+			}
+			w.hear(c.more)
+			w.expect(c.want...)
+			if !c.resent {
+				return
+			}
+			// Codex has heard the rules, so every turn goes by them from here on.
+			w.expectSent(strings.Replace(prompt, `"id":1,`, `"id":3,`, 1))
+			w.hear(`{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t2"}}}
+				{"id":3,"result":{"turn":{"id":"t2"}}}
+				{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t2","status":"completed"}}}`)
+			w.expect(provider.TurnEnded{})
+		})
+	}
 }
 
 // Steps are only kept while they run.

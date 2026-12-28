@@ -155,7 +155,9 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 				s.p.Emit(provider.SignedOut{Reason: "OpenAI did not accept the sign-in."})
 			}
 		}
-		s.finish(v.Turn.Status == "interrupted", e)
+		if interrupted := v.Turn.Status == "interrupted"; !s.resend(interrupted) {
+			s.finish(interrupted, e)
+		}
 	case "item/started":
 		s.remember(v.Item, v.TurnID)
 		s.tell()

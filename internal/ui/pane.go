@@ -466,6 +466,9 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 			p.say(e.Text)
 		}
 	case provider.ModeChanged:
+		if p.nextMode() == provider.Ask {
+			p.chosen = provider.Ask // also when the tool goes to auto by itself
+		}
 		p.mode = e.Mode
 		if e.Mode == p.chosen || e.Refused != "" {
 			p.chosen = ""

@@ -1340,6 +1340,13 @@ func TestModeChosenDuringATurn(t *testing.T) {
 	if p.nextMode() != provider.Ask {
 		t.Errorf("next %q", p.nextMode())
 	}
+	// One that goes to auto by itself is shown like that. It changes nothing
+	// about what the person chose.
+	b.event(0, provider.ModeChanged{Mode: provider.Auto})
+	b.shows("built-in view · auto")
+	b.keys("ctrl+]")
+	b.write("r")
+	b.shows("asks first")
 }
 
 func TestRestartInTheMiddle(t *testing.T) {
