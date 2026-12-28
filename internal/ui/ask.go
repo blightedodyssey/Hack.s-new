@@ -127,6 +127,14 @@ func (a *App) answerWith(p *pane, k *ask, text string) (tea.Cmd, bool) {
 	}[x]), true
 }
 
+// strayAnswer reports whether text was typed as an answer to something the
+// prompt no longer answers. The agent could take it as an answer to what it
+// said since then.
+func (a *App) strayAnswer(text string) bool {
+	k := a.replyTo
+	return text != "" && k != nil && k != a.asking() && (k.question != nil || answer.Read(text) != answer.None)
+}
+
 func (a *App) decide(p *pane, k *ask, d provider.Decision) tea.Cmd {
 	p.answered(k)
 	said := map[provider.Decision]string{provider.Allow: "You said yes: ", provider.Deny: "You said no: ", provider.AllowSession: "You said yes for this session: "}[d]

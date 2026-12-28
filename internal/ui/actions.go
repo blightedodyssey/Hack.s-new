@@ -26,17 +26,22 @@ func isDir(p string) bool {
 // submit sends what is in the prompt.
 func (a *App) submit() tea.Cmd {
 	text := strings.TrimSpace(a.edit.String())
-	if a.all {
-		return a.submitAll(text)
-	}
 	p := a.pane()
 	if k := a.asking(); k != nil {
 		if cmd, ok := a.answerWith(p, k, text); ok {
 			return cmd
 		}
 	}
-	if !p.usable() {
+	if !a.all && !p.usable() {
 		return a.wakeUp(p) // and what is in the prompt stays there
+	}
+	if a.strayAnswer(text) {
+		a.replyTo = nil
+		a.flash("This was typed as an answer. Press Enter again to send it as a message.")
+		return nil
+	}
+	if a.all {
+		return a.submitAll(text)
 	}
 	if text == "" && p.gift == nil {
 		return nil

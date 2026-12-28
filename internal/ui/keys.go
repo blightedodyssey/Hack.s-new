@@ -245,7 +245,7 @@ func (a *App) promptKey(p *pane, name string, k tea.KeyPressMsg) tea.Cmd {
 	before := a.edit.Empty()
 	a.edit.Key(k)
 	if before && !a.edit.Empty() {
-		a.begun = a.clock()
+		a.begun, a.replyTo = a.clock(), a.asking()
 	}
 	return nil
 }
@@ -284,7 +284,7 @@ func (a *App) paste(m tea.PasteMsg) tea.Cmd {
 		return nil
 	}
 	if a.edit.Empty() {
-		a.begun = a.clock()
+		a.begun, a.replyTo = a.clock(), a.asking()
 	}
 	a.edit.Insert(m.Content)
 	a.syncSecret()

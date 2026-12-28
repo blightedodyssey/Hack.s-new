@@ -580,7 +580,7 @@ func (a *App) unqueue(p *pane) {
 	all := strings.Join(text, "\n\n")
 	if a.pane() == p && !a.all && a.edit.Empty() && !a.edit.secret {
 		a.edit.Set(all)
-		a.begun = a.clock()
+		a.begun, a.replyTo = a.clock(), nil
 		a.flash("Your waiting message is back in the prompt.")
 		return
 	}

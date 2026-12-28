@@ -930,6 +930,45 @@ func TestQuestionsOutliveTheTurn(t *testing.T) {
 	}
 }
 
+// An answer to a question that is gone is not a message until the person says
+// so. Anything else they wrote meanwhile is.
+func TestAnswerWithoutItsQuestion(t *testing.T) {
+	question := provider.Question{ID: "7", Items: []provider.QuestionItem{{ID: "a", Text: "Which color?"}}}
+	gone := func(b *bench) { b.event(0, provider.Closed{ID: "7"}) }
+	for _, c := range []struct {
+		name  string
+		ask   provider.Event
+		text  string
+		leave func(*bench)
+		told  string // by the first Enter
+	}{
+		{"an approval", approval("7", "ls"), "y", gone, ""},
+		{"a question", question, "the blue one", gone, ""},
+		{"another tile", approval("7", "ls"), "y", func(b *bench) { b.keys("ctrl+]"); b.write("2") }, ""},
+		{"to all", approval("7", "ls"), "y", func(b *bench) { b.keys("ctrl+]"); b.write("a") }, ""},
+		{"another question", question, "the blue one", func(b *bench) { b.event(0, approval("8", "ls")); gone(b) }, ""},
+		{"a message", approval("7", "ls"), "yes, but slowly", gone, "send yes, but slowly"},
+	} {
+		b := window(t, 160, 40, 2)
+		b.event(0, c.ask)
+		b.later(time.Second)
+		b.write(c.text)
+		c.leave(b)
+		p := b.pane()
+		b.keys("enter")
+		if got := p.sess.(*puppet).told(); got != c.told {
+			t.Errorf("%s: told %q", c.name, got)
+		}
+		if c.told == "" {
+			b.shows("This was typed as an answer. Press Enter again to send it as a message.", c.text)
+			b.keys("enter")
+			if got := p.sess.(*puppet).told(); got != "send "+c.text {
+				t.Errorf("%s: told %q by the second Enter", c.name, got)
+			}
+		}
+	}
+}
+
 // What was typed for a secret question never becomes a message.
 func TestSecretText(t *testing.T) {
 	ask := provider.Question{ID: "9", Items: []provider.QuestionItem{{ID: "a", Text: "Password?", Secret: true}}}

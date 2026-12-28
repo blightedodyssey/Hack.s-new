@@ -104,6 +104,7 @@ An answer is typed into the prompt and sent with Enter, so no single key can app
 - A yes only counts when all of the command or change has been on your screen. Scroll with PgDn or the wheel. A no always counts.
 - An answer that comes within a moment of the question appearing does not count, because it was probably meant for something else. The same text counts when you press Enter again.
 - Anything else you write is a message for the agent, and waits until it is done.
+- When a question goes away before you press Enter, what you typed as its answer is not sent. Press Enter again to send it as a message.
 
 harness has questions of its own, such as whether to put changes into your folder. They open in a box over the tiles.
 
