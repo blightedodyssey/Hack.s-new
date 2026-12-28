@@ -4,7 +4,7 @@ The settings file is `~/.config/potluck/config.toml`. You don't need one. `potlu
 
 ```toml
 leader = "ctrl+]"       # the key before all others
-theme = "omarchy"       # follow your Omarchy theme, if there is one. "potluck": always its own colors
+theme = "omarchy"       # follow your Omarchy theme, if there is one. "own": always Potluck's own colors
 tiles = ["claude", "chatgpt", "antigravity"]
 worktrees = true        # false: all agents work in your folder itself
 notify = "all"          # "needs-you": not when an agent is just done. "off": never
@@ -81,6 +81,7 @@ While you are in another window, a notification says that an agent is done, need
 | `wider` | `>` | Make this tile larger. Right and down do the same |
 | `narrower` | `<` | Make this tile smaller. Left and up do the same |
 | `even` | `=` | Make all tiles the same size |
+| `colors` | `c` | Follow your Omarchy theme, or go back to Potluck's own colors. It stays that way for new windows |
 | `help` | `?` | Show all keys |
 | `quit` | `q` | Quit |
 | | `pgup`, `pgdown` | Scroll a tool's own CLI |
@@ -143,6 +144,7 @@ Potluck has questions of its own, such as whether to put changes into your folde
 | Where | What |
 |---|---|
 | `~/.config/potluck/config.toml` | Settings |
+| `~/.local/share/potluck/choices.json` | What you chose inside the window, such as the colors. It counts before the settings. Delete it to go by the settings again |
 | `~/.config/potluck/mcp.json` | The MCP servers all agents share, and where they are on. `potluck mcp` changes it |
 | `~/.agents/skills` | The skills all agents share, with a link to each in `~/.claude/skills` |
 | `~/.local/share/potluck/skills.json` | Which of those skills Potluck added, and what they were |

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/blightedodyssey/hack.s/internal/agents"
+	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/theme"
 )
@@ -98,10 +100,60 @@ func TestAnotherTheme(t *testing.T) {
 	close(themes)
 	b.run(b.nextTheme())
 	check("light", light, own)
+	b.opt.Desktop = &light
 	b.shows("Some code and bold words.", "Run this?", "blue plain", "a question")
 
-	b.dialog = &dialog{title: "A box", body: b.para("Some words."), items: []choice{{label: "Yes", about: "Because."}}}
-	b.shows("Some words.")
-	b.paint(own)
-	check("back, with a box", own, light)
+	// Boxes that are open, and the switch in the window.
+	now, before := own, light
+	for name, open := range map[string]func(){
+		"a question": func() {
+			b.open(&dialog{title: "A box", body: b.para("Some words."), items: []choice{{label: "Yes", about: "Because."}}})
+		},
+		"a change": func() {
+			b.open(&dialog{title: "Changes", body: b.listed(listing{cut: "Cut.", files: []string{"A new", "D old", "M other"}, already: 2, notes: []string{"Note."}, careful: true, patch: []byte("@@ -1 +1 @@\n-old\n+new\n")})})
+		},
+		"the keys": b.help,
+	} {
+		open()
+		b.screen()
+		b.otherColors()
+		check(name, now, before)
+		b.keys("esc")
+		now, before = before, now
+	}
+}
+
+// The switch stays for the windows after this one.
+func TestOwnColors(t *testing.T) {
+	b := window(t, 120, 30, 2)
+	b.keys("ctrl+]", "c")
+	b.shows("No Omarchy theme can be read here")
+	if c, err := b.cfg.Chosen(); err != nil || c.Theme != "omarchy" {
+		t.Errorf("%q %v", c.Theme, err)
+	}
+
+	light, own := day(t), theme.Warm()
+	b.opt.Desktop = &light
+	b.paint(b.colors())
+	at := func(step, theme string, bg color.Color) {
+		t.Helper()
+		b.screen()
+		c, err := config.Default(agents.Rules()).Chosen()
+		if err != nil || c.Theme != theme || b.last.At(0, 0).Style.Bg != bg {
+			t.Errorf("%s: %q, background %v, %v", step, c.Theme, b.last.At(0, 0).Style.Bg, err)
+		}
+	}
+	at("at first", "omarchy", light.Bg)
+	b.keys("ctrl+]", "c")
+	b.shows("Ctrl+] c follows your Omarchy theme again")
+	at("own", "own", own.Bg)
+	b.onTheme(light) // the desktop changes meanwhile
+	at("still own", "own", own.Bg)
+	b.keys("ctrl+]", "c")
+	at("back", "omarchy", light.Bg)
+
+	a, err := New(Options{Dir: b.dir, Agents: b.opt.Agents, Config: b.cfg, Theme: own, Desktop: &light})
+	if err != nil || a.theme.Bg != light.Bg || a.panes[0].look.Bg != light.Panes["claude"].Bg {
+		t.Errorf("a new window doesn't begin with the desktop's colors: %v", err)
+	}
 }

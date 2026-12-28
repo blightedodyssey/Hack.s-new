@@ -1,8 +1,11 @@
 package ui
 
 import (
+	"sync"
+
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/theme"
 )
 
@@ -20,6 +23,44 @@ func (a *App) nextTheme() tea.Cmd {
 		}
 		return nil
 	}
+}
+
+func (a *App) onTheme(t theme.Theme) tea.Cmd {
+	a.opt.Desktop = &t
+	if a.follows() {
+		a.paint(t)
+	}
+	return a.nextTheme()
+}
+
+// follows reports whether the person wants the colors of the desktop.
+func (a *App) follows() bool { return a.cfg.Theme != "own" }
+
+// colors are those that the window should have now.
+func (a *App) colors() theme.Theme {
+	if a.follows() && a.opt.Desktop != nil {
+		return *a.opt.Desktop
+	}
+	return a.opt.Theme
+}
+
+// otherColors changes between the desktop's colors and Potluck's own.
+func (a *App) otherColors() tea.Cmd {
+	back := a.leaderName() + " " + a.keyFor("colors")
+	switch {
+	case a.follows() && a.opt.Desktop == nil:
+		a.flash("No Omarchy theme can be read here, so these are Potluck's own colors.")
+		return nil
+	case a.follows():
+		a.cfg.Theme = "own"
+		a.flash("These are Potluck's own colors. " + back + " follows your Omarchy theme again.")
+	default:
+		a.cfg.Theme = "omarchy"
+		a.flash("The colors follow your Omarchy theme. " + back + " brings Potluck's own back.")
+	}
+	a.paint(a.colors())
+	to := a.cfg.Theme
+	return a.remember(func(c *config.Choices) { c.Theme = to })
 }
 
 // paint gives the window, its tiles and the CLIs in them the colors of t. What
@@ -47,4 +88,46 @@ func (a *App) paint(t theme.Theme) {
 // colorsOf is what a tile's log is drawn with.
 func colorsOf(look theme.Pane, t theme.Theme) palette {
 	return palette{look.Text, look.Muted, look.Accent, look.Touches[len(look.Touches)-1], t.Good, t.Bad, t.Warn}
+}
+
+// chooser writes down what the person chose. Commands run at the same time, so
+// each one writes all there is, in the order in which it was chosen.
+type chooser struct {
+	writing sync.Mutex
+	mu      sync.Mutex
+	todo    []func(*config.Choices)
+}
+
+func (c *chooser) add(f func(*config.Choices)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.todo = append(c.todo, f)
+}
+
+func (c *chooser) write() error {
+	c.writing.Lock()
+	defer c.writing.Unlock()
+	c.mu.Lock()
+	todo := c.todo
+	c.todo = nil
+	c.mu.Unlock()
+	if todo == nil {
+		return nil // another one did it
+	}
+	return config.Choose(func(to *config.Choices) {
+		for _, f := range todo {
+			f(to)
+		}
+	})
+}
+
+// remember keeps a choice for the windows after this one.
+func (a *App) remember(choice func(*config.Choices)) tea.Cmd {
+	a.chooser.add(choice)
+	return a.errands.do(func() tea.Msg {
+		if err := a.chooser.write(); err != nil {
+			return flashMsg("This choice only counts for this window, because it could not be saved: " + err.Error())
+		}
+		return nil
+	})
 }

@@ -1,0 +1,46 @@
+package config
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+// What was chosen in a window wins over the settings.
+func TestChoices(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", "")
+	set, err := load(t, "theme = \"own\"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := set.Chosen(); err != nil || c.Theme != "own" {
+		t.Errorf("without a choice: %q %v", c.Theme, err)
+	}
+	if err := Choose(func(c *Choices) { c.Theme = "omarchy" }); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := set.Chosen(); err != nil || c.Theme != "omarchy" || set.Theme != "own" {
+		t.Errorf("with one: %q %q %v", c.Theme, set.Theme, err)
+	}
+	if i, err := os.Stat(ChoicesPath()); err != nil || i.Mode().Perm() != 0o600 {
+		t.Errorf("%v %v", i, err)
+	}
+
+	// Nothing in the file keeps a window from opening.
+	for text, broken := range map[string]bool{`{"theme": "purple", "other": 5}`: false, `{"theme": 7}`: true, `{"th`: true} {
+		if err := os.WriteFile(ChoicesPath(), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := set.Chosen()
+		if c.Theme != "own" || (err != nil) != broken || broken && !strings.Contains(err.Error(), "~/.local/share/potluck/choices.json") {
+			t.Errorf("%s: %q %v", text, c.Theme, err)
+		}
+	}
+	if err := Choose(func(c *Choices) { c.Theme = "omarchy" }); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := set.Chosen(); err != nil || c.Theme != "omarchy" {
+		t.Errorf("after a broken file: %q %v", c.Theme, err)
+	}
+}

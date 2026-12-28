@@ -33,8 +33,9 @@ type Options struct {
 	Dir     string // "" asks for a folder first
 	Agents  []agents.Agent
 	Config  config.Config
-	Theme   theme.Theme
-	Themes  <-chan theme.Theme // what the desktop changes it to later, or nil
+	Theme   theme.Theme        // Potluck's own
+	Desktop *theme.Theme       // the one of the desktop, or nil
+	Themes  <-chan theme.Theme // those it has later, or nil
 	Session *session.Session   // to open again, or nil
 	Held    *session.Held      // the mark that Session is open, which the window gives back
 	Notices []string           // to show at the start
@@ -89,6 +90,7 @@ type App struct {
 	saving  bool // saveMsg is on its way
 	looked  bool // see lookAgain
 	errands *errands
+	chooser chooser
 	ending  sync.WaitGroup // tools that were told to end
 }
 
@@ -106,7 +108,8 @@ type (
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
-	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Put, boxed: map[string]bool{}}
+	a := &App{opt: o, cfg: o.Config, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Put, boxed: map[string]bool{}}
+	a.theme = a.colors()
 	var removed []string
 	a.env, removed = agents.Env(o.Config.UseAPIKeys)
 	if len(removed) > 0 {
@@ -494,8 +497,7 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	case usageMsg:
 		return a.onUsage(m)
 	case themeMsg:
-		a.paint(theme.Theme(m))
-		return a.nextTheme()
+		return a.onTheme(theme.Theme(m))
 	case awayMsg:
 		a.setFocus(false, a.focus)
 	case restartMsg:

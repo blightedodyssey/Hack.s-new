@@ -30,8 +30,8 @@ func TestLoad(t *testing.T) {
 	if err != nil || c.Leader != "ctrl+]" || c.Tools["claude"].Mode != "ask" || strings.Join(c.Tiles, " ") != "claude antigravity" || !c.Worktrees || c.UseAPIKeys || c.Notify != "all" || c.Theme != "omarchy" {
 		t.Fatalf("%+v %v", c, err)
 	}
-	c, err = load(t, "theme = \"potluck\"\ntiles = [\"claude\"]\n[tools.claude]\nmodel = \"opus\"\n")
-	if err != nil || c.Theme != "potluck" || len(c.Tiles) != 1 {
+	c, err = load(t, "theme = \"own\"\ntiles = [\"claude\"]\n[tools.claude]\nmodel = \"opus\"\n")
+	if err != nil || c.Theme != "own" || len(c.Tiles) != 1 {
 		t.Fatalf("%+v %v", c, err)
 	}
 	if x := c.Tools["claude"]; x.Model != "opus" || x.Command != "claude" || x.View != "built-in" || x.Mode != "ask" {

@@ -41,6 +41,7 @@ var actions = []action{
 	{"wider", ">", "Make this tile larger (also right and down)"},
 	{"narrower", "<", "Make this tile smaller (also left and up)"},
 	{"even", "=", "Make all tiles the same size"},
+	{"colors", "c", "Follow your Omarchy theme, or not"},
 	{"help", "?", "Show all keys"},
 	{"quit", "q", "Quit"},
 }
@@ -403,6 +404,8 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 		for i := range a.share {
 			a.share[i] = 1
 		}
+	case "colors":
+		return a.otherColors()
 	case "help":
 		a.help()
 	case "quit":
@@ -425,16 +428,16 @@ func (a *App) resize(more bool) {
 }
 
 func (a *App) help() {
-	t := a.theme
-	key := canvas.Style{Fg: t.Accent, Bold: true}
-	say := canvas.Style{Fg: t.Text}
-	muted := canvas.Style{Fg: t.Muted}
-	line := func(k, what string) canvas.Line {
-		return canvas.Line{{Text: k + strings.Repeat(" ", max(1, 13-canvas.Width(k))), Style: key}, {Text: what, Style: say}}
-	}
 	a.open(&dialog{
 		title: "Keys",
 		body: func(w int) []canvas.Line {
+			t := a.theme
+			key := canvas.Style{Fg: t.Accent, Bold: true}
+			say := canvas.Style{Fg: t.Text}
+			muted := canvas.Style{Fg: t.Muted}
+			line := func(k, what string) canvas.Line {
+				return canvas.Line{{Text: k + strings.Repeat(" ", max(1, 13-canvas.Width(k))), Style: key}, {Text: what, Style: say}}
+			}
 			var out []canvas.Line
 			add := func(l canvas.Line) { out = append(out, wrap(l, w, 13)...) }
 			out = append(out, wrap(canvas.Line{{Text: a.whereLong(), Style: muted}}, w, 0)...)

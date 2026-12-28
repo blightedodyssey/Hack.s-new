@@ -195,15 +195,13 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 	if !asked && (dir == home || dir == "/") {
 		dir = ""
 	}
+	if cfg, err = cfg.Chosen(); err != nil {
+		notices = append(notices, err.Error())
+	}
 	o := ui.Options{Dir: dir, Config: cfg, Theme: theme.Warm(), Session: s, Held: held, Notices: notices}
-	if cfg.Theme == "omarchy" {
-		path := theme.OmarchyPath()
-		t, ok, next := theme.Follow(path, time.Tick(time.Second))
-		if o.Themes = next; ok {
-			o.Theme = t
-		} else if _, err := os.Stat(path); err == nil {
-			o.Notices = append(o.Notices, "The Omarchy theme could not be read, so these are Potluck's own colors.")
-		}
+	desktop, ok, next := theme.Follow(theme.OmarchyPath(), time.Tick(time.Second))
+	if o.Themes = next; ok {
+		o.Desktop = &desktop
 	}
 	if s != nil && procs.EndSession(s.ID) {
 		o.Notices = append(o.Notices, "Something that an agent had started was still running from the last time, so it was ended.")

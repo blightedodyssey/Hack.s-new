@@ -30,7 +30,7 @@ type Tool struct {
 // Config is the whole settings file.
 type Config struct {
 	Leader     string            `toml:"leader"`
-	Theme      string            `toml:"theme"` // "omarchy" or "potluck"
+	Theme      string            `toml:"theme"` // "omarchy" or "own"
 	Tiles      []string          `toml:"tiles"`
 	UseAPIKeys bool              `toml:"use_api_keys"`
 	Worktrees  bool              `toml:"worktrees"`
@@ -94,6 +94,8 @@ func Home() error {
 	}
 	return nil
 }
+
+var themes = map[string]bool{"omarchy": true, "own": true}
 
 // Load reads the settings file. A missing file is fine. A wrong one is an
 // error, not ignored: a typo in a safety setting should be noticed.
@@ -173,8 +175,8 @@ func (c *Config) check(path string, rules []Rule) error {
 	bad := func(name, got string, want ...string) error {
 		return fmt.Errorf("%s: %s is %q, but it can only be %s", path, name, got, strings.Join(want, " or "))
 	}
-	if c.Theme != "potluck" && c.Theme != "omarchy" {
-		return bad("theme", c.Theme, "potluck", "omarchy")
+	if !themes[c.Theme] {
+		return bad("theme", c.Theme, "omarchy", "own")
 	}
 	if c.Notify != "all" && c.Notify != "needs-you" && c.Notify != "off" {
 		return bad("notify", c.Notify, "all", "needs-you", "off")

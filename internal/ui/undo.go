@@ -96,12 +96,10 @@ func (a *App) onLast(m lastMsg) {
 		a.found(m.d, dialog{body: a.para("There is no change of " + p.Name + "'s that Potluck can take back out. That only works until it gets a new copy.")})
 		return
 	}
-	color := a.theme.Muted
 	about := "You put them there " + ago(m.last.At, a.clock()) + ". " + p.Name + "'s copy "
 	if gone := m.last.Newer; len(gone) == 0 {
 		about += "still has them."
 	} else {
-		color = a.theme.Warn
 		about += "no longer has " + names(gone) + " like this, so that version will be gone. If you may want it back, commit it first."
 	}
 	notes := []string{about}
@@ -119,7 +117,7 @@ func (a *App) onLast(m lastMsg) {
 		notes = append(notes, and(too)+" made some of the same changes. They leave your folder too, and count as new there.")
 	}
 	a.found(m.d, dialog{
-		body: a.listed(listing{cut: m.cut, files: m.last.Files, notes: notes, color: color, patch: m.last.Patch}),
+		body: a.listed(listing{cut: m.cut, files: m.last.Files, notes: notes, careful: len(m.last.Newer) > 0, patch: m.last.Patch}),
 		items: []choice{
 			{label: "Not now"},
 			{label: "Change " + plural(len(m.last.Files), "file") + " back", about: "What you changed since then stays. " + orNothing, value: "yes"},

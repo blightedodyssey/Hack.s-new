@@ -2,7 +2,7 @@
 # and change what it says. The project's docs/settings.md explains more.
 
 #leader = "ctrl+]"       # the key before all others
-#theme = "omarchy"       # follow your Omarchy theme, if there is one. "potluck": always its own colors
+#theme = "omarchy"       # follow your Omarchy theme, if there is one. "own": always Potluck's own colors
 #tiles = ["claude", "chatgpt", "antigravity"]
 #worktrees = true        # false: all agents work in your folder itself
 #notify = "all"          # "needs-you": not when an agent is just done. "off": never
