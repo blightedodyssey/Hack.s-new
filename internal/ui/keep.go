@@ -26,8 +26,8 @@ type changesMsg struct {
 	missing []string   // of its files, in the person's folder
 	cut     string     // see cutOffs
 	tools   []toolFile // which of the missing ones need a yes of their own
-	first   []byte     // the patch of these
-	patch   []byte     // and that of the rest
+	first   []byte     // the patch of these, if there are any
+	rest    []byte     // and that of the others
 	err     error
 }
 
@@ -121,12 +121,13 @@ func (a *App) keep(p *pane) tea.Cmd {
 			m.missing = t.Missing(m.change.Files)
 			m.tools, m.err = toolFiles(m.change, t.Root, sub)
 		}
-		if m.patch = m.change.Patch; m.err == nil && len(m.tools) > 0 {
-			if m.first, m.err = linesOf(m.change, m.tools); m.err == nil {
-				var rest worktree.Change
-				rest, m.err = m.change.Without(toolNames(m.tools))
-				m.patch = rest.Patch
-			}
+		if m.err == nil && len(m.tools) > 0 {
+			m.first, m.err = linesOf(m.change, m.tools)
+		}
+		if m.err == nil && len(m.tools) > 0 {
+			var rest worktree.Change
+			rest, m.err = m.change.Without(toolNames(m.tools))
+			m.rest = rest.Patch
 		}
 		return m
 	})
@@ -204,10 +205,14 @@ func (a *App) onChanges(m changesMsg) {
 		items = items[:len(items)-1]
 		stays = append(stays, "What sets up a tool is too long to be shown here, so Potluck can't put it there. Copy it yourself after you have read it.")
 	}
+	patch := m.change.Patch
+	if len(m.tools) > 0 {
+		patch = m.rest
+	}
 	a.found(m.d, dialog{
 		body: a.listed(listing{
 			cut: m.cut, files: m.missing, already: len(m.change.Files) - len(m.missing),
-			tools: m.tools, notes: stays, color: a.theme.Warn, first: m.first, patch: m.patch, path: t.Path,
+			tools: m.tools, notes: stays, color: a.theme.Warn, first: m.first, patch: patch, path: t.Path,
 		}),
 		items: items,
 		pick: func(c choice) tea.Cmd {
