@@ -47,15 +47,19 @@ func (r repo) cutOffs() ([]CutOff, error) {
 	for l := range strings.Lines(out) {
 		n, said, _ := strings.Cut(strings.TrimSuffix(l, "\n"), " ")
 		dir := strings.TrimPrefix(said, beforeSaid)
-		found[n] = CutOff{Dir: dir, Ref: beforeKeep + n, root: r.dir, stage: filepath.Join(stagesOf(dir), stagePrefix+n)}
+		found[n] = CutOff{Dir: dir, Ref: beforeKeep + n, root: r.dir, stage: r.stageOf(n, dir)}
 	}
-	// What is in the .git of the project is about the project, also when it had
-	// another name then.
-	own := filepath.Join(r.dir, ".git")
-	list, _ := os.ReadDir(own)
-	for _, e := range list {
-		if n, ok := strings.CutPrefix(e.Name(), stagePrefix); ok {
-			found[n] = CutOff{Dir: r.dir, Ref: found[n].Ref, root: r.dir, stage: filepath.Join(own, e.Name())}
+	// What is in git's own folder for the project is about the project, also
+	// when it had another name then. Beside it, that only holds for what was
+	// stopped before the first file: a keep into another project can be there.
+	for _, at := range slices.Compact([]string{r.gitDir, r.stages()}) {
+		list, _ := os.ReadDir(at)
+		for _, e := range list {
+			n, ok := strings.CutPrefix(e.Name(), stagePrefix)
+			c := CutOff{Dir: r.dir, Ref: found[n].Ref, root: r.dir, stage: filepath.Join(at, e.Name())}
+			if ok && (at == r.gitDir || c.Ref == "" && !holds(filepath.Join(c.stage, "old"))) {
+				found[n] = c
+			}
 		}
 	}
 	var cut []CutOff
@@ -72,6 +76,16 @@ func (r repo) cutOffs() ([]CutOff, error) {
 		cut = append(cut, c)
 	}
 	return cut, nil
+}
+
+// stageOf finds the folder of a keep that wrote into dir, see stages.
+func (r repo) stageOf(name, dir string) string {
+	for _, own := range append(r.others(), r.common) {
+		if p := filepath.Join(own, stagePrefix+name); isDir(p) {
+			return p
+		}
+	}
+	return filepath.Join(filepath.Dir(dir), stagePrefix+name)
 }
 
 // running reports whether a keep still holds its folder, see newSwap.

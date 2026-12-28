@@ -38,6 +38,25 @@ func again(t *testing.T, how func(cmd *exec.Cmd)) bool {
 	return false
 }
 
+// ownDisks is again for a process that can add disks. Only it and what it
+// starts can see them.
+func ownDisks(t *testing.T) bool {
+	return again(t, func(cmd *exec.Cmd) {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNS | syscall.CLONE_NEWUSER,
+			UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
+			GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}}}
+	})
+}
+
+// mount puts a small disk in a folder, for as long as the test runs.
+func mount(t *testing.T, dir string) {
+	t.Helper()
+	if err := syscall.Mount("tmpfs", dir, "tmpfs", 0, "size=7m"); err != nil {
+		testkit.Skip(t, "this system does not allow a small disk: %v", err)
+	}
+	t.Cleanup(func() { _ = syscall.Unmount(dir, 0) })
+}
+
 // asOwner runs a test so that permissions count, also when root runs it.
 func asOwner(t *testing.T, test func(t *testing.T)) {
 	if os.Getuid() != 0 || again(t, func(cmd *exec.Cmd) {
@@ -321,20 +340,11 @@ func TestPutIntoAFolderThatCannotBeWritten(t *testing.T) {
 // the person's files are not even touched.
 func TestPutOnAFullDisk(t *testing.T) {
 	t.Parallel()
-	// A small disk that only this process and what it starts can see.
-	small := func(cmd *exec.Cmd) {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNS | syscall.CLONE_NEWUSER,
-			UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
-			GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}}}
-	}
-	if !again(t, small) {
+	if !ownDisks(t) {
 		return
 	}
 	disk := t.TempDir()
-	if err := syscall.Mount("tmpfs", disk, "tmpfs", 0, "size=7m"); err != nil {
-		testkit.Skip(t, "this system does not allow a small disk: %v", err)
-	}
-	defer syscall.Unmount(disk, 0)
+	mount(t, disk)
 	from := project(t, "thesis.txt", "1\n2\n3\n4\n5\n", "b.txt", "b\n")
 	root := filepath.Join(disk, "app")
 	run(t, disk, "clone", "-q", from, root)

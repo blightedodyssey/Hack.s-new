@@ -247,9 +247,7 @@ var ErrUnknown = errors.New("git does not know this copy any more")
 // too, because they can start a program that is in the project, and here that
 // is the agent's version of it.
 func (r repo) copyAt(dir string) (repo, error) {
-	list, _ := os.ReadDir(filepath.Join(r.common, "worktrees"))
-	for _, e := range list {
-		own := filepath.Join(r.common, "worktrees", e.Name())
+	for _, own := range r.others() {
 		if linked(own) == dir {
 			// Asked from the project, because the folder of the copy can be gone.
 			c, err := repo{dir: r.dir, gitDir: own, common: r.common, copy: true}.with("GIT_DIR=" + own).without(hooks + "|" + filters)
@@ -260,6 +258,16 @@ func (r repo) copyAt(dir string) (repo, error) {
 		}
 	}
 	return repo{}, ErrUnknown
+}
+
+// others returns git's own folders for the copies in its list, and for other
+// folders of the repository that the person has made.
+func (r repo) others() (own []string) {
+	list, _ := os.ReadDir(filepath.Join(r.common, "worktrees"))
+	for _, e := range list {
+		own = append(own, filepath.Join(r.common, "worktrees", e.Name()))
+	}
+	return own
 }
 
 // linked returns the folder that an entry in git's list of copies is for.

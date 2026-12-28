@@ -485,9 +485,8 @@ func projectOf(copy, project string) string {
 		roots = append(roots, seenFrom(common, strings.TrimSuffix(at, "\n")))
 	}
 	// The project can itself be a second folder of a repository.
-	list, _ := os.ReadDir(filepath.Join(common, "worktrees"))
-	for _, e := range list {
-		roots = append(roots, linked(filepath.Join(common, "worktrees", e.Name())))
+	for _, own := range (repo{common: common}).others() {
+		roots = append(roots, linked(own))
 	}
 	for _, r := range roots {
 		if slug(r) == project {

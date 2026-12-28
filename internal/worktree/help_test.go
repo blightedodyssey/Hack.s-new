@@ -86,6 +86,15 @@ func project(t *testing.T, files ...string) string {
 	return dir
 }
 
+// second makes another folder for a project, with a .git that is a file.
+func second(t *testing.T, root string) string {
+	t.Helper()
+	above, _ := filepath.EvalSymlinks(t.TempDir())
+	dir := filepath.Join(above, "second")
+	run(t, root, "worktree", "add", "-q", "--detach", dir)
+	return dir
+}
+
 func commitAll(t *testing.T, dir string) {
 	t.Helper()
 	run(t, dir, "add", "-A")
@@ -203,7 +212,7 @@ func clean(t *testing.T, root string) {
 	if out := run(t, root, "for-each-ref", "refs/harness/before-keep"); out != "" {
 		t.Errorf("left behind: %s", out)
 	}
-	for _, dir := range []string{filepath.Join(root, ".git"), filepath.Dir(root)} {
+	for _, dir := range []string{strings.TrimSpace(run(t, root, "rev-parse", "--absolute-git-dir")), filepath.Dir(root)} {
 		if left, _ := filepath.Glob(filepath.Join(dir, stagePrefix+"*")); len(left) > 0 {
 			t.Errorf("left behind: %v", left)
 		}
