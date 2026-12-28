@@ -32,6 +32,7 @@ var actions = []action{
 	{"mode", "o", "Ask first, or let the provider's reviewer decide"},
 	{"handoff", "h", "Hand this agent's work to another"},
 	{"keep", "k", "Put this agent's changes into your folder"},
+	{"undo", "x", "Take this agent's last changes back out of your folder"},
 	{"fresh", "u", "Give this agent a fresh copy of your folder as it is now"},
 	{"copy", "y", "Copy the last reply"},
 	{"expand", "e", "Show more or less detail in the log"},
@@ -366,6 +367,8 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 		return a.handOff(p)
 	case "keep":
 		return a.keep(p)
+	case "undo":
+		return a.undo(p)
 	case "fresh":
 		return a.fresh(p)
 	case "copy":

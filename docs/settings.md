@@ -66,6 +66,7 @@ On the right it says how much is used, for example `context 62% · 5h 82%, reset
 | `mode` | `o` | Ask first, or let the provider's reviewer decide |
 | `handoff` | `h` | Hand this agent's work to another |
 | `keep` | `k` | Put this agent's changes into your folder |
+| `undo` | `x` | Take this agent's last changes back out of your folder |
 | `copy` | `y` | Copy the last reply |
 | `expand` | `e` | Show more or less detail in the log |
 | `new` | `n` | Start a new conversation |
@@ -137,5 +138,5 @@ harness has questions of its own, such as whether to put changes into your folde
 | `~/.local/share/harness/sessions/ID.lock` | Shows that a window has the session open. It is empty |
 | `~/.local/share/harness/trusted.json` | Folders you said you trust |
 | Branches `harness/…` in your repository | One for each copy. If you have a branch called `harness`, they are `harness-copy/…` |
-| `refs/harness/base/…` in your repository | Protects the starting point of each copy. `harness clean` removes it with the copy |
-| `refs/harness/before-keep/…` in your repository | Your files as they were, only while changes are put into your folder. When that was cut off they stay, until you delete them with `harness clean` |
+| `refs/harness/base/…` in your repository | Protects the starting point of each copy, and your files as they were before each time you put changes into your folder. `harness clean` removes it with the copy |
+| `refs/harness/before-keep/…` in your repository | Your files as they were, only while changes are put into your folder or taken out. When that was cut off they stay, until you delete them with `harness clean` |

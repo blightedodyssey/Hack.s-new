@@ -55,6 +55,7 @@ type pane struct {
 
 	files                int  // in the copy that are not in the person's folder yet
 	counting, countAgain bool // see count
+	moving               bool // files are on their way into the person's folder, or out of it
 	listening            bool // see whenQuiet
 
 	// gen counts starts. Messages from an earlier start are ignored.

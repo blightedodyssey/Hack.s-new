@@ -309,6 +309,10 @@ type delta struct {
 	oldID, newID string
 }
 
+// entry is the old file, as git update-index takes it. Where there was none,
+// it takes the new one out.
+func (d delta) entry() string { return d.old + " " + d.oldID + "\t" + d.path + "\x00" }
+
 const (
 	absent  = "000000"
 	program = "100755"

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -175,6 +176,12 @@ func (a *App) inTheWay(p *pane) bool {
 func (a *App) wakeUp(p *pane) tea.Cmd {
 	switch p.state {
 	case held:
+		// Files may be on their way into the folder that would be copied, and an
+		// undo can be changing what the old copy counts from.
+		if slices.ContainsFunc(a.panes, func(x *pane) bool { return x.moving }) {
+			a.flash(onTheWay)
+			return nil
+		}
 		// What was in the way of a copy can be gone by now.
 		p.state = waiting
 		p.tree, p.old = p.old, nil

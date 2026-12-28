@@ -33,9 +33,7 @@ func TestKeep(t *testing.T) {
 		}
 	}
 	was := state(t, root)
-	if err := Put(root, c); err != nil {
-		t.Fatal(err)
-	}
+	tr = keepThis(t, tr, c)
 	if get(t, root, "a.txt") != "one\n2\nthree\n" || get(t, root, "bin") != "\x00\x01\x02" || get(t, root, "dir/with space é.txt") != "hi\n" || exists(root, ".gitignore") {
 		t.Error("the project did not get every change")
 	}
@@ -47,10 +45,6 @@ func TestKeep(t *testing.T) {
 	}
 	clean(t, root)
 
-	tr, err := tr.Kept(c)
-	if err != nil {
-		t.Fatal(err)
-	}
 	if l := tr.Loss(); l.Any() {
 		t.Errorf("work that was brought back still counts: %v", l)
 	}
@@ -75,13 +69,7 @@ func TestKeptIsExactlyWhatWasShown(t *testing.T) {
 	run(t, tr.Path, "add", "late.txt")
 	run(t, tr.Path, "commit", "-qm", "late")
 	put(t, tr.Path, "first.txt", "first, but better\n")
-	if err := Put(root, c); err != nil {
-		t.Fatal(err)
-	}
-	tr, err := tr.Kept(c)
-	if err != nil {
-		t.Fatal(err)
-	}
+	tr = keepThis(t, tr, c)
 	if get(t, root, "first.txt") != "first\n" || exists(root, "late.txt") {
 		t.Error("the project got something that was not shown")
 	}
@@ -751,7 +739,7 @@ func TestWaitingIsWhatAKeepBrings(t *testing.T) {
 			for range 15 {
 				name, text := names[r.IntN(len(names))], strings.Repeat("x\n", r.IntN(3))
 				in, file := tr.Path, filepath.Join(tr.Path, name)
-				what := []string{"write", "write", "write in the project", "delete", "add", "commit", "take back", "forget", "mode", "link", "touch", "keep"}[r.IntN(12)]
+				what := []string{"write", "write", "write in the project", "delete", "add", "commit", "take back", "forget", "mode", "link", "touch", "keep", "undo"}[r.IntN(13)]
 				switch what {
 				case "write in the project":
 					in = root
@@ -780,11 +768,20 @@ func TestWaitingIsWhatAKeepBrings(t *testing.T) {
 				case "touch":
 					_ = os.Chtimes(file, time.Now(), time.Now().Add(-time.Hour))
 				case "keep":
-					c := changes(t, tr)
-					if err := Put(root, c); err != nil {
+					k, err := tr.Keep(changes(t, tr))
+					if err != nil {
 						what += " (refused)"
-					} else if tr, err = tr.Kept(c); err != nil {
-						t.Fatal(err)
+					} else if k.After != nil {
+						t.Fatal(k.After)
+					}
+					tr = k.Tree
+				case "undo":
+					u, err := last(t, tr).Undo()
+					if err != nil {
+						what += " (refused)"
+					}
+					if len(u.Trees) > 0 {
+						tr = u.Trees[0]
 					}
 				}
 				did = append(did, what+" "+name)

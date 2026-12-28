@@ -53,6 +53,7 @@ Use a small project you could lose, with git and something not committed in it. 
 | `Ctrl+]` `v` on ChatGPT, then again | The same, also with a question about trust the first time. This has never been tried with a signed-in account |
 | `Ctrl+]` `h` | Choose who gets one agent's work. It goes there with your next message |
 | `Ctrl+]` `k` | Shows an agent's changes. `2`, then Enter, puts them into your folder, not committed |
+| `Ctrl+]` `x` after that | Shows what it takes out again. `2`, then Enter, does it. What you changed elsewhere stays |
 | Change the same line yourself, then `Ctrl+]` `k` | Nothing is written. It says which file, where the agent's version is, and how to go on |
 | `Ctrl+]` `u` | The agent gets a fresh copy, after a question if that deletes work |
 | `harness clean` and `harness resume` in a second window | Both leave the open session alone |
@@ -77,7 +78,7 @@ Start with [architecture.md](architecture.md). The parts where a mistake would h
 |---|---|
 | Can something be approved by accident or unseen? | `internal/answer`, `internal/ui/ask.go` |
 | Can harness type into a tool's own CLI? | `internal/term/term.go`, `internal/ui/keys.go`, `internal/term/guard_test.go` |
-| Can work be lost? | `put.go`, `loss.go` and `snapshot.go` in `internal/worktree`, `internal/session/lock.go`, `internal/ui/save.go`, `internal/ui/errands.go`, `cmd/harness/house.go` |
+| Can work be lost? | `keep.go`, `undo.go`, `put.go`, `loss.go` and `snapshot.go` in `internal/worktree`, `internal/session/lock.go`, `internal/ui/save.go`, `internal/ui/errands.go`, `cmd/harness/house.go` |
 | What do the tools get told about asking first? | `internal/provider/claude`, `internal/provider/codex` |
 | Can a shared skill or MCP server do something unasked? | `internal/skills/skills.go`, `internal/mcp/mcp.go`, `servers.go` in both adapters |
 | What is changed in Antigravity's settings? | `internal/provider/antigravity`, `internal/edit` |

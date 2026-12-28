@@ -113,8 +113,9 @@ func clean(stdin io.Reader, out io.Writer) error {
 	return nil
 }
 
-// forget removes what is left of keeps and hand-offs that were cut off, after
-// a question when some files may be half changed. It returns how many there were.
+// forget removes what is left of keeps, undos and hand-offs that were cut off,
+// after a question when some files may be half changed. It returns how many
+// there were.
 func forget(in *bufio.Reader, out io.Writer, root string) int {
 	cut, _ := worktree.CutOffs(root) // what is wrong with git is said with the copies
 	for _, c := range cut {
@@ -128,7 +129,7 @@ func forget(in *bufio.Reader, out io.Writer, root string) int {
 			say(out, "Left alone: %v\n", err)
 			continue
 		}
-		say(out, "Removed what was left of putting changes into %s\n", config.Short(c.Dir))
+		say(out, "Removed what was left of changing files in %s\n", config.Short(c.Dir))
 	}
 	return len(cut)
 }

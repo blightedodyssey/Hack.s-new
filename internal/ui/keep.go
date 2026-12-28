@@ -2,10 +2,14 @@ package ui
 
 import (
 	"errors"
+	"image/color"
+	"slices"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
@@ -24,22 +28,70 @@ type changesMsg struct {
 }
 
 type keptMsg struct {
-	p     *pane
-	n     int
-	tree  worktree.Tree
-	cut   string // see cutOffs, when there is an err
-	err   error
-	after error // the files are in place, but this went wrong afterwards
+	p    *pane
+	kept worktree.Kept
+	cut  string // see cutOffs, when there is an err
+	err  error
+}
+
+// still reports whether an agent's copy counts from where it did when the
+// person was asked, and no files are on their way right now. A yes only holds
+// for what was shown.
+func (a *App) still(p *pane, t worktree.Tree) bool {
+	if a.moving() {
+		return false
+	}
+	if p.tree != nil && *p.tree == t {
+		return true
+	}
+	a.flash(meanwhile)
+	return false
+}
+
+// moving reports whether files are on their way into or out of the person's
+// folder or a copy, and says so. Only one of these runs at a time, also for
+// different agents: what one of them does can decide what counts as kept for
+// another.
+func (a *App) moving() bool {
+	on := slices.ContainsFunc(a.panes, func(p *pane) bool { return p.moving || p.state == waiting })
+	if on {
+		a.flash(onTheWay)
+	}
+	return on
+}
+
+const (
+	meanwhile = "Something changed meanwhile. Look at it again."
+	onTheWay  = "One moment, files are still on their way."
+)
+
+// explain puts what went wrong with an agent's work into its tile, with how to
+// go on, and a short version into the line at the bottom. While the tile shows
+// the agent's own CLI, its text can't be seen, so there it is a box.
+func (a *App) explain(p *pane, short, why, next string) {
+	p.fail(why)
+	if next != "" {
+		p.say(next)
+	}
+	switch {
+	case !p.cli:
+		a.flash(short + " See " + p.Name + "'s tile.")
+	case a.dialog != nil:
+		a.flash(why)
+	default:
+		a.open(&dialog{
+			title: p.Name + ": " + short,
+			body:  a.para(strings.TrimSpace(why + "\n\n" + next)),
+			items: []choice{{label: "Close"}},
+			from:  a.clock().Add(answer.Pause), // an Enter can be on its way to the CLI
+		})
+	}
 }
 
 // keep shows what an agent changed in its copy and offers to put it into the
 // person's folder.
 func (a *App) keep(p *pane) tea.Cmd {
-	if a.tooEarly(p) {
-		return nil
-	}
-	if p.tree == nil {
-		a.flash(p.Name + " works in your folder itself, so its changes are already there.")
+	if a.tooEarly(p) || a.moving() || a.noCopy(p, "so its changes are already there.") {
 		return nil
 	}
 	if p.busy() {
@@ -60,6 +112,22 @@ func (a *App) tooEarly(p *pane) bool {
 		a.flash("One moment, the copies are not ready yet.")
 	}
 	return p.state == waiting
+}
+
+// noCopy reports, and says, that an agent doesn't work in a copy. so is what
+// follows for one that works in the person's folder, and never had one.
+func (a *App) noCopy(p *pane, so string) bool {
+	switch {
+	case p.tree != nil:
+		return false
+	case p.state == held:
+		a.flash(p.Name + " has not started yet. Press Enter in its tile first.")
+	case p.old != nil:
+		a.flash(p.Name + " works in your folder itself now. What is only in its earlier copy stays there.")
+	default:
+		a.flash(p.Name + " works in your folder itself, " + so)
+	}
+	return true
 }
 
 func (a *App) onChanges(m changesMsg) {
@@ -92,94 +160,148 @@ func (a *App) onChanges(m changesMsg) {
 		a.found(m.d, dialog{body: a.para(append([]string{said}, stays...)...)})
 		return
 	}
-	pal := palette{a.theme.Text, a.theme.Muted, a.theme.Accent, a.theme.Muted, a.theme.Good, a.theme.Bad, a.theme.Warn}
 	a.found(m.d, dialog{
-		body: func(w int) []canvas.Line {
-			var out []canvas.Line
-			if m.cut != "" {
-				out = append(plainRows(m.cut, w, canvas.Style{Fg: pal.warn}), nil)
-			}
-			for _, f := range m.missing {
-				st := canvas.Style{Fg: pal.text}
-				switch f[0] {
-				case 'A':
-					st.Fg = pal.good
-				case 'D':
-					st.Fg = pal.bad
-				}
-				out = append(out, hard(textsafe.Reveal(f), w, st)...)
-			}
-			if n := len(m.change.Files) - len(m.missing); n > 0 {
-				out = append(out, canvas.Line{{Text: plural(n, "more file") + " already in your folder", Style: canvas.Style{Fg: pal.muted}}})
-			}
-			if len(stays) > 0 {
-				out = append(out, nil)
-				for _, s := range stays {
-					out = append(out, wrap(canvas.Line{{Text: s, Style: canvas.Style{Fg: pal.warn}}}, w, 0)...)
-				}
-			}
-			out = append(out, nil)
-			return append(out, diffRows(string(m.change.Patch), w, 3000, pal, textsafe.Reveal)...)
-		},
+		body: a.listed(listing{
+			cut: m.cut, files: m.missing, already: len(m.change.Files) - len(m.missing),
+			notes: stays, color: a.theme.Warn, patch: m.change.Patch,
+		}),
 		items: []choice{
 			{label: "Not now"},
-			{label: "Put " + plural(len(m.missing), "file") + " there", about: "As edits that are not committed. If any part does not fit, nothing is written.", value: "yes"},
+			{label: "Put " + plural(len(m.missing), "file") + " there", about: "As edits that are not committed. " + orNothing, value: "yes"},
 		},
 		pick: func(c choice) tea.Cmd {
-			if c.value == "" {
+			if c.value == "" || !a.still(p, t) {
 				return nil
 			}
+			p.moving = true
 			return a.errands.do(func() tea.Msg {
-				k := keptMsg{p: p, n: len(m.missing), tree: t}
-				if k.err = worktree.Put(t.Root, m.change); k.err == nil {
-					// Exactly what was shown counts as brought back. Whatever
-					// the agent wrote since then is still new.
-					k.tree, k.after = t.Kept(m.change)
-				} else {
-					k.cut = cutOffs(t.Root, t.Root)
+				k, err := t.Keep(m.change)
+				if err != nil {
+					return keptMsg{p, k, cutOffs(t.Root, t.Root), err}
 				}
-				return k
+				return keptMsg{p: p, kept: k}
 			})
 		},
 	})
 }
 
+const orNothing = "If any part does not fit, nothing is written."
+
+// listing is a change as a dialog shows it.
+type listing struct {
+	cut     string   // see cutOffs
+	files   []string // as in worktree.Change
+	already int      // how many more are in the person's folder
+	notes   []string // what else there is to know
+	color   color.Color
+	patch   []byte
+}
+
+func (a *App) listed(l listing) func(w int) []canvas.Line {
+	pal := palette{a.theme.Text, a.theme.Muted, a.theme.Accent, a.theme.Muted, a.theme.Good, a.theme.Bad, a.theme.Warn}
+	return func(w int) []canvas.Line {
+		var out []canvas.Line
+		if l.cut != "" {
+			out = append(plainRows(l.cut, w, canvas.Style{Fg: pal.warn}), nil)
+		}
+		for _, f := range l.files {
+			st := canvas.Style{Fg: pal.text}
+			switch f[0] {
+			case 'A':
+				st.Fg = pal.good
+			case 'D':
+				st.Fg = pal.bad
+			}
+			out = append(out, hard(textsafe.Reveal(f), w, st)...)
+		}
+		if l.already > 0 {
+			out = append(out, canvas.Line{{Text: plural(l.already, "more file") + " already in your folder", Style: canvas.Style{Fg: pal.muted}}})
+		}
+		if len(l.notes) > 0 {
+			out = append(out, nil)
+		}
+		for _, n := range l.notes {
+			out = append(out, wrap(canvas.Line{{Text: n, Style: canvas.Style{Fg: l.color}}}, w, 0)...)
+		}
+		out = append(out, nil)
+		return append(out, diffRows(string(l.patch), w, 3000, pal, textsafe.Reveal)...)
+	}
+}
+
 func (a *App) onKept(m keptMsg) tea.Cmd {
 	p := m.p
+	p.moving = false
+	if m.err == nil {
+		p.tree = &m.kept.Tree
+		return a.moved(p, a.kept(m))
+	}
+	next := onlyCopy(p, m.cut)
+	if _, clash := errors.AsType[*worktree.Conflict](m.err); clash && m.cut == "" {
+		key := a.leaderName() + " "
+		next = "Two ways to go on. Hand " + p.Name + "'s work to the agent whose work you kept (" + key + a.keyFor("handoff") +
+			"), let it put both together and keep that. Or give " + p.Name + " a fresh copy of your folder (" + key + a.keyFor("fresh") + ") and ask it again."
+	}
+	a.explain(p, unwritten(m.err), a.kept(m), next)
+	return nil
+}
+
+// kept says what came of a keep.
+func (a *App) kept(m keptMsg) string {
 	if m.err != nil {
-		_, half := errors.AsType[worktree.Halfway](m.err)
-		c, clash := errors.AsType[*worktree.Conflict](m.err)
-		flash := "Nothing was written."
-		switch {
-		case half:
-			flash = "Your folder is not as it was."
-			p.fail("This went wrong in the middle, so your folder is not as it was before: " + m.err.Error())
-		case clash:
-			p.fail("Nothing was written, because " + names(c.Files) + " changed in your folder too, in the same place. " +
-				p.Name + "'s version is still in its copy, " + config.Short(m.tree.Path) + ".")
-		default:
-			p.fail("Nothing was written into your folder: " + m.err.Error())
-		}
-		a.flash(flash + " See " + p.Name + "'s tile.")
-		switch key := a.leaderName() + " "; {
-		case m.cut != "":
-			p.fail(m.cut + "\nUntil then, don't give " + p.Name + " a fresh copy. Its copy may be the only one that is complete.")
-		case clash:
-			p.say("Two ways to go on. Hand " + p.Name + "'s work to the agent whose work you kept (" + key + a.keyFor("handoff") +
-				"), let it put both together and keep that. Or give " + p.Name + " a fresh copy of your folder (" + key + a.keyFor("fresh") + ") and ask it again.")
-		}
-		return nil
+		return whyNot(m.err, " changed in your folder too, in the same place. "+
+			m.p.Name+"'s version is still in its copy, "+config.Short(m.kept.Tree.Path)+".")
 	}
-	p.tree = &m.tree
-	s := "Put " + plural(m.n, "file") + " into " + config.Short(m.tree.Root) + ", not committed."
-	if m.after != nil {
-		s += " The copy could not be marked as kept, so the same files will be offered again: " + m.after.Error()
+	s := "Put " + plural(m.kept.Files, "file") + " into " + config.Short(m.kept.Tree.Root) + ", not committed."
+	switch {
+	case m.kept.After != nil:
+		return s + " The copy could not be marked as kept, so the same files will be offered again: " + m.kept.After.Error()
+	case m.kept.Files == 0:
+		return "Your folder already had all of that, so nothing was written."
 	}
+	return s + " " + a.leaderName() + " " + a.keyFor("undo") + " takes that back out."
+}
+
+// unwritten says in a few words that changes did not get into the person's
+// folder, or out of it.
+func unwritten(err error) string {
+	if _, half := errors.AsType[worktree.Halfway](err); half {
+		return "Your folder is not as it was."
+	}
+	return "Nothing was written."
+}
+
+// whyNot says all of it. For files that don't fit, the caller says why.
+func whyNot(err error, clash string) string {
+	if c, ok := errors.AsType[*worktree.Conflict](err); ok {
+		return "Nothing was written, because " + names(c.Files) + clash
+	}
+	if _, half := errors.AsType[worktree.Halfway](err); half {
+		return "This went wrong in the middle, so your folder is not as it was before: " + err.Error()
+	}
+	return "Nothing was written into your folder: " + err.Error()
+}
+
+// onlyCopy says how to go on when some files are half changed, see cutOffs.
+func onlyCopy(p *pane, cut string) string {
+	if cut == "" {
+		return ""
+	}
+	return cut + "\nUntil then, don't give " + p.Name + " a fresh copy. Its copy may be the only one that is complete."
+}
+
+// moved says what came of a change to the person's folder.
+func (a *App) moved(p *pane, s string) tea.Cmd {
 	p.say(s)
 	a.flash(s)
+	return a.recount()
+}
+
+// recount saves where the copies count from, and looks at all of them again.
+// Another one can hold the same work.
+func (a *App) recount() tea.Cmd {
 	a.save()
 	var cmds []tea.Cmd
-	for _, x := range a.panes { // another copy may hold the same work
+	for _, x := range a.panes {
 		cmds = append(cmds, a.count(x))
 	}
 	return tea.Batch(cmds...)

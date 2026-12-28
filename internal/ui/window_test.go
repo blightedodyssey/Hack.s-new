@@ -255,7 +255,7 @@ func TestAKeepThatFailed(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := window(t, 200, 60, 1)
-			c.m.p, c.m.tree = b.panes[0], worktree.Tree{Root: "/r", Path: "/c"}
+			c.m.p, c.m.kept.Tree = b.panes[0], worktree.Tree{Root: "/r", Path: "/c"}
 			b.do(c.m)
 			b.shows(c.shows...)
 			for _, x := range c.hides {
@@ -620,6 +620,10 @@ func TestTheFirstChoiceDoesNoHarm(t *testing.T) {
 			b.keep(p)
 			b.do(changesMsg{d: b.dialog, p: p, change: worktree.Change{Files: []string{"A x"}}, missing: []string{"A x"}})
 		},
+		"undo": func() {
+			b.undo(p)
+			b.do(lastMsg{d: b.dialog, p: p, trees: []worktree.Tree{*p.tree}, last: worktree.Last{Change: worktree.Change{Files: []string{"D x"}}}})
+		},
 		"fresh": func() { b.fresh(p); b.do(lossMsg{d: b.dialog, p: p, loss: worktree.Loss{Files: []string{"A x"}}}) },
 		"quit":  func() { p.state = working; b.askQuit(); p.state = ready },
 		"auto":  func() { b.switchMode(p) },
@@ -636,16 +640,19 @@ func TestTheFirstChoiceDoesNoHarm(t *testing.T) {
 // what is typed meanwhile goes into it. What git says then opens nothing, and
 // an answer counts from a moment after the person could read it.
 func TestChoicesThatComeLate(t *testing.T) {
-	for key, choice := range map[string]string{"k": "2 Put 1 file there", "u": "2 Delete that and make a fresh copy"} {
+	for key, choice := range map[string]string{"k": "2 Put 1 file there", "x": "2 Change 1 file back", "u": "2 Delete that and make a fresh copy"} {
 		b := window(t, 120, 40, 1)
 		p := b.panes[0]
 		p.tree = &worktree.Tree{Root: "/r", Path: "/nowhere"}
 		git := func(d *dialog) tea.Msg {
 			files := []string{"A evil.sh"}
-			if key == "k" {
+			switch key {
+			case "k":
 				return changesMsg{d: d, p: p, tree: *p.tree, change: worktree.Change{Files: files}, missing: files}
+			case "x":
+				return lastMsg{d: d, p: p, trees: []worktree.Tree{*p.tree}, last: worktree.Last{Change: worktree.Change{Files: files}}}
 			}
-			return lossMsg{d, p, worktree.Loss{Files: files}, files}
+			return lossMsg{d: d, p: p, tree: *p.tree, loss: worktree.Loss{Files: files}, missing: files}
 		}
 		begin := func() *dialog {
 			b.keys("ctrl+]")

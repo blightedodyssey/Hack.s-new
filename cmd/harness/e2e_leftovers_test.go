@@ -70,7 +70,7 @@ func TestCutOffKeep(t *testing.T) {
 	mine := "one\ntwo\nhalf\n"
 	w.put(filepath.Join(w.app, "notes.txt"), mine)
 
-	said := "Putting changes into ~/code/my-app was cut off"
+	said := "Changing files in ~/code/my-app was cut off"
 	command := "git restore --source=refs/harness/before-keep/7 --worktree -- ."
 	s.leader("z")
 	s.leader("k")
@@ -92,7 +92,7 @@ func TestCutOffKeep(t *testing.T) {
 	w.contains("clean", w.commandIn("\n\n", "clean"), said, command, "Delete the files as they were for good")
 	w.git(w.app, strings.Fields(command)[1:]...)
 	w.is("notes.txt", first)
-	w.contains("clean", w.commandIn("y\n\n", "clean"), "Removed what was left of putting changes into ~/code/my-app")
+	w.contains("clean", w.commandIn("y\n\n", "clean"), "Removed what was left of changing files in ~/code/my-app")
 	if out := w.command("clean"); strings.Contains(out, "cut off") || w.exists(filepath.Join(w.app, ".git/.harness-keep-7")) {
 		t.Errorf("%s", out)
 	}

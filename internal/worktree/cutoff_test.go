@@ -38,7 +38,7 @@ func TestCutOffKeep(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := half(t, now)
-	if c.Dir != now || !strings.Contains(c.Error(), "Putting changes into "+now+" was cut off") {
+	if c.Dir != now || !strings.Contains(c.Error(), "Changing files in "+now+" was cut off") {
 		t.Errorf("%+v: %v", c, c)
 	}
 	_, command, _ := strings.Cut(c.Error(), "\ngit ")

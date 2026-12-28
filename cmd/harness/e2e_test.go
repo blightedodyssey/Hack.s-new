@@ -590,6 +590,9 @@ func TestKeepAndHandOff(t *testing.T) {
 	s.leader("k")
 	s.wait("What ChatGPT changed is already in your folder.")
 	s.Press("esc")
+	s.leader("x") // so there is nothing of it to take out
+	s.wait("There is no change of ChatGPT's that harness can take back out.")
+	s.Press("esc")
 	if end := s.quit(); !strings.Contains(end, "What ChatGPT changed is already in your folder. Its copy was kept: ") || strings.Contains(end, "have not put into") {
 		t.Errorf("%s", end)
 	}

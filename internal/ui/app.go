@@ -420,6 +420,10 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.onChanges(m)
 	case keptMsg:
 		return a.onKept(m)
+	case lastMsg:
+		a.onLast(m)
+	case undoneMsg:
+		return a.onUndone(m)
 	case giftMsg:
 		return a.onGift(m)
 	case countMsg:
