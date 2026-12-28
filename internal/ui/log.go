@@ -83,7 +83,7 @@ func (e *entry) layout(p *pane, w int) []canvas.Line {
 		case "running":
 			mark.Fg = pal.warn
 		}
-		title := wrap(canvas.Line{{Text: textsafe.Line(e.Text), Style: canvas.Style{Fg: pal.text}}}, w-2, 2)
+		title := wrap(canvas.Line{{Text: textsafe.RevealLine(e.Text), Style: canvas.Style{Fg: pal.text}}}, w-2, 2)
 		if !p.long && len(title) > 2 {
 			title = append(title[:2:2], canvas.Line{{Text: "  …", Style: muted}})
 		}

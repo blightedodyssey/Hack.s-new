@@ -17,12 +17,13 @@ import (
 const tabWidth = 4
 
 // Clean removes escape sequences and control characters, keeps newlines, and
-// turns tabs into spaces. Use it for ordinary output.
+// turns tabs into spaces. An escape sequence that does not end is written out,
+// so that it can't hide the rest. Use it for ordinary output.
 func Clean(s string) string {
 	if isPlain(s) {
 		return s
 	}
-	s = ansi.Strip(s)
+	s = strip(s)
 	var b strings.Builder
 	b.Grow(len(s))
 	col := 0
@@ -55,6 +56,38 @@ func Clean(s string) string {
 			b.WriteRune(r)
 			col++
 		}
+	}
+	return b.String()
+}
+
+// starts are the bytes an escape sequence can begin with. All but the first can
+// also be inside a character, but no character begins with them.
+const starts = "\x1b\x90\x98\x9b\x9d\x9e\x9f"
+
+// strip removes the escape sequences that end, and writes out the beginning of
+// the others.
+func strip(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	endless := false // what began last has no end, so neither has the rest
+	for s != "" {
+		if strings.IndexByte(starts, s[0]) < 0 {
+			_, n := utf8.DecodeRuneInString(s)
+			b.WriteString(s[:n])
+			s = s[n:]
+			continue
+		}
+		if !endless {
+			seq, _, _, state := ansi.DecodeSequence(s, ansi.NormalState, nil)
+			endless = state != ansi.NormalState
+			// One that something else cut off is only whole up to there.
+			if _, _, _, state = ansi.DecodeSequence(seq, ansi.NormalState, nil); state == ansi.NormalState {
+				s = s[len(seq):]
+				continue
+			}
+		}
+		fmt.Fprintf(&b, "\\x%02x", s[0])
+		s = s[1:]
 	}
 	return b.String()
 }
@@ -105,6 +138,11 @@ func blank(r rune) bool { return unicode.IsSpace(r) || r == 0x2800 }
 // Line is Clean for text that must stay on one row.
 func Line(s string) string {
 	return strings.Join(strings.Fields(Clean(s)), " ")
+}
+
+// RevealLine is Reveal for text that must stay on one row.
+func RevealLine(s string) string {
+	return strings.Join(strings.Fields(Reveal(s)), " ")
 }
 
 func isPlain(s string) bool {

@@ -527,13 +527,17 @@ func TestNamesAreOnlyText(t *testing.T) {
 	b.write("hello")
 	b.keys("enter")
 	b.event(0, provider.Status{Text: evil + "status"})
-	see := func(text string) {
+	safe := func(text string) {
 		t.Helper()
 		b.shows(text)
-		b.hides("evil") // the canvas drops the codes too, but not the rest of them
 		if raw := b.View().Content; strings.Contains(raw, "\x1b]0;") || strings.Contains(raw, "\x1b[2J") || strings.Contains(raw, "\a") {
 			t.Errorf("the codes in %q reach the terminal", text)
 		}
+	}
+	see := func(text string) {
+		t.Helper()
+		safe(text)
+		b.hides("evil") // the canvas drops the codes too, but not the rest of them
 	}
 	see("folder")
 	see("status")
@@ -543,8 +547,14 @@ func TestNamesAreOnlyText(t *testing.T) {
 	see("like clay")
 	b = window(t, 160, 50, 1)
 	b.event(0, provider.TurnStarted{})
-	b.event(0, provider.ToolStarted{ID: "1", Title: evil + "Run it"})
-	see("Run it")
+	b.event(0, provider.ToolStarted{ID: "1", Title: "Run " + evil + "it"})
+	safe(`Run \x1b]0;evil\x07\x1b[2Jit`) // what ran is told as it was
+	b.event(0, approval("7", evil+"\u202eit"))
+	b.later(time.Second)
+	b.write("y")
+	b.keys("enter")
+	safe(`You said yes: \x1b]0;evil\x07\x1b[2J\u202eit`)
+	b = window(t, 160, 50, 1)
 	b.event(0, provider.TurnEnded{})
 	b.event(0, provider.Ready{Models: []provider.Model{{ID: "m", Name: evil + "Big", About: evil + "slow"}, {ID: "n", Name: "Small"}}})
 	b.keys("ctrl+]")

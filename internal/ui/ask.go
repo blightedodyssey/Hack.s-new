@@ -142,7 +142,7 @@ func (a *App) decide(p *pane, k *ask, d provider.Decision) tea.Cmd {
 	if d == provider.AllowSession {
 		what = k.approval.Session
 	}
-	p.say(said + canvas.Truncate(textsafe.Line(what), 200))
+	p.say(said + canvas.Truncate(textsafe.RevealLine(what), 200))
 	s := p.sess
 	if s == nil {
 		return nil
