@@ -183,8 +183,11 @@ var All = []Agent{
 		// It then says whether it works, waits or is done. Otherwise it asks the
 		// terminal first, and Border-line never answers. "brief" leaves out
 		// what it works on.
-		Env:     []string{"AGY_CLI_OSC7501=on", "AGY_CLI_OSC7501_MESSAGES=brief"},
-		APIKeys: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "AGY_ADC_AUTH"},
+		Env: []string{"AGY_CLI_OSC7501=on", "AGY_CLI_OSC7501_MESSAGES=brief"},
+		// The gateway's address counts too: with it, a company pays. Those from
+		// USE_ENTERPRISE on are from Google's documentation and not tried.
+		APIKeys: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_ENTERPRISE",
+			"AGY_ADC_AUTH", "AGY_LLM_GATEWAY_URL", "AGY_LLM_GATEWAY_API_KEY"},
 		Missing: "Install the Antigravity CLI from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli agy",
 	},
 }
