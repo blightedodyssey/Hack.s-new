@@ -306,7 +306,20 @@ func (s *Session) remember(it item, turn string) {
 	}
 	s.mu.Lock()
 	s.steps[it.ID] = st
+	var old []string
+	for id, p := range s.pending {
+		if p.method == editAsk && p.itemID == it.ID && (p.about.files != st.files || p.about.diff != st.diff) {
+			old = append(old, id)
+		}
+	}
 	s.mu.Unlock()
+	for _, id := range old {
+		// The person is looking at another change than a yes would make.
+		if s.Approve(id, provider.Deny) == nil {
+			s.p.Emit(provider.Closed{ID: id})
+			s.p.Emit(provider.Notice{Text: "Codex changed an edit while it asked about it, so it was told no."})
+		}
+	}
 }
 
 func (s *Session) completed(it item, turn string, nested bool) {

@@ -467,14 +467,14 @@ func (s *Session) stop(thread, turn string) error {
 }
 
 // Interrupt stops everything Codex works on, helpers too, and takes back what
-// it asked without waiting. When it works on nothing, that is what an earlier
-// turn has left running, such as a server. It counts until the next prompt: a
-// turn may only just be starting and have no id yet.
+// it asked without waiting. When the conversation has no turn of its own, that is
+// also what an earlier one has left running, such as a server. It counts until
+// the next prompt: a turn may only just be starting and have no id yet.
 func (s *Session) Interrupt() error {
 	s.mu.Lock()
 	s.stopping = true
 	turns := maps.Clone(s.turns)
-	if !s.busy && len(turns) == 0 {
+	if !s.busy {
 		for _, st := range s.steps {
 			s.halted[st.turn] = true
 		}

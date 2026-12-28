@@ -38,7 +38,14 @@ func (a *App) render() tea.View {
 	switch {
 	case a.w == 0:
 	case a.lay.small:
-		c.Text(1, 0, a.w-2, "Make this window larger", canvas.Style{Fg: t.Accent, Bold: true})
+		say := canvas.Line{{Text: "Make this window larger. Until then, keys, pastes and clicks do nothing, but Ctrl+C twice quits.", Style: canvas.Style{Fg: t.Accent, Bold: true}}}
+		rows := wrap(say, a.w-2, 0)
+		if a.flashText != "" { // what the next Ctrl+C would do comes first
+			rows = append(wrap(canvas.Line{{Text: a.flashText, Style: canvas.Style{Fg: t.Warn}}}, a.w-2, 0), rows...)
+		}
+		for y, l := range rows {
+			c.Line(1, y, a.w-2, l)
+		}
 	default:
 		a.drawHeader(c)
 		for _, p := range a.panes {
