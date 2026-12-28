@@ -3,6 +3,7 @@ package procs
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/creack/pty"
 
 	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
 )
@@ -225,6 +228,36 @@ func TestToolEndsWithItsStarter(t *testing.T) {
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()
 	until(t, "the tool to end", func() bool { return !running(pid) })
+}
+
+// sudo and ssh ask for a password on the terminal itself. That is the window,
+// where the question could not be answered.
+func TestToolHasNoTerminal(t *testing.T) {
+	const inside, asks = "HARNESS_TEST_TERMINAL", `: 2>/dev/null >/dev/tty && echo reached || echo none`
+	if os.Getenv(inside) != "" {
+		own, _ := exec.Command("bash", "-c", asks).Output()
+		cmd := exec.Command("bash", "-c", asks)
+		var tool strings.Builder
+		cmd.Stdout = &tool
+		if err := Mark(cmd).Start(); err != nil {
+			t.Fatal(err)
+		}
+		_ = cmd.Wait()
+		fmt.Printf("harness: %sthe tool: %s", own, tool.String())
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
+	cmd.Env = append(os.Environ(), inside+"=1")
+	terminal, err := pty.Start(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer terminal.Close()
+	out, _ := io.ReadAll(terminal) // ends with an error when the program does
+	_ = cmd.Wait()
+	if !strings.HasPrefix(string(out), "harness: reached\r\nthe tool: none\r\n") {
+		t.Errorf("%q", out)
+	}
 }
 
 // A mark must only ever match its own tool.

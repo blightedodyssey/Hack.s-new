@@ -75,12 +75,14 @@ var starter = sync.OnceValue(func() chan func() {
 	return jobs
 })
 
-// Start starts the tool in a group of its own. If harness is gone without
-// having ended the tool, because it was killed, the system tells the tool what
-// it would hear when a terminal closes. Nobody would see any more what it
-// does, or answer its questions.
+// Start starts the tool in a session of its own, without a terminal. Otherwise
+// sudo or ssh could ask for a password in the middle of the window, where
+// nobody could answer. If harness is gone without having ended the tool,
+// because it was killed, the system tells the tool what it would hear when a
+// terminal closes. Nobody would see any more what it does, or answer its
+// questions.
 func (t *Tool) Start() error {
-	t.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGHUP}
+	t.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Pdeathsig: syscall.SIGHUP}
 	err := make(chan error)
 	starter() <- func() { err <- t.cmd.Start() }
 	return <-err
