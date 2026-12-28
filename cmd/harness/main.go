@@ -285,11 +285,9 @@ func resume(cfg config.Config, args []string) error {
 		if real, err := filepath.EvalSymlinks(dir); err == nil {
 			dir = real
 		}
-		last := session.Latest(dir)
-		if last == nil {
+		if id = session.Latest(dir); id == "" {
 			return fmt.Errorf("there is no saved session for this folder; %s sessions lists the others", brand.Name)
 		}
-		id = last.ID
 	}
 	if _, err := session.Load(id); err != nil {
 		return fmt.Errorf("the session %s can't be opened: %w", id, err)

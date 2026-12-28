@@ -242,11 +242,23 @@ func TestCleanWithASessionItCannotRead(t *testing.T) {
 	s.wait("I wrote mine.txt")
 	s.quit()
 	file := filepath.Join(w.home, ".local/share/harness/sessions", strings.Fields(w.command("sessions"))[0]+".json")
-	w.put(file, strings.Replace(w.read(file), `{"version":`, `{"version":9`, 1))
-	out := w.commandIn("y\ny\n", "clean")
-	w.contains("clean", out, "it was saved by a newer version of harness", "Left alone, because its session can't be read: ~/.local/share/harness/worktrees/my-app-")
-	if len(w.copies()) != 1 || strings.Contains(out, "for good") {
-		t.Errorf("%s", out)
+	for _, by := range []struct{ field, with, why string }{
+		{`{"version":`, `{"version":9`, "it was saved by a newer version of harness"},
+		{`"tiles":[{`, `"tiles":[{"role":"thread",`, "another version of harness saved it, with something that this one would lose"},
+	} {
+		mine := w.read(file)
+		other := strings.Replace(mine, by.field, by.with, 1)
+		w.put(file, other)
+		id := strings.TrimSuffix(filepath.Base(file), ".json")
+		for _, args := range [][]string{{"resume", id}, {"resume"}} {
+			w.contains("resume", w.command(args...), "the session "+id+" can't be opened: "+by.why)
+		}
+		out := w.commandIn("y\ny\n", "clean")
+		w.contains("clean", out, by.why, "Left alone, because its session can't be read: ~/.local/share/harness/worktrees/my-app-")
+		if len(w.copies()) != 1 || strings.Contains(out, "for good") || w.read(file) != other {
+			t.Errorf("%s", out)
+		}
+		w.put(file, mine)
 	}
 	// Without the session they belong to nobody.
 	if err := os.Remove(file); err != nil {

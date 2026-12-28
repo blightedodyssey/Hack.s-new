@@ -50,10 +50,30 @@ func TestSaveAndLoad(t *testing.T) {
 	if err := unused.Save(); err != nil {
 		t.Fatal(err)
 	}
-	if l := Latest("/home/me/app"); l == nil || l.ID != n.ID {
+	if l := Latest("/home/me/app"); l != n.ID {
 		t.Errorf("%+v", l)
 	}
-	if Latest("/elsewhere") != nil {
+	// Nobody gets an older one without a word when the newest can't be opened.
+	time.Sleep(5 * time.Millisecond)
+	const newer = "20990101-000000-aaaa"
+	if err := os.WriteFile(path(newer), fmt.Appendf(nil, `{"version": %d, "new": 1, "dir": "/home/me/app", "tiles": [{"provider": "codex", "used": true}]}`, version+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if l := Latest("/home/me/app"); l != newer {
+		t.Error(l)
+	}
+	time.Sleep(5 * time.Millisecond)
+	const cut = "20990101-000000-bbbb"
+	if err := os.WriteFile(path(cut), []byte(`{"version":2,"id":"x","dir":"/home/me/a \"b\"","tiles":[{"prov`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if l := Latest(`/home/me/a "b"`); l != cut {
+		t.Error(l)
+	}
+	if l := Latest("/home/me/app"); l != newer {
+		t.Error(l)
+	}
+	if Latest("/elsewhere") != "" {
 		t.Error("found a session for another folder")
 	}
 	for _, bad := range []string{"../../etc/passwd", "", "20261227-120000-abcd/../x"} {
@@ -209,12 +229,16 @@ func TestFilesThatCannotBeRead(t *testing.T) {
 	put("20250101-000000-cccc.json", `{"dir": "/cut", "tiles": [{`)
 	put("20250101-000000-dddd.json", `null`)
 	put("20250101-000000-eeee.json", `{"dir": 5}`)
+	put("20250101-000000-ffff.json", `{"version": 2, "dir": "/x", "tiles": [{"provider": "claude", "role": "thread"}]}`)
+	put("20250101-000000-gggg.json", `{"version": 2, "dir": "/x", "tiles": [{"provider": "claude", "tree": {"other": "x"}}]}`)
+	put("20250101-000000-hhhh.json", `{"dir": "/x"} {"dir": "/y"}`)
 	put("notes.json", `{}`)
 	list, bad := List()
 	if len(list) != 2 || list[0].ID != good.ID || list[1].Dir != "/old" {
 		t.Errorf("%+v", list)
 	}
-	want := map[string]string{"bbbb": "newer version of harness", "cccc": "damaged", "dddd": "names no folder", "eeee": "damaged"}
+	want := map[string]string{"bbbb": "newer version of harness", "cccc": "damaged", "dddd": "names no folder", "eeee": "damaged",
+		"ffff": `something that this one would lose (json: unknown field "role")`, "gggg": `unknown field "other"`, "hhhh": "damaged"}
 	for _, b := range bad {
 		id := strings.TrimSuffix(filepath.Base(b.Path), ".json")
 		if w := want[id[len(id)-4:]]; w == "" || !strings.Contains(b.Err.Error(), w) {
