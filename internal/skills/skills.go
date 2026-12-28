@@ -1,9 +1,9 @@
 // Package skills keeps one set of skills for all agents. A skill is a folder
 // with a SKILL.md, which says when to use it and how, and often a script.
 //
-// The set is ~/.agents/skills. Codex and Antigravity read it themselves.
-// Claude Code reads its own folder, so each skill gets a link there. Nothing
-// is written into any tool's settings.
+// The set is ~/.agents/skills. Codex, Antigravity, Pi and OpenCode read it
+// themselves. Claude Code and Hermes read folders of their own, so each skill
+// gets a link there. Nothing is written into any tool's settings.
 package skills
 
 import (

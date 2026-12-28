@@ -171,7 +171,7 @@ Border-line has questions of its own, such as whether to put changes into your f
 |---|---|
 | `~/.config/borderline/config.toml` | Settings |
 | `~/.config/borderline/mcp.json` | The MCP servers all agents share, and where they are on. `borderline mcp` changes it |
-| `~/.agents/skills` | The skills all agents share, with a link to each in `~/.claude/skills` |
+| `~/.agents/skills` | The skills all agents share, with a link to each in `~/.claude/skills`, and in `~/.hermes/skills` if Hermes is there |
 | `~/.local/share/borderline/skills.json` | Which of those skills Border-line added, and what they were |
 | `~/.local/share/borderline/removed-skills` | Skills you removed or replaced. Delete them when you like |
 | `~/.local/share/borderline/to-read` | A long skill, while Border-line asks you about it |
