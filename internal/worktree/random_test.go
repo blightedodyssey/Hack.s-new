@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -25,6 +26,11 @@ import (
 //	a line x 5 a3      agent a writes a3 into line 5 of x. Without a word, what was there
 //	me new n/k m4      the person makes a file, in the place of whatever is there
 //	b del d
+//	a ins x 4 a2       a new line after line 4, and cut x 4 takes that one out
+//	a bin q a3         a file that is not text
+//	a run x            it can be run then, or no longer
+//	a noend x          its last line has no end
+//	a hide i a4        a file that git ignores, and that a adds anyway
 //	a commit           also amend, reset, softreset, restore, stage
 //	a give b
 //	a collect 1        what a has now is handed over later, with b receive 1
@@ -82,6 +88,34 @@ var sequences = map[string]string{
 		a line x 1 a3
 		a keep
 		c line x 9 c4
+		c keep`,
+	"two versions of a file that is not text": `
+		a bin q a1
+		a give b
+		b bin q b2
+		b give c
+		a keep`,
+	"a file that is not text, and another one with its name": `
+		a bin q a1
+		a give b
+		c bin q c2
+		c keep`,
+	"an ignored file, and then more work": `
+		a hide i a1
+		a give b
+		c line x 1 c2
+		c give b`,
+	"out again, and left in a commit": `
+		b line x 1 b1
+		b commit
+		b give a
+		a keep
+		b line x 9 b2
+		b keep
+		b line x 1
+		a undo
+		c line x 5 c3
+		c give b
 		c keep`,
 }
 
@@ -149,6 +183,21 @@ func madeUp(r *rand.Rand, copies, n int) []string {
 	}
 	pick := func(of ...string) string { return of[r.IntN(len(of))] }
 	edit := func(who string) string {
+		if r.IntN(2) == 0 {
+			switch k := r.IntN(10); {
+			case k < 3:
+				return who + " ins x " + pick("0", "1", "4", "5", "9") + " " + word(who)
+			case k < 5:
+				return who + " ins n " + pick("0", "1") + " " + word(who)
+			case k < 7:
+				return who + " cut x " + pick("1", "4", "5", "6", "9")
+			case k < 8:
+				return who + " run " + pick("x", "n", "q", "o")
+			case k < 9:
+				return who + " noend " + pick("x", "n", "o")
+			}
+			return who + " bin " + pick("q", "o") + " " + word(who)
+		}
 		switch k := r.IntN(10); {
 		case k < 4:
 			return who + " line x " + pick("1", "5", "9") + " " + word(who)
@@ -235,9 +284,10 @@ func play(t *testing.T, moves []string, copies int) (wrong string, at int) {
 	}
 	defer os.RemoveAll(dir)
 	p := &player{root: filepath.Join(dir, "p"), data: filepath.Join(dir, "data"), out: map[string]bool{}, gifts: map[string]Work{}}
-	put(t, p.root, "x", "1\n2\n3\n4\n5\n6\n7\n8\n9\n")
+	put(t, p.root, "x", "1\n}\n3\n4\n5\n}\n7\n8\n9\n")
 	put(t, p.root, "d/e", "e\n")
 	put(t, p.root, "o", "o\n")
+	put(t, p.root, ".gitignore", "i\n")
 	run(t, p.root, "init", "-q", "-b", "main")
 	run(t, p.root, "add", "-A")
 	run(t, p.root, "commit", "-qm", "first")
@@ -297,8 +347,11 @@ func (p *player) move(m string) (wrong string, look bool) {
 		tr := p.trees[i]
 		git := func(args ...string) { _, _ = try(tr.Path, args...) }
 		switch f[1] {
-		case "line", "new", "del":
+		case "line", "new", "del", "ins", "cut", "bin", "run", "noend":
 			change(tr.Path, f[1:])
+		case "hide":
+			change(tr.Path, append([]string{"new"}, f[2:]...))
+			git("add", "-f", f[2])
 		case "commit":
 			git("add", "-A")
 			git("commit", "-qm", "work")
@@ -491,6 +544,8 @@ func done(root string, before map[string]string, patch []byte, err error) (wrong
 		return "", false
 	}
 	minus, plus := shown(patch)
+	named := func(l string) bool { f, _, _ := strings.Cut(l, " "); return onlyNamed(patch, f) }
+	gone, came = slices.DeleteFunc(gone, named), slices.DeleteFunc(came, named)
 	for _, l := range gone {
 		if !minus[l] {
 			return fmt.Sprintf("not shown: %q is gone", l), false
@@ -532,7 +587,7 @@ func (p *player) check() (wrong string) {
 				if p.began[i][w+" "+f] {
 					continue
 				}
-				if !comes[w] {
+				if !comes[w] && !onlyNamed(c.Patch, f) {
 					return fmt.Sprintf("not offered: %s in %s of %s is not in the project, and Changes has %q", w, f, p.names[i], c.Files)
 				}
 				if !slices.ContainsFunc(l.Files, func(named string) bool { return named[2:] == f }) {
@@ -546,7 +601,7 @@ func (p *player) check() (wrong string) {
 			}
 		}
 		for w := range p.had[i] {
-			if len(here[w]) == 0 && len(in[w]) > 0 && !goes[w] {
+			if len(here[w]) == 0 && len(in[w]) > 0 && !goes[w] && !slices.ContainsFunc(in[w], func(f string) bool { return onlyNamed(c.Patch, f) }) {
 				return fmt.Sprintf("taken out: %s is not in %s any more, but in the project, and Changes has only %q", w, p.names[i], c.Files)
 			}
 		}
@@ -585,7 +640,7 @@ func (p *player) committed(tr Tree) map[string]bool {
 	if len(ends) == 0 {
 		return words
 	}
-	args := append([]string{"log", "-p", "-m", "--format=", "--no-renames", "--no-color"}, ends...)
+	args := append([]string{"log", "-p", "-m", "--text", "--format=", "--no-renames", "--no-color"}, ends...)
 	out, _ := try(p.root, append(args, "--not", tr.First)...)
 	_, plus := shown([]byte(out))
 	for l := range plus {
@@ -622,7 +677,7 @@ func wordsIn(files map[string]string) map[string][]string {
 	return in
 }
 
-// textsOf reads all files of a folder.
+// textsOf reads all files of a folder. One that can be run has a line more.
 func textsOf(dir string) map[string]string {
 	all := map[string]string{}
 	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
@@ -639,11 +694,16 @@ func textsOf(dir string) map[string]string {
 			b, _ := os.ReadFile(p)
 			name, _ := filepath.Rel(dir, p)
 			all[name] = string(b)
+			if fi, err := d.Info(); err == nil && fi.Mode()&0o100 != 0 {
+				all[name] += "\n" + canRun
+			}
 		}
 		return nil
 	})
 	return all
 }
+
+const canRun = "can be run"
 
 func change(dir string, f []string) {
 	p := filepath.Join(dir, f[1])
@@ -665,6 +725,30 @@ func change(dir string, f []string) {
 		_ = os.WriteFile(p, []byte(f[2]+"\n"), 0o644)
 	case "del":
 		_ = os.RemoveAll(p)
+	case "ins", "cut":
+		b, err := os.ReadFile(p)
+		all := strings.SplitAfter(string(b), "\n")
+		n, _ := strconv.Atoi(f[2])
+		if err != nil || strings.Contains(string(b), "\x00") || n >= len(all) {
+			return
+		}
+		if f[0] == "ins" {
+			all = slices.Insert(all, n, f[3]+"\n")
+		} else {
+			all = slices.Delete(all, n-1, n)
+		}
+		_ = os.WriteFile(p, []byte(strings.Join(all, "")), 0o644)
+	case "bin":
+		_ = os.RemoveAll(p)
+		_ = os.WriteFile(p, []byte("\x00 "+f[2]+"\n"), 0o644)
+	case "run":
+		if fi, err := os.Lstat(p); err == nil && !fi.IsDir() {
+			_ = os.Chmod(p, fi.Mode()^0o111)
+		}
+	case "noend":
+		if b, err := os.ReadFile(p); err == nil && len(b) > 1 {
+			_ = os.WriteFile(p, []byte(strings.TrimSuffix(string(b), "\n")), 0o644)
+		}
 	}
 }
 
@@ -685,6 +769,12 @@ func lines(before, after map[string]string) (gone, came []string) {
 	return only(before, after), only(after, before)
 }
 
+// onlyNamed reports whether a patch names a file without its lines, because it is
+// not text.
+func onlyNamed(patch []byte, f string) bool {
+	return bytes.Contains(patch, []byte("\nBinary files a/"+f+" and ")) || bytes.Contains(patch, []byte(" and b/"+f+" differ\n"))
+}
+
 // shown returns the lines with a minus and those with a plus, each after the name
 // of its file.
 func shown(patch []byte) (minus, plus map[string]bool) {
@@ -696,6 +786,10 @@ func shown(patch []byte) (minus, plus map[string]bool) {
 		case strings.HasPrefix(l, "diff --git "):
 			f := strings.Fields(l)
 			from, to = strings.TrimPrefix(f[2], "a/"), strings.TrimPrefix(f[3], "b/")
+		case l == "old mode 100755", l == "deleted file mode 100755":
+			minus[from+" "+canRun] = true
+		case l == "new mode 100755", l == "new file mode 100755":
+			plus[to+" "+canRun] = true
 		case strings.HasPrefix(l, "--- "), strings.HasPrefix(l, "+++ "):
 		case strings.HasPrefix(l, "-"):
 			minus[from+" "+l[1:]] = true
