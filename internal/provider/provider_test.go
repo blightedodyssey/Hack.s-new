@@ -190,6 +190,7 @@ func TestPlace(t *testing.T) {
 	os.Mkdir(out, 0o755)
 	os.Symlink(out, filepath.Join(in, "link"))
 	os.Symlink(in, filepath.Join(dir, "home"))
+	t.Setenv("HOME", out)
 	for file, want := range map[string]string{
 		".":                          in,
 		"a.txt":                      "a.txt",
@@ -201,6 +202,9 @@ func TestPlace(t *testing.T) {
 		"/etc/passwd":                "/etc/passwd|outside",
 		in + "/link/x":               in + "/link/x|link",
 		in + "/sub/../../in2/file.x": dir + "/in2/file.x|outside",
+		"~/x":                        out + "/x|outside",
+		"~":                          out + "|outside",
+		in + "/~/x":                  "./~/x", // a folder that only looks like the home folder
 		"":                           "",
 	} {
 		got, remark := Place(filepath.Join(dir, "home"), file)

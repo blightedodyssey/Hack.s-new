@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -13,21 +14,35 @@ func Place(dir, file string) (name, remark string) {
 	if file == "" {
 		return "", ""
 	}
-	full := file
-	if !filepath.IsAbs(full) {
-		full = filepath.Join(dir, full)
-	}
+	full := whole(dir, file)
 	real, root := follow(full), follow(dir)
 	if real == root {
 		return real, ""
 	}
 	if rel, err := filepath.Rel(root, real); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
+		if strings.HasPrefix(rel, "~") { // or it would read like the person's home folder
+			rel = "./" + rel
+		}
 		return rel, ""
 	}
 	if real != filepath.Clean(full) {
 		return filepath.Clean(full), "This is a link to " + real + ", outside this agent's folder."
 	}
 	return real, "This is outside this agent's folder."
+}
+
+// whole is the full path of a file. Tools name files from the agent's folder,
+// or from the home folder with ~.
+func whole(dir, file string) string {
+	if file == "~" || strings.HasPrefix(file, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, file[1:])
+		}
+	}
+	if filepath.IsAbs(file) {
+		return file
+	}
+	return filepath.Join(dir, file)
 }
 
 // follow resolves the links in the part of a path that exists.
