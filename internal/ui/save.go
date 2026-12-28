@@ -254,6 +254,8 @@ func (a *App) settle(m tea.Msg) []string {
 	case placedMsg:
 		m.p.moving = false
 		return a.settle(m.then)
+	case agreedMsg:
+		return a.settle(m.then)
 	case changedMsg:
 		a.takeBack(notGivenMsg{p: m.p, now: m.now, m: m.m})
 	case notGivenMsg:

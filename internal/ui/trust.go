@@ -260,3 +260,31 @@ func (a *App) onChanged(c changedMsg) {
 		return a.deliver(p, c.m)
 	}, back)
 }
+
+// agreedMsg says that files that set up the tools have come into a folder with
+// the person's yes, so that they are not asked about again.
+type agreedMsg struct {
+	dir  string
+	list []toolfiles.File
+	then tea.Msg
+}
+
+// comeWith are the files that are new in a folder because of a change that the
+// person said yes to, with the scripts that they name.
+func comeWith(yes map[string]string, look func() ([]toolfiles.File, error)) []toolfiles.File {
+	if len(yes) == 0 {
+		return nil
+	}
+	list, _ := look() // what can't be looked at now is asked about later
+	return slices.DeleteFunc(list, func(f toolfiles.File) bool {
+		_, ok := yes[f.Name]
+		return !ok && len(f.Says) > 0
+	})
+}
+
+func (a *App) onAgreed(m agreedMsg) tea.Cmd {
+	if len(m.list) == 0 {
+		return a.update(m.then)
+	}
+	return tea.Batch(a.agree(false, m.dir, m.list, nil), a.update(m.then))
+}

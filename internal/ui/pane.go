@@ -752,7 +752,7 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 	s, g := p.sess, m.gift
 	now := &giving{}
 	p.giving = now
-	unseen := a.unseen(p, m, now)
+	unseen, look, dir := a.unseen(p, m, now), a.newFiles(p.dir), p.dir
 	if g == nil {
 		return func() tea.Msg {
 			if msg := unseen(); msg != nil {
@@ -788,7 +788,7 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 		}
 		switch {
 		case placed:
-			return noteMsg{p, g.name + "'s files are in " + p.Name + "'s copy now.", false}
+			return agreedMsg{dir, comeWith(g.yes, look), noteMsg{p, g.name + "'s files are in " + p.Name + "'s copy now.", false}}
 		case why != "":
 			return noteMsg{p, p.Name + " got " + g.name + "'s changes as text, because " + why + ".", false}
 		}
