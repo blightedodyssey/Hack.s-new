@@ -15,6 +15,20 @@ func home(t *testing.T) {
 
 // Who orchestrates and the models count too, and the settings count again once
 // a choice is taken back.
+// Until the orchestrator is finished, nothing it saves is in the folder of the
+// Border-line that somebody works with every day.
+func TestThePrototypeKeepsToItself(t *testing.T) {
+	t.Setenv("HOME", "/home/me")
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	if d := DataDir(); d != "/home/me/.local/share/borderline-prototype" {
+		t.Error("its data is in " + d)
+	}
+	if p := Path(); p != "/home/me/.config/borderline/config.toml" {
+		t.Error("its settings are in " + p)
+	}
+}
+
 func TestChosenAgents(t *testing.T) {
 	home(t)
 	c, err := load(t, "orchestrator = \"claude\"\n[tools.claude]\nmodel = \"opus\"\n")
@@ -128,7 +142,7 @@ func TestChoices(t *testing.T) {
 			t.Fatal(err)
 		}
 		c, err := set.Chosen(rules)
-		if c.Theme != "own" || (err != nil) != broken || broken && !strings.Contains(err.Error(), "~/.local/share/borderline/choices.json") {
+		if c.Theme != "own" || (err != nil) != broken || broken && !strings.Contains(err.Error(), "~/.local/share/borderline-prototype/choices.json") {
 			t.Errorf("%s: %q %v", text, c.Theme, err)
 		}
 	}

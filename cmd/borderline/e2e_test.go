@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
+	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/e2e"
 	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
 	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
@@ -35,6 +36,7 @@ var binary string
 var system string
 
 func TestMain(m *testing.M) {
+	brand.Folder = brand.Name // see there
 	dir, err := os.MkdirTemp("", "borderline-e2e-")
 	if err != nil {
 		panic(err)
@@ -53,7 +55,7 @@ func TestMain(m *testing.M) {
 
 func build(dir string, race bool) (string, error) {
 	to := filepath.Join(dir, "borderline")
-	out, err := exec.Command("go", "build", fmt.Sprintf("-race=%v", race), "-o", to, ".").CombinedOutput()
+	out, err := exec.Command("go", "build", fmt.Sprintf("-race=%v", race), "-ldflags=-X github.com/blightedodyssey/hack.s/internal/brand.Folder="+brand.Name, "-o", to, ".").CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("%w: %s", err, out)
 	}

@@ -5,10 +5,19 @@
 `borderline orchestrator` opens a window with an orchestrator in the centre and your agents around it. You tell the orchestrator what you want. It takes a quick look, splits the work up, and starts **threads**: agents with one task each, on any model of Claude or Codex.
 
 ```
-Border-line orchestrator            # in the project's folder
-Border-line orchestrator ~/code/my-app
+borderline orchestrator            # in the project's folder
+borderline orchestrator ~/code/my-app
 borderline resume                  # opens it again, with its threads
 ```
+
+If you work with Border-line already, put this one beside it under another name, and type that name wherever this page or the window says `borderline`:
+
+```
+go build -o ~/.local/bin/borderline-prototype ./cmd/borderline
+borderline-prototype orchestrator
+```
+
+It keeps its sessions, the copies and what you choose in `~/.local/share/borderline-prototype`, where the other pages say `~/.local/share/borderline`. So neither of the two sees or changes what the other one saved, and this one asks again if you trust a folder. Both read the same settings and the same list of MCP servers.
 
 ## How it goes
 

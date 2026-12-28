@@ -81,19 +81,21 @@ func Default(rules []Rule) Config {
 	return c
 }
 
-func dir(env, fallback string) string {
+func dir(env, fallback, name string) string {
 	if d := os.Getenv(env); filepath.IsAbs(d) {
-		return filepath.Join(d, brand.Name)
+		return filepath.Join(d, name)
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, fallback, brand.Name)
+	return filepath.Join(home, fallback, name)
 }
 
 // Path is where the settings file is.
-func Path() string { return filepath.Join(dir("XDG_CONFIG_HOME", ".config"), "config.toml") }
+func Path() string { return filepath.Join(dir("XDG_CONFIG_HOME", ".config", brand.Name), "config.toml") }
 
 // DataDir is where sessions and worktrees are kept.
-func DataDir() string { return dir("XDG_DATA_HOME", filepath.Join(".local", "share")) }
+func DataDir() string {
+	return dir("XDG_DATA_HOME", filepath.Join(".local", "share"), brand.Folder)
+}
 
 // Home is an error when there is no home folder. Without one, everything
 // Border-line and the tools save would end up in the project.
