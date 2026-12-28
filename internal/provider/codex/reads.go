@@ -246,10 +246,13 @@ func holds(folder, p string) bool {
 // it starts. They win over what the person's or the project's own settings for
 // Codex say. With --sandbox beside them they would not count.
 func profiles(r rules, o provider.Options) []string {
-	read := mayRead(o)
+	read, tmp := mayRead(o), `,":slash_tmp"="write"`
+	if slices.ContainsFunc(closed(o.Dir), func(p string) bool { return holds("/tmp", p) }) {
+		tmp = "" // such as for a home folder in there
+	}
 	args := []string{
 		"-c", "permissions={" + AskProfile + "={filesystem={" + read + `,":workspace_roots"={"."="read"}},network={enabled=false}},` +
-			AutoProfile + "={filesystem={" + read + `,":tmpdir"="write",":slash_tmp"="write",":workspace_roots"={"."="write",".git"="read",".codex"="read",".agents"="read"}},network={enabled=false}}}`,
+			AutoProfile + "={filesystem={" + read + `,":tmpdir"="write"` + tmp + `,":workspace_roots"={"."="write",".git"="read",".codex"="read",".agents"="read"}},network={enabled=false}}}`,
 		"-c", "default_permissions=" + quote(r.profile),
 	}
 	// With such a list Codex takes the folder that it works in for the top of the
