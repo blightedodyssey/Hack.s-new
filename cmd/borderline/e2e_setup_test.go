@@ -14,7 +14,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/config"
 )
 
-// installed puts Potluck itself where the shell finds it.
+// installed puts Border-line itself where the shell finds it.
 func (w *world) installed() *world {
 	w.first(filepath.Dir(w.binary))
 	return w
@@ -61,15 +61,15 @@ func hasNot(t *testing.T, out string, not ...string) {
 
 const (
 	fine  = "\nNothing is missing.\n"
-	ready = "\nAll is ready. Go to a project and type: potluck\n"
+	ready = "\nAll is ready. Go to a project and type: borderline\n"
 )
 
 func TestStatus(t *testing.T) {
 	w := newWorld(t).project().installed()
 	out := w.command("status")
-	has(t, out, "xterm-256color, 24-bit color", "claude, 2.1.358\n", "codex, 0.180.0\n", "Potluck does not ask it if you are signed in. Its own CLI shows that.", "Omarchy      Not found.", fine)
+	has(t, out, "xterm-256color, 24-bit color", "claude, 2.1.358\n", "codex, 0.180.0\n", "Border-line does not ask it if you are signed in. Its own CLI shows that.", "Omarchy      Not found.", fine)
 	if a := w.sent("agy.args"); a != "" {
-		t.Errorf("Potluck ran Antigravity's CLI by itself: %s", a)
+		t.Errorf("Border-line ran Antigravity's CLI by itself: %s", a)
 	}
 
 	bin := func(name, script string) string {
@@ -81,7 +81,7 @@ func TestStatus(t *testing.T) {
 	if err := os.MkdirAll(link, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(w.binary, filepath.Join(link, "potluck")); err != nil {
+	if err := os.Symlink(w.binary, filepath.Join(link, "borderline")); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
@@ -89,13 +89,13 @@ func TestStatus(t *testing.T) {
 		want, not []string
 	}{
 		{"COLORTERM=", []string{"without 24-bit color", "1. Use a terminal with 24-bit color"}, nil},
-		{"NO_COLOR=1", []string{"NO_COLOR is set, so Potluck shows no colors.", "1. Take NO_COLOR out"}, []string{"Use a terminal"}},
+		{"NO_COLOR=1", []string{"NO_COLOR is set, so Border-line shows no colors.", "1. Take NO_COLOR out"}, []string{"Use a terminal"}},
 		{"NO_COLOR=", []string{"24-bit color", fine}, nil},
-		{"FAKE_VERSION=1.2.3", []string{"1.2.3. That is older than anything Potluck was tested with", "1.2.3. Potluck was last tested with 0.180.0", "1. Update Claude's tool."}, nil},
+		{"FAKE_VERSION=1.2.3", []string{"1.2.3. That is older than anything Border-line was tested with", "1.2.3. Border-line was last tested with 0.180.0", "1. Update Claude Code's tool."}, nil},
 		{"FAKE_VERSION=none", []string{"It does not say its version"}, nil},
 		{"PATH=" + system, []string{"Its folder is not in your PATH.", "1. Add ", "not installed", "Install Codex", "omarchy install ai cli agy"}, nil},
 		{"PATH=" + link + "/:" + system, []string{"not installed"}, []string{"PATH", "another one"}},
-		{bin("potluck", "exit 1"), []string{"The menu and the shell start another one: ~/"}, []string{"PATH"}},
+		{bin("borderline", "exit 1"), []string{"The menu and the shell start another one: ~/"}, []string{"PATH"}},
 		{bin("git", "echo git version 2.39.5"), []string{"git          2.39.5, which is too old", "Update git to 2.40 or newer."}, nil},
 		{bin("git", "exit 1"), []string{"git          it ended with an error, so the agents may get no copies", "Try: git --version"}, nil},
 		{bin("git", "exec nothing-has-this-name"), []string{"git          it does not run: exit status 127", "Try: git --version"}, nil},
@@ -108,21 +108,21 @@ func TestStatus(t *testing.T) {
 }
 
 // Broken settings are no reason to say nothing else. A mistake in the keys is
-// one too: Potluck does not start with it. People show this to others who help
-// them, so it never names their home folder.
+// one too: Border-line does not start with it. People show this to others who
+// help them, so it never names their home folder.
 func TestStatusWithBrokenSettings(t *testing.T) {
 	for text, why := range map[string]string{
 		"[keys]\nzoom = \"tab\"\n": "uses the key tab for both",
-		"nope = 1\n":               "~/.config/potluck/config.toml: there is no setting called \"nope\"",
-		"leader = 5\n":             "~/.config/potluck/config.toml: ",
-		"":                         "~/.config/potluck/config.toml: is a directory",
+		"nope = 1\n":               "~/.config/borderline/config.toml: there is no setting called \"nope\"",
+		"leader = 5\n":             "~/.config/borderline/config.toml: ",
+		"":                         "~/.config/borderline/config.toml: is a directory",
 	} {
 		w := newWorldIn(t).project().installed().config("tiles = [\"claude\"]\n[tools.claude]\ncommand = \"/nowhere/claude\"\n" + text)
 		if !strings.HasPrefix(text, "[") {
 			w.config(text)
 		}
 		if text == "" {
-			file := filepath.Join(w.home, ".config", "potluck", "config.toml")
+			file := filepath.Join(w.home, ".config", "borderline", "config.toml")
 			if err := errors.Join(os.Remove(file), os.Mkdir(file, 0o700)); err != nil {
 				t.Fatal(err)
 			}
@@ -144,7 +144,7 @@ func TestStatusOfAToolThatDoesNotWork(t *testing.T) {
 	mine("~/tools/clade")
 	out := w.command("status")
 	has(t, out, "~/tools/clade, from your settings, can't be started", "1. Correct tools.claude.command in the settings.")
-	hasNot(t, out, "Install Claude")
+	hasNot(t, out, "Install Claude Code")
 
 	mine("~/tools/claude")
 	for script, why := range map[string]string{
@@ -153,9 +153,9 @@ func TestStatusOfAToolThatDoesNotWork(t *testing.T) {
 	} {
 		w.program(tool, script)
 		out := w.command("status")
-		has(t, out, "Claude       "+why, "1. Find out what is wrong with Claude's tool. Try: ~/tools/claude auth status")
-		hasNot(t, out, "Sign in to Claude")
-		hasNot(t, w.command("setup"), "Sign in to Claude")
+		has(t, out, "Claude Code       "+why, "1. Find out what is wrong with Claude Code's tool. Try: ~/tools/claude auth status")
+		hasNot(t, out, "Sign in to Claude Code")
+		hasNot(t, w.command("setup"), "Sign in to Claude Code")
 	}
 	w.put(tool, "#!/nowhere/node\n")
 	has(t, w.command("status"), "it does not run: fork/exec ~/tools/claude: no such file or directory")
@@ -163,8 +163,8 @@ func TestStatusOfAToolThatDoesNotWork(t *testing.T) {
 	// The person does not use it, so there is nothing to do about it.
 	w.config("tiles = [\"antigravity\"]\n")
 	out = w.command("status")
-	has(t, out, "ChatGPT      signed out", fine)
-	hasNot(t, w.command("setup"), "[y/N] Sign", "Sign in to ChatGPT")
+	has(t, out, "Codex      signed out", fine)
+	hasNot(t, w.command("setup"), "[y/N] Sign", "Sign in to Codex")
 }
 
 // Work that is left in a copy is counted, but the project is not named.
@@ -179,12 +179,12 @@ func TestStatusCountsCopies(t *testing.T) {
 	one := func() {
 		t.Helper()
 		out := w.command("status")
-		has(t, out, "Copies       1 kept from earlier sessions", "potluck clean")
+		has(t, out, "Copies       1 kept from earlier sessions", "borderline clean")
 		hasNot(t, out, "my-app", w.home)
 	}
 	one()
 
-	files, _ := filepath.Glob(filepath.Join(w.home, ".local/share/potluck/sessions/*.json"))
+	files, _ := filepath.Glob(filepath.Join(w.home, ".local/share/borderline/sessions/*.json"))
 	if len(files) != 1 {
 		t.Fatalf("%v", files)
 	}
@@ -202,7 +202,7 @@ func TestStatusCountsCopies(t *testing.T) {
 	// Its copy is still there when the session can't be read.
 	w.put(files[0], "{ half")
 	one()
-	has(t, w.command("status"), "Saved sessions that can't be read: 1. potluck sessions names them.")
+	has(t, w.command("status"), "Saved sessions that can't be read: 1. borderline sessions names them.")
 }
 
 func TestStatusOnOmarchy(t *testing.T) {
@@ -211,22 +211,22 @@ func TestStatusOnOmarchy(t *testing.T) {
 	w.put(menu, "{ broken")
 	out := w.command("status")
 	has(t, out, "Omarchy      4.6.3, without a menu entry and a shortcut\n",
-		"1. Look at why potluck setup can't add a menu entry: ~/.config/omarchy/extensions/omarchy-menu.jsonc can't be read as it is: ",
-		"2. Look at why potluck setup can't add a shortcut: open ~/.config/hypr/bindings.lua: no such file")
+		"1. Look at why borderline setup can't add a menu entry: ~/.config/omarchy/extensions/omarchy-menu.jsonc can't be read as it is: ",
+		"2. Look at why borderline setup can't add a shortcut: open ~/.config/hypr/bindings.lua: no such file")
 	hasNot(t, out, w.home, "Get a")
 
 	w.put(menu, "{}\n")
 	w.put(keys, "return {}\n")
 	out = w.command("status")
-	has(t, out, "1. Look at why potluck setup can't add a shortcut: ~/.config/hypr/bindings.lua ends with a return", "2. Get a menu entry: potluck setup")
+	has(t, out, "1. Look at why borderline setup can't add a shortcut: ~/.config/hypr/bindings.lua ends with a return", "2. Get a menu entry: borderline setup")
 
 	w.put(keys, "")
-	has(t, w.command("status"), "1. Get a menu entry and a shortcut: potluck setup")
+	has(t, w.command("status"), "1. Get a menu entry and a shortcut: borderline setup")
 	w.commandIn("y\ny\n", "setup")
 	has(t, w.command("status"), "Omarchy      4.6.3, with a menu entry and the shortcut SUPER+CTRL+P\n", fine)
 
 	// Someone can bind it in a way of their own.
-	w.put(keys, "o.bind(mine, \"Potluck\", \"omarchy-launch-or-focus-tui potluck\")\n")
+	w.put(keys, "o.bind(mine, \"Border-line\", \"omarchy-launch-or-focus-tui borderline\")\n")
 	has(t, w.command("status"), "with a menu entry and a shortcut\n", fine)
 	has(t, w.command("setup"), "There is already a shortcut.\n")
 }
@@ -234,15 +234,15 @@ func TestStatusOnOmarchy(t *testing.T) {
 // Setup asks only for what is missing, so it can be run again.
 func TestSetupStepByStep(t *testing.T) {
 	w := newWorld(t, "FAKE_SIGNED_OUT=1").project().installed().withoutSettings()
-	settings := filepath.Join(w.home, ".config", "potluck", "config.toml")
+	settings := filepath.Join(w.home, ".config", "borderline", "config.toml")
 	out := w.commandIn("n\n\nn\n", "setup")
-	has(t, out, "Sign in to Claude now?", "Sign in to ChatGPT now?", "Make a settings file", "What is left to do:\n  1. Sign in to Claude: potluck login claude\n  2. Sign in to ChatGPT")
+	has(t, out, "Sign in to Claude Code now?", "Sign in to Codex now?", "Make a settings file", "What is left to do:\n  1. Sign in to Claude Code: borderline login claude\n  2. Sign in to Codex")
 	if _, err := os.Stat(settings); err == nil || strings.Contains(out, "Signing in") {
 		t.Errorf("it did something after a no:\n%s", out)
 	}
 
 	out = w.commandIn("y\ny\ny\n", "setup")
-	has(t, out, "Claude: opening its own sign-in.", "ChatGPT: opening its own sign-in.", "Done: ~/.config/potluck/config.toml", ready)
+	has(t, out, "Claude Code: opening its own sign-in.", "Codex: opening its own sign-in.", "Done: ~/.config/borderline/config.toml", ready)
 	if w.read(settings) != config.Sample {
 		t.Errorf("%s", w.read(settings))
 	}
@@ -261,17 +261,17 @@ func TestSetupGoesOn(t *testing.T) {
 	w.put(menu, "{ broken")
 	w.put(keys, "")
 	out := w.commandIn("y\ny\ny\n", "setup")
-	has(t, out, "the sign-in did not work for Claude", "Signing in with the stand-in",
+	has(t, out, "the sign-in did not work for Claude Code", "Signing in with the stand-in",
 		"No menu entry was added: ~/.config/omarchy/extensions/omarchy-menu.jsonc can't be read", "Add the shortcut SUPER + CTRL + P? [y/N] Done.",
-		"What is left to do:\n  1. Look at why potluck setup can't add a menu entry", "Sign in to Claude: potluck login claude\n", "potluck: not every step worked, see above")
+		"What is left to do:\n  1. Look at why borderline setup can't add a menu entry", "Sign in to Claude Code: borderline login claude\n", "borderline: not every step worked, see above")
 
 	// The settings file is the last step. Its folder leads nowhere here.
 	w = newWorldIn(t).project().installed().withoutSettings()
-	if err := os.Symlink("/nowhere/potluck", filepath.Join(w.home, ".config", "potluck")); err != nil {
+	if err := os.Symlink("/nowhere/borderline", filepath.Join(w.home, ".config", "borderline")); err != nil {
 		t.Fatal(err)
 	}
 	out = w.commandIn("y\n", "setup")
-	has(t, out, "No settings file was made: ", "potluck: not every step worked, see above")
+	has(t, out, "No settings file was made: ", "borderline: not every step worked, see above")
 	hasNot(t, out, "All is ready", w.home)
 }
 
@@ -281,7 +281,7 @@ func TestSetupWithoutAHome(t *testing.T) {
 	for _, home := range []string{"HOME=", "HOME=relative"} {
 		for _, command := range []string{"status", "setup"} {
 			out := w.with(home, command)
-			has(t, out, "potluck: there is no home folder")
+			has(t, out, "borderline: there is no home folder")
 			hasNot(t, out, "[y/N]", "mistake")
 		}
 	}
@@ -298,24 +298,24 @@ echo "the browser is open"
 sleep 600`)
 	w.config("[tools.claude]\ncommand = \"~/slow-claude\"\n")
 	s := w.run(200, 50, "setup")
-	s.wait("Sign in to Claude now?")
+	s.wait("Sign in to Claude Code now?")
 	s.say("y")
 	s.wait("the browser is open")
 	s.Press("ctrl+c")
-	s.wait("did not finish", "Sign in to ChatGPT now?")
+	s.wait("did not finish", "Sign in to Codex now?")
 	s.say("n")
-	has(t, s.ended(), "What is left to do:", "potluck: not every step worked, see above")
+	has(t, s.ended(), "What is left to do:", "borderline: not every step worked, see above")
 	w.noneLeft()
 
 	// At a question of its own it ends the setup.
 	s = w.run(200, 50, "setup")
-	s.wait("Sign in to Claude now?")
+	s.wait("Sign in to Claude Code now?")
 	s.Press("ctrl+c")
-	hasNot(t, s.ended(), "ChatGPT now?")
+	hasNot(t, s.ended(), "Codex now?")
 }
 
-// Ctrl+C while Potluck still waits for a tool ends that too, and what it has
-// started.
+// Ctrl+C while Border-line still waits for a tool ends that too, and what it
+// has started.
 func TestCheckIsCutShort(t *testing.T) {
 	w := newWorld(t).project().installed()
 	w.program(filepath.Join(w.home, "slow-claude"), `echo here >> "$FAKE_LOG/asked"
@@ -331,7 +331,7 @@ exit 1`)
 	}
 }
 
-// Nobody would see the answer any more when Potluck was killed.
+// Nobody would see the answer any more when Border-line was killed.
 func TestCheckIsKilled(t *testing.T) {
 	w := newWorld(t).project().installed()
 	w.program(filepath.Join(w.home, "slow-claude"), `echo here >> "$FAKE_LOG/asked"
@@ -377,8 +377,8 @@ echo "the answer"`)
 	}
 }
 
-// When Omarchy does not list its shortcuts, Potluck can't find a free one. That
-// does not matter once it has one.
+// When Omarchy does not list its shortcuts, Border-line can't find a free one.
+// That does not matter once it has one.
 func TestSetupWithoutAListOfShortcuts(t *testing.T) {
 	w := newWorld(t).project().installed()
 	_, keys := w.omarchy()
@@ -388,16 +388,16 @@ func TestSetupWithoutAListOfShortcuts(t *testing.T) {
 	w.first(filepath.Dir(list))
 	out := w.commandIn("y\nn\n", "setup")
 	has(t, out, "No shortcut was added: Omarchy did not list its shortcuts: omarchy: no list\n",
-		"1. Look at why potluck setup can't add a shortcut: Omarchy did not list its shortcuts: omarchy: no list\n", "not every step worked")
+		"1. Look at why borderline setup can't add a shortcut: Omarchy did not list its shortcuts: omarchy: no list\n", "not every step worked")
 	hasNot(t, out, "Get a shortcut")
 
-	w.put(keys, `o.bind("SUPER + CTRL + P", "Potluck", "omarchy-launch-or-focus-tui potluck")`+"\n")
+	w.put(keys, `o.bind("SUPER + CTRL + P", "Border-line", "omarchy-launch-or-focus-tui borderline")`+"\n")
 	out = w.commandIn("n\n", "setup")
 	has(t, out, "There is already the shortcut SUPER+CTRL+P.", ready)
 	hasNot(t, out, "not every step worked")
 }
 
-// What someone types while Potluck still looks around is no answer to a
+// What someone types while Border-line still looks around is no answer to a
 // question that is not on the screen yet.
 func TestSetupTakesNoEarlyAnswers(t *testing.T) {
 	w := newWorld(t, "FAKE_SIGNED_OUT=1").project().installed()
@@ -410,9 +410,9 @@ exit 1`)
 	s.say("yes")
 	s.wait("yes\nyes")
 	w.put(filepath.Join(w.log, "go"), "")
-	s.wait("Sign in to Claude now?")
+	s.wait("Sign in to Claude Code now?")
 	s.say("n")
-	s.wait("Sign in to ChatGPT now?")
+	s.wait("Sign in to Codex now?")
 	s.say("n")
 	hasNot(t, s.ended(), "opening its own sign-in")
 }

@@ -49,14 +49,14 @@ func TestNotifications(t *testing.T) {
 		told(want)
 		s.T.Focus(true)
 	}
-	away("says state=blocked:kind=permission:message=secret", "-p|--app-name|Potluck|-u|normal|Antigravity needs you|It asks for permission · my-app")
-	away("says state=done", "-r|7|-p|--app-name|Potluck|-u|normal|Antigravity is done|Its turn is over · my-app")
+	away("says state=blocked:kind=permission:message=secret", "-p|--app-name|Border-line|-u|normal|Antigravity needs you|It asks for permission · my-app")
+	away("says state=done", "-r|7|-p|--app-name|Border-line|-u|normal|Antigravity is done|Its turn is over · my-app")
 	s.gone("Antigravity needs you")
 	s.leader("1")
 	s.say("wait " + filepath.Join(w.log, "go"))
 	s.wait("I wait for it.")
 	s.leader("3")
-	away("write "+filepath.Join(w.log, "go"), "|Claude is done|Its turn is over · my-app")
+	away("write "+filepath.Join(w.log, "go"), "|Claude Code is done|Its turn is over · my-app")
 	if n := w.sent("news"); strings.Contains(n, "secret") {
 		t.Errorf("what the tool works on is in a notification: %s", n)
 	}
@@ -79,11 +79,11 @@ func TestReportsEnd(t *testing.T) {
 	typed("says state=idle")
 	s.wait("ready")
 	s.leader("v")
-	s.wait("built-in view", "Claude ›")
+	s.wait("built-in view", "Claude Code ›")
 	s.say("slow")
 	s.wait("Working on it.")
 	s.leader("v")
-	s.wait("Claude is still working. Stop it first with Ctrl+] s.")
+	s.wait("Claude Code is still working. Stop it first with Ctrl+] s.")
 	s.Press("esc")
 	s.wait("Stopped.")
 	s.leader("v")
@@ -104,15 +104,15 @@ func TestReportsEnd(t *testing.T) {
 		told(want)
 		s.T.Focus(true)
 	}
-	away("bell", "|Claude needs you|It rang · my-app")
+	away("bell", "|Claude Code needs you|It rang · my-app")
 	typed("says state=working")
-	away("bell and says state=blocked", "|Claude needs you|It waits for you · my-app")
+	away("bell and says state=blocked", "|Claude Code needs you|It waits for you · my-app")
 	if n := strings.Count(w.sent("news"), "It rang"); n != 1 {
 		t.Errorf("it rang %d times:\n%s", n, w.sent("news"))
 	}
 	typed("says state=working")
 	s.wait("working │")
-	away("break", "|Claude has stopped|Its tool has ended · my-app")
+	away("break", "|Claude Code has stopped|Its tool has ended · my-app")
 	s.wait("stopped")
 	s.gone("working │")
 	s.leader("q")
@@ -140,7 +140,7 @@ exec '`+filepath.Join(faketest.Tools(t), "codex")+`' "$@"`)
 	echo "$n" >> "$FAKE_LOG/rang"
 done
 until [ -e "$FAKE_LOG/end" ]; do sleep 0.05; done`)
-	w.config(allThree + "[tools.chatgpt]\ncommand = \"~/codex\"\n[tools.antigravity]\ncommand = \"~/agy\"\n")
+	w.config(allThree + "[tools.codex]\ncommand = \"~/codex\"\n[tools.antigravity]\ncommand = \"~/agy\"\n")
 	do := func(name string) { w.put(filepath.Join(w.log, name), "") }
 	rang := func(n int) {
 		t.Helper()
@@ -150,7 +150,7 @@ until [ -e "$FAKE_LOG/end" ]; do sleep 0.05; done`)
 		}
 	}
 	s := w.open(200, 50)
-	s.wait("Enter opens ChatGPT's own sign-in", "its own CLI")
+	s.wait("Enter opens Codex's own sign-in", "its own CLI")
 	s.leader("2")
 	do("ring 1")
 	s.wait("Ring 1.", "Antigravity needs you")

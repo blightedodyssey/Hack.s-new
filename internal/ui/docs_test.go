@@ -31,8 +31,8 @@ func TestExplained(t *testing.T) {
 	}
 }
 
-// Only Claude's auto mode asks a reviewer about everything. ChatGPT's edits files
-// and runs commands without one, so nothing may promise that for all.
+// Only Claude Code's auto mode asks a reviewer about everything. Codex's edits
+// files and runs commands without one, so nothing may promise that for all.
 func TestNobodyIsPromisedAReviewer(t *testing.T) {
 	for _, x := range actions {
 		if x.name == "mode" && (!strings.Contains(x.about, "auto") || strings.Contains(x.about, "reviewer")) {

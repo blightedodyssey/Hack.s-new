@@ -85,8 +85,8 @@ func (a *App) give(p *pane, m message) tea.Cmd {
 }
 
 // submitAll sends to every built-in view. A tool's own CLI never gets
-// anything from Potluck, so for those the text goes to the clipboard and the
-// person pastes it.
+// anything from Border-line, so for those the text goes to the clipboard and
+// the person pastes it.
 func (a *App) submitAll(text string) tea.Cmd {
 	if text == "" {
 		return nil
@@ -161,7 +161,7 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 		a.flash(p.Name + " is not running.")
 		return nil
 	}
-	// It is told to stop whatever Potluck believes it is doing.
+	// It is told to stop whatever Border-line believes it is doing.
 	switch {
 	case p.state == working:
 		if p.stopAt.IsZero() {
@@ -334,7 +334,7 @@ func (p *pane) startOver() {
 
 func (a *App) switchView(p *pane) tea.Cmd {
 	if p.Start == nil {
-		a.flash(p.Name + " only runs in its own CLI. Potluck never drives it.")
+		a.flash(p.Name + " only runs in its own CLI. Border-line never drives it.")
 		return nil
 	}
 	if p.state == waiting || p.state == held {
@@ -490,7 +490,7 @@ func (a *App) quitSmall() tea.Cmd {
 	return nil
 }
 
-// foldersMsg brings the projects Potluck knows of.
+// foldersMsg brings the projects Border-line knows of.
 type foldersMsg struct {
 	d     *dialog
 	known []choice

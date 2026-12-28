@@ -445,7 +445,7 @@ func (r repo) store(texts map[string]string) (map[string]string, error) {
 	if len(texts) == 0 {
 		return nil, nil
 	}
-	dir, err := os.MkdirTemp("", "potluck-lines-*")
+	dir, err := os.MkdirTemp("", "borderline-lines-*")
 	if err != nil {
 		return nil, err
 	}

@@ -138,7 +138,7 @@ func TestCopyIsLookedAt(t *testing.T) {
 	if b.mayStart(b.panes[0]) || b.mayStart(b.panes[1]) {
 		t.Fatal("it starts without a question")
 	}
-	b.shows("starts the server a: claude", "starts the server a: chatgpt")
+	b.shows("starts the server a: claude", "starts the server a: codex")
 	b.later(answer.Pause)
 	b.keys("enter")
 	for _, p := range b.panes {

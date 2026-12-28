@@ -26,7 +26,7 @@ type File struct {
 	Says []string // see Says. Empty for a script that lies elsewhere in the project
 }
 
-// most is how many files are looked at. Potluck looks before every prompt.
+// most is how many files are looked at. Border-line looks before every prompt.
 const most = 5000
 
 // ErrTooMany says that a folder holds more than Look goes through.

@@ -21,13 +21,13 @@ func TestSharedServersReachTheAgents(t *testing.T) {
 		all := strings.Split(strings.TrimSpace(strings.ReplaceAll(w.sent(name+".args"), "auth status\n", "")), "\n")
 		return all[len(all)-1]
 	}
-	in := filepath.Join(w.home, ".local/share/potluck/servers")
+	in := filepath.Join(w.home, ".local/share/borderline/servers")
 	claude := `--mcp-config={"mcpServers":{"notes":{"args":["-C","` + in + `","notes-server","--help"]`
 	codex := `mcp_servers.notes={command="notes-server",args=["--help"],cwd="` + in + `"`
 	// Each agent works in a copy, and still has the servers of the project.
 	s := w.open(200, 50)
 	s.wait("ready", "Each agent has its own copy", "The shared MCP server other is left out", "Antigravity CLI (stand-in)")
-	until(t, "Claude and ChatGPT to start with it", func() bool {
+	until(t, "Claude Code and Codex to start with it", func() bool {
 		return strings.Contains(args("claude"), claude) && strings.Contains(args("codex"), codex)
 	})
 	// In its own CLI there is no conversation to say it in.
@@ -43,10 +43,10 @@ func TestSharedServersReachTheAgents(t *testing.T) {
 	}
 	s.leader("v")
 	s.gone("Claude Code (stand-in)")
-	until(t, "Claude to start without it", func() bool { return !strings.Contains(args("claude"), "mcp") })
-	w.put(filepath.Join(w.home, ".config/potluck/mcp.json"), "{")
+	until(t, "Claude Code to start without it", func() bool { return !strings.Contains(args("claude"), "mcp") })
+	w.put(filepath.Join(w.home, ".config/borderline/mcp.json"), "{")
 	s.leader("v")
-	s.wait("Claude Code (stand-in)", "Claude starts without the shared MCP servers")
+	s.wait("Claude Code (stand-in)", "Claude Code starts without the shared MCP servers")
 	s.answer("")
 	s.gone("Before you go on")
 	s.quit()
@@ -87,7 +87,7 @@ func TestAChangedSkillIsSaid(t *testing.T) {
 	s.wait("Antigravity CLI (stand-in)")
 	s.quit()
 	// When it can't be told, that is no reason to say nothing.
-	w.put(filepath.Join(w.home, ".local/share/potluck/skills.json"), "{")
+	w.put(filepath.Join(w.home, ".local/share/borderline/skills.json"), "{")
 	s = w.run(200, 50, "antigravity")
 	s.wait("Start the agents anyway?", "It can't be told whether someone changed the shared skills.")
 	s.Press("enter")

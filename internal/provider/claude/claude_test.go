@@ -45,7 +45,7 @@ func (r run) read(t *testing.T, name string) string {
 }
 
 // got waits until the stand-in was sent something. It writes that down a
-// moment after Potluck sent it.
+// moment after Border-line sent it.
 func (r run) got(t *testing.T, text string) {
 	t.Helper()
 	for limit := time.Now().Add(10 * time.Second); !strings.Contains(r.read(t, "claude.in"), text); time.Sleep(5 * time.Millisecond) {
@@ -197,7 +197,7 @@ func TestModeThatChangedByItself(t *testing.T) {
 	// the mode that the person chose is not forgotten.
 	r = open(t, provider.Options{})
 	faketest.Next[provider.Limits](t, r) // two requests so far
-	_ = r.Send(status+`"acceptEdits"}`+"\n"+`{"type":"control_response","response":{"subtype":"error","request_id":"potluck-3","error":"no"}}`+
+	_ = r.Send(status+`"acceptEdits"}`+"\n"+`{"type":"control_response","response":{"subtype":"error","request_id":"borderline-3","error":"no"}}`+
 		"\n"+`{"type":"system","subtype":"status","permissionMode":"acceptEdits"}`, "")
 
 	ev = until(r, "acceptEdits")
@@ -304,8 +304,8 @@ func TestOddMessages(t *testing.T) {
 	r.got(t, "does not support this request")
 }
 
-// Potluck has no place for what an MCP server wants from the person, and says
-// so to both.
+// Border-line has no place for what an MCP server wants from the person, and
+// says so to both.
 func TestForms(t *testing.T) {
 	r := open(t, provider.Options{})
 	for prompt, notice := range map[string]string{
@@ -379,8 +379,8 @@ func TestServersThatDidNotStart(t *testing.T) {
 		}
 	}
 	want := []string{
-		"The MCP server far needs a sign-in, in Claude's own CLI with /mcp, so Claude goes on without it.",
-		"The MCP server gone did not start, so Claude goes on without it.",
+		"The MCP server far needs a sign-in, in Claude Code's own CLI with /mcp, so Claude Code goes on without it.",
+		"The MCP server gone did not start, so Claude Code goes on without it.",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("%q", got)

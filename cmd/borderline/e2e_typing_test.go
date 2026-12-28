@@ -11,7 +11,7 @@ import (
 // Antigravity writes down each byte it gets.
 
 // leave quits. A CLI that drew something a moment ago counts as working, and
-// then Potluck asks first.
+// then Border-line asks first.
 func (s screen) leave() {
 	s.w.t.Helper()
 	s.leader("q")
@@ -67,10 +67,10 @@ func TestTheMouseReachesOnlyTheFocusedCLI(t *testing.T) {
 	}
 	typed := "mouse\r"
 	s.leader("1")
-	s.wait("Claude ›")
+	s.wait("Claude Code ›")
 	s.Wheel(x, y, true)
 	s.Wheel(x, y, false)
-	fx, fy, _ := s.Find("✻ Claude")
+	fx, fy, _ := s.Find("✻ Claude Code")
 	s.Drag(fx, fy, x, y) // over the tile, with the button held down
 	s.Click(x, y)        // chooses the tile, and does nothing in it
 	s.wait("You are typing in the tile")

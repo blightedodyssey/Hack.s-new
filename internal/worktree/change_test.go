@@ -149,7 +149,7 @@ func TestWorkIsEverythingSinceTheStart(t *testing.T) {
 	t.Parallel()
 	root := project(t)
 	put(t, root, "mine.txt", "not committed\n")
-	from, to := create(t, root, "claude"), create(t, root, "chatgpt")
+	from, to := create(t, root, "claude"), create(t, root, "codex")
 	for _, n := range []string{"first", "second", "third"} {
 		put(t, from.Path, n+".txt", n+"\n")
 		if n != "third" {
@@ -420,7 +420,7 @@ func TestEditWithTheOldTime(t *testing.T) {
 	}
 }
 
-// Potluck can be started from a git hook or a shell with settings for git.
+// Border-line can be started from a git hook or a shell with settings for git.
 func TestVariablesDoNotMatter(t *testing.T) {
 	root := project(t, ".gitattributes", "a.txt filter=x\n")
 	mark := filepath.Join(t.TempDir(), "ran")
@@ -457,10 +457,10 @@ func TestVariablesDoNotMatter(t *testing.T) {
 	}
 }
 
-// Ctrl+C in the terminal goes to every program in Potluck's group, and git must
-// finish what it is doing. A program that git starts could also ask something on
-// the terminal, in the middle of the window. In a session of its own, git has
-// no terminal.
+// Ctrl+C in the terminal goes to every program in Border-line's group, and git
+// must finish what it is doing. A program that git starts could also ask
+// something on the terminal, in the middle of the window. In a session of its
+// own, git has no terminal.
 func TestGitHasItsOwnSession(t *testing.T) {
 	t.Parallel()
 	root := project(t)
@@ -473,7 +473,7 @@ func TestGitHasItsOwnSession(t *testing.T) {
 	}
 	group, session, _ := strings.Cut(strings.TrimSpace(get(t, "/", mark)), " ")
 	if group == "" || group != session || group == strconv.Itoa(syscall.Getpgrp()) {
-		t.Errorf("git runs in the group %q of the session %q, and Potluck in the group %d", group, session, syscall.Getpgrp())
+		t.Errorf("git runs in the group %q of the session %q, and Border-line in the group %d", group, session, syscall.Getpgrp())
 	}
 }
 

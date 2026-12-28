@@ -72,7 +72,7 @@ func set(spots []spot, trees []worktree.Tree, moving bool) {
 // that out of the person's folder again. The agent can go on meanwhile: its
 // copy stays as it is.
 func (a *App) undo(p *pane) tea.Cmd {
-	if a.tooEarly(p) || a.moving() || a.noCopy(p, "so Potluck can't take its changes out.") {
+	if a.tooEarly(p) || a.moving() || a.noCopy(p, "so Border-line can't take its changes out.") {
 		return nil
 	}
 	d := a.look(p, "Take "+p.Name+"'s last changes back out of "+textsafe.Line(config.Short(p.tree.Root))+"?")
@@ -99,7 +99,7 @@ func (a *App) onLast(m lastMsg) {
 		a.found(m.d, dialog{body: a.para("The last changes could not be read: " + m.err.Error())})
 		return
 	case m.last.Empty():
-		a.found(m.d, dialog{body: a.para("There is no change of " + p.Name + "'s that Potluck can take back out. That only works until it gets a new copy.")})
+		a.found(m.d, dialog{body: a.para("There is no change of " + p.Name + "'s that Border-line can take back out. That only works until it gets a new copy.")})
 		return
 	}
 	color := a.theme.Muted

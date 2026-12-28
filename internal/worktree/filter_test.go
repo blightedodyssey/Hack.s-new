@@ -25,7 +25,7 @@ func touch(t *testing.T, dir string) {
 
 // The settings of a project can name a program that is itself in the project.
 // In a copy that is the agent's version, and it must never run: not when
-// Potluck looks at the copy, and not on the way into the person's folder.
+// Border-line looks at the copy, and not on the way into the person's folder.
 func TestProgramsOfTheAgentDoNotRun(t *testing.T) {
 	t.Parallel()
 	root := project(t, "tools/run.sh", "cat\n", "z.up", "one\ntwo\n",
@@ -42,7 +42,7 @@ func TestProgramsOfTheAgentDoNotRun(t *testing.T) {
 		run(t, root, "config", kv[0], kv[1])
 	}
 	put(t, root, "a.eq", "one\n")
-	tr, other := create(t, root, "claude"), create(t, root, "chatgpt")
+	tr, other := create(t, root, "claude"), create(t, root, "codex")
 	mark := filepath.Join(t.TempDir(), "ran")
 	bad := "echo \"$PWD\" >> '" + mark + "'; cat\n"
 	put(t, tr.Path, "tools/run.sh", bad)
@@ -205,7 +205,7 @@ func TestWhatAFilterLeavesOutIsWork(t *testing.T) {
 // a copy has the real files.
 func TestLargeFiles(t *testing.T) {
 	bin := t.TempDir()
-	put(t, bin, "git-lfs", "#!/bin/sh\nPOTLUCK_TEST_LFS='"+t.TempDir()+"' exec '"+os.Args[0]+"' \"$@\"\n")
+	put(t, bin, "git-lfs", "#!/bin/sh\nBORDERLINE_TEST_LFS='"+t.TempDir()+"' exec '"+os.Args[0]+"' \"$@\"\n")
 	_ = os.Chmod(filepath.Join(bin, "git-lfs"), 0o755)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	for _, long := range []bool{false, true} {

@@ -32,8 +32,8 @@ const (
 
 func b(c string, x, y, w, h int) Block { return Block{x * 2, y, w * 2, h, Hex(c)} }
 
-// clayPot is a flowerpot with a sprout. It is Potluck's own character, so it
-// must not look like the mascot or logo of one of the tools.
+// clayPot is a flowerpot with a sprout. It is Border-line's own character, so
+// it must not look like the mascot or logo of one of the tools.
 func clayPot() Art {
 	clay, rim, foot := Hex("#d97757"), Hex("#e8916f"), Hex("#b85d3f")
 	leaf, shade, eye := Hex("#9dbb74"), Hex("#7d9a58"), Hex("#211f1c")
@@ -50,7 +50,7 @@ func clayPot() Art {
 // ClayPotSmall is the same pot in three cells, for a window without room for it.
 const ClayPotSmall = "▜█▛"
 
-func chatgptMascot() Art {
+func codexMascot() Art {
 	w, s := "#f3f5f4", "#c4cbc8"
 	return Art{
 		Blocks: []Block{

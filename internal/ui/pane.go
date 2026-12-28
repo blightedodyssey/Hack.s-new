@@ -707,7 +707,8 @@ func (a *App) unqueue(p *pane) {
 	a.giveBack(p, strings.Join(text, "\n\n"), apart)
 }
 
-// noLonger says that work was taken off a message. whose is such as "Claude's".
+// noLonger says that work was taken off a message. whose is such as "Claude
+// Code's".
 func noLonger(whose string) string {
 	return whose + " work is no longer attached to your message. Hand it over again if it should go along."
 }

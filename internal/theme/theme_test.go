@@ -34,7 +34,7 @@ func TestOmarchyTheme(t *testing.T) {
 		if th.Bg != Hex("#1a1b26") || th.Text != Hex("#a9b1d6") || th.Accent == nil || th.Bad == nil || th.Good == nil || th.Warn == nil {
 			t.Errorf("%q: %+v", text, th)
 		}
-		for _, k := range []string{"claude", "chatgpt", "antigravity", "nobody"} {
+		for _, k := range []string{"claude", "codex", "antigravity", "nobody"} {
 			p := th.Pane(k, k)
 			for i, c := range p.ANSI {
 				if c == nil {
@@ -113,7 +113,7 @@ color15 = "#acb0d0"
 		if th.Bad != Hex("#f7768e") || th.Good != Hex("#9ece6a") || th.Warn != Hex("#e0af68") || th.Accent != Hex("#7aa2f7") {
 			t.Errorf("%v %v %v %v", th.Bad, th.Good, th.Warn, th.Accent)
 		}
-		for key, want := range map[string]string{"claude": c.claude, "chatgpt": "#9ece6a", "antigravity": "#7aa2f7"} {
+		for key, want := range map[string]string{"claude": c.claude, "codex": "#9ece6a", "antigravity": "#7aa2f7"} {
 			p := th.Pane(key, "")
 			if p.Accent != Hex(want) {
 				t.Errorf("%s has the accent %v", key, p.Accent)
@@ -135,7 +135,7 @@ color15 = "#acb0d0"
 func TestALookIsFilledIn(t *testing.T) {
 	th := Warm()
 	th.Panes["plain"] = Pane{Bg: Hex("#102030"), Greeting: "Hi."}
-	for _, key := range []string{"claude", "chatgpt", "antigravity", "plain", "nobody"} {
+	for _, key := range []string{"claude", "codex", "antigravity", "plain", "nobody"} {
 		p := th.Pane(key, "Some Name")
 		v := reflect.ValueOf(p)
 		for i := range v.NumField() {

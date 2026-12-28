@@ -25,7 +25,7 @@ type Pane struct {
 	Touches []color.Color
 	Mascot  Art
 	// Omarchy names the color of an Omarchy theme that stands for this agent
-	// when Potluck follows that theme, such as "green".
+	// when Border-line follows that theme, such as "green".
 	Omarchy string
 	// ANSI is the 16-color palette given to a real CLI in this pane, so
 	// anything it draws with the terminal's own colors matches the pane.
@@ -82,7 +82,7 @@ func Warm() Theme {
 	}
 	t.Panes = map[string]Pane{
 		"claude": {
-			Name: "Claude", Glyph: "✻", Greeting: "What are we making?",
+			Name: "Claude Code", Glyph: "✻", Greeting: "What are we making?",
 			Omarchy: "orange",
 			Bg:      Hex("#2b2723"), BgHi: Hex("#38322c"), Edge: Hex("#5a4a40"),
 			Text: Hex("#f4efe4"), Muted: Hex("#bcab9b"), Accent: Hex("#e58c6d"),
@@ -91,13 +91,13 @@ func Warm() Theme {
 			ANSI: palette("#2b2723", "#e58a7b", "#a3b88c", "#e3b866", "#8fb4cf", "#c9a0b8", "#94bdb0", "#d9cfc0",
 				"#7d6f63", "#f0a596", "#bccfa6", "#f0cd87", "#adcbe0", "#dcb9cd", "#b1d3c8", "#f4efe4"),
 		},
-		"chatgpt": {
-			Name: "ChatGPT", Glyph: "●", Greeting: "Ready when you are.",
+		"codex": {
+			Name: "Codex", Glyph: "●", Greeting: "Ready when you are.",
 			Omarchy: "green",
 			Bg:      Hex("#141515"), BgHi: Hex("#212424"), Edge: Hex("#3d4240"),
 			Text: Hex("#f3f5f4"), Muted: Hex("#a9b0ad"), Accent: Hex("#3fd0a4"),
 			Touches: []color.Color{Hex("#3fd0a4"), Hex("#f3f5f4"), Hex("#c4cbc8")},
-			Mascot:  chatgptMascot(),
+			Mascot:  codexMascot(),
 			ANSI: palette("#141515", "#f08a80", "#3fd0a4", "#e6c46a", "#7fb3e6", "#c3a3e0", "#6fd3d0", "#c4cbc8",
 				"#6c7471", "#f7aaa2", "#7ce3c3", "#f0d68f", "#a6cbf0", "#d7c0ec", "#9be5e2", "#f3f5f4"),
 		},

@@ -84,11 +84,11 @@ func rulesFor(m provider.Mode) rules {
 // person's own Codex config can add them to every workspace-write sandbox.
 var closed = []string{"-c", "sandbox_workspace_write.network_access=false", "-c", "sandbox_workspace_write.writable_roots=[]"}
 
-// trust tells Codex what the person said to Potluck about the folder. A folder
-// that is not trusted gets no .codex settings, and its AGENTS.md is left out too.
-// Without this, Codex in auto would write into the person's own settings that it
-// trusts the project for good. It also goes by the folders above in the same
-// repository and by the repository that a copy belongs to.
+// trust tells Codex what the person said to Border-line about the folder. A
+// folder that is not trusted gets no .codex settings, and its AGENTS.md is left
+// out too. Without this, Codex in auto would write into the person's own
+// settings that it trusts the project for good. It also goes by the folders
+// above in the same repository and by the repository that a copy belongs to.
 func trust(dir string, limited bool) []string {
 	level := "trusted"
 	if limited {
@@ -439,7 +439,7 @@ func (s *Session) guard(thread, turn string, prompt []any) {
 	}
 	s.p.Emit(provider.ModeChanged{Mode: provider.Auto})
 	if prompt == nil {
-		s.p.Emit(provider.Notice{Text: "ChatGPT went on by itself, and still in auto. It was stopped. From your next message on it asks first."})
+		s.p.Emit(provider.Notice{Text: "Codex went on by itself, and still in auto. It was stopped. From your next message on it asks first."})
 	}
 	_ = s.stop(thread, turn)
 }
@@ -457,11 +457,11 @@ func (s *Session) resend(interrupted bool) bool {
 	lost := s.outdated() != ""
 	s.mu.Unlock()
 	if lost {
-		s.p.Emit(provider.Notice{Text: "ChatGPT may still have been in auto when your message came, so it was stopped. Send your message again."})
+		s.p.Emit(provider.Notice{Text: "Codex may still have been in auto when your message came, so it was stopped. Send your message again."})
 		return false
 	}
 	s.p.Emit(provider.ModeChanged{Mode: mode})
-	s.p.Emit(provider.Notice{Text: "ChatGPT may still have been in auto when your message came. It was stopped, and your message was sent again."})
+	s.p.Emit(provider.Notice{Text: "Codex may still have been in auto when your message came. It was stopped, and your message was sent again."})
 	_ = s.prompt(prompt)
 	return true
 }
@@ -528,9 +528,9 @@ func (s *Session) Interrupt() error {
 func (s *Session) outdated() string {
 	switch {
 	case s.loose && s.mode == provider.Ask:
-		return "ChatGPT was started again, so that its helpers ask first too."
+		return "Codex was started again, so that its helpers ask first too."
 	case len(s.turns) == 0 && s.outlived():
-		return "ChatGPT was started again to end the commands it was running."
+		return "Codex was started again to end the commands it was running."
 	}
 	return ""
 }
@@ -602,7 +602,7 @@ func (s *Session) SetModel(m string) error {
 	s.mu.Unlock()
 	s.p.Emit(provider.ModelChanged{Model: m})
 	if busy {
-		s.p.Emit(provider.Notice{Text: "ChatGPT uses this model from your next message on."})
+		s.p.Emit(provider.Notice{Text: "Codex uses this model from your next message on."})
 	}
 	return nil
 }
@@ -621,9 +621,9 @@ func (s *Session) SetMode(m provider.Mode) error {
 			s.p.Emit(provider.ModeChanged{Mode: m})
 		}
 	case m == provider.Ask:
-		s.p.Emit(provider.Notice{Text: "ChatGPT keeps working in auto until this turn ends. Press Esc to stop it now."})
+		s.p.Emit(provider.Notice{Text: "Codex keeps working in auto until this turn ends. Press Esc to stop it now."})
 	default:
-		s.p.Emit(provider.Notice{Text: "ChatGPT keeps asking until this turn ends. Auto begins with your next message."})
+		s.p.Emit(provider.Notice{Text: "Codex keeps asking until this turn ends. Auto begins with your next message."})
 	}
 	return nil
 }

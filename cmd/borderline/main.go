@@ -1,5 +1,5 @@
-// Command potluck shows Claude, ChatGPT and Antigravity side by side in one
-// terminal window, each running through its own official tool.
+// Command borderline shows Claude Code, Codex and Antigravity side by side in
+// one terminal window, each running through its own official tool.
 package main
 
 import (
@@ -29,11 +29,11 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
-const usage = `%[3]s shows Claude, ChatGPT and Antigravity side by side.
+const usage = `%[3]s shows Claude Code, Codex and Antigravity side by side.
 
   %[1]s [folder]              open the tiles in a folder (default: this one)
                                 In a git project each agent gets its own copy
-  %[1]s claude [folder]       open one agent; also chatgpt, antigravity
+  %[1]s claude [folder]       open one agent; also codex, antigravity
                                 It works directly in the folder, without a copy
   %[1]s resume [id] [folder]  open the last session of this folder, or a given
                                 one, with the folder if you moved the project
@@ -428,7 +428,8 @@ func command(cfg config.Config, ag agents.Agent, args []string) *exec.Cmd {
 	return cmd
 }
 
-// sign runs an agent's own sign-in or sign-out. Potluck takes no part in it.
+// sign runs an agent's own sign-in or sign-out. Border-line takes no part in
+// it.
 func sign(cfg config.Config, what string, args []string) error {
 	var todo []agents.Agent
 	switch {

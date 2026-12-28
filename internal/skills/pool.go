@@ -56,7 +56,7 @@ func seen(name string) claude {
 		return broken
 	}
 	// Another link to the shared one will do, but not one the other way round,
-	// from the set to Claude's own.
+	// from the set to Claude Code's own.
 	_, err := os.Readlink(shared)
 	if same(ClaudeDir(), Pool()) || err != nil && same(at, shared) {
 		return linked
@@ -64,7 +64,7 @@ func seen(name string) claude {
 	return own
 }
 
-// Own is where Claude has a skill of its own with this name, or "".
+// Own is where Claude Code has a skill of its own with this name, or "".
 func Own(name string) string {
 	if seen(name) != own {
 		return ""
@@ -72,7 +72,7 @@ func Own(name string) string {
 	return filepath.Join(ClaudeDir(), name)
 }
 
-// manifest says which skills Potluck installed, and what they were.
+// manifest says which skills Border-line installed, and what they were.
 type manifest map[string]record
 
 type record struct {
@@ -177,18 +177,18 @@ func measure(dir string) (now string, compiled []string) {
 type Plan struct {
 	*Skill
 	Same     bool   // it is installed already, just like this
-	Replaces bool   // an older one of Potluck's is moved away
+	Replaces bool   // an older one of Border-line's is moved away
 	Edited   bool   // and somebody changed that one after it was added
-	Link     bool   // Claude gets a link
-	Moves    string // what Claude has there now, which is moved away for it
+	Link     bool   // Claude Code gets a link
+	Moves    string // what Claude Code has there now, which is moved away for it
 
 	from string
 }
 
 // Prepare checks whether a skill from a folder can be added, or a starter
-// where from is "". It never takes the place of something Potluck did not put
-// there, except when the person shares just that, or when it took the place of
-// Potluck's link.
+// where from is "". It never takes the place of something Border-line did not
+// put there, except when the person shares just that, or when it took the place
+// of Border-line's link.
 func Prepare(s *Skill, from string) (*Plan, error) {
 	m, err := load()
 	if err != nil {
@@ -218,7 +218,7 @@ func Prepare(s *Skill, from string) (*Plan, error) {
 	case own:
 		p.Link, p.Moves = true, filepath.Join(ClaudeDir(), s.Name)
 		if !ours && (from == "" || !same(p.Moves, from)) {
-			return nil, fmt.Errorf("Claude already has another skill %s in %s. Rename one of them first", s.Name, config.Short(ClaudeDir()))
+			return nil, fmt.Errorf("Claude Code already has another skill %s in %s. Rename one of them first", s.Name, config.Short(ClaudeDir()))
 		}
 	}
 	return p, nil
@@ -272,12 +272,12 @@ func (p *Plan) apply() (old []string, err error) {
 		old = append(old, to)
 	}
 	if err != nil {
-		err = fmt.Errorf("ChatGPT and Antigravity have %s now, but Claude does not: %w", p.Name, err)
+		err = fmt.Errorf("Codex and Antigravity have %s now, but Claude Code does not: %w", p.Name, err)
 	}
 	return old, err
 }
 
-// link shows the skill to Claude, and returns where what was there went.
+// link shows the skill to Claude Code, and returns where what was there went.
 func (p *Plan) link() (old string, err error) {
 	if err := makeDir(ClaudeDir()); err != nil {
 		return "", err
@@ -342,8 +342,8 @@ const unfinished = "." + brand.Name + "-skill-"
 // used or is on another disk, it is made in the set.
 func build(pool string, files []File) (string, error) {
 	places := []string{filepath.Dir(pool), pool}
-	// What is there already is from a Potluck that was killed, because of the
-	// lock.
+	// What is there already is from a Border-line that was killed, because of
+	// the lock.
 	for _, dir := range places {
 		left, _ := os.ReadDir(dir)
 		for _, d := range left {
@@ -396,7 +396,7 @@ func write(dir string, files []File) error {
 // Tests put others in their place.
 var rename, removeAll, copyAll = os.Rename, os.RemoveAll, copyTree
 
-// moveAway takes a skill away from the agents and keeps it in Potluck's own
+// moveAway takes a skill away from the agents and keeps it in Border-line's own
 // folder. It can fail and still return a place. Then all of the skill is there,
 // and a part of it still where it was.
 func moveAway(from string) (string, error) {
@@ -484,8 +484,8 @@ func copyFile(from, to string, perm fs.FileMode) error {
 	return errors.Join(err, w.Close())
 }
 
-// Remove takes a skill out that Potluck added, with Claude's link to it. The
-// folder is moved to where it returns.
+// Remove takes a skill out that Border-line added, with Claude Code's link to
+// it. The folder is moved to where it returns.
 func Remove(name string) (old string, err error) {
 	err = config.Locked(func() error {
 		old, err = remove(name)
@@ -522,15 +522,15 @@ func remove(name string) (old string, err error) {
 // Entry is one skill as the agents see it.
 type Entry struct {
 	Name, Description string
-	Ours              bool // added by Potluck
-	Gone              bool // added by Potluck, but not there any more
+	Ours              bool // added by Border-line
+	Gone              bool // added by Border-line, but not there any more
 	Changed           bool // not what it was when it was added
-	Swapped           bool // Claude sees something else in place of the link it had
-	Claude            bool // Claude sees one with this name too
+	Swapped           bool // Claude Code sees something else in place of the link it had
+	Claude            bool // Claude Code sees one with this name too
 	Tokens            int  // roughly what listing it costs a session
 }
 
-// List is every skill in the set, and those Potluck added that are gone. It
+// List is every skill in the set, and those Border-line added that are gone. It
 // throws away what Python compiled.
 func List() ([]Entry, error) { return list(onDisk) }
 

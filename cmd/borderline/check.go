@@ -48,9 +48,9 @@ func (f *finding) does(line, todo string) {
 	}
 }
 
-// status shows what Potluck needs and what of it is there. It changes nothing.
-// It names no projects, and writes the home folder as ~, so it can be shown to
-// others.
+// status shows what Border-line needs and what of it is there. It changes
+// nothing. It names no projects, and writes the home folder as ~, so it can be
+// shown to others.
 func status(out io.Writer) {
 	cfg, err := readSettings()
 	found := look(cfg, err)
@@ -258,7 +258,7 @@ func bindingEdit() (*edit.Edit, string, error) {
 }
 
 // shortcut names a shortcut that is there. The person can have written it in a
-// way that Potluck can't read.
+// way that Border-line can't read.
 func shortcut(key string) string {
 	if key == "" {
 		return "a shortcut"
@@ -284,7 +284,7 @@ func repositories(f *finding) {
 	}
 }
 
-// checkTool checks one agent. Of a tool that Potluck must not drive it only
+// checkTool checks one agent. Of a tool that Border-line must not drive it only
 // looks whether it is there.
 func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 	set := cfg.Tools[ag.Key].Command
