@@ -442,12 +442,13 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 		p.note = textsafe.Line(e.Text)
 	case provider.Ready:
 		p.wasReady, p.latest = true, false
+		said := p.role == worker && p.detour == e.Detour // in the tile it comes from, and on the card
 		p.models, p.detour = e.Models, e.Detour
 		if e.Model != "" {
 			p.model = e.Model
 		}
-		if p.detour.To != "" {
-			p.sayOnce("What you write here goes to " + p.detour.To + " and not to " + p.Maker + ", because of " + p.detour.From + ". So another model may answer here, and your plan may not be used.")
+		if p.detour.To != "" && !said {
+			p.sayOnce("What you write here goes to " + p.detour.To + " and not straight to " + p.Maker + ", because of " + p.detour.From + ". harness can't see what happens there. Another model may answer, and your plan may not be used.")
 		}
 		if p.state == starting {
 			p.state = ready

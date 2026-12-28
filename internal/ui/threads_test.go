@@ -279,7 +279,7 @@ func TestThreadsFromStartToReport(t *testing.T) {
 	if opts := b.opts[o.sess.(*puppet)]; !strings.Contains(opts.Brief, "You are the orchestrator") || opts.Dir != b.dir {
 		t.Errorf("the orchestrator began with %+v", opts)
 	}
-	has(t, b.told(t1), "You are thread t1 “Write more notes”", "The orchestrator gave you the task", "Add a line to notes.txt.")
+	has(t, b.told(t1), "You are thread t1 “Write more notes”", "The orchestrator gave you the task", "Where the task says "+b.dir+", it means your copy.", "Add a line to notes.txt.")
 	b.shows("t1 Write more notes", "t2 Check the spelling", "thinking")
 	b.say(o, provider.TurnEnded{})
 

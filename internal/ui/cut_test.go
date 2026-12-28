@@ -916,12 +916,14 @@ func TestRequestsThatGoElsewhere(t *testing.T) {
 		b.say(p, provider.Ready{Models: claudes, Model: "main", Detour: detour})
 	}
 	b.goTo(o)
-	b.reads("What you write here goes to localhost:20128 and not to Anthropic, because of ANTHROPIC_BASE_URL in ~/.claude/settings.json. So another model may answer here, and your plan may not be used.")
-	n := 0
-	for _, e := range o.log {
-		n += strings.Count(e.Text, "What you write here goes to")
+	b.reads("What you write here goes to localhost:20128 and not straight to Anthropic, because of ANTHROPIC_BASE_URL in ~/.claude/settings.json. harness can't see what happens there. Another model may answer, and your plan may not be used.")
+	says := func(p *pane) (n int) {
+		for _, e := range p.log {
+			n += strings.Count(e.Text, "What you write here goes to")
+		}
+		return n
 	}
-	if n != 1 {
+	if n := says(o); n != 1 {
 		t.Errorf("it says so %d times", n)
 	}
 	b.reads("main, through localhost:20128")
@@ -936,8 +938,18 @@ func TestRequestsThatGoElsewhere(t *testing.T) {
 	b.call(o, "start_threads", one("Improve them", "haiku"))
 	b.reads("Start 1 thread?", "Claude, haiku, through localhost:20128")
 	b.answer(o, "y")
-	if t1 := b.pane("t1"); t1.detour != detour {
+	t1 := b.pane("t1")
+	if t1.detour != detour {
 		t.Errorf("the thread knows %+v", t1.detour)
+	}
+	// The card said it already. Only something else is news.
+	b.say(t1, provider.Ready{Models: claudes, Model: "haiku", Detour: detour})
+	if n := says(t1); n != 0 {
+		t.Errorf("the thread says it %d times more", n)
+	}
+	b.say(t1, provider.Ready{Models: claudes, Model: "haiku", Detour: provider.Detour{To: "localhost:1", From: "somewhere"}})
+	if n := says(t1); n != 1 {
+		t.Errorf("the thread says something new %d times", n)
 	}
 	// It may still be the plan that pays, so its limit holds as ever.
 	b.say(o, provider.TurnEnded{})

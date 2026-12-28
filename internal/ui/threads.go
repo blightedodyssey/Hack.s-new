@@ -139,7 +139,7 @@ How to work:
 - Only start_threads starts work. Threads that you list in an answer don't exist. When the person wants something done and the plan is clear, call it at once. Don't ask whether or when to start, because harness shows the person each start and asks for their yes.
 - Hand out work first, and read little. The person waits while you read, and the threads read the project themselves. When the person says who should do what, start those threads right away. Otherwise one look at the list of files and at two or three of them is enough to split up the work. Finding the cause of a fault, or how something works, is work for a thread. harness cuts in when you only read.
 - When you don't know what the person wants, ask in one line instead of reading. Ask too when a decision is theirs.
-- Each thread is an agent with its own copy of the project. It knows nothing but the task you write, so say what the goal is, what to leave alone, how to check the work, and what to report. What you don't know yet, tell it to find out.
+- Each thread is an agent with its own copy of the project. It knows nothing but the task you write, and its copy is in another folder. So name files by their place in the project, never with the path above. Say what the goal is, what to leave alone, how to check the work, and what to report. What you don't know yet, tell it to find out.
 - Threads that work at the same time must not change the same files. When one builds on another, wait for the first report, then start the next one with files_from.
 - Use the smaller models for simple work. read_thread without a thread lists the models and how much of each plan is used up.
 - After you started threads, tell the person in a line or two what you started, and end your turn. Reports come to you as messages. Never wait or check in a loop.
@@ -614,7 +614,7 @@ func (a *App) launch(p *pane, id string, want []wish) tea.Cmd {
 			th.depth = p.th.depth + 1
 		}
 		t := a.newWorker(w.lead, w.model, th)
-		t.queue = []message{t.assignment()}
+		t.queue = []message{a.assignment(t)}
 		said = append(said, fmt.Sprintf("%s on %s", t.title(), cmp.Or(w.model, w.lead.Name)))
 	}
 	a.saver.put(a.snapshot())
@@ -622,12 +622,12 @@ func (a *App) launch(p *pane, id string, want []wish) tea.Cmd {
 }
 
 // assignment is the first message to a thread.
-func (t *pane) assignment() message {
+func (a *App) assignment(t *pane) message {
 	by := t.th.by.title()
 	return message{
 		from: t.th.by, task: true, shown: "Task from " + by + ":\n" + t.th.task,
 		others: "You are thread " + t.title() + " in harness, a window where one person works with several agents. " +
-			upper(by) + " gave you the task below. You work in your own copy of the project, so nobody else changes your files. Do only this task. " +
+			upper(by) + " gave you the task below. You work in your own copy of the project, so nobody else changes your files. It is the folder you are in. Where the task says " + a.dir + ", it means your copy. Do only this task. " +
 			"When you are done, your last message goes back as your report: say what you did, how you checked it, and what is still open or uncertain. " +
 			"The person can read along and write to you too.\n\n# Task\n\n" + t.th.task,
 		text: "Begin with this task.",
@@ -1292,7 +1292,7 @@ func (a *App) restoreThread(t session.Tile) int {
 	n, _ := strconv.Atoi(strings.TrimPrefix(x.ID, "t"))
 	a.made = max(a.made, n)
 	if !x.Begun {
-		p.queue = []message{p.assignment()}
+		p.queue = []message{a.assignment(p)}
 	}
 	if x.Stopped {
 		p.rest = stopped
