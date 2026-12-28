@@ -83,6 +83,7 @@ This is a prototype. [orchestrator.md](orchestrator.md) says how it is used.
 ## The copies
 
 - A copy starts from the project as it is, with uncommitted edits. `worktree.Start` writes those into a commit that no branch points to.
+- git has no lock for its list of copies. A command that goes through the list fails when another one is just adding or removing an entry. So such a command runs while `repo.list` holds the project's `.git` folder, also between two harnesses. The files of a copy are written after that, because it can take long.
 - `Changes` is everything since the last keep, `Work` everything since the copy was made. Both store the files in git. `Waiting` only counts what `Changes` would bring, stores nothing, and is what the window asks after every turn.
 - `Give` is `Put` into another agent's copy, with a note (`Tree.Given`) of what that work was. When the project has that work as well, `Changes` compares with it instead of `Base`. Otherwise a file that the second agent put back as it was would look untouched, and the first version would stay in the project.
 - `Put` merges a change with the person's files as they are now, prepares every new file in a folder beside them, and moves them into place by renaming. It writes all or nothing.

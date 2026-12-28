@@ -312,6 +312,15 @@ func (t Tree) discard() error {
 	if err != nil {
 		return err
 	}
+	if err := t.forget(r, known); err != nil {
+		return err
+	}
+	return t.removeFolder()
+}
+
+// forget takes the copy out of git's list, and deletes its branch.
+func (t Tree) forget(r repo, known bool) error {
+	defer r.list()()
 	if known {
 		// Twice, because git locks a copy until it is finished. This takes out
 		// only this one. git worktree prune would also take out copies of the
@@ -334,7 +343,7 @@ func (t Tree) discard() error {
 			return err
 		}
 	}
-	return t.removeFolder()
+	return nil
 }
 
 // aside is the name of the copy's folder while it is deleted.
