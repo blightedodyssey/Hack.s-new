@@ -1,0 +1,3 @@
+module noteindex
+
+go 1.24

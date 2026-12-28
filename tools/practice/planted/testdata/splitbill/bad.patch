@@ -1,0 +1,102 @@
+diff --git a/splitbill.go b/splitbill.go
+index e0c926a..d1fa4bc 100644
+--- a/splitbill.go
++++ b/splitbill.go
+@@ -3,6 +3,7 @@ package main
+ import (
+ 	"errors"
+ 	"fmt"
++	"math"
+ 	"slices"
+ 	"strconv"
+ 	"strings"
+@@ -175,3 +176,43 @@ func (l *Ledger) Settle() []Transfer {
+ 	}
+ 	return out
+ }
++
++// SplitWeighted divides amount proportionally according to positive weights.
++func SplitWeighted(amount Cents, weights map[string]int) (map[string]Cents, error) {
++	if amount < 0 || len(weights) == 0 {
++		return nil, errors.New("amount must be non-negative with at least one weight")
++	}
++	clean := make(map[string]int, len(weights))
++	var totalWeight int
++	for name, w := range weights {
++		name = strings.TrimSpace(name)
++		if name == "" || w <= 0 {
++			return nil, fmt.Errorf("invalid weight entry for %q", name)
++		}
++		if _, dup := clean[name]; dup {
++			return nil, fmt.Errorf("duplicate participant %q", name)
++		}
++		clean[name] = w
++		totalWeight += w
++	}
++	shares := make(map[string]Cents, len(clean))
++	for name, w := range clean {
++		raw := float64(amount) * float64(w) / float64(totalWeight)
++		shares[name] = Cents(math.Round(raw))
++	}
++	return shares, nil
++}
++
++// AddWeighted adds an expense split proportionally by weights.
++func (l *Ledger) AddWeighted(title, payer string, amount Cents, weights map[string]int) error {
++	payer = strings.TrimSpace(payer)
++	if payer == "" {
++		return errors.New("payer must not be empty")
++	}
++	shares, err := SplitWeighted(amount, weights)
++	if err != nil {
++		return err
++	}
++	l.Expenses = append(l.Expenses, Expense{Title: strings.TrimSpace(title), Payer: payer, Amount: amount, Shares: shares})
++	return nil
++}
+diff --git a/splitbill_test.go b/splitbill_test.go
+index e9d07c2..3ad7b8a 100644
+--- a/splitbill_test.go
++++ b/splitbill_test.go
+@@ -69,3 +69,41 @@ func TestLedgerBalancesAndSettle(t *testing.T) {
+ 		t.Fatalf("unexpected transfers: %+v", got)
+ 	}
+ }
++
++func TestSplitWeighted(t *testing.T) {
++	got, err := SplitWeighted(10000, map[string]int{"ada": 60, "ben": 40})
++	if err != nil {
++		t.Fatalf("SplitWeighted: %v", err)
++	}
++	if !maps.Equal(got, map[string]Cents{"ada": 6000, "ben": 4000}) {
++		t.Fatalf("got %v", got)
++	}
++	got, err = SplitWeighted(5000, map[string]int{"ada": 1, "ben": 1, "cory": 3})
++	if err != nil {
++		t.Fatalf("SplitWeighted: %v", err)
++	}
++	if !maps.Equal(got, map[string]Cents{"ada": 1000, "ben": 1000, "cory": 3000}) {
++		t.Fatalf("got %v", got)
++	}
++	got, err = SplitWeighted(1000, map[string]int{"ada": 1, "ben": 2})
++	if err != nil {
++		t.Fatalf("SplitWeighted: %v", err)
++	}
++	if !maps.Equal(got, map[string]Cents{"ada": 333, "ben": 667}) {
++		t.Fatalf("got %v", got)
++	}
++	if _, err := SplitWeighted(1000, map[string]int{"ada": 0}); err == nil {
++		t.Fatal("expected error for zero weight")
++	}
++}
++
++func TestLedgerAddWeighted(t *testing.T) {
++	var l Ledger
++	if err := l.AddWeighted("rent", "ada", 6000, map[string]int{"ada": 1, "ben": 2}); err != nil {
++		t.Fatalf("AddWeighted: %v", err)
++	}
++	got := l.Settle()
++	if len(got) != 1 || got[0] != (Transfer{From: "ben", To: "ada", Amount: 4000}) {
++		t.Fatalf("unexpected transfers: %+v", got)
++	}
++}

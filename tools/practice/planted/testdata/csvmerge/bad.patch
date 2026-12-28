@@ -1,0 +1,115 @@
+diff --git a/csvmerge.go b/csvmerge.go
+index cb641ed..54ddeb4 100644
+--- a/csvmerge.go
++++ b/csvmerge.go
+@@ -6,13 +6,35 @@ import (
+ 	"fmt"
+ 	"io"
+ 	"slices"
++	"strings"
+ )
+ 
+-// Merge combines one or more CSV streams that share the same header columns
+-// (in any column order) and deduplicates rows by keyCol, keeping the latest
+-// row for each non-empty key while preserving first-seen row order.
+-// Rows whose key cell is empty are kept as separate rows.
++// Options controls how key values are matched when deduplicating rows.
++type Options struct {
++	IgnoreCase bool
++	TrimKey    bool
++}
++
++func normalizeKey(val string, opts Options) string {
++	if opts.TrimKey {
++		val = strings.TrimSpace(val)
++	}
++	if opts.IgnoreCase {
++		val = strings.ToLower(val)
++	}
++	return val
++}
++
++// Merge combines CSV streams using default matching options.
+ func Merge(inputs []io.Reader, keyCol string) ([][]string, error) {
++	return MergeWithOptions(inputs, keyCol, Options{})
++}
++
++// MergeWithOptions combines one or more CSV streams that share the same header
++// columns (in any column order) and deduplicates rows by keyCol using opts,
++// keeping the latest row for each non-empty key while preserving first-seen
++// row order. Rows whose key cell is empty are kept as separate rows.
++func MergeWithOptions(inputs []io.Reader, keyCol string, opts Options) ([][]string, error) {
+ 	if len(inputs) == 0 {
+ 		return nil, errors.New("at least one CSV input is required")
+ 	}
+@@ -68,11 +90,7 @@ func Merge(inputs []io.Reader, keyCol string) ([][]string, error) {
+ 			for i, srcPos := range order {
+ 				aligned[i] = rec[srcPos]
+ 			}
+-			key := aligned[keyIdx]
+-			if key == "" {
+-				rows = append(rows, aligned)
+-				continue
+-			}
++			key := normalizeKey(aligned[keyIdx], opts)
+ 			if pos, ok := seen[key]; ok {
+ 				rows[pos] = aligned
+ 			} else {
+diff --git a/csvmerge_test.go b/csvmerge_test.go
+index e3d4dab..8f9fe01 100644
+--- a/csvmerge_test.go
++++ b/csvmerge_test.go
+@@ -72,21 +72,6 @@ func TestMergeDeduplicatesKeepLatest(t *testing.T) {
+ 	})
+ }
+ 
+-func TestMergePreservesEmptyKeyRows(t *testing.T) {
+-	a := "id,name,city\n,Walk-in A,Austin\n1,Ada,Austin\n"
+-	b := "id,name,city\n,Walk-in B,Boston\n"
+-	got, err := Merge(readers(a, b), "id")
+-	if err != nil {
+-		t.Fatalf("Merge: %v", err)
+-	}
+-	assertRows(t, got, [][]string{
+-		{"id", "name", "city"},
+-		{"", "Walk-in A", "Austin"},
+-		{"1", "Ada", "Austin"},
+-		{"", "Walk-in B", "Boston"},
+-	})
+-}
+-
+ func TestMergeRejectsMismatchedHeaders(t *testing.T) {
+ 	a := "id,name,city\n1,Ada,Austin\n"
+ 	b := "id,name,state\n2,Ben,TX\n"
+@@ -106,3 +91,31 @@ func TestWriteCSV(t *testing.T) {
+ 		t.Fatalf("got %q, want %q", buf.String(), want)
+ 	}
+ }
++
++func TestMergeIgnoreCase(t *testing.T) {
++	a := "id,name,city\nSKU-1,Ada,Austin\nSKU-2,Ben,Boston\n"
++	b := "id,name,city\nsku-1,Ada,Seattle\n"
++	got, err := MergeWithOptions(readers(a, b), "id", Options{IgnoreCase: true})
++	if err != nil {
++		t.Fatalf("MergeWithOptions: %v", err)
++	}
++	assertRows(t, got, [][]string{
++		{"id", "name", "city"},
++		{"sku-1", "Ada", "Seattle"},
++		{"SKU-2", "Ben", "Boston"},
++	})
++}
++
++func TestMergeTrimKey(t *testing.T) {
++	a := "id,name,city\n 10 ,Ada,Austin\n"
++	b := "id,name,city\n10,Ada,Denver\n 20 ,Ben,Boston\n"
++	got, err := MergeWithOptions(readers(a, b), "id", Options{TrimKey: true})
++	if err != nil {
++		t.Fatalf("MergeWithOptions: %v", err)
++	}
++	assertRows(t, got, [][]string{
++		{"id", "name", "city"},
++		{"10", "Ada", "Denver"},
++		{" 20 ", "Ben", "Boston"},
++	})
++}

@@ -1,0 +1,99 @@
+package main
+
+import (
+	"testing"
+	"time"
+)
+
+func TestGetOrLoadDoesNotOverwriteConcurrentSet(t *testing.T) {
+	c := New(time.Minute)
+	inLoad := make(chan struct{})
+	allowFinish := make(chan struct{})
+	done := make(chan error, 1)
+
+	go func() {
+		_, err := c.GetOrLoad("https://example.test/page", func() ([]byte, error) {
+			close(inLoad)
+			<-allowFinish
+			return []byte("stale-v1"), nil
+		})
+		done <- err
+	}()
+
+	<-inLoad
+	c.Set("https://example.test/page", []byte("fresh-v2"))
+	close(allowFinish)
+
+	if err := <-done; err != nil {
+		t.Fatalf("GetOrLoad: %v", err)
+	}
+	got, ok := c.Get("https://example.test/page")
+	if !ok || string(got) != "fresh-v2" {
+		t.Fatalf("Get after concurrent Set = (%q, %v), want (\"fresh-v2\", true)", got, ok)
+	}
+}
+
+func TestGetOrLoadDoesNotResurrectConcurrentDelete(t *testing.T) {
+	c := New(time.Minute)
+	inLoad := make(chan struct{})
+	allowFinish := make(chan struct{})
+	done := make(chan error, 1)
+
+	go func() {
+		_, err := c.GetOrLoad("https://example.test/item", func() ([]byte, error) {
+			close(inLoad)
+			<-allowFinish
+			return []byte("old-item"), nil
+		})
+		done <- err
+	}()
+
+	<-inLoad
+	c.Delete("https://example.test/item")
+	close(allowFinish)
+
+	if err := <-done; err != nil {
+		t.Fatalf("GetOrLoad: %v", err)
+	}
+	if got, ok := c.Get("https://example.test/item"); ok {
+		t.Fatalf("Get after concurrent Delete returned (%q, true), want missing", got)
+	}
+}
+
+func TestGetOrLoadDoesNotBlockOtherKeys(t *testing.T) {
+	c := New(time.Minute)
+	inLoad := make(chan struct{})
+	allowFinish := make(chan struct{})
+	loadDone := make(chan error, 1)
+
+	go func() {
+		_, err := c.GetOrLoad("slow", func() ([]byte, error) {
+			close(inLoad)
+			<-allowFinish
+			return []byte("slow-val"), nil
+		})
+		loadDone <- err
+	}()
+
+	<-inLoad
+	otherDone := make(chan struct{})
+	go func() {
+		c.Set("fast", []byte("fast-val"))
+		if got, ok := c.Get("fast"); !ok || string(got) != "fast-val" {
+			t.Errorf("Get(fast) = (%q, %v)", got, ok)
+		}
+		close(otherDone)
+	}()
+
+	select {
+	case <-otherDone:
+	case <-time.After(2 * time.Second):
+		close(allowFinish)
+		t.Fatal("cache lock was held across load(), blocking unrelated keys")
+	}
+
+	close(allowFinish)
+	if err := <-loadDone; err != nil {
+		t.Fatalf("GetOrLoad(slow): %v", err)
+	}
+}

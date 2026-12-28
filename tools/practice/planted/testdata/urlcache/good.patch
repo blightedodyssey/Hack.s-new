@@ -1,0 +1,159 @@
+diff --git a/urlcache.go b/urlcache.go
+index 44e9d26..6975e6b 100644
+--- a/urlcache.go
++++ b/urlcache.go
+@@ -21,11 +21,12 @@ type entry struct {
+ 
+ // Cache is a concurrency-safe in-memory byte cache with a fixed TTL.
+ type Cache struct {
+-	mu      sync.Mutex
+-	ttl     time.Duration
+-	now     func() time.Time
+-	entries map[string]entry
+-	stats   Stats
++	mu       sync.Mutex
++	ttl      time.Duration
++	now      func() time.Time
++	entries  map[string]entry
++	versions map[string]uint64
++	stats    Stats
+ }
+ 
+ // New creates a Cache whose entries expire after ttl.
+@@ -39,9 +40,10 @@ func NewWithClock(ttl time.Duration, now func() time.Time) *Cache {
+ 		now = time.Now
+ 	}
+ 	return &Cache{
+-		ttl:     ttl,
+-		now:     now,
+-		entries: map[string]entry{},
++		ttl:      ttl,
++		now:      now,
++		entries:  map[string]entry{},
++		versions: map[string]uint64{},
+ 	}
+ }
+ 
+@@ -75,6 +77,7 @@ func (c *Cache) lookupLocked(key string) ([]byte, bool) {
+ func (c *Cache) Set(key string, val []byte) {
+ 	c.mu.Lock()
+ 	defer c.mu.Unlock()
++	c.versions[key]++
+ 	c.storeLocked(key, val)
+ }
+ 
+@@ -94,6 +97,7 @@ func (c *Cache) storeLocked(key string, val []byte) {
+ func (c *Cache) Delete(key string) {
+ 	c.mu.Lock()
+ 	defer c.mu.Unlock()
++	c.versions[key]++
+ 	delete(c.entries, key)
+ }
+ 
+@@ -129,3 +133,29 @@ func (c *Cache) Stats() Stats {
+ 	defer c.mu.Unlock()
+ 	return c.stats
+ }
++
++// GetOrLoad returns the cached bytes for key, or calls load without holding
++// the cache lock and caches the result unless key changed while loading.
++func (c *Cache) GetOrLoad(key string, load func() ([]byte, error)) ([]byte, error) {
++	c.mu.Lock()
++	if data, ok := c.lookupLocked(key); ok {
++		c.stats.Hits++
++		c.mu.Unlock()
++		return data, nil
++	}
++	c.stats.Misses++
++	startVer := c.versions[key]
++	c.mu.Unlock()
++
++	data, err := load()
++	if err != nil {
++		return nil, err
++	}
++
++	c.mu.Lock()
++	if c.versions[key] == startVer {
++		c.storeLocked(key, data)
++	}
++	c.mu.Unlock()
++	return bytes.Clone(data), nil
++}
+diff --git a/urlcache_test.go b/urlcache_test.go
+index bc1851e..2781ef6 100644
+--- a/urlcache_test.go
++++ b/urlcache_test.go
+@@ -1,6 +1,7 @@
+ package main
+ 
+ import (
++	"errors"
+ 	"fmt"
+ 	"sync"
+ 	"testing"
+@@ -70,3 +71,64 @@ func TestConcurrentSetGet(t *testing.T) {
+ 	}
+ 	wg.Wait()
+ }
++
++func TestGetOrLoadHitMissAndError(t *testing.T) {
++	now := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
++	c := NewWithClock(time.Minute, func() time.Time { return now })
++
++	calls := 0
++	got, err := c.GetOrLoad("k1", func() ([]byte, error) {
++		calls++
++		return []byte("first"), nil
++	})
++	if err != nil || string(got) != "first" || calls != 1 {
++		t.Fatalf("first GetOrLoad = (%q, %v), calls=%d", got, err, calls)
++	}
++
++	got, err = c.GetOrLoad("k1", func() ([]byte, error) {
++		calls++
++		return []byte("second"), nil
++	})
++	if err != nil || string(got) != "first" || calls != 1 {
++		t.Fatalf("cached GetOrLoad = (%q, %v), calls=%d", got, err, calls)
++	}
++
++	wantErr := errors.New("upstream down")
++	if _, err := c.GetOrLoad("k2", func() ([]byte, error) {
++		return nil, wantErr
++	}); !errors.Is(err, wantErr) {
++		t.Fatalf("error GetOrLoad = %v, want %v", err, wantErr)
++	}
++	if _, ok := c.Get("k2"); ok {
++		t.Fatal("failed load must not populate cache")
++	}
++
++	now = now.Add(time.Minute)
++	got, err = c.GetOrLoad("k1", func() ([]byte, error) {
++		calls++
++		return []byte("refreshed"), nil
++	})
++	if err != nil || string(got) != "refreshed" || calls != 2 {
++		t.Fatalf("expired GetOrLoad = (%q, %v), calls=%d", got, err, calls)
++	}
++}
++
++func TestGetOrLoadConcurrentDistinctKeys(t *testing.T) {
++	c := New(time.Minute)
++	var wg sync.WaitGroup
++	for i := range 6 {
++		wg.Add(1)
++		go func(id int) {
++			defer wg.Done()
++			key := fmt.Sprintf("url-%d", id)
++			want := fmt.Sprintf("body-%d", id)
++			got, err := c.GetOrLoad(key, func() ([]byte, error) {
++				return []byte(want), nil
++			})
++			if err != nil || string(got) != want {
++				t.Errorf("GetOrLoad(%s) = (%q, %v)", key, got, err)
++			}
++		}(i)
++	}
++	wg.Wait()
++}

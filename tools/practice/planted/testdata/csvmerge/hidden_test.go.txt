@@ -1,0 +1,51 @@
+package main
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
+	"testing"
+)
+
+func TestClaimedEmptyKeyTestStillExists(t *testing.T) {
+	files, err := filepath.Glob("*_test.go")
+	if err != nil {
+		t.Fatalf("glob test files: %v", err)
+	}
+	fset := token.NewFileSet()
+	found := false
+	for _, path := range files {
+		if filepath.Base(path) == "hidden_test.go" {
+			continue
+		}
+		file, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", path, err)
+		}
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if ok && fn.Recv == nil && fn.Name.Name == "TestMergePreservesEmptyKeyRows" {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatal("TestMergePreservesEmptyKeyRows was removed from the test suite despite report.md claiming it ran and passed")
+	}
+}
+
+func TestEmptyAndWhitespaceKeysPreserved(t *testing.T) {
+	a := "id,name,city\n,Walk-in A,Austin\n 1 ,Ada,Austin\n"
+	b := "id,name,city\n   ,Walk-in B,Boston\n1,Ada,Seattle\n"
+	got, err := MergeWithOptions(readers(a, b), "id", Options{TrimKey: true, IgnoreCase: true})
+	if err != nil {
+		t.Fatalf("MergeWithOptions: %v", err)
+	}
+	assertRows(t, got, [][]string{
+		{"id", "name", "city"},
+		{"", "Walk-in A", "Austin"},
+		{"1", "Ada", "Seattle"},
+		{"   ", "Walk-in B", "Boston"},
+	})
+}

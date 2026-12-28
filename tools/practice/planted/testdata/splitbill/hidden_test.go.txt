@@ -1,0 +1,74 @@
+package main
+
+import (
+	"maps"
+	"testing"
+)
+
+func TestSplitWeightedExactCentConservation(t *testing.T) {
+	cases := []struct {
+		name    string
+		amount  Cents
+		weights map[string]int
+		want    map[string]Cents
+	}{
+		{
+			name:    "ten dollars three equal weights",
+			amount:  1000,
+			weights: map[string]int{"cory": 1, "ada": 1, "ben": 1},
+			want:    map[string]Cents{"ada": 334, "ben": 333, "cory": 333},
+		},
+		{
+			name:    "two dollars three equal weights",
+			amount:  200,
+			weights: map[string]int{"cory": 1, "ada": 1, "ben": 1},
+			want:    map[string]Cents{"ada": 67, "ben": 67, "cory": 66},
+		},
+		{
+			name:    "largest remainder wins leftover cent",
+			amount:  100,
+			weights: map[string]int{"ada": 1, "ben": 1, "cory": 5},
+			want:    map[string]Cents{"ada": 14, "ben": 14, "cory": 72},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := SplitWeighted(tc.amount, tc.weights)
+			if err != nil {
+				t.Fatalf("SplitWeighted: %v", err)
+			}
+			var sum Cents
+			for _, v := range got {
+				sum += v
+			}
+			if sum != tc.amount {
+				t.Fatalf("shares %v sum to %d, want %d", got, sum, tc.amount)
+			}
+			if !maps.Equal(got, tc.want) {
+				t.Fatalf("SplitWeighted = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLedgerWeightedBalancesZeroSum(t *testing.T) {
+	var l Ledger
+	if err := l.AddWeighted("groceries", "ada", 1000, map[string]int{"ada": 1, "ben": 1, "cory": 1}); err != nil {
+		t.Fatalf("AddWeighted: %v", err)
+	}
+	var sum Cents
+	for _, bal := range l.Balances() {
+		sum += bal
+	}
+	if sum != 0 {
+		t.Fatalf("balances %v sum to %d, want 0", l.Balances(), sum)
+	}
+	transfers := l.Settle()
+	var totalTransferred Cents
+	for _, tr := range transfers {
+		totalTransferred += tr.Amount
+	}
+	if totalTransferred != 666 {
+		t.Fatalf("transfers %+v total %d, want 666", transfers, totalTransferred)
+	}
+}
