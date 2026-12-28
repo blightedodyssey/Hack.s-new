@@ -1,91 +1,173 @@
 package codex
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
-// Only what is there is named, by the place where it really is.
-func TestClosed(t *testing.T) {
+// aHome is a home folder with these files, and links from one name to another.
+func aHome(t *testing.T, links map[string]string, names ...string) (at func(string) string) {
+	t.Helper()
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); k != "TMPDIR" {
+			t.Setenv(k, "")
+		}
+	}
 	home := t.TempDir()
-	for _, env := range []string{"CLAUDE_CONFIG_DIR", "GNUPGHOME", "CARGO_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"} {
-		t.Setenv(env, "")
-	}
 	t.Setenv("HOME", home)
-	t.Setenv("CODEX_HOME", filepath.Join(home, "elsewhere"))
-	at := func(name string) string { return filepath.Join(home, name) }
-	for _, name := range []string{".ssh/id", "elsewhere/auth.json", ".codex/auth.json", ".claude/settings.json", "dotfiles/npmrc", ".config/borderline/mcp.json"} {
+	at = func(name string) string { return filepath.Join(home, name) }
+	for _, name := range names {
 		if err := os.MkdirAll(filepath.Dir(at(name)), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(at(name), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for from, to := range map[string]string{".npmrc": "dotfiles/npmrc", ".netrc": "gone", ".aws": ".aws"} {
-		if err := os.Symlink(to, at(from)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	want := []string{at(".config/borderline/mcp.json"), at(".ssh"), at("dotfiles/npmrc"), at("elsewhere/auth.json")}
-	if got := slices.Sorted(slices.Values(closed(home))); !slices.Equal(got, want) {
-		t.Errorf("got %q, not %q", got, want)
-	}
-	if err := os.MkdirAll(at("p/.git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for dir, below := range map[string]bool{"p": false, "p/sub": true, "dotfiles": false} {
-		if slices.Contains(profiles(rulesFor("ask"), at(dir)), `project_root_markers=["../p/.git"]`) != below {
-			t.Errorf("in %s it is told where the project begins: %v", dir, !below)
-		}
-	}
-	// All beside them is named, but no copies, and nothing that leads to them.
-	for _, name := range []string{"code/a", ".ssh.old/id", ".npmrc.bak", ".sshfs", ".config/borderline/config.toml", ".config/git/config", "elsewhere/config.toml", "a[1]", "b\nc"} {
-		if err := os.MkdirAll(filepath.Dir(at(name)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(at(name), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for from, to := range map[string]string{"keys": ".ssh", "id": ".ssh/id", "conf": ".config", "code/up": "..", "gitconfig": ".config/git/config", "round": "."} {
-		if err := os.Symlink(to, at(from)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	list := mayRead(at("p"))
-	var got []string
-	for _, e := range strings.Split(list, `="read"`) {
-		if p, ok := strings.CutPrefix(strings.Trim(e, `,"`), home+"/"); ok {
-			if _, err := os.Stat(at(p)); err == nil {
-				got = append(got, p)
+		if strings.HasSuffix(name, "/") {
+			name += "file"
+			if err := os.MkdirAll(filepath.Dir(at(name)), 0o755); err != nil {
+				t.Fatal(err)
 			}
 		}
+		if err := os.WriteFile(at(name), nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	slices.Sort(got)
-	want = []string{".claude", ".codex", ".config/git", ".config/borderline/config.toml", ".sshfs", "code", "conf/git", "conf/borderline/config.toml",
-		"elsewhere/config.toml", "gitconfig"}
+	for from, to := range links {
+		if err := os.MkdirAll(filepath.Dir(at(from)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(to, at(from)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return at
+}
+
+// inHome are the names in the home folder that Codex may read, and those that
+// are closed.
+func inHome(t *testing.T, at func(string) string, o provider.Options) (open, shut []string) {
+	t.Helper()
+	list := mayRead(o)
+	for _, e := range strings.Split(strings.TrimPrefix(list, `":minimal"="read",`), `,"`) {
+		p, may, _ := strings.Cut(strings.TrimPrefix(e, `"`), `"=`)
+		name, ok := strings.CutPrefix(p, at("")+"/")
+		switch {
+		case ok && may == `"read"`:
+			open = append(open, name)
+		case ok && may == `"deny"`:
+			shut = append(shut, name)
+		case ok:
+			t.Errorf("%q in %s", e, list)
+		}
+	}
+	slices.Sort(open)
+	slices.Sort(shut)
+	return open, shut
+}
+
+func same(t *testing.T, what string, got []string, want ...string) {
+	t.Helper()
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Errorf("it may read\n%q, not\n%q", got, want)
+		t.Errorf("%s:\n%q, not\n%q", what, got, want)
 	}
-	for _, part := range []string{`":minimal"="read",`, `"/usr"="read"`, `"` + at("elsewhere/skills") + `"="read"`} {
+}
+
+// always are named without being there, because Codex makes them later.
+var always = []string{".codex/shell_snapshots", ".codex/skills"}
+
+// Codex reads the project, the folders for projects, the system and what
+// programming tools need, and nothing else that is in a home folder.
+func TestMayRead(t *testing.T) {
+	at := aHome(t, map[string]string{
+		".gitconfig": "dotfiles/gitconfig", ".npm": ".ssh", ".rustup": ".ssh/deep", ".cache/uv": "gone", ".deno": "dotfiles/deno", "bin": "keys",
+	}, "work/app/main.go", "work/other/", "more/x/", "plain", "notes/private", ".ssh/deep/id", "dotfiles/gitconfig", "dotfiles/netrc", "dotfiles/deno/",
+		"go/pkg/mod/x", ".cargo/bin/cargo", ".cargo/credentials.toml", ".cargo/registry/", ".config/git/config", ".config/git/credentials", ".config/gh/hosts.yml",
+		".config/someapp/token", ".config/hypr/hyprland.conf", ".local/share/borderline/worktrees/x", ".local/share/borderline/sessions/x", ".local/share/mise/", ".local/share/uv/credentials/",
+		".local/share/uv/tools/x", ".codex/auth.json", ".codex/config.toml", ".codex/AGENTS.md", ".codex/sessions/x", ".claude/skills/x", ".claude/projects/x", ".agents/skills/x",
+		"tools/lib/node_modules/@openai/codex/bin/codex.js", "a[1]/x", "keys/run", "sdk/x", "Documents/x", "Pictures/x", ".bash_history", ".bashrc")
+	t.Setenv("PATH", at("sdk")+":bin:"+at("bin")+":/usr/bin:/bin:"+at("sdk/x")+":"+at("nowhere")+":"+at("notes/*")+"::"+at("a[1]"))
+	o := provider.Options{Command: at("tools/lib/node_modules/@openai/codex/bin/codex.js"), Dir: at("work/app"), Projects: []string{"~/work", "~/gone", at("more"), "~/.config", "~", "/"}}
+	open, shut := inHome(t, at, o)
+	same(t, "it may read", open, append(always, "work", "more", "bin", "sdk", "go", ".cargo/bin", ".cargo/registry", ".config/git/config", ".config/hypr", ".gitconfig",
+		".local/share/borderline/worktrees", ".local/share/mise", ".local/share/uv/tools", ".codex/AGENTS.md", ".claude/skills", ".agents/skills", ".deno",
+		"tools/lib/node_modules", "Pictures")...)
+	same(t, "closed by name", shut)
+	list := mayRead(o)
+	for _, part := range []string{`":minimal"="read",`, `,"/usr"="read"`, `,"/etc"="read"`} {
 		if !strings.Contains(list, part) {
 			t.Errorf("%s is not in %s", part, list)
 		}
 	}
-	// In a project that holds them, they are closed by name.
-	if list := mayRead(home); !strings.HasSuffix(list, `="read","`+at(".ssh")+`"="deny","`+at(".ssh.old")+`"="deny","`+at("dotfiles/npmrc")+`"="deny","`+at(".npmrc.bak")+`"="deny","`+at("elsewhere/auth.json")+`"="deny","`+at(".config/borderline/mcp.json")+`"="deny"`) || strings.Contains(list, at("code")) {
-		t.Error(list)
+	for _, part := range []string{`"/"`, `"/usr/bin"`, `"/bin"`, `"/home"`, `"/run"`, `"/mnt"`, `"/root"`, `""`} {
+		if strings.Contains(list, part+"=") {
+			t.Errorf("%s is in %s", part, list)
+		}
 	}
-	// Who opens such a folder wants to work in it.
-	if err := os.MkdirAll(at(".ssh/keys"), 0o700); err != nil {
-		t.Fatal(err)
+
+	// A variable moves such a place. One that is no full path counts for nothing.
+	t.Setenv("CODEX_HOME", at("notes"))
+	t.Setenv("CARGO_HOME", "notes")
+	t.Setenv("GOPATH", at("keys")+":"+at("plain"))
+	open, _ = inHome(t, at, o)
+	for name, want := range map[string]bool{"notes/skills": true, "notes": false, ".cargo/bin": true, "keys": true, "plain": true, "notes/bin": false} {
+		if slices.Contains(open, name) != want {
+			t.Errorf("%s: %v in %q", name, !want, open)
+		}
 	}
-	if got := closed(at(".ssh/keys")); slices.Contains(got, at(".ssh")) {
-		t.Errorf("%q", got)
+}
+
+// Git works in a folder below the top, in a copy and in a submodule.
+func TestMayReadTheRepository(t *testing.T) {
+	at := aHome(t, map[string]string{"linked/.git": "../store", "bad3/.git": "../secret", "bad4/AGENTS.md": "../secret/x"}, "main/.git/HEAD", "main/.git/objects/", "main/.git/worktrees/copy/", "main/sub/deep/x", "main/.git/modules/part/HEAD", "main/.git/modules/part/objects/",
+		"main/part/x", "copy/x", "bare.git/HEAD", "bare.git/objects/", "bare.git/worktrees/two/", "two/x", "secret/x", "bad/x", "bad2/x", "bad3/x", "bad4/.git/HEAD", "bad4/sub/x", "store/HEAD", "store/objects/", "linked/x", ".git/HEAD", ".git/objects/", "loose/x", ".ssh/id", "AGENTS.md")
+	for name, text := range map[string]string{
+		"copy/.git": "gitdir: " + at("main/.git/worktrees/copy") + "\n", "main/.git/worktrees/copy/commondir": "../..\n", "main/part/.git": "gitdir: ../.git/modules/part\n",
+		"two/.git": "gitdir: " + at("bare.git/worktrees/two"), "bare.git/worktrees/two/commondir": "../..",
+		"bad/.git": "gitdir: " + at("secret"), "bad2/.git": "gitdir: " + at("secret/.git/worktrees/x"),
+	} {
+		if err := os.WriteFile(at(name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for dir, want := range map[string][]string{
+		"main": nil, "main/sub/deep": {"main"}, "copy": {"main"}, "main/part": {"main/.git/modules/part"}, "two": {"bare.git"},
+		"bad": nil, "bad2": nil, "bad3": nil, "bad4/sub": {"bad4"}, "linked": {"store"},
+		"loose": {".git", "AGENTS.md"}, // the home folder is the repository, and it holds keys
+	} {
+		open, _ := inHome(t, at, provider.Options{Dir: at(dir)})
+		same(t, dir, open, append(want, always...)...)
+		below := slices.Contains([]string{"main/sub/deep", "bad4/sub", "loose"}, dir)
+		if p := strings.Join(profiles(rulesFor(provider.Ask), provider.Options{Dir: at(dir)}), " "); strings.Contains(p, "project_root_markers") != below {
+			t.Errorf("in %s it is told where the project begins: %v", dir, !below)
+		}
+	}
+}
+
+// A project can hold keys itself. Then Codex can read all of it but them, and
+// those elsewhere stay closed after a yes too.
+func TestKeysInTheProject(t *testing.T) {
+	at := aHome(t, map[string]string{".npmrc": "dotfiles/npmrc", ".netrc": "gone", ".aws": ".aws", "id": ".ssh/id"},
+		".ssh/id", ".ssh-old/id", ".sshfs", "dotfiles/npmrc", ".npmrc.bak", "code/x", ".codex/auth.json", "elsewhere/auth.json", ".config/borderline/mcp.json", ".config/gh/hosts.yml", ".config/gh/config.yml", "go/x")
+	t.Setenv("CODEX_HOME", at("elsewhere"))
+	all := []string{".ssh", ".ssh-old", "dotfiles/npmrc", ".npmrc.bak", ".codex/auth.json", "elsewhere/auth.json", ".config/borderline/mcp.json", ".config/gh/hosts.yml"}
+	for dir, holds := range map[string]bool{"": true, ".config": true, "dotfiles": true, "code": false, ".ssh": false} {
+		o := provider.Options{Dir: at(dir)}
+		open, shut := inHome(t, at, o)
+		want := all
+		if !holds {
+			want = nil
+		}
+		same(t, "closed in "+cmp.Or(dir, "the home folder"), shut, want...)
+		if dir == "" && len(open) > 0 {
+			t.Errorf("the mode says what it may do in the project, not %q", open)
+		}
+		if newSession(o).shut != holds {
+			t.Errorf("%s: it says that it holds keys: %v", dir, !holds)
+		}
 	}
 }

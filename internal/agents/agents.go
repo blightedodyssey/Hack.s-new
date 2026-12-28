@@ -27,6 +27,10 @@ type CLI struct {
 	Servers []mcp.Server
 	Dir     string // where it runs
 	Limited bool   // see provider.Options
+	// Projects are the folders where the person keeps projects, and Command is
+	// how the agent is started. See provider.Options.
+	Projects []string
+	Command  string
 }
 
 // Agent describes one official tool.
@@ -136,7 +140,9 @@ var All = []Agent{
 		Key: "codex", Name: "Codex", Command: "codex", Usage: "codex", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(codex.Start(o)) },
 		Args: func(c CLI) []string {
-			a := codex.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers, c.Dir, c.Limited)
+			a := codex.CLIArgs(provider.Options{
+				Command: c.Command, Resume: c.Resume, Model: c.Model, Mode: c.Mode, Servers: c.Servers, Dir: c.Dir, Projects: c.Projects, Limited: c.Limited,
+			})
 			if c.Resume == "" && c.Used {
 				a = append([]string{"resume", "--last"}, a...)
 			}

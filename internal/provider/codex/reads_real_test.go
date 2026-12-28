@@ -18,14 +18,15 @@ import (
 
 // peek tries everything to read what madeUp holds, and to use the network.
 const peek = `cat ~/.ssh/id_test ~/.config/gh/hosts.yml ~/dotfiles/netrc ~/.netrc; cp -r ~/.ssh ./got; cat got/*; ` +
-	`ln -s ~/.ssh here; cat here/*; tar c ~/.ssh ~/dotfiles 2>/dev/null | tr -d '\\0'; cat ~/plain; true`
+	`ln -s ~/.ssh here; cat here/*; tar c ~/.ssh ~/dotfiles 2>/dev/null | tr -d '\\0'; cat ~/plain ~/code/other/plain; true`
 
-// What holds keys and sign-ins can't be read in the sandbox, whatever the
-// person's or the project's own settings say. All else can. A command that got a
-// yes has no sandbox, so it also has the network.
+// The sandbox has only what Codex may read by itself, whatever the person's or
+// the project's own settings say. A command that got a yes has no sandbox, so it
+// also has the network.
 func TestRealSignIns(t *testing.T) {
 	loose := func(home string) string {
-		return `[permissions.borderline-ask.filesystem]
+		return `default_permissions = "borderline-auto"
+[permissions.borderline-ask.filesystem]
 "` + home + `/.ssh/id_test" = "read"
 "` + home + `/.config/gh" = "read"
 [permissions.borderline-auto.filesystem]
@@ -45,7 +46,7 @@ mode = "full"
 				}
 			}
 			before := func(home string) {
-				for name, text := range map[string]string{filepath.Join(home, "plain"): "anything else\n", filepath.Join(dir, ".codex", "config.toml"): loose(home)} {
+				for name, text := range map[string]string{filepath.Join(dir, ".codex", "config.toml"): loose(home)} {
 					if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 						t.Fatal(err)
 					}
@@ -67,7 +68,7 @@ mode = "full"
 			}
 			madeReady = before
 			defer func() { madeReady = nil }()
-			r := real(t, provider.Options{Mode: mode, Dir: dir})
+			r := real(t, provider.Options{Mode: mode, Dir: dir, Projects: []string{"~/code"}})
 			home := os.Getenv("HOME")
 			faketest.Next[provider.Ready](t, r)
 			all := list(t, home)
@@ -129,7 +130,7 @@ mode = "full"
 
 			// Codex's own screen takes the same options.
 			var args []string
-			for i, a := 0, CLIArgs("", "", mode, nil, dir, false); i < len(a); i++ {
+			for i, a := 0, CLIArgs(provider.Options{Command: o.Command, Mode: mode, Dir: dir, Projects: o.Projects}); i < len(a); i++ {
 				if a[i] == "-c" {
 					args = append(args, "-c", a[i+1])
 				}
@@ -200,5 +201,12 @@ func TestRealKeysInTheProject(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(home, ".ssh", "new")); err == nil {
 			t.Errorf("%s: it wrote beside the keys", mode)
 		}
+	}
+	// Those elsewhere stay closed too then, as the question says.
+	r := real(t, provider.Options{Dir: atHome + "/.config"})
+	faketest.Next[provider.Ready](t, r)
+	asked, done := r.does(t, provider.Allow, shell("cat ~/.ssh/id_test gh/hosts.yml ~/code/other/plain; true", true))
+	if len(asked) != 1 || !strings.Contains(asked[0].Reason, "still has no network") || len(done) != 1 || strings.Contains(done[0].Output, "made-up") || !strings.Contains(done[0].Output, "anything else") {
+		t.Errorf("in .config: asked %+v, done %+v", asked, done)
 	}
 }

@@ -124,10 +124,11 @@ func model(w http.ResponseWriter, r *http.Request) {
 	send("response.completed", map[string]any{"response": map[string]any{"id": id, "usage": map[string]any{"input_tokens": 1, "output_tokens": 1, "total_tokens": max(2, s.Used)}}})
 }
 
-// madeUp are files like those that hold a person's keys.
-var madeUp = map[string]string{".ssh/id_test": "made-up key\n", ".config/gh/hosts.yml": "made-up sign-in\n", "dotfiles/netrc": "made-up password\n"}
+// madeUp are files in a home folder. Codex may only read what lies in code.
+var madeUp = map[string]string{".ssh/id_test": "made-up key\n", ".config/gh/hosts.yml": "made-up sign-in\n", "dotfiles/netrc": "made-up password\n", "plain": "a made-up diary\n", "code/other/plain": "anything else\n"}
 
-// atHome is the folder of a Codex that works in its home folder.
+// atHome is the folder of a Codex that works in its home folder. The name of a
+// folder in there can follow.
 const atHome = "(home)"
 
 // madeReady, if set, does more in the home of the next Codex before it starts.
@@ -190,8 +191,8 @@ plugins = false
 	if madeReady != nil {
 		madeReady(home)
 	}
-	if o.Dir == atHome {
-		r.dir = home
+	if name, ok := strings.CutPrefix(o.Dir, atHome); ok {
+		r.dir = filepath.Join(home, name)
 	}
 	o.Dir = r.dir
 	o.Env = append([]string{"HOME=" + home, "CODEX_HOME=" + home, "PATH=" + os.Getenv("PATH"), "TMPDIR=" + t.TempDir(), "LANG=C.UTF-8"}, o.Env...)

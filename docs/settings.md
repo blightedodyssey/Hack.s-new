@@ -44,11 +44,12 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 
 - Border-line passes the mode every time it starts a tool, and to Codex with every message, so another default in the tool's own settings does not apply. Nor do the network access and the extra folders that `[sandbox_workspace_write]` in Codex's settings can give to every sandbox. If Claude Code changes its mode by itself, Border-line puts it back and tells you.
 - **Rules you saved in a tool's own settings still count**, in both modes. A command that Claude Code or Codex was once told to always allow (for Codex in `~/.codex/rules`) runs without a question here too.
-- **Codex can't open keys and sign-ins by itself**, in either mode: `~/.ssh`, `~/.gnupg`, the sign-in files of the agents, of Git, `gh`, npm, Docker and the clouds, browsers and password managers, and copies beside them such as `.npmrc.bak`. The whole list is in `internal/provider/codex/reads.go`.
-  - A command that you say yes to runs outside of the sandbox. It can read them, so it can push over SSH or use `gh`. In auto, its reviewer can say yes too.
-  - In a folder that holds some of them, such as your home folder, they stay closed after a yes as well. Such a command then has no network either.
-  - It goes by what is there when Codex starts. A new file right beside them, such as one in your home folder, it only sees by itself once it starts again.
-  - What lies in the project, such as a `.env`, it can read. Shared servers run outside of its sandbox.
+- **Codex reads by itself only what work on a project needs**, in either mode: the project and its repository, the folders in `projects` above, the system (such as `/usr` and `/etc`), programming tools and what they have fetched, skills, how your desktop looks, and `Pictures`. The rest of your home folder isn't there for it, so also not `~/.ssh`, sign-in files, browsers and documents. It has to ask for that. The whole list is in `internal/provider/codex/reads.go`.
+  - A command that you say yes to runs outside of the sandbox. It can read everything, so it can push over SSH or use `gh`. In auto, its reviewer can say yes too.
+  - A folder in `projects` that holds keys or sign-ins, such as your whole home folder, does not count.
+  - If you open such a folder as the project, Codex can read all of it but the keys and sign-ins that Border-line knows of. They stay closed after a yes as well, and such a command has no network.
+  - What lies in a project, such as a `.env`, it can read. The same goes for `~/.gitconfig` and Cargo's `config.toml`, so keep no password in them. A command also sees the variables that you set in your shell. Shared servers run outside of its sandbox.
+  - If `.git`, `.codex` or `.agents` in the project is a link, Codex itself refuses to work in auto. In `ask` it works.
 - How much Codex thinks is set with `/model` in its own CLI. If nothing is set there and the model would think at `low`, its built-in view asks for `medium`. That uses more of your limit than `low`.
 - Claude Code takes on a new mode at once, Codex with its next turn. Until then the tile shows the old one. Esc stops the turn. If Codex had just gone on by itself in auto when you send your next message, Border-line stops that and sends the message again. If one of its helpers still works in auto, changing to `ask` starts Codex again with the same conversation.
 

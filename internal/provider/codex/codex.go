@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
-	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 )
@@ -29,7 +28,7 @@ type Session struct {
 	p     *provider.Pipe
 	o     provider.Options
 	later func(func()) // runs something in a moment
-	shut  bool         // the project holds keys, and Codex can't read them after a yes either
+	shut  bool         // the project holds keys, and Codex can't read any after a yes either
 
 	mu       sync.Mutex
 	seq      int
@@ -101,21 +100,21 @@ func trust(dir string, limited bool) []string {
 }
 
 // CLIArgs are the arguments for Codex's own screen.
-func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server, dir string, limited bool) []string {
-	r := rulesFor(m)
+func CLIArgs(o provider.Options) []string {
+	r := rulesFor(o.Mode)
 	var a []string
-	if resume != "" {
+	if o.Resume != "" {
 		a = append(a, "resume")
 	}
 	a = append(a, "--ask-for-approval", approval, "-c", fmt.Sprintf("approvals_reviewer=%q", r.reviewer))
-	a = append(a, profiles(r, dir)...)
-	if model != "" {
-		a = append(a, "--model", model)
+	a = append(a, profiles(r, o)...)
+	if o.Model != "" {
+		a = append(a, "--model", o.Model)
 	}
-	a = append(a, servers(shared)...)
-	a = append(a, trust(dir, limited)...)
-	if resume != "" {
-		a = append(a, resume)
+	a = append(a, servers(o.Servers)...)
+	a = append(a, trust(o.Dir, o.Limited)...)
+	if o.Resume != "" {
+		a = append(a, o.Resume)
 	}
 	return a
 }
@@ -131,7 +130,7 @@ func newSession(o provider.Options) *Session {
 		o.Mode = provider.Ask
 	}
 	return &Session{
-		o: o, mode: o.Mode, told: o.Mode, works: o.Mode, model: o.Model,
+		o: o, mode: o.Mode, told: o.Mode, works: o.Mode, model: o.Model, shut: len(closedIn(o.Dir)) > 0,
 		later: func(f func()) { time.AfterFunc(2*time.Second, f) },
 		calls: map[int]func(json.RawMessage, string){}, turns: map[string]string{}, halted: map[string]bool{},
 		pending: map[string]pending{}, steps: map[string]step{}, windows: map[string]provider.Window{},
@@ -141,8 +140,7 @@ func newSession(o provider.Options) *Session {
 // Start runs Codex.
 func Start(o provider.Options) (*Session, error) {
 	s := newSession(o)
-	s.shut = len(closedIn(o.Dir)) > 0
-	p, err := provider.StartPipe(o, slices.Concat([]string{"app-server"}, profiles(rulesFor(provider.Ask), o.Dir), servers(o.Servers), trust(o.Dir, o.Limited)))
+	p, err := provider.StartPipe(o, slices.Concat([]string{"app-server"}, profiles(rulesFor(provider.Ask), o), servers(o.Servers), trust(o.Dir, o.Limited)))
 	if err != nil {
 		return nil, err
 	}

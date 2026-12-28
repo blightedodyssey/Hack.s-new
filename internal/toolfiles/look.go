@@ -95,12 +95,7 @@ func repository(dir string) (top, main string) {
 		git := filepath.Join(at, ".git")
 		if fi, err := os.Lstat(git); err == nil {
 			if fi.Mode().IsRegular() {
-				b, _ := os.ReadFile(git)
-				to := strings.TrimSpace(strings.TrimPrefix(string(b), "gitdir: "))
-				if !filepath.IsAbs(to) {
-					to = filepath.Join(at, to)
-				}
-				if all := filepath.Dir(to); filepath.Base(all) == "worktrees" {
+				if all := filepath.Dir(kept(at)); filepath.Base(all) == "worktrees" {
 					main = filepath.Dir(filepath.Dir(all))
 				}
 			}
@@ -110,6 +105,24 @@ func repository(dir string) (top, main string) {
 			return "", ""
 		}
 	}
+}
+
+// kept is where git keeps what it knows about a folder with a file named .git, or "".
+func kept(top string) string {
+	b, err := os.ReadFile(filepath.Join(top, ".git"))
+	if err != nil {
+		return ""
+	}
+	return from(top, strings.TrimPrefix(string(b), "gitdir: "))
+}
+
+// from is the place that a line of git's means, seen from a folder.
+func from(at, line string) string {
+	to := strings.TrimSpace(line)
+	if filepath.IsAbs(to) {
+		return to
+	}
+	return filepath.Join(at, to)
 }
 
 // Above are the folders from this one up to the top of its repository, and the
@@ -124,6 +137,40 @@ func Above(dir string) []string {
 	}
 	if main != "" {
 		all = append(all, main)
+	}
+	return all
+}
+
+// Repository are the places that git and an agent need to work on the repository
+// that a folder is in: its top, the one that it is a copy of, and where git keeps
+// what it knows. A project can come with a link or a file that names any other
+// folder for that, so such a folder has to look like git's.
+func Repository(dir string) []string {
+	top, main := repository(filepath.Clean(dir))
+	if top == "" {
+		return nil
+	}
+	all := []string{top}
+	is := func(git string) bool {
+		_, err := os.Stat(filepath.Join(git, "HEAD"))
+		_, none := os.Stat(filepath.Join(git, "objects"))
+		return err == nil && none == nil
+	}
+	if main != "" && is(filepath.Join(main, ".git")) {
+		all = append(all, main)
+	}
+	git := kept(top)
+	if git == "" {
+		git, _ = filepath.EvalSymlinks(filepath.Join(top, ".git"))
+	} else if b, err := os.ReadFile(filepath.Join(git, "commondir")); err == nil {
+		git = from(git, string(b))
+	}
+	if is(git) {
+		all = append(all, git)
+	}
+	file := filepath.Join(top, "AGENTS.md")
+	if fi, err := os.Lstat(file); err == nil && fi.Mode().IsRegular() {
+		all = append(all, file)
 	}
 	return all
 }
