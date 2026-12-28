@@ -123,7 +123,7 @@ harness has questions of its own, such as whether to put changes into your folde
 | `~/.local/share/harness/to-read` | A long skill, while harness asks you about it |
 | `~/.local/share/harness/servers` | Where the shared MCP servers run. What is in it, they put there |
 | `~/.local/share/harness/antigravity-servers.json` | What harness put into Antigravity's settings |
-| `~/.local/share/harness/sessions` | Saved sessions, readable only by you. They hold your conversations. To forget one, run `harness clean` for its copies, and then delete its file. `harness sessions` shows its name. The official tools keep their own records of the same conversations |
+| `~/.local/share/harness/sessions` | Saved sessions, readable only by you. They hold your conversations. To forget one, run `harness clean` for its copies, and then delete its file. `harness sessions` shows its name. If harness can't read a file, `harness clean` leaves its copies alone until you delete the file. The official tools keep their own records of the same conversations |
 | `~/.local/share/harness/worktrees` | The agents' copies of your projects |
 | `~/.local/share/harness/sessions/ID.lock` | Shows that a window has the session open. It is empty |
 | `~/.local/share/harness/trusted.json` | Folders you said you trust |

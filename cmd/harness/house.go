@@ -36,8 +36,10 @@ func clean(stdin io.Reader, out io.Writer) error {
 	in := bufio.NewReader(stdin)
 	found := 0
 	list, bad := session.List()
+	unread := map[string]bool{}
 	for _, b := range bad {
 		found++
+		unread[b.ID] = true
 		say(out, "Can't be read: %s\n  %v\n", config.Short(b.Path), b.Err)
 	}
 	var copies []worktree.Tree
@@ -96,9 +98,13 @@ func clean(stdin io.Reader, out io.Writer) error {
 	}
 	for _, t := range worktree.Strays(config.DataDir(), "*", copies) {
 		found++
-		// Its folder is named after the session. A window that was opened a
-		// moment ago is not in the list above.
-		held, err := session.Lock(filepath.Base(filepath.Dir(t.Path)))
+		id := filepath.Base(filepath.Dir(t.Path)) // the folder is named after the session
+		if unread[id] || unread[""] {
+			say(out, "Left alone, because its session can't be read: %s\n", config.Short(t.Path))
+			continue
+		}
+		// A window that was opened a moment ago is not in the list above.
+		held, err := session.Lock(id)
 		if err != nil {
 			say(out, "Left alone: %s\n  %v\n", config.Short(t.Path), err)
 			continue

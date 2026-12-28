@@ -170,6 +170,7 @@ func Load(id string) (*Session, error) {
 
 // Bad is a session file that can't be read. Its copies can still hold work.
 type Bad struct {
+	ID   string // "" when it is the folder of all sessions
 	Path string
 	Err  error
 }
@@ -197,7 +198,7 @@ func saved() ([]string, error) {
 func List() ([]*Session, []Bad) {
 	ids, err := saved()
 	if err != nil {
-		return nil, []Bad{{folder(), err}}
+		return nil, []Bad{{"", folder(), err}}
 	}
 	var out []*Session
 	var bad []Bad
@@ -207,7 +208,7 @@ func List() ([]*Session, []Bad) {
 		case err == nil:
 			out = append(out, s)
 		case !errors.Is(err, fs.ErrNotExist): // another window has just deleted it
-			bad = append(bad, Bad{path(id), err})
+			bad = append(bad, Bad{id, path(id), err})
 		}
 	}
 	slices.SortFunc(out, func(a, b *Session) int { return b.Updated.Compare(a.Updated) })

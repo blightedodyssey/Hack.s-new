@@ -198,6 +198,31 @@ func TestDataFolderBehindALink(t *testing.T) {
 	}
 }
 
+// A session that a newer harness saved still has its copies, although this one
+// can't read which they are.
+func TestCleanWithASessionItCannotRead(t *testing.T) {
+	w := newWorld(t).project()
+	s := w.open(200, 50, ".")
+	s.wait("ready", where)
+	s.say("write mine.txt")
+	s.wait("I wrote mine.txt")
+	s.quit()
+	file := filepath.Join(w.home, ".local/share/harness/sessions", strings.Fields(w.command("sessions"))[0]+".json")
+	w.put(file, strings.Replace(w.read(file), `"version":1`, `"version":2`, 1))
+	out := w.commandIn("y\ny\n", "clean")
+	w.contains("clean", out, "it was saved by a newer version of harness", "Left alone, because its session can't be read: ~/.local/share/harness/worktrees/my-app-")
+	if len(w.copies()) != 1 || strings.Contains(out, "for good") {
+		t.Errorf("%s", out)
+	}
+	// Without the session they belong to nobody.
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if out := w.commandIn("y\n", "clean"); len(w.copies()) != 0 {
+		t.Errorf("%s", out)
+	}
+}
+
 // Somebody deleted the folder of a copy. What the agent committed or staged
 // comes back, and the other agents don't wait for it.
 func TestFolderOfACopyIsDeleted(t *testing.T) {
