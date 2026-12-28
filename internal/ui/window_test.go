@@ -1710,7 +1710,7 @@ func TestFreshCopyDeletesWhatWasShown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	copy, err := worktree.Create(root, base, config.DataDir(), b.sess.ID, p.Key)
+	copy, err := worktree.Planned(root, base, config.DataDir(), b.sess.ID, p.Key).Create()
 	if err != nil {
 		t.Fatal(err)
 	}

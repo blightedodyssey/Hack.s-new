@@ -142,12 +142,9 @@ func (s *Session) initialize() {
 				DisplayName string `json:"displayName"`
 				Description string `json:"description"`
 			} `json:"models"`
-			Account struct {
-				SubscriptionType string `json:"subscriptionType"`
-			} `json:"account"`
 		}
 		_ = json.Unmarshal(r.Response, &v)
-		ev := provider.Ready{Model: s.o.Model, Plan: v.Account.SubscriptionType}
+		ev := provider.Ready{Model: s.o.Model}
 		for _, m := range v.Models {
 			ev.Models = append(ev.Models, provider.Model{ID: m.Value, Full: m.Resolved, Name: m.DisplayName, About: m.Description})
 		}

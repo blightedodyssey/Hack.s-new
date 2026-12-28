@@ -499,7 +499,7 @@ func TestCleanDeletesWhatWasShown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	copy, err := worktree.Create(w.app, base, w.home, "20261227-120000-abcd", "claude")
+	copy, err := worktree.Planned(w.app, base, w.home, "20261227-120000-abcd", "claude").Create()
 	if err != nil {
 		t.Fatal(err)
 	}

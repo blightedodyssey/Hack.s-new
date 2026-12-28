@@ -63,7 +63,6 @@ type (
 	Ready struct {
 		Models []Model
 		Model  string
-		Plan   string // such as "Max" or "Plus", if the tool says
 	}
 	// SignedOut means the person has to sign in first.
 	SignedOut struct{ Reason string }

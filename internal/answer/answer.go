@@ -117,9 +117,6 @@ func (g *Gate) SeenTo(rows int) bool { return g.upTo >= rows }
 // Unseen is how many rows were not on the screen yet.
 func (g *Gate) Unseen() int { return max(0, g.rows-g.upTo) }
 
-// Settled reports whether the pause is over.
-func (g *Gate) Settled(now time.Time) bool { return !g.since.IsZero() && now.Sub(g.since) >= Pause }
-
 // Enter is called when the person presses Enter on an answer they began to
 // type at begun, and says whether it counts. After an answer that came too
 // early, the same text counts when Enter is pressed again a pause later.

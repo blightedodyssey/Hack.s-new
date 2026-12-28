@@ -41,7 +41,6 @@ type dialog struct {
 	text  editor
 
 	scroll, top int
-	bodyRows    int
 	bodyH       int
 	rows        []itemRow
 }
@@ -196,7 +195,6 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 	if d.body != nil {
 		body = d.body(inner)
 	}
-	d.bodyRows = len(body)
 	fixed := 4 // borders, title, empty row
 	if d.find != nil {
 		fixed += 2

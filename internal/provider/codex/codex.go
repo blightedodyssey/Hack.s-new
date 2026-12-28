@@ -130,7 +130,6 @@ func (s *Session) account(r json.RawMessage, e string) {
 	var v struct {
 		Account *struct {
 			Type string `json:"type"`
-			Plan string `json:"planType"`
 		} `json:"account"`
 		Needs bool `json:"requiresOpenaiAuth"`
 	}
@@ -143,13 +142,8 @@ func (s *Session) account(r json.RawMessage, e string) {
 		s.p.Emit(provider.SignedOut{})
 		return
 	}
-	plan := ""
-	if v.Account != nil {
-		plan = v.Account.Plan
-		if v.Account.Type == "apiKey" {
-			plan = "API key"
-			s.p.Emit(provider.Notice{Text: "Codex is signed in with an API key, so this is billed by use and not to a ChatGPT plan."})
-		}
+	if v.Account != nil && v.Account.Type == "apiKey" {
+		s.p.Emit(provider.Notice{Text: "Codex is signed in with an API key, so this is billed by use and not to a ChatGPT plan."})
 	}
 	_ = s.call("account/rateLimits/read", nil, func(r json.RawMessage, e string) {
 		var v struct {
@@ -176,10 +170,10 @@ func (s *Session) account(r json.RawMessage, e string) {
 			}
 		}
 		if s.o.Resume == "" && s.o.Latest {
-			s.newest(func(id string) { s.open(ms, plan, id) })
+			s.newest(func(id string) { s.open(ms, id) })
 			return
 		}
-		s.open(ms, plan, s.o.Resume)
+		s.open(ms, s.o.Resume)
 	})
 }
 
@@ -201,7 +195,7 @@ func (s *Session) newest(then func(id string)) {
 	})
 }
 
-func (s *Session) open(models []provider.Model, plan, resume string) {
+func (s *Session) open(models []provider.Model, resume string) {
 	s.mu.Lock()
 	s.told = s.mode
 	r := rulesFor(s.told)
@@ -219,7 +213,7 @@ func (s *Session) open(models []provider.Model, plan, resume string) {
 		if e != "" {
 			if resume != "" {
 				s.p.Emit(provider.Notice{Text: "Codex could not open the earlier conversation, so this is a new one. It said: " + e})
-				s.open(models, plan, "")
+				s.open(models, "")
 				return
 			}
 			s.p.Emit(provider.Notice{Text: "Codex could not start a conversation: " + e, Bad: true})
@@ -238,7 +232,7 @@ func (s *Session) open(models []provider.Model, plan, resume string) {
 			s.model = v.Model
 		}
 		s.mu.Unlock()
-		s.p.Emit(provider.Ready{Models: models, Model: v.Model, Plan: plan})
+		s.p.Emit(provider.Ready{Models: models, Model: v.Model})
 	})
 }
 

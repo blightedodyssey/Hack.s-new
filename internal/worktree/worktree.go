@@ -220,13 +220,7 @@ func copyName(p string) string {
 	return filepath.Join(parts[n-4:]...)
 }
 
-// Create makes a copy of the project for one agent, from a commit that Start
-// returned. When it fails, it leaves nothing behind.
-func Create(root, base, data, session, name string) (Tree, error) {
-	return Planned(root, base, data, session, name).Create()
-}
-
-// Create makes a planned copy.
+// Create makes a planned copy. When it fails, it leaves nothing behind.
 func (t Tree) Create() (Tree, error) {
 	if both := t.Root + t.Path; !utf8.ValidString(both) || strings.Contains(both, "\n") {
 		return Tree{}, fmt.Errorf("the name of a folder in %q can't be saved, so there can't be a copy of it. Rename it to use copies", both)

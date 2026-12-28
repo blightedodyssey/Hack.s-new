@@ -131,9 +131,6 @@ func TestTooEarly(t *testing.T) {
 	}
 	g = Gate{}
 	g.Shown(at(0), 40, 1, 0, 1)
-	if g.Settled(at(Pause-1)) || !g.Settled(at(Pause)) {
-		t.Error("the pause is wrong")
-	}
 	if g.Enter(at(time.Hour), at(-time.Second), Yes) != Early {
 		t.Fatal("the text was begun before the question came")
 	}

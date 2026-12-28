@@ -16,7 +16,6 @@ import (
 // Pane is the look of one agent's tile. In Warm, every field can be left out:
 // Theme.Pane fills in what is missing.
 type Pane struct {
-	Key      string
 	Name     string
 	Glyph    string
 	Greeting string
@@ -35,7 +34,6 @@ type Pane struct {
 
 // Theme is the whole window's look.
 type Theme struct {
-	Name                        string
 	Bg, BgHi, Edge, Text, Muted color.Color
 	Accent, Good, Bad, Warn     color.Color
 	Mascot                      Art
@@ -75,8 +73,7 @@ func palette(hex ...string) (p [16]color.Color) {
 // Warm is the default look: charcoal and clay, with a theme for each pane.
 func Warm() Theme {
 	t := Theme{
-		Name: "harness",
-		Bg:   Hex("#211f1c"), BgHi: Hex("#2b2925"), Edge: Hex("#4a463f"),
+		Bg: Hex("#211f1c"), BgHi: Hex("#2b2925"), Edge: Hex("#4a463f"),
 		Text: Hex("#f4efe4"), Muted: Hex("#b3aa9b"),
 		Accent: Hex("#d97757"), Good: Hex("#a3b88c"), Bad: Hex("#e58a7b"), Warn: Hex("#e3b866"),
 		Mascot: clayPot(),
@@ -85,7 +82,7 @@ func Warm() Theme {
 	}
 	t.Panes = map[string]Pane{
 		"claude": {
-			Key: "claude", Name: "Claude", Glyph: "✻", Greeting: "What are we making?",
+			Name: "Claude", Glyph: "✻", Greeting: "What are we making?",
 			Omarchy: "orange",
 			Bg:      Hex("#2b2723"), BgHi: Hex("#38322c"), Edge: Hex("#5a4a40"),
 			Text: Hex("#f4efe4"), Muted: Hex("#bcab9b"), Accent: Hex("#e58c6d"),
@@ -95,7 +92,7 @@ func Warm() Theme {
 				"#7d6f63", "#f0a596", "#bccfa6", "#f0cd87", "#adcbe0", "#dcb9cd", "#b1d3c8", "#f4efe4"),
 		},
 		"chatgpt": {
-			Key: "chatgpt", Name: "ChatGPT", Glyph: "●", Greeting: "Ready when you are.",
+			Name: "ChatGPT", Glyph: "●", Greeting: "Ready when you are.",
 			Omarchy: "green",
 			Bg:      Hex("#141515"), BgHi: Hex("#212424"), Edge: Hex("#3d4240"),
 			Text: Hex("#f3f5f4"), Muted: Hex("#a9b0ad"), Accent: Hex("#3fd0a4"),
@@ -105,7 +102,7 @@ func Warm() Theme {
 				"#6c7471", "#f7aaa2", "#7ce3c3", "#f0d68f", "#a6cbf0", "#d7c0ec", "#9be5e2", "#f3f5f4"),
 		},
 		"antigravity": {
-			Key: "antigravity", Name: "Antigravity", Glyph: "▲", Greeting: "Ready for liftoff.",
+			Name: "Antigravity", Glyph: "▲", Greeting: "Ready for liftoff.",
 			Omarchy: "blue",
 			Bg:      Hex("#171b30"), BgHi: Hex("#232946"), Edge: Hex("#3c4670"),
 			Text: Hex("#eef1fb"), Muted: Hex("#a9b3d6"), Accent: Hex("#8ab4f8"),
@@ -122,7 +119,6 @@ func Warm() Theme {
 // comes from the window, so an agent works before anyone draws it a mascot.
 func (t Theme) Pane(key, name string) Pane {
 	p := t.Panes[key]
-	p.Key = key
 	p.Name = cmp.Or(p.Name, name)
 	p.Glyph = cmp.Or(p.Glyph, "◆")
 	p.Greeting = cmp.Or(p.Greeting, "Hello.")
@@ -178,7 +174,6 @@ func Omarchy(path string) (Theme, bool) {
 		return Theme{}, false
 	}
 	t := Warm()
-	t.Name = "omarchy"
 	t.Bg, t.Text = bg, fg
 	t.BgHi, t.Edge, t.Muted = Mix(bg, fg, 0.07), Mix(bg, fg, 0.28), Mix(bg, fg, 0.68)
 	t.Accent = cmp.Or(get("accent"), named("blue"), t.Accent)

@@ -76,7 +76,7 @@ func last(events []provider.Event) string {
 
 func TestTurn(t *testing.T) {
 	r := open(t, provider.Options{Model: "opus"})
-	if rd := faketest.Next[provider.Ready](t, r); len(rd.Models) != 3 || rd.Plan != "Claude Max" {
+	if rd := faketest.Next[provider.Ready](t, r); len(rd.Models) != 3 {
 		t.Fatalf("ready: %+v", rd)
 	}
 	l := faketest.Next[provider.Limits](t, r)

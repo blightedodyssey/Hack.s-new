@@ -98,7 +98,7 @@ func TestTurn(t *testing.T) {
 		}
 		return false
 	})
-	if len(ready.Models) != 2 || ready.Plan != "plus" || ready.Model != "gpt-5.6-codex" {
+	if len(ready.Models) != 2 || ready.Model != "gpt-5.6-codex" {
 		t.Fatalf("%+v", ready)
 	}
 	if len(limits.Windows) != 2 || limits.Windows[0].Name != "5h" || limits.Windows[0].Used != 0.31 || limits.Windows[1].Name != "7d" {

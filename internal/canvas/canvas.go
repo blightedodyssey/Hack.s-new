@@ -87,15 +87,6 @@ func (l Line) Width() int {
 	return w
 }
 
-// Text is the line without styles.
-func (l Line) Text() string {
-	var b strings.Builder
-	for _, s := range l {
-		b.WriteString(s.Text)
-	}
-	return b.String()
-}
-
 // Canvas is a grid of cells.
 type Canvas struct {
 	W, H int

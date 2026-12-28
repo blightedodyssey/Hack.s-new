@@ -32,10 +32,17 @@ var language = regexp.MustCompile("(?m)^ *(`{3,}|~{3,}) *\\S* *$")
 
 func squeeze(s string) string { return strings.Join(strings.Fields(s), "") }
 
+func plain(l canvas.Line) (s string) {
+	for _, x := range l {
+		s += x.Text
+	}
+	return s
+}
+
 func textOf(rows []canvas.Line) string {
 	var out []string
 	for _, r := range rows {
-		out = append(out, r.Text())
+		out = append(out, plain(r))
 	}
 	return strings.Join(out, "\n")
 }
@@ -52,7 +59,7 @@ func TestTextFitsAndNothingIsLost(t *testing.T) {
 		}
 		var kept strings.Builder
 		for _, l := range hard(line, w, canvas.Style{}) {
-			kept.WriteString(l.Text())
+			kept.WriteString(plain(l))
 		}
 		if kept.String() != line {
 			t.Fatalf("hard %d changed the text:\n%q\n%q", i, line, kept.String())
@@ -69,7 +76,7 @@ func TestTextFitsAndNothingIsLost(t *testing.T) {
 		} {
 			for _, l := range rows {
 				if l.Width() > w {
-					t.Fatalf("%s %d: a row of %d cells for %d:\n%q\nfrom %q", name, i, l.Width(), w, l.Text(), src)
+					t.Fatalf("%s %d: a row of %d cells for %d:\n%q\nfrom %q", name, i, l.Width(), w, plain(l), src)
 				}
 			}
 		}
@@ -88,7 +95,7 @@ func TestEveryCharacterOfACommandShows(t *testing.T) {
 			c.Line(0, y, w, l)
 		}
 		for y, got := range strings.Split(c.Plain(canvas.Rect{W: w, H: len(rows)}), "\n") {
-			if want := strings.TrimRight(rows[y].Text(), " "); got != want {
+			if want := strings.TrimRight(plain(rows[y]), " "); got != want {
 				t.Fatalf("%q is on the screen as %q", want, got)
 			}
 		}
