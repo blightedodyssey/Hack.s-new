@@ -117,6 +117,49 @@ var sequences = map[string]string{
 		c line x 5 c3
 		c give b
 		c keep`,
+	"taken out, next to a line that came after it": `
+		a ins x 4 a1
+		a give b
+		b cut x 4
+		a line x 5 a4
+		b keep`,
+	"replaced, with a new line of another one before it": `
+		a line x 1 a2
+		a give b
+		b ins x 0 b3
+		b keep
+		a line x 1 a6`,
+	"put back, with a new line of its maker before it": `
+		a line x 1 a2
+		a give b
+		b line x 1
+		a ins x 0 a3
+		a keep`,
+	"put back, with a new line of its maker at the end": `
+		a ins x 9 a1
+		a give b
+		a ins x 9 a4
+		a keep
+		b restore`,
+	"the whole file taken out, with a new line of another one": `
+		a line x 5 a1
+		a give b
+		b ins x 4 b3
+		a del x
+		b keep`,
+	"a file that is not text can be run, and goes": `
+		a bin o a1
+		a give b
+		a keep
+		b keep / me run o
+		a undo`,
+	"kept, and then from a commit after the folder was made again": `
+		a line x 1 a1
+		a give b
+		b keep
+		a fresh
+		a reset
+		a gone`,
 }
 
 func TestSequences(t *testing.T) {
