@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -512,6 +513,64 @@ func TestAtTheSameTime(t *testing.T) {
 	wg.Wait()
 	if out := run(t, root, "for-each-ref") + run(t, root, "worktree", "list"); strings.Contains(out, "harness") {
 		t.Errorf("left behind:\n%s", out)
+	}
+}
+
+// The test above rarely meets the moment in which git trips over an entry of
+// its list that goes away. So this looks at each command that reads the list.
+func TestGitsListIsHeld(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, bin := project(t), t.TempDir()
+	// flock gets a lock here that nobody holds, or that is not held alone.
+	put(t, bin, "git", `#!/bin/sh
+case " $* " in
+*" worktree "* | *" branch "* | *worktreepath*) flock --nonblock --shared '`+root+`/.git' true && echo "not held: $*" >>'`+bin+`/log' ;;
+*) exec '`+git+`' "$@" ;;
+esac
+echo looked >>'`+bin+`/log'
+exec '`+git+`' "$@"
+`)
+	_ = os.Chmod(filepath.Join(bin, "git"), 0o755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	tr := create(t, root, "claude")
+	_ = os.RemoveAll(tr.Path)
+	if out, err := exec.Command(git, "-C", root, "worktree", "prune").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if err := tr.Again(); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.Remove(Loss{}); err != nil {
+		t.Fatal(err)
+	}
+	// Two copies made, one removed, and its branch looked up and deleted.
+	if log := get(t, bin, "log"); strings.Contains(log, "not held") || strings.Count(log, "looked\n") < 5 {
+		t.Error(log)
+	}
+}
+
+// harness was killed while it made the folder of a copy again, before git had
+// written any file. The files come the next time, and don't count as deleted.
+func TestAgainAfterACutOff(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "work.txt", "work\n")
+	commitAll(t, tr.Path)
+	_ = os.RemoveAll(tr.Path)
+	run(t, root, "worktree", "prune")
+	run(t, root, "worktree", "add", "--no-checkout", "--lock", "--reason="+unfinished, tr.Path, tr.Branch)
+	if tr.Exists() {
+		t.Error("a copy without files counts as a copy")
+	}
+	if err := tr.Again(); err != nil || !tr.Exists() || get(t, tr.Path, "work.txt") != "work\n" {
+		t.Fatalf("%v, %v", err, files(t, tr.Path))
+	}
+	if s := run(t, tr.Path, "status", "--porcelain"); s != "" {
+		t.Error(s)
 	}
 }
 

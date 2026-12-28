@@ -204,18 +204,12 @@ func (t Tree) Create() (Tree, error) {
 	if err := t.Remove(Loss{}); err != nil {
 		return Tree{}, fmt.Errorf("an earlier copy at %s is in the way: %w", t.Path, err)
 	}
-	// Off from the start, because copyAt has them off.
-	if r, err = r.without(filters); err != nil {
-		return Tree{}, err
-	}
 	err = os.MkdirAll(t.top(), 0o700)
 	if err == nil {
 		release := hold(t.top(), syscall.LOCK_SH)
 		err = os.MkdirAll(filepath.Dir(t.Path), 0o700)
 		if err == nil {
-			// git goes on with a reflog that is there, whatever the person has
-			// set. Some of the agent's commits are only in that.
-			_, err = r.do("", "-c", "core.logAllRefUpdates=true", "worktree", "add", "-b", t.Branch, t.Path, t.Base)
+			err = r.add(t.Path, t.Base, "-b", t.Branch)
 		}
 		release()
 	}
@@ -229,6 +223,46 @@ func (t Tree) Create() (Tree, error) {
 		return Tree{}, fmt.Errorf("git could not make a copy for this agent: %w", err)
 	}
 	return t, nil
+}
+
+// add has git add a copy at dir to its list, and writes the files of start, a
+// commit or a branch.
+func (r repo) add(dir, start string, options ...string) error {
+	// git goes on with a reflog that is there, whatever the person has set.
+	// Some of the agent's commits are only in that.
+	args := append([]string{"-c", "core.logAllRefUpdates=true", "worktree", "add", "--quiet", "--no-checkout", "--lock", "--reason=" + unfinished}, options...)
+	release := r.list()
+	_, err := r.do("", append(args, dir, start)...)
+	release()
+	if err != nil {
+		return err
+	}
+	// This can take long, and other copies can be made meanwhile.
+	c, err := r.copyAt(dir)
+	if err != nil {
+		return err
+	}
+	return c.fill()
+}
+
+// list waits until nobody else reads or changes git's list of the copies. git
+// has no lock for it. A command that goes through the whole list ends with an
+// error when it meets an entry that another one is just writing or deleting.
+// Adding and removing a copy do that, and so does all that asks which branch is
+// in which copy.
+func (r repo) list() (release func()) { return hold(r.common, syscall.LOCK_EX) }
+
+// fill writes the files of a copy that git has locked as unfinished: what is
+// staged, or for a new copy the last commit. Then the copy counts.
+func (r repo) fill() error {
+	args := []string{"checkout-index", "--all", "--force", "--index"}
+	if _, err := os.Stat(filepath.Join(r.gitDir, "index")); errors.Is(err, fs.ErrNotExist) {
+		args = []string{"reset", "--hard", "--quiet", "--no-recurse-submodules"}
+	}
+	if _, err := r.do("", args...); err != nil {
+		return err
+	}
+	return os.Remove(filepath.Join(r.gitDir, "locked"))
 }
 
 // top is the folder that all copies are in, by project and then by session.
@@ -301,12 +335,10 @@ func (t Tree) Again() error {
 	defer hold(t.top(), syscall.LOCK_SH)()
 	c, err := r.copyAt(t.Path)
 	if err != nil { // git has tidied up, and only the branch is left
-		_, err := r.do("", "worktree", "add", t.Path, t.Branch)
-		return err
+		return r.add(t.Path, t.Branch)
 	}
 	// Until it is finished it does not count, as when git makes one.
-	lock := filepath.Join(c.gitDir, "locked")
-	if err := os.WriteFile(lock, []byte(unfinished), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(c.gitDir, "locked"), []byte(unfinished), 0o600); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(t.Path, 0o700); err != nil {
@@ -315,10 +347,7 @@ func (t Tree) Again() error {
 	if err := c.connect(); err != nil {
 		return err
 	}
-	if _, err := c.do("", "checkout-index", "--all", "--force", "--index"); err != nil {
-		return err
-	}
-	return os.Remove(lock)
+	return c.fill()
 }
 
 // connect writes the file in a copy that leads to its project. Writing it
