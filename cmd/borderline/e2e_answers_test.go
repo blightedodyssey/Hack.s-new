@@ -28,6 +28,7 @@ func TestApprovals(t *testing.T) {
 	s.Type("y")
 	s.wait("Enter says yes")
 	s.Press("enter")
+	s.said("y")
 	s.wait("You said yes: rm -rf build", "Done. The command ran.")
 	s.say("run second")
 	s.wait("Run this command?")
@@ -39,6 +40,7 @@ func TestApprovals(t *testing.T) {
 	s.Type("s")
 	s.wait("Enter says yes for this session")
 	s.Press("enter")
+	s.said("s")
 	s.wait("You said yes for this session: Bash: third")
 	s.say("two")
 	s.wait("(1 of 2)", "echo first")
@@ -277,25 +279,39 @@ func TestQuestions(t *testing.T) {
 func TestAnswerToAWindowThatStoodStill(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(200, 50)
-	s.wait("ready")
+	still := func(answer, says string) {
+		t.Helper()
+		time.Sleep(pause)
+		if err := s.cmd.Process.Signal(syscall.SIGSTOP); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(pause)
+		s.answer(answer)
+		if err := s.cmd.Process.Signal(syscall.SIGCONT); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Wait(soon, says); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.wait("ready", where)
 	s.say("run danger")
 	s.wait("Run this command?")
-	time.Sleep(pause)
-	if err := s.cmd.Process.Signal(syscall.SIGSTOP); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(pause)
-	s.answer("y")
-	if err := s.cmd.Process.Signal(syscall.SIGCONT); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Wait(soon, early); err != nil {
-		t.Fatal(err)
-	}
+	still("y", early[0])
 	if w.allowed("claude") {
 		t.Fatal("it approved the command")
 	}
 	s.until("the approval once it is typed again", func() bool { return w.allowed("claude") })
 	s.wait("Done. The command ran.", "ready")
+	s.say("write new.txt")
+	s.wait("I wrote new.txt")
+	s.settled()
+	s.leader("k")
+	s.wait("Put 1 file there")
+	still("2", early[1])
+	if w.exists(w.app + "/new.txt") {
+		t.Fatal("it put the file there")
+	}
+	s.wait("Put 1 file into ~/code/my-app")
 	s.quit()
 }

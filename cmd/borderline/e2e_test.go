@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -259,29 +260,39 @@ func (s screen) until(what string, ok func() bool) {
 			return nil
 		}
 		time.Sleep(d / 5)
-		return errors.New(what + " did not happen; the screen is:\n" + s.Text())
+		return fmt.Errorf("waited %s for %s, but the screen is:\n%s", d, what, s.Text())
 	})
 }
 
-// early is what the window says to an answer that it doesn't count.
-const early = "This question only just appeared."
+// early is what the window says to an answer that it doesn't count, because the
+// person can't have read the question yet. A box with choices takes a number for
+// the beginning of a sentence then.
+var early = []string{"This question only just appeared.", "A question is open. Press an arrow to choose"}
+
+func (s screen) early() bool {
+	text := s.Text()
+	return slices.ContainsFunc(early, func(says string) bool { return strings.Contains(text, says) })
+}
 
 // look waits until try finds what it looks for. When a slow machine has held up
 // the window, it doesn't count an answer from meanwhile, and says so. Then the
 // answer is typed again, as a person would.
 func (s screen) look(try func(time.Duration) error) {
 	s.w.t.Helper()
-	for end := time.Now().Add(soon); ; {
-		err := try(100 * time.Millisecond)
+	const step = 100 * time.Millisecond
+	for begin := time.Now(); ; {
+		err := try(step)
+		waited := time.Since(begin)
 		switch {
 		case err == nil:
 			*s.last = ""
 			return
-		case s.T.Exited(), time.Now().After(end):
-			s.w.t.Fatalf("%v\nwaited up to %s", err, soon)
-		case *s.last != "" && strings.Contains(s.Text(), early):
+		case s.T.Exited(), waited > soon:
+			s.w.t.Fatal(strings.Replace(err.Error(), "waited "+step.String(), "waited "+waited.Round(step).String(), 1))
+		case *s.last != "" && s.early():
 			again := *s.last
 			*s.last = ""
+			s.w.t.Logf("the window did not count %q, so it is typed again", again)
 			for range again {
 				s.Press("backspace")
 			}
@@ -307,11 +318,14 @@ func (s screen) say(text string) {
 // words about one that came too early have to be gone, see look.
 func (s screen) answer(text string) {
 	s.w.t.Helper()
-	s.gone(early)
+	s.until("the words about an earlier answer to go", func() bool { return !s.early() })
 	time.Sleep(pause)
 	s.say(text)
-	*s.last = cmp.Or(text, " ") // only Enter
+	s.said(text)
 }
+
+// said notes an answer that look types again if the window doesn't count it.
+func (s screen) said(text string) { *s.last = cmp.Or(text, " ") } // only Enter
 
 func (s screen) leader(keys ...string) { s.Press(append([]string{"ctrl+]"}, keys...)...) }
 
