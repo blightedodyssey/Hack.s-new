@@ -89,8 +89,12 @@ func refused(name string, args []string) string {
 	return ""
 }
 
-// work is what a prompt asks for: all of it, or for a thread its task.
+// work is what a prompt asks for: all of it, but not what harness reminds the
+// orchestrator of. For a thread it is its task.
 func work(prompt string) string {
+	if _, s, ok := strings.Cut(prompt, "If you don't have that tool, say so and stop.\n\n"); ok {
+		prompt = s
+	}
 	for _, mark := range []string{"\n# Task\n\n", ", who gave you your task:\n\n"} {
 		if _, s, ok := strings.Cut(prompt, mark); ok {
 			s, _, _ = strings.Cut(s, "\n\n")

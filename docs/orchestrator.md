@@ -81,11 +81,13 @@ They are at the top of `internal/ui/threads.go`.
 - In a window that is too small for all tiles, one shows at a time.
 - In this window no other Claude Code session on your computer can write to these ones, and threads can't write to other sessions. Claude Code has a way of its own for that, and it would go past every question and limit here.
 - What agents write goes to Claude Code apart from your own words, so a file name with an `@` in it is not read. In what you write yourself, `@file` works as always.
+- Settings of your own Claude Code count here too, with two exceptions: the orchestrator runs without your default agent (`agent`) and your output style, because those would take its job away. A rule that forbids MCP tools also forbids harness's. Then harness stops the orchestrator and says so.
+- If your settings send Claude Code to a model that is not Claude's, harness names it once. Such a model may not follow what harness tells it.
 - As the orchestrator, ChatGPT runs without your MCP servers, apps and plugins, and commands that your saved Codex rules allow stay in a sandbox that only reads. Claude only gets tools that read.
 
 ## What is not right yet
 
-- **It has never run with a real account.** It was tested with the real programs of Claude Code (2.1.341 and 2.1.358) and Codex (0.175.0 and 0.180.0) and a made-up model. How well a real model plans, and how much of a plan that uses, is unknown.
+- **It has hardly run with a real account.** On the first try the orchestrator didn't use ChatGPT and only wrote about threads. What we found and changed since is not tried with a real model yet. It was tested with the real programs of Claude Code (2.1.341 and 2.1.358) and Codex (0.175.0 and 0.180.0) and a made-up model. How well a real model plans, and how much of a plan that uses, is unknown.
 - Reports and tasks are only text to an agent. One that was led astray by something it read can write a misleading report. harness puts it in a frame and names the sender, but can't tell if it is true.
 - When a thread is stopped, what it has changed stays in its copy half done. A thread that begins with those files begins with that.
 - When the folder of a thread's copy was deleted while harness was closed, harness makes it again from what was committed and says so only once the thread starts.

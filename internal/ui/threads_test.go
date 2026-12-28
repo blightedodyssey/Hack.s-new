@@ -251,7 +251,7 @@ func TestThreadsFromStartToReport(t *testing.T) {
 	b.goTo(o)
 	b.write("Improve the notes")
 	b.keys("enter")
-	has(t, b.told(o), "send Improve the notes")
+	has(t, b.told(o), "send From harness", "- ChatGPT: ready for threads, with the model \"chatgpt\"", "- Antigravity: no threads", "call the tool start_threads", "\n\nImprove the notes")
 	b.say(o, provider.TurnStarted{})
 	id := b.call(o, "start_threads", `{"threads":[{"title":"Write more notes","task":"Add a line to notes.txt.","model":"sonnet"},{"title":"Check the spelling","task":"Look for mistakes. `+strings.Repeat("Read every sentence. ", 9)+`","model":"chatgpt"}]}`)
 	b.shows("Start 2 threads?", "1. Write more notes", "Claude, sonnet", "Add a line to notes.txt.", "2. Check the spelling", "ChatGPT, its default model", "   Look for mistakes.")
