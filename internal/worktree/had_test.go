@@ -22,7 +22,7 @@ func undoOf(t *testing.T, tr Tree, others ...Tree) []Tree {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u, err := l.Undo()
+	u, err := l.Undo(all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestGiveWithAnotherEncoding(t *testing.T) {
 	if c := changes(t, b); list(c.Files) != "D ü" {
 		t.Errorf("%q", c.Files)
 	}
-	if u, err := last(t, a, b).Undo(); err != nil || exists(root, "ü") {
+	if u, err := last(t, a, b).Undo(all); err != nil || exists(root, "ü") {
 		t.Errorf("%+v %v", u, err)
 	}
 }
@@ -252,7 +252,7 @@ func TestGiveManyFiles(t *testing.T) {
 	put(t, b.Path, "b", "b\n")
 	put(t, c.Path, "c", "c\n")
 	keep(t, b)
-	k, err := c.Keep(changes(t, c))
+	k, err := c.Keep(changes(t, c), all)
 	if err != nil || k.After != nil {
 		t.Errorf("%v, after it: %.200v. c is in the project: %v", err, k.After, exists(root, "c"))
 	}
@@ -564,7 +564,7 @@ func TestUndoForACopyThatNobodyNames(t *testing.T) {
 	if len(l.Steps) != 1 || l.Steps[0].Was != a {
 		t.Errorf("steps: %v", l.Steps)
 	}
-	if u, err := l.Undo(); err != nil || len(u.Trees) != 1 {
+	if u, err := l.Undo(all); err != nil || len(u.Trees) != 1 {
 		t.Fatal(u, err)
 	}
 	if l := b.Loss(); list(l.Files) != "M x" {

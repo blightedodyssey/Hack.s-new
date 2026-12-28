@@ -468,3 +468,50 @@ func TestAScriptThatAToolRuns(t *testing.T) {
 		t.Errorf("it has %q, %v", text, err)
 	}
 }
+
+// The folder can change while the box is open, and then a file sets up a tool that
+// did not before. Nobody was told, so nothing is written.
+func TestToolFilesThatTheBoxDidNotName(t *testing.T) {
+	const set = ".claude/settings.json"
+	for name, c := range map[string]struct {
+		key  string // of the box
+		tool bool   // the box names something else that sets up a tool
+	}{"put there": {"k", false}, "put there without the others": {"k", true}, "taken back out": {"x", false}} {
+		t.Run(name, func(t *testing.T) {
+			b := copies(t, 160, 60, 1)
+			at := b.panes[0].tree.Path
+			b.put(at, "run.sh", "echo\n")
+			if c.key == "x" {
+				b.yes("k")
+				b.put(at, "run.sh", "echo 2\n")
+				b.yes("k")
+			}
+			if c.tool {
+				b.put(at, ".mcp.json", "{}")
+			}
+			before, _ := os.ReadFile(filepath.Join(b.dir, "run.sh"))
+			b.keys("ctrl+]", c.key)
+			b.later(answer.Pause)
+			if err := os.Mkdir(filepath.Join(b.dir, ".claude"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			b.put(b.dir, set, runsIt)
+			tree := *b.panes[0].tree
+			if c.tool {
+				b.shows("Put 1 file there, without what sets up a tool")
+			}
+			b.keys("2", "enter")
+			b.shows("Nothing was written", "run.sh would set up a tool there now. Look at it again")
+			if after, _ := os.ReadFile(filepath.Join(b.dir, "run.sh")); string(after) != string(before) || b.has(".mcp.json") || *b.panes[0].tree != tree {
+				t.Errorf("the folder has %q now", after)
+			}
+			b.keys("ctrl+]", c.key)
+			b.shows(byItself, "a tool runs this")
+			b.later(answer.Pause)
+			b.keys("2", "enter")
+			if after, _ := os.ReadFile(filepath.Join(b.dir, "run.sh")); string(after) == string(before) {
+				t.Error("it does not go there with a yes either")
+			}
+		})
+	}
+}

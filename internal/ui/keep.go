@@ -22,6 +22,7 @@ type changesMsg struct {
 	p       *pane
 	tree    worktree.Tree
 	change  worktree.Change
+	sub     string     // see startsIn
 	missing []string   // of its files, in the person's folder
 	cut     string     // see cutOffs
 	tools   []toolFile // which of the missing ones need a yes of their own
@@ -108,7 +109,7 @@ func (a *App) keep(p *pane) tea.Cmd {
 	sub := p.startsIn()
 	d := a.look(p, "Put "+p.Name+"'s changes into "+textsafe.Line(config.Short(t.Root))+"?")
 	return a.errands.do(func() tea.Msg {
-		m := changesMsg{d: d, p: p, tree: t, cut: cutOffs(t.Root, t.Root, t.Path)}
+		m := changesMsg{d: d, p: p, tree: t, sub: sub, cut: cutOffs(t.Root, t.Root, t.Path)}
 		if m.change, m.err = t.Changes(); m.err == nil {
 			m.missing = t.Missing(m.change.Files)
 			m.tools, m.err = toolFiles(m.change, t.Root, sub)
@@ -196,14 +197,15 @@ func (a *App) onChanges(m changesMsg) {
 			}
 			p.moving = true
 			return a.errands.do(func() tea.Msg {
-				change := m.change
+				change, yes := m.change, m.tools
 				if c.value == "some" {
+					yes = nil
 					var err error
 					if change, err = change.Without(tools); err != nil {
 						return keptMsg{p, worktree.Kept{Tree: t}, "", err}
 					}
 				}
-				k, err := t.Keep(change)
+				k, err := t.Keep(change, onlyAsked(yes, t.Root, m.sub))
 				if err != nil {
 					return keptMsg{p, k, cutOffs(t.Root, t.Root), err}
 				}
