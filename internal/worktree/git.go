@@ -152,8 +152,10 @@ type repo struct {
 	gitDir string // git's own folder for it
 	common string // the same for a project; a copy shares the project's
 	copy   bool   // an agent's copy, not a folder of the person
-	env    []string
-	opts   []string // for git, before the command
+	// filtered says that filters are off here which the agent's own git uses.
+	filtered bool
+	env      []string
+	opts     []string // for git, before the command
 }
 
 // ask runs a command that only reads.
@@ -217,6 +219,7 @@ func (r repo) without(pattern string) (repo, error) {
 	for name := range found {
 		if !strings.HasPrefix(name, "filter.lfs.") {
 			r = r.set(name, "")
+			r.filtered = r.filtered || strings.HasPrefix(name, "filter.")
 		}
 	}
 	return r, err

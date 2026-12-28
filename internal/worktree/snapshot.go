@@ -189,12 +189,23 @@ func (r repo) align(like string) ([]entry, error) {
 		return nil, err
 	}
 	var assumed, skipped []string
+	unknown := ""
 	for _, f := range files {
 		if strings.ToLower(f.flag) == f.flag {
 			assumed = append(assumed, f.path)
 		}
 		if strings.ToUpper(f.flag) == "S" {
 			skipped = append(skipped, f.path)
+		} else {
+			unknown += f.line + "\x00"
+		}
+	}
+	if r.filtered && unknown != "" {
+		// What the agent has added went through the filters, and can be less than
+		// the file holds. Written like this, the index has no time and size of a
+		// file, so git doesn't take one for unchanged without reading it.
+		if _, err := r.do(unknown, "update-index", "-z", "--index-info"); err != nil {
+			return nil, err
 		}
 	}
 	if len(skipped) > 0 {
@@ -226,6 +237,7 @@ type entry struct {
 	flag string // H, or S for skip-worktree, in small letters for assume-unchanged
 	mode string
 	path string
+	line string // as update-index takes it
 }
 
 func (r repo) tracked() ([]entry, error) {
@@ -237,7 +249,7 @@ func (r repo) tracked() ([]entry, error) {
 	for l := range strings.SplitSeq(out, "\x00") {
 		about, p, _ := strings.Cut(l, "\t")
 		if f := strings.Fields(about); len(f) == 4 {
-			list = append(list, entry{flag: f[0], mode: f[1], path: p})
+			list = append(list, entry{flag: f[0], mode: f[1], path: p, line: strings.Join(f[1:], " ") + "\t" + p})
 		}
 	}
 	return list, nil
