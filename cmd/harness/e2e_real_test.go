@@ -18,6 +18,10 @@ import (
 // use, and with what.
 var asked = regexp.MustCompile(`(?m)^USE (\S+) (\{.*\})\r?$`)
 
+// put is the same for later: the model only talks about it, until harness
+// sends that answer back.
+var put = regexp.MustCompile(`(?m)^LATER (\S+) (\{.*\})\r?$`)
+
 // models plays the servers of Anthropic and OpenAI for the real tools. After a
 // tool was used, or without a line that asks for one, the answer is what the
 // model heard last.
@@ -35,6 +39,7 @@ func models(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	var heard, tool, args string
+	var later []string
 	hear := func(s string) {
 		s = strings.TrimSpace(s)
 		if s == "" || strings.HasPrefix(s, "<") || strings.HasPrefix(s, "# Environment") {
@@ -47,6 +52,11 @@ func models(w http.ResponseWriter, r *http.Request) {
 		heard, tool, args = s, "", ""
 		if m := asked.FindStringSubmatch(s); m != nil {
 			tool, args = m[1], m[2]
+		}
+		if m := put.FindStringSubmatch(s); m != nil {
+			later = m
+		} else if later != nil && strings.Contains(s, "Do now what you announced") {
+			tool, args = later[1], later[2]
 		}
 	}
 	words := func(raw json.RawMessage) string {
@@ -115,10 +125,11 @@ func models(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// The same with the real Claude Code and Codex, whose models are played here.
-// It needs no account, and no prompt leaves this computer. See
-// internal/agents/real_test.go for HARNESS_REAL_TOOLS.
-func TestRealOrchestrator(t *testing.T) {
+// realTools is a project in which the real Claude Code and Codex run, with
+// models that are played here. It needs no account, and no prompt leaves this
+// computer. See internal/agents/real_test.go for HARNESS_REAL_TOOLS.
+func realTools(t *testing.T) *world {
+	t.Helper()
 	dir := os.Getenv("HARNESS_REAL_TOOLS")
 	if dir == "" {
 		t.Skip("set HARNESS_REAL_TOOLS to test against the real tools")
@@ -156,20 +167,34 @@ enabled = false
 [features]
 plugins = false
 `)
+	return w
+}
 
-	use := func(tool string, args any) string {
-		b, _ := json.Marshal(args)
-		return "USE " + tool + " " + string(b)
-	}
-	thread := func(title, model, task string) map[string]any {
-		return map[string]any{"threads": []any{map[string]any{"title": title, "task": task, "model": model}}}
-	}
+// use has a model use a tool, and later does so once harness sends back that
+// the model only announced it.
+func use(tool string, args any) string {
+	b, _ := json.Marshal(args)
+	return "USE " + tool + " " + string(b)
+}
+
+func later(use string) string {
+	return "I'll start a thread now.\n" + strings.Replace(use, "USE", "LATER", 1)
+}
+
+func thread(title, model, task string) map[string]any {
+	return map[string]any{"threads": []any{map[string]any{"title": title, "task": task, "model": model}}}
+}
+
+func TestRealOrchestrator(t *testing.T) {
+	w := realTools(t)
 	s := w.open(200, 58, "orchestrator")
 	s.wait("Orchestrator ›")
 
-	// Claude plans, and ChatGPT works.
-	s.say(use("mcp__harness__start_threads", thread("Make a file", "chatgpt",
-		use("exec_command", map[string]any{"cmd": "echo made > made.txt", "sandbox_permissions": "require_escalated", "justification": "To test"}))))
+	// Claude plans, and ChatGPT works. The first answer only announces that, so
+	// harness sends it back.
+	s.say(later(use("mcp__harness__start_threads", thread("Make a file", "chatgpt",
+		use("exec_command", map[string]any{"cmd": "echo made > made.txt", "sandbox_permissions": "require_escalated", "justification": "To test"})))))
+	s.wait("harness sent this back:")
 	s.wait("Start 1 thread?", "1. Make a file", "ChatGPT, its default model")
 	s.answer("y")
 	s.wait("t1 needs you")
@@ -206,6 +231,23 @@ plugins = false
 	s.say(use("mcp__harness__message_thread", map[string]any{"thread": "t1", "text": "Say plugh."}))
 	// In the prompt, the tool's line, the report, and what it then says itself.
 	until(t, "the answer to the report", func() bool { return strings.Count(s.Text(), "plugh") >= 4 })
+	s.quit()
+	w.noneLeft()
+}
+
+// ChatGPT can be the orchestrator too, and hands work to both.
+func TestRealOrchestratorOnChatGPT(t *testing.T) {
+	w := realTools(t).config("orchestrator = \"chatgpt\"\n")
+	s := w.open(200, 58, "orchestrator")
+	s.wait("Orchestrator ›")
+	s.say(later(use("harness/start_threads", map[string]any{"threads": []any{
+		map[string]any{"title": "Say one", "model": "claude", "task": "The first says xyzzy."},
+		map[string]any{"title": "Say two", "model": "chatgpt", "task": "The second says plugh."},
+	}})))
+	s.wait("harness sent this back:")
+	s.wait("Start 2 threads?", "1. Say one", "2. Say two")
+	s.answer("y")
+	s.wait("t1 “Say one” is done", "t2 “Say two” is done")
 	s.quit()
 	w.noneLeft()
 }

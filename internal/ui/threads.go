@@ -298,6 +298,7 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 			return no(tooLong)
 		}
 		pass := func() tea.Cmd {
+			p.gave()
 			t.rest, t.th.off = active, false
 			t.th.wait(p)
 			m := message{from: p, shown: p.title() + " writes:\n" + text, others: "A message from " + p.title() + ":\n\n" + quote(text), text: "Go on with your task as this message says."}
@@ -312,6 +313,7 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 		}, done: func(d provider.Decision) tea.Cmd {
 			switch {
 			case d == provider.Deny:
+				p.gave()
 				return no("The person stopped " + t.title() + " and does not want it to go on. Ask them what they would like instead.")
 			case !t.usable():
 				return no(t.title() + " is not running: " + t.trouble() + ".")
@@ -398,6 +400,7 @@ func (a *App) wanted(p *pane, id string, want []wish) tea.Cmd {
 	}
 	k := &ask{id: id, approval: a.startCard(p, want, warn), about: "start " + and(titles), done: func(d provider.Decision) tea.Cmd {
 		if d == provider.Deny {
+			p.gave()
 			return a.result(p, id, "The person said no to this. Don't try it another way. Ask them what they would like instead.", false)
 		}
 		p.may = p.may || d == provider.AllowSession
@@ -487,10 +490,22 @@ func (a *App) whoCan(name string) (lead *pane, model, why string) {
 		model string
 	}
 	var exact, close []found
-	var all []string
+	var all, hidden []string // hidden says whose models are not known, and why
 	for _, p := range a.members() {
 		if p.Start != nil {
 			all = append(all, p.Key)
+			if len(a.modelsOf(p)) == 0 {
+				switch p.state {
+				case waiting, starting:
+					hidden = append(hidden, p.Name+" did not finish starting, so call this again in a moment.")
+				case signedOut:
+					hidden = append(hidden, p.Name+" is signed out. Only the person can sign in, in its tile.")
+				case missing:
+					hidden = append(hidden, p.Name+" is not installed here.")
+				case ended:
+					hidden = append(hidden, p.Name+" is not running. The person can start it again in its tile.")
+				}
+			}
 		}
 		rest := want
 		for _, n := range []string{p.Key, p.Name, p.Command} {
@@ -526,7 +541,8 @@ func (a *App) whoCan(name string) (lead *pane, model, why string) {
 	case len(exact) == 0 && strings.HasPrefix(want, "gemini"):
 		return nil, "", "harness can't start threads on Antigravity's models. Give the person a prompt to paste into its tile."
 	case len(exact) == 0:
-		return nil, "", fmt.Sprintf("there is no model called %q. There are %s.", textsafe.Line(name), and(slices.Compact(all)))
+		why := fmt.Sprintf("there is no model called %q. There are %s.", textsafe.Line(name), and(slices.Compact(all)))
+		return nil, "", strings.Join(append([]string{why}, hidden...), " ")
 	}
 	for _, f := range exact {
 		if f != exact[0] {
@@ -583,6 +599,7 @@ func (a *App) startCard(p *pane, want []wish, warn []string) *provider.Approval 
 
 // launch starts threads that the person has agreed to.
 func (a *App) launch(p *pane, id string, want []wish) tea.Cmd {
+	p.gave()
 	var said []string
 	for _, w := range want {
 		a.made++
@@ -747,11 +764,12 @@ func (a *App) calm(p *pane) {
 	p.rest = max(p.rest, finishing)
 	missed := p.role == worker && !p.th.begun && p.th.owes()
 	for _, m := range p.takeBack() {
-		if m.report {
+		switch {
+		case m.report:
 			a.tell(p, m.others)
-			continue
+		case !m.back:
+			missed = true
 		}
-		missed = true
 	}
 	if !missed {
 		return
@@ -841,7 +859,7 @@ func (a *App) haltAll() tea.Cmd {
 		return nil
 	}
 	p := a.orch
-	p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool { return k.id == goOnID })
+	p.withdraw(goOnID, sendBackID)
 	a.unqueue(p)
 	cmds := []tea.Cmd{a.quit(p)}
 	p.rest = stopped

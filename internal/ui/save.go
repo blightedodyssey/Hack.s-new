@@ -136,7 +136,7 @@ func (a *App) snapshot() *session.Session {
 			switch {
 			case m.from == nil:
 				t.Waiting = append(t.Waiting, m.text)
-			case !m.task:
+			case !m.task && !m.back:
 				t.News = append(t.News, m.others)
 			}
 		}

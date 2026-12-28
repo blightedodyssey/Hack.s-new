@@ -23,6 +23,8 @@
 //	"fail"         ends with an error
 //	"call NAME {}" uses one of harness's own tools with these arguments, and
 //	               repeats what harness answered
+//	"promise …"    only says that it starts a thread. It does what comes
+//	               after this word when harness sends that answer back
 //
 // A thread does the first paragraph of the task that another agent gave it.
 //
@@ -102,6 +104,16 @@ func work(prompt string) string {
 		}
 	}
 	return prompt
+}
+
+// due is work, or what an earlier prompt had the stand-in only promise, when
+// harness sends that back.
+func due(prompt string, later *string) string {
+	if *later != "" && strings.Contains(prompt, "Do now what you announced") {
+		prompt, *later = *later, ""
+		return prompt
+	}
+	return work(prompt)
 }
 
 // Main runs the stand-in and returns its exit code.

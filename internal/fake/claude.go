@@ -20,6 +20,7 @@ type claude struct {
 	out
 	dir, id string
 	now     prompt      // only for the goroutine that takes the turns
+	later   string      // the same, what it promised to do
 	stuck   atomic.Bool // don't end with the input
 	closed  atomic.Bool // the input has ended
 	quit    chan int
@@ -591,7 +592,7 @@ func (c *claude) turn(p prompt) int {
 	if signedOut("claude") || strings.Contains(p.text, "signout") {
 		return c.failed("authentication_failed", "Not logged in")
 	}
-	p.text = work(p.text)
+	p.text = due(p.text, &c.later)
 	first, rest, _ := strings.Cut(p.text, " ")
 	if first == "/compact" { // commands of Claude Code itself have no init
 		c.system("status", obj{"status": "compacting"})
@@ -677,6 +678,9 @@ func (c *claude) turn(p prompt) int {
 		c.say("You said " + string(b))
 	case "/clear":
 		return c.result("success", "", "", false)
+	case "promise":
+		c.later = rest
+		c.say("I'll start a thread now.")
 	case "call":
 		name, args, _ := strings.Cut(rest, " ")
 		said, stopped := c.harness(name, args)

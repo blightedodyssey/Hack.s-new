@@ -386,6 +386,17 @@ func TestWrongCalls(t *testing.T) {
 	if _, _, why := b.whoCan("chatgpt"); !strings.Contains(why, "signed out") {
 		t.Error(why)
 	}
+	// A model can be unknown only because its tool has not told of it.
+	c := b.pane("claude")
+	known := c.models
+	b.orch.models, c.models = nil, nil
+	for st, want := range map[state]string{starting: "did not finish starting", signedOut: "is signed out", missing: "is not installed", ended: "is not running", ready: "There are claude, "} {
+		c.state = st
+		if _, _, why := b.whoCan("sonnet"); !strings.Contains(why, `no model called "sonnet"`) || !strings.Contains(why, want) {
+			t.Error(why)
+		}
+	}
+	b.orch.models, c.models, c.state = known, known, ready
 	id := b.call(o, "read_thread", `{}`)
 	has(t, b.result(o, id), "no threads yet", "- claude: claude-opus-9 (The best one), sonnet", "- chatgpt: gpt-9.1", "- Antigravity: not for threads", "3 threads work at the same time")
 }

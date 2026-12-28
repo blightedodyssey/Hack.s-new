@@ -37,11 +37,13 @@ const (
 // pane is one tile.
 type pane struct {
 	agents.Agent
-	role role
-	th   *thread // what is special about a thread, or nil
-	slot int     // its place on the screen
-	may  bool    // the person lets it start threads without another question
-	rest rest    // the person stopped it, or keeps it from waking others
+	role     role
+	th       *thread // what is special about a thread, or nil
+	slot     int     // its place on the screen
+	may      bool    // the person lets it start threads without another question
+	rest     rest    // the person stopped it, or keeps it from waking others
+	did      bool    // it gave work to a thread in this turn, or the person said no to that
+	sentBack bool    // this turn is about its own last answer, see promised
 	// news is what it should hear with its next message.
 	news []string
 
@@ -583,9 +585,13 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 	if e.Interrupted || e.Err != "" {
 		// What other agents sent waits with the rest, for the same reasons.
 		for _, m := range p.takeBack() {
-			a.tell(p, m.others)
+			if !m.back {
+				a.tell(p, m.others)
+			}
 		}
 	}
+	did, again := p.did, p.sentBack
+	p.did, p.sentBack = false, false
 	var rest tea.Cmd
 	switch {
 	case e.Interrupted:
@@ -605,12 +611,14 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 		// What waited may build on this turn. And when a limit is used up,
 		// each of the messages would fail as well.
 		a.unqueue(p)
+	case p.role == planner && !did && p.state == ready:
+		rest = a.promised(p, again)
 	}
 	a.save()
 	if p.renew != "" && p.state == ready {
 		return tea.Batch(a.startedAgain(p), a.count(p))
 	}
-	if e.Interrupted || p.state != ready {
+	if e.Interrupted || p.state != ready || rest != nil {
 		return tea.Batch(rest, a.count(p))
 	}
 	if !a.focused && len(p.queue) == 0 && !a.goesOn(p) {
@@ -657,6 +665,7 @@ type message struct {
 	from        *pane // the agent that sent it, or nil for the person
 	task        bool  // the first message to a thread
 	report      bool  // what a thread did
+	back        bool  // harness sends the orchestrator's own answer back
 }
 
 // next sends a message that waited for the agent to be ready.
@@ -673,6 +682,7 @@ func (a *App) next(p *pane) tea.Cmd {
 		// Reports that came while it was busy go together.
 		m.shown += "\n\n" + p.queue[0].shown
 		m.others += "\n\n" + p.queue[0].others
+		m.back = m.back || p.queue[0].back
 		p.queue = p.queue[1:]
 	}
 	return a.send(p, m)
@@ -687,6 +697,7 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 		p.add("you", "", m.shown)
 		p.rest = active
 	}
+	p.did, p.sentBack = false, m.back
 	if p.role == worker {
 		p.th.begun, p.th.later = true, nil
 		p.th.off = p.th.off && m.from != nil

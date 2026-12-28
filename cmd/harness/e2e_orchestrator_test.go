@@ -69,6 +69,30 @@ func TestOrchestrator(t *testing.T) {
 	w.noneLeft()
 }
 
+// An orchestrator that only says it starts something is sent back, first by
+// harness and then by the person. Either tool can be the orchestrator.
+func TestOrchestratorKeepsItsWord(t *testing.T) {
+	for _, planner := range []string{"claude", "chatgpt"} {
+		t.Run(planner, func(t *testing.T) {
+			w := newWorld(t).project().config("orchestrator = \"" + planner + "\"\n")
+			s := w.open(200, 58, "orchestrator")
+			s.wait("Orchestrator ›")
+			s.say("promise promise " + start("claude", "Say hello", "hello"))
+			s.wait("I'll start a thread now.", "harness sent this back:", "no thread was started")
+			s.wait("Send the orchestrator back once more?")
+			s.answer("y")
+			s.wait("Start 1 thread?", "1. Say hello")
+			s.answer("y")
+			s.wait("t1 “Say hello” is done")
+			if n := strings.Count(s.Text(), "harness sent this back:"); n != 2 {
+				t.Errorf("it was sent back %d times:\n%s", n, s.Text())
+			}
+			s.quit()
+			w.noneLeft()
+		})
+	}
+}
+
 // Every agent can start threads, on the models of the others too, and one key
 // stops everything.
 func TestAnyAgentStartsThreads(t *testing.T) {

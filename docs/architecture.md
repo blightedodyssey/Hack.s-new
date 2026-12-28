@@ -16,6 +16,7 @@ internal/canvas             drawing on a grid of cells
 internal/session            saved sessions and trusted folders
 internal/worktree           a git copy of the project for each agent
 internal/answer             what counts as an answer, and when a yes counts
+internal/promise            tells from an answer whether it announces work
 internal/config             settings, folders, safe writing of files
 internal/procs              ends a tool and everything it started
 internal/textsafe           makes text from agents safe to show
@@ -54,6 +55,7 @@ This is a prototype. [orchestrator.md](orchestrator.md) says how it is used.
 - `threads.go` does what a `Call` asks for, and holds all limits. `tend` runs after everything that happens in the window. It starts threads there is room for and hands on reports, so there is no timer and no loop that waits.
 - A start is a question like any other: `internal/answer` has to see all of it on the screen before a yes counts.
 - The planner gets a `Brief` in place of the tool's own instructions, and a session that can't change anything. Claude Code is only given tools that read. Codex gets a sandbox that only reads, as a profile that also forbids one file. That matters: Codex runs what a saved rule allows outside the sandbox, unless something is forbidden in it. The adapters refuse everything else without asking the person.
+- When a turn of the planner ends and it gave no work to a thread, `promised` looks at its last words. If they announce work, they go back to it as a message of its own (`message.back`) with the limits of all messages between agents. That is never the person's word: it starts nothing, and a start still needs its yes. The second time it is a question to the person. A question whether to start counts as an announcement as long as a card would ask the same.
 - A worker that is not in its copy never starts. `start` sends it to `prepare` instead, whatever led there. It begins with the person's files, or with those of the agent that started it or that it is to review.
 - A message carries where it came from (`message.from`), and keeps what the person did not write apart (`message.others`). Those of the person go first.
 - `pane.rest` says how far the person made an agent rest: `finishing` after a no to going on, `stopped` after a stop. Both can't wake others and aren't woken. A thread's `waits` are the agents that get its report. When the person stops it, they are told instead.

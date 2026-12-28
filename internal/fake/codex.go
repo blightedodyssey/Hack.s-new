@@ -27,6 +27,7 @@ type codex struct {
 	trial   bool                         // it may be asked for what is experimental
 	boxed   bool                         // its sandbox is a profile in its settings
 	tools   []any                        // of the program that started it
+	later   string                       // what it promised to do
 }
 
 const (
@@ -366,8 +367,13 @@ func (t *codexTurn) help(string) (string, any) {
 
 // play does what the prompt says.
 func (t *codexTurn) play(p string) (status string, e any) {
-	p = work(p)
+	t.mu.Lock()
+	p = due(p, &t.later)
 	first, rest, _ := strings.Cut(p, " ")
+	if first == "promise" {
+		t.later = rest
+	}
+	t.mu.Unlock()
 	switch first {
 	case "run":
 		i, ask := t.command(rest)
@@ -472,6 +478,8 @@ func (t *codexTurn) play(p string) (status string, e any) {
 		a := t.ask("mcpServer/elicitation/request", obj{"serverName": "tickets", "mode": "form", "message": "Fill this in", "_meta": nil, "requestedSchema": obj{"type": "object", "properties": obj{"name": obj{"type": "string"}}}})
 		b, _ := json.Marshal(a)
 		t.say("Form " + string(b))
+	case "promise":
+		t.say("I'll start a thread now.")
 	case "call":
 		name, args, _ := strings.Cut(rest, " ")
 		in := obj{}
