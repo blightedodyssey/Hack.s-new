@@ -94,6 +94,26 @@ func TestScriptsOfAScript(t *testing.T) {
 	}
 }
 
+// A command can name a folder, a file without its end, or nothing at all.
+func TestScriptsWithoutAName(t *testing.T) {
+	for command, want := range map[string][]string{
+		"python3 tool":                {"tool/__main__.py"},
+		"node ./tool":                 {"tool/index.js", "tool/package.json", "tool.js"},
+		"python3 -m tools.check --a":  {"tools/check.py", "tools/check/__main__.py", "tools/check"},
+		"make -C tool lint":           {"tool/Makefile", "tool/GNUmakefile", "Makefile"},
+		"npm run lint":                {"package.json"},
+		"cd web && npm run lint":      {"web/package.json"},
+		"bash -c 'cd web && node go'": {"web/go.js"},
+	} {
+		got := Scripts(".claude/settings.json", []byte(`{"apiKeyHelper":"`+command+`"}`))
+		for _, w := range want {
+			if !slices.Contains(got, w) {
+				t.Errorf("%s: %s is not in %q", command, w, got)
+			}
+		}
+	}
+}
+
 func put(t *testing.T, file, text string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
