@@ -164,13 +164,16 @@ func Omarchy(path string) (Theme, bool) {
 	return omarchy(string(text))
 }
 
-// Follow sends the Omarchy theme each time it is another one. It looks at what
-// the file says whenever look says so: Omarchy puts a new folder in the place
-// of the old one, so there is nothing to watch. While the file is missing or
-// half written, nothing is sent and the last theme stays.
-func Follow(path string, look <-chan time.Time) <-chan Theme {
+// Follow is Omarchy, and then sends the theme each time it is another one. It
+// looks at what the file says whenever look says so: Omarchy puts a new folder
+// in the place of the old one, so there is nothing to watch. While the file is
+// missing or half written, nothing is sent and the last theme stays.
+func Follow(path string, look <-chan time.Time) (now Theme, ok bool, next <-chan Theme) {
 	c := make(chan Theme)
-	last, _ := os.ReadFile(path)
+	last, err := os.ReadFile(path)
+	if err == nil {
+		now, ok = omarchy(string(last))
+	}
 	go func() {
 		defer close(c)
 		for range look {
@@ -184,7 +187,7 @@ func Follow(path string, look <-chan time.Time) <-chan Theme {
 			}
 		}
 	}()
-	return c
+	return now, ok, c
 }
 
 func omarchy(text string) (Theme, bool) {

@@ -326,8 +326,8 @@ func withBase(l canvas.Line, base canvas.Style) canvas.Line {
 
 // para is plain text for a dialog, wrapped, with empty lines kept.
 func (a *App) para(text ...string) func(w int) []canvas.Line {
-	st := canvas.Style{Fg: a.theme.Muted}
 	return func(w int) []canvas.Line {
+		st := canvas.Style{Fg: a.theme.Muted} // as it is when it is drawn
 		var out []canvas.Line
 		for _, t := range text {
 			for _, l := range strings.Split(textsafe.Clean(t), "\n") {

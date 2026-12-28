@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
@@ -196,11 +197,12 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 	}
 	o := ui.Options{Dir: dir, Config: cfg, Theme: theme.Warm(), Session: s, Held: held, Notices: notices}
 	if cfg.Theme == "omarchy" {
-		t, ok := theme.Omarchy(theme.OmarchyPath())
-		if ok {
+		path := theme.OmarchyPath()
+		t, ok, next := theme.Follow(path, time.Tick(time.Second))
+		if o.Themes = next; ok {
 			o.Theme = t
-		} else {
-			o.Notices = append(o.Notices, "The Omarchy theme could not be read, so this is the built-in one.")
+		} else if _, err := os.Stat(path); err == nil {
+			o.Notices = append(o.Notices, "The Omarchy theme could not be read, so these are Potluck's own colors.")
 		}
 	}
 	if s != nil && procs.EndSession(s.ID) {

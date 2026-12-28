@@ -34,10 +34,11 @@ type Options struct {
 	Agents  []agents.Agent
 	Config  config.Config
 	Theme   theme.Theme
-	Session *session.Session // to open again, or nil
-	Held    *session.Held    // the mark that Session is open, which the window gives back
-	Notices []string         // to show at the start
-	Warning string           // to agree to before any agent starts
+	Themes  <-chan theme.Theme // what the desktop changes it to later, or nil
+	Session *session.Session   // to open again, or nil
+	Held    *session.Held      // the mark that Session is open, which the window gives back
+	Notices []string           // to show at the start
+	Warning string             // to agree to before any agent starts
 }
 
 // App is the window.
@@ -128,7 +129,7 @@ func New(o Options) (*App, error) {
 		p := &pane{
 			Agent: ag, look: look, command: config.Expand(tool.Command), cli: tool.View == "cli" || ag.Start == nil,
 			mode: provider.Mode(tool.Mode), want: tool.Model, model: tool.Model, dir: a.dir,
-			colors: palette{look.Text, look.Muted, look.Accent, look.Touches[len(look.Touches)-1], a.theme.Good, a.theme.Bad, a.theme.Warn},
+			colors: colorsOf(look, a.theme),
 		}
 		a.panes = append(a.panes, p)
 		a.share = append(a.share, 1)
@@ -191,7 +192,7 @@ func (a *App) pane() *pane { return a.panes[a.focus] }
 
 // Init starts the window.
 func (a *App) Init() tea.Cmd {
-	cmds := []tea.Cmd{a.usage()}
+	cmds := []tea.Cmd{a.usage(), a.nextTheme()}
 	switch {
 	case a.dir == "":
 		cmds = append(cmds, a.pickFolder())
@@ -492,6 +493,9 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.onFolders(m)
 	case usageMsg:
 		return a.onUsage(m)
+	case themeMsg:
+		a.paint(theme.Theme(m))
+		return a.nextTheme()
 	case awayMsg:
 		a.setFocus(false, a.focus)
 	case restartMsg:

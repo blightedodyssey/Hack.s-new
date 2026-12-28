@@ -4,7 +4,7 @@ The settings file is `~/.config/potluck/config.toml`. You don't need one. `potlu
 
 ```toml
 leader = "ctrl+]"       # the key before all others
-theme = "potluck"       # or "omarchy", to follow your Omarchy theme
+theme = "omarchy"       # follow your Omarchy theme, if there is one. "potluck": always its own colors
 tiles = ["claude", "chatgpt", "antigravity"]
 worktrees = true        # false: all agents work in your folder itself
 notify = "all"          # "needs-you": not when an agent is just done. "off": never

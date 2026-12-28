@@ -146,7 +146,10 @@ func TestFollow(t *testing.T) {
 	const night, day = "background = \"#1a1b26\"\nforeground = \"#a9b1d6\"\n", "background = \"#fafafa\"\nforeground = \"#202020\"\n"
 	write(night)
 	look := make(chan time.Time)
-	themes := Follow(path, look)
+	now, ok, themes := Follow(path, look)
+	if !ok || now.Bg != Hex("#1a1b26") {
+		t.Fatal(now.Bg, ok)
+	}
 	// Each look is taken only when the one before it is over, so a theme that
 	// is sent when it shouldn't be is still there at the next one.
 	quiet := func(why string) {

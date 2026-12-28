@@ -30,7 +30,7 @@ type Tool struct {
 // Config is the whole settings file.
 type Config struct {
 	Leader     string            `toml:"leader"`
-	Theme      string            `toml:"theme"` // "potluck" or "omarchy"
+	Theme      string            `toml:"theme"` // "omarchy" or "potluck"
 	Tiles      []string          `toml:"tiles"`
 	UseAPIKeys bool              `toml:"use_api_keys"`
 	Worktrees  bool              `toml:"worktrees"`
@@ -59,7 +59,7 @@ var Sample string
 // Default is what applies without a settings file.
 func Default(rules []Rule) Config {
 	c := Config{
-		Leader: "ctrl+]", Theme: "potluck", Worktrees: true, Notify: "all",
+		Leader: "ctrl+]", Theme: "omarchy", Worktrees: true, Notify: "all",
 		Projects: []string{"~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"},
 		Keys:     map[string]string{}, Tools: map[string]Tool{},
 	}
