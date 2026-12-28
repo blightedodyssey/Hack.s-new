@@ -85,27 +85,41 @@ var always = []string{".codex/shell_snapshots", ".codex/skills"}
 func TestMayRead(t *testing.T) {
 	at := aHome(t, map[string]string{
 		".gitconfig": "dotfiles/gitconfig", ".npm": ".ssh", ".rustup": ".ssh/deep", ".cache/uv": "gone", ".deno": "dotfiles/deno", "bin": "keys",
-	}, "work/app/main.go", "work/other/", "more/x/", "plain", "notes/private", ".ssh/deep/id", "dotfiles/gitconfig", "dotfiles/netrc", "dotfiles/deno/",
+		"work/app/.venv": "../../venvs/app", "work/other/.venv": "../../venvs/other", "work/app/keys": "../../.ssh", ".claude/skills/two": "../../src/two", ".codex/skills/bad": "../../.ssh",
+	}, "work/app/main.go", "work/other/", "more/x/", "plain", "notes/private", ".ssh/deep/id", "dotfiles/gitconfig", "dotfiles/netrc", "dotfiles/deno/bin/deno", "dotfiles/deno/deployctl/credentials.json",
 		"go/pkg/mod/x", ".cargo/bin/cargo", ".cargo/credentials.toml", ".cargo/registry/", ".config/git/config", ".config/git/credentials", ".config/gh/hosts.yml",
 		".config/someapp/token", ".config/hypr/hyprland.conf", ".local/share/borderline/worktrees/x", ".local/share/borderline/sessions/x", ".local/share/mise/", ".local/share/uv/credentials/",
 		".local/share/uv/tools/x", ".codex/auth.json", ".codex/config.toml", ".codex/AGENTS.md", ".codex/sessions/x", ".claude/skills/x", ".claude/projects/x", ".agents/skills/x",
-		"tools/lib/node_modules/@openai/codex/bin/codex.js", "a[1]/x", "keys/run", "sdk/x", "Documents/x", "Pictures/x", ".bash_history", ".bashrc")
-	t.Setenv("PATH", at("sdk")+":bin:"+at("bin")+":/usr/bin:/bin:"+at("sdk/x")+":"+at("nowhere")+":"+at("notes/*")+"::"+at("a[1]"))
+		"tools/lib/node_modules/@openai/codex/bin/codex.js", "a[1]/x", "keys/run", "sdk/x", "Documents/x", "Pictures/x", ".bash_history", ".bashrc",
+		"venvs/app/bin/x", "venvs/other/bin/x", "src/two/SKILL.md", "node/bin/npm", "node/lib/x", "node/secret", ".config/mise/config.toml", ".config/mise/age.txt", ".cache/ms-playwright/daemon/x")
+	t.Setenv("VIRTUAL_ENV", at("work/app/.venv")+":"+at("work/app/keys"))
+	t.Setenv("PATH", at("sdk")+":bin:"+at("bin")+":/usr/bin:/bin:"+at("sdk/x")+":"+at("nowhere")+":"+at("notes/*")+"::"+at("a[1]")+":"+at("node/bin")+":"+at("work/other/.venv/bin"))
 	o := provider.Options{Command: at("tools/lib/node_modules/@openai/codex/bin/codex.js"), Dir: at("work/app"), Projects: []string{"~/work", "~/gone", at("more"), "~/.config", "~", "/"}}
 	open, shut := inHome(t, at, o)
 	same(t, "it may read", open, append(always, "work", "more", "bin", "sdk", "go", ".cargo/bin", ".cargo/registry", ".config/git/config", ".config/hypr", ".gitconfig",
-		".local/share/borderline/worktrees", ".local/share/mise", ".local/share/uv/tools", ".codex/AGENTS.md", ".claude/skills", ".agents/skills", ".deno",
+		".local/share/borderline/worktrees", ".local/share/mise", ".local/share/uv/tools", ".codex/AGENTS.md", ".claude/skills", ".agents/skills", ".deno/bin",
+		"venvs/app", "venvs/other/bin", "src/two", "node/bin", "node/lib", ".config/mise/config.toml",
 		"tools/lib/node_modules", "Pictures")...)
 	same(t, "closed by name", shut)
 	list := mayRead(o)
-	for _, part := range []string{`":minimal"="read",`, `,"/usr"="read"`, `,"/etc"="read"`} {
+	for _, part := range []string{`":minimal"="read",`, `,"/usr"="read"`, `,"/etc"="read"`, `,"/opt"="read"`, `,"/var"="read"`, `,"/tmp"="read"`} {
 		if !strings.Contains(list, part) {
 			t.Errorf("%s is not in %s", part, list)
 		}
 	}
-	for _, part := range []string{`"/"`, `"/usr/bin"`, `"/bin"`, `"/home"`, `"/run"`, `"/mnt"`, `"/root"`, `""`} {
+	for _, part := range []string{`"/"`, `"/usr/bin"`, `"/bin"`, `"/home"`, `"/run"`, `"/run/user"`, `"/mnt"`, `"/root"`, `""`} {
 		if strings.Contains(list, part+"=") {
 			t.Errorf("%s is in %s", part, list)
+		}
+	}
+
+	// Characters that Codex or a terminal takes for something else.
+	for _, name := range []string{"a*b", "a\x1bb", "a\xffb"} {
+		if err := os.MkdirAll(at(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if open, _ := inHome(t, at, provider.Options{Dir: at("work/app"), Projects: []string{at(name)}}); slices.Contains(open, name) {
+			t.Errorf("%q is in %q", name, open)
 		}
 	}
 
@@ -121,13 +135,39 @@ func TestMayRead(t *testing.T) {
 	}
 }
 
+// The names of the two lists are others at each start.
+func TestProfileNames(t *testing.T) {
+	for _, name := range []string{AskProfile, AutoProfile} {
+		if _, end, _ := strings.Cut(strings.TrimPrefix(name, "borderline-"), "-"); len(end) < 10 {
+			t.Errorf("a project could know the name %q", name)
+		}
+	}
+}
+
+// All of the home folder is too much, also before the first sign-in is there.
+func TestMayNotReadTheHome(t *testing.T) {
+	t.Setenv("TMPDIR", "/dev/shm") // the usual one may be read, with all that is in it
+	at := aHome(t, nil, "code/app/x", ".git/HEAD", ".git/objects/")
+	t.Setenv("TMPDIR", "/tmp")
+	t.Setenv("PATH", at(""))
+	if list := mayRead(provider.Options{Dir: at("code/app"), Projects: []string{"~", at("code")}}); strings.Contains(list, `"`+at("")+`"`) || !strings.Contains(list, `"`+at("code")+`"`) {
+		t.Error(list)
+	}
+}
+
 // Git works in a folder below the top, in a copy and in a submodule.
 func TestMayReadTheRepository(t *testing.T) {
-	at := aHome(t, map[string]string{"linked/.git": "../store", "bad3/.git": "../secret", "bad4/AGENTS.md": "../secret/x"}, "main/.git/HEAD", "main/.git/objects/", "main/.git/worktrees/copy/", "main/sub/deep/x", "main/.git/modules/part/HEAD", "main/.git/modules/part/objects/",
-		"main/part/x", "copy/x", "bare.git/HEAD", "bare.git/objects/", "bare.git/worktrees/two/", "two/x", "secret/x", "bad/x", "bad2/x", "bad3/x", "bad4/.git/HEAD", "bad4/sub/x", "store/HEAD", "store/objects/", "linked/x", ".git/HEAD", ".git/objects/", "loose/x", ".ssh/id", "AGENTS.md")
+	at := aHome(t, map[string]string{"linked/.git": "../store", "linked2/.git": "../copy/.git", "fake/other": "../main/.git", "bad3/.git": "../secret", "bad4/AGENTS.md": "../secret/x"}, "main/.git/HEAD", "main/.git/objects/", "main/.git/worktrees/copy/", "main/sub/deep/x", "main/.git/modules/part/HEAD", "main/.git/modules/part/objects/",
+		"main/part/x", "copy/x", "bare.git/HEAD", "bare.git/objects/", "bare.git/worktrees/two/", "two/x", "secret/x", "bad/x", "bad2/x", "bad3/x", "bad4/.git/HEAD", "bad4/sub/x", "store/HEAD", "store/objects/", "linked/x", ".git/HEAD", ".git/objects/", "loose/x", ".ssh/id", "AGENTS.md",
+		"linked2/x", "fake/worktrees/f/x", "fake2/x", "fake3/x", "fake4/git/HEAD", "fake4/git/objects/", "fake5/x")
 	for name, text := range map[string]string{
-		"copy/.git": "gitdir: " + at("main/.git/worktrees/copy") + "\n", "main/.git/worktrees/copy/commondir": "../..\n", "main/part/.git": "gitdir: ../.git/modules/part\n",
-		"two/.git": "gitdir: " + at("bare.git/worktrees/two"), "bare.git/worktrees/two/commondir": "../..",
+		"copy/.git": "gitdir: " + at("main/.git/worktrees/copy") + "\n", "main/.git/worktrees/copy/gitdir": at("copy/.git") + "\n",
+		"main/part/.git": "gitdir: ../.git/modules/part\n", "main/.git/modules/part/config": "[core]\n\tbare = false\n\tworktree = ../../../part\n",
+		"two/.git": "gitdir: " + at("bare.git/worktrees/two"), "bare.git/worktrees/two/gitdir": "../../../two/.git",
+		// These name a repository that doesn't know them.
+		"fake/.git": "gitdir: worktrees/f", "fake/worktrees/f/gitdir": at("fake/.git"), "fake/worktrees/f/commondir": "../../../main/.git",
+		"fake2/.git": "gitdir: ../main/.git/worktrees/copy", "fake3/.git": "gitdir: ../main/.git", "fake5/.git": "gitdir: ../main/.git/modules/part",
+		"fake4/.git": "gitdir: git", "fake4/git/commondir": "../../main/.git", "fake4/git/config": "[core]\nworktree = ..\n",
 		"bad/.git": "gitdir: " + at("secret"), "bad2/.git": "gitdir: " + at("secret/.git/worktrees/x"),
 	} {
 		if err := os.WriteFile(at(name), []byte(text), 0o644); err != nil {
@@ -136,8 +176,8 @@ func TestMayReadTheRepository(t *testing.T) {
 	}
 	for dir, want := range map[string][]string{
 		"main": nil, "main/sub/deep": {"main"}, "copy": {"main"}, "main/part": {"main/.git/modules/part"}, "two": {"bare.git"},
-		"bad": nil, "bad2": nil, "bad3": nil, "bad4/sub": {"bad4"}, "linked": {"store"},
-		"loose": {".git", "AGENTS.md"}, // the home folder is the repository, and it holds keys
+		"bad": nil, "bad2": nil, "bad3": nil, "bad4/sub": {"bad4"}, "linked": nil, "linked2": nil, "fake": nil, "fake2": nil, "fake3": nil, "fake4": nil, "fake5": nil,
+		"loose": {"AGENTS.md"}, // the home folder is the repository
 	} {
 		open, _ := inHome(t, at, provider.Options{Dir: at(dir)})
 		same(t, dir, open, append(want, always...)...)
@@ -146,6 +186,24 @@ func TestMayReadTheRepository(t *testing.T) {
 			t.Errorf("in %s it is told where the project begins: %v", dir, !below)
 		}
 	}
+}
+
+// When the home folder is the project, only the list of sign-ins protects them.
+func TestSignIns(t *testing.T) {
+	names := []string{".ssh", ".gnupg", ".password-store", ".netrc", ".git-credentials", ".npmrc", ".pypirc", ".aws", ".azure", ".kube", ".docker/config.json", ".cargo/credentials.toml",
+		".codex/auth.json", ".claude/.credentials.json", ".claude.json", ".gemini", ".pi/agent/auth.json", ".hermes/auth.json", ".hermes/.env", ".local/share/opencode/auth.json",
+		".local/share/keyrings", ".config/git/credentials", ".config/gh/hosts.yml", ".config/gcloud", ".config/1Password", ".config/Bitwarden", ".config/chromium", ".config/google-chrome",
+		".config/BraveSoftware", ".mozilla", ".bash_history", ".config/borderline/mcp.json"}
+	files := make([]string, len(names))
+	for i, name := range names {
+		files[i] = name
+		if !strings.Contains(filepath.Base(name)[1:], ".") && !strings.HasSuffix(name, "rc") && !strings.HasSuffix(name, "-credentials") && !strings.HasSuffix(name, "_history") {
+			files[i] += "/"
+		}
+	}
+	at := aHome(t, nil, files...)
+	_, shut := inHome(t, at, provider.Options{Dir: at("")})
+	same(t, "closed", shut, names...)
 }
 
 // A project can hold keys itself. Then Codex can read all of it but them, and

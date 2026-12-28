@@ -38,11 +38,31 @@ func mayRead(o provider.Options) string {
 	work := place(o.Dir)
 	out := `":minimal"="read"`
 	named := map[string]string{"/bin": "", "/sbin": "", "/lib": "", "/lib64": ""} // they come with it
+	repository, worktrees := toolfiles.Repository(o.Dir), filepath.Join(config.DataDir(), "worktrees")
+	var projects []string
+	for _, p := range o.Projects {
+		projects = append(projects, config.Expand(p))
+	}
+	home, _ := os.UserHomeDir()
+	home = place(home)
+	wide := func(at string) bool { return home != "" && holds(at, home) } // with all of the home folder
+	// Here an agent can put another link in the place of one. So what one leads to
+	// now is named, and not the link. In auto Codex wouldn't even start with it.
+	links := []string{o.Dir, work}
+	for _, p := range slices.Concat(repository, projects, []string{worktrees, os.TempDir(), "/tmp"}) {
+		if !wide(place(p)) {
+			links = append(links, p)
+		}
+	}
+	system := true
 	read := func(always bool, paths ...string) {
 		for _, p := range paths {
 			at := place(p)
 			if at == "" && always {
 				at = p
+			}
+			if at != "" && slices.ContainsFunc(links, func(f string) bool { return p != f && holds(f, p) }) {
+				p = at
 			}
 			known := false
 			for name, is := range named {
@@ -51,6 +71,7 @@ func mayRead(o provider.Options) string {
 			switch {
 			case known, at == "", !filepath.IsAbs(p), p == "/":
 			case holds(work, at): // the mode says what it may do in the project
+			case !system && wide(at): // also when no keys are in there yet
 			// A folder with keys in it is left out as a whole.
 			case slices.ContainsFunc(shut, func(s string) bool { return holds(s, at) || holds(at, s) }):
 			// Codex takes these characters for a pattern, and reads none.
@@ -62,14 +83,13 @@ func mayRead(o provider.Options) string {
 		}
 	}
 	read(false, "/etc", "/usr", "/opt", "/var", "/srv", "/sys", "/tmp", "/nix", "/snap", "/run/systemd", "/run/current-system", "/home/linuxbrew", os.TempDir())
+	system = false
 	// Codex begins its sandbox by starting itself in there, and leaves files for it.
 	read(false, program(cmp.Or(o.Command, "codex")))
 	read(true, in("CODEX_HOME", ".codex", "shell_snapshots", "skills")...)
-	read(false, toolfiles.Repository(o.Dir)...)
-	for _, p := range o.Projects {
-		read(false, config.Expand(p))
-	}
-	read(false, filepath.Join(config.DataDir(), "worktrees"))
+	read(false, repository...)
+	read(false, projects...)
+	read(false, worktrees)
 	read(false, tools()...)
 	if len(closedIn(o.Dir)) > 0 {
 		for _, p := range shut {
@@ -88,21 +108,35 @@ func tools() []string {
 		"DENO_DIR", "MISE_DATA_DIR", "ASDF_DATA_DIR", "PYENV_ROOT", "VIRTUAL_ENV", "CONDA_PREFIX", "RBENV_ROOT", "JAVA_HOME", "SDKMAN_DIR", "ANDROID_HOME"} {
 		all = append(all, filepath.SplitList(os.Getenv(k))...)
 	}
-	return slices.Concat(all,
-		in("", "", "go", ".rustup", ".npm", ".npm-global", ".nvm", ".fnm", ".volta", ".bun", ".deno", ".yarn", ".pyenv", ".virtualenvs", ".rbenv", ".rvm",
-			".asdf", ".sdkman", ".jdks", ".m2/repository", ".m2/wrapper", ".gradle/caches", ".gradle/wrapper", ".gradle/jdks", ".local/bin", ".local/lib"),
+	// What stands in a bin folder is often a small start for what lies beside it.
+	for _, p := range filepath.SplitList(os.Getenv("PATH")) {
+		if filepath.Base(p) == "bin" {
+			all = append(all, filepath.Join(filepath.Dir(p), "lib"))
+		}
+	}
+	// Skills, and what the person tells every agent.
+	skills := slices.Concat(in("", "", ".agents/skills"), in("CLAUDE_CONFIG_DIR", ".claude", "skills"), in("CODEX_HOME", ".codex", "skills"))
+	for _, folder := range skills {
+		found, _ := os.ReadDir(folder)
+		for _, e := range found {
+			if e.Type() == os.ModeSymlink {
+				all = append(all, place(filepath.Join(folder, e.Name())))
+			}
+		}
+	}
+	return slices.Concat(all, skills,
+		in("", "", "go", "sdk", ".rustup", ".npm", ".npm-global", ".nvm", ".fnm", ".volta", ".bun", ".deno/bin", ".yarn", ".pyenv", ".virtualenvs", ".rbenv", ".rvm",
+			".asdf", ".sdkman", ".jdks", ".m2/repository", ".m2/wrapper", ".gradle/caches", ".gradle/wrapper", ".gradle/jdks", ".nuget/packages", ".opam", ".local/bin", ".local/lib"),
 		in("CARGO_HOME", ".cargo", "bin", "env", "config.toml", "registry", "git"),
 		in("XDG_DATA_HOME", ".local/share", "mise", "pnpm", "fnm", "uv/python", "uv/tools", "pipx", "virtualenvs", "gem/ruby", "omarchy"),
 		in("XDG_STATE_HOME", ".local/state", "mise"),
 		in("XDG_CACHE_HOME", ".cache", "go-build", "gopls", "goimports", "golangci-lint", "staticcheck", "sccache", "ccache", "node", "pnpm", "yarn", "deno",
-			"ms-playwright", "uv", "pip", "pypoetry", "mise"),
-		in("", "", ".gitconfig"),
-		in("XDG_CONFIG_HOME", ".config", "git/config", "git/ignore", "git/attributes", "go", "mise",
+			"uv", "pip", "pypoetry", "mise"),
+		in("", "", ".gitconfig", ".gitignore_global", ".gitignore"),
+		in("XDG_CONFIG_HOME", ".config", "git/config", "git/ignore", "git/attributes", "go", "mise/config.toml",
 			// How the desktop looks, for work on it.
-			"omarchy", "hypr", "waybar", "walker", "mako", "alacritty", "ghostty", "kitty", "nvim"),
-		// Skills, and what the person tells every agent.
-		in("", "", ".agents/skills"),
-		in("CLAUDE_CONFIG_DIR", ".claude", "skills", "CLAUDE.md"),
+			"omarchy", "hypr", "waybar", "walker", "mako", "alacritty", "ghostty", "kitty", "nvim", "tmux", "starship.toml"),
+		in("CLAUDE_CONFIG_DIR", ".claude", "CLAUDE.md"),
 		in("CODEX_HOME", ".codex", "AGENTS.md", "prompts", "plugins", "packages"),
 		in("", "", "Pictures"),
 	)

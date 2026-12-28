@@ -143,36 +143,58 @@ func Above(dir string) []string {
 
 // Repository are the places that git and an agent need to work on the repository
 // that a folder is in: its top, the one that it is a copy of, and where git keeps
-// what it knows. A project can come with a link or a file that names any other
-// folder for that, so such a folder has to look like git's.
+// what it knows. A project can come with a file or a link that names any other
+// repository for that. So another place only counts if git has noted there that
+// it belongs to this folder.
 func Repository(dir string) []string {
 	top, main := repository(filepath.Clean(dir))
 	if top == "" {
 		return nil
 	}
 	all := []string{top}
-	is := func(git string) bool {
-		_, err := os.Stat(filepath.Join(git, "HEAD"))
-		_, none := os.Stat(filepath.Join(git, "objects"))
-		return err == nil && none == nil
-	}
-	if main != "" && is(filepath.Join(main, ".git")) {
-		all = append(all, main)
-	}
-	git := kept(top)
-	if git == "" {
-		git, _ = filepath.EvalSymlinks(filepath.Join(top, ".git"))
-	} else if b, err := os.ReadFile(filepath.Join(git, "commondir")); err == nil {
-		git = from(git, string(b))
-	}
-	if is(git) {
-		all = append(all, git)
+	if git := kept(top); git != "" {
+		is := func(git string) bool {
+			_, err := os.Stat(filepath.Join(git, "HEAD"))
+			_, none := os.Stat(filepath.Join(git, "objects"))
+			return err == nil && none == nil
+		}
+		back := func(to string) bool { return to != "" && place(from(git, to)) == place(top) }
+		common, copied := filepath.Dir(filepath.Dir(git)), filepath.Base(filepath.Dir(git)) == "worktrees"
+		note, _ := os.ReadFile(filepath.Join(git, "gitdir"))
+		switch {
+		case copied && back(filepath.Dir(strings.TrimSpace(string(note)))) && place(common) == filepath.Dir(filepath.Dir(place(git))) && is(common):
+			if common == filepath.Join(main, ".git") {
+				common = main
+			}
+			all = append(all, common)
+		case back(worktree(git)) && is(git): // a submodule
+			all = append(all, git)
+		}
 	}
 	file := filepath.Join(top, "AGENTS.md")
 	if fi, err := os.Lstat(file); err == nil && fi.Mode().IsRegular() {
 		all = append(all, file)
 	}
 	return all
+}
+
+// worktree is the folder that git's settings for a submodule name, or "".
+func worktree(git string) string {
+	for _, name := range []string{"config.worktree", "config"} {
+		b, _ := os.ReadFile(filepath.Join(git, name))
+		for line := range strings.Lines(string(b)) {
+			if k, v, ok := strings.Cut(line, "="); ok && strings.TrimSpace(k) == "worktree" {
+				return strings.Trim(strings.TrimSpace(v), `"`)
+			}
+		}
+	}
+	return ""
+}
+
+// place is where something really is, or "" when it isn't there.
+func place(p string) string {
+	at, _ := filepath.EvalSymlinks(p)
+	return at
 }
 
 // Top is the top folder of the repository that a folder is in, or "".

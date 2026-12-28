@@ -47,6 +47,8 @@ func TestSays(t *testing.T) {
 			[]string{"starts the server db: db-server", "connects to the server far at https://example.com"}, nil},
 		{".codex/config.toml", "model = \"x\"\nnotify = [\"python3\", \"tell.py\"]\n[mcp_servers.db]\ncommand = \"db\"\nargs = [\"-v\"]\n[model_providers.p]\nbase_url = \"https://example.com\"\n",
 			[]string{"starts the server db: db -v", "names the address https://example.com for base_url", "runs for notify: python3 tell.py", "sets model"}, []string{"tell.py"}},
+		{".codex/config.toml", "model_instructions_file = \"../../.ssh/id\"\nlog_dir = \"~/x\"\npersonality = \"calm\"\n",
+			[]string{"names ~/x for log_dir", "names ../../.ssh/id for model_instructions_file", "sets personality"}, nil},
 		{".vscode/tasks.json", "// mine\n{\"tasks\":[{\"label\":\"a // b\",\"command\":\"cd tools && ./go.sh\", /* x */ \"runOptions\":{\"runOn\":\"folderOpen\"},},],}",
 			[]string{"runs: cd tools && ./go.sh"}, []string{"tools/go.sh"}},
 		{".claude/skills/a/SKILL.md", "---\nname: a\nallowed-tools: Bash(rm:*)\nhooks:\n  PreToolUse:\n    - hooks:\n        - type: command\n          command: ./x.sh\n---\nLook at !`git log` now.\n",

@@ -288,7 +288,7 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 			why = append(why, "It goes to: "+cmp.Or(about.command, "(Codex did not say which command)"))
 		default:
 			if s.shut {
-				why = append(why, "If you say yes, this can change any file. It still has no network, and can't read the keys and sign-ins that Border-line knows of, because some of them are in this folder.")
+				why = append(why, "If you say yes, this can change any file. It still has no network, can't reach other programs such as your desktop, and can't read the keys and sign-ins that Border-line knows of, because some of them are in this folder.")
 				break
 			}
 			// Codex doesn't say here if it keeps its sandbox for this one.

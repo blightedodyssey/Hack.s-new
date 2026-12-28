@@ -718,7 +718,10 @@ func TestKeepAndHandOff(t *testing.T) {
 }
 
 func TestSwitchView(t *testing.T) {
-	w := newWorld(t).project()
+	w := newWorld(t).config("projects = [\"~/more\"]\n").project()
+	if err := os.Mkdir(filepath.Join(w.home, "more"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	s := w.open(200, 50)
 	s.wait("ready")
 	s.say("remember me")
@@ -759,6 +762,12 @@ func TestSwitchView(t *testing.T) {
 	s.wait("OpenAI Codex (stand-in)", "args: --ask-for-approval on-request ")
 	if a := w.sent("codex.args"); !strings.Contains(a, ` -c default_permissions="borderline-ask-`) || strings.Contains(a, "--sandbox") {
 		t.Errorf("it isn't told what it may do: %s", a)
+	}
+	// In the built-in view and in its own.
+	for _, l := range strings.Split(strings.TrimSpace(w.sent("codex.args")), "\n") {
+		if strings.Contains(l, "permissions=") && !strings.Contains(l, `"`+filepath.Join(w.home, "more")+`"="read"`) {
+			t.Errorf("it isn't told that it may read the other projects: %s", l)
+		}
 	}
 	s.leader("v")
 	s.gone("OpenAI Codex (stand-in)")

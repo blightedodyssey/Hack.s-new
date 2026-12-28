@@ -282,7 +282,7 @@ func TestApprovalInAProjectWithKeys(t *testing.T) {
 	w.shut = true
 	w.hear(`{"id":0,"method":"item/commandExecution/requestApproval","params":{"threadId":"me","itemId":"c","command":"rm x"}}`)
 	w.expect(provider.Approval{ID: "0", Question: "Run this command?", Subject: "rm x", Session: "this same command",
-		Reason: "If you say yes, this can change any file. It still has no network, and can't read the keys and sign-ins that Border-line knows of, because some of them are in this folder."})
+		Reason: "If you say yes, this can change any file. It still has no network, can't reach other programs such as your desktop, and can't read the keys and sign-ins that Border-line knows of, because some of them are in this folder."})
 }
 
 // The words that Codex takes for each answer.

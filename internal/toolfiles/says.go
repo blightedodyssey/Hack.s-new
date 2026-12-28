@@ -265,9 +265,18 @@ func (f *found) text(at []string, key, v string) {
 		f.say("names the address %s for %s", address(v), key)
 	case strings.HasSuffix(strings.ToLower(key), "mode"):
 		f.say("sets %s to %s", key, v)
+	case leadsOut(key, v):
+		f.say("names %s for %s", v, key)
+		f.files = append(f.files, v)
 	default:
 		f.files = append(f.files, v)
 	}
+}
+
+// leadsOut reports whether a setting names a file for a tool to read, or a place
+// that may lie outside of the project.
+func leadsOut(key, v string) bool {
+	return strings.HasSuffix(strings.ToLower(key), "_file") || strings.HasPrefix(v, "~") || strings.HasPrefix(v, "/") || strings.Contains(v, "../")
 }
 
 // starts reports whether a key names something that is run.
