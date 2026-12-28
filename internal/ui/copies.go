@@ -230,22 +230,28 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 		case yes:
 			cmds = append(cmds, a.startHere(p))
 		case m.about[p] != "":
-			p.state, p.why = held, m.about[p]+" Now it would work directly in your folder."
+			a.hold(p, m.about[p]+" Now it would work directly in your folder.")
 		case m.had:
-			p.state, p.why = held, why+" It had a copy before. Now it would work directly in your folder."
+			a.hold(p, why+" It had a copy before. Now it would work directly in your folder.")
 		case i == 0 && plain:
 			if len(a.panes) > 1 {
 				p.say(p.Name + " works directly in your folder. " + why)
 			}
 			cmds = append(cmds, a.startHere(p))
 		case plain:
-			p.state, p.why = held, why+" Another agent already works in your folder, and both would change the same files."+later
+			a.hold(p, why+" Another agent already works in your folder, and both would change the same files."+later)
 		default:
-			p.state, p.why = held, why+" It would work directly in your folder."
+			a.hold(p, why+" It would work directly in your folder.")
 		}
 	}
 	a.save()
 	return tea.Batch(cmds...)
+}
+
+// hold leaves an agent for the person to start, because it would share a folder.
+func (a *App) hold(p *pane, why string) {
+	p.state, p.why = held, why
+	a.tell(p, true, "needs you", "It has not started yet")
 }
 
 // where says in the header what the agents work on.
@@ -345,6 +351,9 @@ func (a *App) onLoss(m lossMsg) {
 			a.unqueue(p)
 			t, was, dir, id := *p.tree, p.dir, a.dir, a.sess.ID
 			stop := a.stop(p)
+			// Until the new copy is there, nothing may be kept or taken back.
+			// It would be noted for the old one, and be lost with it.
+			p.loading()
 			p.state = waiting
 			return tea.Sequence(stop, a.errands.do(func() tea.Msg {
 				out := freshMsg{p: p, at: place{t, was}}
@@ -374,7 +383,7 @@ func (a *App) onFresh(m freshMsg) tea.Cmd {
 			a.explain(p, "There is no fresh copy.", "There is no fresh copy: "+m.err.Error(), "")
 		}
 		if !m.at.tree.Exists() {
-			p.state, p.why = held, "Its copy could not be made. It would work directly in your folder."
+			a.hold(p, "Its copy could not be made. It would work directly in your folder.")
 			p.old, p.tree, p.dir = p.tree, nil, a.dir
 			return nil
 		}

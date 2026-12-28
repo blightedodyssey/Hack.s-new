@@ -42,7 +42,7 @@ func (a *App) handOff(p *pane) tea.Cmd {
 		return nil
 	}
 	if p.busy() {
-		a.flash(p.Name + " is still working. Wait until it is done, or stop it.")
+		a.flash(p.inTheMiddle("Wait until it is done, or stop it."))
 		return nil
 	}
 	d := &dialog{title: "Hand " + p.Name + "'s work to", pick: func(c choice) tea.Cmd {

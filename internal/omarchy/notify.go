@@ -12,9 +12,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
+	"github.com/blightedodyssey/hack.s/internal/procs"
 )
 
 // ErrNoDesktop means that there is nothing here to show a notification with.
@@ -24,7 +26,7 @@ var ErrNoDesktop = errors.New("this computer has no program for notifications")
 type Notice struct {
 	Title, Text string
 	Instead     string // the id of an earlier one that this takes the place of
-	Window      string // part of the title of harness's window, which a click goes to
+	Window      string // the title of harness's window, which a click goes to; more can follow it after " · "
 }
 
 var number = regexp.MustCompile(`^[0-9]+$`)
@@ -48,7 +50,7 @@ func (n Notice) Send() (id string, err error) {
 		// Without a name of our own it would count as one of Omarchy's, and
 		// low is for news that can be missed.
 		args = append(args, "-p", "--app-name", brand.Name, "-u", "normal", n.Title, text)
-		if w := windowOf(ctx, n.Window); w != "" {
+		if w := windowOf(n.Window); w != "" {
 			args = append(args, "--exec", "sh", "-c", focus, "focus", w)
 		}
 	} else if tool, err = exec.LookPath("notify-send"); err == nil {
@@ -67,11 +69,19 @@ func (n Notice) Send() (id string, err error) {
 }
 
 // output runs a program, and keeps what it printed when something goes wrong.
+// When ctx ends, so does everything that the program has started.
 func output(ctx context.Context, name string, args ...string) (string, error) {
 	var out, errb bytes.Buffer
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = &out, &errb, time.Second
-	if err := cmd.Run(); err != nil {
+	tool := procs.Mark(cmd)
+	cmd.Cancel = func() error {
+		tool.Stop(syscall.SIGTERM, nil, 0)
+		return nil
+	}
+	if err := cmd.Run(); ctx.Err() != nil {
+		return "", fmt.Errorf("%s: it does not answer", name)
+	} else if err != nil {
 		return "", fmt.Errorf("%s: %s", name, cmp.Or(strings.TrimSpace(errb.String()), err.Error()))
 	}
 	return out.String(), nil
@@ -86,8 +96,11 @@ var address = regexp.MustCompile(`^0x[0-9a-f]+$`)
 // windowOf finds the window harness runs in, by Hyprland's name for it. It is
 // the one whose program started harness, by way of a shell or not. Some
 // terminals are one program for all their windows, so then the title decides.
-// When it can't tell, as in tmux, it returns "".
-func windowOf(ctx context.Context, title string) string {
+// When it can't tell, as in tmux, it returns "". It takes little time, because
+// a notification without a click is better than none.
+func windowOf(title string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
 	out, err := output(ctx, "hyprctl", "clients", "-j")
 	if err != nil {
 		return ""
@@ -106,7 +119,7 @@ func windowOf(ctx context.Context, title string) string {
 				continue
 			}
 			ours = append(ours, w.Address)
-			if strings.Contains(w.Title, title) {
+			if t := strings.TrimPrefix(w.Title, "● "); t == title || strings.HasPrefix(t, title+" · ") {
 				named = append(named, w.Address)
 			}
 		}

@@ -86,7 +86,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - `term` uses `charm.land/cvt`, a young library. Nothing else in the program uses it. The type of a cell comes from `ultraviolet`, also young, and is used by `canvas`, `theme` and `term`.
 - Tiles show no pictures, and tell the tools so.
 - A tool can't set the window's title or clipboard from a tile. Its links are not clickable.
-- A tool can say how it is doing in a way that terminals show in a tab (OSC 7501, see `status.go`). harness only listens. It never answers a tool that asks first whether anyone listens, and it keeps nothing of what the report says about the work.
+- A tool can say how it is doing in a way that terminals show in a tab (OSC 7501, see `status.go`). harness only listens. It never answers a tool that asks first whether anyone listens, and it keeps nothing of what the report says about the work. What a tool asks counts as part of a turn only if the same part of the tool was working before. Codex also reports what it asks when it starts, such as whether to update, and then there is no turn that a new conversation or another view would cut off.
 - Pastes lose Esc and Ctrl+C, as in Alacritty, so a paste can't pretend to be typing.
 
 ## Shared skills and MCP servers

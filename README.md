@@ -89,7 +89,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 **Keys and numbers**
 
 - Ctrl+C empties the prompt. When it is empty, it stops the agent, or quits when you press it twice. In a tool's own CLI it goes to the tool.
-- `5h 6% · 7d 5%` at the bottom of a tile means that you have used 6% of your plan's limit for 5 hours, and 5% of the one for 7 days.
+- `context 62% · 5h 6% · 7d 5%` at the bottom of a tile means that the conversation is 62% full, and that you have used 6% of your plan's limit for 5 hours, and 5% of the one for 7 days.
 
 ## For developers
 

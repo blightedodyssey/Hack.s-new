@@ -34,14 +34,16 @@ type ask struct {
 	laidW, of int
 }
 
-func (a *App) asked(p *pane, k *ask) tea.Cmd {
+func (a *App) asked(p *pane, k *ask) {
 	k.answers = map[string][]string{}
 	p.asks = append(p.asks, k)
 	p.scroll = 0
+	why := "It asks for permission"
 	if k.question != nil {
-		return a.tell(p, true, "needs you", "It has a question")
+		why = "It has a question"
 	}
-	return a.tell(p, true, "needs you", "It asks for permission")
+	a.tell(p, true, "needs you", why)
+	p.newsAsks = true
 }
 
 func (p *pane) ask() *ask {

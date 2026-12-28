@@ -602,6 +602,14 @@ func (c *claude) turn(p prompt) int {
 		c.say("Working on it.")
 		<-c.turnOn.Done()
 		return c.stopped()
+	case "wait":
+		c.say("I wait for it.")
+		for !there(rest) {
+			if !c.wait(20 * time.Millisecond) {
+				return c.stopped()
+			}
+		}
+		c.say("There it is.")
 	case "background":
 		id := c.tool("", "Bash", obj{"command": "make all", "run_in_background": true})
 		c.begin(task{id: "b1", kind: "local_bash", about: "Build it"})

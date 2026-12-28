@@ -28,6 +28,7 @@
 //	               itself and works for 5s, or as long as "background 1m" says
 //	"helper"       a helper asks to run a command after the turn has ended
 //	"address"      an MCP server wants the person to open an address
+//	"wait FILE"    works until there is such a file
 //	"retry"        tries three times to reach a busy server, then answers
 //	"/compact"     shortens the conversation
 //	"/clear"       begins a new one
@@ -167,6 +168,11 @@ func note(file, text string) {
 	_, _ = f.WriteString(text)
 }
 
+func there(file string) bool {
+	_, err := os.Stat(file)
+	return err == nil
+}
+
 func signedIn(name string) string {
 	dir := os.Getenv("FAKE_LOG")
 	if dir == "" {
@@ -179,8 +185,7 @@ func signedOut(name string) bool {
 	if os.Getenv("FAKE_SIGNED_OUT") == "" {
 		return false
 	}
-	_, err := os.Stat(signedIn(name))
-	return err != nil
+	return !there(signedIn(name))
 }
 
 // out writes lines of JSON from several goroutines.

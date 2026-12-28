@@ -305,6 +305,7 @@ func TestContext(t *testing.T) {
 			t.Errorf("%v is used, want %v", c.Used, want)
 		}
 	}
+	faketest.Next[provider.Ready](t, r) // before that it is not known if a count is free
 	_ = r.Send("hello")
 	is(0.04)
 	_ = r.Send("full 87")
@@ -329,6 +330,7 @@ func TestContext(t *testing.T) {
 // An old version would count every token with a request of its own.
 func TestNoCountFromAnOldVersion(t *testing.T) {
 	r := open(t, provider.Options{}, "FAKE_OLD=1")
+	faketest.Next[provider.Ready](t, r)
 	for range 2 { // the second time everything from the first one is written down
 		_ = r.Send("hello")
 		r.end(t)

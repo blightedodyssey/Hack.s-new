@@ -237,6 +237,7 @@ func TestRealContextIsFree(t *testing.T) {
 		l.used = tokens
 		return l
 	}
+	faketest.Next[provider.Ready](t, r)
 	m.will(step(100_000), step(200_000), line{text: "fine", used: 300_000})
 	_ = r.Send("hello")
 	is(r, 0.25, 0.5, 0.75)
@@ -254,6 +255,7 @@ func TestRealContextIsFree(t *testing.T) {
 	o.Resume = r.ID()
 	r.Close()
 	r = open(t, o)
+	faketest.Next[provider.Ready](t, r)
 	m.will(step(320_000), step(390_000))
 	_ = r.Send("go on")
 	is(r, 0.8, 0.97)

@@ -4,22 +4,29 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
 )
 
-// A tool says in its own screen how it is doing. The tile shows it, and someone
-// in another window gets a notification.
-func TestNotifications(t *testing.T) {
-	w := newWorld(t, "SSH_TTY=").project().config(allThree)
+// news stands in for Omarchy's notifications. Each one becomes a line. told
+// waits until the last one ends like this.
+func (w *world) news() (told func(want string)) {
 	bin := filepath.Join(w.home, "bin")
 	w.program(filepath.Join(bin, "omarchy-notification-send"), `printf '%s|' "$@" >> "$FAKE_LOG/news"
 echo >> "$FAKE_LOG/news"
 echo 7`)
 	w.first(bin)
-	told := func(want string) {
-		t.Helper()
-		until(t, want, func() bool { return strings.HasSuffix(w.sent("news"), want+"|\n") })
+	return func(want string) {
+		w.t.Helper()
+		until(w.t, want, func() bool { return strings.HasSuffix(w.sent("news"), want+"|\n") })
 	}
+}
 
+// A tool says in its own screen how it is doing. The tile shows it, and someone
+// in another window gets a notification.
+func TestNotifications(t *testing.T) {
+	w := newWorld(t, "SSH_TTY=").project().config(allThree)
+	told := w.news()
 	s := w.open(200, 50)
 	s.wait("Antigravity CLI (stand-in)", "its own CLI")
 	s.leader("3")
@@ -34,18 +41,136 @@ echo 7`)
 		t.Errorf("the person is looking, and gets %q", n)
 	}
 
-	s.T.Focus(false)
-	s.say("says state=blocked:kind=permission:message=secret")
-	told("-p|--app-name|harness|-u|normal|Antigravity needs you|It asks for permission · my-app")
-	s.say("says state=done")
-	told("-r|7|-p|--app-name|harness|-u|normal|Antigravity is done|Its turn is over · my-app")
+	away := func(does, want string) {
+		t.Helper()
+		s.say("away " + does)
+		s.wait("You said: away " + does[:10])
+		s.T.Focus(false)
+		told(want)
+		s.T.Focus(true)
+	}
+	away("says state=blocked:kind=permission:message=secret", "-p|--app-name|harness|-u|normal|Antigravity needs you|It asks for permission · my-app")
+	away("says state=done", "-r|7|-p|--app-name|harness|-u|normal|Antigravity is done|Its turn is over · my-app")
 	s.gone("Antigravity needs you")
 	s.leader("1")
-	s.say("hello")
-	told("|Claude is done|Its turn is over · my-app")
-	s.T.Focus(true)
+	s.say("wait " + filepath.Join(w.log, "go"))
+	s.wait("I wait for it.")
+	s.leader("3")
+	away("write "+filepath.Join(w.log, "go"), "|Claude is done|Its turn is over · my-app")
 	if n := w.sent("news"); strings.Contains(n, "secret") {
 		t.Errorf("what the tool works on is in a notification: %s", n)
 	}
-	s.quit()
+	s.leave()
+}
+
+// What a tool said about itself ends with the tool, and with its view.
+func TestReportsEnd(t *testing.T) {
+	w := newWorld(t, "SSH_TTY=").project().config("tiles = [\"claude\", \"antigravity\"]\n[tools.claude]\nview = \"cli\"\n")
+	told := w.news()
+	s := w.open(200, 50)
+	s.wait("Claude Code (stand-in)", "Antigravity CLI (stand-in)", "You are typing in the tile")
+	typed := func(text string) {
+		t.Helper()
+		s.say(text)
+		s.wait("You said: " + text)
+	}
+
+	// The built-in view knows by itself when a turn is on.
+	typed("says state=idle")
+	s.wait("ready")
+	s.leader("v")
+	s.wait("built-in view", "Claude ›")
+	s.say("slow")
+	s.wait("Working on it.")
+	s.leader("v")
+	s.wait("Claude is still working. Stop it first with Ctrl+] s.")
+	s.Press("esc")
+	s.wait("Stopped.")
+	s.leader("v")
+	s.wait("Claude Code (stand-in)", "its own CLI")
+
+	// One that starts again has not said anything yet.
+	typed("says state=working")
+	s.wait("working │")
+	s.leader("r")
+	s.gone("You said: says state=working")
+	s.wait("Claude Code (stand-in)", "its own CLI")
+
+	// Whoever says how it is doing rings as well. That is no news.
+	away := func(does, want string) {
+		t.Helper()
+		typed("away " + does)
+		s.T.Focus(false)
+		told(want)
+		s.T.Focus(true)
+	}
+	away("bell", "|Claude needs you|It rang · my-app")
+	typed("says state=working")
+	away("bell and says state=blocked", "|Claude needs you|It waits for you · my-app")
+	if n := strings.Count(w.sent("news"), "It rang"); n != 1 {
+		t.Errorf("it rang %d times:\n%s", n, w.sent("news"))
+	}
+	typed("says state=working")
+	s.wait("working │")
+	away("break", "|Claude has stopped|Its tool has ended · my-app")
+	s.wait("stopped")
+	s.gone("working │")
+	s.leader("q")
+	s.ended() // nothing is going on any more, so there is no question
+	w.noneLeft()
+}
+
+// Of a tool in its own CLI often only the bell counts. While the person is away
+// it is told once, also if the tile already needed them before they left. And
+// they are away from the start of a sign-in until they do something here: the
+// terminal says nothing about the focus while a sign-in has it.
+func TestNewsOfABell(t *testing.T) {
+	w := newWorld(t, "SSH_TTY=").project()
+	told := w.news()
+	w.program(filepath.Join(w.home, "codex"), `export FAKE_SIGNED_OUT=1
+if [ "$*" = login ]; then
+	echo "The browser is open."
+	until [ -e "$FAKE_LOG/go" ]; do sleep 0.05; done
+fi
+exec '`+filepath.Join(faketest.Tools(t), "codex")+`' "$@"`)
+	w.program(filepath.Join(w.home, "agy"), `for n in 1 2 3 4; do
+	until [ -e "$FAKE_LOG/ring $n" ]; do sleep 0.05; done
+	printf '\a'
+	echo "Ring $n."
+	echo "$n" >> "$FAKE_LOG/rang"
+done
+until [ -e "$FAKE_LOG/end" ]; do sleep 0.05; done`)
+	w.config(allThree + "[tools.chatgpt]\ncommand = \"~/codex\"\n[tools.antigravity]\ncommand = \"~/agy\"\n")
+	do := func(name string) { w.put(filepath.Join(w.log, name), "") }
+	rang := func(n int) {
+		t.Helper()
+		told("|Antigravity needs you|It rang · my-app")
+		if got := strings.Count(w.sent("news"), "\n"); got != n {
+			t.Errorf("%d notifications, want %d:\n%s", got, n, w.sent("news"))
+		}
+	}
+	s := w.open(200, 50)
+	s.wait("Enter opens ChatGPT's own sign-in", "its own CLI")
+	s.leader("2")
+	do("ring 1")
+	s.wait("Ring 1.", "Antigravity needs you")
+	s.T.Focus(false)
+	do("ring 2")
+	rang(1)
+	do("ring 3")
+	s.wait("Ring 3.")
+	s.T.Focus(true)
+
+	s.Press("enter")
+	s.wait("The browser is open.")
+	do("ring 4")
+	until(t, "the fourth ring", func() bool { return strings.HasSuffix(w.sent("rang"), "4\n") })
+	do("go")
+	s.wait("GPT-5.6 Codex", "Ring 4.")
+	rang(2)
+	do("end")
+	told("|Antigravity has stopped|Its tool has ended · my-app")
+	s.T.Focus(true)
+	s.leave()
+	w.noneLeft()
 }

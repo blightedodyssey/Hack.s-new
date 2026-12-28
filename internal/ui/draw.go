@@ -148,7 +148,7 @@ func (p *pane) status() (string, bool) {
 	case p.state == ended:
 		return "stopped", true
 	case p.report.State == term.Failed:
-		return "stopped with an error", true
+		return "had an error", true
 	case p.cli && p.report.State == "":
 		return "its own CLI", false
 	case len(p.behind) > 0:
@@ -447,8 +447,8 @@ func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 fit:
 	for i, l := range a.useLines(p) {
 		for j, v := range views {
-			// A time is no reason to leave out what a tile with a tool's own
-			// CLI says here, because nothing else says it.
+			// A time or an age is no reason to leave out what a tile with a
+			// tool's own CLI says here, because nothing else says it.
 			if j > 0 && (i == 0 || p.cli && l.times) {
 				break
 			}
@@ -467,15 +467,18 @@ fit:
 // useLine is one way to say how much is used.
 type useLine struct {
 	canvas.Line
-	times bool // it says when a limit starts again
+	times bool // it says when a limit starts again, or how old the numbers are
 }
+
+// oldLimits reports whether the limits are from a while ago.
+func (p *pane) oldLimits(now time.Time) bool { return p.limitsOld || now.Sub(p.limitsAt) > 6*time.Hour }
 
 // useLines are the ways to say how much is used, in the order in which they are
 // tried. The first one has the times at which all limits start again. In the
 // others only a limit that is nearly used up has one, as long as it fits.
 func (a *App) useLines(p *pane) (lines []useLine) {
 	full, now := a.contextSpan(p), a.clock()
-	old := p.limitsOld || now.Sub(p.limitsAt) > 6*time.Hour
+	old := p.oldLimits(now)
 	// A limit that has started again since it was read says nothing any more.
 	limits := slices.DeleteFunc(slices.Clone(p.limits), func(w provider.Window) bool { return !w.Resets.IsZero() && w.Resets.Before(now) })
 	most := limits
@@ -543,7 +546,7 @@ func (a *App) useLine(p *pane, l canvas.Line, limits []provider.Window, from int
 		}
 	}
 	if old && len(limits) > 0 {
-		l = append(l, canvas.Span{Text: " (" + ago(p.limitsAt, now) + ")", Style: muted})
+		l, times = append(l, canvas.Span{Text: " (" + ago(p.limitsAt, now) + ")", Style: muted}), true
 	}
 	return useLine{l, times}
 }

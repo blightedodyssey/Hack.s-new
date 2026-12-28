@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -81,6 +83,8 @@ func TestClickOnANotice(t *testing.T) {
 		{"the closest one", fmt.Sprintf(`[{"address":"0xa","pid":%d,"title":"x"},{"address":"0xb","pid":%d,"title":"x"}]`, up, me), "0xb"},
 		{"one program for all windows", fmt.Sprintf(`[{"address":"0xa","pid":%d,"title":"x"},{"address":"0xb","pid":%d,"title":"● harness · app · Claude needs you"}]`, up, up), "0xb"},
 		{"two that could be it", fmt.Sprintf(`[{"address":"0xa","pid":%d,"title":"harness · app"},{"address":"0xb","pid":%d,"title":"harness · app"}]`, up, up), ""},
+		{"another project in front of ours", fmt.Sprintf(`[{"address":"0xa","pid":%d,"title":"harness · app2"},{"address":"0xb","pid":%d,"title":"vim"}]`, up, up), ""},
+		{"another project beside ours", fmt.Sprintf(`[{"address":"0xa","pid":%d,"title":"● harness · app2 · Claude needs you"},{"address":"0xb","pid":%d,"title":"harness · app"}]`, up, up), "0xb"},
 		{"none", `[{"address":"0xa","pid":1,"title":"harness · app"}]`, ""},
 		{"an odd address", fmt.Sprintf(`[{"address":"0xa\"; x","pid":%d}]`, up), ""},
 		{"no list", `nothing`, ""},
@@ -96,6 +100,26 @@ func TestClickOnANotice(t *testing.T) {
 		if want := "sh\n-c\n" + focus + "\nfocus\n" + x.want; x.want == "" && click != "" || x.want != "" && click != want {
 			t.Errorf("%s: a click runs %q", x.name, click)
 		}
+	}
+
+	// Hyprland does not answer. The news matters more than the click, and what
+	// was asked does not go on for ever.
+	pid := filepath.Join(os.Getenv("PATH"), "pid")
+	put("hyprctl", "sh -c 'echo $$ > "+pid+"; exec 1>&- 2>&-; while :; do :; done'; echo late")
+	if id, err := (Notice{Title: "t", Text: "x"}).Send(); id != "1" || err != nil {
+		t.Errorf("%q %v", id, err)
+	}
+	if got := given(); !strings.Contains(got, "\nomarchy-notification-send\n") || strings.Contains(got, "--exec") {
+		t.Errorf("%q", got)
+	}
+	b, _ := os.ReadFile(pid)
+	n, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", n)); err == nil && !strings.Contains(string(b), ") Z ") {
+		_ = syscall.Kill(n, syscall.SIGKILL)
+		t.Errorf("what Hyprland's program has started still runs: %s", b)
 	}
 
 	// What a click runs, with a new Hyprland and an old one.

@@ -14,6 +14,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/session"
+	"github.com/blightedodyssey/hack.s/internal/term"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
@@ -150,7 +151,11 @@ func TestNothingMovesDuringAFreshCopy(t *testing.T) {
 	b.keys("ctrl+]", "u")
 	b.shows("What you kept of its work stays in your folder. Ctrl+] x can't take it out any more.")
 	b.later(answer.Pause)
+	p.report = term.Status{State: term.Blocked} // a question from its start, which ends with it
 	making := b.choose(1)
+	if s, _ := p.status(); s != "starting" {
+		t.Errorf("on its way it %q", s)
+	}
 	for i, says := range []string{"the copies are not ready yet.", onTheWay} {
 		b.setFocus(b.focused, i)
 		for _, k := range []string{"k", "x"} {

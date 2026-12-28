@@ -10,8 +10,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/term"
+	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
 // desk is a window that the person has left for another one, on a desktop that
@@ -52,11 +54,17 @@ echo 7
 func TestNotifications(t *testing.T) {
 	const secret = "the merger"
 	end := func(e provider.TurnEnded) []provider.Event { return []provider.Event{provider.TurnStarted{}, e} }
+	limits := func(w ...provider.Window) []provider.Event {
+		return append([]provider.Event{provider.Limits{Windows: w}}, end(provider.TurnEnded{Err: secret})...)
+	}
 	used := func(resets time.Time) []provider.Event {
-		return append([]provider.Event{provider.Limits{Windows: []provider.Window{{Name: "7d", Used: 0.4}, {Name: "5h", Used: 1, Resets: resets}}}},
-			end(provider.TurnEnded{Err: secret})...)
+		return limits(provider.Window{Name: "7d", Used: 0.4}, provider.Window{Name: "5h", Used: 1, Resets: resets})
+	}
+	open := func(e provider.TurnEnded) []provider.Event {
+		return []provider.Event{provider.TurnStarted{}, approval("1", secret), e}
 	}
 	noon := time.Date(2026, 5, 4, 12, 0, 0, 0, time.Local)
+	at := func(hours time.Duration) time.Time { return noon.Add(hours * time.Hour) }
 	for _, c := range []struct {
 		events    []provider.Event
 		want      string
@@ -69,6 +77,17 @@ func TestNotifications(t *testing.T) {
 		{events: used(noon.Add(3 * time.Hour)), want: "Claude has stopped: The 5h limit is used up until 15:00", needsYou: true},
 		{events: used(time.Time{}), want: "Claude has stopped: The 5h limit is used up", needsYou: true},
 		{events: used(noon.Add(-time.Minute)), want: "Claude has stopped: There was an error", needsYou: true}, // it has started again
+		// Coming back when the first of two starts again would be for nothing.
+		{events: limits(provider.Window{Name: "5h", Used: 1, Resets: at(3)}, provider.Window{Name: "7d", Used: 1, Resets: at(72)}), want: "Claude has stopped: The 7d limit is used up until Thu 12:00", needsYou: true},
+		{events: limits(provider.Window{Name: "5h", Used: 1, Resets: at(72)}, provider.Window{Name: "7d", Used: 1, Resets: at(3)}), want: "Claude has stopped: The 5h limit is used up until Thu 12:00", needsYou: true},
+		{events: limits(provider.Window{Name: "5h", Used: 1, Resets: at(3)}, provider.Window{Name: "7d", Used: 1}), want: "Claude has stopped: The 7d limit is used up", needsYou: true},
+		// A question that outlives the turn still waits, so the agent is not done.
+		{events: open(provider.TurnEnded{}), want: "Claude needs you: It asks for permission", needsYou: true},
+		{events: open(provider.TurnEnded{Err: secret}), want: "Claude needs you: It asks for permission\n7 Claude has stopped: There was an error", needsYou: true},
+		{events: append(open(provider.TurnEnded{})[:2], provider.Closed{ID: "1"}, provider.TurnEnded{Interrupted: true}), want: "Claude needs you: It asks for permission", needsYou: true},
+		{events: []provider.Event{provider.TurnStarted{}, provider.SignedOut{Reason: secret}, provider.TurnEnded{Err: secret}}, want: "Claude needs you: It is signed out", needsYou: true},
+		{events: append(open(provider.TurnEnded{Err: secret}), provider.Closed{ID: "1"}), want: "Claude needs you: It asks for permission\n7 Claude has stopped: There was an error", needsYou: true},
+		{events: append(open(provider.TurnEnded{}), provider.TurnStarted{}, provider.Closed{ID: "1"}), want: "Claude needs you: It asks for permission", needsYou: true},
 		{events: []provider.Event{approval("1", secret)}, want: "Claude needs you: It asks for permission", needsYou: true},
 		{events: []provider.Event{provider.Question{ID: "1", Items: []provider.QuestionItem{{Text: secret}}}}, want: "Claude needs you: It has a question", needsYou: true},
 		{events: []provider.Event{provider.SignedOut{Reason: secret}}, want: "Claude needs you: It is signed out", needsYou: true},
@@ -88,6 +107,103 @@ func TestNotifications(t *testing.T) {
 			if got := strings.Join(news(), "\n"); got != want {
 				t.Errorf("%s, %#v: %q, want %q", setting, c.events, got, want)
 			}
+		}
+	}
+}
+
+// An agent that does not start can be in a tile that nobody looks at. A message
+// may wait there.
+func TestNewsOfAnAgentThatDoesNotStart(t *testing.T) {
+	const no = "Claude has stopped: It could not start"
+	broken := func(b *bench) {
+		if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), b.panes[0].command), []byte("not a program"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, c := range map[string]struct {
+		do    func(b *bench, p *pane)
+		state state
+		want  string
+	}{
+		"the tool says so":     {func(b *bench, p *pane) { b.event(0, provider.Notice{Text: "no", Bad: true}) }, ended, no},
+		"no connection":        {func(b *bench, p *pane) { b.do(startedMsg{p: p, gen: p.gen, err: errors.New("no")}) }, ended, no},
+		"its own CLI":          {func(b *bench, p *pane) { broken(b); p.cli = true; b.do(restartMsg{p, p.gen}) }, ended, no},
+		"not installed":        {func(b *bench, p *pane) { b.do(restartMsg{p, p.gen}) }, missing, no},
+		"no copy":              {func(b *bench, p *pane) { b.do(copiesMsg{panes: b.panes, err: errors.New("the disk is full")}) }, held, "Claude needs you: It has not started yet"},
+		"no copy again":        {func(b *bench, p *pane) { b.do(copiesMsg{panes: b.panes, about: map[*pane]string{p: "no"}}) }, held, "Claude needs you: It has not started yet"},
+		"no copy in its place": {func(b *bench, p *pane) { p.tree = &worktree.Tree{}; b.do(freshMsg{p: p, err: errors.New("no")}) }, held, "Claude needs you: It has not started yet"},
+	} {
+		b, news := desk(t)
+		p := b.panes[0]
+		p.loading()
+		c.do(b, p)
+		if got := news()[0]; got != c.want || p.state != c.state {
+			t.Errorf("%s: %q, %v", name, got, p.state)
+		}
+	}
+}
+
+// An agent is done once its last question is gone, and before a new start that
+// the tool asked for. All of this comes at the same time here.
+func TestNewsOfALateEnd(t *testing.T) {
+	begin, ask, end, gone := provider.TurnStarted{}, approval("1", "ls"), provider.TurnEnded{}, provider.Closed{ID: "1"}
+	renew := provider.Renew{Why: "Only that ends it."}
+	const done = "Claude is done: Its turn is over"
+	for i, c := range []struct {
+		events []provider.Event
+		want   string
+	}{
+		{[]provider.Event{begin, renew, end}, done},
+		{[]provider.Event{begin, ask, renew, end}, done},
+		{[]provider.Event{begin, ask, end, renew}, done},
+		{[]provider.Event{begin, ask, end, gone}, done},
+		{[]provider.Event{begin, ask, approval("2", "ls"), end, gone}, "Claude needs you: It asks for permission"},
+		{[]provider.Event{begin, ask, end, begin, gone}, ""},
+		{[]provider.Event{begin, ask, gone}, ""},
+		{[]provider.Event{begin, ask, provider.TurnEnded{Err: "no"}, gone}, "Claude has stopped: There was an error"},
+		{[]provider.Event{begin, ask, provider.TurnEnded{Interrupted: true}, gone}, ""},
+	} {
+		b, news := desk(t)
+		p := b.panes[0]
+		b.update(eventsMsg{p: p, gen: p.gen, sess: p.sess, events: c.events})
+		b.run(b.sendNews())
+		if got := news()[0]; got != c.want {
+			t.Errorf("%d: %q, want %q", i+1, got, c.want)
+		}
+	}
+}
+
+// When a tool ends in the middle of a turn, that comes as two events.
+func TestOneCrashIsToldOnce(t *testing.T) {
+	b, news := desk(t)
+	p := b.panes[0]
+	b.event(0, provider.TurnStarted{})
+	b.do(eventsMsg{p: p, gen: p.gen, sess: p.sess, events: []provider.Event{provider.TurnEnded{Err: "stopped"}, provider.Exited{Err: "stopped"}}})
+	if got := strings.Join(news(), "|"); got != "Claude has stopped: Its tool has ended" {
+		t.Errorf("%q", got)
+	}
+}
+
+// The terminal says nothing about the focus while a sign-in has it. So from
+// then on the person counts as away, until they do something here.
+func TestAwayAfterASignIn(t *testing.T) {
+	b, news := desk(t)
+	for name, back := range map[string]tea.Msg{
+		"a key": press("a"), "a click": tea.MouseClickMsg{Button: tea.MouseLeft}, "a paste": tea.PasteMsg{Content: "x"}, "the focus": tea.FocusMsg{},
+	} {
+		b.do(tea.FocusMsg{})
+		news()
+		b.do(awayMsg{})
+		b.do(tea.MouseMotionMsg{}) // the mouse can pass over a window without the focus
+		b.do(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+		b.event(0, approval("1", "ls"))
+		if got := news()[0]; !strings.HasSuffix(got, "Claude needs you: It asks for permission") {
+			t.Errorf("%s: %q", name, got)
+		}
+		b.do(back)
+		b.event(0, approval("2", "ls"))
+		if got := news()[0]; got != "" {
+			t.Errorf("after %s: %q", name, got)
 		}
 	}
 }
@@ -122,8 +238,12 @@ func TestNewsTakesThePlaceOfOldNews(t *testing.T) {
 
 	// While one is on its way, the next waits, and only the last one counts.
 	p := b.panes[1]
-	first := b.tell(p, true, "1", "a")
-	if b.tell(p, true, "2", "b") != nil || b.tell(p, true, "3", "c") != nil {
+	next := func(what, why string) tea.Cmd {
+		b.tell(p, true, what, why)
+		return b.sendNews()
+	}
+	first := next("1", "a")
+	if next("2", "b") != nil || next("3", "c") != nil {
 		t.Error("two on their way at once can change places")
 	}
 	b.run(first)
@@ -131,11 +251,11 @@ func TestNewsTakesThePlaceOfOldNews(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 	// Someone who has come back does not need it any more.
-	first = b.tell(p, true, "4", "d")
-	b.tell(p, true, "5", "e")
+	first = next("4", "d")
+	next("5", "e")
 	b.do(tea.FocusMsg{})
-	b.run(first)
 	b.do(tea.BlurMsg{})
+	b.run(first)
 	if got := strings.Join(news(), "|"); got != "7 ChatGPT 4: d" || p.news != nil || p.telling {
 		t.Errorf("%q, %+v", got, p.news)
 	}
@@ -161,8 +281,12 @@ func TestNewsNamesTheWindow(t *testing.T) {
 	p := b.panes[0]
 	p.telling = true
 	b.tell(p, true, "needs you", "x")
-	if !strings.Contains(p.news.Window, baseName(b.dir)) || !strings.Contains(b.windowTitle(), p.news.Window) {
-		t.Errorf("%q is not in %q", p.news.Window, b.windowTitle())
+	for _, open := range []bool{true, false} {
+		title := strings.TrimPrefix(b.windowTitle(), "● ")
+		if !strings.Contains(p.news.Window, baseName(b.dir)) || title != p.news.Window && !strings.HasPrefix(title, p.news.Window+" · ") {
+			t.Errorf("a question is open: %v. %q does not lead to %q", open, p.news.Window, title)
+		}
+		b.event(1, provider.Closed{ID: "1"})
 	}
 }
 
@@ -172,29 +296,88 @@ func TestToolsThatReport(t *testing.T) {
 	p := b.panes[0]
 	p.cli = true
 	b.shows("its own CLI")
+	blocked := func(kind string, turn bool) term.Status {
+		return term.Status{State: term.Blocked, Kind: kind, Turn: turn}
+	}
 	for _, c := range []struct {
 		report term.Status
 		label  string
-		busy   bool
 		news   string
 	}{
-		{term.Status{State: term.Working}, "working", true, ""},
-		{term.Status{State: term.Blocked, Kind: "permission"}, "needs you", true, "Claude needs you: It asks for permission"},
-		{term.Status{State: term.Blocked, Kind: "question"}, "needs you", true, "7 Claude needs you: It has a question"},
-		{term.Status{State: term.Blocked, Kind: "auth"}, "needs you", false, "7 Claude needs you: It needs you to sign in"},
-		{term.Status{State: term.Blocked}, "needs you", true, "7 Claude needs you: It waits for you"},
-		{term.Status{State: term.Blocked}, "needs you", true, ""}, // nothing new
-		{term.Status{State: term.Done}, "ready", false, "7 Claude is done: Its turn is over"},
-		{term.Status{State: term.Failed}, "stopped with an error", false, "7 Claude has stopped: There was an error"},
-		{term.Status{State: term.Idle}, "ready", false, ""},
-		{term.Status{}, "its own CLI", false, ""},
+		{term.Status{State: term.Working, Turn: true}, "working", ""},
+		{blocked("permission", true), "needs you", "Claude needs you: It asks for permission"},
+		{blocked("question", true), "needs you", "7 Claude needs you: It has a question"},
+		{blocked("auth", true), "needs you", "7 Claude needs you: It needs you to sign in"},
+		{blocked("", true), "needs you", "7 Claude needs you: It waits for you"},
+		{blocked("", false), "needs you", ""}, // nothing new for the person
+		{term.Status{State: term.Done}, "ready", "7 Claude is done: Its turn is over"},
+		{term.Status{State: term.Failed}, "had an error", "7 Claude has stopped: There was an error"},
+		{term.Status{State: term.Idle}, "ready", ""},
+		{term.Status{}, "its own CLI", ""},
 	} {
 		b.run(b.reported(p, c.report))
-		if got, _ := p.status(); got != c.label || p.busy() != c.busy {
+		b.run(b.sendNews())
+		if got, _ := p.status(); got != c.label || p.busy() != c.report.Turn {
 			t.Errorf("%+v: %q, busy %v", c.report, got, p.busy())
 		}
 		if got := news()[0]; got != c.news {
 			t.Errorf("%+v: %q, want %q", c.report, got, c.news)
+		}
+	}
+
+	// Omarchy's record of a limit can be old, and then it says nothing any more.
+	b.reported(p, term.Status{State: term.Working, Turn: true})
+	b.do(usageMsg{"claude": omarchy.Usage{At: b.time.Add(-7 * time.Hour), Windows: []provider.Window{{Name: "5h", Used: 1}}}})
+	b.run(b.reported(p, term.Status{State: term.Failed}))
+	b.run(b.sendNews())
+	if got := news()[0]; got != "7 Claude has stopped: There was an error" {
+		t.Errorf("with an old limit: %q", got)
+	}
+
+	// What it asks in the middle of a turn holds up everything that would end
+	// the turn. What it asks when it starts does not, whatever that is about.
+	b.reported(p, term.Status{State: term.Working, Turn: true})
+	b.keys("ctrl+]")
+	b.write("n")
+	if b.flashText != "Claude is still working. Stop it first with its own key, usually Esc." || !p.cli {
+		t.Errorf("a new conversation while it works: %q", b.flashText)
+	}
+	for _, kind := range []string{"permission", "question", "auth"} {
+		b.reported(p, blocked(kind, true))
+		for _, key := range []string{"n", "v", "h"} {
+			b.keys("ctrl+]")
+			b.write(key)
+			if b.flashText != "Claude waits for your answer. Answer it first." || !p.cli || p.state != ready || b.dialog != nil {
+				t.Errorf("%s, %s: %q, %v", kind, key, b.flashText, p.state)
+			}
+			b.flashText = ""
+		}
+		if b.askQuit() != nil || b.dialog == nil {
+			t.Errorf("%s: it quits without a question", kind)
+		}
+		b.dialog = nil
+		b.reported(p, blocked(kind, false))
+		if b.askQuit() == nil || b.dialog != nil {
+			t.Errorf("%s when it starts: %+v", kind, b.dialog)
+		}
+	}
+}
+
+// In the narrowest tile beside another one, its state still fits.
+func TestEveryStateIsShown(t *testing.T) {
+	b := window(t, 2*minCol+3, 40, 2)
+	p := b.panes[1]
+	p.Name, p.look.Name = "Antigravity", "Antigravity"
+	for _, s := range []state{starting, held, signedOut, missing, ended, ready, working} {
+		p.state = s
+		for _, cli := range []bool{false, true} {
+			for _, r := range []string{"", term.Working, term.Blocked, term.Done, term.Failed} {
+				p.cli, p.report.State = cli, r
+				top := []rune(strings.Split(b.screen(), "\n")[p.box.Y+1])[p.box.X:][:p.box.W]
+				if want, _ := p.status(); p.box.W != minCol || !strings.Contains(string(top), want) {
+					t.Errorf("%q is not in %q", want, string(top))
+				}
+			}
 		}
 	}
 }

@@ -47,10 +47,11 @@ var actions = []action{
 
 // CheckKeys says what is wrong with the keys in the settings, if anything.
 func CheckKeys(c config.Config) error {
-	if _, err := leaderKey(c.Leader); err != nil {
+	var err error
+	if c.Leader, err = leaderKey(c.Leader); err != nil {
 		return err
 	}
-	_, err := bindings(c)
+	_, err = bindings(c)
 	return err
 }
 
@@ -457,6 +458,7 @@ func (a *App) help() {
 			add(line("Drag", "Copy text from one tile"))
 			add(line("Wheel", "Scroll"))
 			out = append(out, nil, canvas.Line{{Text: "In a tile:", Style: muted}})
+			add(line("context 62%", "How full the conversation is. When it is nearly full, a new one is better"))
 			add(line("5h 6%", "You have used 6% of your plan's limit for 5 hours. 7d is the same for 7 days"))
 			add(line("Trust?", "A tool's own CLI can ask once more if you trust the folder. In Claude Code, No is marked first"))
 			return out

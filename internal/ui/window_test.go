@@ -1257,6 +1257,14 @@ func TestUse(t *testing.T) {
 		66:  "its own CLI · started in auto · 3 files to keep 5h 82% · 7d 31%",
 		48:  "its own CLI · started in auto 5h 82% · 7d 31%",
 	})
+	// Nor does the age of old numbers.
+	b.time, p.mode = noon.Add(23*time.Hour), provider.Ask
+	is(map[int]string{
+		90: "its own CLI · 3 files not in your folder yet · Ctrl+] k 7d 31% (23 hours ago)",
+		70: "its own CLI · 3 files not in your folder yet · Ctrl+] k",
+		40: "its own CLI · 3 files to keep",
+		20: "its own CLI",
+	})
 }
 
 // The color goes by the number that is shown.
