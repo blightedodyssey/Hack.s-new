@@ -42,14 +42,15 @@ var always = []string{
 	"core.fsync=committed,reference", "core.fsyncMethod=batch",
 }
 
-// foreign are variables that point git at another repository or change what
-// names and changes mean. Some are set when harness is started from a hook.
+// foreign are variables that point git at another repository or other settings,
+// or change what names and changes mean. Some are set when harness is started
+// from a hook.
 var foreign = []string{
 	"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_NAMESPACE",
 	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH",
 	"GIT_GRAFT_FILE", "GIT_SHALLOW_FILE", "GIT_REPLACE_REF_BASE", "GIT_ATTR_SOURCE",
 	"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
-	"GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS",
+	"GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS", "GIT_CONFIG",
 }
 
 // failure is a git command that ended with an error, in git's own words.

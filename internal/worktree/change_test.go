@@ -431,7 +431,9 @@ func TestEditWithTheOldTime(t *testing.T) {
 
 // harness can be started from a git hook or a shell with settings for git.
 func TestVariablesDoNotMatter(t *testing.T) {
-	root := project(t)
+	root := project(t, ".gitattributes", "a.txt filter=x\n")
+	mark := filepath.Join(t.TempDir(), "ran")
+	run(t, root, "config", "filter.x.clean", "touch '"+mark+"'; cat")
 	tr := create(t, root, "claude")
 	put(t, tr.Path, "a.txt", "one\ntwo\n3\n")
 	put(t, tr.Path, "web/.git", "a repository of its own\n")
@@ -442,11 +444,16 @@ func TestVariablesDoNotMatter(t *testing.T) {
 		t.Setenv(k, "1")
 	}
 	t.Setenv("GIT_DIFF_OPTS", "--unified=0")
+	t.Setenv("GIT_CONFIG", os.DevNull)                // where git config looks, and no other command of git
 	t.Setenv("GIT_DIR", filepath.Join(other, ".git")) // as in a hook of another project
 	if got, err := Root(root); got != root {
 		t.Errorf("the project is %s, %v", got, err)
 	}
+	_ = os.Remove(mark)
 	c := changes(t, tr)
+	if exists("/", mark) {
+		t.Error("a filter ran in the copy")
+	}
 	if list(c.Files) != list(want.Files) || !bytes.Equal(c.Patch, want.Patch) {
 		t.Errorf("%v\n%s", c.Files, c.Patch)
 	}

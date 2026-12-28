@@ -281,12 +281,19 @@ func TestCommitsCountWithoutReflog(t *testing.T) {
 	t.Parallel()
 	root := project(t)
 	run(t, root, "config", "core.logAllRefUpdates", "false")
-	tr := create(t, root, "claude")
-	run(t, tr.Path, "switch", "-q", "--detach")
-	run(t, tr.Path, "commit", "-q", "--allow-empty", "-m", "work")
-	run(t, tr.Path, "switch", "-q", tr.Branch)
-	if l := tr.Loss(); l.Commits != 1 {
-		t.Errorf("%v, want 1 commit", l)
+	made, again := create(t, root, "claude"), create(t, root, "chatgpt")
+	_ = os.RemoveAll(again.Path)
+	run(t, root, "worktree", "prune")
+	if err := again.Again(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tr := range []Tree{made, again} {
+		run(t, tr.Path, "switch", "-q", "--detach")
+		run(t, tr.Path, "commit", "-q", "--allow-empty", "-m", "work")
+		run(t, tr.Path, "switch", "-q", tr.Branch)
+		if l := tr.Loss(); l.Commits != 1 {
+			t.Errorf("%s: %v, want 1 commit", tr.Branch, l)
+		}
 	}
 }
 
