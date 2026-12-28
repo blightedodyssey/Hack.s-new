@@ -285,7 +285,7 @@ func TestSettingsDoNotMatter(t *testing.T) {
 		{"feature.manyFiles", "true"}, {"index.sparse", "true"}, {"apply.whitespace", "fix"}, {"status.showUntrackedFiles", "no"},
 		{"merge.renames", "true"}, {"merge.conflictStyle", "zdiff3"}, {"merge.renormalize", "true"}, {"submodule.recurse", "true"},
 		{"commit.gpgSign", "true", "gpg.program", "false"}, {"log.showSignature", "true"}, {"add.ignoreErrors", "true"},
-		{"core.ignoreCase", "true"}, {"core.symlinks", "false"}, {"core.precomposeUnicode", "true"}, {"core.sparseCheckout", "true"},
+		{"core.ignoreCase", "true"}, {"core.symlinks", "false"}, {"core.fileMode", "false"}, {"core.precomposeUnicode", "true"}, {"core.sparseCheckout", "true"},
 		{"core.fsmonitor", "true"}, {"core.logAllRefUpdates", "false"}, {"core.logAllRefUpdates", "always"},
 		{"status.renames", "copies", "status.submoduleSummary", "true"}, {"submodule.active", ".", "submodule.x.ignore", "all"},
 	} {

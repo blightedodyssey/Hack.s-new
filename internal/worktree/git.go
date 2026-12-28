@@ -252,7 +252,9 @@ func (r repo) copyAt(dir string) (repo, error) {
 			// Asked from the project, because the folder of the copy can be gone.
 			c, err := repo{dir: r.dir, gitDir: own, common: r.common, copy: true}.with("GIT_DIR=" + own).without(hooks + "|" + filters)
 			c.dir = dir
-			return c.with("GIT_WORK_TREE=" + dir), err
+			// Projects from Windows have this off. Then git does not see it when
+			// an agent makes a file a program.
+			return c.set("core.fileMode", "true").with("GIT_WORK_TREE=" + dir), err
 		}
 	}
 	return repo{}, ErrUnknown
