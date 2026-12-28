@@ -234,7 +234,7 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 	var cur *tea.Cursor
 	if d.find != nil {
 		c.Text(x, y, 2, "› ", canvas.Style{Fg: t.Accent, Bg: t.BgHi, Bold: true})
-		txt := d.text.String()
+		txt := textsafe.Typed(d.text.String())
 		if txt == "" {
 			c.Text(x+2, y, inner-2, "Type to search, or type a path", muted)
 		} else {

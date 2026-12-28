@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 
@@ -165,6 +166,11 @@ func TestEditor(t *testing.T) {
 		{"abc", "shift+enter d", "abc\nd|"},
 		{"日本", "left alt+left z", "z|日本"},
 		{"abcd", "ctrl+a ctrl+f ctrl+f ctrl+d", "ab|d"},
+		{"می", "\u200c خ", "می\u200cخ|"},
+		{"می", "\u200c خ backspace backspace", "م|"},
+		{"xe", "\u0301 left", "x|e\u0301"},
+		{"👩💻", "left \u200d", "👩\u200d💻|"},
+		{"e\n\u0301x", "home backspace", "e\u0301|x"},
 	} {
 		e := &editor{}
 		e.Set(c.start)
@@ -196,7 +202,7 @@ func TestEditorHistory(t *testing.T) {
 
 func TestEditorNeverBreaks(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 4))
-	keys := []string{"left", "right", "up", "down", "home", "end", "backspace", "delete", "ctrl+w", "ctrl+u", "ctrl+k", "alt+left", "alt+right", "shift+enter", "ctrl+p", "ctrl+n", "x", "é", "日"}
+	keys := []string{"left", "right", "up", "down", "home", "end", "backspace", "delete", "ctrl+w", "ctrl+u", "ctrl+k", "alt+left", "alt+right", "shift+enter", "ctrl+p", "ctrl+n", "x", "é", "日", "\u0301", "\u200d", "👩", "🇫"}
 	e := &editor{}
 	for i := range 20000 {
 		if r.IntN(12) == 0 {
@@ -216,13 +222,42 @@ func TestEditorNeverBreaks(t *testing.T) {
 		if y < 0 || y >= len(rows) || x < 0 || x > w {
 			t.Fatalf("step %d: the cursor is drawn at %d,%d in %d rows of %d", i, x, y, len(rows), w)
 		}
-		if strings.Join(rows, "") != strings.ReplaceAll(e.String(), "\n", "") {
+		if strings.Join(rows, "") != strings.ReplaceAll(textsafe.Typed(e.String()), "\n", "") {
 			t.Fatalf("step %d: the prompt shows something else than its text", i)
+		}
+		if !slices.Equal(e.text, chars(e.String())) {
+			t.Fatalf("step %d: %q are not the characters a person sees", i, e.text)
 		}
 		for _, l := range rows {
 			if canvas.Width(l) > w {
 				t.Fatalf("step %d: a row of %d for %d: %q", i, canvas.Width(l), w, l)
 			}
+		}
+	}
+}
+
+// The cursor stands where the text goes on, also behind something that is drawn
+// in another way than it is written.
+func TestWhereTheCursorIs(t *testing.T) {
+	for _, c := range []struct {
+		text string
+		w    int
+		rows string
+		x, y int
+	}{
+		{"\tif", 40, "    if", 6, 0},
+		{"a👩\u200d💻", 40, "a👩💻", 5, 0},
+		{"می\u200cخ", 40, "میخ", 3, 0},
+		{"\u202e", 40, `\u202e`, 6, 0},
+		{"\u202e", 4, `\u20|2e`, 2, 1},
+		{"abc👩\u200d💻", 4, "abc|👩💻|", 0, 2},
+		{"\t\t", 6, "    |    ", 4, 1},
+	} {
+		e := &editor{}
+		e.Insert(c.text)
+		rows, x, y := e.Rows(c.w)
+		if got := strings.Join(rows, "|"); got != c.rows || x != c.x || y != c.y {
+			t.Errorf("%q in %d cells is %q with the cursor at %d,%d, want %q and %d,%d", c.text, c.w, got, x, y, c.rows, c.x, c.y)
 		}
 	}
 }

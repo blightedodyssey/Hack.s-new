@@ -5,6 +5,7 @@
 package textsafe
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"unicode"
@@ -95,7 +96,30 @@ func strip(s string) string {
 // Reveal is Clean for text a person is about to approve. Nothing is dropped:
 // what would not be seen, or looks like something else, is written out. So
 // what is shown is what would run.
-func Reveal(s string) string {
+func Reveal(s string) string { return reveal(s, false) }
+
+// Input is what is kept of typed or pasted text: all of it but escape sequences
+// and control characters. It can hold hidden characters, so it is drawn with
+// Typed.
+func Input(s string) string {
+	if isPlain(s) {
+		return s
+	}
+	s = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(strip(s))
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// Typed is Reveal for what the person writes. Joiners belong to emoji and to
+// scripts such as Persian, so they are left out as in Clean. Special spaces are
+// drawn as they are.
+func Typed(s string) string { return reveal(s, true) }
+
+func reveal(s string, typed bool) string {
 	if isPlain(s) {
 		return s
 	}
@@ -104,6 +128,9 @@ func Reveal(s string) string {
 	for s != "" {
 		var g string // what a person sees as one character
 		g, s, _, state = uniseg.FirstGraphemeClusterInString(s, state)
+		if typed {
+			g = cmp.Or(strings.Map(unjoined, g), g)
+		}
 		letter := false // before r, for an accent to stand on
 		for g != "" {
 			r, n := utf8.DecodeRuneInString(g)
@@ -120,7 +147,7 @@ func Reveal(s string) string {
 				b.WriteString("\\r")
 			case r < 0x20 || r == 0x7f:
 				fmt.Fprintf(&b, "\\x%02x", r)
-			case hidden(r), alone, blank(r) && r != ' ':
+			case hidden(r), alone, blank(r) && r != ' ' && !typed:
 				fmt.Fprintf(&b, "\\u%04x", r)
 			default:
 				b.WriteRune(r)
@@ -131,6 +158,16 @@ func Reveal(s string) string {
 	}
 	return b.String()
 }
+
+// unjoined drops what joins characters or changes how one looks.
+func unjoined(r rune) rune {
+	if r == 0x200c || r == 0x200d || r == 0xfe0e || r == 0xfe0f || skin(r) {
+		return -1
+	}
+	return r
+}
+
+func skin(r rune) bool { return r >= 0x1f3fb && r <= 0x1f3ff }
 
 // blank reports characters that look like a space.
 func blank(r rune) bool { return unicode.IsSpace(r) || r == 0x2800 }
@@ -165,5 +202,5 @@ func hidden(r rune) bool {
 		return !unicode.Is(unicode.Prepended_Concatenation_Mark, r)
 	}
 	// Variants of emoji and others. Terminals disagree about their width.
-	return unicode.Is(unicode.Variation_Selector, r) || r >= 0x1f3fb && r <= 0x1f3ff
+	return unicode.Is(unicode.Variation_Selector, r) || skin(r)
 }

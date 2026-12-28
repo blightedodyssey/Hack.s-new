@@ -83,6 +83,8 @@ A click, a paste or going to another window takes the leader back, and the next 
 | Esc | Stop the agent. When it isn't working: take back a message that waits |
 | Ctrl+C | Empty the prompt. When it is empty: stop the agent. When it isn't working: press twice to quit |
 
+The agent gets what you typed or pasted, also tabs and joined emoji. Only escape sequences and control characters are taken out. In the prompt a tab is four spaces wide, and a hidden character shows as a code such as `\u202e`.
+
 In a tool's own CLI, all keys but the leader go to the tool, also Ctrl+C.
 
 ## What a tile shows

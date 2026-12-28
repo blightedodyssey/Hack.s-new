@@ -57,6 +57,29 @@ func TestReveal(t *testing.T) {
 	}
 }
 
+// What the person writes goes to the agent as it is, but for what a terminal
+// would act on. On the screen, joiners may be missing, but nothing else.
+func TestTyped(t *testing.T) {
+	for in, want := range map[string][2]string{ // what is kept, and what is drawn
+		"all:\n\tgo build":             {"all:\n\tgo build", "all:\n    go build"},
+		"one\r\ntwo\rthree\r":          {"one\ntwo\nthree\n", "one\ntwo\nthree\n"},
+		"می\u200cخواهم":                {"می\u200cخواهم", "میخواهم"},
+		"👩🏽\u200d💻 ❤\ufe0f 1\ufe0f⃣":   {"👩🏽\u200d💻 ❤\ufe0f 1\ufe0f⃣", "👩💻 ❤ 1⃣"},
+		"a\u00a0b 　c":                  {"a\u00a0b 　c", "a\u00a0b 　c"},
+		"\x1b[31mred\x1b[0m\x07\u009b": {"red", "red"},
+		"\x1b]0;x":                     {`\x1b]0;x`, `\x1b]0;x`},
+		"x\u202egnp.exe \xff":          {"x\u202egnp.exe \ufffd", `x\u202egnp.exe ` + "\ufffd"},
+		"\u200d \u200b \u0301":         {"\u200d \u200b \u0301", `\u200d \u200b \u0301`},
+	} {
+		if got := Input(in); got != want[0] {
+			t.Errorf("%q: kept %q, want %q", in, got, want[0])
+		}
+		if got := Typed(Input(in)); got != want[1] {
+			t.Errorf("%q: drawn %q, want %q", in, got, want[1])
+		}
+	}
+}
+
 // Written out here once more, apart from the program's own list, so a range
 // that is lost there is noticed. Each of these can make text look like
 // something else.
@@ -77,7 +100,7 @@ func TestNothingHiddenGetsThrough(t *testing.T) {
 	} {
 		for _, r := range runes {
 			in := "a" + string(r) + "b"
-			for how, got := range map[string]string{"Clean": Clean(in), "Line": Line(in), "Reveal": Reveal(in), "RevealLine": RevealLine(in)} {
+			for how, got := range map[string]string{"Clean": Clean(in), "Line": Line(in), "Reveal": Reveal(in), "RevealLine": RevealLine(in), "Typed": Typed(in)} {
 				if strings.ContainsRune(got, r) {
 					t.Errorf("%s: %s lets %U through: %q", name, how, r, got)
 				}
@@ -94,7 +117,7 @@ func FuzzSafe(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
-		for name, got := range map[string]string{"Clean": Clean(s), "Reveal": Reveal(s), "Line": Line(s), "RevealLine": RevealLine(s)} {
+		for name, got := range map[string]string{"Clean": Clean(s), "Reveal": Reveal(s), "Line": Line(s), "RevealLine": RevealLine(s), "Typed": Typed(Input(s))} {
 			for _, r := range got {
 				if r != '\n' && (unicode.IsControl(r) || hidden(r)) {
 					t.Fatalf("%s(%q) let %U through", name, s, r)

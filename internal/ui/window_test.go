@@ -1002,6 +1002,46 @@ func TestQuestionsOutliveTheTurn(t *testing.T) {
 	}
 }
 
+// The agent gets what was typed or pasted, and so does everything else that
+// goes on with it. Only what a terminal would act on is taken out.
+func TestWhatIsWrittenIsWhatIsSent(t *testing.T) {
+	const text = "all:\n\tgo build\nمی\u200cخواهم 👩🏽\u200d💻\u202e"
+	paste := tea.PasteMsg{Content: strings.ReplaceAll(text, "\n", "\r\n") + "\x1b[0m\x07"}
+	b := window(t, 160, 40, 2)
+	b.do(paste)
+	b.shows("    go build", `میخواهم 👩💻\u202e`)
+	b.keys("enter")
+	if got := b.agent(0).told(); got != "send "+text {
+		t.Errorf("sent %q", got)
+	}
+	b.shows("    go build", `میخواهم 👩💻\u202e`)
+	b.save()
+	_ = b.saver.wait()
+	if s, err := session.Load(b.sess.ID); err != nil || s.Tiles[0].Log[0].Text != text {
+		t.Errorf("saved %+v %v", s, err)
+	}
+	b.keys("ctrl+]", "a")
+	b.keys("up", "enter")
+	if got := b.agent(1).told(); got != "send "+text {
+		t.Errorf("sent %q to all", got)
+	}
+	b.event(0, provider.Question{ID: "7", Items: []provider.QuestionItem{{ID: "a", Text: "Which?"}}})
+	b.later(time.Second)
+	b.do(paste)
+	b.keys("enter")
+	if got := b.agent(0).told(); !strings.HasSuffix(got, "reply 7 map[a:["+text+"]]") {
+		t.Errorf("answered %q", got)
+	}
+	b.panes[0].sess = nil
+	b.ownCLI(0, "")
+	b.keys("ctrl+]", "a")
+	b.do(paste)
+	b.keys("enter")
+	if b.copied != text {
+		t.Errorf("copied %q for the tool's own CLI", b.copied)
+	}
+}
+
 // A number stands for what the option says, so all of that must have been on
 // the screen. Own words need no option.
 func TestOptionsMustBeSeen(t *testing.T) {
