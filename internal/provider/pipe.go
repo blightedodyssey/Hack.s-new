@@ -29,6 +29,9 @@ const (
 	grace = 1500 * time.Millisecond
 )
 
+// unreadable is what the person hears of a message that got lost.
+const unreadable = "harness could not read a message of this tool. If it seems to wait for something, press Esc and ask again."
+
 // Pipe is an official tool that talks in lines of JSON.
 type Pipe struct {
 	cmd  *exec.Cmd
@@ -111,7 +114,7 @@ func (p *Pipe) Listen(line func(json.RawMessage), last func(err string)) {
 	}()
 	read := make(chan error, 1)
 	go func() {
-		err := readLines(out, line)
+		err := readLines(out, line, func() { p.Emit(Notice{Text: unreadable}) })
 		if err == nil && !p.endsBy(leftover) {
 			err = errors.New("it closed its connection but went on running, so it was stopped")
 		}
@@ -160,7 +163,8 @@ func (p *Pipe) endsBy(d time.Duration) bool {
 	}
 }
 
-func readLines(r io.Reader, line func(json.RawMessage)) error {
+// readLines calls line for each message, and lost for one it can't read.
+func readLines(r io.Reader, line func(json.RawMessage), lost func()) error {
 	br := bufio.NewReaderSize(r, 256*1024)
 	var buf []byte
 	for {
@@ -172,13 +176,31 @@ func readLines(r io.Reader, line func(json.RawMessage)) error {
 			}
 			continue
 		}
-		if b := bytes.TrimSpace(buf); len(b) > 0 && b[0] == '{' && json.Valid(b) {
-			line(append(json.RawMessage(nil), b...))
+		if ok := messages(buf, line); !ok && err == nil { // the last one may be cut off
+			lost()
 		}
 		buf = buf[:0]
 		if err != nil {
 			return nil
 		}
+	}
+}
+
+// messages reads what a line holds. That can be more than one message: a hook
+// or a library of the tool may print something and not end its line. Text
+// without a message is skipped. It is false if there is one it can't read.
+func messages(text []byte, line func(json.RawMessage)) bool {
+	at := bytes.Index(text, []byte(`{"`))
+	if at < 0 {
+		return true
+	}
+	d := json.NewDecoder(bytes.NewReader(text[at:]))
+	for {
+		var m json.RawMessage
+		if err := d.Decode(&m); err != nil {
+			return err == io.EOF
+		}
+		line(m)
 	}
 }
 

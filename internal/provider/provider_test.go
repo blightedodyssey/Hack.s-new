@@ -160,6 +160,28 @@ func TestClosedOutputIsTheEnd(t *testing.T) {
 	}
 }
 
+// A message that gets lost can be a question that nobody then answers.
+func TestTextAroundMessages(t *testing.T) {
+	const script = `printf 'hook: done{"a":1}\n{plain} text\n{"b":2}{"c":3}\n{"d":\n{"e":5}\n{"cut":'`
+	p, err := StartPipe(Options{Command: "bash", Dir: t.TempDir(), Env: os.Environ()}, []string{"-c", script})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	var got []string
+	p.Listen(func(m json.RawMessage) { got = append(got, string(m)) }, func(string) {})
+	var told []Event
+	for e := range p.Events() {
+		told = append(told, e)
+	}
+	if want := []string{`{"a":1}`, `{"b":2}`, `{"c":3}`, `{"e":5}`}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if want := []Event{Notice{Text: unreadable}}; !slices.Equal(told, want) {
+		t.Errorf("told %#v, want %#v", told, want)
+	}
+}
+
 func TestLastWordsAreKept(t *testing.T) {
 	for script, want := range map[string]string{
 		`echo "config.toml line 3: unknown variant foo" >&2; exit 2`: "config.toml line 3: unknown variant foo",
