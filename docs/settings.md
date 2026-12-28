@@ -136,6 +136,7 @@ Potluck has questions of its own, such as whether to put changes into your folde
 
 - Up, Down or a number marks a choice. Enter takes the marked one, and so does a click on it. Esc closes the box.
 - Where a yes would write, delete or allow something, the first choice is the no.
+- A yes that puts changes into your folder, or takes them out again, only counts when all that the box shows has been on your screen, as with a command. The box says how many rows are still to come. PgDn, held down, goes through a long change quickly. Of a very long change it shows the first 3000 rows and a line for each file, and says how many lines are missing and where the files are.
 - If a box opens while you are typing a sentence, the sentence chooses nothing, and Enter tells you that the box is open. What was in the prompt before is still there.
 
 ## Files
