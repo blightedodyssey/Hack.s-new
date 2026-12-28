@@ -340,6 +340,26 @@ func TestTwoRequestsWithOneID(t *testing.T) {
 	}
 }
 
+// A yes to the edit that is on the screen must not count for another one.
+func TestEditChangesWhileItAsks(t *testing.T) {
+	w := wire(t, provider.Ask)
+	step := func(method, text string) string {
+		return `{"method":"item/` + method + `","params":{"threadId":"me","turnId":"1","itemId":"e","item":{"id":"e","type":"fileChange","changes":[` + text + `]},"changes":[` + text + `]}}`
+	}
+	const one, other = `{"path":"a.txt","diff":"one\n","kind":{"type":"add"}}`, `{"path":"b.txt","diff":"one\n","kind":{"type":"add"}}`
+	w.hear(step("started", one) + `
+		{"id":3,"method":"item/fileChange/requestApproval","params":{"threadId":"me","turnId":"1","itemId":"e"}}`)
+	w.events()
+	w.hear(step("fileChange/patchUpdated", one))
+	w.expect() // the same again
+	w.hear(step("fileChange/patchUpdated", other))
+	w.expect(provider.Closed{ID: "3"}, provider.Notice{Text: "Codex changed an edit while it asked about it, so it was told no."})
+	w.expectSent(`{"id":3,"result":{"decision":"decline"}}`)
+	if err := w.Approve("3", provider.Allow); err != provider.ErrStale {
+		t.Error(err)
+	}
+}
+
 // What the window is told about messages that are no request.
 func TestNotices(t *testing.T) {
 	const short = "Codex shortened the earlier conversation to make room."
@@ -596,6 +616,17 @@ func TestStopEndsCommands(t *testing.T) {
 	// With nothing else to stop, a stop is meant for the server.
 	_ = w.Interrupt()
 	w.expect(provider.Renew{Why: stopped})
+
+	// Also when a helper is still at work. The server ends once that one has.
+	w = wire(t, provider.Ask)
+	w.hear(in("1", begin) + `
+		{"method":"turn/started","params":{"threadId":"helper","turn":{"id":"h"}}}
+		` + ended("1", "completed"))
+	w.events()
+	_ = w.Interrupt()
+	w.expect()
+	w.hear(`{"method":"turn/completed","params":{"threadId":"helper","turn":{"id":"h","status":"interrupted"}}}`)
+	w.expect(serving, provider.Renew{Why: stopped})
 
 	// It can also end by itself.
 	w = wire(t, provider.Ask)

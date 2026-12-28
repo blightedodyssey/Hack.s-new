@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -86,6 +87,8 @@ type pane struct {
 	asks     []*ask
 	gift     *gift           // work handed over, sent with the next prompt
 	giving   *giving         // a message whose handed-over files are still being placed
+	coming   *coming         // a start the window has not heard of yet
+	ending   chan struct{}   // closed once all that ran here before has ended
 	behind   []provider.Task // what the tool goes on with although no turn runs
 	renew    string          // why the tool has to start again when its turn is over
 	once     map[string]bool // notices that come with every start, and were shown
@@ -178,11 +181,44 @@ func (a *App) start(p *pane) tea.Cmd {
 		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
 		Servers: shared,
 	}
-	gen, begin := p.gen, p.Start
+	gen, begin, c := p.gen, p.Start, &coming{}
+	p.coming = c
 	return a.errands.do(func() tea.Msg {
-		s, err := begin(o)
+		s, err := c.start(func() (provider.Session, error) { return begin(o) })
 		return startedMsg{p: p, gen: gen, sess: s, err: err}
 	})
+}
+
+// coming is a tool that is being started. Until the window hears of it, only
+// this can end it.
+type coming struct {
+	mu   sync.Mutex // held while it starts
+	over bool
+	sess provider.Session
+}
+
+func (c *coming) start(begin func() (provider.Session, error)) (provider.Session, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.over {
+		return nil, nil
+	}
+	s, err := begin()
+	if err == nil {
+		c.sess = s
+	}
+	return s, err
+}
+
+// stop waits for a start that has begun and ends the tool. One that has not
+// begun does nothing any more.
+func (c *coming) stop() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.over = true
+	if c.sess != nil {
+		c.sess.Close()
+	}
 }
 
 // shared are the shared MCP servers for a tile. They are looked up in the
@@ -313,9 +349,14 @@ func (a *App) stop(p *pane) tea.Cmd {
 	a.keepID(p)
 	p.gen++
 	p.cutOff()
-	s, t := p.sess, p.tile
-	p.sess, p.tile = nil, nil
+	if p.giving != nil {
+		p.giving.stop()
+		p.giving = nil // what becomes of it says nothing about the next session
+	}
+	s, t, c, before := p.sess, p.tile, p.coming, p.ending
+	p.sess, p.tile, p.coming = nil, nil, nil
 	done := make(chan struct{})
+	p.ending = done
 	a.ending.Go(func() {
 		defer close(done)
 		if s != nil {
@@ -323,6 +364,12 @@ func (a *App) stop(p *pane) tea.Cmd {
 		}
 		if t != nil {
 			t.Close(1500 * time.Millisecond)
+		}
+		if c != nil {
+			c.stop()
+		}
+		if before != nil { // what was stopped a moment ago can still run
+			<-before
 		}
 	})
 	return func() tea.Msg {
@@ -339,6 +386,7 @@ func (a *App) onStarted(m startedMsg) tea.Cmd {
 		}
 		return nil
 	}
+	p.coming = nil
 	if errors.Is(m.err, provider.ErrSignedOut) {
 		p.state = signedOut
 		return nil
@@ -603,6 +651,8 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 		// What waited may build on this turn. And when a limit is used up,
 		// each of the messages would fail as well.
 		a.unqueue(p)
+	case !p.stopAt.IsZero():
+		a.unqueue(p) // the turn was over before the stop arrived
 	}
 	a.save()
 	if p.state != ready {
@@ -624,7 +674,8 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 	return a.count(p)
 }
 
-// unqueue puts messages that were not sent back in the prompt.
+// unqueue puts messages that were not sent back in the prompt, or where Up
+// finds them.
 func (a *App) unqueue(p *pane) {
 	if len(p.queue) == 0 {
 		return
@@ -638,7 +689,8 @@ func (a *App) unqueue(p *pane) {
 	}
 	p.queue = nil
 	all := strings.Join(text, "\n\n")
-	if a.pane() == p && !a.all && a.edit.Empty() && !a.edit.secret {
+	// While a question is open, Enter would take it for the answer.
+	if a.pane() == p && !a.all && a.edit.Empty() && !a.edit.secret && len(p.asks) == 0 {
 		a.edit.Set(all)
 		a.begins(nil)
 		a.flash("Your waiting message is back in the prompt.")
