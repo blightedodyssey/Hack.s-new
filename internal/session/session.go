@@ -250,16 +250,16 @@ func List() ([]*Session, []Bad) {
 
 // glance reads as much of a session as it can, also of one that Load does not
 // open. It is only for looking at. Of a file that was cut off it only finds the
-// folder, and it says so.
-func glance(id string) (s *Session, whole bool) {
+// folder.
+func glance(id string) *Session {
 	b, _ := os.ReadFile(path(id))
-	s = &Session{}
+	s := &Session{}
 	_, cut := errors.AsType[*json.SyntaxError](json.Unmarshal(b, s))
 	if m := ofDir.FindSubmatch(b); cut && m != nil {
 		_ = json.Unmarshal(m[1], &s.Dir)
 	}
 	s.ID = id
-	return s, !cut
+	return s
 }
 
 // ofDir finds the folder in the file of a session. It comes before all text
@@ -294,8 +294,7 @@ func Others(mine string) []*Session {
 	var out []*Session
 	for _, id := range slices.Sorted(maps.Keys(ids)) {
 		if id != mine && Open(id) {
-			s, _ := glance(id)
-			out = append(out, s)
+			out = append(out, glance(id))
 		}
 	}
 	return out
@@ -313,11 +312,13 @@ func Latest(dir string) (id string, unsure bool) {
 	for id, wrote := range at {
 		of, updated := top(id)
 		if of == "" || updated.IsZero() { // damaged, or in the words of another program
-			s, _ := glance(id)
+			s := glance(id)
 			of, updated = s.Dir, s.Updated
 		}
 		if of == "" && wrote.After(lost) {
-			lost = wrote
+			if _, err := os.Lstat(path(id)); !errors.Is(err, fs.ErrNotExist) { // or another window has just deleted it
+				lost = wrote
+			}
 		}
 		if of != dir {
 			delete(at, id)
@@ -326,7 +327,8 @@ func Latest(dir string) (id string, unsure bool) {
 		}
 	}
 	for _, id := range slices.SortedFunc(maps.Keys(at), func(a, b string) int { return at[b].Compare(at[a]) }) {
-		if s, whole := glance(id); !whole || s.Worth() {
+		// What is in a file that this Potluck can't read may be worth it.
+		if s, err := Load(id); err == nil && s.Worth() || err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return id, lost.After(at[id])
 		}
 	}
@@ -347,11 +349,19 @@ func Tidy() {
 			if !ok {
 				continue
 			}
+			gone := func() bool {
+				_, err := os.Lstat(path(id))
+				return errors.Is(err, fs.ErrNotExist)
+			}
+			// Don't lock what is there: it would look open to somebody else.
+			if !gone() {
+				continue
+			}
 			held, err := Lock(id)
 			if err != nil {
 				continue // a window has it
 			}
-			if _, err := os.Lstat(path(id)); errors.Is(err, fs.ErrNotExist) {
+			if gone() {
 				_ = os.Remove(lockPath(id))
 			}
 			held.Release()

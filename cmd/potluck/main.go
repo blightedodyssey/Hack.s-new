@@ -287,10 +287,12 @@ func resume(cfg config.Config, args []string) error {
 			dir = real
 		}
 		var unsure bool
-		if id, unsure = session.Latest(dir); unsure {
+		switch id, unsure = session.Latest(dir); {
+		case unsure && id == "":
+			return fmt.Errorf("there is a session that can't be read, and it may be the one of this folder; %s sessions names it", brand.Name)
+		case unsure:
 			notices = append(notices, fmt.Sprintf("A newer session can't be read, and it may be the one you want. %s sessions names it.", brand.Name))
-		}
-		if id == "" {
+		case id == "":
 			return fmt.Errorf("there is no saved session for this folder; %s sessions lists the others", brand.Name)
 		}
 	}

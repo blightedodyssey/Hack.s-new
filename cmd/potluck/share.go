@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -793,14 +792,8 @@ func addServer(cfg config.Config, in *bufio.Reader, out io.Writer, list mcp.List
 		if ag.Has == nil || !installed(cfg, ag) {
 			continue
 		}
-		ctx, stop := context.WithTimeout(context.Background(), patience)
-		look := command(cfg, ag, ag.Has(s.Name))
-		cmd := exec.CommandContext(ctx, look.Path, look.Args[1:]...)
-		cmd.Env = look.Env
-		err := cmd.Run()
-		late := ctx.Err()
-		stop()
-		if late != nil {
+		_, err := ask(command(cfg, ag, ag.Has(s.Name)), patience)
+		if errors.Is(err, errSlow) {
 			return fmt.Errorf("%s did not say in time whether it already has a server %s, so nothing was added", ag.Name, s.Name)
 		}
 		if err == nil {

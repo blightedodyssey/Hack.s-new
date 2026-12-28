@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/creack/pty"
 
 	"github.com/blightedodyssey/hack.s/internal/config"
 )
@@ -344,6 +347,33 @@ exec sleep 600`)
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		w.noneLeft()
+	}
+}
+
+// With nohup it is the other way round: the answers have to come, also when the
+// terminal closes.
+func TestCheckGoesOnWithoutATerminal(t *testing.T) {
+	w := newWorld(t).project().installed()
+	w.program(filepath.Join(w.home, "slow-claude"), `echo here >> "$FAKE_LOG/asked"
+until [ -e "$FAKE_LOG/go" ]; do sleep 0.05; done
+echo "the answer"`)
+	w.config("[tools.claude]\ncommand = \"~/slow-claude\"\n")
+	// The shell ends with the terminal, and then the system tells everything
+	// that ran in the foreground.
+	cmd := exec.Command("sh", "-c", `(trap '' HUP; exec "$0" status > "$FAKE_LOG/out" 2>&1); exit`, w.binary)
+	cmd.Dir, cmd.Env = w.app, w.env
+	terminal, err := pty.Start(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the question to the tool", func() bool { return w.sent("asked") != "" })
+	_ = terminal.Close()
+	_ = cmd.Wait()
+	time.Sleep(200 * time.Millisecond) // a tool that hears of it ends at once
+	w.put(filepath.Join(w.log, "go"), "")
+	w.noneLeft()
+	if out := w.sent("out"); !strings.Contains(out, "signed in") || strings.Contains(out, "does not run") {
+		t.Errorf("%s", out)
 	}
 }
 

@@ -2771,3 +2771,30 @@ func TestCutMessageGoes(t *testing.T) {
 		t.Errorf("%d entries", len(b.panes[0].log))
 	}
 }
+
+// Another Potluck can be writing the list of trusted folders. The window doesn't
+// stand still for that, and it says when the answer was not written down.
+func TestTrustIsAnErrand(t *testing.T) {
+	b := window(t, 120, 40, 1)
+	b.Init()
+	b.shows("Do you trust this folder?")
+	yes := b.dialog.items[1]
+	var remember tea.Cmd
+	err := config.Locked(func() error {
+		remember = b.dialog.pick(yes) // could not write anything now
+		return nil
+	})
+	if b.run(remember); err != nil || !session.Trusted(b.dir) {
+		t.Error(err, "the window's own time is no time to write it down")
+	}
+	list := filepath.Join(config.DataDir(), "trusted.json")
+	if err := errors.Join(os.Remove(list), os.MkdirAll(filepath.Join(list, "x"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	b.run(b.dialog.pick(yes))
+	b.shows("Your answer could not be remembered: ")
+	// Or the window has closed by then.
+	if got := b.settle(flashMsg("not remembered")); !slices.Equal(got, []string{"not remembered"}) {
+		t.Errorf("at the end it says %q", got)
+	}
+}

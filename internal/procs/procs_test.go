@@ -230,7 +230,8 @@ func TestToolEndsWithItsStarter(t *testing.T) {
 		fmt.Println("started", cmd.Process.Pid)
 		time.Sleep(time.Minute)
 	}
-	// nohup and some sandboxes start programs with this signal ignored.
+	// nohup and some sandboxes start programs with this signal ignored, and
+	// then everything that these start ignores it as well.
 	for _, c := range [][2]string{{"Start", ""}, {"Start", "trap '' HUP; "}, {"StartHere", ""}, {"StartHere", "trap '' HUP; "}} {
 		cmd := exec.Command("sh", "-c", c[1]+`exec "$0" "$1"`, os.Args[0], "-test.run=^"+t.Name()+"$")
 		cmd.Env = append(os.Environ(), inside+"="+c[0])

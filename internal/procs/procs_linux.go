@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"iter"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -19,13 +18,7 @@ import (
 
 // starter runs the starts of all tools on one thread that never ends. Linux
 // can end a program together with whoever started it, and that is a thread.
-//
-// It ends one with SIGHUP. With nohup that is ignored here, and what is ignored
-// here is ignored in all that is started from here. What gets a handler is not.
 var starter = sync.OnceValue(func() chan func() {
-	if signal.Ignored(syscall.SIGHUP) {
-		signal.Notify(make(chan os.Signal, 1), syscall.SIGHUP)
-	}
 	jobs := make(chan func())
 	go func() {
 		runtime.LockOSThread()
@@ -39,18 +32,17 @@ var starter = sync.OnceValue(func() chan func() {
 // Start starts the tool in a session of its own, without a terminal. Otherwise
 // sudo or ssh could ask for a password in the middle of the window, where
 // nobody could answer. If Potluck is gone without having ended the tool,
-// because it was killed, the system tells the tool what it would hear when a
-// terminal closes. Nobody would see any more what it does, or answer its
-// questions.
+// because it was killed, the system tells the tool to end. Nobody would see any
+// more what it does, or answer its questions.
 func (t *Tool) Start() error { return t.start(&syscall.SysProcAttr{Setsid: true}) }
 
 // StartHere is for a tool that only answers a question. It stays in the group of
-// Potluck, so Ctrl+C and a closed terminal end it as well. It also ends when
-// Potluck is gone.
+// Potluck, so Ctrl+C ends it as well, and so does a closed terminal if it ends
+// Potluck. It also ends when Potluck is gone.
 func (t *Tool) StartHere() error { return t.start(&syscall.SysProcAttr{}) }
 
 func (t *Tool) start(how *syscall.SysProcAttr) error {
-	how.Pdeathsig = syscall.SIGHUP
+	how.Pdeathsig = syscall.SIGTERM // SIGHUP would be ignored after nohup
 	t.cmd.SysProcAttr = how
 	err := make(chan error)
 	starter() <- func() { err <- t.cmd.Start() }
