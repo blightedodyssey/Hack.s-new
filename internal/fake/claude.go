@@ -513,7 +513,9 @@ func duration(s string, def time.Duration) time.Duration {
 func (c *claude) turn(p prompt) int {
 	c.now = p
 	c.mu.Lock()
-	c.full = min(100, c.full+4)
+	if c.full >= 0 { // else nobody knows
+		c.full = min(100, c.full+4)
+	}
 	c.mu.Unlock()
 	if signedOut("claude") || strings.Contains(p.text, "signout") {
 		return c.failed("authentication_failed", "Not logged in")
