@@ -257,3 +257,78 @@ func TestGiveManyFiles(t *testing.T) {
 		t.Errorf("%v, after it: %.200v. c is in the project: %v", err, k.After, exists(root, "c"))
 	}
 }
+
+// A line goes to another agent, which takes it out and hands that back. Then the
+// first one writes it again. Now it is new for the other one, although both had
+// it once.
+func TestGiveTheSameLineAgain(t *testing.T) {
+	t.Parallel()
+	root := project(t, "x", toNine)
+	a, b := create(t, root, "a"), create(t, root, "b")
+	line(t, a.Path, "x", "5", "same")
+	give(t, b, a)
+	line(t, b.Path, "x", "same", "5")
+	give(t, a, b)
+	if get(t, a.Path, "x") != toNine {
+		t.Fatalf("what the other one took out is still there: %q", get(t, a.Path, "x"))
+	}
+	line(t, a.Path, "x", "5", "same")
+	give(t, b, a)
+	if get(t, b.Path, "x") != get(t, a.Path, "x") {
+		t.Errorf("it did not come: %q", get(t, b.Path, "x"))
+	}
+}
+
+// Two agents work on one line in turn.
+func TestGiveToAndFro(t *testing.T) {
+	t.Parallel()
+	root := project(t, "x", toNine)
+	a, b := create(t, root, "a"), create(t, root, "b")
+	was := "5"
+	for _, now := range []string{"one", "two", "three", "four"} {
+		line(t, a.Path, "x", was, now)
+		put(t, a.Path, "new", now+"\n")
+		give(t, b, a)
+		if get(t, b.Path, "x") != get(t, a.Path, "x") || get(t, b.Path, "new") != now+"\n" {
+			t.Fatalf("%s did not come", now)
+		}
+		a, b, was = b, a, now
+	}
+}
+
+// The other copy began with a part of the work, because that was kept before.
+func TestGiveToALaterCopy(t *testing.T) {
+	t.Parallel()
+	root := project(t, "x", toNine)
+	a := create(t, root, "a")
+	line(t, a.Path, "x", "5", "one")
+	a = keep(t, a)
+	line(t, a.Path, "x", "one", "two")
+	b := create(t, root, "b")
+	give(t, b, a)
+	if get(t, b.Path, "x") != get(t, a.Path, "x") {
+		t.Errorf("%q", get(t, b.Path, "x"))
+	}
+}
+
+// Both agents go on with a new file after it was handed over. Both versions don't
+// fit into the project, but the second agent can put them together.
+func TestGiveIsTheWayOut(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	a, b := create(t, root, "a"), create(t, root, "b")
+	put(t, a.Path, "n", toNine)
+	give(t, b, a)
+	line(t, a.Path, "n", "2", "two")
+	line(t, b.Path, "n", "8", "eight")
+	keep(t, a)
+	refused(t, b, "n")
+	give(t, b, a)
+	b = keep(t, b)
+	if got := get(t, root, "n"); got != "1\ntwo\n3\n4\n5\n6\n7\neight\n9\n" {
+		t.Errorf("%q", got)
+	}
+	if l := b.Loss(); l.Any() {
+		t.Errorf("%v would be lost", l)
+	}
+}

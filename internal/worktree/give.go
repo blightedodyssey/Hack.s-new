@@ -1,6 +1,9 @@
 package worktree
 
-import "cmp"
+import (
+	"cmp"
+	"slices"
+)
 
 // Work is what an agent has done since its copy was made, to hand it to another
 // one.
@@ -77,7 +80,7 @@ func (t Tree) Give(w Work) error {
 	if err != nil {
 		return err
 	}
-	if err := t.took(r, c, done.then); err != nil {
+	if err := t.took(r, w, c, done.then); err != nil {
 		return Halfway{err}
 	}
 	return nil
@@ -85,16 +88,16 @@ func (t Tree) Give(w Work) error {
 
 // took notes what the copy has after a change of another agent came in. The
 // project can have some of it already.
-func (t Tree) took(r repo, c Change, files string) error {
+func (t Tree) took(r repo, w Work, c Change, files string) error {
 	project, err := r.snapshot(t.Base)
 	if err != nil {
 		return err
 	}
-	// This agent can have changed a file that got another name, or is new. Then it
-	// had both: that file as it came, and with its own lines.
+	// This agent may have changed a file that the other one has made. Then it had
+	// both: that file as it came, and with its own lines.
 	came := ""
-	for _, d := range c.deltas {
-		if d.old == absent {
+	for _, d := range w.deltas {
+		if d.old == absent && slices.Contains(c.paths(), d.path) {
 			came += d.after()
 		}
 	}
