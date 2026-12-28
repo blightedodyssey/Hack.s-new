@@ -50,6 +50,7 @@ type pane struct {
 	dir    string
 	tree   *worktree.Tree // the copy it works in, or nil when it works in the person's folder
 	old    *worktree.Tree // a copy the session remembers but that can't be used now
+	failed bool           // the tile says that its copy could not be made
 
 	files                int  // in the copy that are not in the person's folder yet
 	counting, countAgain bool // see count
@@ -79,7 +80,10 @@ type pane struct {
 	rowsW    int
 	queue    []message
 	asks     []*ask
-	gift     *gift // work handed over, sent with the next prompt
+	gift     *gift           // work handed over, sent with the next prompt
+	behind   []provider.Task // what the tool goes on with although no turn runs
+	renew    string          // why the tool has to start again when its turn is over
+	once     map[string]bool // notices that come with every start, and were shown
 
 	limits    []provider.Window
 	limitsAt  time.Time
@@ -152,10 +156,10 @@ func (a *App) start(p *pane) tea.Cmd {
 		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
 	}
 	gen, begin := p.gen, p.Start
-	return func() tea.Msg {
+	return a.errands.do(func() tea.Msg {
 		s, err := begin(o)
 		return startedMsg{p: p, gen: gen, sess: s, err: err}
-	}
+	})
 }
 
 func (a *App) startCLI(p *pane) tea.Cmd {
@@ -233,37 +237,47 @@ func (p *pane) loading() { p.state, p.since, p.note = starting, time.Now(), "" }
 
 // cutOff puts down in the log what was going on when the tool ended.
 func (p *pane) cutOff() {
+	p.behind = nil
 	p.endSteps(true)
 	if len(p.asks) > 0 {
 		p.say("The open question was not answered.")
 	}
-	p.asks, p.note = nil, ""
+	p.asks, p.note, p.renew = nil, "", ""
 }
 
-// endSteps marks steps the tool never finished. The steps of a helper go on
-// when only the main turn has ended.
+// endSteps marks steps the tool never finished, but not those it said it goes
+// on with. The steps of a helper go on when only the main turn has ended.
 func (p *pane) endSteps(all bool) {
 	for _, t := range p.log[min(p.logStart, len(p.log)):] {
-		if t.State == "running" && (all || !t.Nested) {
+		goesOn := slices.ContainsFunc(p.behind, func(x provider.Task) bool { return x.Step == t.id })
+		if t.State == "running" && !goesOn && (all || !t.Nested) {
 			t.State = "failed"
 			t.changed()
 		}
 	}
 }
 
-// stop ends whatever runs in the tile, in the background.
-func (p *pane) stop() tea.Cmd {
+// stop ends whatever runs in the tile. The command it returns only waits for
+// that: also when the window closes before the command runs, Close knows of
+// what is still ending.
+func (a *App) stop(p *pane) tea.Cmd {
+	a.keepID(p)
 	p.gen++
 	p.cutOff()
 	s, t := p.sess, p.tile
 	p.sess, p.tile = nil, nil
-	return func() tea.Msg {
+	done := make(chan struct{})
+	a.ending.Go(func() {
+		defer close(done)
 		if s != nil {
 			s.Close()
 		}
 		if t != nil {
 			t.Close(1500 * time.Millisecond)
 		}
+	})
+	return func() tea.Msg {
+		<-done
 		return nil
 	}
 }
@@ -298,15 +312,17 @@ func (a *App) onEvents(m eventsMsg) tea.Cmd {
 	}
 	var cmds []tea.Cmd
 	for _, e := range m.events {
+		if m.gen != p.gen {
+			break // one of them started the tool again
+		}
 		if c := a.event(p, e); c != nil {
 			cmds = append(cmds, c)
 		}
 	}
 	switch {
-	case m.gen != p.gen: // one of them started the tool again
 	case !m.closed:
 		cmds = append(cmds, waitEvents(p, m.gen, m.sess))
-	case p.sess != nil: // it ended without a word
+	case m.gen == p.gen && p.sess != nil: // it ended without a word
 		cmds = append(cmds, a.exited(p, ""))
 	}
 	if a.keepID(p) {
@@ -341,6 +357,13 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 		p.begin()
 	case provider.TurnEnded:
 		return a.turnEnded(p, e)
+	case provider.Behind:
+		p.behind = e.Tasks
+	case provider.Renew:
+		p.renew = e.Why
+		if p.state != working {
+			return a.startedAgain(p)
+		}
 	case provider.Text:
 		t := p.find("text", e.ID)
 		if t == nil {
@@ -350,6 +373,10 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 		t.streaming = true
 		t.changed()
 	case provider.TextDone:
+		if e.Text == "" {
+			p.drop("text", e.ID)
+			break
+		}
 		t := p.find("text", e.ID)
 		if t == nil {
 			t = p.add("text", e.ID, "")
@@ -390,6 +417,8 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 		return a.asked(p, &ask{id: e.ID, approval: &e})
 	case provider.Question:
 		return a.asked(p, &ask{id: e.ID, question: &e})
+	case provider.Forgot:
+		p.startOver()
 	case provider.Closed:
 		n := len(p.asks)
 		p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool { return k.id == e.ID })
@@ -404,8 +433,14 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 			if p.state == starting {
 				p.state, p.why = ended, textsafe.Line(e.Text)
 			}
-		} else if e.Text != "" {
+		} else if e.Text != "" && !(e.Once && p.once[e.Text]) {
 			p.say(e.Text)
+		}
+		if e.Once {
+			if p.once == nil {
+				p.once = map[string]bool{}
+			}
+			p.once[e.Text] = true
 		}
 	case provider.ModeChanged:
 		p.mode = e.Mode
@@ -445,6 +480,37 @@ func (p *pane) busy() bool {
 	return p.state == working
 }
 
+// unfinished says what would be cut off if the tool ended now, or "".
+func (p *pane) unfinished() string {
+	switch {
+	case p.busy():
+		return p.Name + " is still working."
+	case len(p.asks) > 0:
+		return p.Name + " waits for your answer."
+	case len(p.behind) > 0:
+		return p.Name + " still runs " + p.running() + "."
+	}
+	return ""
+}
+
+// running names what goes on without a turn, in a few words.
+func (p *pane) running() string {
+	var out []string
+	for _, x := range p.behind {
+		out = append(out, canvas.Truncate(textsafe.Line(x.What), 40))
+	}
+	if n := len(out); n > 2 {
+		return out[0] + " and " + strconv.Itoa(n-1) + " more"
+	}
+	return and(out)
+}
+
+// startedAgain starts the tool again for the reason it gave.
+func (a *App) startedAgain(p *pane) tea.Cmd {
+	p.say(p.renew)
+	return a.again(p)
+}
+
 func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 	// Open questions stay: a helper that works in the background may wait for
 	// an answer. The adapter says when one is no longer needed.
@@ -458,8 +524,14 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 		a.unqueue(p)
 	case e.Err != "" && p.state != signedOut:
 		p.fail(e.Err)
+		// What waited may build on this turn. And when a limit is used up,
+		// each of the messages would fail as well.
+		a.unqueue(p)
 	}
 	a.save()
+	if p.renew != "" && p.state == ready {
+		return tea.Batch(a.startedAgain(p), a.count(p))
+	}
 	if e.Interrupted || p.state != ready {
 		return a.count(p)
 	}
@@ -476,7 +548,7 @@ func (a *App) unqueue(p *pane) {
 	}
 	var text []string
 	for _, m := range p.queue {
-		text = append(text, m.shown)
+		text = append(text, m.text)
 		if m.gift != nil {
 			p.gift = m.gift
 		}

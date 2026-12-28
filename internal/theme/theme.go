@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -25,7 +26,7 @@ type Pane struct {
 	Touches []color.Color
 	Mascot  Art
 	// Omarchy names the color of an Omarchy theme that stands for this agent
-	// when harness follows that theme, such as "color3".
+	// when harness follows that theme, such as "green".
 	Omarchy string
 	// ANSI is the 16-color palette given to a real CLI in this pane, so
 	// anything it draws with the terminal's own colors matches the pane.
@@ -85,7 +86,7 @@ func Warm() Theme {
 	t.Panes = map[string]Pane{
 		"claude": {
 			Key: "claude", Name: "Claude", Glyph: "✻", Greeting: "What are we making?",
-			Omarchy: "color3",
+			Omarchy: "orange",
 			Bg:      Hex("#2b2723"), BgHi: Hex("#38322c"), Edge: Hex("#5a4a40"),
 			Text: Hex("#f4efe4"), Muted: Hex("#bcab9b"), Accent: Hex("#e58c6d"),
 			Touches: []color.Color{Hex("#d97757"), Hex("#e3b866"), Hex("#a3b88c")},
@@ -95,7 +96,7 @@ func Warm() Theme {
 		},
 		"chatgpt": {
 			Key: "chatgpt", Name: "ChatGPT", Glyph: "●", Greeting: "Ready when you are.",
-			Omarchy: "color2",
+			Omarchy: "green",
 			Bg:      Hex("#141515"), BgHi: Hex("#212424"), Edge: Hex("#3d4240"),
 			Text: Hex("#f3f5f4"), Muted: Hex("#a9b0ad"), Accent: Hex("#3fd0a4"),
 			Touches: []color.Color{Hex("#3fd0a4"), Hex("#f3f5f4"), Hex("#c4cbc8")},
@@ -105,7 +106,7 @@ func Warm() Theme {
 		},
 		"antigravity": {
 			Key: "antigravity", Name: "Antigravity", Glyph: "▲", Greeting: "Ready for liftoff.",
-			Omarchy: "color4",
+			Omarchy: "blue",
 			Bg:      Hex("#171b30"), BgHi: Hex("#232946"), Edge: Hex("#3c4670"),
 			Text: Hex("#eef1fb"), Muted: Hex("#a9b3d6"), Accent: Hex("#8ab4f8"),
 			Touches: []color.Color{Hex("#f28b82"), Hex("#fdd663"), Hex("#81c995"), Hex("#b79cf5")},
@@ -164,6 +165,14 @@ func Omarchy(path string) (Theme, bool) {
 		}
 		return nil
 	}
+	// Themes from before Omarchy 4 have numbers instead of names.
+	number := func(i int) string { return "color" + strconv.Itoa(i) }
+	named := func(name string) color.Color {
+		if name == "orange" && get(name) == nil {
+			name = "yellow" // it has no number
+		}
+		return get(name, number(slices.Index(names[:], name)))
+	}
 	bg, fg := get("background"), get("foreground")
 	if bg == nil || fg == nil {
 		return Theme{}, false
@@ -172,20 +181,26 @@ func Omarchy(path string) (Theme, bool) {
 	t.Name = "omarchy"
 	t.Bg, t.Text = bg, fg
 	t.BgHi, t.Edge, t.Muted = Mix(bg, fg, 0.07), Mix(bg, fg, 0.28), Mix(bg, fg, 0.68)
-	t.Accent = cmp.Or(get("accent", "color4"), t.Accent)
-	t.Bad, t.Good, t.Warn = cmp.Or(get("color1"), t.Bad), cmp.Or(get("color2"), t.Good), cmp.Or(get("color3"), t.Warn)
+	t.Accent = cmp.Or(get("accent"), named("blue"), t.Accent)
+	t.Bad, t.Good, t.Warn = cmp.Or(named("red"), t.Bad), cmp.Or(named("green"), t.Good), cmp.Or(named("yellow"), t.Warn)
 	for i := range t.ANSI {
-		t.ANSI[i] = cmp.Or(get("color"+strconv.Itoa(i)), t.ANSI[i])
+		t.ANSI[i] = cmp.Or(get(number(i), names[i]), t.ANSI[i])
 	}
 	for k, p := range t.Panes {
 		p.Bg, p.BgHi, p.Edge = Mix(bg, fg, 0.03), Mix(bg, fg, 0.10), t.Edge
-		p.Text, p.Muted, p.Accent = fg, t.Muted, cmp.Or(get(p.Omarchy), t.Accent)
+		p.Text, p.Muted, p.Accent = fg, t.Muted, cmp.Or(named(p.Omarchy), t.Accent)
 		for i := range p.ANSI {
-			p.ANSI[i] = cmp.Or(get("color"+strconv.Itoa(i)), p.ANSI[i])
+			p.ANSI[i] = cmp.Or(get(number(i), names[i]), p.ANSI[i])
 		}
 		t.Panes[k] = p
 	}
 	return t, true
+}
+
+// names are what Omarchy's themes call a terminal's 16 colors, in their order.
+var names = [16]string{
+	"background", "red", "green", "yellow", "blue", "magenta", "cyan", "foreground",
+	"muted", "bright_red", "bright_green", "bright_yellow", "bright_blue", "bright_magenta", "bright_cyan", "bright_foreground",
 }
 
 func validHex(s string) bool {

@@ -7,9 +7,9 @@
 package ui
 
 import (
-	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -19,6 +19,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
+	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
@@ -77,12 +78,15 @@ type App struct {
 	others  []session.Tile // of agents this version does not know
 	saver   *saver
 	saving  bool // saveMsg is on its way
+	looked  bool // see lookAgain
 	errands *errands
+	ending  sync.WaitGroup // tools that were told to end
 }
 
 type (
 	tickMsg    struct{}
 	usageMsg   map[string]omarchy.Usage
+	othersMsg  struct{ p *pane }
 	restartMsg struct {
 		p   *pane
 		gen int
@@ -102,7 +106,7 @@ func New(o Options) (*App, error) {
 	if a.cfg.Leader, err = leaderKey(o.Config.Leader); err != nil {
 		return nil, err
 	}
-	if a.keys, err = bindings(o.Config); err != nil {
+	if a.keys, err = bindings(a.cfg); err != nil {
 		return nil, err
 	}
 	a.sess = o.Session
@@ -151,6 +155,12 @@ func (a *App) restore() {
 				a.edit.Remember(e.Text)
 			}
 		}
+		for _, text := range t.Waiting {
+			p.queue = append(p.queue, message{shown: text, text: text})
+		}
+	}
+	for _, p := range a.panes {
+		a.unqueue(p)
 	}
 }
 
@@ -173,12 +183,11 @@ func (a *App) enter() tea.Cmd {
 	if session.Trusted(a.dir) {
 		return a.begin()
 	}
-	muted := canvas.Style{Fg: a.theme.Muted}
 	a.open(&dialog{
 		title: "Do you trust this folder?",
-		body: para(muted, config.Short(a.dir), "",
+		body: a.para(config.Short(a.dir), "",
 			"Agents read the files here, and a project's own settings can make them run programs. Only say yes to projects you know."),
-		items: []choice{{label: "Yes, I trust it", value: "yes"}, {label: "No, close"}},
+		items: []choice{{label: "No, close"}, {label: "Yes, I trust it", value: "yes"}},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "" {
 				return tea.Quit
@@ -202,6 +211,7 @@ func (a *App) begin() tea.Cmd {
 			a.opt.Notices = append(a.opt.Notices, "This window could not mark its session as open, so don't run "+brand.Name+" clean while it is. "+err.Error())
 		}
 	}
+	a.env = procs.InSession(a.env, a.sess.ID)
 	for _, n := range a.opt.Notices {
 		a.pane().say(n)
 	}
@@ -212,35 +222,52 @@ func (a *App) begin() tea.Cmd {
 		copies = copies || p.tree != nil
 	}
 	if copies {
-		return a.planCopies()
+		return tea.Batch(a.lookForCutOffs(), a.planCopies(a.panes...))
 	}
-	return tea.Batch(a.startAll(), a.lookForOthers())
+	return tea.Batch(a.lookForCutOffs(), a.startHere(a.panes...))
 }
 
-func (a *App) startAll() tea.Cmd {
-	var cmds []tea.Cmd
-	for _, p := range a.panes {
+// startHere starts agents in the person's folder itself. The session is saved
+// also while there is nothing in it, so that other windows can see that
+// someone works in this folder.
+func (a *App) startHere(panes ...*pane) tea.Cmd {
+	a.saver.put(a.snapshot())
+	cmds := []tea.Cmd{a.lookForOthers(panes[0])}
+	for _, p := range panes {
 		cmds = append(cmds, a.start(p))
 	}
 	return tea.Batch(cmds...)
 }
 
 // lookForOthers warns when another window has agents in this same folder.
-func (a *App) lookForOthers() tea.Cmd {
-	dir, id, p := a.dir, a.sess.ID, a.pane()
+func (a *App) lookForOthers(p *pane) tea.Cmd {
+	dir, id := a.dir, a.sess.ID
 	return func() tea.Msg {
-		all, _ := session.List()
-		for _, s := range all {
-			if s.Dir != dir || s.ID == id || slices.ContainsFunc(s.Tiles, func(t session.Tile) bool { return t.Tree != nil }) {
-				continue
+		for _, s := range session.Others(id) {
+			if s.Dir == dir && slices.ContainsFunc(s.Tiles, func(t session.Tile) bool { return t.Tree == nil }) {
+				return othersMsg{p}
 			}
-			held, err := session.Lock(s.ID)
-			if errors.Is(err, session.ErrOpen) {
-				return noteMsg{p, "Another window also has an agent working directly in this folder. They can change the same files.", true}
-			}
-			held.Release()
 		}
 		return nil
+	}
+}
+
+// lookAgain does it once more before the first message, unless the person
+// knows already. The other window can have come later than this one.
+func (a *App) lookAgain(p *pane) tea.Cmd {
+	if a.looked || p.tree != nil {
+		return nil
+	}
+	a.looked = true
+	return a.lookForOthers(p)
+}
+
+func (a *App) onOthers(p *pane) {
+	a.looked = true
+	const warning = "Another window also has an agent working directly in this folder. They can change the same files."
+	p.fail(warning)
+	if p.cli {
+		a.flash(warning) // its own CLI covers what the tile says
 	}
 }
 
@@ -359,6 +386,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	case saveMsg:
 		a.saving = false
 		a.save()
+	case othersMsg:
+		a.onOthers(m.p)
 	case noteMsg:
 		if m.bad {
 			m.p.fail(m.text)
@@ -371,7 +400,7 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	case modelMsg:
 		m.p.refused("", m.err.Error())
 	case changesMsg:
-		return a.onChanges(m)
+		a.onChanges(m)
 	case keptMsg:
 		return a.onKept(m)
 	case giftMsg:
@@ -381,7 +410,7 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	case quietMsg:
 		return a.onQuiet(m)
 	case lossMsg:
-		return a.onLoss(m)
+		a.onLoss(m)
 	case freshMsg:
 		return a.onFresh(m)
 	}
@@ -409,6 +438,11 @@ func (a *App) relayout() {
 			p.tile.Resize(p.body.W, p.body.H)
 		}
 	}
+}
+
+// roomForOne reports whether the window shows one tile also without zoom.
+func (a *App) roomForOne() bool {
+	return arrange(a.w, a.h, len(a.panes), a.focus, false, a.lay.prompt.H-2, a.share).how == single
 }
 
 // setFocus moves the keyboard to a tile, or notes that the whole window got

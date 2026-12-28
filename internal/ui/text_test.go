@@ -63,6 +63,39 @@ func TestTextFitsAndNothingIsLost(t *testing.T) {
 	}
 }
 
+// Whatever is in a command, all of it can be seen before a yes: it is on the
+// screen as it is, or written out.
+func TestEveryCharacterOfACommandShows(t *testing.T) {
+	const w = 40
+	check := func(s string) {
+		s = textsafe.Reveal(s)
+		rows := hard(s, w, canvas.Style{})
+		c := canvas.New(w, len(rows), nil, nil)
+		for y, l := range rows {
+			c.Line(0, y, w, l)
+		}
+		for y, got := range strings.Split(c.Plain(canvas.Rect{W: w, H: len(rows)}), "\n") {
+			if want := strings.TrimRight(rows[y].Text(), " "); got != want {
+				t.Fatalf("%q is on the screen as %q", want, got)
+			}
+		}
+	}
+	for from := rune(0); from < 0xe1000; from += 512 {
+		if from >= 0x40000 && from < 0xe0000 {
+			continue // there are no characters yet
+		}
+		var b strings.Builder
+		for r := from; r < from+512; r++ {
+			b.WriteString("a" + string(r) + "b")
+		}
+		check(b.String())
+	}
+	r := rand.New(rand.NewPCG(5, 6))
+	for range 4000 {
+		check(jumble(r, 1+r.IntN(30)))
+	}
+}
+
 func TestMarkdown(t *testing.T) {
 	for src, want := range map[string]string{
 		"# Title\ntext **bold** `code`":              "Title\ntext bold code",
@@ -108,7 +141,7 @@ func press(s string) tea.KeyPressMsg {
 		s = rest
 	}
 	named := map[string]rune{"left": tea.KeyLeft, "right": tea.KeyRight, "up": tea.KeyUp, "down": tea.KeyDown, "home": tea.KeyHome,
-		"end": tea.KeyEnd, "backspace": tea.KeyBackspace, "delete": tea.KeyDelete, "enter": tea.KeyEnter}
+		"end": tea.KeyEnd, "esc": tea.KeyEscape, "backspace": tea.KeyBackspace, "delete": tea.KeyDelete, "enter": tea.KeyEnter}
 	if c, ok := named[s]; ok {
 		k.Code = c
 		return tea.KeyPressMsg(k)

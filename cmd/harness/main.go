@@ -20,6 +20,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/theme"
@@ -43,6 +44,7 @@ const usage = `%[1]s shows Claude, ChatGPT and Antigravity side by side.
 
   %[1]s clean                 remove copies of projects that are left over,
                               after asking about each one that holds work
+                              or can't be checked
   %[1]s setup                 add %[1]s to the Omarchy menu and a shortcut
   %[1]s setup --undo          take both out again
   %[1]s version
@@ -52,9 +54,29 @@ Settings: %[2]s
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, brand.Name+": "+err.Error())
+		say(os.Stderr, "%s: %v\n", brand.Name, err)
 		os.Exit(1)
 	}
+}
+
+// block is text of more than one row.
+type block string
+
+// say prints to the terminal. Nothing else here does, because names of files
+// and folders, and errors with them, can hold codes that a terminal acts on.
+// What is put into the format is cleaned, and a string becomes a single row.
+func say(out io.Writer, format string, args ...any) {
+	for i, a := range args {
+		switch a := a.(type) {
+		case string:
+			args[i] = textsafe.Line(a)
+		case block:
+			args[i] = textsafe.Clean(string(a))
+		case error:
+			args[i] = textsafe.Clean(a.Error())
+		}
+	}
+	fmt.Fprintf(out, format, args...)
 }
 
 func run(args []string) error {
@@ -64,13 +86,13 @@ func run(args []string) error {
 	}
 	// These need no settings, so they work when the settings are broken.
 	if first == "help" || slices.Contains(args, "--help") || slices.Contains(args, "-h") {
-		fmt.Printf(usage, brand.Name, config.Short(config.Path()))
+		say(os.Stdout, usage, brand.Name, config.Short(config.Path()))
 		return nil
 	}
 	undo := slices.Equal(args, []string{"setup", "--undo"})
 	switch first {
 	case "version", "-v", "--version":
-		fmt.Println(brand.Name, brand.Version)
+		say(os.Stdout, "%s %s\n", brand.Name, brand.Version)
 		return nil
 	case "sessions", "clean", "setup", "status":
 		if len(args) > 1 && !undo {
@@ -154,6 +176,9 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 			o.Notices = append(o.Notices, "The Omarchy theme could not be read, so this is the built-in one.")
 		}
 	}
+	if s != nil && procs.EndSession(s.ID) {
+		o.Notices = append(o.Notices, "Something that an agent had started was still running from the last time, so it was ended.")
+	}
 	for _, k := range keys {
 		if ag, ok := agents.Find(k); ok {
 			o.Agents = append(o.Agents, ag)
@@ -166,9 +191,10 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 	if err != nil {
 		return err
 	}
-	// The window's own Ctrl+C is a key press. Signals come from outside, for
-	// example when the terminal is closed. They end the window like quitting
-	// does, and while it saves and tidies up they must not cut that short.
+	// Signals come from outside, for example when the terminal is closed. They
+	// end the window like quitting does, and while it saves and tidies up they
+	// must not cut that short. Ctrl+C is a key press in the window. It only
+	// comes as a signal while a sign-in has the terminal, and is meant for that.
 	signals := make(chan os.Signal, 8)
 	signal.Notify(signals, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(signals)
@@ -182,22 +208,27 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 				if sig == syscall.SIGINT {
 					if pressed++; pressed == 3 {
 						// Copies are only removed after a look at each, so
-						// leaving now loses no work.
+						// leaving now loses no work. But files on their way
+						// into the person's folder have to arrive.
+						app.Abandon()
+						worktree.Finish()
 						os.Exit(1)
 					}
 				}
 			default:
-				p.Quit()
+				if sig != syscall.SIGINT {
+					p.Quit()
+				}
 			}
 		}
 	}()
 	_, err = p.Run()
 	close(closing)
-	fmt.Print("Saving and tidying up… ")
+	say(os.Stdout, "Saving and tidying up… ")
 	lines := app.Close()
-	fmt.Print("\r\x1b[K")
+	say(os.Stdout, "\r\x1b[K")
 	for _, line := range lines {
-		fmt.Println(line)
+		say(os.Stdout, "%s\n", line)
 	}
 	return err
 }
@@ -244,9 +275,15 @@ func resume(cfg config.Config, args []string) error {
 		held.Release()
 		return err
 	}
-	if !isDir(s.Dir) {
+	switch {
+	case !isDir(s.Dir):
+		err = gone(s, "the folder of this session is gone: "+s.Dir)
+	case errors.Is(known(s), worktree.ErrUnknown):
+		err = gone(s, "the project of this session is gone, and another one has its name now: "+config.Short(s.Dir))
+	}
+	if err != nil {
 		held.Release()
-		return gone(s)
+		return err
 	}
 	var keys []string
 	for _, t := range s.Tiles {
@@ -275,8 +312,8 @@ func moved(s *session.Session, dir string) error {
 	if dir == s.Dir {
 		return nil
 	}
-	if isDir(s.Dir) {
-		return fmt.Errorf("the folder of this session is still there, so open it without another one: %s", config.Short(s.Dir))
+	if isDir(s.Dir) && known(s) == nil {
+		return fmt.Errorf("the project of this session is still there, so open it without another folder: %s", config.Short(s.Dir))
 	}
 	for i, t := range s.Tiles {
 		if t.Tree == nil {
@@ -296,34 +333,50 @@ func moved(s *session.Session, dir string) error {
 	return s.Save()
 }
 
-// gone says what is left of a session whose project folder is not there.
-func gone(s *session.Session) error {
-	var b strings.Builder
-	fmt.Fprintf(&b, "the folder of this session is gone: %s\nIf you moved it: %s resume %s <new folder>", s.Dir, brand.Name, s.ID)
+// known returns an error when what is in the folder of a session now is not
+// the project its copies came from.
+func known(s *session.Session) error {
 	for _, t := range s.Tiles {
-		if t.Tree != nil && t.Tree.Exists() {
-			fmt.Fprintf(&b, "\nThe copy of %s is still here: %s", t.Provider, config.Short(t.Tree.Path))
+		if t.Tree != nil {
+			if err := t.Tree.Known(); err != nil {
+				return err
+			}
 		}
 	}
-	return errors.New(b.String())
+	return nil
+}
+
+func ifMoved(s *session.Session) string {
+	return fmt.Sprintf("If you moved the project: %s resume %s <new folder>", brand.Name, s.ID)
+}
+
+// gone says what is left of a session whose project is not there.
+func gone(s *session.Session, why string) error {
+	text := why + "\n" + ifMoved(s)
+	for _, t := range s.Tiles {
+		if t.Tree != nil && t.Tree.Exists() {
+			text += fmt.Sprintf("\nThe copy of %s is still here: %s", t.Provider, config.Short(t.Tree.Path))
+		}
+	}
+	return errors.New(text)
 }
 
 func sessions() error {
 	list, bad := session.List()
 	for _, s := range list {
-		open := ""
+		row := "%s  %s  %s  %s\n"
 		if held, err := session.Lock(s.ID); errors.Is(err, session.ErrOpen) {
-			open = "  (open)"
+			row = "%s  %s  %s  %s  (open)\n"
 		} else {
 			held.Release()
 		}
-		fmt.Printf("%s  %s  %s  %s%s\n", s.ID, s.Updated.Format("2 Jan 15:04"), config.Short(s.Dir), textsafe.Line(s.Title), open)
+		say(os.Stdout, row, s.ID, s.Updated.Format("2 Jan 15:04"), config.Short(s.Dir), s.Title)
 	}
 	for _, b := range bad {
-		fmt.Printf("Can't be read: %s\n  %v\n", config.Short(b.Path), b.Err)
+		say(os.Stdout, "Can't be read: %s\n  %v\n", config.Short(b.Path), b.Err)
 	}
 	if len(list)+len(bad) == 0 {
-		fmt.Println("No saved sessions.")
+		say(os.Stdout, "No saved sessions.\n")
 	}
 	return nil
 }
@@ -357,22 +410,22 @@ func sign(cfg config.Config, what string, args []string) error {
 		}
 		tool := config.Expand(cfg.Tools[ag.Key].Command)
 		if _, err := exec.LookPath(tool); err != nil {
-			fmt.Printf("%s: not installed. %s\n", ag.Name, ag.Missing)
+			say(os.Stdout, "%s: not installed. %s\n", ag.Name, ag.Missing)
 			continue
 		}
 		if do == nil {
-			fmt.Printf("%s: %s only does this inside its own CLI. Open %s %s and do it there.\n", ag.Name, ag.Command, brand.Name, ag.Key)
+			say(os.Stdout, "%s: %s does not do this for %s. Open %s %s and do it there.\n", ag.Name, brand.Name, ag.Command, brand.Name, ag.Key)
 			continue
 		}
 		if len(args) == 0 && signedIn(cfg, ag) {
-			fmt.Printf("%s: already signed in.\n", ag.Name)
+			say(os.Stdout, "%s: already signed in.\n", ag.Name)
 			continue
 		}
-		fmt.Printf("%s: opening its own %s.\n", ag.Name, map[string]string{"login": "sign-in", "logout": "sign-out"}[what])
+		say(os.Stdout, "%s: opening its own %s.\n", ag.Name, map[string]string{"login": "sign-in", "logout": "sign-out"}[what])
 		cmd := command(cfg, ag, do)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
-			fmt.Printf("%s: %s did not finish: %v\n", ag.Name, ag.Command, err)
+			say(os.Stdout, "%s: %s did not finish: %v\n", ag.Name, ag.Command, err)
 			failed = append(failed, ag.Name)
 		}
 	}
@@ -392,20 +445,20 @@ func status(cfg config.Config) error {
 	for _, ag := range agents.All {
 		cmd := config.Expand(cfg.Tools[ag.Key].Command)
 		path, err := exec.LookPath(cmd)
-		say := ""
+		how := ""
 		switch {
 		case err != nil:
-			say = "not installed. " + ag.Missing
+			how = "not installed. " + ag.Missing
 		case ag.Status == nil:
-			say = "installed. Only its own CLI knows if you are signed in."
+			how = "installed. " + brand.Name + " does not ask it if you are signed in. Its own CLI shows that."
 		case signedIn(cfg, ag):
-			say = "signed in"
+			how = "signed in"
 		default:
-			say = fmt.Sprintf("signed out. Sign in with: %s login %s", brand.Name, ag.Key)
+			how = fmt.Sprintf("signed out. Sign in with: %s login %s", brand.Name, ag.Key)
 		}
-		fmt.Printf("%-12s %s\n", ag.Name, say)
+		say(os.Stdout, "%-12s %s\n", ag.Name, how)
 		if err == nil {
-			fmt.Printf("%-12s %s\n", "", config.Short(path))
+			say(os.Stdout, "%-12s %s\n", "", config.Short(path))
 		}
 	}
 	return nil

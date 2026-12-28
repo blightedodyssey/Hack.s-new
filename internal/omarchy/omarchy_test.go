@@ -29,6 +29,18 @@ func TestReadUsage(t *testing.T) {
 	if !ok || len(u.Windows) != 2 || u.Windows[0].Name != "5h" || u.Windows[0].Used != 0.41 || u.Windows[1].Used != 1 || !u.Stale || u.At.IsZero() {
 		t.Errorf("%+v %v", u, ok)
 	}
+	// As Omarchy 4.6.3 writes it for Codex: the short window has no title, and
+	// the allowance of one model has the label of the weekly one.
+	write(t, filepath.Join(d, "omarchy/agents/usage/codex.json"), `{"limits":[
+		{"label":"5h window","percent":0.9,"resetsAt":"2026-12-27T18:00:00+00:00"},
+		{"label":"Weekly (7-day)","percent":0.2,"resetsAt":""},
+		{"label":"Spend limit","title":"Spend limit","percent":0.3},
+		{"label":"5h window","title":"Small Model Session","percent":0.4},
+		{"label":"Weekly (7-day)","title":"Small Model Weekly","percent":0.05}]}`)
+	u, ok = ReadUsage("codex")
+	if !ok || len(u.Windows) != 2 || u.Windows[0].Name != "5h" || u.Windows[0].Used != 0.9 || u.Windows[0].Resets.IsZero() || u.Windows[1].Name != "7d" || u.Windows[1].Used != 0.2 {
+		t.Errorf("%+v %v", u, ok)
+	}
 	write(t, filepath.Join(d, "omarchy/agents/usage/claude.json"), `{"limits": "none"}`)
 	if _, ok := ReadUsage("claude"); ok {
 		t.Error("read a damaged record")

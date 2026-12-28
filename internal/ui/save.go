@@ -11,6 +11,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
@@ -20,6 +21,7 @@ type saver struct {
 	mu   sync.Mutex
 	next *session.Session
 	busy bool
+	took time.Duration // the last time
 	err  error
 	told bool // the person knows about err
 	idle *sync.Cond
@@ -43,13 +45,22 @@ func (s *saver) put(x *session.Session) {
 			x := s.next
 			s.next = nil
 			s.mu.Unlock()
+			start := time.Now()
 			err := x.Save()
 			s.mu.Lock()
-			s.err, s.told = err, false
+			s.took, s.err, s.told = time.Since(start), err, false
 		}
 		s.busy = false
 		s.idle.Broadcast()
 	}()
+}
+
+// pause is how long the next save can wait while an agent works. Every save
+// writes all of the session. The longer that takes, the less often it happens.
+func (s *saver) pause() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return min(max(3*time.Second, 100*s.took), time.Minute)
 }
 
 // failed returns an error the person has not been told about yet.
@@ -89,7 +100,7 @@ func (a *App) saveSoon() tea.Cmd {
 		return nil
 	}
 	a.saving = true
-	return a.after(3*time.Second, func() tea.Msg { return saveMsg{} })
+	return a.after(a.saver.pause(), func() tea.Msg { return saveMsg{} })
 }
 
 func (a *App) snapshot() *session.Session {
@@ -121,6 +132,9 @@ func (a *App) snapshot() *session.Session {
 				title, _, _ = strings.Cut(e.Text, "\n")
 			}
 		}
+		for _, m := range p.queue {
+			t.Waiting = append(t.Waiting, m.text)
+		}
 		x.Tiles = append(x.Tiles, t)
 	}
 	x.Tiles = append(x.Tiles, a.others...)
@@ -138,22 +152,12 @@ func (a *App) Close() []string {
 	defer func() { a.held.Release() }()
 	// First of all, in case the rest is interrupted.
 	a.save()
-	var wg sync.WaitGroup
 	for _, p := range a.panes {
-		s, t := p.sess, p.tile
-		p.cutOff()
-		_ = a.keepID(p)
-		p.sess, p.tile = nil, nil
-		if s != nil {
-			wg.Go(s.Close)
-		}
-		if t != nil {
-			wg.Go(func() { t.Close(1500 * time.Millisecond) })
-		}
+		a.stop(p)
 	}
-	wg.Wait()
-	// Files may still be on their way into a folder. What came of it matters
-	// for the copies.
+	a.ending.Wait()
+	// A tool may only just be starting, and files may still be on their way
+	// into a folder. What came of that matters for the copies.
 	for _, m := range a.errands.finish() {
 		a.settle(m)
 	}
@@ -161,9 +165,14 @@ func (a *App) Close() []string {
 	if x == nil {
 		return nil
 	}
+	procs.EndSession(x.ID)
 
+	var wg sync.WaitGroup
 	left := make([]string, len(a.panes))
 	for i, p := range a.panes {
+		if p.tree == nil && p.old != nil && p.old.Left() {
+			p.tree = p.old // it was not used, but may hold work
+		}
 		if p.tree != nil {
 			wg.Go(func() { left[i] = p.tidyUp() })
 		}
@@ -171,11 +180,18 @@ func (a *App) Close() []string {
 	wg.Wait()
 	said := slices.DeleteFunc(left, func(s string) bool { return s == "" })
 
-	talked := len(a.others) > 0
+	unused := len(a.others) == 0
+	var known []worktree.Tree
 	for _, t := range x.Tiles {
-		talked = talked || t.ID != "" || t.Used || len(t.Log) > 0
+		unused = unused && t.Empty()
+		if t.Tree != nil {
+			known = append(known, *t.Tree)
+		}
 	}
-	if !talked && len(said) == 0 {
+	for _, t := range worktree.Strays(config.DataDir(), x.ID, known) {
+		said = append(said, "An agent made a folder itself, beside the copies: "+t.Where())
+	}
+	if unused && len(said) == 0 {
 		_ = a.saver.wait()
 		_ = x.Delete()
 		return nil
@@ -187,9 +203,21 @@ func (a *App) Close() []string {
 	return append(said, "Open this again with: "+brand.Name+" resume "+x.ID)
 }
 
+// Abandon ends every agent at once, for a person who does not want to wait for
+// Close.
+func (a *App) Abandon() {
+	if a.sess != nil {
+		procs.KillSession(a.sess.ID)
+	}
+}
+
 // settle takes in the result of an errand after the window has closed.
 func (a *App) settle(m tea.Msg) {
 	switch m := m.(type) {
+	case startedMsg:
+		if m.sess != nil {
+			m.sess.Close()
+		}
 	case copiesMsg:
 		for p, at := range m.there {
 			p.tree = &at.tree
@@ -210,13 +238,16 @@ func (a *App) settle(m tea.Msg) {
 // opening it again makes a new one in the same place, which is where the
 // agent expects its conversation.
 func (p *pane) tidyUp() string {
-	err := p.tree.Remove(false)
+	err := p.tree.Remove(worktree.Loss{})
 	if err == nil {
 		return ""
 	}
-	where := config.Short(p.tree.Path)
+	where := p.tree.Where()
 	var l *worktree.Loss
 	if errors.As(err, &l) && l.Err == nil {
+		if l.Files = p.tree.Missing(l.Files); !l.Any() {
+			return "What " + p.Name + " changed is already in your folder. Its copy was kept: " + where
+		}
 		return p.Name + " has " + l.Error() + " that you have not put into your folder: " + where
 	}
 	return "The copy for " + p.Name + " was kept, because it could not be checked or removed (" + err.Error() + "): " + where

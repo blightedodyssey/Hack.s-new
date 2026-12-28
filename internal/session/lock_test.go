@@ -46,6 +46,36 @@ func TestLock(t *testing.T) {
 	}
 }
 
+// A window sees the others that are open now, and not itself.
+func TestOthers(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	var all []*Session
+	for i, open := range []bool{true, true, false} {
+		s := New(fmt.Sprint("/home/me/app", i))
+		if err := s.Save(); err != nil {
+			t.Fatal(err)
+		}
+		held, err := Lock(s.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if open {
+			defer held.Release()
+		} else {
+			held.Release()
+		}
+		all = append(all, s)
+	}
+	if got := Others(all[0].ID); len(got) != 1 || got[0].Dir != "/home/me/app1" {
+		t.Errorf("%+v", got)
+	}
+	if again, err := Lock(all[2].ID); err != nil {
+		t.Errorf("looking kept a session that nobody has open: %v", err)
+	} else {
+		again.Release()
+	}
+}
+
 // The window that had the session crashed.
 func TestLockAfterACrash(t *testing.T) {
 	if id := os.Getenv("HARNESS_TEST_LOCK"); id != "" {

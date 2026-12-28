@@ -9,20 +9,26 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/blightedodyssey/hack.s/internal/config"
 )
 
-// settings hold for every git command, whatever the person or the project
+// always holds for every git command, whatever the person or the project
 // has set.
-var settings = []string{
+var always = []string{
 	// Programs that a project can name. harness only needs git's own work.
-	// Filters stay on, because git-lfs is one.
+	// open and copyAt switch off those that have names of their own.
 	"core.fsmonitor=false", "core.hooksPath=/dev/null",
 	// Shortcuts that can hide a changed file.
-	"core.trustctime=true", "core.checkStat=default",
+	"core.trustctime=true", "core.checkStat=default", "core.ignoreStat=false",
+	// git sets these for a project that was made on a Mac or on Windows. Then
+	// readme.md hides README.md, and a link becomes a file with its target.
+	"core.ignoreCase=false", "core.symlinks=true",
 	// Snapshots work on a copy of the staging area, which must be one file.
 	"core.splitIndex=false",
 	// Mixed line endings are no reason to stop.
@@ -62,11 +68,12 @@ func code(err error) int {
 	return 0
 }
 
-// git runs one git command and returns what it printed. It gets a process
-// group of its own, so Ctrl+C in the terminal does not stop it half way.
-func git(ctx context.Context, dir string, env []string, stdin string, args ...string) (string, error) {
+// git runs one git command and returns what it printed, and which folders it
+// left out because it can't read them. It gets a process group of its own, so
+// Ctrl+C in the terminal does not stop it half way.
+func git(ctx context.Context, dir string, env []string, stdin string, args ...string) (printed string, unread []string, err error) {
 	var all []string
-	for _, s := range settings {
+	for _, s := range always {
 		all = append(all, "-c", s)
 	}
 	cmd := exec.CommandContext(ctx, "git", append(all, args...)...)
@@ -84,17 +91,25 @@ func git(ctx context.Context, dir string, env []string, stdin string, args ...st
 	}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
-	err := cmd.Run()
+	err = cmd.Run()
 	switch {
 	case err == nil:
-		return out.String(), nil
+		for _, m := range notRead.FindAllStringSubmatch(errb.String(), -1) {
+			if m[2] != "No such file or directory" { // it has just been deleted
+				unread = append(unread, m[1])
+			}
+		}
+		return out.String(), unread, nil
 	case errors.Is(err, exec.ErrNotFound):
-		return "", errors.New("git is not installed, or not in your PATH")
+		return "", nil, errors.New("git is not installed, or not in your PATH")
 	case ctx.Err() != nil:
-		return "", errors.New("git did not finish in time")
+		return "", nil, errors.New("git did not finish in time")
 	}
-	return out.String(), &failure{text: cmp.Or(reason(errb.String()), err.Error()), code: cmd.ProcessState.ExitCode()}
+	return out.String(), nil, &failure{text: cmp.Or(reason(errb.String()), err.Error()), code: cmd.ProcessState.ExitCode()}
 }
+
+// notRead finds the warnings about folders. git goes on as if they were empty.
+var notRead = regexp.MustCompile(`(?ms)^warning: could not open directory '(.*?)/?': ([^\n]*)$`)
 
 // reason takes the errors out of what git said. There can be one line for
 // each file, so it stops after a few.
@@ -132,19 +147,28 @@ type repo struct {
 	common string // the same for a project; a copy shares the project's
 	copy   bool   // an agent's copy, not a folder of the person
 	env    []string
+	opts   []string // for git, before the command
 }
 
 // ask runs a command that only reads.
 func (r repo) ask(args ...string) (string, error) {
+	out, _, err := r.look(args...)
+	return out, err
+}
+
+// look is ask for a command that looks into the folders. It also returns those
+// that can't be read.
+func (r repo) look(args ...string) (out string, unread []string, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	return git(ctx, r.dir, r.env, "", args...)
+	return git(ctx, r.dir, r.env, "", append(slices.Clip(r.opts), args...)...)
 }
 
 // do runs a command that writes. It has no time limit, because stopping it
 // half way is worse than waiting.
 func (r repo) do(stdin string, args ...string) (string, error) {
-	return git(context.Background(), r.dir, r.env, stdin, args...)
+	out, _, err := git(context.Background(), r.dir, r.env, stdin, append(slices.Clip(r.opts), args...)...)
+	return out, err
 }
 
 func (r repo) with(env ...string) repo {
@@ -152,10 +176,50 @@ func (r repo) with(env ...string) repo {
 	return r
 }
 
+// set gives git a setting. The option -c would end the name at its first
+// equals sign, and the name of a filter can hold one.
+func (r repo) set(name, value string) repo {
+	env := fmt.Sprintf("HARNESS_SETTING_%d", len(r.opts))
+	r.opts = append(slices.Clone(r.opts), "--config-env="+name+"="+env)
+	return r.with(env + "=" + value)
+}
+
+// settings returns git's settings whose name matches.
+func (r repo) settings(pattern string) (map[string]string, error) {
+	out, err := r.ask("config", "-z", "--get-regexp", pattern)
+	if err != nil && code(err) != 1 {
+		return nil, err
+	}
+	found := map[string]string{}
+	for s := range strings.SplitSeq(out, "\x00") {
+		if name, value, _ := strings.Cut(s, "\n"); name != "" {
+			found[name] = value // the last one counts
+		}
+	}
+	return found, nil
+}
+
+const (
+	hooks   = `^hook\..*\.event$` // git 2.54 and newer, besides the files for core.hooksPath
+	filters = `^filter\..*\.(clean|smudge|process|required)$`
+)
+
+// without empties the settings whose name matches, so that git does not start
+// the programs they are about. git-lfs stays, because it is not in the project.
+func (r repo) without(pattern string) (repo, error) {
+	found, err := r.settings(pattern)
+	for name := range found {
+		if !strings.HasPrefix(name, "filter.lfs.") {
+			r = r.set(name, "")
+		}
+	}
+	return r, err
+}
+
 // open finds the repository of a project.
 func open(root string) (repo, error) {
-	if !isDir(root) {
-		return repo{}, fmt.Errorf("the folder of the project is gone: %s", root)
+	if !isProject(root) {
+		return repo{}, fmt.Errorf("there is no git project in %s any more", config.Short(root))
 	}
 	out, err := repo{dir: root}.ask("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
 	if err != nil {
@@ -163,24 +227,35 @@ func open(root string) (repo, error) {
 	}
 	dir, common, _ := strings.Cut(strings.TrimSuffix(out, "\n"), "\n")
 	r := repo{dir: root, gitDir: dir, common: common}
-	return r.with("GIT_DIR="+dir, "GIT_WORK_TREE="+root), nil
+	return r.with("GIT_DIR="+dir, "GIT_WORK_TREE="+root).without(hooks)
 }
 
-var errUnknown = errors.New("git does not know this copy any more")
+// isProject reports whether the top folder of a git project is there.
+func isProject(root string) bool {
+	_, err := os.Lstat(filepath.Join(root, ".git"))
+	return err == nil && filepath.IsAbs(root)
+}
+
+// ErrUnknown means that a project does not have a copy of this name.
+var ErrUnknown = errors.New("git does not know this copy any more")
 
 // copyAt finds an agent's copy in the project's own list. The .git file in
 // the copy is not asked: the agent can write there, and could name a
-// repository whose settings start programs.
+// repository whose settings start programs. The project's own filters are off
+// too, because they can start a program that is in the project, and here that
+// is the agent's version of it.
 func (r repo) copyAt(dir string) (repo, error) {
 	list, _ := os.ReadDir(filepath.Join(r.common, "worktrees"))
 	for _, e := range list {
 		own := filepath.Join(r.common, "worktrees", e.Name())
 		if linked(own) == dir {
-			c := repo{dir: dir, gitDir: own, common: r.common, copy: true}
-			return c.with("GIT_DIR="+own, "GIT_WORK_TREE="+dir), nil
+			// Asked from the project, because the folder of the copy can be gone.
+			c, err := repo{dir: r.dir, gitDir: own, common: r.common, copy: true}.with("GIT_DIR=" + own).without(hooks + "|" + filters)
+			c.dir = dir
+			return c.with("GIT_WORK_TREE=" + dir), err
 		}
 	}
-	return repo{}, errUnknown
+	return repo{}, ErrUnknown
 }
 
 // linked returns the folder that an entry in git's list of copies is for.
@@ -189,11 +264,15 @@ func linked(own string) string {
 	if err != nil {
 		return ""
 	}
-	p := strings.TrimSpace(string(b))
-	if !filepath.IsAbs(p) {
-		p = filepath.Join(own, p)
+	return filepath.Dir(seenFrom(own, strings.TrimSpace(string(b))))
+}
+
+// seenFrom returns a path that git may have stored relative to a folder.
+func seenFrom(dir, p string) string {
+	if filepath.IsAbs(p) {
+		return p
 	}
-	return filepath.Dir(p)
+	return filepath.Join(dir, p)
 }
 
 // resolve returns the id something stands for, or "" when there is no such
@@ -224,10 +303,10 @@ func (r repo) commit(tree, msg string, parents ...string) (string, error) {
 // delta is one file that differs between two trees. Modes are git's, and
 // all zeros where there is no file.
 type delta struct {
-	status   byte // A, D, M or T for another kind of file
-	path     string
-	old, new string
-	oldID    string
+	status       byte // A, D, M or T for another kind of file
+	path         string
+	old, new     string
+	oldID, newID string
 }
 
 const (
@@ -248,7 +327,7 @@ func raw(out string, err error) ([]delta, error) {
 		if len(f) != 5 {
 			return nil, fmt.Errorf("git answered something unexpected: %q", parts[i])
 		}
-		ds = append(ds, delta{status: f[4][0], path: parts[i+1], old: f[0], new: f[1], oldID: f[2]})
+		ds = append(ds, delta{status: f[4][0], path: parts[i+1], old: f[0], new: f[1], oldID: f[2], newID: f[3]})
 	}
 	return ds, nil
 }

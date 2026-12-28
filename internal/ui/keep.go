@@ -1,11 +1,7 @@
 package ui
 
 import (
-	"bytes"
 	"errors"
-	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -18,15 +14,20 @@ import (
 
 // changesMsg is what an agent did in its copy, asked for by keep.
 type changesMsg struct {
-	p      *pane
-	change worktree.Change
-	err    error
+	d       *dialog
+	p       *pane
+	tree    worktree.Tree
+	change  worktree.Change
+	missing []string // of its files, in the person's folder
+	cut     string   // see cutOffs
+	err     error
 }
 
 type keptMsg struct {
 	p     *pane
 	n     int
 	tree  worktree.Tree
+	cut   string // see cutOffs, when there is an err
 	err   error
 	after error // the files are in place, but this went wrong afterwards
 }
@@ -34,8 +35,7 @@ type keptMsg struct {
 // keep shows what an agent changed in its copy and offers to put it into the
 // person's folder.
 func (a *App) keep(p *pane) tea.Cmd {
-	if p.state == waiting {
-		a.flash("One moment, the copies are not ready yet.")
+	if a.tooEarly(p) {
 		return nil
 	}
 	if p.tree == nil {
@@ -47,20 +47,26 @@ func (a *App) keep(p *pane) tea.Cmd {
 		return nil
 	}
 	t := *p.tree
-	return func() tea.Msg {
+	d := a.look(p, "Put "+p.Name+"'s changes into "+textsafe.Line(config.Short(t.Root))+"?")
+	return a.errands.do(func() tea.Msg {
 		c, err := t.Changes()
-		return changesMsg{p, c, err}
-	}
+		return changesMsg{d, p, t, c, t.Missing(c.Files), cutOffs(t.Root, t.Root, t.Path), err}
+	})
 }
 
-func (a *App) onChanges(m changesMsg) tea.Cmd {
-	p := m.p
-	if m.err != nil {
-		p.fail("The changes could not be read: " + m.err.Error())
-		return nil
+// tooEarly reports, and says, that a tile's copy is still being made.
+func (a *App) tooEarly(p *pane) bool {
+	if p.state == waiting {
+		a.flash("One moment, the copies are not ready yet.")
 	}
-	if p.tree == nil {
-		return nil
+	return p.state == waiting
+}
+
+func (a *App) onChanges(m changesMsg) {
+	p, t := m.p, m.tree
+	if m.err != nil {
+		a.found(m.d, dialog{body: a.para("The changes could not be read: " + m.err.Error())})
+		return
 	}
 	// What git doesn't track in this project can't be brought back with it.
 	var stays []string
@@ -70,22 +76,30 @@ func (a *App) onChanges(m changesMsg) tea.Cmd {
 	if n := m.change.Repos; len(n) > 0 {
 		stays = append(stays, names(n)+" is a git repository of its own, so that stays in the copy.")
 	}
-	path := textsafe.Line(config.Short(p.tree.Path))
-	if m.change.Empty() {
-		if len(stays) > 0 {
-			p.say(p.Name + " changed nothing that can be put into your folder. " + strings.Join(stays, " ") + " The copy is " + path)
-			return nil
+	if n := m.change.Unread; len(n) > 0 {
+		stays = append(stays, names(n)+" can't be read, so that stays in the copy.")
+	}
+	if len(m.missing) == 0 {
+		said := p.Name + " has not changed any files."
+		if !m.change.Empty() {
+			said = "What " + p.Name + " changed is already in your folder."
+		} else if len(stays) > 0 {
+			said = p.Name + " changed nothing that can be put into your folder."
 		}
-		a.flash(p.Name + " has not changed any files.")
-		return nil
+		if len(stays) > 0 {
+			stays = append(stays, "The copy is "+textsafe.Line(config.Short(t.Path)))
+		}
+		a.found(m.d, dialog{body: a.para(append([]string{said}, stays...)...)})
+		return
 	}
 	pal := palette{a.theme.Text, a.theme.Muted, a.theme.Accent, a.theme.Muted, a.theme.Good, a.theme.Bad, a.theme.Warn}
-	t := *p.tree
-	a.open(&dialog{
-		title: "Put " + p.Name + "'s changes into " + textsafe.Line(config.Short(t.Root)) + "?",
+	a.found(m.d, dialog{
 		body: func(w int) []canvas.Line {
 			var out []canvas.Line
-			for _, f := range m.change.Files {
+			if m.cut != "" {
+				out = append(plainRows(m.cut, w, canvas.Style{Fg: pal.warn}), nil)
+			}
+			for _, f := range m.missing {
 				st := canvas.Style{Fg: pal.text}
 				switch f[0] {
 				case 'A':
@@ -95,51 +109,65 @@ func (a *App) onChanges(m changesMsg) tea.Cmd {
 				}
 				out = append(out, hard(textsafe.Reveal(f), w, st)...)
 			}
+			if n := len(m.change.Files) - len(m.missing); n > 0 {
+				out = append(out, canvas.Line{{Text: plural(n, "more file") + " already in your folder", Style: canvas.Style{Fg: pal.muted}}})
+			}
 			if len(stays) > 0 {
 				out = append(out, nil)
-				for _, s := range append(stays, "The copy is "+path) {
+				for _, s := range stays {
 					out = append(out, wrap(canvas.Line{{Text: s, Style: canvas.Style{Fg: pal.warn}}}, w, 0)...)
 				}
 			}
 			out = append(out, nil)
-			return append(out, diffRows(string(m.change.Patch), w, 3000, pal, textsafe.Clean)...)
+			return append(out, diffRows(string(m.change.Patch), w, 3000, pal, textsafe.Reveal)...)
 		},
 		items: []choice{
-			{label: "Put " + plural(len(m.change.Files), "file") + " there", about: "As edits that are not committed. If any part does not fit, nothing is written.", value: "yes"},
 			{label: "Not now"},
+			{label: "Put " + plural(len(m.missing), "file") + " there", about: "As edits that are not committed. If any part does not fit, nothing is written.", value: "yes"},
 		},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "" {
 				return nil
 			}
 			return a.errands.do(func() tea.Msg {
-				k := keptMsg{p: p, n: len(m.change.Files), tree: t}
+				k := keptMsg{p: p, n: len(m.missing), tree: t}
 				if k.err = worktree.Put(t.Root, m.change); k.err == nil {
 					// Exactly what was shown counts as brought back. Whatever
 					// the agent wrote since then is still new.
 					k.tree, k.after = t.Kept(m.change)
+				} else {
+					k.cut = cutOffs(t.Root, t.Root)
 				}
 				return k
 			})
 		},
 	})
-	return nil
 }
 
 func (a *App) onKept(m keptMsg) tea.Cmd {
 	p := m.p
 	if m.err != nil {
-		a.flash("Nothing was written. See " + p.Name + "'s tile.")
-		var c *worktree.Conflict
-		if !errors.As(m.err, &c) {
-			p.fail("Nothing was written into your folder. " + m.err.Error())
-			return nil
+		_, half := errors.AsType[worktree.Halfway](m.err)
+		c, clash := errors.AsType[*worktree.Conflict](m.err)
+		flash := "Nothing was written."
+		switch {
+		case half:
+			flash = "Your folder is not as it was."
+			p.fail("This went wrong in the middle, so your folder is not as it was before: " + m.err.Error())
+		case clash:
+			p.fail("Nothing was written, because " + names(c.Files) + " changed in your folder too, in the same place. " +
+				p.Name + "'s version is still in its copy, " + config.Short(m.tree.Path) + ".")
+		default:
+			p.fail("Nothing was written into your folder: " + m.err.Error())
 		}
-		p.fail("Nothing was written, because " + names(c.Files) + " changed in your folder too, in the same place. " +
-			p.Name + "'s version is still in its copy, " + config.Short(m.tree.Path) + ".")
-		key := a.leaderName() + " "
-		p.say("Two ways to go on. Hand " + p.Name + "'s work to the agent whose work you kept (" + key + a.keyFor("handoff") +
-			"), let it put both together and keep that. Or give " + p.Name + " a fresh copy of your folder (" + key + a.keyFor("fresh") + ") and ask it again.")
+		a.flash(flash + " See " + p.Name + "'s tile.")
+		switch key := a.leaderName() + " "; {
+		case m.cut != "":
+			p.fail(m.cut + "\nUntil then, don't give " + p.Name + " a fresh copy. Its copy may be the only one that is complete.")
+		case clash:
+			p.say("Two ways to go on. Hand " + p.Name + "'s work to the agent whose work you kept (" + key + a.keyFor("handoff") +
+				"), let it put both together and keep that. Or give " + p.Name + " a fresh copy of your folder (" + key + a.keyFor("fresh") + ") and ask it again.")
+		}
 		return nil
 	}
 	p.tree = &m.tree
@@ -176,11 +204,12 @@ type countMsg struct {
 	p     *pane
 	tree  worktree.Tree
 	files int
+	err   error
 }
 
 // count looks at the copy again, in the background.
 func (a *App) count(p *pane) tea.Cmd {
-	if p.tree == nil {
+	if p.tree == nil || p.state == waiting {
 		return nil
 	}
 	if p.counting {
@@ -189,38 +218,16 @@ func (a *App) count(p *pane) tea.Cmd {
 	}
 	p.counting = true
 	t := *p.tree
-	return func() tea.Msg {
-		c, _ := t.Changes()
-		n := 0
-		for _, f := range c.Files {
-			// Work that was handed over can be in the folder already.
-			if _, path, _ := strings.Cut(f, " "); !same(filepath.Join(t.Root, path), filepath.Join(t.Path, path)) {
-				n++
-			}
-		}
-		return countMsg{p, t, n}
-	}
-}
-
-// same reports whether two files hold the same, or are both not there.
-func same(a, b string) bool {
-	x, errA := os.Lstat(a)
-	y, errB := os.Lstat(b)
-	if errA != nil || errB != nil {
-		return errors.Is(errA, os.ErrNotExist) && errors.Is(errB, os.ErrNotExist)
-	}
-	if !x.Mode().IsRegular() || !y.Mode().IsRegular() || x.Size() != y.Size() {
-		return false
-	}
-	c, errA := os.ReadFile(a)
-	d, errB := os.ReadFile(b)
-	return errA == nil && errB == nil && bytes.Equal(c, d)
+	return a.errands.do(func() tea.Msg {
+		files, err := t.Waiting()
+		return countMsg{p, t, len(files), err}
+	})
 }
 
 func (a *App) onCount(m countMsg) tea.Cmd {
 	p := m.p
 	p.counting = false
-	if p.tree != nil && *p.tree == m.tree {
+	if m.err == nil && p.tree != nil && *p.tree == m.tree {
 		p.files = m.files
 	}
 	if p.countAgain {

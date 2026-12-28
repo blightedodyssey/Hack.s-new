@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
 )
 
 func TestEnv(t *testing.T) {
@@ -55,10 +57,10 @@ func TestDiff(t *testing.T) {
 			t.Errorf("%q to %q is %q", c[0], c[1], d)
 		}
 	}
-	start := time.Now()
+	start := testkit.Work(t, os.Getpid())
 	Diff(strings.Repeat("a\n", 60000), strings.Repeat("b\n", 60000))
-	if e := time.Since(start); e > 2*time.Second {
-		t.Errorf("a large diff took %s", e)
+	if e := testkit.Work(t, os.Getpid()) - start; e > 2*time.Second {
+		t.Errorf("a large diff took %s of work", e)
 	}
 }
 

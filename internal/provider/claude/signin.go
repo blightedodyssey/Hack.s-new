@@ -28,10 +28,9 @@ func signedOut(o provider.Options, closing <-chan struct{}) bool {
 	cmd := exec.Command(o.Command, "auth", "status")
 	cmd.Dir, cmd.Env = o.Dir, o.Env
 	cmd.Stdout, cmd.Stderr = &out, &out
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	tool := procs.Mark(cmd)
 	cmd.WaitDelay = time.Second // for a helper that keeps the output open
-	if cmd.Start() != nil {
+	if tool.Start() != nil {
 		return false
 	}
 	var err error

@@ -1,9 +1,14 @@
 package worktree
 
 import (
+	"bytes"
 	"cmp"
+	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // Change is what an agent did in its copy.
@@ -13,14 +18,17 @@ type Change struct {
 	From  string   // the commit it is compared with
 	To    string   // the exact files that were compared, as a git tree
 
-	// Repos and Ignored are not part of the change. Repos are folders that
-	// are git repositories of their own and hold something. Ignored are new
-	// files and folders that git ignores, without those that tools rebuild.
+	// These are not part of the change. Repos are folders that are git
+	// repositories of their own and hold something. Ignored are new files and
+	// folders that git ignores, without those that tools rebuild. Unread are
+	// folders that can't be read.
 	Repos   []string
 	Ignored []string
+	Unread  []string
 
-	root string // the project
-	head string // the copy's last commit at that moment
+	root   string   // the project
+	ends   []string // the copy's last commits at that moment
+	deltas []delta  // Files, as git has them
 }
 
 // Empty reports whether no file changed.
@@ -51,21 +59,54 @@ func (t Tree) since(from string) (Change, error) {
 // compare looks at the copy as it is now. It leaves out the patch.
 func (t Tree) compare(r repo, from string) (Change, error) {
 	c := Change{From: from, root: t.Root}
+	if err := r.whole(); err != nil {
+		return c, err
+	}
 	// Read before the files, so a commit made meanwhile counts as new.
 	var err error
-	if c.head, err = r.resolve("HEAD"); err != nil {
+	if c.ends, err = t.ends(r, true); err != nil {
 		return c, err
 	}
 	s, err := r.snapshot(t.Base)
 	if err != nil {
 		return c, err
 	}
-	c.To, c.Repos, c.Ignored = s.tree, r.holding(s.nested), s.ignored
-	ds, err := r.diff(from, s.tree)
-	for _, d := range ds {
+	// It may have been deleted meanwhile, and be on its way again.
+	if err := r.whole(); err != nil {
+		return c, err
+	}
+	c.To, c.Repos, c.Ignored, c.Unread = s.tree, r.holding(s.nested), s.ignored, s.unread
+	if r.replaced() {
+		c.Repos = append(c.Repos, ".git")
+	}
+	c.deltas, err = r.diff(from, s.tree)
+	for _, d := range c.deltas {
 		c.Files = append(c.Files, string(d.status)+" "+d.path)
 	}
 	return c, err
+}
+
+// whole gives an error for a copy that is not all there. The files it lacks
+// were not deleted by the agent.
+func (r repo) whole() error {
+	if !isDir(r.dir) || lockedBy(r.gitDir) == unfinished {
+		return errors.New("the copy is not complete")
+	}
+	return nil
+}
+
+// replaced reports whether the agent has put a repository of its own in the
+// place of the .git file that belongs to the copy.
+func (r repo) replaced() bool {
+	if _, err := os.Lstat(filepath.Join(r.dir, ".git")); errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	want, err := os.Stat(r.gitDir)
+	if err != nil {
+		return true
+	}
+	is, err := os.Stat(gitFile(r.dir))
+	return err != nil || !os.SameFile(want, is)
 }
 
 // holding returns those of the nested repositories that hold something.
@@ -81,8 +122,19 @@ func (t Tree) Kept(c Change) (Tree, error) {
 	if err != nil {
 		return t, err
 	}
-	// Base as a parent keeps the whole chain back to First.
-	base, err := r.commit(c.To, "Brought back to the project", t.Base, c.head)
+	// These commits don't count any more. Base among them keeps the whole chain
+	// back to First.
+	held := []string{t.Base}
+	for _, end := range c.ends {
+		ok, err := r.brought(c, end, held)
+		if err != nil {
+			return t, err
+		}
+		if ok {
+			held = append(held, end)
+		}
+	}
+	base, err := r.commit(c.To, "Brought back to the project", held...)
 	if err != nil {
 		return t, err
 	}
@@ -91,4 +143,79 @@ func (t Tree) Kept(c Change) (Tree, error) {
 	}
 	t.Base = base
 	return t, nil
+}
+
+// Missing returns those of the changed files, named as in Change, that the
+// project does not have like this yet. Work that was handed over can get there
+// from another copy. So this is what a copy still holds for the person.
+func (t Tree) Missing(files []string) []string {
+	return slices.DeleteFunc(slices.Clone(files), func(f string) bool {
+		_, path, _ := strings.Cut(f, " ")
+		return equal(filepath.Join(t.Root, path), filepath.Join(t.Path, path))
+	})
+}
+
+// Waiting returns the same for the changes since the last keep, without storing
+// anything in the project.
+func (t Tree) Waiting() ([]string, error) {
+	r, err := t.open()
+	if err == nil {
+		err = r.whole()
+	}
+	if err != nil {
+		return nil, err
+	}
+	files, err := r.changed(t.Base)
+	return t.Missing(files), err
+}
+
+// equal reports whether git would take two files for the same, or both are not
+// there. Not knowing counts as a no.
+func equal(a, b string) bool {
+	x, errA := os.Lstat(a)
+	y, errB := os.Lstat(b)
+	if errA != nil || errB != nil {
+		return errors.Is(errA, fs.ErrNotExist) && errors.Is(errB, fs.ErrNotExist)
+	}
+	const run = 0o100 // the only permission git knows
+	switch {
+	case x.Mode().Type() != y.Mode().Type():
+		return false
+	case x.Mode().Type() == fs.ModeSymlink:
+		c, errA := os.Readlink(a)
+		d, errB := os.Readlink(b)
+		return errA == nil && errB == nil && c == d
+	case !x.Mode().IsRegular(), x.Size() != y.Size(), x.Mode()&run != y.Mode()&run:
+		return false
+	}
+	c, errA := os.ReadFile(a)
+	d, errB := os.ReadFile(b)
+	return errA == nil && errB == nil && bytes.Equal(c, d)
+}
+
+// brought reports whether there are commits that lead to this end and to no
+// held one, and the change has all that was in them: each file as it was, or in
+// a later version. A file that they added and took back again is in no change,
+// so nobody has seen it.
+func (r repo) brought(c Change, end string, held []string) (bool, error) {
+	list, err := r.only([]string{end}, held)
+	if err != nil || len(list) == 0 {
+		return false, err
+	}
+	out, err := r.ask("ls-tree", "-r", "--object-only", c.To)
+	if err != nil {
+		return false, err
+	}
+	seen := map[string]bool{} // by git's id for a text, and by the name of a file
+	for id := range strings.FieldsSeq(out) {
+		seen[id] = true
+	}
+	for _, f := range c.Files {
+		_, path, _ := strings.Cut(f, " ")
+		seen[path] = true
+	}
+	ds, err := raw(r.do(strings.Join(list, "\n")+"\n", "diff-tree", "--stdin", "--root", "-m", "--no-commit-id",
+		"-r", "-z", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=all"))
+	lost := func(d delta) bool { return d.new != absent && !seen[d.newID] && !seen[d.path] }
+	return err == nil && !slices.ContainsFunc(ds, lost), err
 }

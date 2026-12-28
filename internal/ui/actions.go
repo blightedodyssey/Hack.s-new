@@ -10,7 +10,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
@@ -36,15 +35,14 @@ func (a *App) submit() tea.Cmd {
 			return cmd
 		}
 	}
-	if text == "" && p.gift == nil {
-		if p.usable() {
-			return nil
-		}
-		return a.wakeUp(p)
-	}
 	if !p.usable() {
-		s, _ := p.status()
-		a.flash(p.Name + " can't take a message: " + s + ". Your text is still here.")
+		return a.wakeUp(p) // and what is in the prompt stays there
+	}
+	if text == "" && p.gift == nil {
+		return nil
+	}
+	if p.gift != nil && p.gift.coming {
+		a.flash(p.gift.name + "'s work is still being collected. Press Enter again in a moment.")
 		return nil
 	}
 	a.edit.Remember(text)
@@ -65,9 +63,9 @@ func (a *App) give(p *pane, m message) tea.Cmd {
 	if p.state != ready || p.sess == nil || len(p.queue) > 0 {
 		p.queue = append(p.queue, m)
 		p.scroll = 0
-		return nil
+		return a.lookAgain(p)
 	}
-	return a.send(p, m)
+	return tea.Sequence(a.lookAgain(p), a.send(p, m))
 }
 
 // submitAll sends to every built-in view. A tool's own CLI never gets
@@ -144,10 +142,15 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 		return nil
 	}
 	// It is told to stop whatever harness believes it is doing.
-	if p.state != working {
+	switch {
+	case p.state == working:
+		if p.stopAt.IsZero() {
+			p.stopAt = time.Now()
+		}
+	case p.unfinished() != "":
+		a.flash("Told " + p.Name + " to stop everything.")
+	default:
 		a.flash("Told " + p.Name + " to stop, though it does not seem to be working.")
-	} else if p.stopAt.IsZero() {
-		p.stopAt = time.Now()
 	}
 	s := p.sess
 	return func() tea.Msg {
@@ -158,10 +161,25 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 	}
 }
 
+// inTheWay reports whether something would be cut off if the tool ended now,
+// and says what.
+func (a *App) inTheWay(p *pane) bool {
+	s := p.unfinished()
+	if s != "" {
+		a.flash(s + " Stop it first with " + a.leaderName() + " " + a.keyFor("stop") + ".")
+	}
+	return s != ""
+}
+
 // wakeUp does what the card in a tile that is not running offers.
 func (a *App) wakeUp(p *pane) tea.Cmd {
 	switch p.state {
-	case held, missing, ended:
+	case held:
+		// What was in the way of a copy can be gone by now.
+		p.state = waiting
+		p.tree, p.old = p.old, nil
+		return a.planCopies(p)
+	case missing, ended:
 		if p.tile != nil {
 			return a.again(p)
 		}
@@ -172,7 +190,7 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		}
 		cmd := exec.Command(p.command, p.Login...)
 		cmd.Dir, cmd.Env = p.dir, a.env
-		stop := p.stop()
+		stop := a.stop(p)
 		gen := p.gen
 		return tea.Sequence(stop, tea.ExecProcess(cmd, func(err error) tea.Msg {
 			// Whatever happened, starting it again shows the real state.
@@ -184,8 +202,7 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 
 // again stops the tool and starts it once it has ended.
 func (a *App) again(p *pane) tea.Cmd {
-	a.keepID(p)
-	stop := p.stop()
+	stop := a.stop(p)
 	gen := p.gen
 	p.loading()
 	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p, gen} })
@@ -217,19 +234,23 @@ func (a *App) newConversation(p *pane) tea.Cmd {
 	if p.state == waiting || p.state == held {
 		return nil
 	}
-	if p.busy() || len(p.asks) > 0 {
-		a.flash(p.Name + " is still working. Stop it first.")
+	if a.inTheWay(p) {
 		return nil
 	}
 	a.unqueue(p)
-	stop := p.stop()
+	stop := a.stop(p)
 	gen := p.gen
 	p.id, p.newID, p.latest, p.used, p.gift = "", false, false, false, nil
 	p.loading()
-	p.say("New conversation. The earlier one stays in " + p.Name + "'s own history.")
-	p.log[len(p.log)-1].State = fromHere
+	p.startOver()
 	a.save()
 	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p, gen} })
+}
+
+// startOver marks in the log where a new conversation begins.
+func (p *pane) startOver() {
+	p.say("New conversation. The earlier one stays in " + p.Name + "'s own history.")
+	p.log[len(p.log)-1].State = fromHere
 }
 
 func (a *App) switchView(p *pane) tea.Cmd {
@@ -241,8 +262,7 @@ func (a *App) switchView(p *pane) tea.Cmd {
 		a.flash("Start it first.")
 		return nil
 	}
-	if p.busy() || len(p.asks) > 0 {
-		a.flash(p.Name + " is still working. Stop it first.")
+	if a.inTheWay(p) {
 		return nil
 	}
 	a.keepID(p)
@@ -254,10 +274,10 @@ func (a *App) switchView(p *pane) tea.Cmd {
 		p.newID = false
 		p.latest = p.id == "" && p.used
 		if p.used {
-			p.say("Back in the built-in view. " + p.Name + " remembers what was said in its own CLI, but it is not shown here.")
+			p.say("Back in the built-in view. Anything you said in " + p.Name + "'s own CLI is remembered, but not shown here.")
 		}
 	}
-	stop := p.stop()
+	stop := a.stop(p)
 	gen := p.gen
 	p.cli = !p.cli
 	p.loading()
@@ -300,7 +320,7 @@ func (a *App) switchMode(p *pane) tea.Cmd {
 	}
 	a.open(&dialog{
 		title: "Let " + p.Name + " work without asking you?",
-		body: para(canvas.Style{Fg: a.theme.Muted}, p.AutoMeans, "",
+		body: a.para(p.AutoMeans, "",
 			"It is faster, and it can let something through that you would have refused. It lasts until you switch back or close this window."),
 		items: []choice{{label: "Keep asking me"}, {label: "Turn on auto for " + p.Name, value: "auto"}},
 		pick: func(c choice) tea.Cmd {
@@ -365,23 +385,20 @@ func (a *App) pickModel(p *pane) {
 	a.open(d)
 }
 
-// askQuit quits, after a question when an agent is in the middle of work.
+// askQuit quits, after a question when that would cut something off.
 func (a *App) askQuit() tea.Cmd {
-	var busy []string
+	var open []string
 	for _, p := range a.panes {
-		if p.busy() || len(p.asks) > 0 {
-			busy = append(busy, p.Name)
+		if s := p.unfinished(); s != "" {
+			open = append(open, s)
 		}
 	}
-	if len(busy) == 0 {
+	if len(open) == 0 {
 		return tea.Quit
 	}
-	verb := " is still working"
-	if len(busy) > 1 {
-		verb = " are still working"
-	}
 	a.open(&dialog{
-		title: strings.Join(busy, " and ") + verb,
+		title: "Quit now?",
+		body:  a.para(open...),
 		items: []choice{{label: "Stay"}, {label: "Stop and quit", about: "The conversation and the changes so far are kept", value: "quit"}},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "quit" {
@@ -455,8 +472,9 @@ func (a *App) pickFolder() tea.Cmd {
 	d.pick = func(c choice) tea.Cmd {
 		dir, err := filepath.EvalSymlinks(c.value)
 		if err != nil {
+			again := a.pickFolder()
 			a.flash(err.Error())
-			return a.pickFolder()
+			return again
 		}
 		a.dir = dir
 		return a.enter()

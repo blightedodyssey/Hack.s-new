@@ -29,14 +29,19 @@ func (a *App) render() tea.View {
 	t := a.theme
 	c := canvas.New(max(1, a.w), max(1, a.h), t.Text, t.Bg)
 	var cur *tea.Cursor
+	for _, p := range a.panes {
+		if k := p.ask(); k != nil && p.box.W == 0 {
+			k.gate.Away() // nobody can read it in a tile that is not on the screen
+		}
+	}
 	switch {
 	case a.w == 0:
 	case a.lay.small:
 		c.Text(1, 0, a.w-2, "Make this window larger", canvas.Style{Fg: t.Accent, Bold: true})
 	default:
 		a.drawHeader(c)
-		for i, p := range a.panes {
-			if a.lay.panes[i].W > 0 {
+		for _, p := range a.panes {
+			if p.box.W > 0 {
 				if k := a.drawPane(c, p); k != nil {
 					cur = k
 				}
@@ -138,6 +143,8 @@ func (p *pane) status() (string, bool) {
 		return "stopped", true
 	case p.cli:
 		return "its own CLI", false
+	case len(p.behind) > 0:
+		return fmt.Sprintf("ready · %d still running", len(p.behind)), false
 	}
 	return "ready", false
 }
@@ -166,7 +173,7 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 	if intro.H > 0 {
 		k.Mascot.Draw(c, intro.X, intro.Y, k.Bg, p.state == working && a.frame%30 == 0)
 		x, w := intro.X+theme.MascotW+2, intro.W-theme.MascotW-2
-		c.Text(x, intro.Y+1, w, canvas.Truncate(k.Greeting, w), canvas.Style{Fg: k.Accent, Bold: true})
+		c.Text(x, intro.Y+1, w, canvas.Truncate(p.hello(), w), canvas.Style{Fg: k.Accent, Bold: true})
 		c.Text(x, intro.Y+2, w, canvas.Truncate(p.about(), w), muted)
 		c.Text(intro.X, intro.Y+intro.H-1, intro.W, strings.Repeat("─", intro.W), canvas.Style{Fg: k.Edge})
 	}
@@ -178,6 +185,14 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 	}
 	a.drawFoot(c, p, foot)
 	return cur
+}
+
+// hello is the greeting, which only suits a tile that takes a prompt.
+func (p *pane) hello() string {
+	if p.usable() || p.state == idle {
+		return p.look.Greeting
+	}
+	return "Not ready yet."
 }
 
 // about is the line under the greeting.
@@ -291,14 +306,20 @@ func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 		}
 		below = append(below, s)
 	}
+	if p.state == ready && len(p.behind) > 0 {
+		end := " · " + a.leaderName() + " " + a.keyFor("stop") + " stops it"
+		s := "Still runs " + p.running()
+		below = append(below, canvas.Line{{Text: canvas.Truncate(s, max(12, r.W-canvas.Width(end))), Style: canvas.Style{Fg: pal.accent}}, {Text: end, Style: muted}})
+	}
 	if card := a.card(p, r.W); len(card) > 0 {
 		below = append(below, card...)
 	}
 	if p.files > 0 && p.state == ready {
-		below = append(below, canvas.Line{
-			{Text: plural(p.files, "file") + " not in your folder yet · ", Style: muted},
-			{Text: a.leaderName() + " " + a.keyFor("keep"), Style: canvas.Style{Fg: pal.text, Bold: true}},
-		})
+		l := a.toKeep(p, " not in your folder yet")
+		if l.Width() > r.W {
+			l = a.toKeep(p, " to keep")
+		}
+		below = append(below, l)
 	}
 	if n := len(below); n > 0 && len(p.log) > 0 {
 		below = append([]canvas.Line{nil}, below...)
@@ -377,6 +398,14 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 	return out
 }
 
+// toKeep says how much work an agent's copy holds, and the key for it.
+func (a *App) toKeep(p *pane, words string) canvas.Line {
+	return canvas.Line{
+		{Text: plural(p.files, "file") + words + " · ", Style: canvas.Style{Fg: p.look.Muted}},
+		{Text: a.leaderName() + " " + a.keyFor("keep"), Style: canvas.Style{Fg: p.look.Text, Bold: true}},
+	}
+}
+
 // drawFoot shows the view, the mode and the limits. In a narrow tile the view
 // goes first, because the top row says it too. The mode always stays.
 func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
@@ -395,10 +424,11 @@ func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 			own = append(own, canvas.Span{Text: " · started in auto", Style: auto})
 		}
 		if p.files > 0 {
-			views = append(views, append(own[:len(own):len(own)],
-				canvas.Span{Text: " · " + plural(p.files, "file") + " not in your folder yet · ", Style: muted},
-				canvas.Span{Text: a.leaderName() + " " + a.keyFor("keep"), Style: canvas.Style{Fg: p.look.Text, Bold: true}}),
-				append(own[:len(own):len(own)], canvas.Span{Text: " · " + plural(p.files, "file") + " to keep", Style: canvas.Style{Fg: p.look.Text}}))
+			dot := canvas.Line{{Text: " · ", Style: muted}}
+			views = append(views,
+				slices.Concat(own, dot, a.toKeep(p, " not in your folder yet")),
+				slices.Concat(own, dot, a.toKeep(p, " to keep")),
+				slices.Concat(own, dot, canvas.Line{{Text: plural(p.files, "file") + " to keep", Style: canvas.Style{Fg: p.look.Text}}}))
 		}
 		views = append(views, own, canvas.Line{{Text: "its own CLI", Style: muted}})
 	}
@@ -464,17 +494,19 @@ func (a *App) drawStrip(c *canvas.Canvas) {
 	}
 }
 
+const enterHint = "Enter does what the tile says."
+
 func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 	r, p, t := a.lay.prompt, a.pane(), a.theme
 	muted := canvas.Style{Fg: t.Muted}
-	accent, label, hint := p.look.Accent, p.Name, p.look.Greeting
+	accent, label, hint := p.look.Accent, p.Name, p.hello()
 	inTile := p.cli && !a.all
 	k := a.asking()
 	switch {
 	case a.all:
 		accent, label, hint = t.Accent, "All", a.reachHint()
 	case inTile && p.tile == nil:
-		accent, hint = t.Edge, "Enter does what the tile says."
+		accent, hint = t.Edge, enterHint
 	case inTile && p.state == ended:
 		accent, hint = t.Edge, "This CLI has closed. Enter starts it again."
 	case inTile:
@@ -486,6 +518,8 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 		label, hint = "Answer", "A number from above, or your own words"
 	case k != nil:
 		hint = "y or n and Enter, or a message for later"
+	case !p.usable() && p.state != idle:
+		hint = enterHint
 	}
 	c.Border(r, canvas.Style{Fg: accent, Bold: !inTile})
 	x := r.X + 2
@@ -520,6 +554,7 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 	return cur
 }
 
+// drawHint draws the last row: a message, or the keys that work now.
 func (a *App) drawHint(c *canvas.Canvas) {
 	r, t := a.lay.hint, a.theme
 	key := canvas.Style{Fg: t.Text, Bold: true}
@@ -528,22 +563,43 @@ func (a *App) drawHint(c *canvas.Canvas) {
 		c.Text(r.X, r.Y, r.W, canvas.Truncate(a.flashText, r.W), canvas.Style{Fg: t.Warn})
 		return
 	}
+	var l canvas.Line
+	items := a.leaderKeys()
+	switch {
+	case a.dialog != nil:
+		items = a.dialog.keys()
+	case a.leader:
+		l = canvas.Line{{Text: a.leaderName(), Style: canvas.Style{Fg: t.Accent, Bold: true}}}
+	default:
+		l = canvas.Line{{Text: a.leaderName(), Style: key}, {Text: " then", Style: say}}
+	}
+	for _, it := range items {
+		if len(l) > 0 {
+			l = append(l, canvas.Span{Text: "   "})
+		}
+		if l.Width()+canvas.Width(it[0]+it[1])+1 > r.W {
+			break
+		}
+		l = append(l, canvas.Span{Text: it[0], Style: key}, canvas.Span{Text: " " + it[1], Style: say})
+	}
+	c.Line(r.X, r.Y, r.W, l)
+}
+
+// leaderKeys are the keys after the leader that are of use now, the ones that
+// matter most first.
+func (a *App) leaderKeys() (items [][2]string) {
 	p := a.pane()
 	many := len(a.panes) > 1
-	var items [][2]string
 	add := func(when bool, key, what string) {
 		if when {
 			items = append(items, [2]string{key, what})
 		}
 	}
-	first := canvas.Line{{Text: a.leaderName(), Style: key}, {Text: " then", Style: say}}
 	tiles := "1-" + fmt.Sprint(min(9, len(a.panes)))
-	add(a.leader || r.W < 60, a.keyFor("help"), "all keys")
 	add(many, tiles, "tile")
-	add(many && (a.zoom || a.lay.how != single), a.keyFor("zoom"), map[bool]string{false: "zoom tile", true: "show all"}[a.zoom])
+	add(!a.roomForOne(), a.keyFor("zoom"), map[bool]string{false: "zoom tile", true: "show all"}[a.zoom])
 	add(many, a.keyFor("all"), "send to all")
 	if a.leader {
-		first = canvas.Line{{Text: a.leaderName(), Style: canvas.Style{Fg: t.Accent, Bold: true}}}
 		add(p.Start != nil && !p.cli, a.keyFor("view"), "its own CLI")
 		add(p.Start != nil && p.cli, a.keyFor("view"), "built-in view")
 		add(many, a.keyFor("handoff"), "hand over")
@@ -554,16 +610,12 @@ func (a *App) drawHint(c *canvas.Canvas) {
 		add(!p.cli, a.keyFor("expand"), "more detail")
 		add(many && a.lay.how != single, "arrows", "resize")
 	}
-	add(!a.leader && r.W >= 60, a.keyFor("help"), "all keys")
-	add(true, a.keyFor("quit"), "quit")
-	l := first
-	for _, it := range items {
-		if l.Width()+3+canvas.Width(it[0]+it[1])+1 > r.W {
-			break
-		}
-		l = append(l, canvas.Span{Text: "   "}, canvas.Span{Text: it[0], Style: key}, canvas.Span{Text: " " + it[1], Style: say})
+	ways := [][2]string{{a.keyFor("help"), "all keys"}, {a.keyFor("quit"), "quit"}}
+	if a.leader || a.lay.hint.W < 60 {
+		// Not all of them fit. How to find the others and how to leave has to.
+		return append(ways, items...)
 	}
-	c.Line(r.X, r.Y, r.W, l)
+	return append(items, ways...)
 }
 
 // reachHint says in the empty prompt who a message to all really gets to.

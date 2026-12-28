@@ -34,6 +34,7 @@ Use a small project you could lose, with git and something not committed in it. 
 
 | Try | What should happen |
 |---|---|
+| Open it for the first time | It asks if you trust the folder. `2`, then Enter, says yes. Enter alone closes it |
 | Open it full screen | Three tiles side by side. No text cut off, colors as in the mockup |
 | Make the window half as wide, then small | Tiles stack, then show one at a time. Nothing overlaps |
 | A tile says "signed out": press Enter in it | The official tool's own sign-in opens. Afterwards the tile says "ready" |
@@ -45,17 +46,19 @@ Use a small project you could lose, with git and something not committed in it. 
 | Ask Claude to run `sleep 20` in the background and to write a long text | The text goes on while it sleeps, and the tile shows that it works again afterwards. Esc stops it |
 | `Ctrl+]` `o` while ChatGPT works in auto | It says that the turn goes on in auto. The next one asks first |
 | Esc while one works | It stops, and says so |
+| Ask ChatGPT to run `sleep 300`, and press Esc while it runs | It says that ChatGPT was started again. `pgrep -a sleep` finds nothing, and the conversation goes on |
+| Ask each to start a small web server in the background | The tile says "1 still running" and names it. `Ctrl+]` `s` ends it. `Ctrl+]` `q` before that names it and asks |
 | `Ctrl+]` `a`, a question, Enter | Claude and ChatGPT get it. It is copied for Antigravity, and nothing appears there until you paste |
-| `Ctrl+]` `v` on Claude, then again | Its own CLI with the same conversation, then back |
-| `Ctrl+]` `v` on ChatGPT, then again | The same. This has never been tried with a signed-in account |
-| `Ctrl+]` `h` | One agent's work goes to another with your next message |
-| `Ctrl+]` `k` | Shows an agent's changes, then puts them into your folder, not committed |
+| `Ctrl+]` `v` on Claude, then again | Its own CLI with the same conversation, then back. The first time, Claude Code asks itself if you trust the folder. No is marked first, so go to Yes with the arrow before Enter |
+| `Ctrl+]` `v` on ChatGPT, then again | The same, also with a question about trust the first time. This has never been tried with a signed-in account |
+| `Ctrl+]` `h` | Choose who gets one agent's work. It goes there with your next message |
+| `Ctrl+]` `k` | Shows an agent's changes. `2`, then Enter, puts them into your folder, not committed |
 | Change the same line yourself, then `Ctrl+]` `k` | Nothing is written. It says which file, where the agent's version is, and how to go on |
 | `Ctrl+]` `u` | The agent gets a fresh copy, after a question if that deletes work |
 | `harness clean` and `harness resume` in a second window | Both leave the open session alone |
 | `Ctrl+]` `q`, then `harness resume` | The same conversations are back |
 | `Ctrl+]` `m` and `o` | Choose a model. Switch between asking first and auto |
-| Limits at the bottom of each tile | The same numbers as in Omarchy's panel |
+| Limits at the bottom of each tile | How much of your plan you have used, the same numbers as in Omarchy's panel |
 | Drag over text in a tile, wheel, click | Copies, scrolls, moves the focus |
 | Leave three agents working and look at `btop` | harness itself should need little: here it was 24 MB and 0% when idle |
 

@@ -8,6 +8,8 @@ package provider
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -68,9 +70,19 @@ type (
 		Interrupted bool
 		Err         string
 	}
+	// Behind lists what goes on although no turn runs: commands and helpers in
+	// the background. It takes the place of the list before it.
+	Behind struct{ Tasks []Task }
+	// Task is one of them: a few words, and the id of its step if it has one.
+	Task struct{ Step, What string }
+	// Renew asks for a new start of the tool with the same conversation,
+	// because only that does what the person just chose. During a turn it
+	// counts from the end of the turn.
+	Renew struct{ Why string }
 	// Text adds to the message with this id.
 	Text struct{ ID, Delta string }
-	// TextDone gives the whole message with this id.
+	// TextDone gives the whole message with this id. Without a text there is no
+	// such message after all.
 	TextDone struct{ ID, Text string }
 	// ToolStarted is a step such as reading a file or running a command.
 	ToolStarted struct {
@@ -104,6 +116,9 @@ type (
 		ID    string
 		Items []QuestionItem
 	}
+	// Forgot means that a new conversation began in the tool itself, such as
+	// after /clear. What was said before is not in it.
+	Forgot struct{}
 	// Closed means an approval or question no longer needs an answer.
 	Closed struct{ ID string }
 	// Limits reports how much of the plan is used.
@@ -112,6 +127,9 @@ type (
 	Notice struct {
 		Text string
 		Bad  bool
+		// Once is set for what the tool says at every start, such as about its
+		// own settings.
+		Once bool
 	}
 	// Status is what the tool waits for right now, such as a busy server. It
 	// is shown next to the time and replaced by whatever comes next. Empty
@@ -145,19 +163,34 @@ type QuestionItem struct {
 }
 
 // Option is a choice.
-type Option struct{ Label, About string }
+type Option struct {
+	Label, About string
+	Preview      string // what it would look like, over several lines
+}
 
 // Window is one usage limit.
 type Window struct {
-	Name   string  // "5h", "7d"
+	Name   string  // "5h", "7d", see Span
 	Used   float64 // 0 to 1
 	Resets time.Time
 }
 
+// Span names a limit by its length in minutes.
+func Span(mins float64) string {
+	h := int(math.Round(mins / 60))
+	if h >= 24 {
+		return fmt.Sprintf("%dd", int(math.Round(float64(h)/24)))
+	}
+	return fmt.Sprintf("%dh", max(1, h))
+}
+
 func (Ready) event()        {}
+func (Forgot) event()       {}
 func (SignedOut) event()    {}
 func (TurnStarted) event()  {}
 func (TurnEnded) event()    {}
+func (Behind) event()       {}
+func (Renew) event()        {}
 func (Text) event()         {}
 func (TextDone) event()     {}
 func (ToolStarted) event()  {}
@@ -181,6 +214,25 @@ var ErrStale = errors.New("this question was already answered or withdrawn")
 
 // ErrSignedOut is returned when the person has to sign in first.
 var ErrSignedOut = errors.New("signed out")
+
+// NoForm is what to say when an MCP server wanted something from the person
+// that harness has no place for: values in a form, or a visit to an address.
+func NoForm(server, message, url string) string {
+	what := "asked for details in a form"
+	if url != "" {
+		what = "asked you to open " + url
+	}
+	if message != "" {
+		message = " It said: " + message
+	}
+	return "The MCP server " + server + " " + what + "." + message + "\nharness can't do that, so it said no. Switch this tile to its own CLI for it."
+}
+
+// NotShown is what to say when a tool asked for something that harness does
+// not know.
+func NotShown(tool, what string) string {
+	return tool + " asked for something that harness can't show (" + what + "), so it was told no. Switch this tile to its own CLI for that."
+}
 
 // Options start a session.
 type Options struct {

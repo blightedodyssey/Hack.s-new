@@ -69,6 +69,7 @@ type permission struct {
 	Reason      string          `json:"decision_reason"`
 	ReasonType  string          `json:"decision_reason_type"`
 	Blocked     string          `json:"blocked_path"` // the file it is about, also inside the folder
+	Helper      string          `json:"agent_id"`     // who asks, when it is not Claude itself
 	// Only this one call may be allowed.
 	NoRule    bool `json:"suppress_always_allow_rule"`
 	Unchecked bool `json:"auto_mode_unchecked"`
@@ -90,11 +91,24 @@ type rule struct {
 
 func (s *Session) request(id string, raw json.RawMessage) {
 	var r permission
-	if json.Unmarshal(raw, &r) != nil || r.Subtype != "can_use_tool" || r.Tool == "" || fields(r.Input) == nil {
+	err := json.Unmarshal(raw, &r)
+	if r.Subtype == "elicitation" { // an MCP server wants something from the person
+		var e struct {
+			Server  string `json:"mcp_server_name"`
+			Message string `json:"message"`
+			URL     string `json:"url"`
+		}
+		_ = json.Unmarshal(raw, &e)
+		_ = s.respond(id, map[string]any{"action": "decline"})
+		s.p.Emit(provider.Notice{Text: provider.NoForm(e.Server, e.Message, e.URL)})
+		return
+	}
+	if err != nil || r.Subtype != "can_use_tool" || r.Tool == "" || fields(r.Input) == nil {
 		// Every request must get an answer or Claude Code waits for ever.
 		_ = s.p.Write(map[string]any{"type": "control_response", "response": map[string]any{
 			"subtype": "error", "request_id": id, "error": "harness does not support this request",
 		}})
+		s.p.Emit(provider.Notice{Text: provider.NotShown("Claude Code", r.Subtype)})
 		return
 	}
 	p := pending{input: r.Input}
@@ -131,6 +145,7 @@ func questions(raw json.RawMessage) ([]provider.QuestionItem, error) {
 			Options  []struct {
 				Label       string `json:"label"`
 				Description string `json:"description"`
+				Preview     string `json:"preview"`
 			} `json:"options"`
 		} `json:"questions"`
 	}
@@ -144,7 +159,7 @@ func questions(raw json.RawMessage) ([]provider.QuestionItem, error) {
 	for _, q := range v.Questions {
 		it := provider.QuestionItem{ID: q.Question, Header: q.Header, Text: q.Question, Many: q.Multi}
 		for _, o := range q.Options {
-			it.Options = append(it.Options, provider.Option{Label: o.Label, About: o.Description})
+			it.Options = append(it.Options, provider.Option{Label: o.Label, About: o.Description, Preview: o.Preview})
 		}
 		out = append(out, it)
 	}
@@ -173,7 +188,7 @@ func forSession(dir string, r permission) (rules []rule, covers string) {
 				case x.Tool == "", strings.Trim(x.Content, " :*/") == "" && (x.Content != "" || wide[x.Tool]):
 					return nil, "" // every command, or every file
 				case x.Content == "":
-					said = append(said, "every use of "+x.Tool)
+					said = append(said, "every use of "+toolName(x.Tool))
 				default:
 					said = append(said, x.Tool+": "+x.Content)
 				}

@@ -26,12 +26,17 @@ func TestClean(t *testing.T) {
 
 func TestReveal(t *testing.T) {
 	for in, want := range map[string]string{
-		"ls -la":            "ls -la",
-		"echo a\x1b[2K\rrm": `echo a\x1b[2K\rrm`,
-		"x \u202egnp.exe":   `x \u202egnp.exe`,
-		"a\u00a0b":          `a\u00a0b`,
-		"zero\u200bwidth":   `zero\u200bwidth`,
-		"bad \xff byte":     `bad \xff byte`,
+		"ls -la":                "ls -la",
+		"echo a\x1b[2K\rrm":     `echo a\x1b[2K\rrm`,
+		"x \u202egnp.exe":       `x \u202egnp.exe`,
+		"a\u00a0b":              `a\u00a0b`,
+		"zero\u200bwidth":       `zero\u200bwidth`,
+		"bad \xff byte":         `bad \xff byte`,
+		"build\U0001d173.sh":    `build\u1d173.sh`,
+		"looks\u2800empty":      `looks\u2800empty`,
+		"e\u0301te\u0301 日本":    "e\u0301te\u0301 日本",
+		"\u0301 \u0301\n\u0301": `\u0301 \u0301` + "\n" + `\u0301`,
+		"a\u200d\u0301":         `a\u200d\u0301`,
 	} {
 		if got := Reveal(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
@@ -52,6 +57,8 @@ func TestNothingHiddenGetsThrough(t *testing.T) {
 		"new lines":       "\u2028\u2029\u0085\v\f",
 		"variants":        "\ufe00\ufe0f\U000e0100\U000e01ef\u180b\U0001f3fb",
 		"old controls":    "\u206a\u206f\ufff9\ufffb",
+		"old signs":       "\U0001d173\U0001d17a\U0001bca0\U0001bca3\U00013430\U0001343f",
+		"no characters":   "\ufffe\uffff\ufdd0\ufdef\U0001fffe\U0010ffff",
 		"control":         "\x00\x01\x07\b\x1b\x7f",
 		"control, 8 bits": "\u0080\u008d\u009b\u009d\u009f",
 	} {

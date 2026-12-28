@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/rivo/uniseg"
 )
 
 const tabWidth = 4
@@ -59,35 +60,47 @@ func Clean(s string) string {
 }
 
 // Reveal is Clean for text a person is about to approve. Nothing is dropped:
-// control, invisible and direction-changing characters are written out, so
+// what would not be seen, or looks like something else, is written out. So
 // what is shown is what would run.
 func Reveal(s string) string {
+	if isPlain(s) {
+		return s
+	}
 	var b strings.Builder
-	for i := 0; i < len(s); {
-		r, n := utf8.DecodeRuneInString(s[i:])
-		if r == utf8.RuneError && n <= 1 {
-			fmt.Fprintf(&b, "\\x%02x", s[i])
-			i++
-			continue
-		}
-		i += n
-		switch {
-		case r == '\n':
-			b.WriteByte('\n')
-		case r == '\t':
-			b.WriteString("    ")
-		case r == '\r':
-			b.WriteString("\\r")
-		case r < 0x20 || r == 0x7f:
-			fmt.Fprintf(&b, "\\x%02x", r)
-		case r != ' ' && (hidden(r) || unicode.IsSpace(r)):
-			fmt.Fprintf(&b, "\\u%04x", r)
-		default:
-			b.WriteRune(r)
+	state := -1
+	for s != "" {
+		var g string // what a person sees as one character
+		g, s, _, state = uniseg.FirstGraphemeClusterInString(s, state)
+		letter := false // before r, for an accent to stand on
+		for g != "" {
+			r, n := utf8.DecodeRuneInString(g)
+			alone := !letter && ansi.StringWidthWc(g[:n]) == 0
+			letter = false
+			switch {
+			case r == utf8.RuneError && n <= 1:
+				fmt.Fprintf(&b, "\\x%02x", g[0])
+			case r == '\n':
+				b.WriteByte('\n')
+			case r == '\t':
+				b.WriteString("    ")
+			case r == '\r':
+				b.WriteString("\\r")
+			case r < 0x20 || r == 0x7f:
+				fmt.Fprintf(&b, "\\x%02x", r)
+			case hidden(r), alone, blank(r) && r != ' ':
+				fmt.Fprintf(&b, "\\u%04x", r)
+			default:
+				b.WriteRune(r)
+				letter = !blank(r)
+			}
+			g = g[n:]
 		}
 	}
 	return b.String()
 }
+
+// blank reports characters that look like a space.
+func blank(r rune) bool { return unicode.IsSpace(r) || r == 0x2800 }
 
 // Line is Clean for text that must stay on one row.
 func Line(s string) string {
@@ -108,21 +121,11 @@ func isPlain(s string) bool {
 // splits the emoji.
 func hidden(r rune) bool {
 	switch {
-	case r < 0x20, r == 0x7f, r >= 0x80 && r < 0xa0:
+	case unicode.IsControl(r), unicode.In(r, unicode.Zl, unicode.Zp, unicode.Noncharacter_Code_Point, unicode.Other_Default_Ignorable_Code_Point):
 		return true
-	case r == 0xad, r == 0x34f, r == 0x61c, r == 0x115f, r == 0x1160, r == 0x17b4, r == 0x17b5, r == 0x3164, r == 0xffa0:
-		return true
-	case r >= 0x180b && r <= 0x180f:
-		return true
-	case r >= 0x200b && r <= 0x200f, r >= 0x2028 && r <= 0x202e, r >= 0x2060 && r <= 0x206f:
-		return true
-	case r == 0xfeff, r >= 0xfff0 && r <= 0xfffb:
-		return true
-	case r >= 0xfe00 && r <= 0xfe0f, r >= 0x1f3fb && r <= 0x1f3ff:
-		// Emoji variants. Terminals disagree about their width.
-		return true
-	case r >= 0xe0000 && r <= 0xe0fff:
-		return true
+	case unicode.Is(unicode.Cf, r): // formatting, without the few signs among them that can be seen
+		return !unicode.Is(unicode.Prepended_Concatenation_Mark, r)
 	}
-	return unicode.Is(unicode.Cc, r) || unicode.Is(unicode.Cs, r)
+	// Variants of emoji and others. Terminals disagree about their width.
+	return unicode.Is(unicode.Variation_Selector, r) || r >= 0x1f3fb && r <= 0x1f3ff
 }

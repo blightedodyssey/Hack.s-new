@@ -12,13 +12,16 @@ package procs
 import (
 	"bytes"
 	"crypto/rand"
+	"iter"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -33,7 +36,10 @@ const (
 	giveUp = 2 * time.Second
 )
 
-var variable = strings.ToUpper(brand.Name) + "_TILE"
+// Variable holds the marks in the environment of a tool.
+var Variable = strings.ToUpper(brand.Name) + "_TILE"
+
+var session = strings.ToUpper(brand.Name) + "_SESSION"
 
 // Tool is an official tool and everything it starts.
 type Tool struct {
@@ -49,11 +55,64 @@ func Mark(cmd *exec.Cmd) *Tool {
 	}
 	id := rand.Text()
 	// harness can itself run inside a tile. Then the outer mark stays too.
-	outer := os.Getenv(variable)
+	outer := os.Getenv(Variable)
 	// Clip, because tiles that start together are given the same list. Without
 	// it each would write its mark over the one before.
-	cmd.Env = append(slices.Clip(cmd.Env), variable+"="+strings.TrimSpace(outer+" "+id))
+	cmd.Env = append(slices.Clip(cmd.Env), Variable+"="+strings.TrimSpace(outer+" "+id))
 	return &Tool{cmd, []byte(id)}
+}
+
+// starter runs the starts of all tools on one thread that never ends. Linux
+// can end a program together with whoever started it, and that is a thread.
+var starter = sync.OnceValue(func() chan func() {
+	jobs := make(chan func())
+	go func() {
+		runtime.LockOSThread()
+		for job := range jobs {
+			job()
+		}
+	}()
+	return jobs
+})
+
+// Start starts the tool in a group of its own. If harness is gone without
+// having ended the tool, because it was killed, the system tells the tool what
+// it would hear when a terminal closes. Nobody would see any more what it
+// does, or answer its questions.
+func (t *Tool) Start() error {
+	t.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGHUP}
+	err := make(chan error)
+	starter() <- func() { err <- t.cmd.Start() }
+	return <-err
+}
+
+// InSession adds the session that tools belong to to their environment.
+func InSession(env []string, id string) []string {
+	return append(slices.Clip(env), session+"="+id)
+}
+
+// EndSession ends what the tools of a session have left running, and reports
+// whether there was anything. Only use it for a session that is not open in
+// another window.
+func EndSession(id string) bool {
+	if id == "" || os.Getenv(session) == id {
+		return false // harness itself was started from what is left
+	}
+	t := &Tool{&exec.Cmd{}, []byte(session + "=" + id)}
+	if !t.signal(syscall.SIGTERM) {
+		return false
+	}
+	if !t.wait(polite, 0) {
+		t.wait(giveUp, syscall.SIGKILL)
+	}
+	return true
+}
+
+// KillSession is EndSession without asking first.
+func KillSession(id string) {
+	if id != "" {
+		(&Tool{&exec.Cmd{}, []byte(session + "=" + id)}).wait(giveUp, syscall.SIGKILL)
+	}
 }
 
 // Stop ends the tool and everything that carries its mark: first by asking
@@ -93,24 +152,44 @@ func (t *Tool) wait(limit time.Duration, sig syscall.Signal) bool {
 // can't hit another program that was given the same number later.
 func (t *Tool) signal(sig syscall.Signal) bool {
 	found := t.cmd.Process != nil && t.cmd.Process.Signal(sig) == nil
-	dirs, _ := filepath.Glob("/proc/[0-9]*")
-	for _, dir := range dirs {
-		pid, err := strconv.Atoi(filepath.Base(dir))
-		if err != nil || t.cmd.Process != nil && pid == t.cmd.Process.Pid {
-			continue
-		}
-		p, err := os.FindProcess(pid)
-		if err != nil {
-			continue
-		}
-		// Read this after the handle was made: if the number has changed
-		// hands in between, the mark is not there.
-		if env, _ := os.ReadFile(dir + "/environ"); bytes.Contains(env, t.id) && !t.inBrowser(pid) {
-			found = p.Signal(sig) == nil || found
-		}
-		_ = p.Release()
+	for p := range t.helpers() {
+		found = p.Signal(sig) == nil || found
 	}
 	return found
+}
+
+// Helpers returns the numbers of the programs that the tool has started and
+// that still run.
+func (t *Tool) Helpers() []int {
+	var out []int
+	for p := range t.helpers() {
+		out = append(out, p.Pid)
+	}
+	return out
+}
+
+func (t *Tool) helpers() iter.Seq[*os.Process] {
+	return func(yield func(*os.Process) bool) {
+		dirs, _ := filepath.Glob("/proc/[0-9]*")
+		for _, dir := range dirs {
+			pid, err := strconv.Atoi(filepath.Base(dir))
+			if err != nil || t.cmd.Process != nil && pid == t.cmd.Process.Pid {
+				continue
+			}
+			p, err := os.FindProcess(pid)
+			if err != nil {
+				continue
+			}
+			// Read this after the handle was made: if the number has changed
+			// hands in between, the mark is not there.
+			env, _ := os.ReadFile(dir + "/environ")
+			more := !bytes.Contains(env, t.id) || t.inBrowser(pid) || yield(p)
+			_ = p.Release()
+			if !more {
+				return
+			}
+		}
+	}
 }
 
 // inBrowser reports whether a process is the person's browser or part of it.

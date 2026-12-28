@@ -1,0 +1,113 @@
+package worktree
+
+import (
+	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+
+	"github.com/blightedodyssey/hack.s/internal/config"
+)
+
+// CutOff is a keep or a hand-off that was stopped in the middle, by a crash, a
+// kill or a disk that failed. Some files are changed then, and others are not.
+type CutOff struct {
+	Dir string // the project or the copy it was writing into
+	Ref string // the commit with the files as they were, or "" when none was changed
+
+	root  string // the project
+	stage string // see swap
+}
+
+const (
+	beforeKeep = "refs/harness/before-keep/"
+	beforeSaid = "The files before harness changed " // and the folder, in the message of that commit
+)
+
+// CutOffs returns the keeps and hand-offs of a project that were cut off. One
+// that is running, also in another window, is not among them.
+func CutOffs(root string) ([]CutOff, error) {
+	r, err := open(root)
+	if err != nil {
+		return nil, err
+	}
+	return r.cutOffs()
+}
+
+func (r repo) cutOffs() ([]CutOff, error) {
+	out, err := r.ask("for-each-ref", "--format=%(refname:lstrip=3) %(contents:subject)", beforeKeep)
+	if err != nil {
+		return nil, err
+	}
+	found := map[string]CutOff{}
+	for l := range strings.Lines(out) {
+		n, said, _ := strings.Cut(strings.TrimSuffix(l, "\n"), " ")
+		dir := strings.TrimPrefix(said, beforeSaid)
+		found[n] = CutOff{Dir: dir, Ref: beforeKeep + n, root: r.dir, stage: filepath.Join(stagesOf(dir), stagePrefix+n)}
+	}
+	// What is in the .git of the project is about the project, also when it had
+	// another name then.
+	own := filepath.Join(r.dir, ".git")
+	list, _ := os.ReadDir(own)
+	for _, e := range list {
+		if n, ok := strings.CutPrefix(e.Name(), stagePrefix); ok {
+			found[n] = CutOff{Dir: r.dir, Ref: found[n].Ref, root: r.dir, stage: filepath.Join(own, e.Name())}
+		}
+	}
+	var cut []CutOff
+	for _, n := range slices.Sorted(maps.Keys(found)) {
+		c := found[n]
+		if c.running() {
+			continue
+		}
+		if c.Ref != "" { // it may have ended since the list was made
+			if at, err := r.resolve(c.Ref); at == "" && err == nil {
+				continue
+			}
+		}
+		cut = append(cut, c)
+	}
+	return cut, nil
+}
+
+// running reports whether a keep still holds its folder, see newSwap.
+func (c CutOff) running() bool {
+	d, err := os.Open(c.stage)
+	if err != nil {
+		return false
+	}
+	defer d.Close()
+	return errors.Is(syscall.Flock(int(d.Fd()), syscall.LOCK_SH|syscall.LOCK_NB), syscall.EWOULDBLOCK)
+}
+
+// Error says what happened, and how to get the files back.
+func (c CutOff) Error() string {
+	return "Putting changes into " + config.Short(c.Dir) + " was cut off, so some files there may have changed and others not. " +
+		"This gets the files back as they were, and undoes what you changed there since. Run it in that folder:\n" +
+		"git restore --source=" + c.Ref + " --worktree -- ."
+}
+
+// Remove deletes the files as they were.
+func (c CutOff) Remove() error {
+	if c.Ref != "" {
+		r, err := open(c.root)
+		if err != nil {
+			return err
+		}
+		if _, err := r.do("", "update-ref", "-d", c.Ref); err != nil {
+			return err
+		}
+	}
+	return os.RemoveAll(c.stage)
+}
+
+// writing is held while files change places.
+var writing sync.RWMutex
+
+// Finish waits until no file is half way into a folder, and lets no other
+// begin. It is for ending the program at once.
+func Finish() { writing.Lock() }
