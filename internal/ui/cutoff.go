@@ -16,7 +16,7 @@ func cutOffs(root string, in ...string) string {
 	list, _ := worktree.CutOffs(root) // an error of git shows up elsewhere too
 	var say []string
 	for _, c := range list {
-		if c.Ref != "" && (len(in) == 0 || slices.Contains(in, c.Dir)) {
+		if c.Ref != "" && (len(in) == 0 || slices.ContainsFunc(in, c.In)) {
 			say = append(say, c.Error())
 		}
 	}

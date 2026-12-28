@@ -373,7 +373,7 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 	case waiting:
 		head, text = "Making a copy of the project", "Each agent gets its own, so they can't overwrite each other."
 	case held:
-		head, enter = "Not started yet", "Enter starts it anyway"
+		head, enter = "Not started yet", "Enter tries again and asks first"
 	case starting:
 		if time.Since(p.since) < 15*time.Second {
 			return nil
@@ -600,6 +600,9 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 		}
 	case k != nil && k.question != nil:
 		label, hint = "Answer", "A number from above, or your own words"
+		if len(k.now().Options) == 0 {
+			hint = "Type your answer here"
+		}
 	case k != nil:
 		hint = "y or n and Enter, or a message for later"
 	case !p.usable() && p.state != idle:

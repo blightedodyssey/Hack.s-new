@@ -104,10 +104,15 @@ func approval(dir string, r permission) provider.Approval {
 		a.Question, a.Subject = question, str(in, key)
 		drop(in, key)
 	}
-	remark := ""
+	remark, lost := "", "" // lost is what a yes would overwrite
 	if name := file(r); name != "" {
 		a.Subject, remark = provider.Place(dir, name)
 		_, a.Diff = Describe(r.Tool, r.Input)
+		if r.Tool == "Write" {
+			var old string
+			old, lost = provider.Replaced(dir, name)
+			a.Diff = provider.Diff(old, str(in, "content"))
+		}
 	}
 	switch r.Tool {
 	case "Bash", "PowerShell":
@@ -133,6 +138,9 @@ func approval(dir string, r permission) provider.Approval {
 		a.Question = "Change this notebook?"
 		if in["edit_mode"] == "delete" {
 			a.Question = "Delete a cell of this notebook?"
+		}
+		if in["edit_mode"] != "insert" {
+			lost = "What is in this cell now is not shown here."
 		}
 		drop(in, "notebook_path")
 		if a.Diff != "" || in["edit_mode"] == "delete" {
@@ -163,6 +171,9 @@ func approval(dir string, r permission) provider.Approval {
 	a.Subject = strings.TrimPrefix(a.Subject+list(in), "\n")
 	if name, outside := provider.Place(dir, r.Blocked); outside != "" && remark == "" {
 		remark = name + "\n" + outside
+	}
+	if lost != "" {
+		remark += "\n" + lost
 	}
 	if r.Helper != "" {
 		remark += "\nA helper agent asks for this."

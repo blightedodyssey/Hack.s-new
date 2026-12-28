@@ -259,7 +259,7 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 	}()
 	_, err = p.Run()
 	close(closing)
-	say(os.Stdout, "Saving and tidying up… ")
+	say(os.Stdout, "Saving and tidying up… Ctrl+C three times leaves at once. ")
 	lines := app.Close()
 	say(os.Stdout, "\r\x1b[K")
 	for _, line := range lines {
@@ -392,6 +392,9 @@ func gone(s *session.Session, why string) error {
 		if t.Tree != nil && t.Tree.Exists() {
 			text += fmt.Sprintf("\nThe copy of %s is still here: %s", t.Provider, config.Short(t.Tree.Path))
 		}
+		for _, d := range t.Dropped {
+			text += "\n" + t.Provider + ": " + d
+		}
 	}
 	return errors.New(text)
 }
@@ -437,6 +440,11 @@ func sign(cfg config.Config, what string, args []string) error {
 	default:
 		return fmt.Errorf("say which agent, such as: %s %s claude", brand.Name, what)
 	}
+	// Ctrl+C is for the tool that has the terminal. It ends one sign-in, and the
+	// next agent is still offered.
+	pressed := make(chan os.Signal, 1)
+	signal.Notify(pressed, os.Interrupt)
+	defer signal.Stop(pressed)
 	var failed []string
 	for _, ag := range todo {
 		do := ag.Login

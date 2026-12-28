@@ -229,7 +229,7 @@ func TestStatusOnOmarchy(t *testing.T) {
 
 // Setup asks only for what is missing, so it can be run again.
 func TestSetupStepByStep(t *testing.T) {
-	w := newWorld(t, "FAKE_SIGNED_OUT=1").project().installed()
+	w := newWorld(t, "FAKE_SIGNED_OUT=1").project().installed().withoutSettings()
 	settings := filepath.Join(w.home, ".config", "harness", "config.toml")
 	out := w.commandIn("n\n\nn\n", "setup")
 	has(t, out, "Sign in to Claude now?", "Sign in to ChatGPT now?", "Make a settings file", "What is left to do:\n  1. Sign in to Claude: harness login claude\n  2. Sign in to ChatGPT")
@@ -262,8 +262,7 @@ func TestSetupGoesOn(t *testing.T) {
 		"What is left to do:\n  1. Look at why harness setup can't add a menu entry", "Sign in to Claude: harness login claude\n", "harness: not every step worked, see above")
 
 	// The settings file is the last step. Its folder leads nowhere here.
-	w = newWorldIn(t).project().installed()
-	w.put(filepath.Join(w.home, ".config", "other"), "")
+	w = newWorldIn(t).project().installed().withoutSettings()
 	if err := os.Symlink("/nowhere/harness", filepath.Join(w.home, ".config", "harness")); err != nil {
 		t.Fatal(err)
 	}

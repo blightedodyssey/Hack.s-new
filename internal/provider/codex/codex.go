@@ -15,6 +15,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
@@ -23,8 +24,9 @@ import (
 
 // Session is a running Codex conversation.
 type Session struct {
-	p *provider.Pipe
-	o provider.Options
+	p     *provider.Pipe
+	o     provider.Options
+	later func(func()) // runs something in a moment
 
 	mu       sync.Mutex
 	seq      int
@@ -41,7 +43,9 @@ type Session struct {
 	renewed  bool              // the window was asked to start Codex again
 	stopping bool              // the person pressed stop and sent nothing since
 	mode     provider.Mode     // what the person chose
-	told     provider.Mode     // what Codex works by, until the next prompt tells it mode
+	told     provider.Mode     // what Codex heard last: every turn that begins goes by it
+	works    provider.Mode     // what the running turn goes by, auto when that is not sure
+	again    string            // a prompt to send again when its turn has stopped
 	model    string
 	pending  map[string]pending
 	steps    map[string]step // running steps by item, for the approvals about them
@@ -73,6 +77,10 @@ func rulesFor(m provider.Mode) rules {
 	return rules{"user", "read-only"}
 }
 
+// closed keeps the network and other folders out of the sandbox for auto. The
+// person's own Codex config can add them to every workspace-write sandbox.
+var closed = []string{"-c", "sandbox_workspace_write.network_access=false", "-c", "sandbox_workspace_write.writable_roots=[]"}
+
 // CLIArgs are the arguments for Codex's own screen.
 func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server) []string {
 	r := rulesFor(m)
@@ -81,6 +89,9 @@ func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server) []strin
 		a = append(a, "resume")
 	}
 	a = append(a, "--ask-for-approval", approval, "--sandbox", r.sandbox, "-c", fmt.Sprintf("approvals_reviewer=%q", r.reviewer))
+	if m == provider.Auto {
+		a = append(a, closed...)
+	}
 	if model != "" {
 		a = append(a, "--model", model)
 	}
@@ -97,7 +108,8 @@ func newSession(o provider.Options) *Session {
 		o.Mode = provider.Ask
 	}
 	return &Session{
-		o: o, mode: o.Mode, told: o.Mode, model: o.Model,
+		o: o, mode: o.Mode, told: o.Mode, works: o.Mode, model: o.Model,
+		later: func(f func()) { time.AfterFunc(2*time.Second, f) },
 		calls: map[int]func(json.RawMessage, string){}, turns: map[string]string{}, halted: map[string]bool{},
 		pending: map[string]pending{}, steps: map[string]step{}, windows: map[string]provider.Window{},
 	}
@@ -106,7 +118,7 @@ func newSession(o provider.Options) *Session {
 // Start runs Codex.
 func Start(o provider.Options) (*Session, error) {
 	s := newSession(o)
-	p, err := provider.StartPipe(o, append([]string{"app-server"}, servers(o.Servers)...))
+	p, err := provider.StartPipe(o, slices.Concat([]string{"app-server"}, closed, servers(o.Servers)))
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +142,6 @@ func (s *Session) account(r json.RawMessage, e string) {
 	var v struct {
 		Account *struct {
 			Type string `json:"type"`
-			Plan string `json:"planType"`
 		} `json:"account"`
 		Needs bool `json:"requiresOpenaiAuth"`
 	}
@@ -143,13 +154,8 @@ func (s *Session) account(r json.RawMessage, e string) {
 		s.p.Emit(provider.SignedOut{})
 		return
 	}
-	plan := ""
-	if v.Account != nil {
-		plan = v.Account.Plan
-		if v.Account.Type == "apiKey" {
-			plan = "API key"
-			s.p.Emit(provider.Notice{Text: "Codex is signed in with an API key, so this is billed by use and not to a ChatGPT plan."})
-		}
+	if v.Account != nil && v.Account.Type == "apiKey" {
+		s.p.Emit(provider.Notice{Text: "Codex is signed in with an API key, so this is billed by use and not to a ChatGPT plan."})
 	}
 	_ = s.call("account/rateLimits/read", nil, func(r json.RawMessage, e string) {
 		var v struct {
@@ -176,10 +182,10 @@ func (s *Session) account(r json.RawMessage, e string) {
 			}
 		}
 		if s.o.Resume == "" && s.o.Latest {
-			s.newest(func(id string) { s.open(ms, plan, id) })
+			s.newest(func(id string) { s.open(ms, id) })
 			return
 		}
-		s.open(ms, plan, s.o.Resume)
+		s.open(ms, s.o.Resume)
 	})
 }
 
@@ -201,7 +207,7 @@ func (s *Session) newest(then func(id string)) {
 	})
 }
 
-func (s *Session) open(models []provider.Model, plan, resume string) {
+func (s *Session) open(models []provider.Model, resume string) {
 	s.mu.Lock()
 	s.told = s.mode
 	r := rulesFor(s.told)
@@ -216,15 +222,6 @@ func (s *Session) open(models []provider.Model, plan, resume string) {
 		params["threadId"], params["excludeTurns"] = resume, true
 	}
 	_ = s.call(method, params, func(r json.RawMessage, e string) {
-		if e != "" {
-			if resume != "" {
-				s.p.Emit(provider.Notice{Text: "Codex could not open the earlier conversation, so this is a new one. It said: " + e})
-				s.open(models, plan, "")
-				return
-			}
-			s.p.Emit(provider.Notice{Text: "Codex could not start a conversation: " + e, Bad: true})
-			return
-		}
 		var v struct {
 			Thread struct {
 				ID string `json:"id"`
@@ -232,13 +229,25 @@ func (s *Session) open(models []provider.Model, plan, resume string) {
 			Model string `json:"model"`
 		}
 		_ = json.Unmarshal(r, &v)
+		if e == "" && v.Thread.ID == "" {
+			e = "it did not name one"
+		}
+		if e != "" {
+			if resume != "" {
+				s.p.Emit(provider.Notice{Text: "Codex could not open the earlier conversation, so this is a new one. It said: " + e})
+				s.open(models, "")
+				return
+			}
+			s.p.Emit(provider.Notice{Text: "Codex could not start a conversation: " + e, Bad: true})
+			return
+		}
 		s.mu.Lock()
 		s.thread, s.spoken = v.Thread.ID, resume != ""
 		if s.model == "" {
 			s.model = v.Model
 		}
 		s.mu.Unlock()
-		s.p.Emit(provider.Ready{Models: models, Model: v.Model, Plan: plan})
+		s.p.Emit(provider.Ready{Models: models, Model: v.Model})
 	})
 }
 
@@ -262,9 +271,7 @@ func (s *Session) call(method string, params any, then func(json.RawMessage, str
 	s.mu.Lock()
 	s.seq++
 	id := s.seq
-	if then != nil {
-		s.calls[id] = then
-	}
+	s.calls[id] = then
 	s.mu.Unlock()
 	m := map[string]any{"method": method, "id": id}
 	if params != nil {
@@ -276,16 +283,31 @@ func (s *Session) call(method string, params any, then func(json.RawMessage, str
 // Send gives Codex a prompt.
 func (s *Session) Send(text string) error {
 	s.mu.Lock()
-	thread, model := s.thread, s.model
-	if thread == "" {
-		s.mu.Unlock()
-		return errors.New("Codex is not ready yet")
+	ready := s.thread != ""
+	if ready {
+		s.busy, s.stopping = true, false
+		s.before = s.p.Helpers()
 	}
-	before := s.told
-	s.busy, s.stopping, s.told = true, false, s.mode
-	s.before = s.p.Helpers()
-	r := rulesFor(s.told)
 	s.mu.Unlock()
+	s.p.Emit(provider.TurnStarted{})
+	if !ready {
+		err := errors.New("Codex is not ready yet")
+		s.p.Emit(provider.TurnEnded{Err: err.Error()})
+		return err
+	}
+	return s.prompt(text)
+}
+
+// prompt sends a prompt, and with it the rules of the mode.
+func (s *Session) prompt(text string) error {
+	s.mu.Lock()
+	thread, model, mode := s.thread, s.model, s.mode
+	if s.told != provider.Auto { // until the answer, the old rules can still hold
+		s.told = mode
+	}
+	s.works = s.told
+	s.mu.Unlock()
+	r := rulesFor(mode)
 	box := map[string]any{"type": "readOnly", "networkAccess": false}
 	if r.sandbox == "workspace-write" {
 		box["type"] = "workspaceWrite"
@@ -297,7 +319,6 @@ func (s *Session) Send(text string) error {
 	if model != "" {
 		params["model"] = model
 	}
-	s.p.Emit(provider.TurnStarted{})
 	err := s.call("turn/start", params, func(r json.RawMessage, e string) {
 		if e != "" {
 			s.finish(false, readable(e))
@@ -310,15 +331,17 @@ func (s *Session) Send(text string) error {
 		}
 		_ = json.Unmarshal(r, &v)
 		s.mu.Lock()
+		s.told = mode
+		// Codex answers before it tells of the prompt's own turn. One that runs
+		// already must have begun by itself. It goes on by the rules from before
+		// and has taken the prompt along.
 		joined := v.Turn.ID != "" && s.turns[thread] == v.Turn.ID
-		if joined {
-			// Codex had just begun a turn by itself. The prompt became part of
-			// that one, which goes on by the rules it began with.
-			s.told = before
+		if !joined {
+			s.works = mode
 		}
 		s.mu.Unlock()
 		if joined {
-			s.guard(thread, v.Turn.ID)
+			s.guard(thread, v.Turn.ID, text)
 		}
 	})
 	if err != nil {
@@ -338,11 +361,11 @@ func (s *Session) started(thread, turn string) {
 	s.turns[thread] = turn
 	byItself := thread == s.thread && !s.busy
 	if byItself {
-		s.before = s.p.Helpers()
+		s.before, s.works = s.p.Helpers(), s.told
 	}
 	if thread == s.thread {
 		s.busy, s.spoken, s.last = true, true, turn
-	} else if s.told == provider.Auto {
+	} else if s.works == provider.Auto {
 		s.loose = true
 	}
 	stopping := s.stopping
@@ -353,28 +376,71 @@ func (s *Session) started(thread, turn string) {
 	if stopping {
 		_ = s.stop(thread, turn)
 	} else if byItself {
-		s.guard(thread, turn)
+		s.guard(thread, turn, "")
 	}
 }
 
-// guard stops a turn that Codex began by itself if it still works in auto
-// although the window says that it asks first. Codex only learns of new rules
-// with a prompt, and only a turn that begins with the prompt goes by them.
-func (s *Session) guard(thread, turn string) {
+// guard stops a turn that may work in auto although the person chose to be
+// asked. Codex only learns of new rules with a prompt, and a turn that it has
+// begun by itself by then goes on without them.
+func (s *Session) guard(thread, turn, prompt string) {
 	s.mu.Lock()
-	loose := s.told == provider.Auto && s.mode == provider.Ask
-	s.mu.Unlock()
+	loose := s.works == provider.Auto && s.mode == provider.Ask && !s.stopping
 	if loose {
-		s.p.Emit(provider.Notice{Text: "ChatGPT went on by itself, and still in auto. It was stopped. From your next message on it asks first."})
-		_ = s.stop(thread, turn)
+		s.again = prompt
 	}
+	s.mu.Unlock()
+	if !loose {
+		return
+	}
+	s.p.Emit(provider.ModeChanged{Mode: provider.Auto})
+	if prompt == "" {
+		s.p.Emit(provider.Notice{Text: "ChatGPT went on by itself, and still in auto. It was stopped. From your next message on it asks first."})
+	}
+	_ = s.stop(thread, turn)
+}
+
+// resend sends the prompt again that guard stopped together with the turn.
+// When Codex has to be started again first, only the person can do that.
+func (s *Session) resend(interrupted bool) bool {
+	s.mu.Lock()
+	text, mode := s.again, s.mode
+	s.again = ""
+	if text == "" || !interrupted || s.stopping {
+		s.mu.Unlock()
+		return false
+	}
+	lost := s.outdated() != ""
+	s.mu.Unlock()
+	if lost {
+		s.p.Emit(provider.Notice{Text: "ChatGPT may still have been in auto when your message came, so it was stopped. Send your message again."})
+		return false
+	}
+	s.p.Emit(provider.ModeChanged{Mode: mode})
+	s.p.Emit(provider.Notice{Text: "ChatGPT may still have been in auto when your message came. It was stopped, and your message was sent again."})
+	_ = s.prompt(text)
+	return true
 }
 
 func (s *Session) stop(thread, turn string) error {
 	s.mu.Lock()
 	s.halted[turn] = true
 	s.mu.Unlock()
-	return s.call("turn/interrupt", map[string]any{"threadId": thread, "turnId": turn}, nil)
+	return s.call("turn/interrupt", map[string]any{"threadId": thread, "turnId": turn}, func(_ json.RawMessage, e string) {
+		if e == "" {
+			return
+		}
+		// Codex also refuses when the turn has just ended. The news of that
+		// can come after the refusal.
+		s.later(func() {
+			s.mu.Lock()
+			runs := s.turns[thread] == turn
+			s.mu.Unlock()
+			if runs {
+				s.p.Emit(provider.Notice{Text: "Codex did not stop: " + e, Bad: true})
+			}
+		})
+	})
 }
 
 // Interrupt stops everything Codex works on, helpers too, and takes back what
@@ -409,18 +475,25 @@ func (s *Session) Interrupt() error {
 	return err
 }
 
-// renew has Codex started again when only that does what the person chose:
-// stopping ends a turn but not the commands it began, and a helper that began
-// in auto goes on like that, whatever the next prompt says.
+// outdated says why only another start does what the person chose: stopping
+// ends a turn but not the commands it began, and a helper that began in auto
+// goes on like that, whatever the next prompt says. The caller holds the lock.
+func (s *Session) outdated() string {
+	switch {
+	case s.loose && s.mode == provider.Ask:
+		return "ChatGPT was started again, so that its helpers ask first too."
+	case len(s.turns) == 0 && s.outlived():
+		return "ChatGPT was started again to end the commands it was running."
+	}
+	return ""
+}
+
+// renew has Codex started again when that is needed and no turn runs.
 func (s *Session) renew() bool {
 	s.mu.Lock()
 	why := ""
-	switch {
-	case s.busy || s.renewed:
-	case s.loose && s.mode == provider.Ask:
-		why = "ChatGPT was started again, so that its helpers ask first too."
-	case len(s.turns) == 0 && s.outlived():
-		why = "ChatGPT was started again, because only that ends the commands it was running."
+	if !s.busy && !s.renewed {
+		why = s.outdated()
 	}
 	s.renewed = s.renewed || why != ""
 	s.mu.Unlock()
@@ -493,7 +566,7 @@ func (s *Session) SetModel(m string) error {
 func (s *Session) SetMode(m provider.Mode) error {
 	s.mu.Lock()
 	s.mode = m
-	later := s.busy && m != s.told
+	later := s.busy && m != s.works
 	s.mu.Unlock()
 	switch {
 	case !later:
@@ -522,7 +595,7 @@ func (s *Session) finish(interrupted bool, e string) {
 		return
 	}
 	s.busy = false
-	mode, changed := s.mode, s.mode != s.told
+	mode, changed := s.mode, s.mode != s.works
 	s.mu.Unlock()
 	s.tell()
 	if !s.renew() && changed {

@@ -132,12 +132,17 @@ func (a *App) snapshot() *session.Session {
 				title, _, _ = strings.Cut(e.Text, "\n")
 			}
 		}
+		t.Waiting = append(t.Waiting, p.unsent...)
 		for _, m := range p.queue {
 			t.Waiting = append(t.Waiting, m.text)
 		}
 		x.Tiles = append(x.Tiles, t)
 	}
 	x.Tiles = append(x.Tiles, a.others...)
+	x.Draft = ""
+	if !a.edit.secret {
+		x.Draft = a.edit.String()
+	}
 	if len(title) > 120 {
 		title = strings.ToValidUTF8(title[:120], "") + "…"
 	}
@@ -181,7 +186,7 @@ func (a *App) Close() []string {
 	wg.Wait()
 	said = append(said, slices.DeleteFunc(left, func(s string) bool { return s == "" })...)
 
-	unused := len(a.others) == 0
+	unused := len(a.others) == 0 && x.Draft == ""
 	var known []worktree.Tree
 	for _, t := range x.Tiles {
 		unused = unused && t.Empty()
@@ -192,11 +197,13 @@ func (a *App) Close() []string {
 	for _, t := range worktree.Strays(config.DataDir(), x.ID, known) {
 		said = append(said, "An agent made a folder itself, beside the copies: "+t.Where())
 	}
+	rubbish := worktree.Rubbish(config.DataDir(), x.ID)
 	if unused && len(said) == 0 {
 		_ = a.saver.wait()
 		_ = x.Delete()
-		return nil
+		return rubbish
 	}
+	said = append(said, rubbish...)
 	a.saver.put(x)
 	if err := a.saver.wait(); err != nil {
 		return append(said, "The session could not be saved: "+err.Error())
@@ -244,8 +251,17 @@ func (a *App) settle(m tea.Msg) []string {
 		m.p.say(m.said())
 	case freshMsg:
 		m.p.tree = &m.at.tree
+	case notGivenMsg:
+		a.onNotGiven(m)
+		if m.err != nil {
+			return []string{m.said()}
+		}
 	case noteMsg:
-		m.p.say(m.text)
+		if m.bad {
+			m.p.fail(m.text)
+		} else {
+			m.p.say(m.text)
+		}
 	}
 	return nil
 }

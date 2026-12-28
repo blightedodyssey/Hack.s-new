@@ -105,6 +105,25 @@ func TestNothingShownIsNotSeen(t *testing.T) {
 	}
 }
 
+// An option can be taken when its rows were on the screen. Those below it don't
+// matter.
+func TestChoose(t *testing.T) {
+	var g Gate
+	choose := func(rows int) Refusal { return g.Choose(at(time.Hour), at(time.Minute), rows) }
+	if choose(0) != Early {
+		t.Error("it was never on the screen")
+	}
+	g = Gate{}
+	g.Shown(at(0), 40, 30, 0, 10)
+	g.Shown(at(1), 40, 30, 20, 30)
+	if choose(10) != Fine || choose(11) != Unread || choose(30) != Unread {
+		t.Error("only the first ten rows can have been read")
+	}
+	if g.Choose(at(Pause-1), at(Pause-1), 30) != Early {
+		t.Error("the text was begun within the pause")
+	}
+}
+
 func TestTooEarly(t *testing.T) {
 	var g Gate
 	if g.Enter(at(time.Hour), at(time.Hour), No) != Early {
@@ -112,9 +131,6 @@ func TestTooEarly(t *testing.T) {
 	}
 	g = Gate{}
 	g.Shown(at(0), 40, 1, 0, 1)
-	if g.Settled(at(Pause-1)) || !g.Settled(at(Pause)) {
-		t.Error("the pause is wrong")
-	}
 	if g.Enter(at(time.Hour), at(-time.Second), Yes) != Early {
 		t.Fatal("the text was begun before the question came")
 	}

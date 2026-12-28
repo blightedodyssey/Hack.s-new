@@ -42,14 +42,15 @@ var always = []string{
 	"core.fsync=committed,reference", "core.fsyncMethod=batch",
 }
 
-// foreign are variables that point git at another repository or change what
-// names and changes mean. Some are set when harness is started from a hook.
+// foreign are variables that point git at another repository or other settings,
+// or change what names and changes mean. Some are set when harness is started
+// from a hook.
 var foreign = []string{
 	"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_NAMESPACE",
 	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH",
 	"GIT_GRAFT_FILE", "GIT_SHALLOW_FILE", "GIT_REPLACE_REF_BASE", "GIT_ATTR_SOURCE",
 	"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
-	"GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS",
+	"GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS", "GIT_CONFIG",
 }
 
 // failure is a git command that ended with an error, in git's own words.
@@ -69,8 +70,9 @@ func code(err error) int {
 }
 
 // git runs one git command and returns what it printed, and which folders it
-// left out because it can't read them. It gets a process group of its own, so
-// Ctrl+C in the terminal does not stop it half way.
+// left out because it can't read them. It gets a session of its own. So Ctrl+C
+// in the terminal does not stop it half way, and nothing that it starts can ask
+// something on the terminal, in the middle of the window.
 func git(ctx context.Context, dir string, env []string, stdin string, args ...string) (printed string, unread []string, err error) {
 	var all []string
 	for _, s := range always {
@@ -84,7 +86,7 @@ func git(ctx context.Context, dir string, env []string, stdin string, args ...st
 	})
 	cmd.Env = append(cmd.Env, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	cmd.Env = append(cmd.Env, env...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
@@ -249,17 +251,36 @@ var ErrUnknown = errors.New("git does not know this copy any more")
 // too, because they can start a program that is in the project, and here that
 // is the agent's version of it.
 func (r repo) copyAt(dir string) (repo, error) {
-	list, _ := os.ReadDir(filepath.Join(r.common, "worktrees"))
-	for _, e := range list {
-		own := filepath.Join(r.common, "worktrees", e.Name())
-		if linked(own) == dir {
-			// Asked from the project, because the folder of the copy can be gone.
-			c, err := repo{dir: r.dir, gitDir: own, common: r.common, copy: true}.with("GIT_DIR=" + own).without(hooks + "|" + filters)
-			c.dir = dir
-			return c.with("GIT_WORK_TREE=" + dir), err
+	for _, own := range r.others() {
+		at := linked(own)
+		if !sameCopy(at, dir) {
+			continue
 		}
+		if !samePlace(at, dir) {
+			// The data folder has another place. After a while git forgets a copy
+			// that is not where it looks for it.
+			if err := config.WriteFile(filepath.Join(own, "gitdir"), []byte(filepath.Join(dir, ".git")+"\n"), 0o644); err != nil {
+				return repo{}, err
+			}
+		}
+		// Asked from the project, because the folder of the copy can be gone.
+		c, err := repo{dir: r.dir, gitDir: own, common: r.common, copy: true}.with("GIT_DIR=" + own).without(hooks + "|" + filters)
+		c.dir = dir
+		// Projects from Windows have this off. Then git does not see it when
+		// an agent makes a file a program.
+		return c.set("core.fileMode", "true").with("GIT_WORK_TREE=" + dir), err
 	}
 	return repo{}, ErrUnknown
+}
+
+// others returns git's own folders for the copies in its list, and for other
+// folders of the repository that the person has made.
+func (r repo) others() (own []string) {
+	list, _ := os.ReadDir(filepath.Join(r.common, "worktrees"))
+	for _, e := range list {
+		own = append(own, filepath.Join(r.common, "worktrees", e.Name()))
+	}
+	return own
 }
 
 // linked returns the folder that an entry in git's list of copies is for.

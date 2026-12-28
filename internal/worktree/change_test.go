@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -11,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
 )
 
 func TestKeep(t *testing.T) {
@@ -273,7 +276,7 @@ func TestSettingsDoNotMatter(t *testing.T) {
 		{"feature.manyFiles", "true"}, {"index.sparse", "true"}, {"apply.whitespace", "fix"}, {"status.showUntrackedFiles", "no"},
 		{"merge.renames", "true"}, {"merge.conflictStyle", "zdiff3"}, {"merge.renormalize", "true"}, {"submodule.recurse", "true"},
 		{"commit.gpgSign", "true", "gpg.program", "false"}, {"log.showSignature", "true"}, {"add.ignoreErrors", "true"},
-		{"core.ignoreCase", "true"}, {"core.symlinks", "false"}, {"core.precomposeUnicode", "true"}, {"core.sparseCheckout", "true"},
+		{"core.ignoreCase", "true"}, {"core.symlinks", "false"}, {"core.fileMode", "false"}, {"core.precomposeUnicode", "true"}, {"core.sparseCheckout", "true"},
 		{"core.fsmonitor", "true"}, {"core.logAllRefUpdates", "false"}, {"core.logAllRefUpdates", "always"},
 		{"status.renames", "copies", "status.submoduleSummary", "true"}, {"submodule.active", ".", "submodule.x.ignore", "all"},
 	} {
@@ -419,7 +422,9 @@ func TestEditWithTheOldTime(t *testing.T) {
 
 // harness can be started from a git hook or a shell with settings for git.
 func TestVariablesDoNotMatter(t *testing.T) {
-	root := project(t)
+	root := project(t, ".gitattributes", "a.txt filter=x\n")
+	mark := filepath.Join(t.TempDir(), "ran")
+	run(t, root, "config", "filter.x.clean", "touch '"+mark+"'; cat")
 	tr := create(t, root, "claude")
 	put(t, tr.Path, "a.txt", "one\ntwo\n3\n")
 	put(t, tr.Path, "web/.git", "a repository of its own\n")
@@ -430,11 +435,16 @@ func TestVariablesDoNotMatter(t *testing.T) {
 		t.Setenv(k, "1")
 	}
 	t.Setenv("GIT_DIFF_OPTS", "--unified=0")
+	t.Setenv("GIT_CONFIG", os.DevNull)                // where git config looks, and no other command of git
 	t.Setenv("GIT_DIR", filepath.Join(other, ".git")) // as in a hook of another project
 	if got, err := Root(root); got != root {
 		t.Errorf("the project is %s, %v", got, err)
 	}
+	_ = os.Remove(mark)
 	c := changes(t, tr)
+	if exists("/", mark) {
+		t.Error("a filter ran in the copy")
+	}
 	if list(c.Files) != list(want.Files) || !bytes.Equal(c.Patch, want.Patch) {
 		t.Errorf("%v\n%s", c.Files, c.Patch)
 	}
@@ -447,21 +457,43 @@ func TestVariablesDoNotMatter(t *testing.T) {
 	}
 }
 
-// Ctrl+C in the terminal goes to every program in harness's group. git must
-// finish what it is doing.
-func TestGitHasItsOwnGroup(t *testing.T) {
+// Ctrl+C in the terminal goes to every program in harness's group, and git must
+// finish what it is doing. A program that git starts could also ask something on
+// the terminal, in the middle of the window. In a session of its own, git has
+// no terminal.
+func TestGitHasItsOwnSession(t *testing.T) {
 	t.Parallel()
 	root := project(t)
-	mark := filepath.Join(t.TempDir(), "group")
-	run(t, root, "config", "filter.x.clean", "cut -d' ' -f5 /proc/self/stat > "+mark+"; cat")
+	mark := filepath.Join(t.TempDir(), "session")
+	run(t, root, "config", "filter.x.clean", "cut -d' ' -f5,6 /proc/self/stat > "+mark+"; cat")
 	put(t, root, ".gitattributes", "*.txt filter=x\n")
 	put(t, root, "a.txt", "edited\n")
 	if _, err := Start(root); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(get(t, "/", mark)); got == "" || got == strconv.Itoa(syscall.Getpgrp()) {
-		t.Errorf("git runs in group %q, the same as harness", got)
+	group, session, _ := strings.Cut(strings.TrimSpace(get(t, "/", mark)), " ")
+	if group == "" || group != session || group == strconv.Itoa(syscall.Getpgrp()) {
+		t.Errorf("git runs in the group %q of the session %q, and harness in the group %d", group, session, syscall.Getpgrp())
 	}
+}
+
+// A git that takes too long is stopped, with all that it has started.
+func TestStoppedGit(t *testing.T) {
+	t.Parallel()
+	root := project(t, ".gitattributes", "*.txt filter=x\n")
+	run(t, root, "config", "filter.x.clean", "sleep 3611; cat")
+	put(t, root, "a.txt", "edited\n")
+	ctx, stop := context.WithCancel(context.Background())
+	go func() {
+		for !testkit.Running("sleep 3611") {
+			time.Sleep(10 * time.Millisecond)
+		}
+		stop()
+	}()
+	if _, _, err := git(ctx, root, nil, "", "add", "a.txt"); err == nil || err.Error() != "git did not finish in time" {
+		t.Errorf("%v", err)
+	}
+	testkit.Gone(t, "sleep 3611")
 }
 
 // An agent can tell git to look away from a file.
@@ -536,6 +568,25 @@ func hostile(t *testing.T, dir string, commits bool) (ran func() bool) {
 	return func() bool { return exists("/", mark) }
 }
 
+// The agent begins a branch that has no commit yet, as for GitHub Pages.
+func TestNewBranchWithoutACommit(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	run(t, tr.Path, "switch", "-q", "--orphan", "pages")
+	put(t, tr.Path, "index.html", "work\n")
+	if got := list(changes(t, tr).Files); got != "D .gitignore|D a.txt|A index.html" {
+		t.Errorf("%q", got)
+	}
+	tr = keep(t, tr)
+	if get(t, root, "index.html") != "work\n" || exists(root, "a.txt") {
+		t.Error("the change did not arrive")
+	}
+	if err := tr.Remove(Loss{}); err != nil {
+		t.Error(err)
+	}
+}
+
 // Repositories inside the copy are named, count as work, and don't stop the
 // rest from being kept. No program that they name runs.
 func TestRepositoriesInTheCopy(t *testing.T) {
@@ -595,6 +646,40 @@ func TestRepositoriesInTheCopy(t *testing.T) {
 		if r() {
 			t.Errorf("a program that repository %d names was started", i)
 		}
+	}
+}
+
+// The repository of a submodule stays in git's own folder for the copy when the
+// agent takes the submodule out again. What it committed there is nowhere else.
+func TestASubmoduleThatWasTakenOut(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	run(t, root, "submodule", "add", "-q", project(t), "part")
+	commitAll(t, root)
+	tr := create(t, root, "claude")
+	run(t, tr.Path, "submodule", "--quiet", "update", "--init")
+	put(t, tr.Path, "part/x.txt", "work\n")
+	commitAll(t, filepath.Join(tr.Path, "part"))
+	if c := changes(t, tr); list(c.Repos) != "part" {
+		t.Errorf("%v", c.Repos)
+	}
+	run(t, tr.Path, "submodule", "--quiet", "deinit", "-f", "part")
+	at := filepath.Join(root, ".git/worktrees/claude/modules/part")
+	for _, gone := range []bool{false, true} {
+		if gone {
+			_ = os.RemoveAll(tr.Path)
+		}
+		if err := tr.Remove(Loss{}); !isLoss(err) || err.Error() != at+" (a git repository of its own)" {
+			t.Fatalf("the folder is gone: %v, %v", gone, err)
+		}
+	}
+	shown := tr.Loss()
+	put(t, at, "refs/heads/late", "another commit\n")
+	if err := tr.Remove(shown); !isLoss(err) {
+		t.Errorf("%v", err)
+	}
+	if err := tr.Remove(tr.Loss()); err != nil || exists("/", at) {
+		t.Error(err)
 	}
 }
 

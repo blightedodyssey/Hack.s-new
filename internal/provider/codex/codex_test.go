@@ -98,7 +98,7 @@ func TestTurn(t *testing.T) {
 		}
 		return false
 	})
-	if len(ready.Models) != 2 || ready.Plan != "plus" || ready.Model != "gpt-5.6-codex" {
+	if len(ready.Models) != 2 || ready.Model != "gpt-5.6-codex" {
 		t.Fatalf("%+v", ready)
 	}
 	if len(limits.Windows) != 2 || limits.Windows[0].Name != "5h" || limits.Windows[0].Used != 0.31 || limits.Windows[1].Name != "7d" {
@@ -341,7 +341,7 @@ func TestLeftRunning(t *testing.T) {
 		t.Error("the server was ended although nobody asked for that")
 	}
 	_ = r.Interrupt()
-	if n := faketest.Next[provider.Renew](t, r); !strings.Contains(n.Why, "only that ends the commands") {
+	if n := faketest.Next[provider.Renew](t, r); !strings.Contains(n.Why, "to end the commands") {
 		t.Errorf("%+v", n)
 	}
 
@@ -534,7 +534,7 @@ func TestCLIArgs(t *testing.T) {
 	if a := strings.Join(CLIArgs("abc", "m", provider.Ask, nil), " "); a != want {
 		t.Error(a)
 	}
-	want = `--ask-for-approval on-request --sandbox workspace-write -c approvals_reviewer="auto_review"`
+	want = `--ask-for-approval on-request --sandbox workspace-write -c approvals_reviewer="auto_review" -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[]`
 	if a := strings.Join(CLIArgs("", "", provider.Auto, nil), " "); a != want {
 		t.Error(a)
 	}

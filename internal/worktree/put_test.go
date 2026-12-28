@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"bytes"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"maps"
@@ -36,6 +37,25 @@ func again(t *testing.T, how func(cmd *exec.Cmd)) bool {
 		t.Errorf("%v\n%s", err, out)
 	}
 	return false
+}
+
+// ownDisks is again for a process that can add disks. Only it and what it
+// starts can see them.
+func ownDisks(t *testing.T) bool {
+	return again(t, func(cmd *exec.Cmd) {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNS | syscall.CLONE_NEWUSER,
+			UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
+			GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}}}
+	})
+}
+
+// mount puts a small disk in a folder, for as long as the test runs.
+func mount(t *testing.T, dir string) {
+	t.Helper()
+	if err := syscall.Mount("tmpfs", dir, "tmpfs", 0, "size=7m"); err != nil {
+		testkit.Skip(t, "this system does not allow a small disk: %v", err)
+	}
+	t.Cleanup(func() { _ = syscall.Unmount(dir, 0) })
 }
 
 // asOwner runs a test so that permissions count, also when root runs it.
@@ -321,20 +341,11 @@ func TestPutIntoAFolderThatCannotBeWritten(t *testing.T) {
 // the person's files are not even touched.
 func TestPutOnAFullDisk(t *testing.T) {
 	t.Parallel()
-	// A small disk that only this process and what it starts can see.
-	small := func(cmd *exec.Cmd) {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNS | syscall.CLONE_NEWUSER,
-			UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
-			GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}}}
-	}
-	if !again(t, small) {
+	if !ownDisks(t) {
 		return
 	}
 	disk := t.TempDir()
-	if err := syscall.Mount("tmpfs", disk, "tmpfs", 0, "size=7m"); err != nil {
-		testkit.Skip(t, "this system does not allow a small disk: %v", err)
-	}
-	defer syscall.Unmount(disk, 0)
+	mount(t, disk)
 	from := project(t, "thesis.txt", "1\n2\n3\n4\n5\n", "b.txt", "b\n")
 	root := filepath.Join(disk, "app")
 	run(t, disk, "clone", "-q", from, root)
@@ -342,12 +353,7 @@ func TestPutOnAFullDisk(t *testing.T) {
 	// Random, so git can't make it small. Enough for git to store it once,
 	// and not enough for the file as well.
 	big := make([]byte, 4<<20)
-	f, err := os.Open("/dev/urandom")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = f.Read(big)
-	f.Close()
+	_, _ = rand.Read(big)
 	put(t, tr.Path, "a.bin", string(big))
 	put(t, tr.Path, "thesis.txt", "one\n2\n3\n4\n5\n")
 	put(t, tr.Path, "b.txt", "B\n")

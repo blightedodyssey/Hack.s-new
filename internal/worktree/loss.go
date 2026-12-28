@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
@@ -99,6 +100,7 @@ func (t Tree) Loss() Loss {
 		return Loss{Err: errors.New("an agent made this folder, not harness, so there is nothing to compare it with")}
 	}
 	l := Loss{each: map[string]bool{}}
+	var deltas []delta
 	c, err := r.copyAt(t.Path)
 	known := err == nil
 	switch {
@@ -108,22 +110,23 @@ func (t Tree) Loss() Loss {
 		var change Change
 		change, l.Err = t.compare(c, t.Base)
 		l.Files, l.Repos, l.Ignored, l.Unread = change.Files, change.Repos, change.Ignored, change.Unread
-		for _, d := range change.deltas {
-			l.each[d.new+" "+d.newID+" "+d.path] = true
-		}
-		for _, p := range slices.Concat(l.Repos, l.Ignored, l.Unread) {
-			t.look(p, l.each)
-		}
-	case isDir(t.Path) || !known && err != ErrUnknown:
+		deltas = change.deltas
+	case known: // only its folder is gone
+		deltas, l.Err = c.from(t.Root).staged(t.Base)
+		l.Files, l.Repos = named(deltas), c.modules(nil)
+	case isDir(t.Path) || err != ErrUnknown:
 		return Loss{Err: err}
+	}
+	for _, d := range deltas {
+		l.each[d.new+" "+d.newID+" "+d.path] = true
+	}
+	for _, p := range slices.Concat(l.Repos, l.Ignored, l.Unread) {
+		t.look(p, l.each)
 	}
 	if !known {
 		c = r
 	}
-	// The copy's folder can be gone, and the folders above it.
-	c = c.with("GIT_WORK_TREE=" + t.Root)
-	c.dir = t.Root
-	commits, err := t.commits(c, known)
+	commits, err := t.commits(c.from(t.Root), known)
 	if l.Err == nil {
 		l.Err = err
 	}
@@ -137,17 +140,47 @@ func (t Tree) Loss() Loss {
 	return l
 }
 
+// from is for what git can say without the folder of the copy, which can be
+// gone, and the folders above it too.
+func (r repo) from(root string) repo {
+	r = r.with("GIT_WORK_TREE=" + root)
+	r.dir = root
+	return r
+}
+
+// staged lists what the agent has staged and not committed. A keep leaves the
+// staging area as it was, so what only differs from the last keep is not new.
+func (r repo) staged(base string) ([]delta, error) {
+	differ := func(from string) ([]delta, error) {
+		return raw(r.ask("diff-index", "--cached", "-z", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=all", from))
+	}
+	ds, err := differ(base)
+	if err != nil {
+		return nil, err
+	}
+	head, err := r.resolve("HEAD")
+	if err != nil || head == "" {
+		return ds, err
+	}
+	since, err := differ(head)
+	staged := map[string]bool{}
+	for _, d := range since {
+		staged[d.path] = true
+	}
+	return slices.DeleteFunc(ds, func(d delta) bool { return !staged[d.path] }), err
+}
+
 // cutOffs returns what is left of hand-offs to this copy.
 func (t Tree) cutOffs(project repo) ([]CutOff, error) {
 	all, err := project.cutOffs()
-	return slices.DeleteFunc(all, func(c CutOff) bool { return c.Dir != t.Path }), err
+	return slices.DeleteFunc(all, func(c CutOff) bool { return !c.In(t.Path) }), err
 }
 
 // look notes every file in a folder of the copy, or a single one. git does not
 // have what is in them, and reading them can take long. But the time that the
 // system notes for a change can't be set back.
 func (t Tree) look(name string, each map[string]bool) {
-	_ = filepath.WalkDir(filepath.Join(t.Path, name), func(p string, _ fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(seenFrom(t.Path, name), func(p string, _ fs.DirEntry, err error) error {
 		about := p
 		if fi, _ := os.Lstat(p); fi != nil && !fi.IsDir() {
 			st := fi.Sys().(*syscall.Stat_t)
@@ -188,7 +221,7 @@ func (t Tree) ends(r repo, known bool) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		left, err := r.leftBehind()
+		left, err := r.leftBehind(head)
 		if err != nil {
 			return nil, err
 		}
@@ -214,23 +247,46 @@ func (r repo) only(ends, held []string) ([]string, error) {
 // leftBehind returns the commits the copy was on before it switched to
 // another branch or commit, or was reset. Those on no branch are only in this
 // list. What the agent itself replaced, by amending or a rebase, does not
-// count.
-func (r repo) leftBehind() ([]string, error) {
-	// The newest comes first, so the line after a move is where it was before.
-	out, err := r.ask("log", "--walk-reflogs", "--no-show-signature", "--format=%H %gs", "HEAD", "--")
+// count. On a new branch without a commit there is no head, and the copy has
+// left the last one too.
+func (r repo) leftBehind(head string) ([]string, error) {
+	var out string
+	var err error
+	if head == "" {
+		out, err = r.wasAt()
+	} else {
+		out, err = r.ask("log", "--walk-reflogs", "--no-show-signature", "--format=%H %gs", "HEAD", "--")
+	}
 	if err != nil {
 		return nil, err
 	}
+	// The newest comes first, so the line after a move is where it was before.
+	// git does not note the move to a new branch, only its first commit.
 	var ids []string
-	moved := false
+	moved := head == ""
 	for l := range strings.Lines(out) {
 		id, what, _ := strings.Cut(l, " ")
 		if moved {
 			ids = append(ids, id)
 		}
-		moved = strings.HasPrefix(what, "checkout:") || strings.HasPrefix(what, "reset:")
+		moved = strings.HasPrefix(what, "checkout:") || strings.HasPrefix(what, "reset:") || strings.HasPrefix(what, "commit (initial):")
 	}
 	return ids, nil
+}
+
+// wasAt gives the same as git log, which says nothing while there is no head:
+// where the copy has been, and what the agent did to get there.
+func (r repo) wasAt() (string, error) {
+	b, err := os.ReadFile(filepath.Join(r.gitDir, "logs", "HEAD"))
+	var lines []string
+	for l := range strings.Lines(string(b)) {
+		about, what, _ := strings.Cut(l, "\t")
+		if ids := strings.Fields(about); len(ids) > 1 {
+			lines = append(lines, ids[1]+" "+strings.TrimSpace(what)+"\n")
+		}
+	}
+	slices.Reverse(lines)
+	return strings.Join(lines, ""), err
 }
 
 // Remove deletes the copy and its branch, if that loses nothing but what the
@@ -249,12 +305,8 @@ func (t Tree) Remove(shown Loss) error {
 // made reports whether the names are those that Planned gives. A damaged
 // session file must not lead to deleting anything else.
 func (t Tree) made() bool {
-	parts := strings.Split(t.Path, "/")
-	n := len(parts)
-	if n < 5 || filepath.Clean(t.Path) != t.Path || !filepath.IsAbs(t.Path) || parts[n-4] != "worktrees" {
-		return false
-	}
-	return slices.ContainsFunc(prefixes, func(p string) bool { return t.Branch == p+"/"+parts[n-2]+"/"+parts[n-1] })
+	session, name := filepath.Split(copyName(t.Path))
+	return name != "" && slices.ContainsFunc(prefixes, func(p string) bool { return t.Branch == p+"/"+filepath.Base(session)+"/"+name })
 }
 
 // discard deletes the copy without another question.
@@ -288,20 +340,25 @@ func (t Tree) discard() error {
 	if err != nil {
 		return err
 	}
-	if err := t.forget(r, known); err != nil {
+	at := ""
+	if known {
+		at = linked(c.gitDir)
+	}
+	if err := t.forget(r, at); err != nil {
 		return err
 	}
 	return t.removeFolder()
 }
 
-// forget takes the copy out of git's list, and deletes its branch.
-func (t Tree) forget(r repo, known bool) error {
+// forget takes the copy out of git's list, and deletes its branch. at is where
+// the list has the copy, or "" when it does not.
+func (t Tree) forget(r repo, at string) error {
 	defer r.list()()
-	if known {
+	if at != "" {
 		// Twice, because git locks a copy until it is finished. This takes out
 		// only this one. git worktree prune would also take out copies of the
 		// person that are on a drive that is not plugged in.
-		if _, err := r.do("", "worktree", "remove", "--force", "--force", t.Path); err != nil {
+		if _, err := r.do("", "worktree", "remove", "--force", "--force", at); err != nil {
 			return err
 		}
 	}
@@ -332,31 +389,83 @@ func (t Tree) setAside() error {
 	if !isDir(t.Path) {
 		return nil
 	}
-	_ = os.RemoveAll(t.aside()) // from an earlier time
+	if err := t.deleteAside(); err != nil { // from an earlier time
+		return err
+	}
 	return os.Rename(t.Path, t.aside())
 }
 
-// removeFolder deletes what was set aside, also when a tool has made some
-// folders read-only.
-func (t Tree) removeFolder() error {
-	err := os.RemoveAll(t.aside())
-	if err != nil {
-		_ = filepath.WalkDir(t.aside(), func(p string, d fs.DirEntry, _ error) error {
-			if d != nil && d.IsDir() {
-				_ = os.Chmod(p, 0o700)
-			}
-			return nil
-		})
-		err = os.RemoveAll(t.aside())
+// deleteAside deletes what was set aside. Some files can't be deleted, such as
+// those of another user that a container made. They are rubbish and no copy, so
+// they get a name of their own that is never in the way of a new one.
+func (t Tree) deleteAside() error {
+	err := deleteAll(t.aside())
+	if err == nil {
+		return nil
 	}
-	// The folders of the session and the project, when no copy is in them. A
-	// hand-off that was cut off can have left its own folder there.
-	defer hold(t.top(), syscall.LOCK_EX)()
-	session := filepath.Dir(t.Path)
+	rubbish, errName := os.MkdirTemp(filepath.Dir(t.Path), rubbishPrefix+"*")
+	if errName == nil && syscall.Rename(t.aside(), rubbish) == nil {
+		return nil
+	}
+	_ = os.Remove(rubbish)
+	return err
+}
+
+const rubbishPrefix = ".harness-deleted-"
+
+// Rubbish tries again to delete what stayed of deleted copies of a session, or
+// of all with "*". It returns a sentence about each folder that still can't be
+// deleted.
+func Rubbish(data, session string) []string {
+	top := filepath.Join(real(data), "worktrees")
+	dirs, _ := fs.Glob(os.DirFS(top), "*/"+session+"/"+rubbishPrefix+"*")
+	var left []string
+	for _, d := range dirs {
+		dir := filepath.Join(top, d)
+		if err := deleteAll(dir); err != nil {
+			if e, ok := errors.AsType[*fs.PathError](err); ok {
+				err = e.Err // without the name of a single file
+			}
+			left = append(left, fmt.Sprintf("Some files of a deleted copy can't be deleted (%v). Nothing in them is needed any more: %s", err, config.Short(dir)))
+			continue
+		}
+		clearAbove(dir)
+	}
+	return left
+}
+
+// deleteAll deletes a folder, also when a tool has made some folders in it
+// read-only.
+func deleteAll(dir string) error {
+	if os.RemoveAll(dir) == nil {
+		return nil
+	}
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, _ error) error {
+		if d != nil && d.IsDir() {
+			_ = os.Chmod(p, 0o700)
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
+}
+
+// removeFolder deletes what was set aside, and the folders above it.
+func (t Tree) removeFolder() error {
+	err := t.deleteAside()
+	clearAbove(t.Path)
+	return err
+}
+
+// clearAbove deletes the folders of the session and the project that a copy
+// was in, when nothing else is in them. A hand-off that was cut off can have
+// left its own folder there.
+func clearAbove(copy string) {
+	session := filepath.Dir(copy)
+	project := filepath.Dir(session)
+	defer hold(filepath.Dir(project), syscall.LOCK_EX)()
 	stages, _ := filepath.Glob(filepath.Join(session, stagePrefix+"*"))
 	if all, _ := os.ReadDir(session); len(all) == len(stages) {
 		_ = os.RemoveAll(session)
 	}
-	_ = os.Remove(filepath.Dir(session))
-	return err
+	_ = os.Remove(project)
 }

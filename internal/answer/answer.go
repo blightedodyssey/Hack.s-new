@@ -75,7 +75,7 @@ type Refusal int
 const (
 	Fine   Refusal = iota // it counts
 	Early                 // they began to type before they can have read the question
-	Unread                // parts of the question were never on the screen
+	Unread                // what it says yes to, or takes, was never all on the screen
 )
 
 // Gate watches one question and lets an answer through, or not.
@@ -111,11 +111,11 @@ func (g *Gate) Away() { g.since, g.warned = time.Time{}, time.Time{} }
 // Seen reports whether every row was on the screen.
 func (g *Gate) Seen() bool { return g.rows > 0 && g.upTo >= g.rows }
 
+// SeenTo reports whether the first rows were on the screen, as many as that.
+func (g *Gate) SeenTo(rows int) bool { return g.upTo >= rows }
+
 // Unseen is how many rows were not on the screen yet.
 func (g *Gate) Unseen() int { return max(0, g.rows-g.upTo) }
-
-// Settled reports whether the pause is over.
-func (g *Gate) Settled(now time.Time) bool { return !g.since.IsZero() && now.Sub(g.since) >= Pause }
 
 // Enter is called when the person presses Enter on an answer they began to
 // type at begun, and says whether it counts. After an answer that came too
@@ -128,6 +128,18 @@ func (g *Gate) Enter(now, begun time.Time, x Answer) Refusal {
 		return Early
 	}
 	if (x == Yes || x == Session) && !g.Seen() {
+		return Unread
+	}
+	return Fine
+}
+
+// Choose is Enter for options that are taken by their numbers. rows is how
+// many rows, counted from the first, have to be seen to know them all.
+func (g *Gate) Choose(now, begun time.Time, rows int) Refusal {
+	if r := g.Enter(now, begun, No); r != Fine {
+		return r
+	}
+	if !g.SeenTo(rows) {
 		return Unread
 	}
 	return Fine

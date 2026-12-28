@@ -10,8 +10,6 @@ import (
 // Everything that could put something into a tool's own CLI. The stand-in for
 // Antigravity writes down each byte it gets.
 
-const allThree = "tiles = [\"claude\", \"chatgpt\", \"antigravity\"]\n"
-
 // leave quits. A CLI that drew something a moment ago counts as working, and
 // then harness asks first.
 func (s screen) leave() {
@@ -28,7 +26,7 @@ func (s screen) leave() {
 // The tile of a CLI can have the focus while a message goes to everyone. Then
 // the keys belong to the prompt.
 func TestAllFromAFocusedCLI(t *testing.T) {
-	w := newWorld(t).project().config(allThree)
+	w := newWorld(t).project()
 	s := w.open(200, 50)
 	s.wait("Antigravity CLI (stand-in)", "ready")
 	s.leader("3")
@@ -56,7 +54,7 @@ func TestAllFromAFocusedCLI(t *testing.T) {
 }
 
 func TestTheMouseReachesOnlyTheFocusedCLI(t *testing.T) {
-	w := newWorld(t).project().config(allThree)
+	w := newWorld(t).project()
 	s := w.open(200, 50)
 	s.wait("Antigravity CLI (stand-in)", "ready")
 	s.leader("3")
@@ -88,7 +86,7 @@ func TestTheMouseReachesOnlyTheFocusedCLI(t *testing.T) {
 
 // A CLI that is not told its size draws past the edge of its tile.
 func TestACLIKnowsItsSize(t *testing.T) {
-	w := newWorld(t).project().config(allThree)
+	w := newWorld(t).project()
 	s := w.open(200, 50)
 	size := func() (cols, rows int) {
 		m := regexp.MustCompile(`Antigravity CLI \(stand-in\) (\d+)x(\d+)`).FindStringSubmatch(s.Text())

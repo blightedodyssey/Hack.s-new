@@ -15,8 +15,8 @@ import (
 // itself, such as when a command in the background has ended.
 type work struct {
 	// The lock is held while events are sent, so that the window gets the
-	// beginning and the end in the right order. Nothing the window calls from
-	// its own goroutine may take it.
+	// beginning and the end in the right order. ID may never take it, because
+	// the window takes no events while it waits for that.
 	mu      sync.Mutex
 	running bool
 	prompts []string // ids of the prompts that no turn has answered yet
@@ -79,7 +79,16 @@ func (s *Session) Interrupt() error {
 		}
 		_ = json.Unmarshal(r.Response, &v)
 		// No result will come for these. A turn that runs still sends one.
-		s.change(func(w *work) { w.forget(v.Cancelled) }, provider.TurnEnded{Interrupted: true})
+		var left []string
+		s.change(func(w *work) {
+			w.forget(v.Cancelled)
+			left = slices.Clone(w.prompts)
+		}, provider.TurnEnded{Interrupted: true})
+		// A result could have left out one of the others. Without this, the tile
+		// would work on it for ever.
+		s.later(func() {
+			s.change(func(w *work) { w.forget(left) }, provider.TurnEnded{Interrupted: true})
+		})
 	})
 }
 

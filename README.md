@@ -34,7 +34,7 @@ go build -o ~/.local/bin/harness ./cmd/harness
 harness setup
 ```
 
-`setup` first shows what is there and what is missing. Then it asks, one question after the other: to sign in to Claude and ChatGPT, to add a menu entry and a shortcut to Omarchy, and to make a settings file. It shows both edits of your Omarchy files first and keeps a backup of each. What is there already it skips, so you can run it again at any time. `harness setup --undo` takes the menu entry and the shortcut out again.
+`setup` first shows what is there and what is missing. Then it asks, one question after the other: to sign in to Claude and ChatGPT, to add a menu entry and a shortcut to Omarchy, and to make a settings file. It shows each edit of your Omarchy files before it makes it, and keeps a backup. What is there already it skips, so you can run it again at any time. `harness setup --undo` takes the menu entry and the shortcut out again.
 
 If something does not work, `harness status` shows the same check, with what to do about it. It names none of your projects, so you can show it to someone who helps you.
 
@@ -44,8 +44,8 @@ If something does not work, `harness status` shows the same check, with what to 
 |---|---|
 | `harness` | Open the tiles in this folder. In a git project each agent gets its own copy |
 | `harness claude` | Open one agent. It works **directly in the folder**, without a copy |
-| `harness resume` | Open the last session of this folder again |
-| `harness resume ID FOLDER` | The same after you moved the project |
+| `harness resume` | Open the last session of this folder again, also with what you had written and not sent |
+| `harness resume ID FOLDER` | The same after you moved the project or renamed your home folder |
 | `harness sessions` | List saved sessions, and which are open |
 | `harness status` | See what is installed, signed in and set up, and what to do about the rest |
 | `harness login`, `logout` | Sign in and out with the official tools |
@@ -65,25 +65,30 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 - If two agents made the same change and you take it back for one, it counts as new for the other again too.
 - New files that git ignores stay in the copy. harness names them, and does not delete such a copy without a yes. Folders that tools make again, such as `node_modules`, `build`, `dist`, `target` and `.venv`, don't count.
 - Git filters are off in the copies, except git-lfs. So an agent sees such files as git stores them: with git-crypt they are encrypted. In your folder everything is as usual.
+- When harness uses git, git has no terminal on which it could ask you for a password or a passphrase. If git-lfs has to fetch files over ssh, add your key to the ssh agent first.
 - Some projects have a git filter that leaves a part of a file out, such as the results in a notebook. harness doesn't replace a file of yours that holds more than git sees.
 - Submodules and other git repositories inside your project are empty in the copies. What an agent puts there is named, but stays in the copy too.
 - After you kept one agent's work, the others don't have it. `Ctrl+]` `u` gives an agent a fresh copy.
-- When you quit, a copy that holds nothing new is removed. One with work stays, and harness says where.
+- When you quit, a copy that holds nothing new is removed. One with work stays, and harness says where. If an agent ran a container, it can have left files of another user in its copy, which harness can't delete. harness says where they are, and you don't need them.
 - Commits that an agent made in its copy are work too, also when it went to another branch or threw them away with `git reset`. Not noticed are commits that it replaced itself, by amending or with a rebase, and commits that it left more than a month ago, because git forgets those. Once you have put a file into your folder, older versions of it in those commits don't count. What an agent stashes is in your own `git stash list`.
-- Without git, or before the first commit, there are no copies. Then one agent works in your folder, and the others wait until you start them. Once there is a commit, starting one gives it its own copy.
+- Without git, or before the first commit, there are no copies. Then one agent works in your folder, and the others wait. Enter in such a tile asks you before that agent starts in the same folder. Once there is a commit, starting one gives it its own copy.
 - Copies are stored as git worktrees with branches called `harness/…`. To make them, harness stores your uncommitted and new files in the project's `.git`, but not files that git ignores. It does the same each time you put changes into your folder, so that you can take them out again. git clears all of that away about two weeks after the copy is gone.
 - **Pushing such a branch publishes your files as they were when the copy was made**, also new ones that you never committed. A push of your own branch doesn't send them. `git push --all`, `git push --mirror` and a push that an agent makes from its copy do. `git push --mirror` also sends your files as they were each time you put changes into your folder.
 - If the computer stops in the middle of putting changes into your folder or taking them out, your files as they were are still in git. harness says so the next time and names the command that brings them back: `git restore --source=<name> --worktree -- .`, where `git for-each-ref refs/harness/before-keep` shows the name. New files that were already added stay. Do this before you put the changes there again, because `Ctrl+]` `x` only knows what was moved after the stop. `harness clean` deletes the old files when you don't need them any more.
-- If the folder of a copy was deleted, what the agent committed is still on its branch. `harness resume` makes the copy again from there.
+- If the folder of a copy was deleted, git still has what the agent committed or staged. `harness resume` makes the copy again with that.
+- If your home folder has a new name, the copies have one too. Claude Code looks for a conversation by the name of the folder it was in, so it may not find the old one there.
 
 **The tools' own CLIs**
 
 - The first time, a tool's own CLI asks you again if you trust the folder. In Claude Code, No is marked first and closes it, so go to Yes with the arrow before you press Enter.
 - "Send to all" can't reach a tool's own CLI. It copies the text for you to paste there.
 - What is said there is remembered by the tool, but the built-in view does not show it.
+- Emoji made of several parts, and joined letters as in Hindi and Thai, often don't fit there and show as `…`. The built-in view shows them.
 - Copying with a tool's own shortcut inside a tile does not reach your clipboard. Drag over the text instead.
 - ChatGPT looks around without a question, inside a sandbox that can only read. It has to ask before it changes a file or uses the network. Codex has no setting that asks before every command.
-- When a tile closes, everything its tool started ends too, such as a development server in the background. Only a browser stays open. If harness itself is killed, the tools end with it. What they started ends when you open the session again, or with `harness clean`.
+- The built-in view can't ask for a password. So a command that needs one, such as `sudo`, fails right away, and the agent is told why.
+- When a tile closes, everything its tool started ends too, such as a development server in the background. Only a browser stays open, and what you opened from it. If harness itself is killed, the tools end with it. What they started ends when you open the session again, or with `harness clean`.
+- A few programs can't be found, so they go on until you end them yourself: those that overwrite their environment, such as Redis and nginx, and those that can't be looked into, such as `ssh-agent`.
 - In a tile, the tools don't use the background services that all their windows can share. Codex runs with `--no-daemon`, and Claude Code without its agent view.
 
 **Keys and numbers**

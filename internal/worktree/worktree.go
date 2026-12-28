@@ -29,7 +29,8 @@ var (
 	ErrNoCommit = errors.New("this git project has no commit yet")
 )
 
-// Tree is one agent's copy.
+// Tree is one agent's copy. It is part of the file of a session, so a change to
+// its fields is a new version of that file, see package session.
 type Tree struct {
 	Root   string `json:"root"` // the person's own project
 	Path   string `json:"path"` // the copy
@@ -150,12 +151,24 @@ func (t Tree) InPlaceOf(old Tree) Tree {
 
 var commitID = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
-// Below reports whether this can be a copy that harness made in its data
-// folder. What a session file says decides where an agent works, and git gets
-// the commits as arguments, so they must not look like options.
-func (t Tree) Below(data string) bool {
-	return t.made() && real(t.top()) == filepath.Join(real(data), "worktrees") &&
-		commitID.MatchString(t.Base) && (t.First == "" || commitID.MatchString(t.First))
+// In returns the copy in harness's data folder, or why it can't be one that
+// harness made there. What a session file says decides where an agent works, and
+// git gets the commits as arguments, so they must not look like options. When
+// the data folder has another place than before, for example because the home
+// folder was renamed, the copy is in the new one.
+func (t Tree) In(data string) (Tree, error) {
+	if !t.made() || !commitID.MatchString(t.Base) || t.First != "" && !commitID.MatchString(t.First) {
+		return t, errors.New("harness does not make such copies")
+	}
+	at := filepath.Join(real(data), copyName(t.Path))
+	switch {
+	case samePlace(t.Path, at): // under the name that the agent knows
+	case isDir(t.Path) && !isDir(at):
+		return t, errors.New("it is outside of harness's own folder")
+	default:
+		t.Path = at
+	}
+	return t, nil
 }
 
 // slug names the folder that holds all copies of one project.
@@ -182,13 +195,32 @@ func real(p string) string {
 	return p
 }
 
-// Create makes a copy of the project for one agent, from a commit that Start
-// returned. When it fails, it leaves nothing behind.
-func Create(root, base, data, session, name string) (Tree, error) {
-	return Planned(root, base, data, session, name).Create()
+// samePlace reports whether two paths lead to one place, where nothing has to be.
+// A person who needs room can move harness's folder and leave a link, and git
+// only knows where that leads. The last name counts as it is, because an agent
+// can put a link in the place of its copy.
+func samePlace(a, b string) bool {
+	return filepath.Base(a) == filepath.Base(b) && real(filepath.Dir(a)) == real(filepath.Dir(b))
 }
 
-// Create makes a planned copy.
+// sameCopy is samePlace for a path that git has stored. That can be the one
+// from before harness's data folder got another place.
+func sameCopy(stored, now string) bool {
+	return samePlace(stored, now) || !isDir(stored) && copyName(stored) != "" && copyName(stored) == copyName(now)
+}
+
+// copyName returns the part of a copy's path that Planned gives it in the data
+// folder, or "" when the path is not such a one.
+func copyName(p string) string {
+	parts := strings.Split(p, "/")
+	n := len(parts)
+	if n < 5 || filepath.Clean(p) != p || !filepath.IsAbs(p) || parts[n-4] != "worktrees" {
+		return ""
+	}
+	return filepath.Join(parts[n-4:]...)
+}
+
+// Create makes a planned copy. When it fails, it leaves nothing behind.
 func (t Tree) Create() (Tree, error) {
 	if both := t.Root + t.Path; !utf8.ValidString(both) || strings.Contains(both, "\n") {
 		return Tree{}, fmt.Errorf("the name of a folder in %q can't be saved, so there can't be a copy of it. Rename it to use copies", both)
@@ -220,7 +252,7 @@ func (t Tree) Create() (Tree, error) {
 	}
 	if err != nil {
 		_ = t.discard()
-		return Tree{}, fmt.Errorf("git could not make a copy for this agent: %w", err)
+		return Tree{}, err
 	}
 	return t, nil
 }
@@ -444,12 +476,13 @@ func Strays(data, session string, known []Tree) []Tree {
 	dirs, _ := fs.Glob(os.DirFS(top), "*/"+session+"/*")
 	var out []Tree
 	for _, d := range dirs {
-		if !isDir(filepath.Join(top, d)) || strings.HasPrefix(filepath.Base(d), stagePrefix) {
+		name := filepath.Base(d)
+		if !isDir(filepath.Join(top, d)) || strings.HasPrefix(name, stagePrefix) || strings.HasPrefix(name, rubbishPrefix) {
 			continue
 		}
 		d = strings.TrimSuffix(d, asideEnd)
 		path := filepath.Join(top, d)
-		if !slices.ContainsFunc(slices.Concat(known, out), func(t Tree) bool { return t.Path == path }) {
+		if !slices.ContainsFunc(slices.Concat(known, out), func(t Tree) bool { return samePlace(t.Path, path) }) {
 			project, name, _ := strings.Cut(d, "/")
 			out = append(out, stray(top, project, name))
 		}
@@ -470,7 +503,7 @@ func stray(top, project, name string) Tree {
 	if err == nil {
 		_, err = r.copyAt(t.Path)
 	}
-	if err != nil || within(root, []string{top}) { // no project is in there, but an agent can write there
+	if err != nil || within(real(root), []string{real(top)}) { // no project is in there, but an agent can write there
 		return t
 	}
 	t.Root = root
@@ -499,9 +532,8 @@ func projectOf(copy, project string) string {
 		roots = append(roots, seenFrom(common, strings.TrimSuffix(at, "\n")))
 	}
 	// The project can itself be a second folder of a repository.
-	list, _ := os.ReadDir(filepath.Join(common, "worktrees"))
-	for _, e := range list {
-		roots = append(roots, linked(filepath.Join(common, "worktrees", e.Name())))
+	for _, own := range (repo{common: common}).others() {
+		roots = append(roots, linked(own))
 	}
 	for _, r := range roots {
 		if slug(r) == project {

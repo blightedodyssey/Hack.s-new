@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -233,6 +234,17 @@ func TestCommitsCount(t *testing.T) {
 			work(t, tr)
 			run(t, tr.Path, "reset", "-q", "--hard", "main")
 		}, 1},
+		{"left one for a new branch without a commit", func(t *testing.T, root string, tr Tree) {
+			run(t, tr.Path, "switch", "-q", "--detach")
+			work(t, tr)
+			run(t, tr.Path, "switch", "-q", "--orphan", "pages")
+		}, 1},
+		{"left one for a new branch with a commit of its own", func(t *testing.T, root string, tr Tree) {
+			run(t, tr.Path, "switch", "-q", "--detach")
+			work(t, tr)
+			run(t, tr.Path, "switch", "-q", "--orphan", "pages")
+			run(t, tr.Path, "commit", "-q", "--allow-empty", "-m", "the first one there")
+		}, 1},
 		{"is on no branch", func(t *testing.T, root string, tr Tree) {
 			run(t, tr.Path, "switch", "-q", "--detach")
 			work(t, tr)
@@ -276,17 +288,54 @@ func TestCommitsCount(t *testing.T) {
 	}
 }
 
+// Somebody deleted the folder of a copy. git still has what the agent staged,
+// and Again brings it back, so it is work.
+func TestStagedWorkCounts(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "work.txt", "work\n")
+	run(t, tr.Path, "add", "work.txt")
+	_ = os.RemoveAll(tr.Path)
+	if err := tr.Remove(Loss{}); !isLoss(err) || err.Error() != "1 changed file" {
+		t.Fatalf("staged work was deleted: %v", err)
+	}
+	if missing := tr.Missing(tr.Loss().Files); list(missing) != "A work.txt" {
+		t.Errorf("%v are not in the project yet", missing)
+	}
+	if err := tr.Again(); err != nil {
+		t.Fatal(err)
+	}
+	put(t, tr.Path, "more.txt", "more\n")
+	tr = keep(t, tr)
+	// A keep leaves the staging area of the copy as it was.
+	_ = os.RemoveAll(tr.Path)
+	if l := tr.Loss(); l.Any() {
+		t.Errorf("after the keep, %v would be lost", l)
+	}
+	if err := tr.Remove(tr.Loss()); err != nil {
+		t.Error(err)
+	}
+}
+
 // git was told to keep no list of where a folder has been.
 func TestCommitsCountWithoutReflog(t *testing.T) {
 	t.Parallel()
 	root := project(t)
 	run(t, root, "config", "core.logAllRefUpdates", "false")
-	tr := create(t, root, "claude")
-	run(t, tr.Path, "switch", "-q", "--detach")
-	run(t, tr.Path, "commit", "-q", "--allow-empty", "-m", "work")
-	run(t, tr.Path, "switch", "-q", tr.Branch)
-	if l := tr.Loss(); l.Commits != 1 {
-		t.Errorf("%v, want 1 commit", l)
+	made, again := create(t, root, "claude"), create(t, root, "chatgpt")
+	_ = os.RemoveAll(again.Path)
+	run(t, root, "worktree", "prune")
+	if err := again.Again(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tr := range []Tree{made, again} {
+		run(t, tr.Path, "switch", "-q", "--detach")
+		run(t, tr.Path, "commit", "-q", "--allow-empty", "-m", "work")
+		run(t, tr.Path, "switch", "-q", tr.Branch)
+		if l := tr.Loss(); l.Commits != 1 {
+			t.Errorf("%s: %v, want 1 commit", tr.Branch, l)
+		}
 	}
 }
 
@@ -505,4 +554,47 @@ func TestRemoveReadOnlyFolders(t *testing.T) {
 			t.Errorf("%v", err)
 		}
 	})
+}
+
+// A container that an agent ran can leave files of another user, which nobody
+// but that user can delete. A disk in the copy is as stubborn, also for root.
+func TestFilesThatCannotBeDeleted(t *testing.T) {
+	t.Parallel()
+	if !ownDisks(t) {
+		return
+	}
+	root := project(t)
+	tr := create(t, root, "claude")
+	data := strings.Split(tr.Path, "/worktrees/")[0]
+	stubborn := filepath.Join("node_modules", "x")
+	for range 2 {
+		put(t, tr.Path, "node_modules/x/y", "y")
+		put(t, tr.Path, "mine.txt", "x")
+		mount(t, filepath.Join(tr.Path, stubborn))
+		if err := tr.Remove(tr.Loss()); err != nil || tr.Left() {
+			t.Fatalf("%v, still there: %v", err, tr.Left())
+		}
+		if _, err := Create(root, tr.First, data, session, "claude"); err != nil || exists(tr.Path, "mine.txt") || tr.Loss().Any() {
+			t.Fatalf("not made again: %v, %v", err, tr.Loss())
+		}
+	}
+	if err := tr.Remove(Loss{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Strays(data, "*", nil); len(got) != 0 {
+		t.Errorf("they count as copies: %+v", got)
+	}
+	said := Rubbish(data, session)
+	if len(said) != 2 || !strings.HasPrefix(said[0], "Some files of a deleted copy can't be deleted (device or resource busy). Nothing in them is needed any more: "+filepath.Dir(tr.Path)) {
+		t.Errorf("%q", said)
+	}
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(tr.Path), "*", stubborn))
+	for _, d := range left {
+		if err := syscall.Unmount(d, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if said := Rubbish(data, "*"); len(left) != 2 || len(said) != 0 || exists(data, "worktrees/"+filepath.Base(filepath.Dir(filepath.Dir(tr.Path)))) {
+		t.Errorf("%q, %q", left, said)
+	}
 }

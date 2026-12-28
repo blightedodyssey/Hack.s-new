@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/blightedodyssey/hack.s/internal/agents"
 )
 
 // Help, and looking after sessions, work whatever is wrong with the settings.
@@ -30,6 +32,27 @@ func TestBrokenSettings(t *testing.T) {
 			t.Errorf("%q: %s", args, out)
 		}
 	}
+}
+
+// Without a settings file, every agent of the usual ones has a tile.
+func TestNoSettings(t *testing.T) {
+	w := newWorld(t).project()
+	if err := os.Remove(filepath.Join(w.home, ".config", "harness", "config.toml")); err != nil {
+		t.Fatal(err)
+	}
+	s := w.open(300, 50)
+	s.wait("ready", "Each agent")
+	n := 0
+	for _, ag := range agents.All {
+		if ag.Default {
+			w.copyOf(ag.Key)
+			n++
+		}
+	}
+	if got := w.copies(); len(got) != n {
+		t.Errorf("copies: %v", got)
+	}
+	s.quit()
 }
 
 // The settings may be written like the documents write them.
@@ -59,7 +82,7 @@ func TestDeadKeys(t *testing.T) {
 	}
 }
 
-// One sign-in that is cancelled does not keep the others from being offered.
+// One sign-in that fails does not keep the others from being offered.
 func TestLoginGoesOn(t *testing.T) {
 	w := newWorld(t, "FAKE_SIGNED_OUT=1").project()
 	bad := filepath.Join(w.home, "bad-claude")
@@ -80,6 +103,22 @@ func TestLoginGoesOn(t *testing.T) {
 	if strings.Contains(out, "harness antigravity") {
 		t.Errorf("it points to a tool that is not installed: %s", out)
 	}
+}
+
+// Ctrl+C ends the sign-in that has the terminal, and nothing else.
+func TestLoginGoesOnAfterCtrlC(t *testing.T) {
+	w := newWorld(t, "FAKE_SIGNED_OUT=1").project()
+	waits := filepath.Join(w.home, "claude-waits")
+	w.put(waits, "#!/bin/bash\n[ \"$2\" = status ] && exit 1\necho Waiting for the browser\nexec sleep 1000\n")
+	if err := os.Chmod(waits, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.config("[tools.claude]\ncommand = \"" + waits + "\"\n")
+	s := w.run(120, 40, "login")
+	s.wait("Waiting for the browser")
+	s.Press("ctrl+c")
+	s.wait("claude did not finish", "ChatGPT: opening its own sign-in")
+	s.ended()
 }
 
 // Names of files and folders can hold codes for the terminal. An agent can

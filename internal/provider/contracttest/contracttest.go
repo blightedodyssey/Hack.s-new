@@ -1,17 +1,25 @@
 // Package contracttest checks what the window relies on in every adapter, with
 // the adapter's stand-in. The stand-in has to know these prompts:
 //
-//	"run ..."      asks to run the command, and ends the turn after a no
+//	"run ..."      asks to run the command, unless its mode is auto, and ends
+//	               the turn after a no
+//	"question"     asks something, and repeats the answers
 //	"slow"         says something, then works until it is stopped
+//	"flood"        says something in thousands of pieces
 //	"serve"        starts a command that goes on after the turn
 //	"crash"        writes "crashed on purpose" to its error output and ends
 //	anything else  gives a plain answer
 //
 // With each plain answer it has to say that the conversation is fuller.
+//
+// An adapter could say one thing to the window and another to the tool. So
+// the stand-in also has to write down what it was sent and what it ran, with
+// lines, note and ran in internal/fake.
 package contracttest
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -22,6 +30,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
 	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/session"
 )
 
 const limit = 15 * time.Second
@@ -32,24 +41,33 @@ type talk struct {
 	provider.Session
 	said []provider.Event
 	mark string // in the environment of all its processes
+	log  string // the folder where the stand-in writes down what happens
+	open func(*testing.T, provider.Options) *talk
 }
 
 // Run starts the stand-in for command with an adapter's start function, once
 // for each promise.
 func Run(t *testing.T, command string, start func(provider.Options) (provider.Session, error)) {
 	tool := filepath.Join(faketest.Tools(t), command)
-	open := func(t *testing.T, command string) *talk {
+	begin := func(t *testing.T, o provider.Options, signedOut string) (*talk, error) {
+		k := &talk{T: t, mark: "CONTRACT_TEST=" + t.TempDir(), log: t.TempDir()}
+		o.Command, o.Dir, o.Mode = cmp.Or(o.Command, tool), t.TempDir(), cmp.Or(o.Mode, provider.Ask)
+		o.Env = append(os.Environ(), "FAKE_PACE=0s", "FAKE_LOG="+k.log, "FAKE_SIGNED_OUT="+signedOut, k.mark)
+		s, err := start(o)
+		if err == nil {
+			t.Cleanup(s.Close)
+		}
+		k.Session = s
+		return k, err
+	}
+	var open func(*testing.T, provider.Options) *talk
+	open = func(t *testing.T, o provider.Options) *talk {
 		t.Helper()
-		k := &talk{T: t, mark: "CONTRACT_TEST=" + t.TempDir()}
-		s, err := start(provider.Options{
-			Command: command, Dir: t.TempDir(), Mode: provider.Ask,
-			Env: append(os.Environ(), "FAKE_PACE=0s", "FAKE_LOG=", "FAKE_SIGNED_OUT=", k.mark),
-		})
+		k, err := begin(t, o, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(s.Close)
-		k.Session = s
+		k.open = open
 		k.ready()
 		return k
 	}
@@ -66,24 +84,38 @@ func Run(t *testing.T, command string, start func(provider.Options) (provider.Se
 	now := filepath.Join(t.TempDir(), "now")
 	goesOn, hearsNothing := script(stubborn, tool), script(deaf, tool, now)
 	for name, check := range map[string]func(*talk){
-		"one end for each prompt":       (*talk).prompts,
-		"it says how full it is":        (*talk).context,
-		"a mode is confirmed":           (*talk).modes,
-		"an answer counts once":         (*talk).answers,
-		"a stop ends the turn":          (*talk).stop,
-		"what goes on is told":          (*talk).goesOn,
-		"a crash is told":               (*talk).crash,
-		"closing during a question too": (*talk).closeAsking,
+		"one end for each prompt":         (*talk).prompts,
+		"it says how full it is":          (*talk).context,
+		"a mode reaches the tool":         (*talk).modes,
+		"a model reaches the tool":        (*talk).models,
+		"a conversation is opened again":  (*talk).resumes,
+		"an answer counts, and only once": (*talk).answers,
+		"a yes for the session":           (*talk).sessionYes,
+		"a reply reaches the tool":        (*talk).replies,
+		"a stop ends the turn":            (*talk).stop,
+		"a stop takes back what is asked": (*talk).stopAsking,
+		"the window can fall behind":      (*talk).behind,
+		"what goes on is told":            (*talk).goesOn,
+		"a crash is told":                 (*talk).crash,
+		"closing during a question too":   (*talk).closeAsking,
 	} {
-		t.Run(name, func(t *testing.T) { t.Parallel(); check(open(t, tool)) })
+		t.Run(name, func(t *testing.T) { t.Parallel(); check(open(t, provider.Options{})) })
 	}
+	t.Run("nobody is signed in", func(t *testing.T) {
+		t.Parallel()
+		if k, err := begin(t, provider.Options{}, "yes"); err == nil {
+			wait[provider.SignedOut](k)
+		} else if !errors.Is(err, provider.ErrSignedOut) {
+			t.Error(err)
+		}
+	})
 	t.Run("closing leaves nothing", func(t *testing.T) {
 		t.Parallel()
-		open(t, goesOn).close()
+		open(t, provider.Options{Command: goesOn}).close()
 	})
 	t.Run("a prompt that can't be sent", func(t *testing.T) {
 		t.Parallel()
-		open(t, hearsNothing).unheard(now)
+		open(t, provider.Options{Command: hearsNothing}).unheard(now)
 	})
 }
 
@@ -200,8 +232,11 @@ func (k *talk) prompts() {
 			k.Errorf("%+v", e)
 		}
 	}
-	if k.ID() == "" {
+	switch id := k.ID(); {
+	case id == "":
 		k.Error("there is a conversation, but no ID to open it again")
+	case !session.Resumable(id):
+		k.Errorf("a saved session drops the ID %q", id)
 	}
 	k.Close()
 	k.rest()
@@ -231,6 +266,82 @@ func (k *talk) modes() {
 		if e := wait[provider.ModeChanged](k); e.Mode != m || e.Refused != "" {
 			k.Errorf("asked for %s, got %+v", m, e)
 		}
+		k.worksIn(m)
+		k.open(k.T, provider.Options{Mode: m}).worksIn(m)
+	}
+}
+
+// worksIn checks that a command needs a yes unless the mode is auto.
+func (k *talk) worksIn(m provider.Mode) {
+	k.Helper()
+	k.send("run echo hi")
+	first := k.next("question or end", func(e provider.Event) bool {
+		_, asks := e.(provider.Approval)
+		_, ends := e.(provider.TurnEnded)
+		return asks || ends
+	})
+	a, asks := first.(provider.Approval)
+	if asks != (m == provider.Ask) {
+		k.Errorf("asked in the mode %s: %v", m, asks)
+	}
+	if asks {
+		_ = k.Approve(a.ID, provider.Deny)
+		wait[provider.TurnEnded](k)
+	}
+}
+
+func (k *talk) models() {
+	var name string
+	for _, e := range k.said {
+		if r, ok := e.(provider.Ready); ok && len(r.Models) > 0 {
+			name = r.Models[len(r.Models)-1].ID
+		}
+	}
+	if name == "" {
+		return // it offers none
+	}
+	if err := k.SetModel(name); err != nil {
+		k.Fatal(err)
+	}
+	if e := wait[provider.ModelChanged](k); e.Refused != "" {
+		k.Errorf("%+v", e)
+	}
+	k.send("hello")
+	wait[provider.TurnEnded](k)
+	k.heard(name)
+}
+
+func (k *talk) resumes() {
+	k.send("hello")
+	wait[provider.TurnEnded](k)
+	id := k.ID()
+	k.Close()
+	k = k.open(k.T, provider.Options{Resume: id})
+	k.heard(id)
+	k.send("hello")
+	wait[provider.TurnEnded](k)
+	if k.ID() != id {
+		k.Errorf("opened %q, and now it is %q", id, k.ID())
+	}
+}
+
+// heard checks that the tool was sent this text or got it as an argument.
+func (k *talk) heard(text string) {
+	k.Helper()
+	files, _ := filepath.Glob(filepath.Join(k.log, "*"))
+	for _, f := range files {
+		if b, _ := os.ReadFile(f); bytes.Contains(b, []byte(text)) {
+			return
+		}
+	}
+	k.Errorf("%q never reached the tool", text)
+}
+
+// ran checks which commands the tool ran so far.
+func (k *talk) ran(want string) {
+	k.Helper()
+	if got, _ := os.ReadFile(filepath.Join(k.log, "ran")); string(got) != want {
+		k.Errorf("the tool ran %q, want %q", got, want)
 	}
 }
 
@@ -253,7 +364,57 @@ func (k *talk) answers() {
 		k.Errorf("a second answer gives %v", err)
 	}
 	wait[provider.TurnEnded](k)
-	k.turns(1)
+	k.ran("")
+
+	k.send("run echo hi")
+	if err := k.Approve(wait[provider.Approval](k).ID, provider.Allow); err != nil {
+		k.Error(err)
+	}
+	wait[provider.TurnEnded](k)
+	k.ran("echo hi\n")
+	k.turns(2)
+}
+
+func (k *talk) sessionYes() {
+	k.send("run echo hi")
+	a := wait[provider.Approval](k)
+	if a.Session == "" {
+		return // it can't limit a yes to the session
+	}
+	if err := k.Approve(a.ID, provider.AllowSession); err != nil {
+		k.Error(err)
+	}
+	wait[provider.TurnEnded](k)
+	k.worksIn(provider.Auto) // no question, as in auto
+	k.ran("echo hi\necho hi\n")
+}
+
+func (k *talk) replies() {
+	k.send("question")
+	q := wait[provider.Question](k)
+	answers := map[string][]string{}
+	for i, item := range q.Items {
+		answers[item.ID] = []string{fmt.Sprintf("answer %d", i)}
+		if len(item.Options) > 0 {
+			answers[item.ID] = []string{item.Options[0].Label}
+		}
+	}
+	if len(answers) == 0 {
+		k.Fatalf("a question that asks nothing: %+v", q)
+	}
+	if err := k.Reply(q.ID, answers); err != nil {
+		k.Error(err)
+	}
+	if err := k.Reply(q.ID, answers); !errors.Is(err, provider.ErrStale) {
+		k.Errorf("a second reply gives %v", err)
+	}
+	text := wait[provider.TextDone](k).Text
+	for _, a := range answers {
+		if !strings.Contains(text, a[0]) {
+			k.Errorf("the answer %q did not reach the tool. It says %q", a[0], text)
+		}
+	}
+	wait[provider.TurnEnded](k)
 }
 
 func (k *talk) stop() {
@@ -270,6 +431,61 @@ func (k *talk) stop() {
 		k.Errorf("the next prompt gives %+v", e)
 	}
 	k.turns(2)
+}
+
+// stopAsking stops the tool while it waits for an answer. The question has to
+// leave the screen, and a late answer must not reach the tool.
+func (k *talk) stopAsking() {
+	k.send("run echo hi")
+	a := wait[provider.Approval](k)
+	k.stopped(a.ID)
+	if err := k.Approve(a.ID, provider.Allow); !errors.Is(err, provider.ErrStale) {
+		k.Errorf("a yes after the stop gives %v", err)
+	}
+	k.send("question")
+	q := wait[provider.Question](k)
+	k.stopped(q.ID)
+	if err := k.Reply(q.ID, nil); !errors.Is(err, provider.ErrStale) {
+		k.Errorf("a reply after the stop gives %v", err)
+	}
+	k.turns(2)
+	k.ran("")
+}
+
+// stopped stops a turn and waits until its question is closed too.
+func (k *talk) stopped(question string) {
+	k.Helper()
+	if err := k.Interrupt(); err != nil {
+		k.Fatal(err)
+	}
+	closed, ended := false, false
+	k.next("end of the turn and of its question", func(e provider.Event) bool {
+		switch e := e.(type) {
+		case provider.Closed:
+			closed = closed || e.ID == question
+		case provider.TurnEnded:
+			ended = e.Interrupted
+		}
+		return closed && ended
+	})
+}
+
+// behind asks for the ID while the adapter waits for the window to take events.
+// The window takes none before it has the answer.
+func (k *talk) behind() {
+	k.send("flood")
+	for end := time.Now().Add(limit); len(k.Events()) < cap(k.Events()); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			k.Fatalf("only %d events", len(k.Events()))
+		}
+	}
+	answered := make(chan struct{})
+	go func() { k.ID(); close(answered) }()
+	select {
+	case <-answered:
+	case <-time.After(limit):
+		k.Error("ID waits for a lock that is held during Emit")
+	}
 }
 
 func (k *talk) goesOn() {
@@ -309,7 +525,8 @@ func (k *talk) crash() {
 	}
 }
 
-// unheard sends a prompt to a tool that no longer reads its input.
+// unheard sends a prompt to a tool that no longer reads its input. Such a tool
+// can't be told to stop either, so it has to end.
 func (k *talk) unheard(now string) {
 	if err := os.WriteFile(now, nil, 0o600); err != nil {
 		k.Fatal(err)
@@ -322,13 +539,19 @@ func (k *talk) unheard(now string) {
 			k.Fatal("the stand-in did not close its input")
 		}
 	}
-	if err := k.Send("hello"); err == nil {
-		k.Error("the prompt went nowhere, and Send does not say so")
-	}
+	_ = k.Send("hello") // the adapter may only find out later
 	if e := wait[provider.TurnEnded](k); e.Err == "" || e.Interrupted {
 		k.Errorf("%+v", e)
 	}
+	k.rest()
 	k.turns(1)
+	if e, ok := k.said[len(k.said)-1].(provider.Exited); !ok || e.Err == "" {
+		k.Errorf("the last event does not say why the tool was ended: %#v", k.said[len(k.said)-1])
+	}
+	if err := k.Send("hello"); err == nil {
+		k.Error("a prompt was taken for a tool that has ended")
+	}
+	k.closed()
 }
 
 func (k *talk) close() {

@@ -39,8 +39,8 @@ func (h Halfway) Error() string { return h.Err.Error() }
 //
 // Almost everything that can go wrong happens before a file of the person is
 // touched: git works out the result, and every new file is written to a
-// folder beside it. Then the files change places by renaming, and if one of
-// them can't, those before it go back.
+// folder on the same disk. Then the files change places by renaming, and if
+// one of them can't, those before it go back.
 //
 // While that happens, the files as they were are also a commit under
 // refs/harness/before-keep/. If the computer stops in the middle, this gets
@@ -382,28 +382,36 @@ type swap struct {
 	free  func() // stage is locked until then, see CutOff
 }
 
-// stagesOf returns where the folder for the files goes. It must be on the same
-// disk, so it is in .git, or for a folder that shares a repository, beside
-// that folder.
-func stagesOf(dir string) string {
-	at := filepath.Join(dir, ".git")
-	if fi, err := os.Lstat(at); err != nil || !fi.IsDir() {
-		return filepath.Dir(dir)
+// stages returns where the folder for the files goes. It must be on the same
+// disk as they are. So it is in git's own folder for the project, or beside the
+// project when git's is on another disk. A copy has it beside it, in harness's
+// own folder.
+func (r repo) stages() string {
+	if r.copy || !sameDisk(r.dir, r.gitDir) {
+		return filepath.Dir(r.dir)
 	}
-	return at
+	return r.gitDir
+}
+
+func sameDisk(a, b string) bool {
+	x, errA := os.Stat(a)
+	y, errB := os.Stat(b)
+	return errA == nil && errB == nil && x.Sys().(*syscall.Stat_t).Dev == y.Sys().(*syscall.Stat_t).Dev
 }
 
 // newSwap makes the folder for the files.
 func (r repo) newSwap(ds []delta) (*swap, error) {
-	s := &swap{in: ".", ds: ds, was: map[string]fs.FileInfo{}, put: map[string]fs.FileInfo{}}
-	top, at := r.dir, stagesOf(r.dir)
-	if at == filepath.Dir(r.dir) {
-		top, s.in = at, filepath.Base(r.dir)
+	s := &swap{ds: ds, was: map[string]fs.FileInfo{}, put: map[string]fs.FileInfo{}}
+	dir, at := real(r.dir), real(r.stages())
+	top := dir // or the closest folder that both are in
+	for top != "/" && !within(at, []string{top}) {
+		top = filepath.Dir(top)
 	}
 	stage, err := os.MkdirTemp(at, stagePrefix+"*")
 	if err != nil {
 		return nil, err
 	}
+	s.in, _ = filepath.Rel(top, dir)
 	s.stage, _ = filepath.Rel(top, stage)
 	if s.top, err = os.OpenRoot(top); err != nil {
 		_ = os.Remove(stage)

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -52,7 +53,6 @@ type pane struct {
 	dir    string
 	tree   *worktree.Tree // the copy it works in, or nil when it works in the person's folder
 	old    *worktree.Tree // a copy the session remembers but that can't be used now
-	failed bool           // the tile says that its copy could not be made
 
 	files                int  // in the copy that are not in the person's folder yet
 	counting, countAgain bool // see count
@@ -82,8 +82,10 @@ type pane struct {
 	rows     int // height of the log when it was last drawn, rowsW cells wide
 	rowsW    int
 	queue    []message
+	unsent   []string // messages that went back to the person, who can't see them now
 	asks     []*ask
 	gift     *gift           // work handed over, sent with the next prompt
+	giving   *giving         // a message whose handed-over files are still being placed
 	behind   []provider.Task // what the tool goes on with although no turn runs
 	renew    string          // why the tool has to start again when its turn is over
 	once     map[string]bool // notices that come with every start, and were shown
@@ -472,9 +474,9 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 			t.changed()
 		}
 	case provider.Approval:
-		a.asked(p, &ask{id: e.ID, approval: &e})
+		return a.asked(p, &ask{id: e.ID, approval: &e})
 	case provider.Question:
-		a.asked(p, &ask{id: e.ID, question: &e})
+		return a.asked(p, &ask{id: e.ID, question: &e})
 	case provider.Forgot:
 		p.startOver()
 	case provider.Closed:
@@ -503,6 +505,9 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 			p.say(e.Text)
 		}
 	case provider.ModeChanged:
+		if p.nextMode() == provider.Ask {
+			p.chosen = provider.Ask // also when the tool goes to auto by itself
+		}
 		p.mode = e.Mode
 		if e.Mode == p.chosen || e.Refused != "" {
 			p.chosen = ""
@@ -637,12 +642,16 @@ func (a *App) unqueue(p *pane) {
 	all := strings.Join(text, "\n\n")
 	if a.pane() == p && !a.all && a.edit.Empty() && !a.edit.secret {
 		a.edit.Set(all)
-		a.begun = a.clock()
+		a.begins(nil)
 		a.flash("Your waiting message is back in the prompt.")
 		return
 	}
 	a.edit.Remember(all)
-	p.say("The waiting message was not sent. Press Up in the prompt to get it back.")
+	p.unsent = append(p.unsent, all)
+	const back = "The waiting message was not sent. Press Up in the prompt to get it back."
+	if n := len(p.log); n == 0 || p.log[n-1].Text != back {
+		p.say(back)
+	}
 }
 
 // message is a prompt: what the log shows, and what the agent gets.
@@ -681,19 +690,79 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 		t := *p.tree
 		to = &t
 	}
+	now := &giving{}
+	p.giving = now
 	return a.errands.do(func() tea.Msg {
-		placed := g.place(to)
+		if now.stopped() {
+			return notGivenMsg{p, now, m, false, nil}
+		}
+		placed, why, err := g.place(to, a.putIn)
+		if err != nil || !now.finish() {
+			return notGivenMsg{p, now, m, placed, err}
+		}
 		if err := s.Send(m.text + "\n\n" + g.words(placed)); err != nil {
 			return noteMsg{p, "This was not sent: " + err.Error(), true}
 		}
 		switch {
 		case placed:
 			return noteMsg{p, g.name + "'s files are in " + p.Name + "'s copy now.", false}
-		case !g.change.Empty():
-			return noteMsg{p, p.Name + " got " + g.name + "'s changes as text, because they don't fit where it works.", false}
+		case why != "":
+			return noteMsg{p, p.Name + " got " + g.name + "'s changes as text, because " + why + ".", false}
 		}
 		return nil
 	})
+}
+
+// giving is a message on its way to an agent, while the files that go with it
+// are put into the agent's copy. Until that is done there is no turn that the
+// tool could stop. So a stop is noted here, and either the message or the stop
+// comes first.
+type giving struct{ over atomic.Int32 }
+
+const (
+	givingSent = iota + 1
+	givingStopped
+)
+
+func (g *giving) finish() bool  { return g.over.CompareAndSwap(0, givingSent) }
+func (g *giving) stop() bool    { return g.over.CompareAndSwap(0, givingStopped) }
+func (g *giving) stopped() bool { return g.over.Load() == givingStopped }
+
+// notGivenMsg says that an agent did not get a message, because the person
+// stopped it or because its files are only partly there.
+type notGivenMsg struct {
+	p      *pane
+	now    *giving
+	m      message
+	placed bool // its files are in the copy already
+	err    error
+}
+
+func (m notGivenMsg) said() string {
+	return m.p.Name + " did not get your message: " + m.err.Error()
+}
+
+func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
+	p := m.p
+	if m.err != nil {
+		p.fail(m.said())
+		a.tell(p, true, "needs you", "It did not get your message")
+	} else {
+		p.say("Stopped before " + p.Name + " got this.")
+	}
+	if m.placed {
+		p.say(m.m.gift.name + "'s files are in " + p.Name + "'s copy already.")
+	}
+	p.queue = append([]message{m.m}, p.queue...)
+	a.unqueue(p)
+	if p.giving == m.now {
+		p.giving = nil // there is nothing left to stop
+		if p.state == working {
+			p.state = ready
+		}
+	}
+	a.save()
+	return a.count(p)
 }
 
 // noSession reports whether the tool said the conversation does not exist.

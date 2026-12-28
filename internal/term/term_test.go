@@ -77,6 +77,19 @@ func TestAnswers(t *testing.T) {
 	}
 }
 
+// Eight bytes can ask for 65535 characters, and the window waits meanwhile.
+func TestRepeatsFillTheScreenAtMost(t *testing.T) {
+	tl, _ := start(t, `printf 'ab\033[3b\r\n'; printf 'x\033[65535b\r\nready'; read end`, 40, 10)
+	waitFor(t, "ready", func() bool { return strings.Contains(screen(tl), "ready") })
+	if lines := tl.emu.ScrollbackLen(); lines > 10 {
+		t.Errorf("one code filled %d lines more than there are on the screen", lines)
+	}
+	tl.ScrollBy(10)
+	if got := screen(tl); !strings.HasPrefix(got, "abbbb\n"+strings.Repeat("x", 40)) {
+		t.Errorf("the first lines are\n%s", got)
+	}
+}
+
 // What a tool says about itself is taken in, whatever else is in there, and
 // it gets no answer.
 func TestStatus(t *testing.T) {

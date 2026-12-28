@@ -19,7 +19,8 @@ type Change struct {
 	To    string   // the exact files that were compared, as a git tree
 
 	// These are not part of the change. Repos are folders that are git
-	// repositories of their own and hold something. Ignored are new files and
+	// repositories of their own and hold something, with a full path when git
+	// keeps them in its own folder for the copy. Ignored are new files and
 	// folders that git ignores, without those that tools rebuild. Unread are
 	// folders that can't be read.
 	Repos   []string
@@ -67,9 +68,7 @@ func (t Tree) since(from string) (Change, error) {
 // list fills in the files.
 func (c *Change) list(r repo) (err error) {
 	c.deltas, err = r.diff(c.From, c.To)
-	for _, d := range c.deltas {
-		c.Files = append(c.Files, string(d.status)+" "+d.path)
-	}
+	c.Files = named(c.deltas)
 	return err
 }
 
@@ -104,10 +103,19 @@ func (t Tree) compare(r repo, from string) (Change, error) {
 		return c, err
 	}
 	c.To, c.Repos, c.Ignored, c.Unread = s.tree, r.holding(s.nested), s.ignored, s.unread
+	c.Repos = append(c.Repos, r.modules(c.Repos)...)
 	if r.replaced() {
 		c.Repos = append(c.Repos, ".git")
 	}
 	return c, c.list(r)
+}
+
+// named says each file as in Change.Files.
+func named(ds []delta) (files []string) {
+	for _, d := range ds {
+		files = append(files, string(d.status)+" "+d.path)
+	}
+	return files
 }
 
 // whole gives an error for a copy that is not all there. The files it lacks
@@ -138,10 +146,38 @@ func (r repo) holding(nested []string) []string {
 	return slices.DeleteFunc(slices.Clone(nested), func(d string) bool { return !holds(filepath.Join(r.dir, d)) })
 }
 
+// modules returns the repositories that git keeps in its own folder for the
+// copy: one for each submodule that the agent has fetched. It leaves out those
+// that belong to one of the repositories in the copy. The others are of
+// submodules that the agent has taken out again, and can hold its commits.
+func (r repo) modules(inCopy []string) (found []string) {
+	used := func(own string) bool {
+		return slices.ContainsFunc(inCopy, func(d string) bool {
+			x, errA := os.Stat(gitFile(filepath.Join(r.dir, d)))
+			y, errB := os.Stat(own)
+			return errA == nil && errB == nil && os.SameFile(x, y)
+		})
+	}
+	_ = filepath.WalkDir(filepath.Join(r.gitDir, "modules"), func(p string, e fs.DirEntry, _ error) error {
+		if _, lacks := os.Lstat(filepath.Join(p, "HEAD")); errors.Is(lacks, fs.ErrNotExist) || !e.IsDir() {
+			return nil // one above them, because the name of a submodule can hold a slash
+		}
+		if !used(p) {
+			found = append(found, p)
+		}
+		return fs.SkipDir
+	})
+	return found
+}
+
 // Missing returns those of the changed files, named as in Change, that the
 // project does not have like this yet. Work that was handed over can get there
-// from another copy. So this is what a copy still holds for the person.
+// from another copy. So this is what a copy still holds for the person. When its
+// folder is gone, nobody can compare them, and all count.
 func (t Tree) Missing(files []string) []string {
+	if !isDir(t.Path) {
+		return files
+	}
 	return slices.DeleteFunc(slices.Clone(files), func(f string) bool {
 		_, path, _ := strings.Cut(f, " ")
 		return equal(filepath.Join(t.Root, path), filepath.Join(t.Path, path))

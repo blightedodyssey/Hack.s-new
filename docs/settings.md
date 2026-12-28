@@ -42,9 +42,9 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 | `ask` | Asks before edits and commands. Commands that only read may run without a question. | Looks around without a question, inside a sandbox that can only read. Asks before it changes a file, uses the network or leaves that sandbox. A command you say yes to may run outside the sandbox. |
 | `auto` | Claude Code's own reviewer looks at each action and decides. | Changes files in its folder and in `/tmp`, and runs commands there, without a question or a review. Codex's own reviewer only decides about steps that need more, such as the network. |
 
-- harness passes the mode every time it starts a tool, and to ChatGPT with every message, so another default in the tool's own settings does not apply. If Claude Code changes its mode by itself, harness puts it back and tells you.
+- harness passes the mode every time it starts a tool, and to ChatGPT with every message, so another default in the tool's own settings does not apply. Nor do the network access and the extra folders that `[sandbox_workspace_write]` in Codex's settings can give to every sandbox. If Claude Code changes its mode by itself, harness puts it back and tells you.
 - **Rules you saved in a tool's own settings still count**, in both modes. A command that Claude Code or Codex was once told to always allow (for Codex in `~/.codex/rules`) runs without a question here too.
-- Claude takes on a new mode at once, ChatGPT with its next turn. Until then the tile shows the old one. Esc stops the turn. If a helper of ChatGPT still works in auto, changing to `ask` starts ChatGPT again with the same conversation.
+- Claude takes on a new mode at once, ChatGPT with its next turn. Until then the tile shows the old one. Esc stops the turn. If ChatGPT had just gone on by itself in auto when you send your next message, harness stops that and sends the message again. If a helper of ChatGPT still works in auto, changing to `ask` starts ChatGPT again with the same conversation.
 
 ## Notifications
 
@@ -86,6 +86,8 @@ While you are in another window, a notification says that an agent is done, need
 | | `pgup`, `pgdown` | Scroll a tool's own CLI |
 | | the leader again | Send the leader key itself to a tool's own CLI |
 
+A click, a paste or going to another window takes the leader back, and the next key is an ordinary one.
+
 ## Keys in the prompt
 
 | Key | What it does |
@@ -96,6 +98,8 @@ While you are in another window, a notification says that an agent is done, need
 | PgUp, PgDn | Scroll the tile, or a long question |
 | Esc | Stop the agent. When it isn't working: take back a message that waits |
 | Ctrl+C | Empty the prompt. When it is empty: stop the agent. When it isn't working: press twice to quit |
+
+The agent gets what you typed or pasted, also tabs and joined emoji. Only escape sequences and control characters are taken out. In the prompt a tab is four spaces wide, and a hidden character shows as a code such as `\u202e`.
 
 In a tool's own CLI, all keys but the leader go to the tool, also Ctrl+C.
 
@@ -123,9 +127,10 @@ An answer is typed into the prompt and sent with Enter, so no single key can app
 | `s` | Yes, and the same again for this session without asking. The box says what that covers: for an edit by Claude, more edits and new files in that agent's folder, but not deleting or moving. For a command, only what it names. Not every question offers it |
 | a number, or your own words | Answers a question that is not about permission |
 
-- A yes only counts when all of the command or change has been on your screen. Scroll with PgDn or the wheel. A no always counts.
+- A yes only counts when all of the command or change has been on your screen. Scroll with PgDn or the wheel. A no always counts. So does an answer in your own words, but a number only when that choice has been on your screen.
 - An answer that comes within a moment of the question appearing does not count, because it was probably meant for something else. The same text counts when you press Enter again.
 - Anything else you write is a message for the agent, and waits until it is done.
+- When a question goes away before you press Enter, what you typed as its answer is not sent. Press Enter again to send it as a message.
 
 harness has questions of its own, such as whether to put changes into your folder. They open in a box over the tiles.
 
@@ -145,9 +150,9 @@ harness has questions of its own, such as whether to put changes into your folde
 | `~/.local/share/harness/to-read` | A long skill, while harness asks you about it |
 | `~/.local/share/harness/servers` | Where the shared MCP servers run. What is in it, they put there |
 | `~/.local/share/harness/antigravity-servers.json` | What harness put into Antigravity's settings |
-| `~/.local/share/harness/sessions` | Saved sessions, readable only by you. They hold your conversations. To forget one, run `harness clean` for its copies, and then delete its file. `harness sessions` shows its name. The official tools keep their own records of the same conversations |
+| `~/.local/share/harness/sessions` | Saved sessions, readable only by you. They hold your conversations. To forget one, run `harness clean` for its copies, and then delete its file. `harness sessions` shows its name. If harness can't read a file, `harness clean` leaves its copies alone until you delete the file. The official tools keep their own records of the same conversations |
 | `~/.local/share/harness/worktrees` | The agents' copies of your projects |
-| `~/.local/share/harness/sessions/ID.lock` | Shows that a window has the session open. It is empty |
+| `~/.local/share/harness/sessions/ID.lock` | How harness notices that a window has the session open. The file stays when the window closes, so finding it says nothing. Don't delete it while harness runs. `harness sessions` shows what is open |
 | `~/.local/share/harness/trusted.json` | Folders you said you trust |
 | Branches `harness/…` in your repository | One for each copy. If you have a branch called `harness`, they are `harness-copy/…` |
 | `refs/harness/base/…` in your repository | Protects the starting point of each copy, and your files as they were before each time you put changes into your folder. `harness clean` removes it with the copy |

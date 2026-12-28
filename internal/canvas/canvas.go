@@ -87,15 +87,6 @@ func (l Line) Width() int {
 	return w
 }
 
-// Text is the line without styles.
-func (l Line) Text() string {
-	var b strings.Builder
-	for _, s := range l {
-		b.WriteString(s.Text)
-	}
-	return b.String()
-}
-
 // Canvas is a grid of cells.
 type Canvas struct {
 	W, H int
@@ -235,5 +226,13 @@ func Truncate(s string, w int) string {
 	if w <= 0 {
 		return ""
 	}
-	return ansi.TruncateWc(s, w, "…")
+	if Width(s) <= w {
+		return s
+	}
+	room := w - Width("…")
+	end := strings.IndexFunc(s, func(r rune) bool {
+		room -= Width(string(r))
+		return room < 0
+	})
+	return s[:end] + "…"
 }

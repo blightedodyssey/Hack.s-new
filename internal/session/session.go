@@ -42,18 +42,25 @@ type Tile struct {
 	Tree     *worktree.Tree `json:"tree,omitempty"`
 	Log      []Entry        `json:"log,omitempty"`
 	Waiting  []string       `json:"waiting,omitempty"` // messages that were not sent yet
+
+	// Dropped says what Load has left out and why, for the person.
+	Dropped []string `json:"-"`
 }
 
 // Empty reports whether nothing was said in the tile. What harness itself
 // notes there does not count.
 func (t Tile) Empty() bool {
-	return t.ID == "" && !t.Used && len(t.Waiting) == 0 &&
+	return t.ID == "" && !t.Used && len(t.Waiting) == 0 && len(t.Dropped) == 0 &&
 		!slices.ContainsFunc(t.Log, func(e Entry) bool { return e.Kind != "notice" && e.Kind != "error" })
 }
 
-// version is the format that this harness writes. Files without a number are
-// from before there was one, and read the same.
-const version = 1
+// version is the format that this harness writes. It goes up with every change
+// to what is saved, worktree.Tree included, also when a field is only added. An
+// older harness would lose that field when it saves the session again, and with
+// a higher number it does not open the file. testdata has a session of each
+// version. Files without a number are from before there was one, and read the
+// same.
+const version = 2
 
 // Session is one window of tiles in one folder.
 type Session struct {
@@ -63,17 +70,20 @@ type Session struct {
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
 	Title   string    `json:"title,omitempty"`
+	Draft   string    `json:"draft,omitempty"` // what was in the prompt and not sent
 	Tiles   []Tile    `json:"tiles"`
 }
 
 const maxLog = 400
 
 var (
-	okID = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[a-z2-7]{4}$`)
-	// The tools get their conversation id as an argument, so it must not look
-	// like an option.
+	okID   = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[a-z2-7]{4}$`)
 	okTalk = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
 )
+
+// Resumable reports whether a tool can get this conversation id back. It is an
+// argument then, so it must not look like an option.
+func Resumable(id string) bool { return okTalk.MatchString(id) }
 
 // New starts a session for a folder.
 func New(dir string) *Session {
@@ -123,6 +133,9 @@ func (s *Session) Delete() error {
 
 // Worth reports whether there is anything in the session to come back to.
 func (s *Session) Worth() bool {
+	if s.Draft != "" {
+		return true
+	}
 	for _, t := range s.Tiles {
 		if t.Tree != nil || !t.Empty() {
 			return true
@@ -134,7 +147,8 @@ func (s *Session) Worth() bool {
 var errID = errors.New("that is not a session id")
 
 // Load reads one session. What would start a tool in another way or in another
-// place than harness does is left out: the file can have been edited.
+// place than harness does is left out, because the file can have been edited.
+// Each Tile says what that was.
 func Load(id string) (*Session, error) {
 	if !okID.MatchString(id) {
 		return nil, errID
@@ -158,10 +172,17 @@ func Load(id string) (*Session, error) {
 	s.ID = id
 	for i := range s.Tiles {
 		t := &s.Tiles[i]
-		if !okTalk.MatchString(t.ID) {
+		if t.ID != "" && !Resumable(t.ID) {
+			t.Dropped = append(t.Dropped, fmt.Sprintf("The agent may not remember what was said here, because harness can't give its tool the conversation id %q.", t.ID))
 			t.ID = ""
 		}
-		if t.Tree != nil && !t.Tree.Below(config.DataDir()) {
+		if t.Tree == nil {
+			continue
+		}
+		if at, err := t.Tree.In(config.DataDir()); err == nil {
+			t.Tree = &at
+		} else {
+			t.Dropped = append(t.Dropped, fmt.Sprintf("The copy %s is not used, because %v. Nothing in it was changed.", config.Short(t.Tree.Path), err))
 			t.Tree = nil
 		}
 	}
@@ -170,6 +191,7 @@ func Load(id string) (*Session, error) {
 
 // Bad is a session file that can't be read. Its copies can still hold work.
 type Bad struct {
+	ID   string // "" when it is the folder of all sessions
 	Path string
 	Err  error
 }
@@ -197,7 +219,7 @@ func saved() ([]string, error) {
 func List() ([]*Session, []Bad) {
 	ids, err := saved()
 	if err != nil {
-		return nil, []Bad{{folder(), err}}
+		return nil, []Bad{{"", folder(), err}}
 	}
 	var out []*Session
 	var bad []Bad
@@ -207,7 +229,7 @@ func List() ([]*Session, []Bad) {
 		case err == nil:
 			out = append(out, s)
 		case !errors.Is(err, fs.ErrNotExist): // another window has just deleted it
-			bad = append(bad, Bad{path(id), err})
+			bad = append(bad, Bad{id, path(id), err})
 		}
 	}
 	slices.SortFunc(out, func(a, b *Session) int { return b.Updated.Compare(a.Updated) })

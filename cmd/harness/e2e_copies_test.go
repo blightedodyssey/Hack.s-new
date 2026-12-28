@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
@@ -360,7 +361,7 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 		w := newWorld(t).project()
 		w.put(filepath.Join(w.home, ".local/share/harness/worktrees"), "in the way")
 		s := w.open(200, 50)
-		s.wait("The copy could not be made: ", "Enter starts it anyway")
+		s.wait("The copy could not be made: ", "Enter tries again and asks first")
 		s.leader("z")
 		s.wait("It would work directly in your folder.")
 		s.never("had a copy before")
@@ -369,9 +370,34 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 			t.Errorf("agents started in the folder without asking: %s", got)
 		}
 		s.Press("enter") // the person can still say yes
+		s.wait("Let Claude work directly in your folder?")
+		s.answer("2")
 		s.wait("Claude works directly in ~/code/my-app")
 		s.quit()
 	})
+}
+
+// A program that git starts can want to ask something, such as ssh when git-lfs
+// has to fetch a file. There is nobody to ask, so what it says then is the
+// reason why there is no copy.
+func TestGitDoesNotAskInTheWindow(t *testing.T) {
+	w := newWorld(t, "GIT_CONFIG_NOSYSTEM=1")
+	w.put(filepath.Join(w.app, ".gitattributes"), "*.big filter=lfs\n")
+	w.put(filepath.Join(w.app, "a.big"), "x\n")
+	w.project()
+	ssh := filepath.Join(w.home, "ssh")
+	w.put(ssh, "printf 'Enter passphrase: ' > /dev/tty && read x < /dev/tty && exec cat\necho 'Permission denied (publickey).' >&2\nexit 1\n")
+	w.git(w.app, "config", "filter.lfs.clean", "cat")
+	w.git(w.app, "config", "filter.lfs.smudge", "sh "+ssh)
+	w.git(w.app, "config", "filter.lfs.required", "true")
+	s := w.open(200, 50, ".")
+	s.wait("Enter tries again and asks first")
+	s.leader("z")
+	s.wait("The copy could not be made: "+ssh, "Permission denied (publickey).")
+	if strings.Contains(w.output(), "Enter passphrase") {
+		t.Error("the question is in the window")
+	}
+	s.quit()
 }
 
 // A session that is opened again where no copies can be made does not let
@@ -412,6 +438,66 @@ func (w *world) wrapGit(line string) {
 	dir := filepath.Join(w.home, "wrapped")
 	w.program(filepath.Join(dir, "git"), line+"\nPATH=${PATH#*:} exec git \"$@\"")
 	w.first(dir)
+}
+
+// When there is no copy for one agent, the others work in theirs.
+func TestOneCopyCannotBeMade(t *testing.T) {
+	w := newWorld(t).project()
+	w.wrapGit("case \"$*\" in *'worktree add'*/claude\\ /*) echo 'fatal: the disk is full' >&2; exit 128;; esac")
+	s := w.open(200, 50, ".")
+	s.wait("ready", "Enter tries again and asks first")
+	s.leader("2")
+	s.say("write b.txt")
+	s.wait("I wrote b.txt", "1 file not in your folder yet")
+	s.leader("1")
+	s.leader("z")
+	s.wait("The copy could not be made: fatal: the disk is full. It would work directly in your folder.")
+	s.quit()
+}
+
+// What an agent runs in a container can leave files of another user. They stay
+// when the copy is deleted, and that is all there is to say about them. Here a
+// disk is in the copy, which even root can't delete.
+func TestFilesThatCannotBeDeleted(t *testing.T) {
+	w := newWorld(t).project()
+	s := w.open(200, 50, ".")
+	s.wait("ready", where)
+	s.say("write mine.txt")
+	s.wait("I wrote mine.txt")
+	s.quit()
+	if err := os.MkdirAll(filepath.Join(w.copyOf("claude"), "node_modules", "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	disks, all := filepath.Join(w.home, "disks"), "PATH='"+os.Getenv("PATH")+"' "
+	w.program(disks, "for d in $("+all+"find \"$HOME/.local/share/harness/worktrees\" -path '*/node_modules/x'); do "+all+"mount -t tmpfs tmpfs \"$d\" || exit; done\nexec "+w.binary+" \"$@\"")
+	w.binary = filepath.Join(w.home, "with-disks")
+	w.program(w.binary, "exec \"$("+all+"command -v unshare)\" --user --map-root-user --mount "+disks+" \"$@\"")
+	if out := w.command("version"); !strings.HasPrefix(out, "harness") {
+		testkit.Skip(t, "this system does not allow a disk of one's own: %s", out)
+	}
+	s = w.run(200, 50, "resume")
+	s.wait("ready", "1 file not in your folder yet")
+	s.leader("k")
+	s.wait("Put 1 file there")
+	s.answer("2")
+	s.wait("Put 1 file into ~/code/my-app")
+	s.leader("q")
+	said := "Some files of a deleted copy can't be deleted (device or resource busy). Nothing in them is needed any more: ~/.local/share/harness/worktrees/my-app-"
+	out := s.ended()
+	w.contains("quit", out, said, "harness resume ")
+	w.contains("clean", w.command("clean"), said)
+	if strings.Contains(out, "was kept") || w.branches() != "" {
+		t.Errorf("the copy is still there: %s", out)
+	}
+	s = w.run(200, 50, "resume")
+	s.wait("ready", where)
+	s.never("Enter tries again and asks first")
+	s.quit()
+	w.binary = binary
+	w.contains("clean without the disk", w.command("clean"), "Nothing is left over")
+	if left, _ := filepath.Glob(filepath.Join(w.home, ".local/share/harness/worktrees/*")); len(left) != 0 {
+		t.Errorf("left: %v", left)
+	}
 }
 
 // Everything that is made for a session is found again by clean, also when
@@ -474,7 +560,7 @@ func TestCleanDeletesWhatWasShown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	copy, err := worktree.Create(w.app, base, w.home, "20261227-120000-abcd", "claude")
+	copy, err := worktree.Planned(w.app, base, w.home, "20261227-120000-abcd", "claude").Create()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -488,6 +574,26 @@ func TestCleanDeletesWhatWasShown(t *testing.T) {
 	out.Reset()
 	if !tidy(in, &out, copy, "about") || w.exists(copy.Path) || !strings.Contains(out.String(), "A late.txt") {
 		t.Errorf("%s", out.String())
+	}
+}
+
+// An answer that was typed before the question was there does not count.
+func TestCleanTakesNoEarlyAnswer(t *testing.T) {
+	w := newWorld(t).project()
+	s := w.open(200, 50, ".")
+	s.wait("ready", "Each agent")
+	w.put(filepath.Join(w.copyOf("claude"), "one.txt"), "work\n")
+	w.put(filepath.Join(w.copyOf("chatgpt"), "two.txt"), "work\n")
+	s.quit()
+	s = w.run(200, 50, "clean")
+	s.wait("Delete this work for good? [y/N]")
+	s.Paste("y\ny\n") // both at once
+	s.wait("Deleted: ", "one.txt", "two.txt")
+	s.Type("n")
+	s.Press("enter")
+	s.ended()
+	if got := w.copies(); len(got) != 1 {
+		t.Errorf("left: %v\n%s", got, s.Text())
 	}
 }
 

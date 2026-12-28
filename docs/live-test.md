@@ -6,14 +6,35 @@ It starts with what is known to be missing or weak. Then come installing, a test
 
 ## Known problems
 
-(filled in after the audit)
+**Never tried so far**
+
+- Any real account. Every test uses stand-ins, or the real Claude Code and Codex with a small model inside the test.
+- The real Antigravity CLI. Its tile has only been tried with a stand-in and with other programs that fill the screen.
+- Your laptop, Omarchy and Alacritty: the size of the text, the menu entry, the shortcut and the drag to copy.
+- ChatGPT's own CLI with a conversation from the built-in view. It needs a signed-in account.
+- A power cut while harness writes. A program that is killed at that moment was tried.
+
+**Work that can get lost or stay behind**
+
+- The folders `build`, `out`, `dist` and `.cache` in a copy are deleted with it without a question when git ignores them. The other ignored files are asked about.
+- Nothing mentions what an agent put into `git stash`. It is in your own `git stash list`.
+- Commits that an agent replaced itself, by amending or with a rebase, are not noticed when its copy is deleted.
+- What an agent puts into a submodule is named, but stays in the copy.
+- Saved sessions in which something was said or written are only removed when you delete their files.
+
+**Weak spots**
+
+- When harness itself was killed, it finds what an agent had started by a mark in the program's environment. A few servers hide theirs, such as Redis, PostgreSQL and nginx. These go on running then.
+- Codex can't end a command that it left running. To end one, harness starts Codex again with the same conversation.
+- There is one tile for each agent. Two Claude tiles in one window are not possible.
+- harness depends on the way the official tools talk to it. An update of one of them can break its tile. `HARNESS_REAL_TOOLS`, below, shows that without an account.
 
 ## Install
 
 In the folder where you keep the project, such as `~/.agentop/harness`:
 
 ```
-git clone https://github.com/blightedodyssey/hack.s ~/.agentop/harness
+git clone https://github.com/blightedodyssey/Hack.s-new ~/.agentop/harness
 cd ~/.agentop/harness
 go test ./...
 go build -o ~/.local/bin/harness ./cmd/harness
@@ -57,7 +78,7 @@ Use a small project you could lose, with git and something not committed in it. 
 | Change the same line yourself, then `Ctrl+]` `k` | Nothing is written. It says which file, where the agent's version is, and how to go on |
 | `Ctrl+]` `u` | The agent gets a fresh copy, after a question if that deletes work |
 | `harness clean` and `harness resume` in a second window | Both leave the open session alone |
-| `Ctrl+]` `q`, then `harness resume` | The same conversations are back |
+| `Ctrl+]` `q`, then `harness resume` | The same conversations are back. A half-written message is in the prompt again |
 | `Ctrl+]` `m` and `o` | Choose a model. Switch between asking first and auto |
 | `harness skills starter`, then ask each agent to run the project's tests | You see all of each skill before you say yes. The agents use the script, and show only what failed. With Antigravity this was never tried |
 | Add a line to `~/.agents/skills/write-a-shared-skill/SKILL.md`, then open harness | Before any agent starts, it says that the skill was changed, names both ways out and asks |

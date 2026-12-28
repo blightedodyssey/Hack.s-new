@@ -74,6 +74,21 @@ func TestProgramsOfTheAgentDoNotRun(t *testing.T) {
 			t.Errorf("the change did not arrive in %s", to)
 		}
 	}
+	// Making the copy again when nothing but its branch is left.
+	commitAll(t, tr.Path)
+	_ = os.RemoveAll(tr.Path)
+	run(t, root, "worktree", "prune")
+	_ = os.Remove(mark) // the agent's own git runs it
+	if err := tr.Again(); err != nil {
+		t.Fatal(err)
+	}
+	touch(t, tr.Path)
+	if now := changes(t, tr); list(now.Files) != list(c.Files) {
+		t.Errorf("made again, the copy has %v, not %v", now.Files, c.Files)
+	}
+	if ran := get(t, "/", mark); ran != "" {
+		t.Errorf("while the copy was made again, the agent's program ran in %s", ran)
+	}
 }
 
 // Since version 2.54, git also has hooks in its settings. An older one never

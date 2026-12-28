@@ -43,7 +43,7 @@ func copies(t *testing.T, w, h, n int) *bench {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tr, err := worktree.Create(b.dir, base, config.DataDir(), b.sess.ID, p.Key)
+		tr, err := worktree.Planned(b.dir, base, config.DataDir(), b.sess.ID, p.Key).Create()
 		if err != nil {
 			t.Fatal(err)
 		}

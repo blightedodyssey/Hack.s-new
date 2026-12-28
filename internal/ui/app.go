@@ -24,6 +24,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/theme"
+	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
 // Options open a window.
@@ -56,8 +57,11 @@ type App struct {
 	leader  bool
 	edit    editor
 	begun   time.Time        // when the text in the prompt was begun
+	replyTo *ask             // what that text answers, or nil for a message
+	oldText bool             // that text is from before the session was opened again
 	clock   func() time.Time // for what tests have to set
 	after   func(time.Duration, func() tea.Msg) tea.Cmd
+	putIn   func(dir string, c worktree.Change) error
 	ctrlC   time.Time
 	dialog  *dialog
 	flashed time.Time
@@ -72,7 +76,7 @@ type App struct {
 	view      tea.View
 	last      *canvas.Canvas
 	sel       selection
-	picking   bool // the mouse button that chose a tile is still down
+	picking   bool // the mouse button that chose a tile or an answer is still down
 
 	sess    *session.Session
 	held    *session.Held
@@ -97,7 +101,7 @@ type (
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
-	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after}
+	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Put}
 	var removed []string
 	a.env, removed = agents.Env(o.Config.UseAPIKeys)
 	if len(removed) > 0 {
@@ -136,11 +140,13 @@ func (a *App) restore() {
 		if i < 0 {
 			a.others = append(a.others, t)
 			a.opt.Notices = append(a.opt.Notices, "This session also has a tile for "+textsafe.Line(t.Provider)+", which this version does not know. It is kept, but not shown.")
+			a.dropped(t.Provider, t)
 			continue
 		}
 		p := a.panes[i]
 		p.id, p.used, p.latest = t.ID, t.Used, t.Used && t.ID == ""
 		p.cli = p.Start == nil || t.View == "cli"
+		a.dropped(p.Name, t)
 		if t.Model != "" {
 			p.want, p.model = t.Model, t.Model
 		}
@@ -161,8 +167,17 @@ func (a *App) restore() {
 			p.queue = append(p.queue, message{shown: text, text: text})
 		}
 	}
+	a.edit.Set(a.sess.Draft)
+	a.oldText = a.sess.Draft != ""
 	for _, p := range a.panes {
 		a.unqueue(p)
+	}
+}
+
+// dropped says what of a tile could not be put back.
+func (a *App) dropped(name string, t session.Tile) {
+	for _, d := range t.Dropped {
+		a.opt.Notices = append(a.opt.Notices, textsafe.Line(name+": "+d))
 	}
 }
 
@@ -419,11 +434,10 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		} else {
 			m.p.say(m.text)
 		}
-	case modeMsg:
-		m.p.chosen = ""
-		m.p.fail("The mode did not change: " + m.err.Error())
-	case modelMsg:
-		m.p.refused("", m.err.Error())
+	case notGivenMsg:
+		return a.onNotGiven(m)
+	case refusedMsg:
+		a.onRefused(m)
 	case changesMsg:
 		a.onChanges(m)
 	case keptMsg:
@@ -480,7 +494,7 @@ func (a *App) roomForOne() bool {
 // or lost it.
 func (a *App) setFocus(window bool, i int) {
 	was := a.pane()
-	a.focused, a.focus = window, i
+	a.focused, a.focus, a.leader = window, i, false
 	now := a.pane()
 	if was != now && was.tile != nil {
 		was.tile.Focus(false)

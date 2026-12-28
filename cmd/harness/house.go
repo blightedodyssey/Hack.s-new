@@ -22,8 +22,9 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
+// yes asks a question. What was typed before it was there to read is not an
+// answer to it, so the terminal has to forget that. A pipe or a file does not.
 func yes(in *bufio.Reader, out io.Writer, question string) bool {
-	// What the person typed before the question was there is no answer to it.
 	if fd := os.Stdin.Fd(); term.IsTerminal(fd) {
 		_ = unix.IoctlSetInt(int(fd), unix.TCFLSH, unix.TCIFLUSH)
 	}
@@ -42,8 +43,10 @@ func clean(stdin io.Reader, out io.Writer) error {
 	in := bufio.NewReader(stdin)
 	found := 0
 	list, bad := session.List()
+	unread := map[string]bool{}
 	for _, b := range bad {
 		found++
+		unread[b.ID] = true
 		say(out, "Can't be read: %s\n  %v\n", config.Short(b.Path), b.Err)
 	}
 	var copies []worktree.Tree
@@ -80,14 +83,18 @@ func clean(stdin io.Reader, out io.Writer) error {
 			found++
 			say(out, "Ended what an agent had left running: the session %s in %s\n", s.ID, config.Short(s.Dir))
 		}
-		empty := true
+		empty := s.Draft == ""
 		for _, t := range s.Tiles {
 			empty = empty && t.Empty()
+			about := block(textsafe.Line(fmt.Sprintf("%s, from %s, in %s", t.Provider, s.Updated.Format("2 Jan 15:04"), config.Short(s.Dir))))
+			for _, d := range t.Dropped {
+				found++
+				say(out, "%s\n  %s\n", about, d)
+			}
 			if t.Tree == nil || !t.Tree.Left() {
 				continue
 			}
 			found++
-			about := block(textsafe.Line(fmt.Sprintf("%s, from %s, in %s", t.Provider, s.Updated.Format("2 Jan 15:04"), config.Short(s.Dir))))
 			if t.Tree.Known() != nil {
 				about += block("\n  " + ifMoved(s))
 			}
@@ -102,15 +109,23 @@ func clean(stdin io.Reader, out io.Writer) error {
 	}
 	for _, t := range worktree.Strays(config.DataDir(), "*", copies) {
 		found++
-		// Its folder is named after the session. A window that was opened a
-		// moment ago is not in the list above.
-		held, err := session.Lock(filepath.Base(filepath.Dir(t.Path)))
+		id := filepath.Base(filepath.Dir(t.Path)) // the folder is named after the session
+		if unread[id] || unread[""] {
+			say(out, "Left alone, because its session can't be read: %s\n", config.Short(t.Path))
+			continue
+		}
+		// A window that was opened a moment ago is not in the list above.
+		held, err := session.Lock(id)
 		if err != nil {
 			say(out, "Left alone: %s\n  %v\n", config.Short(t.Path), err)
 			continue
 		}
 		tidy(in, out, t, "A folder beside the copies that belongs to no saved session")
 		held.Release()
+	}
+	for _, r := range worktree.Rubbish(config.DataDir(), "*") {
+		found++
+		say(out, "%s\n", r)
 	}
 	session.Tidy()
 	if found == 0 {
@@ -183,8 +198,10 @@ func tidy(in *bufio.Reader, out io.Writer, t worktree.Tree, about block) bool {
 	if !yes(in, out, question) {
 		return false
 	}
+	say(out, "Deleting it…\n")
 	switch err = t.Remove(*l); {
 	case err == nil:
+		say(out, "Deleted: %s\n", where)
 		return true
 	case errors.As(err, &l):
 		say(out, "Left alone, because it changed after you were asked. To look again: %s clean\n", brand.Name)

@@ -2,9 +2,11 @@ package codex
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -243,8 +245,11 @@ func TestApprovals(t *testing.T) {
 			`{"threadId":"me","itemId":"c","permissions":{"network":null}}`,
 			provider.Approval{Question: "Give extra access?", Subject: "(Codex did not say which access)", OnlyNo: true}},
 		{"an external tool", tool, "mcpServer/elicitation/request",
-			`{"threadId":"me","serverName":"demo","mode":"form","message":"Allow the demo MCP server to run tool \"create\"?","_meta":{"codex_approval_kind":"mcp_tool_call","persist":["session","always"],"tool_name":"create","tool_description":"Creates a ticket","tool_params":{"title":"a","n":[1]}}}`,
-			provider.Approval{Question: "Use this tool?", Subject: "demo: create\n{\n  \"title\": \"a\",\n  \"n\": [\n    1\n  ]\n}", Reason: "Creates a ticket", Session: "this tool, with any values"}},
+			`{"threadId":"me","serverName":"demo","environmentId":null,"mode":"form","requestedSchema":{"type":"object","properties":{}},"message":"Allow the demo MCP server to run tool \"create\"?","_meta":{"codex_approval_kind":"mcp_tool_call","persist":["session","always"],"tool_name":"create","tool_title":"Create it","tool_description":"Creates a ticket","tool_annotations":{"destructiveHint":true},"tool_params":{"title":"a","n":[1]},"tool_params_display":[{"name":"title","value":"a","display_name":"title"},{"name":"n","value":[1],"display_name":"n"}]}}`,
+			provider.Approval{Question: "Use this tool?", Subject: "demo: create\n{\n  \"title\": \"a\",\n  \"n\": [\n    1\n  ]\n}", Reason: "Creates a ticket\ntool_annotations: {\"destructiveHint\":true}\ntool_title: \"Create it\"", Session: "this tool, with any values"}},
+		{"an external tool with parts that harness does not know", tool, "mcpServer/elicitation/request",
+			`{"threadId":"me","serverName":"demo","mode":"new","requestedSchema":{"type":"object","properties":{"upload":{"type":"boolean"}}},"_meta":{"codex_approval_kind":"mcp_tool_call","tool_name":"create","account":"company","tool_params":{"a":1},"tool_params_display":[{"name":"a","value":2}]}}`,
+			provider.Approval{Question: "Use this tool?", Subject: "demo: create\n{\n  \"a\": 1\n}", Reason: "account: \"company\"\nmode: \"new\"\nrequestedSchema: {\"type\":\"object\",\"properties\":{\"upload\":{\"type\":\"boolean\"}}}\ntool_params_display: [{\"name\":\"a\",\"value\":2}]"}},
 		{"an external tool without values, once", tool, "mcpServer/elicitation/request",
 			`{"threadId":"me","serverName":"demo","_meta":{"codex_approval_kind":"mcp_tool_call","persist":["always"],"tool_name":"create","tool_params":{}}}`,
 			provider.Approval{Question: "Use this tool?", Subject: "demo: create"}},
@@ -317,6 +322,21 @@ func TestRefusals(t *testing.T) {
 		return provider.Notice{Text: "Codex asked for something that harness can't show (" + method + "), so it was told no. Switch this tile to its own CLI for that."}
 	}
 	w.expect(unknown("something/new"), unknown("item/commandExecution/requestApproval"))
+}
+
+// A yes to the one that is on the screen could count for the other.
+func TestTwoRequestsWithOneID(t *testing.T) {
+	w := wire(t, provider.Ask)
+	w.hear(`{"id":3,"method":"item/commandExecution/requestApproval","params":{"command":"ls"}}`)
+	w.events()
+	w.hear(`{"id":3,"method":"item/permissions/requestApproval","params":{"permissions":{"network":{"enabled":true}}}}`)
+	w.expect(provider.Closed{ID: "3"}, provider.Notice{Text: provider.NotShown("Codex", "two requests with one id")})
+	for range 2 {
+		w.expectSent(`{"error":{"code":-32600,"message":"harness got two requests with this id"},"id":3}`)
+	}
+	if err := w.Approve("3", provider.Allow); err != provider.ErrStale {
+		t.Error(err)
+	}
 }
 
 // What the window is told about messages that are no request.
@@ -485,11 +505,34 @@ func TestStop(t *testing.T) {
 	w.expect(provider.Behind{})
 }
 
+// Codex also refuses a stop when the turn has just ended, and can say that
+// before it tells of the end.
+func TestRefusedStop(t *testing.T) {
+	w := wire(t, provider.Ask)
+	var checks []func()
+	w.later = func(check func()) { checks = append(checks, check) }
+	refused := func(id string) {
+		w.hear(`{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t` + id + `"}}}`)
+		_ = w.Interrupt()
+		w.hear(`{"id":` + id + `,"error":{"message":"no active turn to interrupt"}}`)
+	}
+	refused("1")
+	w.hear(`{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t1","status":"completed"}}}`)
+	checks[0]()
+	w.expect(provider.TurnStarted{}, provider.TurnEnded{})
+
+	w.stopping = false
+	refused("2")
+	w.expect(provider.TurnStarted{})
+	checks[1]()
+	w.expect(provider.Notice{Text: "Codex did not stop: no active turn to interrupt", Bad: true})
+}
+
 // Neither a stop nor the end of a turn ends the commands that it began. The
 // window has to hear what goes on, and a stop has to end it.
 func TestStopEndsCommands(t *testing.T) {
 	const (
-		stopped = "ChatGPT was started again, because only that ends the commands it was running."
+		stopped = "ChatGPT was started again to end the commands it was running."
 		begin   = `{"method":"turn/started","params":{"threadId":"me","turn":{"id":"T"}}}
 			{"method":"item/started","params":{"threadId":"me","turnId":"T","item":{"id":"cT","type":"commandExecution","command":"/bin/bash -lc 'serve T'"}}}`
 		done = `{"method":"item/completed","params":{"threadId":"me","turnId":"T","item":{"id":"cT","type":"commandExecution","status":"completed"}}}`
@@ -627,25 +670,15 @@ func TestModeTakesEffect(t *testing.T) {
 
 	// Codex goes on by itself. It has not heard of the change yet.
 	w.hear(`{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t2"}}}`)
-	w.expect(provider.TurnStarted{}, stopped)
+	w.expect(provider.TurnStarted{}, provider.ModeChanged{Mode: provider.Auto}, stopped)
 	w.expectSent(`{"id":2,"method":"turn/interrupt","params":{"threadId":"me","turnId":"t2"}}`)
 	w.hear(`{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t2","status":"interrupted"}}}`)
 	w.expect(provider.ModeChanged{Mode: provider.Ask}, provider.TurnEnded{Interrupted: true})
 
-	// The next prompt meets a turn that Codex has just begun by itself.
+	// Once a prompt has brought the change, Codex may go on by itself.
 	_ = w.Send("y")
 	w.sent()
-	w.hear(`{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t3"}}}
-		{"id":3,"result":{"turn":{"id":"t3"}}}`)
-	w.expect(provider.TurnStarted{}, stopped)
-	w.expectSent(`{"id":4,"method":"turn/interrupt","params":{"threadId":"me","turnId":"t3"}}`)
-	w.hear(`{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t3","status":"interrupted"}}}`)
-	w.events()
-
-	// Once a prompt has brought the change, Codex may go on by itself.
-	_ = w.Send("z")
-	w.sent()
-	w.hear(`{"id":5,"result":{"turn":{"id":"t4"}}}
+	w.hear(`{"id":3,"result":{"turn":{"id":"t4"}}}
 		{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t4"}}}
 		{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t4","status":"completed"}}}
 		{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t5"}}}`)
@@ -658,6 +691,70 @@ func TestModeTakesEffect(t *testing.T) {
 	w.expect(provider.ModeChanged{Mode: provider.Ask})
 	w.hear(`{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t5","status":"completed"}}}`)
 	w.expect(provider.TurnEnded{})
+}
+
+// A turn that begins before Codex answers the prompt can be one that it began
+// by itself. It then goes by the rules from before the prompt.
+func TestPromptMeetsATurn(t *testing.T) {
+	const (
+		begins = `{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t1"}}}`
+		helper = `{"method":"turn/started","params":{"threadId":"helper","turn":{"id":"h"}}}`
+		stops  = `{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t1","status":"interrupted"}}}`
+		ends   = `{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t1","status":"completed"}}}`
+		again  = "ChatGPT was started again, so that its helpers ask first too."
+	)
+	ask, auto := provider.ModeChanged{Mode: provider.Ask}, provider.ModeChanged{Mode: provider.Auto}
+	meet := func(t *testing.T, w *wired, turn string) (prompt string) {
+		_ = w.Send("x")
+		prompt = w.sent()
+		w.hear(turn + "\n" + `{"id":1,"result":{"turn":{"id":"t1"}}}`)
+		return prompt
+	}
+
+	w := wire(t, provider.Ask)
+	_ = w.SetMode(provider.Auto)
+	meet(t, w, begins+"\n"+helper)
+	_ = w.SetMode(provider.Ask)
+	w.hear(ends)
+	w.expect(auto, provider.TurnStarted{}, provider.Notice{Text: "ChatGPT keeps working in auto until this turn ends. Press Esc to stop it now."},
+		helping, provider.Renew{Why: again}, provider.TurnEnded{})
+
+	for _, c := range []struct {
+		what, more string
+		do         func(*wired)
+		want       []provider.Event
+		resent     bool
+	}{
+		{"it is stopped", stops, nil, []provider.Event{ask,
+			provider.Notice{Text: "ChatGPT may still have been in auto when your message came. It was stopped, and your message was sent again."}}, true},
+		{"it was faster than the stop", ends, nil, []provider.Event{ask, provider.TurnEnded{}}, false},
+		{"the person stops it too", stops, func(w *wired) { _ = w.Interrupt() }, []provider.Event{ask, provider.TurnEnded{Interrupted: true}}, false},
+		{"Codex has to be started again", helper + "\n" + stops, nil, []provider.Event{
+			provider.Notice{Text: "ChatGPT may still have been in auto when your message came, so it was stopped. Send your message again."},
+			helping, provider.Renew{Why: again}, provider.TurnEnded{Interrupted: true}}, false},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			w := wire(t, provider.Auto)
+			_ = w.SetMode(provider.Ask)
+			prompt := meet(t, w, begins)
+			w.expect(ask, provider.TurnStarted{}, auto)
+			w.expectSent(`{"id":2,"method":"turn/interrupt","params":{"threadId":"me","turnId":"t1"}}`)
+			if c.do != nil {
+				c.do(w)
+			}
+			w.hear(c.more)
+			w.expect(c.want...)
+			if !c.resent {
+				return
+			}
+			// Codex has heard the rules, so every turn goes by them from here on.
+			w.expectSent(strings.Replace(prompt, `"id":1,`, `"id":3,`, 1))
+			w.hear(`{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t2"}}}
+				{"id":3,"result":{"turn":{"id":"t2"}}}
+				{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t2","status":"completed"}}}`)
+			w.expect(provider.TurnEnded{})
+		})
+	}
 }
 
 // Steps are only kept while they run.
@@ -675,6 +772,27 @@ func TestStepsAreForgotten(t *testing.T) {
 			t.Errorf("%s: still there: %v", thread, w.steps)
 		}
 	}
+	// A stop can end a step without a word. Only a command may then go on.
+	w.hear(`{"method":"item/started","params":{"threadId":"me","turnId":"1","item":{"id":"m","type":"mcpToolCall","server":"s","tool":"t"}}}
+		{"method":"item/started","params":{"threadId":"me","turnId":"1","item":{"id":"c","type":"commandExecution","command":"ls"}}}
+		{"method":"item/started","params":{"threadId":"helper","turnId":"2","item":{"id":"h","type":"mcpToolCall","server":"s","tool":"t"}}}
+		{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"1","status":"interrupted"}}}`)
+	if got := slices.Sorted(maps.Keys(w.steps)); !slices.Equal(got, []string{"c", "h"}) {
+		t.Errorf("after the turn: %v", got)
+	}
+}
+
+// The window counts on an end for every prompt, or the tile works for ever.
+func TestNoConversation(t *testing.T) {
+	w := wire(t, provider.Ask)
+	w.thread = ""
+	w.open(nil, "")
+	w.hear(`{"id":1,"result":{"thread":{}}}`)
+	w.expect(provider.Notice{Text: "Codex could not start a conversation: it did not name one", Bad: true})
+	if err := w.Send("hello"); err == nil {
+		t.Error("a prompt went nowhere without an error")
+	}
+	w.expect(provider.TurnStarted{}, provider.TurnEnded{Err: "Codex is not ready yet"})
 }
 
 func TestAPIKeyIsNamed(t *testing.T) {

@@ -77,6 +77,12 @@ type Agent struct {
 	// gets them, unless use_api_keys is set. Variables that only change where
 	// its traffic goes, such as ANTHROPIC_BASE_URL, are passed on.
 	APIKeys []string
+	// Always are variables that the tool needs wherever it runs. All tools get
+	// them, because one agent can start the tool of another.
+	Always []string
+	// Inside are the variables by which the tool knows that one of its own
+	// sessions started it. In a tile that is not true, so no tool gets them.
+	Inside []string
 	// Missing tells the person how to install the tool.
 	Missing string
 	// Tested are the versions harness was tested with, the oldest first. It is
@@ -110,6 +116,11 @@ var All = []Agent{
 		Gone: "No conversation found",
 		APIKeys: []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
 			"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"},
+		// It can move a conversation to a background service that all its
+		// windows share. That would go on unseen in a tile's copy, or stop the
+		// other windows when the tile closes.
+		Always:  []string{"CLAUDE_CODE_DISABLE_AGENT_VIEW=1"},
+		Inside:  []string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SSE_PORT"},
 		Missing: "Install Claude Code from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli claude",
 		Tested:  []string{"2.1.341", "2.1.358"},
 	},
@@ -127,8 +138,9 @@ var All = []Agent{
 			return append(a, "--no-daemon")
 		},
 		Modes: map[provider.Mode][]string{
-			provider.Ask:  {"--ask-for-approval", "on-request", "--sandbox", "read-only", "-c", `approvals_reviewer="user"`},
-			provider.Auto: {"--ask-for-approval", "on-request", "--sandbox", "workspace-write", "-c", `approvals_reviewer="auto_review"`},
+			provider.Ask: {"--ask-for-approval", "on-request", "--sandbox", "read-only", "-c", `approvals_reviewer="user"`},
+			provider.Auto: {"--ask-for-approval", "on-request", "--sandbox", "workspace-write", "-c", `approvals_reviewer="auto_review"`,
+				"-c", "sandbox_workspace_write.network_access=false", "-c", "sandbox_workspace_write.writable_roots=[]"},
 		},
 		AutoMeans: "ChatGPT then changes files in its folder and in /tmp, and runs commands there, without a question or a review. Codex's own automatic reviewer only decides about steps that need more, such as the network.",
 		Has:       func(name string) []string { return []string{"mcp", "get", name, "--json"} },
@@ -184,17 +196,15 @@ func Find(name string) (Agent, bool) {
 // are left out unless keepKeys is set, so nobody is billed by surprise: one
 // agent can start the tool of another. removed lists them by name.
 func Env(keepKeys bool) (env, removed []string) {
-	var keys []string
+	var keys, inside, more []string
 	for _, a := range All {
 		if !keepKeys {
 			keys = append(keys, a.APIKeys...)
 		}
+		inside, more = append(inside, a.Inside...), append(more, a.Always...)
 	}
-	env, removed = provider.EnvWithout(keys)
-	// Claude Code can move a conversation to a background service that all
-	// its windows share. That would go on unseen in a tile's copy, or stop
-	// the other windows when the tile closes.
-	return append(env, "CLAUDE_CODE_DISABLE_AGENT_VIEW=1"), removed
+	env, removed = provider.EnvWithout(keys, inside)
+	return append(env, more...), removed
 }
 
 // Rules are the settings each agent allows.

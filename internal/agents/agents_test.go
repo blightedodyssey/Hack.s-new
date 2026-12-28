@@ -138,6 +138,24 @@ func TestSharedServersInTheOwnCLI(t *testing.T) {
 	}
 }
 
+// A tool that finds these believes that one of its own sessions started it.
+func TestATileIsNoSession(t *testing.T) {
+	for _, a := range All {
+		for _, k := range a.Inside {
+			t.Setenv(k, "1")
+		}
+	}
+	t.Setenv("CLAUDECODE", "1") // the best known one
+	env, removed := Env(false)
+	for _, a := range All {
+		for _, k := range append(a.Inside, "CLAUDECODE") {
+			if slices.Contains(env, k+"=1") || slices.Contains(removed, k) {
+				t.Errorf("the tools get %s, or the person is told about it like about a key", k)
+			}
+		}
+	}
+}
+
 func TestNobodyIsBilledBySurprise(t *testing.T) {
 	keys := []string{
 		"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",

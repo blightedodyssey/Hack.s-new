@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -166,8 +167,98 @@ func TestAnotherProjectInItsPlace(t *testing.T) {
 	w.contains("resume", w.command("resume", id, w.app), "the project of this session is still there", "~/code/my-app-old")
 }
 
-// Somebody deleted the folder of a copy. What the agent committed comes back,
-// and the other agents don't wait for it.
+// The person moved harness's folder to a disk with more room and left a link.
+// The copies are still those of the session, and new ones work as before.
+func TestDataFolderBehindALink(t *testing.T) {
+	w := newWorld(t).project()
+	s := w.open(200, 50, ".")
+	s.wait("ready", where)
+	s.say("write mine.txt")
+	s.wait("I wrote mine.txt")
+	s.quit()
+	data, big := filepath.Join(w.home, ".local/share/harness"), filepath.Join(w.home, "big")
+	if err := errors.Join(os.Rename(data, big), os.Symlink(big, data)); err != nil {
+		t.Fatal(err)
+	}
+	if out := w.commandIn("n\ny\n", "clean"); strings.Contains(out, "belongs to no saved session") || len(w.copies()) != 1 {
+		t.Errorf("clean took the copy of a session for nobody's:\n%s", out)
+	}
+	s = w.run(200, 50, "resume")
+	s.wait("ready", where, "1 file not in your folder yet")
+	w.put(filepath.Join(w.copyOf("chatgpt"), "other.txt"), "work\n")
+	s.leader("2")
+	s.leader("k")
+	s.wait("Put 1 file there")
+	s.answer("2")
+	s.wait("Put 1 file into ~/code/my-app")
+	w.is("other.txt", "work\n")
+	s.leader("q")
+	if out := s.ended(); strings.Contains(out, "made a folder itself") || len(w.copies()) != 1 {
+		t.Errorf("quit took the copy of a session for nobody's:\n%s", out)
+	}
+}
+
+// The person has another name on a new computer, and brought the home folder
+// along.
+func TestRenamedHome(t *testing.T) {
+	w := newWorld(t).project()
+	s := w.open(200, 50, ".")
+	s.wait("ready", where)
+	s.say("write mine.txt")
+	s.wait("I wrote mine.txt")
+	s.quit()
+	id := strings.Fields(w.command("sessions"))[0]
+	was := w.home
+	w.home = was + "-renamed"
+	if err := os.Rename(was, w.home); err != nil {
+		t.Fatal(err)
+	}
+	for i := range w.env {
+		w.env[i] = strings.ReplaceAll(w.env[i], was, w.home)
+	}
+	w.app, w.log = filepath.Join(w.home, "code", "my-app"), filepath.Join(w.home, "log")
+	w.contains("resume", w.command("resume", id), "harness resume "+id+" <new folder>", "The copy of claude is still here: ~/.local/share/harness/worktrees/")
+	s = w.run(200, 50, "resume", id, w.app)
+	s.wait("Do you trust this folder?")
+	s.Press("2", "enter")
+	s.wait("ready", where, "1 file not in your folder yet")
+	s.leader("k")
+	s.wait("Put 1 file there")
+	s.answer("2")
+	s.wait("Put 1 file into ~/code/my-app")
+	s.leader("q")
+	if out := s.ended(); strings.Contains(out, "made a folder itself") || len(w.copies()) != 0 {
+		t.Errorf("%v is left:\n%s", w.copies(), out)
+	}
+}
+
+// A session that a newer harness saved still has its copies, although this one
+// can't read which they are.
+func TestCleanWithASessionItCannotRead(t *testing.T) {
+	w := newWorld(t).project()
+	s := w.open(200, 50, ".")
+	s.wait("ready", where)
+	s.say("write mine.txt")
+	s.wait("I wrote mine.txt")
+	s.quit()
+	file := filepath.Join(w.home, ".local/share/harness/sessions", strings.Fields(w.command("sessions"))[0]+".json")
+	w.put(file, strings.Replace(w.read(file), `{"version":`, `{"version":9`, 1))
+	out := w.commandIn("y\ny\n", "clean")
+	w.contains("clean", out, "it was saved by a newer version of harness", "Left alone, because its session can't be read: ~/.local/share/harness/worktrees/my-app-")
+	if len(w.copies()) != 1 || strings.Contains(out, "for good") {
+		t.Errorf("%s", out)
+	}
+	// Without the session they belong to nobody.
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if out := w.commandIn("y\n", "clean"); len(w.copies()) != 0 {
+		t.Errorf("%s", out)
+	}
+}
+
+// Somebody deleted the folder of a copy. What the agent committed or staged
+// comes back, and the other agents don't wait for it.
 func TestFolderOfACopyIsDeleted(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(200, 50, ".")
@@ -176,6 +267,8 @@ func TestFolderOfACopyIsDeleted(t *testing.T) {
 	w.put(filepath.Join(at, "deep.txt"), "work\n")
 	w.git(at, "add", "-A")
 	w.git(at, "commit", "-qm", "work")
+	w.put(filepath.Join(at, "staged.txt"), "work\n")
+	w.git(at, "add", "staged.txt")
 	if err := os.RemoveAll(at); err != nil {
 		t.Fatal(err)
 	}
@@ -185,12 +278,12 @@ func TestFolderOfACopyIsDeleted(t *testing.T) {
 	s.wait("the folder of this copy is gone", branch)
 	s.Press("esc")
 	s.leader("q")
-	w.contains("quit", s.ended(), "Claude has 1 commit", "the branch "+branch+" in ~/code/my-app")
-	w.contains("clean", w.commandIn("\n", "clean"), "the branch "+branch, "Delete this work for good?")
+	w.contains("quit", s.ended(), "Claude has 1 changed file and 1 commit", "the branch "+branch+" in ~/code/my-app")
+	w.contains("clean", w.commandIn("\n", "clean"), "the branch "+branch, "A staged.txt", "commits: 1", "Delete this work for good?")
 	s = w.run(200, 50, "resume")
-	s.wait("ready", where, "The folder of Claude's copy was gone. It was made again from", "1 file not in your folder yet")
+	s.wait("ready", where, "The folder of Claude's copy was gone. It was made again from", "2 files not in your folder yet")
 	s.never("waiting for you")
-	if w.read(filepath.Join(at, "deep.txt")) != "work\n" {
+	if w.read(filepath.Join(at, "deep.txt")) != "work\n" || w.read(filepath.Join(at, "staged.txt")) != "work\n" {
 		t.Error("the work is not back")
 	}
 	s.quit()

@@ -1,8 +1,10 @@
 package session
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -57,6 +59,84 @@ func TestSaveAndLoad(t *testing.T) {
 	for _, bad := range []string{"../../etc/passwd", "", "20261227-120000-abcd/../x"} {
 		if _, err := Load(bad); err == nil {
 			t.Errorf("%q was accepted", bad)
+		}
+	}
+}
+
+// A session that was saved by an earlier harness opens with all it holds. The
+// files stay as they are when the format changes, and the new version gets one.
+func TestVersions(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	const id, root = "20261227-120000-abcd", "/home/me/code/my-app"
+	at := func(minute int) time.Time { return time.Date(2026, 12, 27, 12, minute, 0, 0, time.UTC) }
+	copies := filepath.Join(config.DataDir(), "worktrees", "my-app-1d936584", id)
+	base, first := strings.Repeat("a1", 20), strings.Repeat("b2", 20)
+	want := Session{
+		Version: 1, ID: id, Dir: root, Created: at(0), Updated: at(30), Title: "Add a greeting",
+		Tiles: []Tile{{
+			Provider: "claude", View: "built-in", ID: "0a1b2c3d-0000-4000-8000-0123456789ab", Model: "opus",
+			Tree: &worktree.Tree{Root: root, Path: copies + "/claude", Branch: "harness/" + id + "/claude", Base: base, First: first},
+			Log: []Entry{
+				{Kind: "you", Text: "Add a greeting", At: at(1)},
+				{Kind: "text", Text: "I add it to main.go.", At: at(2)},
+				{Kind: "tool", Text: "Edit main.go", Output: "Done", Diff: "+hello", State: "ok", Nested: true, At: at(3)},
+				{Kind: "error", Text: "The tool ended.", At: at(4)},
+			},
+			Waiting: []string{"Now test it", "And commit"},
+		}, {
+			Provider: "chatgpt", View: "cli", Used: true,
+			Tree: &worktree.Tree{Root: root, Path: copies + "/chatgpt", Branch: "harness-copy/" + id + "/chatgpt", Base: base},
+		}},
+	}
+	two := want
+	two.Version, two.Draft = 2, "Say it in\n\tDanish"
+	all := []Session{want, two}
+	if len(all) != version {
+		t.Fatalf("version %d has no session here", version)
+	}
+	for _, want := range all {
+		b, err := os.ReadFile(fmt.Sprintf("testdata/version%d.json", want.Version))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := config.WriteFile(path(id), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := Load(id); err != nil || !reflect.DeepEqual(got, &want) {
+			t.Errorf("version %d: %v\n%+v\nwant\n%+v", want.Version, err, got, want)
+		}
+		if want.Version != version {
+			continue
+		}
+		used := map[string]bool{}
+		fields(reflect.ValueOf(want), used)
+		for _, kind := range []any{Session{}, Tile{}, Entry{}, worktree.Tree{}} {
+			for _, f := range reflect.VisibleFields(reflect.TypeOf(kind)) {
+				if name := fmt.Sprintf("%T.%s", kind, f.Name); f.Tag.Get("json") != "-" && !used[name] {
+					t.Errorf("%s is new. It needs another version, and a session of that here", name)
+				}
+			}
+		}
+	}
+}
+
+// fields notes which fields of the structs in v hold something.
+func fields(v reflect.Value, used map[string]bool) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			fields(v.Elem(), used)
+		}
+	case reflect.Slice:
+		for i := range v.Len() {
+			fields(v.Index(i), used)
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if f := v.Field(i); !f.IsZero() {
+				used[v.Type().String()+"."+v.Type().Field(i).Name] = true
+				fields(f, used)
+			}
 		}
 	}
 }
@@ -116,7 +196,7 @@ func TestFilesThatCannotBeRead(t *testing.T) {
 	if err := good.Save(); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(path(good.ID)); !strings.HasPrefix(string(b), `{"version":1,`) {
+	if b, _ := os.ReadFile(path(good.ID)); !strings.HasPrefix(string(b), fmt.Sprintf(`{"version":%d,`, version)) {
 		t.Errorf("%s", b)
 	}
 	put := func(name, text string) {
@@ -125,7 +205,7 @@ func TestFilesThatCannotBeRead(t *testing.T) {
 		}
 	}
 	put("20250101-000000-aaaa.json", `{"dir": "/old", "tiles": [{"provider": "claude", "mode": "ask"}]}`) // before there was a number
-	put("20250101-000000-bbbb.json", `{"version": 2, "dir": {"path": "/new"}, "tiles": "others"}`)
+	put("20250101-000000-bbbb.json", fmt.Sprintf(`{"version": %d, "dir": {"path": "/new"}, "tiles": "others"}`, version+1))
 	put("20250101-000000-cccc.json", `{"dir": "/cut", "tiles": [{`)
 	put("20250101-000000-dddd.json", `null`)
 	put("20250101-000000-eeee.json", `{"dir": 5}`)
@@ -154,6 +234,7 @@ func TestFilesThatCannotBeRead(t *testing.T) {
 }
 
 // Sessions decide with which conversation and in which folder a tool starts.
+// What is left out is said.
 func TestEditedSessions(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	id := strings.Repeat("a1", 20)
@@ -161,23 +242,29 @@ func TestEditedSessions(t *testing.T) {
 	old := good // from before there was a First
 	old.First = ""
 	change := func(f func(tr *worktree.Tree)) worktree.Tree { tr := good; f(&tr); return tr }
-	for name, c := range map[string]struct {
-		tree worktree.Tree
-		want bool
-	}{
-		"as made":        {good, true},
-		"of a first one": {old, true},
-		"another folder": {change(func(tr *worktree.Tree) { tr.Path = "/home/me/private" }), false},
-		"another place":  {change(func(tr *worktree.Tree) { tr.Path = "/tmp" + strings.TrimPrefix(tr.Path, config.DataDir()) }), false},
+	below := func(dir string) worktree.Tree {
+		return change(func(tr *worktree.Tree) { tr.Path = dir + strings.TrimPrefix(tr.Path, config.DataDir()) })
+	}
+	outside := below(t.TempDir())
+	if err := os.MkdirAll(outside.Path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	no := worktree.Tree{}
+	for name, c := range map[string]struct{ tree, want worktree.Tree }{
+		"as made":              {good, good},
+		"of a first one":       {old, old},
+		"another folder":       {change(func(tr *worktree.Tree) { tr.Path = "/home/me/private" }), no},
+		"where the data was":   {below("/home/old/data"), good},
+		"still in that folder": {outside, no},
 		"a way out": {change(func(tr *worktree.Tree) {
 			tr.Path = config.DataDir() + "/worktrees/../../../x/worktrees/app/20261227-120000-abcd/claude"
-		}), false},
-		"another branch":   {change(func(tr *worktree.Tree) { tr.Branch = "main" }), false},
-		"an option":        {change(func(tr *worktree.Tree) { tr.Base = "--output=/home/me/.bashrc" }), false},
-		"an option before": {change(func(tr *worktree.Tree) { tr.First = "--output=/home/me/.bashrc" }), false},
+		}), no},
+		"another branch":   {change(func(tr *worktree.Tree) { tr.Branch = "main" }), no},
+		"an option":        {change(func(tr *worktree.Tree) { tr.Base = "--output=/home/me/.bashrc" }), no},
+		"an option before": {change(func(tr *worktree.Tree) { tr.First = "--output=/home/me/.bashrc" }), no},
 	} {
 		s := New("/home/me/app")
-		s.Tiles = []Tile{{Provider: "claude", ID: "abc", Tree: &c.tree}}
+		s.Tiles = []Tile{{Provider: "claude", Tree: &c.tree}}
 		if err := s.Save(); err != nil {
 			t.Fatal(err)
 		}
@@ -185,8 +272,12 @@ func TestEditedSessions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if tr := got.Tiles[0].Tree; (tr != nil) != c.want || c.want && *tr != c.tree {
+		tr, said := got.Tiles[0].Tree, strings.Join(got.Tiles[0].Dropped, "|")
+		if (tr != nil) != (c.want != no) || tr != nil && *tr != c.want {
 			t.Errorf("%s: %+v", name, tr)
+		}
+		if lost := strings.HasPrefix(said, "The copy "+c.tree.Path+" is not used, because "); lost != (tr == nil) || !got.Worth() {
+			t.Errorf("%s: %q", name, said)
 		}
 	}
 	for talk, want := range map[string]bool{
@@ -198,7 +289,7 @@ func TestEditedSessions(t *testing.T) {
 		if err := s.Save(); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := Load(s.ID); err != nil || (got.Tiles[0].ID == talk) != want || !want && got.Tiles[0].ID != "" || !got.Tiles[0].Used {
+		if got, err := Load(s.ID); err != nil || (got.Tiles[0].ID == talk) != want || !want && got.Tiles[0].ID != "" || !got.Tiles[0].Used || (len(got.Tiles[0].Dropped) == 0) != want {
 			t.Errorf("%q: %+v %v", talk, got, err)
 		}
 	}

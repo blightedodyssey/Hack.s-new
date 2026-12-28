@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/signal"
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/brand"
@@ -28,7 +27,7 @@ func setup(stdin io.Reader, out io.Writer) error {
 	for _, ag := range agents.All {
 		for _, f := range found {
 			if f.about == ag.Name && f.out && yes(in, out, "Sign in to "+ag.Name+" now? Its own tool does that.") {
-				if err := signIn(cfg, ag); err != nil {
+				if err := sign(cfg, "login", []string{ag.Key}); err != nil {
 					say(out, "%v\n", err)
 					well = false
 				}
@@ -45,16 +44,6 @@ func setup(stdin io.Reader, out io.Writer) error {
 		return errors.New("not every step worked, see above")
 	}
 	return nil
-}
-
-// signIn runs an agent's own sign-in. Ctrl+C there ends only that, and not
-// the setup as well.
-func signIn(cfg config.Config, ag agents.Agent) error {
-	// Not signal.Ignore, because the tool would ignore it too then.
-	pressed := make(chan os.Signal, 1)
-	signal.Notify(pressed, os.Interrupt)
-	defer signal.Stop(pressed)
-	return sign(cfg, "login", []string{ag.Key})
 }
 
 // addToOmarchy shows both changes to the person's Omarchy files, and makes each

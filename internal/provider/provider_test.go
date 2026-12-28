@@ -21,7 +21,7 @@ func TestEnv(t *testing.T) {
 	t.Setenv("CLAUDECODE", "1")
 	t.Setenv("TERM", "alacritty")
 	t.Setenv("MY_SETTING", "kept")
-	env, removed := EnvWithout([]string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "NOT_SET"})
+	env, removed := EnvWithout([]string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "NOT_SET"}, []string{"CLAUDECODE"})
 	all := strings.Join(env, "\n")
 	for _, no := range []string{"secret-value", "ALACRITTY", "CLAUDECODE", "TERM=alacritty"} {
 		if strings.Contains(all, no) {
@@ -34,7 +34,7 @@ func TestEnv(t *testing.T) {
 	if slices.Sort(removed); !slices.Equal(removed, []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY"}) {
 		t.Errorf("%v", removed)
 	}
-	if env, _ = EnvWithout(nil); !slices.Contains(env, "OPENAI_API_KEY=secret-value") {
+	if env, _ = EnvWithout(nil, nil); !slices.Contains(env, "OPENAI_API_KEY=secret-value") {
 		t.Error("use_api_keys did not keep the key")
 	}
 }
@@ -160,6 +160,76 @@ func TestClosedOutputIsTheEnd(t *testing.T) {
 	}
 }
 
+// arrived waits until a file holds all of the texts.
+func arrived(t *testing.T, file string, texts ...string) {
+	t.Helper()
+	for end := time.Now().Add(15 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		b, _ := os.ReadFile(file)
+		missing := slices.DeleteFunc(slices.Clone(texts), func(s string) bool { return strings.Contains(string(b), s) })
+		if len(missing) == 0 {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatalf("%q never arrived", missing)
+		}
+	}
+}
+
+// A tool can write while it does not read, as Node does. Then a big prompt and
+// an answer to the tool must not wait for each other, and a stop gets through.
+func TestToolThatDoesNotReadMeanwhile(t *testing.T) {
+	const script = `head -c 100 >/dev/null; echo '{"ask":1}'; head -c 300000 /dev/zero | tr '\0' x; echo; exec cat > got`
+	dir := t.TempDir()
+	p, err := StartPipe(Options{Command: "bash", Dir: dir, Env: os.Environ()}, []string{"-c", script})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	p.Listen(func(json.RawMessage) { _ = p.Write("the answer") }, func(string) {})
+	go func() {
+		_ = p.Write(strings.Repeat("y", 200_000))
+		_ = p.Write("the stop")
+	}()
+	arrived(t, filepath.Join(dir, "got"), "the answer", "the stop")
+}
+
+func TestCloseDeliversWhatWasSent(t *testing.T) {
+	p, dir, _ := run(t, `trap '' TERM; exec cat > got`)
+	big := strings.Repeat("y", 200_000)
+	if err := p.Write(big); err != nil {
+		t.Fatal(err)
+	}
+	p.Close()
+	if b, _ := os.ReadFile(filepath.Join(dir, "got")); string(b) != `"`+big+"\"\n" {
+		t.Errorf("only %d bytes arrived", len(b))
+	}
+	if err := p.Write("more"); err != ErrGone {
+		t.Errorf("a message after the end gives %v", err)
+	}
+}
+
+// A message that gets lost can be a question that nobody then answers.
+func TestTextAroundMessages(t *testing.T) {
+	const script = `printf 'hook: done{"a":1}\n{plain} text\n{"b":2}{"c":3}\n{"d":\n{"e":5}\n{"cut":'`
+	p, err := StartPipe(Options{Command: "bash", Dir: t.TempDir(), Env: os.Environ()}, []string{"-c", script})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	var got []string
+	p.Listen(func(m json.RawMessage) { got = append(got, string(m)) }, func(string) {})
+	var told []Event
+	for e := range p.Events() {
+		told = append(told, e)
+	}
+	if want := []string{`{"a":1}`, `{"b":2}`, `{"c":3}`, `{"e":5}`}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if want := []Event{Notice{Text: unreadable}}; !slices.Equal(told, want) {
+		t.Errorf("told %#v, want %#v", told, want)
+	}
+}
+
 func TestLastWordsAreKept(t *testing.T) {
 	for script, want := range map[string]string{
 		`echo "config.toml line 3: unknown variant foo" >&2; exit 2`: "config.toml line 3: unknown variant foo",
@@ -190,6 +260,7 @@ func TestPlace(t *testing.T) {
 	os.Mkdir(out, 0o755)
 	os.Symlink(out, filepath.Join(in, "link"))
 	os.Symlink(in, filepath.Join(dir, "home"))
+	t.Setenv("HOME", out)
 	for file, want := range map[string]string{
 		".":                          in,
 		"a.txt":                      "a.txt",
@@ -201,6 +272,9 @@ func TestPlace(t *testing.T) {
 		"/etc/passwd":                "/etc/passwd|outside",
 		in + "/link/x":               in + "/link/x|link",
 		in + "/sub/../../in2/file.x": dir + "/in2/file.x|outside",
+		"~/x":                        out + "/x|outside",
+		"~":                          out + "|outside",
+		in + "/~/x":                  "./~/x", // a folder that only looks like the home folder
 		"":                           "",
 	} {
 		got, remark := Place(filepath.Join(dir, "home"), file)

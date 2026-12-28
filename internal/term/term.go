@@ -29,6 +29,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/procs"
+	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
 const (
@@ -59,14 +60,13 @@ type Options struct {
 
 // Frame is one finished picture of the tool's screen.
 type Frame struct {
-	W, H         int
-	Cells        []uv.Cell
-	CurX, CurY   int
-	CursorShown  bool
-	CursorShape  tea.CursorShape
-	CursorBlink  bool
-	Scrolled     int // lines scrolled up into history
-	HistoryLines int
+	W, H        int
+	Cells       []uv.Cell
+	CurX, CurY  int
+	CursorShown bool
+	CursorShape tea.CursorShape
+	CursorBlink bool
+	Scrolled    int // lines scrolled up into history
 }
 
 // Tile is a running tool.
@@ -85,8 +85,6 @@ type Tile struct {
 	scroll   int
 	sizeW    int
 	sizeH    int
-	title    string
-	exitErr  error
 	exitCode int
 
 	// Set from emulator callbacks, which run while its lock is held.
@@ -166,10 +164,10 @@ func Start(o Options) (*Tile, error) {
 		}
 	}
 	noPictures(t.emu.Emulator)
+	shortRepeats(t.emu.Emulator)
 	t.emu.RegisterOscHandler(7501, t.reports.hear)
 	t.emu.SetCallbacks(cvt.Callbacks{
 		Bell:        func() { t.bell.Store(true) },
-		Title:       func(s string) { t.setTitle(s) },
 		EnableMode:  func(m ansi.Mode) { t.mode(m, true) },
 		DisableMode: func(m ansi.Mode) { t.mode(m, false) },
 	})
@@ -198,15 +196,21 @@ func noPictures(e *cvt.Emulator) {
 	e.RegisterCsiHandler(ansi.Command('?', 0, 'S'), func(ansi.Params) bool { return true })
 }
 
+// Eight bytes can ask for the last character 65535 times. The window waits for
+// the screen meanwhile, so a few of those would stop it for seconds. What is
+// more than a screen full only scrolls by.
+func shortRepeats(e *cvt.Emulator) {
+	e.RegisterCsiHandler('b', func(p ansi.Params) bool {
+		if full := e.Width() * e.Height(); len(p) > 0 && p[0].Param(1) > full {
+			p[0] = ansi.Param(full)
+		}
+		return false // the library does the rest
+	})
+}
+
 // The answer to "what are you" with and without sixel pictures (4). It is
 // changed on its way out, because tools rely on the order of the answers.
 var withPictures, withoutPictures = []byte("\x1b[?62;1;4;"), []byte("\x1b[?62;1;")
-
-func (t *Tile) setTitle(s string) {
-	t.mu.Lock()
-	t.title = s
-	t.mu.Unlock()
-}
 
 func (t *Tile) mode(m ansi.Mode, on bool) {
 	d, ok := m.(ansi.DECMode)
@@ -286,14 +290,13 @@ func (t *Tile) pumpOutput() {
 // would when a terminal window closes. A program that is not found can keep
 // the pseudo-terminal open, so its end is only waited for briefly.
 func (t *Tile) wait() {
-	err := t.cmd.Wait()
+	_ = t.cmd.Wait() // ExitCode says how it ended
 	t.tool.Stop(syscall.SIGHUP, nil, 0)
 	select {
 	case <-t.outDone:
 	case <-time.After(300 * time.Millisecond):
 	}
 	t.mu.Lock()
-	t.exitErr = err
 	t.exitCode = t.cmd.ProcessState.ExitCode()
 	t.mu.Unlock()
 	t.snapshot() // so the last words are there when the end is noticed
@@ -349,7 +352,7 @@ func (t *Tile) snapshot() {
 		hist = emu.ScrollbackLen()
 	}
 	scroll = min(scroll, hist)
-	f := Frame{W: w, H: h, Cells: make([]uv.Cell, w*h), Scrolled: scroll, HistoryLines: hist}
+	f := Frame{W: w, H: h, Cells: make([]uv.Cell, w*h), Scrolled: scroll}
 	for y := 0; y < h; y++ {
 		src := hist - scroll + y // row counted from the oldest line kept
 		for x := 0; x < w; {
@@ -372,6 +375,7 @@ func (t *Tile) snapshot() {
 			if x+cell.Width > w {
 				cell.Content, cell.Width = " ", 1
 			}
+			cell.Content = fit(cell.Content, cell.Width)
 			f.Cells[y*w+x] = cell
 			x += cell.Width
 		}
@@ -396,6 +400,18 @@ func (t *Tile) snapshot() {
 	}
 	t.frame = f
 	t.mu.Unlock()
+}
+
+// fit makes the character in a cell as wide as the cell. The emulator, like the
+// tool, counts an emoji or a joined letter as one. Most terminals, and the
+// window, add up its parts, so it would move everything to its right. Where the
+// parts don't fit, the character is shown as cut off.
+func fit(s string, w int) string {
+	if canvas.Width(s) == w {
+		return s
+	}
+	s = canvas.Truncate(textsafe.Clean(s), w)
+	return s + strings.Repeat(" ", w-canvas.Width(s))
 }
 
 // color gives a cell the pane's own colors: its defaults, and its version of
@@ -617,13 +633,6 @@ func (t *Tile) Focus(on bool) {
 
 // TakeBell reports whether the tool rang the bell since the last call.
 func (t *Tile) TakeBell() bool { return t.bell.Swap(false) }
-
-// Title is the window title the tool set.
-func (t *Tile) Title() string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.title
-}
 
 // Exited reports whether the tool has ended.
 func (t *Tile) Exited() bool {

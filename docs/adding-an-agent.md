@@ -9,8 +9,9 @@ This is enough for any tool that runs in a terminal.
    - `APIKeys` are the variables that would make the tool bill an API or cloud account. Look them up in its documentation. Nothing can check this list for you, and as long as one is missing, the promise that nobody is billed by surprise does not hold.
    - `Tested` are the versions you tried harness with. `harness status` then asks the tool for its own with `--version`, and tells people when theirs is older. Leave it out until you have tried the real tool.
    - `Default: true` opens its tile for everyone who has no `tiles` in the settings. Without it, `harness <key>` or `tiles` opens it.
-   - If the tool can hand its work to a background service that all its windows share, turn that off in `Args`, or with a variable in the function `Env` below the list, which every start of a tool gets. Otherwise closing a tile can end work in other windows.
-   - If the tool can say how it is doing with OSC 7501, its tile shows that. Should it need a variable to do so, put it in the field `Env`.
+   - If the tool can hand its work to a background service that all its windows share, turn that off in `Args`, or with a variable in `Always`, which every start of a tool gets. Otherwise closing a tile can end work in other windows.
+   - `Inside` are the variables that the tool sets for the commands it starts, so that another one of it knows where it runs. harness removes them, because it can be started from such a command too.
+   - If the tool can say how it is doing with OSC 7501, its tile shows that. Should it need a variable to do so, put it in `Env`, which only its own screen gets.
    - Set `Login`, `Logout` and `Status` if the tool has such commands. `Status` must end with code 0 only when signed in.
    - `Servers` in `CLI` are the shared MCP servers. Turn them into options in `Args`, in a form that makes the tool ask before each use. If the tool takes none that way, set `Shared`, as Antigravity does. If it takes them, set `Has` too, so that a name is never used twice.
    - Shared skills need nothing if the tool reads `~/.agents/skills`. If it doesn't, it needs a link to each skill, as Claude has: see `internal/skills/pool.go`, and `listSkills` in `cmd/harness/share.go`.
@@ -34,8 +35,10 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 
 - `provider.StartPipe` runs the tool. Store the `Pipe` it returns, then call its `Listen` once. Nothing is read before that, so your functions can use the pipe.
 - `Listen` calls your first function for each line of JSON, one after the other. It calls the second one when the tool has ended. That one ends a turn that is still open with `TurnEnded` and an `Err`, and then sends `Exited` with the text it was given.
+- `Write` queues a message for the tool and never waits, so any of your functions may call it. The messages arrive in that order. If the tool no longer takes them, the pipe ends it, because it could not hear of a stop either.
 - `Events` and `Close` come from the pipe. It closes the events after `Exited`, and `Close` also ends everything the tool started.
-- Send events with `Emit`. It waits when the window is behind, so never hold a lock of your own while you call it.
+- Send events with `Emit`. It waits when the window is behind. The window asks for the `ID` between two events, so never hold a lock that `ID` needs while you call `Emit`.
+- The window calls your other functions from goroutines of their own. They can run at the same time as each other and as the two functions of `Listen`, so protect what they share. `SetMode`, `SetModel` and `Interrupt` can come before `Ready`. They may wait for a lock that is held during `Emit`, as `change` in the Claude adapter does to send the beginning and the end of a turn in the right order.
 - Return `provider.ErrSignedOut` from `Start` if you can tell that early.
 - Open the conversation `Options.Resume`. If it is gone, start a new one and say so with a `Notice`. With `Latest` and no `Resume`, open the newest one in this folder, if the tool can look that up.
 
@@ -59,25 +62,27 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 ### What the window asks for
 
 - `Send` starts a turn. If the prompt can't be sent, return the error and end the turn as well, or the tile works forever.
-- `Interrupt` stops the turn, its helpers and the commands it began. When the tool has stopped, send `TurnEnded` with `Interrupted`. What an earlier turn left running goes on. Without a turn, `Interrupt` ends that too, and when nothing runs it is no error.
+- `Interrupt` stops the turn, its helpers and the commands it began. When the tool has stopped, send `TurnEnded` with `Interrupted`, and `Closed` for every question of that turn that is still open. The window leaves them on the screen until then, and a yes to one of them must not reach the tool. What an earlier turn left running goes on. Without a turn, `Interrupt` ends that too, and when nothing runs it is no error.
 - `Approve` and `Reply` answer once. For an id that does not wait, or no longer does, return `provider.ErrStale` and send the tool nothing.
-- `SetMode` changes the mode. The tile shows the new one only after `ModeChanged`. If the tool refuses, send it with the mode that still holds and the reason in `Refused`. `SetModel` and `ModelChanged` work the same way.
-- `ID` returns what the tool needs to open the conversation again, or "" while there is nothing to open.
+- `SetMode` changes the mode. The tile shows the new one only after `ModeChanged`. If the tool refuses, send it with the mode that still holds and the reason in `Refused`. Send it too when the tool changes its mode by itself, and say `auto` when you are not sure. `SetModel` and `ModelChanged` work the same way.
+- `ID` returns what the tool needs to open the conversation again, or "" while there is nothing to open. It is saved with the session and can come back to the tool as an argument. So only letters, digits, `-` and `_` are allowed in it, and `-` not at the beginning. If the ids of a tool have other characters, the adapter has to translate them.
 
 ### Rules that tests can't check for you
 
 - Give the tool `Options.Servers`, the shared MCP servers, and make sure that it asks before each use, also when the server says that a tool only reads, and before it reads a document of a server. Start them in `mcp.Folder`.
 - Pass the mode on every start, and make `ask` really ask. Find out what the tool allows without a question in that mode, and write it in `docs/settings.md`.
 - Every request from the tool needs an answer. Refuse what you don't know, and say so with `provider.NotShown`. Never approve it.
+- If a request comes with an id that already waits for an answer, refuse both and send `Closed`. A yes to the one that is on the screen could count for the other.
 - Look at what is still running after a stop. Tools leave commands behind, and some don't say so.
-- Put everything that would happen in `Approval.Subject` and `Diff`. Don't shorten or clean it: the window makes hidden characters visible. Use `provider.Place` for file names, so a file outside the agent's folder stands out.
+- Put everything that would happen in `Approval.Subject` and `Diff`. Don't shorten or clean it: the window makes hidden characters visible. Use `provider.Place` for file names, so a file outside the agent's folder stands out, and `provider.Replaced` where a tool writes a whole file, so the person sees what would be lost.
 - If the tool said too little to know what a yes would do, set `OnlyNo`. Then only no is offered.
 - Set `Approval.Session` only if the tool can really limit a yes to this session. It says what such a yes covers.
 
 ### Tests
 
-- Record real messages and play them in a new file in `internal/fake`. Start it from the `switch` at the end of `Main` in `fake.go`. The stand-in has to know the prompts that `internal/provider/contracttest` describes.
+- Record real messages and play them in a new file in `internal/fake`. Start it from the `switch` at the end of `Main` in `fake.go`. The stand-in has to know the prompts that `internal/provider/contracttest` describes. It also has to write down what it was sent (`lines` does that) and call `ran` for each command it would run. That is how the tests see whether a no was a no, and whether the mode, the model and the conversation reached the tool.
 - Copy the option checks too (`refused` in `fake.go`): a stand-in that takes everything hides mistakes.
 - `go test ./internal/agents` then checks the promises above with every adapter in the list. It finds the new one by itself.
 - Copy the tests of an existing adapter for what is special about the tool: streaming, its kinds of approval, broken messages.
+- The tests in `cmd/harness` always open the same three agents, so a new one does not change them. Only `TestNoSettings` opens every agent with `Default`.
 - `internal/agents/real_test.go` asks the real tool about the options in the list. Add a check of the options that `Start` uses.

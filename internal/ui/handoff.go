@@ -28,6 +28,7 @@ type giftMsg struct {
 	gift   gift
 	text   string // for a tool's own screen, which the person pastes
 	placed bool
+	why    string // when the files are not in the other agent's copy
 	err    error
 }
 
@@ -107,7 +108,9 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 			g.label += ", " + plural(len(g.change.Files), "file")
 		}
 		if cli {
-			m.placed = g.place(dst)
+			if m.placed, m.why, m.err = g.place(dst, a.putIn); m.err != nil {
+				return m
+			}
 			m.text = g.words(m.placed)
 		}
 		m.gift = g
@@ -115,9 +118,30 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 	})
 }
 
-// place puts the files into another agent's copy, if all of them fit there.
-func (g *gift) place(to *worktree.Tree) bool {
-	return to != nil && !g.change.Empty() && worktree.Put(to.Path, g.change) == nil
+// place puts the files into another agent's copy. When they are not there
+// afterwards it says why. An error means that only some of them are, so the
+// other agent must not go on.
+func (g *gift) place(to *worktree.Tree, put func(dir string, c worktree.Change) error) (placed bool, why string, err error) {
+	switch {
+	case g.change.Empty():
+		return false, "", nil
+	case to == nil:
+		return false, "it has no copy to put them into now", nil
+	}
+	return g.came(put(to.Path, g.change))
+}
+
+func (g *gift) came(err error) (placed bool, why string, _ error) {
+	if err == nil {
+		return true, "", nil
+	}
+	if _, ok := errors.AsType[*worktree.Conflict](err); ok {
+		return false, "they don't fit the files there", nil
+	}
+	if _, ok := errors.AsType[worktree.Halfway](err); ok {
+		return false, "", fmt.Errorf("putting %s's files into its copy went wrong in the middle, so the copy is not as it was before: %w", g.name, err)
+	}
+	return false, "they could not be put into its copy: " + textsafe.Line(err.Error()), nil
 }
 
 // words is what the other agent is told.
@@ -190,6 +214,9 @@ func (a *App) onGift(m giftMsg) tea.Cmd {
 		s := "Copied " + m.gift.label + ". Paste it into " + m.to.Name + " with Ctrl+Shift+V."
 		if m.placed {
 			s = "Copied " + m.gift.label + ", and the files are in " + m.to.Name + "'s copy. Paste with Ctrl+Shift+V."
+		}
+		if m.why != "" {
+			s += " The files go along as text, because " + m.why + "."
 		}
 		a.flash(s)
 		return tea.Batch(tea.SetClipboard(m.text), a.count(m.to))

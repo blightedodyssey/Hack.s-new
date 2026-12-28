@@ -109,14 +109,14 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 		ok(obj{"thread": obj{"id": thread, "preview": "", "cwd": p["cwd"]}, "model": "gpt-5.6-codex", "approvalPolicy": p["approvalPolicy"], "approvalsReviewer": p["approvalsReviewer"]})
 		c.send(obj{"method": "thread/started", "params": obj{"thread": obj{"id": thread}}})
 	case "turn/start":
-		if running != nil { // the prompt joins the turn that runs
-			running.said <- promptOf(p)
-			ok(obj{"turn": obj{"id": running.id, "status": "inProgress"}})
-			return
-		}
 		box, _ := p["sandboxPolicy"].(obj)
 		if why := c.follow(p, box["type"], "readOnly workspaceWrite"); why != "" {
 			no(why)
+			return
+		}
+		if running != nil { // the prompt joins the turn that runs, which keeps its rules
+			running.said <- promptOf(p)
+			ok(obj{"turn": obj{"id": running.id, "status": "inProgress"}})
 			return
 		}
 		t := c.begin(thread)
@@ -375,6 +375,7 @@ func (t *codexTurn) play(p string) (status string, e any) {
 			t.say("Okay, I did not run it.")
 			break
 		}
+		ran(rest)
 		t.tell("item/commandExecution/outputDelta", obj{"itemId": i["id"], "delta": "ran: " + rest + "\n"})
 		i["status"], i["aggregatedOutput"], i["exitCode"] = "completed", "ran: "+rest+"\nok\n", 0
 		t.item("completed", i)
@@ -497,6 +498,8 @@ func (t *codexTurn) play(p string) (status string, e any) {
 		t.say("I still know what matters.")
 	case "evil":
 		t.say(evil)
+	case "flood":
+		t.say(strings.Repeat("word ", 3000))
 	case "crash":
 		t.say("Oh no.")
 		fmt.Fprintln(os.Stderr, "fatal: the stand-in crashed on purpose")

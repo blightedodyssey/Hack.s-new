@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
@@ -27,17 +28,31 @@ func isDir(p string) bool {
 // submit sends what is in the prompt.
 func (a *App) submit() tea.Cmd {
 	text := strings.TrimSpace(a.edit.String())
-	if a.all {
-		return a.submitAll(text)
-	}
 	p := a.pane()
 	if k := a.asking(); k != nil {
 		if cmd, ok := a.answerWith(p, k, text); ok {
 			return cmd
 		}
 	}
-	if !p.usable() {
+	if !a.all && !p.usable() {
 		return a.wakeUp(p) // and what is in the prompt stays there
+	}
+	if a.strayAnswer(text) {
+		a.replyTo = nil
+		a.flash("This was typed as an answer. Press Enter again to send it as a message.")
+		return nil
+	}
+	if a.oldText && text != "" {
+		a.oldText = false
+		to := p.Name
+		if a.all {
+			to = "all"
+		}
+		a.flash("This was in the prompt when the window closed. Press Enter again to send it to " + to + ".")
+		return nil
+	}
+	if a.all {
+		return a.submitAll(text)
 	}
 	if text == "" && p.gift == nil {
 		return nil
@@ -53,6 +68,7 @@ func (a *App) submit() tea.Cmd {
 
 // give sends a message, or lets it wait when the agent is not ready.
 func (a *App) give(p *pane, m message) tea.Cmd {
+	p.unsent = nil // the person has gone on
 	if m.gift != nil {
 		p.gift = nil
 		if m.shown == "" {
@@ -153,12 +169,47 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 	default:
 		a.flash("Told " + p.Name + " to stop, though it does not seem to be working.")
 	}
-	s := p.sess
+	if p.giving != nil && p.giving.stop() {
+		return nil
+	}
+	return refusal(p, "It could not be stopped: ", p.sess.Interrupt)
+}
+
+// refusedMsg says that a tool could not even be told something. One that has
+// been stopped since then says nothing about the one that runs now.
+type refusedMsg struct {
+	p    *pane
+	gen  int
+	what string // could not be done
+	err  error
+}
+
+const (
+	noMode  = "The mode did not change: "
+	noModel = "The model did not change: "
+)
+
+func refusal(p *pane, what string, do func() error) tea.Cmd {
+	gen := p.gen
 	return func() tea.Msg {
-		if err := s.Interrupt(); err != nil {
-			return noteMsg{p, "It could not be stopped: " + err.Error(), true}
+		if err := do(); err != nil {
+			return refusedMsg{p, gen, what, err}
 		}
 		return nil
+	}
+}
+
+func (a *App) onRefused(m refusedMsg) {
+	p := m.p
+	switch {
+	case m.gen != p.gen:
+	case m.what == noModel:
+		p.refused("", m.err.Error())
+	default:
+		if m.what == noMode {
+			p.chosen = ""
+		}
+		p.fail(m.what + m.err.Error())
 	}
 }
 
@@ -191,7 +242,7 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		p.tree, p.old = p.old, nil
 		return a.planCopies(p)
 	case missing, ended:
-		if p.tile != nil {
+		if p.tile != nil || p.sess != nil { // it can say that it can't work, and still run
 			return a.again(p)
 		}
 		return a.start(p)
@@ -200,7 +251,8 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 			return nil
 		}
 		cmd := exec.Command(p.command, p.Login...)
-		cmd.Dir, cmd.Env = p.dir, a.env
+		// The browser that a sign-in opens is the person's.
+		cmd.Dir, cmd.Env = p.dir, procs.Unmarked(a.env)
 		stop := a.stop(p)
 		gen := p.gen
 		// While the tool has the terminal, and when that is over, nobody says
@@ -294,17 +346,16 @@ func (a *App) switchView(p *pane) tea.Cmd {
 			p.say("Back in the built-in view. Anything you said in " + p.Name + "'s own CLI is remembered, but not shown here.")
 		}
 	}
+	if p.gift != nil {
+		// Backspace, which takes it back, goes to the tool there.
+		a.flash(p.gift.name + "'s work is no longer waiting here. Hand it over again to copy it for this CLI.")
+		p.gift = nil
+	}
 	stop := a.stop(p)
 	gen := p.gen
 	p.cli = !p.cli
 	p.loading()
 	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p, gen} })
-}
-
-// modeMsg says that a tool could not even be told about another mode.
-type modeMsg struct {
-	p   *pane
-	err error
 }
 
 // nextMode is the mode the person chose last. A tool can take it on later
@@ -325,12 +376,7 @@ func (a *App) switchMode(p *pane) tea.Cmd {
 	set := func(m provider.Mode) tea.Cmd {
 		s := p.sess
 		p.chosen = m
-		return func() tea.Msg {
-			if err := s.SetMode(m); err != nil {
-				return modeMsg{p, err}
-			}
-			return nil
-		}
+		return refusal(p, noMode, func() error { return s.SetMode(m) })
 	}
 	if p.nextMode() == provider.Auto {
 		return set(provider.Ask)
@@ -350,12 +396,6 @@ func (a *App) switchMode(p *pane) tea.Cmd {
 	return nil
 }
 
-// modelMsg says that asking for another model failed.
-type modelMsg struct {
-	p   *pane
-	err error
-}
-
 // refused goes back to the model from before, so neither the screen nor the
 // next start claims one that is not in use.
 func (p *pane) refused(model, why string) {
@@ -363,7 +403,7 @@ func (p *pane) refused(model, why string) {
 	if model != "" {
 		p.model = model
 	}
-	p.fail("The model did not change: " + textsafe.Line(why))
+	p.fail(noModel + textsafe.Line(why))
 }
 
 func (a *App) pickModel(p *pane) {
@@ -392,12 +432,7 @@ func (a *App) pickModel(p *pane) {
 		}
 		p.wanted, p.had = p.want, p.model
 		p.want, p.model = c.value, c.value
-		return func() tea.Msg {
-			if err := s.SetModel(c.value); err != nil {
-				return modelMsg{p, err}
-			}
-			return nil
-		}
+		return refusal(p, noModel, func() error { return s.SetModel(c.value) })
 	}
 	a.open(d)
 }
