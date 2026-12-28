@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/config"
@@ -20,7 +23,11 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
+// yes asks a question. What was typed before it was there to read is not an
+// answer to it, so the terminal has to forget that. A pipe or a file does not,
+// and there this changes nothing.
 func yes(in *bufio.Reader, out io.Writer, question string) bool {
+	_ = unix.IoctlSetInt(int(os.Stdin.Fd()), unix.TCFLSH, unix.TCIFLUSH)
 	say(out, "%s [y/N] ", question)
 	line, _ := in.ReadString('\n')
 	switch strings.ToLower(strings.TrimSpace(line)) {
@@ -190,8 +197,10 @@ func tidy(in *bufio.Reader, out io.Writer, t worktree.Tree, about block) bool {
 	if !yes(in, out, question) {
 		return false
 	}
+	say(out, "Deleting it…\n")
 	switch err = t.Remove(*l); {
 	case err == nil:
+		say(out, "Deleted: %s\n", where)
 		return true
 	case errors.As(err, &l):
 		say(out, "Left alone, because it changed after you were asked. To look again: %s clean\n", brand.Name)
@@ -245,11 +254,8 @@ func setup(stdin io.Reader, out io.Writer) error {
 	if !omarchy.Installed() {
 		return fmt.Errorf("this computer does not seem to run Omarchy, so there is nothing to set up")
 	}
-	if exe, err := os.Executable(); err == nil {
-		dir := filepath.Dir(exe)
-		if !strings.Contains(":"+os.Getenv("PATH")+":", ":"+dir+":") {
-			say(out, "Note: %s is not in your PATH, so the menu can't start %s yet.\n\n", config.Short(dir), brand.Name)
-		}
+	if _, err := exec.LookPath(brand.Name); err != nil {
+		say(out, "Note: no folder in your PATH has %s in it, so the menu can't start it yet.\n\n", brand.Name)
 	}
 	menu, err := omarchy.MenuEdit()
 	switch {

@@ -6,14 +6,35 @@ It starts with what is known to be missing or weak. Then come installing, a test
 
 ## Known problems
 
-(filled in after the audit)
+**Never tried so far**
+
+- Any real account. Every test uses stand-ins, or the real Claude Code and Codex with a small model inside the test.
+- The real Antigravity CLI. Its tile has only been tried with a stand-in and with other programs that fill the screen.
+- Your laptop, Omarchy and Alacritty: the size of the text, the menu entry, the shortcut and the drag to copy.
+- ChatGPT's own CLI with a conversation from the built-in view. It needs a signed-in account.
+- A power cut while harness writes. A program that is killed at that moment was tried.
+
+**Work that can get lost or stay behind**
+
+- The folders `build`, `out`, `dist` and `.cache` in a copy are deleted with it without a question when git ignores them. The other ignored files are asked about.
+- Nothing mentions what an agent put into `git stash`. It is in your own `git stash list`.
+- Commits that an agent replaced itself, by amending or with a rebase, are not noticed when its copy is deleted.
+- What an agent puts into a submodule is named, but stays in the copy.
+- Saved sessions are only removed when you delete their files.
+
+**Weak spots**
+
+- When harness itself was killed, it finds what an agent had started by a mark in the program's environment. A few servers hide theirs, such as Redis, PostgreSQL and nginx. These go on running then.
+- Codex can't end a command that it left running. To end one, harness starts Codex again with the same conversation.
+- There is one tile for each agent. Two Claude tiles in one window are not possible.
+- harness depends on the way the official tools talk to it. An update of one of them can break its tile. `HARNESS_REAL_TOOLS`, below, shows that without an account.
 
 ## Install
 
 In the folder where you keep the project, such as `~/.agentop/harness`:
 
 ```
-git clone https://github.com/blightedodyssey/hack.s ~/.agentop/harness
+git clone https://github.com/blightedodyssey/Hack.s-new ~/.agentop/harness
 cd ~/.agentop/harness
 go test ./...
 go build -o ~/.local/bin/harness ./cmd/harness

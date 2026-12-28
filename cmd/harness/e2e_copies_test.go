@@ -516,6 +516,26 @@ func TestCleanDeletesWhatWasShown(t *testing.T) {
 	}
 }
 
+// An answer that was typed before the question was there does not count.
+func TestCleanTakesNoEarlyAnswer(t *testing.T) {
+	w := newWorld(t).project()
+	s := w.open(200, 50, ".")
+	s.wait("ready", "Each agent")
+	w.put(filepath.Join(w.copyOf("claude"), "one.txt"), "work\n")
+	w.put(filepath.Join(w.copyOf("chatgpt"), "two.txt"), "work\n")
+	s.quit()
+	s = w.run(200, 50, "clean")
+	s.wait("Delete this work for good? [y/N]")
+	s.Paste("y\ny\n") // both at once
+	s.wait("Deleted: ", "one.txt", "two.txt")
+	s.Type("n")
+	s.Press("enter")
+	s.ended()
+	if got := w.copies(); len(got) != 1 {
+		t.Errorf("left: %v\n%s", got, s.Text())
+	}
+}
+
 // Nobody else touches a session while its window is open.
 func TestOpenSessionIsLeftAlone(t *testing.T) {
 	w := newWorld(t).project()

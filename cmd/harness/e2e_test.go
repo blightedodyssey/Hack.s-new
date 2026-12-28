@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/e2e"
 	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
 	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
@@ -84,6 +85,7 @@ func newWorldIn(t *testing.T, env ...string) *world {
 		"TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8", "HARNESS_TEST=" + w.log,
 		"GORACE=log_path=" + filepath.Join(home, "race"),
 	}, env...)
+	w.config("")
 	// Two parts of the program that use the same memory at once are a fault,
 	// whether or not it shows on the screen.
 	t.Cleanup(func() {
@@ -123,7 +125,13 @@ func (w *world) put(path, text string) {
 	}
 }
 
+// allThree keeps the tests as they are when an agent is added to the list.
+const allThree = "tiles = [\"claude\", \"chatgpt\", \"antigravity\"]\n"
+
 func (w *world) config(text string) *world {
+	if !strings.HasPrefix(text, "tiles") {
+		text = allThree + text
+	}
 	w.put(filepath.Join(w.home, ".config", "harness", "config.toml"), text)
 	return w
 }
@@ -697,8 +705,14 @@ func TestOutsideGit(t *testing.T) {
 }
 
 func TestSignIn(t *testing.T) {
+	asked := 0
+	for _, ag := range agents.All {
+		if ag.Status != nil {
+			asked++
+		}
+	}
 	w := newWorld(t, "FAKE_SIGNED_OUT=1").project()
-	if out := w.command("status"); strings.Count(out, "signed out. Sign in with: harness login") != 2 {
+	if out := w.command("status"); strings.Count(out, "signed out. Sign in with: harness login") != asked {
 		t.Errorf("%s", out)
 	}
 	s := w.open(200, 50)
@@ -712,7 +726,7 @@ func TestSignIn(t *testing.T) {
 	if out := w.command("login", "codex"); !strings.Contains(out, "Signing in with the stand-in") {
 		t.Errorf("%s", out)
 	}
-	if out := w.command("status"); strings.Count(out, "signed in\n") != 2 || !strings.Contains(out, "harness does not ask it if you are signed in.") {
+	if out := w.command("status"); strings.Count(out, "signed in\n") != asked || !strings.Contains(out, "harness does not ask it if you are signed in.") {
 		t.Errorf("%s", out)
 	}
 	if out := w.command("logout", "claude"); !strings.Contains(out, "Signed out.") {

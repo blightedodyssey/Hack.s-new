@@ -33,7 +33,7 @@ go build -o ~/.local/bin/harness ./cmd/harness
 harness setup
 ```
 
-`setup` offers a menu entry and a shortcut in Omarchy. It shows both edits first and keeps a backup of each file. `harness setup --undo` takes them out again.
+`setup` offers a menu entry and a shortcut in Omarchy. It shows each edit before it makes it, and keeps a backup of each file it changes. `harness setup --undo` takes them out again.
 
 ## Use
 

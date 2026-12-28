@@ -81,4 +81,5 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 - Copy the option checks too (`refused` in `fake.go`): a stand-in that takes everything hides mistakes.
 - `go test ./internal/agents` then checks the promises above with every adapter in the list. It finds the new one by itself.
 - Copy the tests of an existing adapter for what is special about the tool: streaming, its kinds of approval, broken messages.
+- The tests in `cmd/harness` always open the same three agents, so a new one does not change them. Only `TestNoSettings` opens every agent with `Default`.
 - `internal/agents/real_test.go` asks the real tool about the options in the list. Add a check of the options that `Start` uses.

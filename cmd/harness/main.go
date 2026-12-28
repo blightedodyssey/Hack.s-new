@@ -436,6 +436,11 @@ func sign(cfg config.Config, what string, args []string) error {
 	default:
 		return fmt.Errorf("say which agent, such as: %s %s claude", brand.Name, what)
 	}
+	// Ctrl+C is for the tool that has the terminal. It ends one sign-in, and the
+	// next agent is still offered.
+	pressed := make(chan os.Signal, 1)
+	signal.Notify(pressed, os.Interrupt)
+	defer signal.Stop(pressed)
 	var failed []string
 	for _, ag := range todo {
 		do := ag.Login

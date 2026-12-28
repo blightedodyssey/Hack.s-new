@@ -130,7 +130,7 @@ harness has questions of its own, such as whether to put changes into your folde
 | `~/.local/share/harness/antigravity-servers.json` | What harness put into Antigravity's settings |
 | `~/.local/share/harness/sessions` | Saved sessions, readable only by you. They hold your conversations. To forget one, run `harness clean` for its copies, and then delete its file. `harness sessions` shows its name. If harness can't read a file, `harness clean` leaves its copies alone until you delete the file. The official tools keep their own records of the same conversations |
 | `~/.local/share/harness/worktrees` | The agents' copies of your projects |
-| `~/.local/share/harness/sessions/ID.lock` | Shows that a window has the session open. It is empty |
+| `~/.local/share/harness/sessions/ID.lock` | How harness notices that a window has the session open. The file stays when the window closes, so finding it says nothing. Don't delete it while harness runs. `harness sessions` shows what is open |
 | `~/.local/share/harness/trusted.json` | Folders you said you trust |
 | Branches `harness/…` in your repository | One for each copy. If you have a branch called `harness`, they are `harness-copy/…` |
 | `refs/harness/base/…` in your repository | Protects the starting point of each copy. `harness clean` removes it with the copy |
