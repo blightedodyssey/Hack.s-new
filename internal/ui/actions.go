@@ -227,11 +227,11 @@ func (a *App) inTheWay(p *pane) bool {
 	if p.unfinished() == "" {
 		return false
 	}
-	with := a.leaderName() + " " + a.keyFor("stop")
+	first := "Stop it first: " + a.leaderName() + " " + a.keyFor("stop") + "."
 	if p.cli {
-		with = "its own key, usually Esc"
+		first = "Stop it first with its own key, usually Esc."
 	}
-	a.flash(p.inTheMiddle("Stop it first with " + with + "."))
+	a.flash(p.inTheMiddle(first))
 	return true
 }
 
