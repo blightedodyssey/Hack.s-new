@@ -696,6 +696,19 @@ func TestStepsAreForgotten(t *testing.T) {
 	}
 }
 
+// The window counts on an end for every prompt, or the tile works for ever.
+func TestNoConversation(t *testing.T) {
+	w := wire(t, provider.Ask)
+	w.thread = ""
+	w.open(nil, "", "")
+	w.hear(`{"id":1,"result":{"thread":{}}}`)
+	w.expect(provider.Notice{Text: "Codex could not start a conversation: it did not name one", Bad: true})
+	if err := w.Send("hello"); err == nil {
+		t.Error("a prompt went nowhere without an error")
+	}
+	w.expect(provider.TurnStarted{}, provider.TurnEnded{Err: "Codex is not ready yet"})
+}
+
 func TestAPIKeyIsNamed(t *testing.T) {
 	w := wire(t, provider.Ask)
 	w.account(json.RawMessage(`{"account":{"type":"apiKey"},"requiresOpenaiAuth":true}`), "")

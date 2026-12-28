@@ -210,6 +210,16 @@ func (s *Session) open(models []provider.Model, resume string) {
 		params["threadId"], params["excludeTurns"] = resume, true
 	}
 	_ = s.call(method, params, func(r json.RawMessage, e string) {
+		var v struct {
+			Thread struct {
+				ID string `json:"id"`
+			} `json:"thread"`
+			Model string `json:"model"`
+		}
+		_ = json.Unmarshal(r, &v)
+		if e == "" && v.Thread.ID == "" {
+			e = "it did not name one"
+		}
 		if e != "" {
 			if resume != "" {
 				s.p.Emit(provider.Notice{Text: "Codex could not open the earlier conversation, so this is a new one. It said: " + e})
@@ -219,13 +229,6 @@ func (s *Session) open(models []provider.Model, resume string) {
 			s.p.Emit(provider.Notice{Text: "Codex could not start a conversation: " + e, Bad: true})
 			return
 		}
-		var v struct {
-			Thread struct {
-				ID string `json:"id"`
-			} `json:"thread"`
-			Model string `json:"model"`
-		}
-		_ = json.Unmarshal(r, &v)
 		s.mu.Lock()
 		s.thread, s.spoken = v.Thread.ID, resume != ""
 		if s.model == "" {
@@ -273,7 +276,10 @@ func (s *Session) Send(text string) error {
 	thread, model := s.thread, s.model
 	if thread == "" {
 		s.mu.Unlock()
-		return errors.New("Codex is not ready yet")
+		err := errors.New("Codex is not ready yet")
+		s.p.Emit(provider.TurnStarted{})
+		s.p.Emit(provider.TurnEnded{Err: err.Error()})
+		return err
 	}
 	before := s.told
 	s.busy, s.stopping, s.told = true, false, s.mode
