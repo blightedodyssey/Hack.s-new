@@ -111,6 +111,9 @@ func (t Tree) Loss() Loss {
 		for _, d := range change.deltas {
 			l.each[d.new+" "+d.newID+" "+d.path] = true
 		}
+		if l.Err == nil && t.Given != "" {
+			l.Err = t.lossOfBack(c, change, &l)
+		}
 		for _, p := range slices.Concat(l.Repos, l.Ignored, l.Unread) {
 			t.look(p, l.each)
 		}
@@ -135,6 +138,27 @@ func (t Tree) Loss() Loss {
 		l.Err = cmp.Or(l.Err, err, errors.New("putting another agent's work into it was cut off, so files can be missing"))
 	}
 	return l
+}
+
+// lossOfBack adds the files that the agent has put back as they were before
+// another agent's work, when the project has that work.
+func (t Tree) lossOfBack(r repo, c Change, l *Loss) error {
+	ds, err := r.diff(t.Given, c.To)
+	if err != nil {
+		return err
+	}
+	var differ []string
+	for _, d := range ds {
+		differ = append(differ, string(d.status)+" "+d.path)
+	}
+	back, err := t.takenBack(r, differ, l.Files)
+	l.Files = append(l.Files, back...)
+	for _, d := range ds {
+		if slices.Contains(back, string(d.status)+" "+d.path) {
+			l.each[d.new+" "+d.newID+" "+d.path] = true
+		}
+	}
+	return err
 }
 
 // cutOffs returns what is left of hand-offs to this copy.
@@ -291,8 +315,10 @@ func (t Tree) discard() error {
 			return err
 		}
 	}
-	if _, err := r.do("", "update-ref", "-d", t.ref()); err != nil {
-		return err
+	for _, ref := range []string{t.ref(), t.givenRef()} {
+		if _, err := r.do("", "update-ref", "-d", ref); err != nil {
+			return err
+		}
 	}
 	where, err := r.ask("for-each-ref", "--format=%(worktreepath)", "refs/heads/"+t.Branch)
 	if err != nil {

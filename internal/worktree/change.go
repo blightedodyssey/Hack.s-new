@@ -36,7 +36,13 @@ func (c Change) Empty() bool { return len(c.Files) == 0 }
 
 // Changes returns what is new since the last keep. It includes commits the
 // agent made, edits it did not commit, and new files.
-func (t Tree) Changes() (Change, error) { return t.since(t.Base) }
+func (t Tree) Changes() (Change, error) {
+	from, err := t.start()
+	if err != nil {
+		return Change{}, err
+	}
+	return t.since(from)
+}
 
 // Work returns everything since the copy was made.
 func (t Tree) Work() (Change, error) { return t.since(cmp.Or(t.First, t.Base)) }
@@ -142,6 +148,10 @@ func (t Tree) Kept(c Change) (Tree, error) {
 		return t, err
 	}
 	t.Base = base
+	if t.Given != "" { // all of that is in Base now
+		t.Given = ""
+		_, _ = r.do("", "update-ref", "-d", t.givenRef())
+	}
 	return t, nil
 }
 
@@ -166,7 +176,17 @@ func (t Tree) Waiting() ([]string, error) {
 		return nil, err
 	}
 	files, err := r.changed(t.Base)
-	return t.Missing(files), err
+	if err != nil || t.Given == "" {
+		return t.Missing(files), err
+	}
+	differ, err := r.changed(t.Given)
+	if err != nil {
+		return nil, err
+	}
+	back, err := t.takenBack(r, differ, files)
+	out := append(t.Missing(files), back...)
+	slices.SortFunc(out, func(a, b string) int { return strings.Compare(a[2:], b[2:]) })
+	return out, err
 }
 
 // equal reports whether git would take two files for the same, or both are not

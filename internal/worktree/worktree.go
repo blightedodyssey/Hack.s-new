@@ -38,6 +38,9 @@ type Tree struct {
 	// First is the commit the copy began from. Sessions saved by the first
 	// versions don't have it.
 	First string `json:"first,omitempty"`
+	// Given is Base with the work of other agents that was put into the copy
+	// since then. See Give.
+	Given string `json:"given,omitempty"`
 }
 
 // Root returns the top folder of the git project dir is in. The error is
@@ -155,7 +158,8 @@ var commitID = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 // the commits as arguments, so they must not look like options.
 func (t Tree) Below(data string) bool {
 	return t.made() && real(t.top()) == filepath.Join(real(data), "worktrees") &&
-		commitID.MatchString(t.Base) && (t.First == "" || commitID.MatchString(t.First))
+		commitID.MatchString(t.Base) && (t.First == "" || commitID.MatchString(t.First)) &&
+		(t.Given == "" || commitID.MatchString(t.Given))
 }
 
 // slug names the folder that holds all copies of one project.
@@ -432,6 +436,7 @@ func stray(top, project, name string) Tree {
 	}
 	t.Root = root
 	t.Base, _ = r.resolve(t.ref())
+	t.Given, _ = r.resolve(t.givenRef())
 	for _, p := range prefixes {
 		if tip, _ := r.resolve("refs/heads/" + p + "/" + name); tip != "" {
 			t.Branch = p + "/" + name

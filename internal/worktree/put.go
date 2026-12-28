@@ -224,12 +224,24 @@ func (r repo) write(dir, tree string, ds []delta) error {
 // merge works out what the files are when both sides changed them, without
 // touching a folder. It returns the tree, or a *Conflict.
 func (r repo) merge(from, mine, theirs string) (string, error) {
+	tree, bad, err := r.mergeTree(from, mine, theirs)
+	if err != nil {
+		return "", err
+	}
+	if len(bad) > 0 {
+		return "", &Conflict{bad}
+	}
+	return tree, nil
+}
+
+// mergeTree does the work, and also returns a tree when some files don't fit.
+func (r repo) mergeTree(from, mine, theirs string) (tree string, bad []string, err error) {
 	// A project can name programs for merging some files. One that always
 	// takes its own side would drop the agent's work without a word, so with
 	// these files it is a conflict when both sides changed them.
 	drivers, err := r.settings(`^merge\..*\.driver$`)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	for name := range drivers {
 		r = r.set(name, "false")
@@ -237,18 +249,17 @@ func (r repo) merge(from, mine, theirs string) (string, error) {
 	out, err := r.do("", "merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", "--merge-base="+from, mine, theirs)
 	tree, rest, _ := strings.Cut(out, "\x00")
 	if code(err) != 1 {
-		return tree, err
+		return tree, nil, err
 	}
-	bad := &Conflict{}
 	for p := range strings.SplitSeq(rest, "\x00") {
 		// git adds the commit to a name that is a file on one side and a
 		// folder on the other.
 		p = strings.TrimSuffix(strings.TrimSuffix(p, "~"+mine), "~"+theirs)
-		if p != "" && !slices.Contains(bad.Files, p) {
-			bad.Files = append(bad.Files, p)
+		if p != "" && !slices.Contains(bad, p) {
+			bad = append(bad, p)
 		}
 	}
-	return "", bad
+	return tree, bad, nil
 }
 
 // elsewhere lists the files of a change that the person has renamed. git
