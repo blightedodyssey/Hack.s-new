@@ -181,7 +181,7 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 		s.completed(v.Item, v.TurnID, nested)
 		s.tell()
 	case "serverRequest/resolved":
-		if _, ok := s.take(string(v.RequestID)); ok {
+		if _, ok := s.take(string(v.RequestID), true); ok {
 			s.p.Emit(provider.Closed{ID: string(v.RequestID)})
 		}
 	case "account/rateLimits/updated":
@@ -231,7 +231,7 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 	case "turn/plan/updated":
 		var b strings.Builder
 		for _, p := range v.Plan {
-			mark := map[string]string{"completed": "✓", "inProgress": "✶"}[p.Status]
+			mark := map[string]string{"completed": "✓", "inProgress": "▸"}[p.Status]
 			if mark == "" {
 				mark = "○"
 			}

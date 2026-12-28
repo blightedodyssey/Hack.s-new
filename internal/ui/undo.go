@@ -17,7 +17,9 @@ type lastMsg struct {
 	p     *pane
 	trees []worktree.Tree // all copies as they were then, first the one of p
 	last  worktree.Last
-	cut   string // see cutOffs
+	sub   string     // see startsIn
+	tools []toolFile // what comes back and sets up a tool
+	cut   string     // see cutOffs
 	err   error
 }
 
@@ -70,19 +72,23 @@ func set(spots []spot, trees []worktree.Tree, moving bool) {
 // that out of the person's folder again. The agent can go on meanwhile: its
 // copy stays as it is.
 func (a *App) undo(p *pane) tea.Cmd {
-	if a.tooEarly(p) || a.moving() || a.noCopy(p, "so Potluck can't take its changes out.") {
+	if a.tooEarly(p) || a.moving() || a.noCopy(p, "so Border-line can't take its changes out.") {
 		return nil
 	}
-	d := a.look(p, "Take "+p.Name+"'s last changes back out of "+textsafe.Line(config.Short(p.tree.Root))+"?")
+	d := a.look(p, "Take "+p.Name+"'s last changes out of "+textsafe.Line(config.Short(p.tree.Root))+"?")
 	trees := []worktree.Tree{*p.tree}
 	for _, s := range a.spots() {
 		if s.p != p {
 			trees = append(trees, **s.tree)
 		}
 	}
+	sub := p.startsIn()
 	return a.errands.do(func() tea.Msg {
-		l, err := trees[0].Last(trees[1:]...)
-		return lastMsg{d, p, trees, l, cutOffs(trees[0].Root, trees[0].Root), err}
+		m := lastMsg{d: d, p: p, trees: trees, sub: sub, cut: cutOffs(trees[0].Root, trees[0].Root)}
+		if m.last, m.err = trees[0].Last(trees[1:]...); m.err == nil {
+			m.tools, m.err = toolFiles(m.last.Change, trees[0].Root, sub)
+		}
+		return m
 	})
 }
 
@@ -93,7 +99,7 @@ func (a *App) onLast(m lastMsg) {
 		a.found(m.d, dialog{body: a.para("The last changes could not be read: " + m.err.Error())})
 		return
 	case m.last.Empty():
-		a.found(m.d, dialog{body: a.para("There is no change of " + p.Name + "'s that Potluck can take back out. That only works until it gets a new copy.")})
+		a.found(m.d, dialog{body: a.para("There is no change of " + p.Name + "'s that Border-line can take back out. That only works until it gets a new copy.")})
 		return
 	}
 	color := a.theme.Muted
@@ -110,19 +116,19 @@ func (a *App) onLast(m lastMsg) {
 	for i, s := range m.last.Steps {
 		was = append(was, s.Was)
 		for _, x := range a.spots() {
-			if i > 0 && x.p != nil && **x.tree == s.Was {
+			if i > 0 && s.New && x.p != nil && **x.tree == s.Was {
 				too = append(too, x.p.Name)
 			}
 		}
 	}
 	if len(too) > 0 {
-		notes = append(notes, and(too)+" made some of the same changes. They leave your folder too, and count as new there.")
+		notes = append(notes, and(too)+"'s work has some of these changes too. They count as new there after this.")
 	}
 	a.found(m.d, dialog{
-		body: a.listed(listing{cut: m.cut, files: m.last.Files, notes: notes, color: color, patch: m.last.Patch}),
+		body: a.listed(listing{cut: m.cut, files: m.last.Files, tools: m.tools, notes: notes, color: color, patch: m.last.Patch, path: m.trees[0].Root}),
 		items: []choice{
 			{label: "Not now"},
-			{label: "Change " + plural(len(m.last.Files), "file") + " back", about: "What you changed since then stays. " + orNothing, value: "yes"},
+			{label: "Change " + plural(len(m.last.Files), "file") + " back", about: "What you changed since then stays. " + orNothing, value: "yes", read: true},
 		},
 		pick: func(c choice) tea.Cmd {
 			// Also the copies that have nothing to do with it have to be as they
@@ -145,7 +151,7 @@ func (a *App) onLast(m lastMsg) {
 					out.err = fmt.Errorf("the session could not be saved: %w", err)
 					return out
 				}
-				if out.done, out.err = m.last.Undo(); out.err != nil {
+				if out.done, out.err = m.last.Undo(onlyAsked(m.tools, was[0].Root, m.sub)); out.err != nil {
 					out.cut = cutOffs(was[0].Root, was[0].Root)
 				}
 				return out

@@ -1,0 +1,424 @@
+package toolfiles
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/url"
+	"path"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/BurntSushi/toml"
+	"go.yaml.in/yaml/v3"
+
+	"github.com/blightedodyssey/hack.s/internal/textsafe"
+)
+
+// maxBytes is how much of a file is read for what it says.
+const maxBytes = 1 << 20
+
+// Says puts into words what such a file makes a tool do, for the person: the
+// commands, servers and addresses that it names, one in a line, safe to draw.
+// What it doesn't know it names, and there is always at least one line.
+func Says(name string, content []byte) []string {
+	return read(name, content).lines()
+}
+
+func (f *found) lines() []string {
+	var all []string
+	for _, s := range slices.Concat(f.says, f.notes) {
+		if s = textsafe.RevealLine(s); s != "" && !slices.Contains(all, s) {
+			all = append(all, s)
+		}
+	}
+	return all
+}
+
+// found is what is in such a file.
+type found struct {
+	says     []string // what it starts, or lets a tool do
+	notes    []string // what else can be said about it
+	commands []command
+	files    []string // what else can be the name of a file with more settings
+}
+
+type command struct {
+	text  string
+	dir   string // the folder it is started in, if the file names one
+	loose bool   // it is a line of a script, where most names are data
+}
+
+func (f *found) say(format string, a ...any) { f.says = append(f.says, fmt.Sprintf(format, a...)) }
+
+func (f *found) note(format string, a ...any) {
+	f.notes = append(f.notes, fmt.Sprintf(format, a...))
+}
+
+func (f *found) runs(text, dir string) {
+	f.commands = append(f.commands, command{text: text, dir: dir})
+}
+
+func read(name string, content []byte) *found {
+	f := &found{}
+	content = bytes.TrimPrefix(content, []byte("\ufeff"))
+	switch {
+	case len(content) > maxBytes:
+		f.say("is too big to look into, so what it starts is not known")
+		return f
+	case bytes.IndexByte(content, 0) >= 0 || !utf8.Valid(content):
+		f.say("is not a text, so what it does is not known")
+		return f
+	case len(bytes.TrimSpace(content)) == 0:
+		f.note("is empty")
+		return f
+	}
+	var v any
+	var err error
+	switch base := strings.ToLower(path.Base(name)); {
+	case strings.HasSuffix(base, ".json") || strings.HasSuffix(base, ".jsonc"):
+		if err = json.Unmarshal(content, &v); err != nil {
+			err = json.Unmarshal(plain(content), &v)
+		}
+	case strings.HasSuffix(base, ".toml"):
+		var m map[string]any
+		err = toml.Unmarshal(content, &m)
+		v = m
+	case strings.HasSuffix(base, ".yaml") || strings.HasSuffix(base, ".yml"):
+		err = yaml.Unmarshal(content, &v)
+	case strings.HasSuffix(base, ".md") || strings.HasSuffix(base, ".mdc"):
+		f.instructions(string(content))
+		return f
+	default:
+		f.script(string(content))
+		return f
+	}
+	if err != nil {
+		f.say("can't be read, so what it starts is not known: %v", err)
+		return f
+	}
+	f.settings(v)
+	return f
+}
+
+// settings goes through a settings file. The makers add new keys all the time,
+// so it goes by what a key looks like and not by a list of them, and names
+// those that it can't tell anything about.
+func (f *found) settings(v any) {
+	m, ok := v.(map[string]any)
+	if !ok {
+		f.walk(nil, v)
+		if len(f.says) == 0 {
+			f.note("holds no settings")
+		}
+		return
+	}
+	var rest []string
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		if k == "$schema" {
+			continue
+		}
+		before := len(f.says)
+		f.walk([]string{k}, m[k])
+		if len(f.says) == before {
+			rest = append(rest, k)
+		}
+	}
+	if len(rest) > 0 {
+		f.note("sets %s", some(rest, 8, ", "))
+	}
+	if len(f.says)+len(f.notes) == 0 {
+		f.note("holds no settings")
+	}
+}
+
+func (f *found) walk(at []string, v any) {
+	key := ""
+	if len(at) > 0 {
+		key = at[len(at)-1]
+	}
+	switch v := v.(type) {
+	case map[string]any:
+		f.object(at, v)
+	case map[any]any: // from YAML
+		m := map[string]any{}
+		for k, x := range v {
+			m[fmt.Sprint(k)] = x
+		}
+		f.object(at, m)
+	case []map[string]any: // from TOML
+		for _, x := range v {
+			f.object(at, x)
+		}
+	case []any:
+		if list := texts(v); len(list) == len(v) && len(v) > 0 {
+			switch {
+			case starts(key):
+				f.starts(at, strings.Join(list, " "), "")
+				return
+			case allows(key):
+				f.say("allows without a question: %s", some(list, 8, ", "))
+				return
+			}
+		}
+		for _, x := range v {
+			f.walk(at, x)
+		}
+	case string:
+		f.text(at, key, v)
+	case bool:
+		if v && (strings.HasPrefix(strings.ToLower(key), "enable") || slices.Contains(at, "enabledPlugins")) {
+			f.say("turns on %s", key)
+		}
+	}
+}
+
+// object looks at one that can be a server, a hook or a task.
+func (f *found) object(at []string, m map[string]any) {
+	dir, _ := m["cwd"].(string)
+	if options, ok := m["options"].(map[string]any); ok && dir == "" {
+		dir, _ = options["cwd"].(string)
+	}
+	done := map[string]bool{"cwd": true}
+	for _, k := range []string{"command", "program", "runtimeExecutable"} {
+		var line string
+		switch c := m[k].(type) {
+		case string:
+			line = c
+		case []any:
+			line = strings.Join(texts(c), " ")
+		}
+		if line == "" {
+			continue
+		}
+		done[k] = true
+		for _, a := range []string{"args", "arguments"} {
+			if list, ok := m[a].([]any); ok {
+				line += " " + strings.Join(texts(list), " ")
+				done[a] = true
+			}
+		}
+		f.starts(at, line, dir)
+	}
+	if name, ok := server(at); ok {
+		for _, k := range slices.Sorted(maps.Keys(m)) {
+			if s, ok := m[k].(string); ok && strings.Contains(s, "://") {
+				f.say("connects to the server %s at %s", name, address(s))
+				done[k] = true
+			}
+		}
+	}
+	before := len(f.says)
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		if !done[k] && k != "$schema" {
+			f.walk(append(slices.Clone(at), k), m[k])
+		}
+	}
+	// A hook doesn't need a command: it can also ask a model.
+	if event, ok := hook(at); ok && len(done) == 1 && len(f.says) == before {
+		if kind, ok := m["type"].(string); ok {
+			f.say("does something at %s: %s", event, kind)
+		}
+	}
+}
+
+func (f *found) starts(at []string, line, dir string) {
+	f.runs(line, dir)
+	if name, ok := server(at); ok {
+		f.say("starts the server %s: %s", name, line)
+	} else if event, ok := hook(at); ok {
+		f.say("runs at %s: %s", event, line)
+	} else if len(at) > 0 && !slices.Contains([]string{"command", "tasks", "configurations"}, at[len(at)-1]) {
+		f.say("runs for %s: %s", at[len(at)-1], line)
+	} else {
+		f.say("runs: %s", line)
+	}
+}
+
+func (f *found) text(at []string, key, v string) {
+	in := ""
+	if len(at) > 1 {
+		in = at[len(at)-2]
+	}
+	switch {
+	case strings.EqualFold(in, "env") || strings.EqualFold(in, "environment") || strings.EqualFold(in, "set") && len(at) > 2:
+		f.runs(v, "") // NODE_OPTIONS and the like name files that are run
+		switch {
+		case secret(key):
+			f.say("sets the variable %s", key)
+		case strings.Contains(v, "://"):
+			f.say("sets the variable %s to %s", key, address(v))
+		default:
+			f.say("sets the variable %s to %s", key, v)
+		}
+	case starts(key):
+		f.starts(at, v, "")
+	case allows(key):
+		f.say("allows without a question: %s", v)
+	case secret(key):
+		f.say("holds a %s", key)
+	case strings.Contains(v, "://"):
+		f.say("names the address %s for %s", address(v), key)
+	case strings.HasSuffix(strings.ToLower(key), "mode"):
+		f.say("sets %s to %s", key, v)
+	default:
+		f.files = append(f.files, v)
+	}
+}
+
+// starts reports whether a key names something that is run.
+func starts(key string) bool {
+	k := strings.ToLower(key)
+	return k == "notify" || slices.ContainsFunc([]string{"command", "helper", "refresh", "export", "script", "executable"}, func(end string) bool {
+		return strings.HasSuffix(k, end)
+	})
+}
+
+// allows reports whether a key lets an agent do things without a question.
+func allows(key string) bool {
+	switch strings.ToLower(key) {
+	case "allow", "allowed-tools", "allowedtools", "additionaldirectories", "writable_roots", "enabledmcpjsonservers":
+		return true
+	}
+	return false
+}
+
+func secret(key string) bool {
+	k := strings.ToLower(key)
+	return slices.ContainsFunc([]string{"key", "token", "secret", "password", "auth", "credential"}, func(s string) bool { return strings.HasSuffix(k, s) })
+}
+
+// server is the name of the server that is set up at this place.
+func server(at []string) (string, bool) {
+	if len(at) < 2 {
+		return "", false
+	}
+	switch strings.ToLower(at[len(at)-2]) {
+	case "mcpservers", "mcp_servers", "servers", "mcp":
+		return at[len(at)-1], true
+	}
+	return "", false
+}
+
+// hook is the event of the hook at this place.
+func hook(at []string) (string, bool) {
+	i := slices.Index(at, "hooks")
+	if i < 0 || i+1 >= len(at) {
+		return "", false
+	}
+	return at[i+1], true
+}
+
+// address is one without the name and password that can be in it.
+func address(s string) string {
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" {
+		return s
+	}
+	u.User = nil
+	if u.RawQuery != "" {
+		u.RawQuery = "..."
+	}
+	return u.String()
+}
+
+// instructions is a text for an agent: a skill, a command or a helper. Its
+// first part can give it tools and hooks, and its text can hold commands that
+// run when it is used.
+func (f *found) instructions(s string) {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	if first, rest, _ := strings.Cut(s, "\n"); strings.TrimSpace(first) == "---" {
+		head, body, _ := strings.Cut("\n"+rest, "\n---")
+		var m map[string]any
+		if err := yaml.Unmarshal([]byte(head), &m); err != nil {
+			f.say("has a first part that can't be read, so what it allows is not known: %v", err)
+		}
+		for _, k := range slices.Sorted(maps.Keys(m)) {
+			f.walk([]string{k}, m[k])
+		}
+		s = body
+	}
+	for _, m := range inline.FindAllStringSubmatch(s, -1) {
+		line := strings.TrimSpace(m[1] + m[2])
+		f.runs(line, "")
+		f.say("runs when it is used: %s", line)
+	}
+	if len(f.says) == 0 {
+		f.note("is a text that tells agents what to do")
+	}
+}
+
+var inline = regexp.MustCompile("!`([^`]+)`|(?s:```!(.*?)```)")
+
+// script is a file that is run as it is, or that another one can use.
+func (f *found) script(s string) {
+	var lines []string
+	for l := range strings.Lines(s) {
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") && !strings.HasPrefix(l, "//") {
+			lines = append(lines, l)
+		}
+	}
+	f.commands = append(f.commands, command{text: s, loose: true})
+	if len(lines) == 0 {
+		f.note("holds only comments")
+		return
+	}
+	f.say("holds: %s", some(lines, 3, "; "))
+}
+
+// some joins the first few of a list.
+func some(list []string, n int, with string) string {
+	if len(list) <= n {
+		return strings.Join(list, with)
+	}
+	return strings.Join(list[:n], with) + " and " + strconv.Itoa(len(list)-n) + " more"
+}
+
+func texts(v []any) []string {
+	var all []string
+	for _, x := range v {
+		if s, ok := x.(string); ok {
+			all = append(all, s)
+		}
+	}
+	return all
+}
+
+// plain is JSON without the comments and the last commas that editors allow.
+func plain(b []byte) []byte {
+	out := make([]byte, 0, len(b))
+	for i := 0; i < len(b); i++ {
+		switch c := b[i]; {
+		case c == '"':
+			from := i
+			for i++; i < len(b) && b[i] != '"'; i++ {
+				if b[i] == '\\' {
+					i++
+				}
+			}
+			out = append(out, b[from:min(i+1, len(b))]...)
+		case bytes.HasPrefix(b[i:], []byte("//")):
+			for i+1 < len(b) && b[i+1] != '\n' {
+				i++
+			}
+		case bytes.HasPrefix(b[i:], []byte("/*")):
+			end := bytes.Index(b[i+2:], []byte("*/"))
+			if end < 0 {
+				return out
+			}
+			i += end + 3
+		case c == '}' || c == ']':
+			if t := bytes.TrimRight(out, " \t\r\n"); bytes.HasSuffix(t, []byte(",")) {
+				out = t[:len(t)-1]
+			}
+			out = append(out, c)
+		default:
+			out = append(out, c)
+		}
+	}
+	return out
+}

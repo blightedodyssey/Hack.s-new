@@ -8,9 +8,9 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
-// tasks are the commands and helpers that Claude has in the background. They
-// go on when the turn ends. A stop ends helpers, but no commands: those have
-// to be ended one by one.
+// tasks are the commands and helpers that Claude Code has in the background.
+// They go on when the turn ends. A stop ends helpers, but no commands: those
+// have to be ended one by one.
 type tasks struct {
 	mu     sync.Mutex
 	now    []string // the ids of all that run

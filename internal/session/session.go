@@ -49,19 +49,19 @@ type Tile struct {
 	Dropped []string `json:"-"`
 }
 
-// Empty reports whether nothing was said in the tile. What Potluck itself
+// Empty reports whether nothing was said in the tile. What Border-line itself
 // notes there does not count.
 func (t Tile) Empty() bool {
 	return t.ID == "" && !t.Used && len(t.Waiting) == 0 && len(t.Dropped) == 0 &&
 		!slices.ContainsFunc(t.Log, func(e Entry) bool { return e.Kind != "notice" && e.Kind != "error" })
 }
 
-// version is the format that this Potluck writes. It goes up with every change
-// to what is saved, worktree.Tree included, also when a field is only added. An
-// older Potluck would lose that field when it saves the session again, and with
-// a higher number it does not open the file. testdata has a session of each
-// version. Files without a number are from before there was one, and read the
-// same.
+// version is the format that this Border-line writes. It goes up with every
+// change to what is saved, worktree.Tree included, also when a field is only
+// added. An older Border-line would lose that field when it saves the session
+// again, and with a higher number it does not open the file. testdata has a
+// session of each version. Files without a number are from before there was
+// one, and read the same.
 const version = 2
 
 // Session is one window of tiles in one folder.
@@ -149,8 +149,8 @@ func (s *Session) Worth() bool {
 var errID = errors.New("that is not a session id")
 
 // Load reads one session. What would start a tool in another way or in another
-// place than Potluck does is left out, because the file can have been edited.
-// Each Tile says what that was.
+// place than Border-line does is left out, because the file can have been
+// edited. Each Tile says what that was.
 func Load(id string) (*Session, error) {
 	if !okID.MatchString(id) {
 		return nil, errID
@@ -165,18 +165,19 @@ func Load(id string) (*Session, error) {
 		return nil, fmt.Errorf("the file is damaged: %w", err)
 	}
 	if v.Version > version {
-		return nil, errors.New("it was saved by a newer version of Potluck. Update Potluck to open it")
+		return nil, errors.New("it was saved by a newer version of Border-line. Update Border-line to open it")
 	}
 	var s Session
 	if err := json.Unmarshal(b, &s); err != nil {
 		return nil, fmt.Errorf("the file is damaged: %w", err)
 	}
-	// What is not read here would be gone with the next save. A Potluck from
-	// another branch can write such a file, with a number that is not newer.
+	// What is not read here would be gone with the next save. A Border-line
+	// from another branch can write such a file, with a number that is not
+	// newer.
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
 	if err := d.Decode(new(Session)); err != nil && v.Version > 0 {
-		return nil, fmt.Errorf("another version of Potluck saved it, with something that this one would lose (%w). Open it with that version", err)
+		return nil, fmt.Errorf("another version of Border-line saved it, with something that this one would lose (%w). Open it with that version", err)
 	}
 	if s.Dir == "" {
 		return nil, errors.New("the file is damaged: it names no folder")
@@ -185,7 +186,7 @@ func Load(id string) (*Session, error) {
 	for i := range s.Tiles {
 		t := &s.Tiles[i]
 		if t.ID != "" && !Resumable(t.ID) {
-			t.Dropped = append(t.Dropped, fmt.Sprintf("The agent may not remember what was said here, because Potluck can't give its tool the conversation id %q.", t.ID))
+			t.Dropped = append(t.Dropped, fmt.Sprintf("The agent may not remember what was said here, because Border-line can't give its tool the conversation id %q.", t.ID))
 			t.ID = ""
 		}
 		if t.Tree == nil {
@@ -218,7 +219,7 @@ func saved() (map[string]time.Time, error) {
 	for _, f := range files {
 		id, ok := strings.CutSuffix(f.Name(), ".json")
 		if !ok || !okID.MatchString(id) {
-			continue // not a file of Potluck
+			continue // not a file of Border-line
 		}
 		if fi, err := f.Info(); err == nil {
 			at[id] = fi.ModTime()
@@ -287,8 +288,8 @@ func top(id string) (dir string, updated time.Time) {
 }
 
 // Others returns the sessions that other windows have open, which can be of
-// another version of Potluck. Which ones are open comes first, because reading
-// every session can take a while.
+// another version of Border-line. Which ones are open comes first, because
+// reading every session can take a while.
 func Others(mine string) []*Session {
 	ids, _ := saved()
 	var out []*Session
@@ -327,7 +328,7 @@ func Latest(dir string) (id string, unsure bool) {
 		}
 	}
 	for _, id := range slices.SortedFunc(maps.Keys(at), func(a, b string) int { return at[b].Compare(at[a]) }) {
-		// What is in a file that this Potluck can't read may be worth it.
+		// What is in a file that this Border-line can't read may be worth it.
 		if s, err := Load(id); err == nil && s.Worth() || err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return id, lost.After(at[id])
 		}
@@ -371,29 +372,86 @@ func Tidy() {
 
 func trustPath() string { return filepath.Join(config.DataDir(), "trusted.json") }
 
-func trusted() map[string]time.Time {
-	var m map[string]time.Time
+// Trust is what the person said about a folder.
+type Trust struct {
+	At time.Time `json:"at"`
+	// Limited is a yes to the agents, but not to what the project's own files
+	// make their tools run.
+	Limited bool `json:"limited,omitempty"`
+	// Files are the files that set up the tools, as the person agreed to them:
+	// for each name the hashes of all that it held. An earlier one still counts,
+	// because branches differ and an agent's copy can be behind.
+	Files map[string][]string `json:"files,omitempty"`
+}
+
+// UnmarshalJSON also takes what was saved before there was more than a time.
+// Nobody saw then what the files do, so none of them is agreed to.
+func (t *Trust) UnmarshalJSON(b []byte) error {
+	type plain Trust
+	if len(b) > 0 && b[0] == '"' {
+		return json.Unmarshal(b, &t.At)
+	}
+	return json.Unmarshal(b, (*plain)(t))
+}
+
+// Agreed reports whether the person has seen a file as it is now.
+func (t Trust) Agreed(name, hash string) bool { return slices.Contains(t.Files[name], hash) }
+
+// Agree adds a file to those the person agreed to. It changes nothing that an
+// earlier copy of this Trust refers to.
+func (t *Trust) Agree(name, hash string) {
+	if t.Agreed(name, hash) {
+		return
+	}
+	t.Files = maps.Clone(t.Files)
+	if t.Files == nil {
+		t.Files = map[string][]string{}
+	}
+	t.Files[name] = append(slices.Clone(t.Files[name]), hash)
+}
+
+func trusted() map[string]Trust {
+	var m map[string]Trust
 	b, err := os.ReadFile(trustPath())
 	if err == nil {
 		err = json.Unmarshal(b, &m)
 	}
 	if err != nil || m == nil { // also when the file holds null
-		return map[string]time.Time{}
+		return map[string]Trust{}
 	}
 	return m
 }
 
-// Trusted reports whether the person said they trust this exact folder.
-func Trusted(dir string) bool {
-	_, ok := trusted()[dir]
-	return ok
+// Trusted returns what the person said about this exact folder, and whether
+// they said yes to it at all.
+func Trusted(dir string) (Trust, bool) {
+	t, ok := trusted()[dir]
+	return t, ok
 }
 
-// Trust remembers that the person trusts a folder.
-func Trust(dir string) error {
+// Remember keeps what the person said about a folder. Files that another window
+// has added meanwhile stay, unless the answer has changed.
+func Remember(dir string, t Trust) error { return remember(dir, t, false) }
+
+// RememberMore keeps the files that the person has agreed to since. If they have
+// said in another window that the project's programs must not run, that stays.
+func RememberMore(dir string, t Trust) error { return remember(dir, t, true) }
+
+func remember(dir string, t Trust, more bool) error {
 	return config.Locked(func() error {
 		m := trusted()
-		m[dir] = time.Now()
+		was, known := m[dir]
+		if more && known && was.Limited != t.Limited {
+			return nil
+		}
+		if was.Limited == t.Limited {
+			for name, all := range was.Files {
+				for _, hash := range all {
+					t.Agree(name, hash)
+				}
+			}
+		}
+		m[dir] = t
 		b, err := json.MarshalIndent(m, "", "  ")
 		if err != nil {
 			return err

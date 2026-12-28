@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/term"
 )
@@ -168,6 +169,32 @@ func TestBarShowsTheTiles(t *testing.T) {
 	b.do(nil)
 	if got := now(); strings.Contains(got, "\n") {
 		t.Fatal("there is a card for an agent that is not installed:\n" + got)
+	}
+}
+
+// A prompt that waits for a yes to changed settings waits for the person, and
+// so does a tool that can't start before that.
+func TestBarShowsAQuestionOfTheWindow(t *testing.T) {
+	b := window(t, 120, 50, 2)
+	now := barOf(b)
+	b.place(b.dir, ".claude/settings.json", hook)
+	b.write("two")
+	b.keys("enter")
+	b.shows("The settings of the tools have changed")
+	if got := now(); got != b.panes[0].Name+" blocked It waits for you\n"+b.panes[1].Name+" idle" {
+		t.Fatal(got)
+	}
+	if b.mayStart(b.panes[1]) {
+		t.Fatal("it starts without a yes")
+	}
+	b.do(nil)
+	if got := now(); strings.Count(got, " blocked It waits for you") != 2 {
+		t.Fatal(got)
+	}
+	b.later(answer.Pause)
+	b.keys("down", "enter")
+	if got := now(); strings.Contains(got, "blocked") || !strings.Contains(got, " working") {
+		t.Fatal(got)
 	}
 }
 

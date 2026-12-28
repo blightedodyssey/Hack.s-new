@@ -2,6 +2,7 @@ package claude
 
 import (
 	"bytes"
+	"os"
 	"os/exec"
 	"regexp"
 	"syscall"
@@ -27,6 +28,9 @@ func signedOut(o provider.Options, closing <-chan struct{}) bool {
 	var out bytes.Buffer
 	cmd := exec.Command(o.Command, "auth", "status")
 	cmd.Dir, cmd.Env = o.Dir, o.Env
+	if home, err := os.UserHomeDir(); o.Limited && err == nil {
+		cmd.Dir = home // the project's settings would count here too
+	}
 	cmd.Stdout, cmd.Stderr = &out, &out
 	tool := procs.Mark(cmd)
 	cmd.WaitDelay = time.Second // for a helper that keeps the output open

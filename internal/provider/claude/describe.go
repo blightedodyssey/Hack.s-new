@@ -95,8 +95,8 @@ func toolName(tool string) string {
 }
 
 // approval words a permission request. It shows every input, because what is
-// shown is what would run. Only Claude's own description of a command is left
-// out: nothing checks that it is true.
+// shown is what would run. Only Claude Code's own description of a command is
+// left out: nothing checks that it is true.
 func approval(dir string, r permission) provider.Approval {
 	in := fields(r.Input)
 	var a provider.Approval
@@ -161,7 +161,7 @@ func approval(dir string, r permission) provider.Approval {
 	case "ExitPlanMode":
 		main("Go ahead with this plan?", "plan")
 		if a.Subject == "" {
-			a.Subject = "Claude did not write the plan down."
+			a.Subject = "Claude Code did not write the plan down."
 		}
 	}
 	if a.Subject == "" { // a tool this does not know, or not the input it should have
