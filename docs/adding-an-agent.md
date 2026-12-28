@@ -7,8 +7,10 @@ This is enough for any tool that runs in a terminal.
 1. Add an entry to `All` in `internal/agents/agents.go`. The comments of `Agent` explain every field.
    - `Key`, `Name`, `Command`, `Args` and `Missing` are needed. Leave `Start` and `Modes` out.
    - `APIKeys` are the variables that would make the tool bill an API or cloud account. Look them up in its documentation. Nothing can check this list for you, and as long as one is missing, the promise that nobody is billed by surprise does not hold.
+   - `Tested` are the versions you tried harness with. `harness status` then asks the tool for its own with `--version`, and tells people when theirs is older. Leave it out until you have tried the real tool.
    - `Default: true` opens its tile for everyone who has no `tiles` in the settings. Without it, `harness <key>` or `tiles` opens it.
-   - If the tool can hand its work to a background service that all its windows share, turn that off in `Args` or `Env`. Otherwise closing a tile can end work in other windows.
+   - If the tool can hand its work to a background service that all its windows share, turn that off in `Args`, or with a variable in the function `Env` below the list, which every start of a tool gets. Otherwise closing a tile can end work in other windows.
+   - If the tool can say how it is doing with OSC 7501, its tile shows that. Should it need a variable to do so, put it in the field `Env`.
    - Set `Login`, `Logout` and `Status` if the tool has such commands. `Status` must end with code 0 only when signed in.
    - `Servers` in `CLI` are the shared MCP servers. Turn them into options in `Args`, in a form that makes the tool ask before each use. If the tool takes none that way, set `Shared`, as Antigravity does. If it takes them, set `Has` too, so that a name is never used twice.
    - Shared skills need nothing if the tool reads `~/.agents/skills`. If it doesn't, it needs a link to each skill, as Claude has: see `internal/skills/pool.go`, and `listSkills` in `cmd/harness/share.go`.
@@ -18,7 +20,7 @@ This is enough for any tool that runs in a terminal.
    - `ANSI`: the sixteen colors its CLI draws with
    - `Omarchy`: the color of an Omarchy theme that stands for it, such as `"green"`
 3. Teach the stand-in to play it: its command in `Names` in `internal/fake/faketest/faketest.go`, and a color and a title in `internal/fake/screen.go`. If signing in works with other words than `login`, `login status` and `logout`, with or without `auth` before them, add them to `Main` in `internal/fake/fake.go`.
-4. Name it where people read: `usage` and the first comment in `cmd/harness/main.go`, `README.md`, and the example in `docs/settings.md`.
+4. Name it where people read: `usage` and the first comment in `cmd/harness/main.go`, `README.md`, and the example in `docs/settings.md`. `internal/config/sample.toml` holds the same example with every setting switched off. `TestSample` compares the two, and has a list of the agents that needs the new one.
 
 It is now a tile, a command (`harness <key>`), and a `[tools.<key>]` table in the settings. "Send to all" and hand-over use the clipboard for it.
 
@@ -39,7 +41,7 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 
 ### Events
 
-1. `Ready` when it can take a prompt, or `SignedOut`. Before that only `Limits`, `Notice`, `Status`, `ModeChanged` and `ModelChanged` may come. A `Notice` with `Bad` set tells the window that the start has failed.
+1. `Ready` when it can take a prompt, or `SignedOut`. Before that only `Limits`, `Context`, `Notice`, `Status`, `ModeChanged` and `ModelChanged` may come. A `Notice` with `Bad` set tells the window that the start has failed.
 2. For each prompt `TurnStarted`, any number of steps and texts, and exactly one `TurnEnded`. The same goes for a turn the tool begins by itself.
 3. `Exited`, as the last one.
 
@@ -52,6 +54,7 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 - `Renew` has the window start the tool again with the same conversation. Send it when only that does what the person chose, such as ending a command.
 - Set `Once` on a `Notice` that the tool repeats at every start.
 - `TextDone` without a text takes back what the deltas built up.
+- `Context` says how full the conversation is. Send it after each answer, and when the conversation gets shorter. Only do that if the tool can tell without asking the model. A tool that can't needs an exception in `contracttest`, because the tests wait for a count. For an earlier conversation, send nothing until the count is right. Leave out what helpers use, if they have conversations of their own.
 
 ### What the window asks for
 

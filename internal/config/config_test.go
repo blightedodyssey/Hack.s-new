@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -24,7 +25,7 @@ func load(t *testing.T, text string) (Config, error) {
 
 func TestLoad(t *testing.T) {
 	c, err := Load(filepath.Join(t.TempDir(), "none.toml"), rules)
-	if err != nil || c.Leader != "ctrl+]" || c.Tools["claude"].Mode != "ask" || strings.Join(c.Tiles, " ") != "claude antigravity" || !c.Worktrees || c.UseAPIKeys {
+	if err != nil || c.Leader != "ctrl+]" || c.Tools["claude"].Mode != "ask" || strings.Join(c.Tiles, " ") != "claude antigravity" || !c.Worktrees || c.UseAPIKeys || c.Notify != "all" {
 		t.Fatalf("%+v %v", c, err)
 	}
 	c, err = load(t, "theme = \"omarchy\"\ntiles = [\"claude\"]\n[tools.claude]\nmodel = \"opus\"\n")
@@ -56,6 +57,7 @@ func TestWrongSettingsAreErrors(t *testing.T) {
 	for text, want := range map[string]string{
 		"modee = 1":                                "modee",
 		"theme = \"pink\"":                         "theme",
+		"notify = \"loud\"":                        "notify",
 		"tiles = [\"claude\", \"claude\"]":         "tiles",
 		"tiles = [\"gemini\"]":                     "tiles",
 		"tiles = []":                               "tiles",
@@ -125,5 +127,58 @@ func TestShortAndExpand(t *testing.T) {
 		if Expand(want) != in {
 			t.Errorf("%s does not go back", want)
 		}
+	}
+	for in, want := range map[string]string{
+		"open /home/me/a b: no such file":          "open ~/a b: no such file",
+		"/home/me/x.toml: in \"/home/me\", line 1": "~/x.toml: in \"~\", line 1",
+		"/home/me":                         "~",
+		"in /home/me. Or in /home/me.":     "in ~. Or in ~.",
+		"/home/me.old/x /home/me-2":        "/home/me.old/x /home/me-2",
+		"/mnt/home/me/x and /home/melon/x": "/mnt/home/me/x and /home/melon/x",
+	} {
+		if got := ShortIn(in); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
+	}
+	// A home folder that is the whole disk, or none, is in every path.
+	for _, home := range []string{"/", "", "x"} {
+		t.Setenv("HOME", home)
+		if got := Short("/a/x") + ShortIn("open /a/x"); got != "/a/xopen /a/x" {
+			t.Errorf("%q: %s", home, got)
+		}
+	}
+	t.Setenv("HOME", "/home/me/")
+	if got := Short("/home/me/x"); got != "~/x" {
+		t.Error(got)
+	}
+}
+
+// The settings file that setup offers holds what the documentation shows, and
+// changes nothing.
+func TestSample(t *testing.T) {
+	b, err := os.ReadFile("../../docs/settings.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, _ := strings.Cut(string(b), "```toml\n")
+	example, _, _ := strings.Cut(rest, "```")
+	var off strings.Builder
+	for line := range strings.Lines(example) {
+		if !strings.ContainsAny(line[:1], "[#\n") {
+			off.WriteString("#")
+		}
+		off.WriteString(line)
+	}
+	if !strings.HasSuffix(Sample, "\n\n"+off.String()) {
+		t.Errorf("sample.toml is not the example of docs/settings.md with every setting switched off:\n%s", off.String())
+	}
+	all := []Rule{{Key: "claude", Open: true, Default: Tool{Command: "claude", View: "built-in", Mode: "ask"}}, {Key: "chatgpt", Default: Tool{Command: "codex", View: "built-in", Mode: "ask"}},
+		{Key: "antigravity", CLIOnly: true, Default: Tool{Command: "agy", View: "cli"}}}
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte(Sample), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := Load(path, all); err != nil || !reflect.DeepEqual(c, Default(all)) {
+		t.Errorf("%+v %v", c, err)
 	}
 }

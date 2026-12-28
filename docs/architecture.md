@@ -9,7 +9,7 @@ internal/agents             the list of agents: names, commands, rules, adapters
 internal/provider/claude    Claude Code: JSON lines on stdin and stdout
 internal/provider/codex     Codex: `codex app-server`, JSON-RPC
 internal/provider/antigravity  one settings file of Antigravity, and nothing else
-internal/omarchy            usage records, menu entry, shortcut
+internal/omarchy            usage records, menu entry, shortcut, notifications
 internal/provider           events and requests every adapter shares
 internal/mcp                the list of shared MCP servers
 internal/skills             the folder of shared skills
@@ -68,8 +68,10 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - git has no lock for its list of copies. A command that goes through the list fails when another one is just adding or removing an entry. So such a command runs while `repo.list` holds the project's `.git` folder, also between two harnesses. The files of a copy are written after that, because it can take long.
 - `Changes` is everything since the last keep, `Work` everything since the copy was made. Both store the files in git. `Waiting` only counts what `Changes` would bring, stores nothing, and is what the window asks after every turn.
 - `Put` merges a change with the person's files as they are now, prepares every new file in a folder beside them, and moves them into place by renaming. It writes all or nothing.
-- `CutOffs` finds a `Put` that was stopped in the middle, by what it left: the commit with the files as they were, and its folder. A running one holds a lock on that folder. The window says it at the start, before the next keep and after a refused one, and `clean` offers to remove it.
-- After a keep, the copy's new starting point is stored under `refs/harness/base/`, so the next keep only brings what is new. The agent's commits belong to it, unless there is a file in them that did not come back in any version. Those still count.
+- `CutOffs` finds a `Put` or `Undo` that was stopped in the middle, by what it left: the commit with the files as they were, and its folder. A running one holds a lock on that folder. The window says it at the start, before the next keep and after a refused one, and `clean` offers to remove it.
+- After a keep, the copy's new starting point is stored under `refs/harness/base/`, so the next keep only brings what is new. That commit also names one with the person's files from before the keep, and through it one with the files from after it. The agent's commits belong to it, unless there is a file in them that did not come back in any version. Those still count.
+- `Undo` is a `Put` of those two the other way round, so the same rules hold: the person's later edits stay, and it is all or nothing. The copy gets its old starting point back before any file moves. If the computer stops in between, the work counts as new and stays in the copy. A file that the keep had deleted comes back with the usual permissions, and so does its folder, because git only stores whether a file can be run. Another agent may have made and kept some of the same changes. Its starting point loses them in the same step (`after`), and its commits with them count again (`outAgain`), because work must never count as kept while it is not in the project. They stay out of it when its own last keep is taken back after that (`beforeKeep`). For the same reason, only one keep, undo or fresh copy runs at a time in a window.
+- `Put` compares files as git stores them. When a filter of the project leaves something out of a file, only the disk has that part, so `unseen` refuses to replace such a file.
 - `Loss` says what deleting a copy would lose: files, commits, ignored files and repositories. When it can't tell, that counts as a loss, and `clean` says what it can't tell and asks. `Remove` is given the `Loss` that the person was shown, and deletes nothing when there is more by then.
 - Half a copy is never read as work, because the files it lacks would look deleted. git marks a copy that it is still making. One that is being deleted gets another name before its first file goes, and the next start or `harness clean` finishes that.
 - When only the folder of a copy is gone, `Again` makes it again with what the agent had committed or staged.
@@ -85,6 +87,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - `term` uses `charm.land/cvt`, a young library. Nothing else in the program uses it. The type of a cell comes from `ultraviolet`, also young, and is used by `canvas`, `theme` and `term`.
 - Tiles show no pictures, and tell the tools so.
 - A tool can't set the window's title or clipboard from a tile. Its links are not clickable.
+- A tool can say how it is doing in a way that terminals show in a tab (OSC 7501, see `status.go`). harness only listens. It never answers a tool that asks first whether anyone listens, and it keeps nothing of what the report says about the work. What a tool asks counts as part of a turn only if the same part of the tool was working before. Codex also reports what it asks when it starts, such as whether to update, and then there is no turn that a new conversation or another view would cut off.
 - Pastes lose Esc and Ctrl+C, as in Alacritty, so a paste can't pretend to be typing.
 
 ## Shared skills and MCP servers

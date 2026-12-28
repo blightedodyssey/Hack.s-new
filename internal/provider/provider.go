@@ -125,6 +125,9 @@ type (
 	Closed struct{ ID string }
 	// Limits reports how much of the plan is used.
 	Limits struct{ Windows []Window }
+	// Context reports how full the conversation is, from 0 to 1. The tools
+	// shorten it by themselves when it gets full, and lose details by that.
+	Context struct{ Used float64 }
 	// Notice is a message from the tool itself.
 	Notice struct {
 		Text string
@@ -202,6 +205,7 @@ func (Approval) event()     {}
 func (Question) event()     {}
 func (Closed) event()       {}
 func (Limits) event()       {}
+func (Context) event()      {}
 func (Notice) event()       {}
 func (Status) event()       {}
 func (ModeChanged) event()  {}

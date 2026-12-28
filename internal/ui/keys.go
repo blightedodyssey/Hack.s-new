@@ -32,6 +32,7 @@ var actions = []action{
 	{"mode", "o", "Ask first, or let the provider's reviewer decide"},
 	{"handoff", "h", "Hand this agent's work to another"},
 	{"keep", "k", "Put this agent's changes into your folder"},
+	{"undo", "x", "Take this agent's last changes back out of your folder"},
 	{"fresh", "u", "Give this agent a fresh copy of your folder as it is now"},
 	{"copy", "y", "Copy the last reply"},
 	{"expand", "e", "Show more or less detail in the log"},
@@ -42,6 +43,16 @@ var actions = []action{
 	{"even", "=", "Make all tiles the same size"},
 	{"help", "?", "Show all keys"},
 	{"quit", "q", "Quit"},
+}
+
+// CheckKeys says what is wrong with the keys in the settings, if anything.
+func CheckKeys(c config.Config) error {
+	var err error
+	if c.Leader, err = leaderKey(c.Leader); err != nil {
+		return err
+	}
+	_, err = bindings(c)
+	return err
 }
 
 func bindings(c config.Config) (map[string]string, error) {
@@ -366,6 +377,8 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 		return a.handOff(p)
 	case "keep":
 		return a.keep(p)
+	case "undo":
+		return a.undo(p)
 	case "fresh":
 		return a.fresh(p)
 	case "copy":
@@ -445,6 +458,7 @@ func (a *App) help() {
 			add(line("Drag", "Copy text from one tile"))
 			add(line("Wheel", "Scroll"))
 			out = append(out, nil, canvas.Line{{Text: "In a tile:", Style: muted}})
+			add(line("context 62%", "How full the conversation is. When it is nearly full, a new one is better"))
 			add(line("5h 6%", "You have used 6% of your plan's limit for 5 hours. 7d is the same for 7 days"))
 			add(line("Trust?", "A tool's own CLI can ask once more if you trust the folder. In Claude Code, No is marked first"))
 			return out

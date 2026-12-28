@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -164,17 +165,27 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 // inTheWay reports whether something would be cut off if the tool ended now,
 // and says what.
 func (a *App) inTheWay(p *pane) bool {
-	s := p.unfinished()
-	if s != "" {
-		a.flash(s + " Stop it first with " + a.leaderName() + " " + a.keyFor("stop") + ".")
+	if p.unfinished() == "" {
+		return false
 	}
-	return s != ""
+	with := a.leaderName() + " " + a.keyFor("stop")
+	if p.cli {
+		with = "its own key, usually Esc"
+	}
+	a.flash(p.inTheMiddle("Stop it first with " + with + "."))
+	return true
 }
 
 // wakeUp does what the card in a tile that is not running offers.
 func (a *App) wakeUp(p *pane) tea.Cmd {
 	switch p.state {
 	case held:
+		// Files may be on their way into the folder that would be copied, and an
+		// undo can be changing what the old copy counts from.
+		if slices.ContainsFunc(a.panes, func(x *pane) bool { return x.moving }) {
+			a.flash(onTheWay)
+			return nil
+		}
 		// What was in the way of a copy can be gone by now.
 		p.state = waiting
 		p.tree, p.old = p.old, nil
@@ -192,7 +203,11 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		cmd.Dir, cmd.Env = p.dir, a.env
 		stop := a.stop(p)
 		gen := p.gen
-		return tea.Sequence(stop, tea.ExecProcess(cmd, func(err error) tea.Msg {
+		// While the tool has the terminal, and when that is over, nobody says
+		// if the person is in a browser. What other agents do meanwhile comes
+		// in at the end. A notification too many is better than none.
+		away := func() tea.Msg { return awayMsg{} }
+		return tea.Sequence(stop, away, tea.ExecProcess(cmd, func(err error) tea.Msg {
 			// Whatever happened, starting it again shows the real state.
 			return restartMsg{p, gen}
 		}))
@@ -252,6 +267,7 @@ func (a *App) newConversation(p *pane) tea.Cmd {
 func (p *pane) startOver() {
 	p.say("New conversation. The earlier one stays in " + p.Name + "'s own history.")
 	p.log[len(p.log)-1].State = fromHere
+	p.context = nil
 }
 
 func (a *App) switchView(p *pane) tea.Cmd {
@@ -430,7 +446,7 @@ func folders(roots []string) []choice {
 	}
 	all, _ := session.List()
 	for _, s := range all {
-		add(s.Dir, "Last open "+ago(s.Updated))
+		add(s.Dir, "Last open "+ago(s.Updated, time.Now()))
 	}
 	for _, root := range roots {
 		root = config.Expand(root)
@@ -485,8 +501,8 @@ func (a *App) pickFolder() tea.Cmd {
 	return func() tea.Msg { return foldersMsg{d, folders(roots)} }
 }
 
-func ago(t time.Time) string {
-	d := time.Since(t)
+func ago(t, now time.Time) string {
+	d := now.Sub(t)
 	switch {
 	case d < time.Hour:
 		return plural(max(1, int(d.Minutes())), "minute") + " ago"

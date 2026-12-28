@@ -362,22 +362,33 @@ func (t Tree) Exists() bool {
 	return isDir(t.Path) && lockedBy(gitFile(t.Path)) != unfinished
 }
 
-// Left reports whether anything of the copy is there. Without a folder that
-// can still be its branch, when git was stopped or the folder was deleted.
-func (t Tree) Left() bool {
-	if isDir(t.Path) || isDir(t.aside()) {
-		return true
-	}
-	r, err := open(t.Root)
-	if err != nil {
-		return false
-	}
-	for _, ref := range []string{"refs/heads/" + t.Branch, t.ref()} {
-		if at, _ := r.resolve(ref); at != "" {
-			return true
+// Left reports whether anything of the copy is there.
+func (t Tree) Left() bool { return len(Left([]Tree{t})) > 0 }
+
+// Left returns the copies of which anything is there. Without a folder that
+// can still be a branch, when git was stopped or the folder was deleted. git
+// is asked once for each project, because old sessions name many copies.
+func Left(trees []Tree) []Tree {
+	refs := map[string][]string{} // of each project
+	var left []Tree
+	for _, t := range trees {
+		if isDir(t.Path) || isDir(t.aside()) {
+			left = append(left, t)
+			continue
+		}
+		have, asked := refs[t.Root]
+		if !asked {
+			if r, err := open(t.Root); err == nil {
+				out, _ := r.ask("for-each-ref", "--format=%(refname)", "refs/harness/base", "refs/heads/"+prefixes[0], "refs/heads/"+prefixes[1])
+				have = strings.Split(out, "\n")
+			}
+			refs[t.Root] = have
+		}
+		if slices.Contains(have, "refs/heads/"+t.Branch) || slices.Contains(have, t.ref()) {
+			left = append(left, t)
 		}
 	}
-	return false
+	return left
 }
 
 // unfinished is the reason git gives for locking a copy it is still making.
