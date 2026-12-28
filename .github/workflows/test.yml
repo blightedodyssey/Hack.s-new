@@ -23,13 +23,34 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.27.5'
+          # What is downloaded depends on these two, so a new cache starts with them.
+          cache-dependency-path: |
+            go.sum
+            .github/workflows/test.yml
+      # The network fails now and then. So everything that Go has to download is
+      # tried three times, and no check has to be repeated for it.
+      - run: |
+          for try in 1 2 3; do
+            go install github.com/betterleaks/betterleaks/v2@v2.0.3 &&
+              go install golang.org/x/vuln/cmd/govulncheck@v1.11.0 && exit
+            sleep 10
+          done
+          exit 1
       # Leaked keys, also in commit messages, in merges and in what was taken out
-      # again. This comes first, so that a failed test can't hide one. The scanner
+      # again. This comes first, so that no other failure hides one. The scanner
       # leaves out its own settings, unless they are given with the full path.
       - run: >-
-          go run github.com/betterleaks/betterleaks/v2@v2.0.3 git
-          --config "$PWD/.betterleaks.toml" --revision=HEAD --include=merges,commit-messages
+          betterleaks git --config "$PWD/.betterleaks.toml"
+          --revision=HEAD --include=merges,commit-messages
           --git-max-blob-mib=100 --no-allow-signatures --redact --no-banner .
+      # Not with "go mod download": that also repairs a wrong go.mod or go.sum,
+      # which has to fail.
+      - run: |
+          for try in 1 2 3; do
+            GOTOOLCHAIN=go1.27.0 go version && go list -deps -test ./... >/dev/null && exit
+            sleep 10
+          done
+          exit 1
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       # Two tests need a disk and a process list of their own. Ubuntu only gives
@@ -38,7 +59,7 @@ jobs:
       # Not from the cache: some tests build the program by themselves, and a
       # change to it would not be noticed.
       - run: go test -race -count=1 ./...
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - run: govulncheck ./...
       # What the README promises: the first Go 1.27 is enough.
       - run: go build ./...
         env:
