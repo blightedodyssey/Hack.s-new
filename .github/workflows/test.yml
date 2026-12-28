@@ -28,22 +28,29 @@ jobs:
             go.sum
             .github/workflows/test.yml
       # The network fails now and then. So everything that Go has to download is
-      # tried three times here, and no check has to be repeated for it.
+      # tried three times, and no check has to be repeated for it.
       - run: |
           for try in 1 2 3; do
-            GOTOOLCHAIN=go1.27.0 go version && go mod download &&
-              go install github.com/betterleaks/betterleaks/v2@v2.0.3 &&
+            go install github.com/betterleaks/betterleaks/v2@v2.0.3 &&
               go install golang.org/x/vuln/cmd/govulncheck@v1.11.0 && exit
             sleep 10
           done
           exit 1
       # Leaked keys, also in commit messages, in merges and in what was taken out
-      # again. This comes first, so that a failed test can't hide one. The scanner
+      # again. This comes first, so that no other failure hides one. The scanner
       # leaves out its own settings, unless they are given with the full path.
       - run: >-
           betterleaks git --config "$PWD/.betterleaks.toml"
           --revision=HEAD --include=merges,commit-messages
           --git-max-blob-mib=100 --no-allow-signatures --redact --no-banner .
+      # Not with "go mod download": that also repairs a wrong go.mod or go.sum,
+      # which has to fail.
+      - run: |
+          for try in 1 2 3; do
+            GOTOOLCHAIN=go1.27.0 go version && go list -deps -test ./... >/dev/null && exit
+            sleep 10
+          done
+          exit 1
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       # Two tests need a disk and a process list of their own. Ubuntu only gives
