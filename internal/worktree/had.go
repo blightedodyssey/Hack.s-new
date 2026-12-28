@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -227,7 +228,8 @@ func (t Tree) like(r repo, more ...string) (string, error) {
 		ds, err = r.diff(t.Base, tree)
 		came = append(came, ds...)
 	}
-	if err != nil {
+	came = slices.DeleteFunc(came, func(d delta) bool { return d.old != absent })
+	if err != nil || len(came) == 0 {
 		return t.Base, err
 	}
 	have, err := r.ask("ls-tree", "-r", "-z", "--name-only", t.Base)
@@ -240,7 +242,7 @@ func (t Tree) like(r repo, more ...string) (string, error) {
 	}
 	add := ""
 	for _, d := range came {
-		if d.old == absent && !known[d.path] {
+		if !known[d.path] {
 			known[d.path] = true
 			add += d.after()
 		}
