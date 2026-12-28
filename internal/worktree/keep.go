@@ -95,7 +95,7 @@ func (t Tree) kept(r repo, c Change, w written) (Tree, error) {
 		return t, err
 	}
 	now[t.ref()] = base
-	if now[t.hadRef()], err = t.has(r, c.To); err != nil {
+	if now[t.hadRef()], err = t.has(r, moment{files: c.To}); err != nil {
 		return t, err
 	}
 	if err := r.update(now); err != nil {

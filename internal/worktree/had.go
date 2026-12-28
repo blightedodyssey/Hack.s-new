@@ -95,11 +95,12 @@ func (t Tree) had(r repo) ([]moment, error) {
 	var all []moment
 	for l := range strings.Lines(out) {
 		id, about, _ := strings.Cut(strings.TrimSpace(l), " ")
+		about, given := strings.CutSuffix(about, wasGiven)
 		at, err := strconv.ParseInt(strings.TrimPrefix(about, hadSaid), 10, 64)
 		if err != nil {
 			return nil, err
 		}
-		all = append(all, moment{id, at})
+		all = append(all, moment{id, at, given})
 	}
 	return all, nil
 }
@@ -108,22 +109,35 @@ func (t Tree) had(r repo) ([]moment, error) {
 // a commit itself has only seconds.
 const hadSaid = "What a copy had at "
 
+// wasGiven comes after that when these files are what a hand-over made of those of
+// the moment before.
+const wasGiven = ", after a hand-over"
+
 // has makes a note of the files that the copy has now, for its ref.
-func (t Tree) has(r repo, files ...string) (string, error) {
+func (t Tree) has(r repo, list ...moment) (string, error) {
 	id, err := r.resolve(t.hadRef())
 	if id == "" { // a session of the first versions
-		files = append([]string{cmp.Or(t.First, t.Base)}, files...)
+		list = append([]moment{{files: cmp.Or(t.First, t.Base)}}, list...)
 	}
-	for _, f := range files {
-		if err == nil {
-			id, err = r.note(f, id)
-		}
+	if err != nil {
+		return "", err
 	}
-	return id, err
+	return r.note(id, list...)
 }
 
-func (r repo) note(files, before string) (string, error) {
-	return r.commit(files, hadSaid+strconv.FormatInt(time.Now().UnixNano(), 10), before)
+// note adds such moments, which are now, to those before.
+func (r repo) note(before string, list ...moment) (id string, err error) {
+	id = before
+	for _, m := range list {
+		about := hadSaid + strconv.FormatInt(time.Now().UnixNano(), 10)
+		if m.given {
+			about += wasGiven
+		}
+		if id, err = r.commit(m.files, about, id); err != nil {
+			return "", err
+		}
+	}
+	return id, nil
 }
 
 // others returns the other copies of the session, as git knows them, without their
@@ -174,7 +188,7 @@ func (t Tree) movesOn(r repo, w written) (refs, error) {
 
 // onTo returns a starting point with what a copy had and the project has.
 func (r repo) onTo(base string, had []moment, project, before string) (string, error) {
-	files, err := r.follow(base, filesOf(had), before, project, "")
+	files, err := r.follow(base, had, before, project, "")
 	if err != nil {
 		return "", err
 	}

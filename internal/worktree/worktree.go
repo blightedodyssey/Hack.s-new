@@ -255,7 +255,7 @@ func (t Tree) Create() (Tree, error) {
 		// Without this, git could clean up the commit after the agent has
 		// rewritten its branch.
 		var had string
-		if had, err = r.note(t.Base, ""); err == nil {
+		if had, err = r.note("", moment{files: t.Base}); err == nil {
 			err = r.update(refs{t.ref(): t.Base, t.hadRef(): had})
 		}
 	}
@@ -417,12 +417,12 @@ func (t Tree) countAgain(r, c repo) error {
 	if err != nil {
 		return err
 	}
-	had, err := r.note(s.tree, "")
+	had, err := r.note("", moment{files: cmp.Or(t.First, t.Base)}, moment{files: s.tree})
 	if err != nil {
 		return err
 	}
 	if t.First != "" {
-		files, err := r.follow(t.First, []string{s.tree}, "", t.Base, "")
+		files, err := r.follow(t.First, []moment{{files: s.tree}}, "", t.Base, "")
 		if err != nil {
 			return err
 		}

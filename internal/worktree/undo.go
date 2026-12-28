@@ -170,15 +170,15 @@ func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
 			if tree = from; again {
 				tree = t.First
 			}
-			if tree, err = r.follow(tree, []string{now.Base}, "", after, ""); err != nil {
+			if tree, err = r.follow(tree, []moment{{files: now.Base}}, "", after, ""); err != nil {
 				return nil, err
 			}
 		}
-		if tree, err = r.follow(tree, filesOf(had), before, after, t.First); err != nil {
+		if tree, err = r.follow(tree, had, before, after, t.First); err != nil {
 			return nil, err
 		}
 		// All that counted as in the project, and does it still?
-		still, err := r.follow(t.First, []string{from}, "", tree, "")
+		still, err := r.follow(t.First, []moment{{files: from}}, "", tree, "")
 		if err != nil {
 			return nil, err
 		}
