@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -207,8 +208,8 @@ type Bad struct {
 	Err  error
 }
 
-// saved returns the ids of all saved sessions, the one written last first.
-func saved() ([]string, error) {
+// saved returns the ids of all saved sessions, and when each file was written.
+func saved() (map[string]time.Time, error) {
 	files, err := os.ReadDir(folder())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
@@ -223,7 +224,7 @@ func saved() ([]string, error) {
 			at[id] = fi.ModTime()
 		}
 	}
-	return slices.SortedFunc(maps.Keys(at), func(a, b string) int { return at[b].Compare(at[a]) }), nil
+	return at, nil
 }
 
 // List returns every session, newest first, and the files it could not read.
@@ -234,7 +235,7 @@ func List() ([]*Session, []Bad) {
 	}
 	var out []*Session
 	var bad []Bad
-	for _, id := range ids {
+	for _, id := range slices.Sorted(maps.Keys(ids)) {
 		s, err := Load(id)
 		switch {
 		case err == nil:
@@ -249,21 +250,41 @@ func List() ([]*Session, []Bad) {
 
 // glance reads as much of a session as it can, also of one that Load does not
 // open. It is only for looking at. Of a file that was cut off it only finds the
-// folder, and it says so.
-func glance(id string) (s *Session, whole bool) {
+// folder.
+func glance(id string) *Session {
 	b, _ := os.ReadFile(path(id))
-	s = &Session{}
+	s := &Session{}
 	_, cut := errors.AsType[*json.SyntaxError](json.Unmarshal(b, s))
 	if m := ofDir.FindSubmatch(b); cut && m != nil {
 		_ = json.Unmarshal(m[1], &s.Dir)
 	}
 	s.ID = id
-	return s, !cut
+	return s
 }
 
 // ofDir finds the folder in the file of a session. It comes before all text
 // that somebody wrote.
-var ofDir = regexp.MustCompile(`"dir":("(?:[^"\\]|\\.)*")`)
+var ofDir = regexp.MustCompile(`"dir"\s*:\s*("(?:[^"\\]|\\.)*")`)
+
+// ofTime finds the time of the last save, which comes right after that.
+var ofTime = regexp.MustCompile(`"updated"\s*:\s*("[^"\\]*")`)
+
+// top reads the folder and the time of a session from the beginning of its file.
+func top(id string) (dir string, updated time.Time) {
+	f, err := os.Open(path(id))
+	if err != nil {
+		return "", updated
+	}
+	defer f.Close()
+	b, _ := io.ReadAll(io.LimitReader(f, 1<<16)) // no path is longer
+	if m := ofDir.FindSubmatch(b); m != nil {
+		_ = json.Unmarshal(m[1], &dir)
+	}
+	if m := ofTime.FindSubmatch(b); m != nil {
+		_ = json.Unmarshal(m[1], &updated)
+	}
+	return dir, updated
+}
 
 // Others returns the sessions that other windows have open, which can be of
 // another version of Potluck. Which ones are open comes first, because reading
@@ -271,15 +292,9 @@ var ofDir = regexp.MustCompile(`"dir":("(?:[^"\\]|\\.)*")`)
 func Others(mine string) []*Session {
 	ids, _ := saved()
 	var out []*Session
-	for _, id := range ids {
-		if id == mine {
-			continue
-		}
-		held, err := Lock(id)
-		held.Release()
-		if errors.Is(err, ErrOpen) {
-			s, _ := glance(id)
-			out = append(out, s)
+	for _, id := range slices.Sorted(maps.Keys(ids)) {
+		if id != mine && Open(id) {
+			out = append(out, glance(id))
 		}
 	}
 	return out
@@ -287,16 +302,37 @@ func Others(mine string) []*Session {
 
 // Latest returns the id of the newest session for a folder that has something
 // to come back to, or "". When Load does not open that one, the person has to
-// know, and not get an older one instead. It reads no more files than it has
-// to, because there can be hundreds of long ones.
-func Latest(dir string) string {
-	ids, _ := saved()
-	for _, id := range ids {
-		if s, whole := glance(id); s.Dir == dir && (!whole || s.Worth()) {
-			return id
+// know, and not get an older one instead. Like List it goes by the time in the
+// file. The file's own time can be another one, for example after a backup was
+// brought back. It reads no more than it has to, because there can be hundreds of
+// long files. Unsure means that a newer file does not even say its folder.
+func Latest(dir string) (id string, unsure bool) {
+	at, _ := saved()
+	var lost time.Time // the last one of these files
+	for id, wrote := range at {
+		of, updated := top(id)
+		if of == "" || updated.IsZero() { // damaged, or in the words of another program
+			s := glance(id)
+			of, updated = s.Dir, s.Updated
+		}
+		if of == "" && wrote.After(lost) {
+			if _, err := os.Lstat(path(id)); !errors.Is(err, fs.ErrNotExist) { // or another window has just deleted it
+				lost = wrote
+			}
+		}
+		if of != dir {
+			delete(at, id)
+		} else if !updated.IsZero() {
+			at[id] = updated
 		}
 	}
-	return ""
+	for _, id := range slices.SortedFunc(maps.Keys(at), func(a, b string) int { return at[b].Compare(at[a]) }) {
+		// What is in a file that this Potluck can't read may be worth it.
+		if s, err := Load(id); err == nil && s.Worth() || err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return id, lost.After(at[id])
+		}
+	}
+	return "", !lost.IsZero()
 }
 
 // Tidy removes what is left of windows that were killed: files that were only
@@ -313,11 +349,19 @@ func Tidy() {
 			if !ok {
 				continue
 			}
+			gone := func() bool {
+				_, err := os.Lstat(path(id))
+				return errors.Is(err, fs.ErrNotExist)
+			}
+			// Don't lock what is there: it would look open to somebody else.
+			if !gone() {
+				continue
+			}
 			held, err := Lock(id)
 			if err != nil {
-				continue // a window has just been opened
+				continue // a window has it
 			}
-			if _, err := os.Lstat(path(id)); errors.Is(err, fs.ErrNotExist) {
+			if gone() {
 				_ = os.Remove(lockPath(id))
 			}
 			held.Release()
@@ -347,11 +391,13 @@ func Trusted(dir string) bool {
 
 // Trust remembers that the person trusts a folder.
 func Trust(dir string) error {
-	m := trusted()
-	m[dir] = time.Now()
-	b, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return err
-	}
-	return config.WriteFile(trustPath(), b, 0o600)
+	return config.Locked(func() error {
+		m := trusted()
+		m[dir] = time.Now()
+		b, err := json.MarshalIndent(m, "", "  ")
+		if err != nil {
+			return err
+		}
+		return config.WriteFile(trustPath(), b, 0o600)
+	})
 }

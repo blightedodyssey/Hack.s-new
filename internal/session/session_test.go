@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -50,7 +52,7 @@ func TestSaveAndLoad(t *testing.T) {
 	if err := unused.Save(); err != nil {
 		t.Fatal(err)
 	}
-	if l := Latest("/home/me/app"); l != n.ID {
+	if l, _ := Latest("/home/me/app"); l != n.ID {
 		t.Errorf("%+v", l)
 	}
 	// Nobody gets an older one without a word when the newest can't be opened.
@@ -59,7 +61,7 @@ func TestSaveAndLoad(t *testing.T) {
 	if err := os.WriteFile(path(newer), fmt.Appendf(nil, `{"version": %d, "new": 1, "dir": "/home/me/app", "tiles": [{"provider": "codex", "used": true}]}`, version+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if l := Latest("/home/me/app"); l != newer {
+	if l, _ := Latest("/home/me/app"); l != newer {
 		t.Error(l)
 	}
 	time.Sleep(5 * time.Millisecond)
@@ -67,13 +69,13 @@ func TestSaveAndLoad(t *testing.T) {
 	if err := os.WriteFile(path(cut), []byte(`{"version":2,"id":"x","dir":"/home/me/a \"b\"","tiles":[{"prov`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if l := Latest(`/home/me/a "b"`); l != cut {
+	if l, _ := Latest(`/home/me/a "b"`); l != cut {
 		t.Error(l)
 	}
-	if l := Latest("/home/me/app"); l != newer {
+	if l, _ := Latest("/home/me/app"); l != newer {
 		t.Error(l)
 	}
-	if Latest("/elsewhere") != "" {
+	if l, _ := Latest("/elsewhere"); l != "" {
 		t.Error("found a session for another folder")
 	}
 	for _, bad := range []string{"../../etc/passwd", "", "20261227-120000-abcd/../x"} {
@@ -191,6 +193,18 @@ func TestTidy(t *testing.T) {
 		if old := time.Now().Add(-2 * time.Hour); !strings.HasSuffix(f, "new") {
 			_ = os.Chtimes(f, old, old)
 		}
+	}
+	// It does not even lock the ones that are there. Another window could take
+	// that for a window that has them, and this waits for somebody who looks.
+	defer func(d time.Duration) { aMoment = d }(aMoment)
+	aMoment = time.Hour
+	looks, err := os.Open(lockPath(kept.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer looks.Close()
+	if err := syscall.Flock(int(looks.Fd()), syscall.LOCK_SH); err != nil {
+		t.Fatal(err)
 	}
 	Tidy()
 	var left []string
@@ -320,6 +334,135 @@ func TestEditedSessions(t *testing.T) {
 		if got, err := Load(s.ID); err != nil || (got.Tiles[0].ID == talk) != want || !want && got.Tiles[0].ID != "" || !got.Tiles[0].Used || (len(got.Tiles[0].Dropped) == 0) != want {
 			t.Errorf("%q: %+v %v", talk, got, err)
 		}
+	}
+}
+
+// Another program can give a file another time, for example when it brings back a
+// backup.
+func TestLatestGoesByTheSession(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	var ids []string
+	for i := range 3 {
+		s := New("/home/me/app")
+		s.Draft = strings.Repeat("a long text ", 1000)
+		if err := s.Save(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path(s.ID), time.Time{}, time.Now().Add(-time.Duration(i)*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, s.ID)
+		time.Sleep(time.Millisecond)
+	}
+	is := func(want string, sure bool) {
+		t.Helper()
+		if l, unsure := Latest("/home/me/app"); l != want || unsure == sure {
+			t.Errorf("the last one is %s, and resume opens %s, unsure: %v", want, l, unsure)
+		}
+		if list, _ := List(); len(list) == 0 || list[0].ID != want {
+			t.Errorf("the last one is not the first in the list: %+v", list)
+		}
+	}
+	is(ids[2], true)
+	// Another program can also write the same in other words.
+	write := func(id, text string) {
+		t.Helper()
+		if err := os.WriteFile(path(id), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Now().Add(time.Hour).Format(time.RFC3339)
+	for i, form := range []string{`{"version" : 2, "dir" : %[1]q, "updated" : %[2]q, "draft" : "x"}`, `{"Draft":"x","Updated":%[2]q,"DIR":%[1]q,"Version":2}`} {
+		write(ids[i], fmt.Sprintf(form, "/home/me/app", at))
+		is(ids[i], true)
+		write(ids[i], fmt.Sprintf(form, "/home/me/app", "2020-01-01T00:00:00Z"))
+	}
+	// Nobody can tell the folder of these. The person has to know that they are there.
+	const newest = "20990101-000000-aaaa"
+	for _, damaged := range []string{"", "null", strings.Repeat("\x00", 5000)} {
+		write(newest, damaged)
+		is(ids[2], false)
+	}
+	for _, id := range ids {
+		if err := os.Remove(path(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if l, unsure := Latest("/home/me/app"); l != "" || !unsure {
+		t.Errorf("only that one is left: %q, unsure: %v", l, unsure)
+	}
+}
+
+// A newer Potluck can write its sessions in another way. What is in them can't
+// be told here, so one is not passed over without a word.
+func TestLatestIsOfANewerPotluck(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	old := New("/home/me/app")
+	old.Draft = "words"
+	if err := old.Save(); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(time.Hour).Format(time.RFC3339)
+	for _, rest := range []string{`"tiles":{"claude":{}}`, `"panes":[{"log":["words"]}]`} {
+		if err := os.WriteFile(path("20990101-000000-aaaa"), fmt.Appendf(nil, `{"version":%d,"dir":"/home/me/app","updated":%q,%s}`, version+1, at, rest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if l, unsure := Latest("/home/me/app"); l != "20990101-000000-aaaa" || unsure {
+			t.Errorf("with %s it is %s, unsure: %v", rest, l, unsure)
+		}
+	}
+}
+
+func TestTop(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	if err := New("/home/me/app").Save(); err != nil { // makes the folder
+		t.Fatal(err)
+	}
+	const id, at = "20260102-150405-aaaa", "2026-01-02T15:04:05Z"
+	for _, text := range []string{`{"dir":"/a \"b\"","updated":"` + at + `"`, "{\n  \"dir\" :\t\"/a \\u0022b\\u0022\",\n  \"updated\" : \"" + at + `"`} {
+		if err := os.WriteFile(path(id), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if dir, updated := top(id); dir != `/a "b"` || updated.Format(time.RFC3339) != at {
+			t.Errorf("of %s it reads %q and %v", text, dir, updated)
+		}
+	}
+}
+
+// Two windows can ask at the same moment.
+func TestTrustAtOnce(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	var wg sync.WaitGroup
+	// Another window has read the list, and has not written it yet.
+	err := config.Locked(func() error {
+		wg.Go(func() {
+			if err := Trust("/here"); err != nil {
+				t.Error(err)
+			}
+		})
+		time.Sleep(100 * time.Millisecond)
+		return os.WriteFile(trustPath(), []byte(`{"/there":"2026-01-02T15:04:05Z"}`), 0o600)
+	})
+	wg.Wait()
+	if err != nil || !Trusted("/here") || !Trusted("/there") {
+		t.Errorf("one of the two is lost: %v %v", trusted(), err)
+	}
+	if err := os.Remove(trustPath()); err != nil {
+		t.Fatal(err)
+	}
+	const windows, times = 16, 4
+	for i := range windows {
+		wg.Go(func() {
+			for n := range times {
+				if err := Trust(fmt.Sprint("/", i, "/", n)); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if n := len(trusted()); n != windows*times {
+		t.Errorf("%d of %d are left", n, windows*times)
 	}
 }
 

@@ -66,9 +66,12 @@ func Load() (List, error) {
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
-	var f file
+	var f *file
 	if err := d.Decode(&f); err != nil {
 		return nil, bad(err)
+	}
+	if f == nil { // the file says null
+		return nil, bad(errors.New("there is no list in it"))
 	}
 	if _, err := d.Token(); err != io.EOF {
 		return nil, bad(errors.New("there is something after its end"))

@@ -178,7 +178,8 @@ func arrived(t *testing.T, file string, texts ...string) {
 // A tool can write while it does not read, as Node does. Then a big prompt and
 // an answer to the tool must not wait for each other, and a stop gets through.
 func TestToolThatDoesNotReadMeanwhile(t *testing.T) {
-	const script = `head -c 100 >/dev/null; echo '{"ask":1}'; head -c 300000 /dev/zero | tr '\0' x; echo; exec cat > got`
+	// It must not close its output, or it is stopped soon.
+	const script = `head -c 100 >/dev/null; echo '{"ask":1}'; head -c 300000 /dev/zero | tr '\0' x; echo; exec cat 3>&1 > got`
 	dir := t.TempDir()
 	p, err := StartPipe(Options{Command: "bash", Dir: dir, Env: os.Environ()}, []string{"-c", script})
 	if err != nil {
@@ -194,7 +195,7 @@ func TestToolThatDoesNotReadMeanwhile(t *testing.T) {
 }
 
 func TestCloseDeliversWhatWasSent(t *testing.T) {
-	p, dir, _ := run(t, `trap '' TERM; exec cat > got`)
+	p, dir, _ := run(t, `trap '' TERM; exec cat 3>&1 > got`)
 	big := strings.Repeat("y", 200_000)
 	if err := p.Write(big); err != nil {
 		t.Fatal(err)

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/BurntSushi/toml"
 
@@ -234,6 +235,10 @@ func Short(p string) string {
 	return p
 }
 
+// patience is how long Locked waits for another command. Each has the lock only
+// while it writes, so after that time something is wrong.
+var patience = 10 * time.Second
+
 // Locked runs a change to files that several Potluck commands could make at
 // the same time. The lock is on Potluck's data folder, so it leaves no file.
 func Locked(change func() error) error {
@@ -245,15 +250,18 @@ func Locked(change func() error) error {
 		return err
 	}
 	defer f.Close()
-	for {
-		if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != syscall.EINTR {
-			break
+	for end := time.Now().Add(patience); ; {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		switch {
+		case err == nil:
+			return change()
+		case err == syscall.EWOULDBLOCK && time.Now().After(end):
+			return errors.New("another Potluck is writing its files, and does not get done with that")
+		case err != syscall.EWOULDBLOCK && err != syscall.EINTR:
+			return err
 		}
+		time.Sleep(5 * time.Millisecond)
 	}
-	if err != nil {
-		return err
-	}
-	return change()
 }
 
 // Unfinished is what the name of a file begins with until all of it is written.

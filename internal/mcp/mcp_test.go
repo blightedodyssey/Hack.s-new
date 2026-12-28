@@ -47,6 +47,7 @@ func TestSaveAndLoad(t *testing.T) {
 	for text, why := range map[string]string{
 		`{"servers":{"a":{"comand":"x"}}}`:                         "unknown field",
 		`{"servers":{"a":{"command":"x"}}} {}`:                     "after its end",
+		"null":                                                     "there is no list in it",
 		`{"servers":{"A b":{"command":"x"}}}`:                      "small letters",
 		`{"servers":{"a":{"command":"x","projects":["../here"]}}}`: "is not a full path",
 		``: "EOF",

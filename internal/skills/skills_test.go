@@ -414,6 +414,7 @@ func TestChangesAreNoticed(t *testing.T) {
 
 // What is moved away can be on another disk, and then it is copied.
 func TestNothingIsLostOnTheWay(t *testing.T) {
+	defer syscall.Umask(syscall.Umask(0o022))
 	h := home(t)
 	r, a, c := rename, removeAll, copyAll
 	t.Cleanup(func() { rename, removeAll, copyAll = r, a, c })
@@ -864,11 +865,19 @@ func TestAnUpdateThatFails(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(h, ".agents/.potluck-skill-*")); left != nil {
 		t.Errorf("left behind: %v", left)
 	}
-	if err := os.WriteFile(manifestPath(), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if l, err := List(); err == nil || !strings.Contains(err.Error(), "can't be read") {
-		t.Errorf("a broken record counts as none: %+v %v", l, err)
+	for _, broken := range []string{"{", "null", "", `{"x": 5}`} {
+		if err := os.WriteFile(manifestPath(), []byte(broken), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if l, err := List(); err == nil || !strings.Contains(err.Error(), "can't be read") {
+			t.Errorf("a record with %q counts as none: %+v %v", broken, l, err)
+		}
+		if _, err := p.Apply(); err == nil || !strings.Contains(err.Error(), "can't be read") {
+			t.Errorf("a skill is added to a record with %q: %v", broken, err)
+		}
+		if b, _ := os.ReadFile(manifestPath()); string(b) != broken {
+			t.Errorf("a record with %q is gone: %q", broken, b)
+		}
 	}
 }
 

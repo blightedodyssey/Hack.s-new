@@ -63,7 +63,11 @@ func entry(s mcp.Server) json.RawMessage {
 func Shared(want []mcp.Server) (e *edit.Edit, notes []string, err error) {
 	ours := map[string][]json.RawMessage{}
 	if b, err := os.ReadFile(record()); err == nil {
-		if err := json.Unmarshal(b, &ours); err != nil {
+		err := json.Unmarshal(b, &ours)
+		if err == nil && ours == nil { // the file says null
+			err = errors.New("there is no list in it")
+		}
+		if err != nil {
 			return nil, nil, fmt.Errorf("%s can't be read: %w", config.Short(record()), err)
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {

@@ -256,6 +256,8 @@ func (a *App) settle(m tea.Msg) []string {
 		if m.err != nil {
 			return []string{m.said()}
 		}
+	case flashMsg:
+		return []string{string(m)}
 	case noteMsg:
 		if m.bad {
 			m.p.fail(m.text)

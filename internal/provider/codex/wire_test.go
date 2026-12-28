@@ -28,7 +28,8 @@ func wire(t *testing.T, m provider.Mode) *wired {
 	t.Helper()
 	w := &wired{t: t, file: filepath.Join(t.TempDir(), "sent")}
 	w.Session = newSession(provider.Options{Command: "sh", Dir: t.TempDir(), Env: append(os.Environ(), "SENT="+w.file), Mode: m})
-	p, err := provider.StartPipe(w.o, []string{"-c", `exec cat >"$SENT"`})
+	// A tool that closes its output is stopped soon, so this one doesn't.
+	p, err := provider.StartPipe(w.o, []string{"-c", `exec cat 3>&1 >"$SENT"`})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 )
 
 // ErrOpen means that another window has the session.
@@ -16,6 +17,9 @@ type Held struct{ file *os.File }
 
 func lockPath(id string) string { return filepath.Join(folder(), id+".lock") }
 
+// aMoment is how long Lock waits before it tries again.
+var aMoment = 20 * time.Millisecond
+
 // Lock takes a session for this window, or returns ErrOpen. The system lets
 // go of the lock when Potluck ends, also after a crash.
 func Lock(id string) (*Held, error) {
@@ -25,12 +29,14 @@ func Lock(id string) (*Held, error) {
 	if err := os.MkdirAll(folder(), 0o700); err != nil {
 		return nil, err
 	}
-	for {
+	for try := 1; ; try++ {
 		f, err := os.OpenFile(lockPath(id), os.O_RDWR|os.O_CREATE, 0o600)
 		if err != nil {
 			return nil, err
 		}
 		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		// Two that look don't keep each other out, but a window does.
+		looks := errors.Is(err, syscall.EWOULDBLOCK) && syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) == nil
 		if err == nil && current(f, id) {
 			return &Held{f}, nil
 		}
@@ -39,6 +45,9 @@ func Lock(id string) (*Held, error) {
 		case err == nil:
 			// Another window deleted the session, and this file with it, after
 			// it was opened here. Its lock is worth nothing.
+		case looks && try < 10:
+			// Somebody is only looking, see Open. That takes no time.
+			time.Sleep(aMoment)
 		case errors.Is(err, syscall.EWOULDBLOCK):
 			return nil, ErrOpen
 		case !errors.Is(err, syscall.EINTR):
@@ -58,7 +67,8 @@ func current(f *os.File, id string) bool {
 }
 
 // Open reports whether a window has the session open. It only looks: it does
-// not make the file, and two that look at once are not in each other's way.
+// not make the file, and two that look at once are not in each other's way. Who
+// wants to take the session just then tries again.
 func Open(id string) bool {
 	f, err := os.Open(lockPath(id))
 	if err != nil {

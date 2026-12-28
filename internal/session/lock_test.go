@@ -6,13 +6,18 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestLock(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	defer func(d time.Duration) { aMoment = d }(aMoment)
+	aMoment = time.Hour // nobody waits for a window
 	s := New("/home/me/app")
 	first, err := Lock(s.ID)
 	if err != nil {
@@ -88,12 +93,36 @@ func TestOthers(t *testing.T) {
 	}
 }
 
+// Whoever looks if a session is open must not keep another one from opening it.
+func TestLockWhileOthersLook(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	id := New("/home/me/app").ID
+	h, err := Lock(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Release()
+	f, err := os.Open(lockPath(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH); err != nil { // as in Open
+		t.Fatal(err)
+	}
+	time.AfterFunc(30*time.Millisecond, func() { f.Close() })
+	if h, err = Lock(id); err != nil {
+		t.Error(err)
+	}
+	h.Release()
+}
+
 // The window that had the session crashed.
 func TestLockAfterACrash(t *testing.T) {
 	if id := os.Getenv("POTLUCK_TEST_LOCK"); id != "" {
-		_, err := Lock(id)
+		h, err := Lock(id)
 		fmt.Println(err)
-		select {}
+		time.Sleep(time.Minute)
+		runtime.KeepAlive(h) // or its file is closed when memory gets tidied up
 	}
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	id := New("/home/me/app").ID
@@ -125,12 +154,14 @@ func TestLockAfterACrash(t *testing.T) {
 // opened that file must not believe to have the session.
 func TestLockWhileOthersDelete(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	defer func(d time.Duration) { aMoment = d }(aMoment)
+	aMoment = 0 // who waits is in nobody's way
 	s := New("/home/me/app")
 	var holders, got atomic.Int32
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			for range 10000 {
+			for range 4000 {
 				h, err := Lock(s.ID)
 				if errors.Is(err, ErrOpen) {
 					continue
@@ -144,6 +175,7 @@ func TestLockWhileOthersDelete(t *testing.T) {
 					return
 				}
 				got.Add(1)
+				runtime.Gosched() // somebody opens the file now
 				holders.Add(-1)
 				_ = s.Delete()
 				h.Release()

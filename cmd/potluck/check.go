@@ -205,7 +205,7 @@ func desktop(f *finding) {
 		f.does("Not found. "+brand.Title+" works without it, but has no menu entry and no shortcut then.", "")
 		return
 	}
-	version, err := ask(exec.Command("omarchy-version"))
+	version, err := ask(exec.Command("omarchy-version"), moment)
 	if err != nil || version == "" {
 		version = "Installed"
 	}
@@ -268,7 +268,7 @@ func shortcut(key string) string {
 
 func repositories(f *finding) {
 	const oldest = worktree.OldestGit
-	said, err := ask(exec.Command("git", "--version"))
+	said, err := ask(exec.Command("git", "--version"), moment)
 	v := number.FindString(said)
 	switch {
 	case errors.Is(err, exec.ErrNotFound):
@@ -317,7 +317,7 @@ func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 		f.does(where+", which "+brand.Title+" was never tested with", "")
 		return
 	}
-	said, _ := ask(command(cfg, ag, []string{"--version"}))
+	said, _ := ask(command(cfg, ag, []string{"--version"}), moment)
 	first, last := ag.Tested[0], ag.Tested[len(ag.Tested)-1]
 	switch v := number.FindString(said); {
 	case v == "":
@@ -420,7 +420,7 @@ func signedIn(cfg config.Config, ag agents.Agent) (bool, error) {
 	if ag.Status == nil {
 		return false, nil
 	}
-	_, err := ask(command(cfg, ag, ag.Status))
+	_, err := ask(command(cfg, ag, ag.Status), moment)
 	if errors.Is(err, errNo) {
 		return false, nil
 	}
@@ -428,7 +428,7 @@ func signedIn(cfg config.Config, ag agents.Agent) (bool, error) {
 }
 
 var (
-	moment  = 10 * time.Second // is what a tool gets to answer a question
+	moment  = 10 * time.Second // is what a tool gets to answer most questions
 	errSlow = errors.New("it does not answer")
 	errNo   = errors.New("it ended with an error")
 )
@@ -436,12 +436,11 @@ var (
 // ask runs a command that only tells something, and returns what it printed.
 // The error is errNo when the command says no, by the code it ends with, and
 // otherwise why there is no answer.
-func ask(cmd *exec.Cmd) (string, error) {
+func ask(cmd *exec.Cmd, limit time.Duration) (string, error) {
 	var out beginning
 	cmd.Stdout, cmd.WaitDelay = &out, time.Second
 	tool := procs.Mark(cmd)
-	// Not in a group of its own, so Ctrl+C and a closed terminal end it as well.
-	if err := cmd.Start(); errors.Is(err, exec.ErrNotFound) {
+	if err := tool.StartHere(); errors.Is(err, exec.ErrNotFound) {
 		return "", err
 	} else if err != nil {
 		return "", fmt.Errorf("it does not run: %w", err)
@@ -451,7 +450,7 @@ func ask(cmd *exec.Cmd) (string, error) {
 	go func() { err = cmd.Wait(); close(done) }()
 	select {
 	case <-done:
-	case <-time.After(moment):
+	case <-time.After(limit):
 		tool.Stop(syscall.SIGTERM, done, 0)
 		return "", errSlow
 	}

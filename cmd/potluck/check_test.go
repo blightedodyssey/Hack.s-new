@@ -39,7 +39,7 @@ func TestAskGivesUp(t *testing.T) {
 			t.Fatal("the script never ran")
 		}
 		hurry(t, d)
-		out, err := ask(exec.Command("sh", "-c", `sleep 600 & echo $! > "$0"; wait`, note))
+		out, err := ask(exec.Command("sh", "-c", `sleep 600 & echo $! > "$0"; wait`, note), moment)
 		if out != "" || !errors.Is(err, errSlow) {
 			t.Fatalf("%q %v", out, err)
 		}
@@ -62,7 +62,7 @@ func TestAsk(t *testing.T) {
 		"kill -9 $$":                            {"", "it does not run: signal: killed"},
 		"head -c 100000 /dev/zero | tr '\\0' x": {strings.Repeat("x", 4096), ""},
 	} {
-		out, err := ask(exec.Command("sh", "-c", script))
+		out, err := ask(exec.Command("sh", "-c", script), moment)
 		got := ""
 		if err != nil {
 			got = err.Error()
@@ -71,11 +71,11 @@ func TestAsk(t *testing.T) {
 			t.Errorf("%s: %q %v", script, out, err)
 		}
 	}
-	if _, err := ask(exec.Command("nothing-has-this-name")); !errors.Is(err, exec.ErrNotFound) {
+	if _, err := ask(exec.Command("nothing-has-this-name"), moment); !errors.Is(err, exec.ErrNotFound) {
 		t.Error(err)
 	}
 	// It has answered, and what it started goes on. That can be meant so.
-	out, err := ask(exec.Command("sh", "-c", "sleep 600 & echo $!"))
+	out, err := ask(exec.Command("sh", "-c", "sleep 600 & echo $!"), moment)
 	pid, _ := strconv.Atoi(out)
 	if pid == 0 || err != nil || !running(out) {
 		t.Fatalf("%q %v", out, err)

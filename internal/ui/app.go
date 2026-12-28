@@ -96,6 +96,7 @@ type (
 	usageMsg   map[string]omarchy.Usage
 	othersMsg  struct{ p *pane }
 	awayMsg    struct{} // the person may be in another window from now on
+	flashMsg   string   // for the last line
 	restartMsg struct {
 		p   *pane
 		gen int
@@ -214,10 +215,14 @@ func (a *App) enter() tea.Cmd {
 			if c.value == "" {
 				return tea.Quit
 			}
-			if err := session.Trust(a.dir); err != nil {
-				a.flash("This could not be remembered: " + err.Error())
-			}
-			return a.begin()
+			dir := a.dir
+			remember := a.errands.do(func() tea.Msg {
+				if err := session.Trust(dir); err != nil {
+					return flashMsg("Your answer could not be remembered: " + err.Error())
+				}
+				return nil
+			})
+			return tea.Batch(remember, a.begin())
 		},
 		cancel: func() tea.Cmd { return tea.Quit },
 	})
@@ -489,6 +494,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.onOthers(m.p)
 	case noteMsg:
 		a.inform(m.p, m.text, m.bad)
+	case flashMsg:
+		a.flash(string(m))
 	case notGivenMsg:
 		return a.onNotGiven(m)
 	case refusedMsg:
