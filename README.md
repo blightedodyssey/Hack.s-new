@@ -109,6 +109,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 - [docs/adding-an-agent.md](docs/adding-an-agent.md): how to add a fourth one
 - [docs/settings.md](docs/settings.md): settings and keys
 - [docs/sharing.md](docs/sharing.md): shared skills and MCP servers
+- [docs/after-tool-updates.md](docs/after-tool-updates.md): what to look at when Claude Code, Codex or Antigravity is new
 
 ```
 go test -race -count=1 ./...
