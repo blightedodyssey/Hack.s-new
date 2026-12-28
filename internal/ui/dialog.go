@@ -17,7 +17,9 @@ import (
 // So the first choice is always one that does no harm.
 type dialog struct {
 	title string
-	body  func(w int) []canvas.Line
+	body  func(w int) []canvas.Line // laid out once for each width: a change can be long
+	laid  []canvas.Line
+	laidW int
 	items []choice
 	sel   int // the marked one, which Enter chooses
 	was   int // the one before a number marked another
@@ -69,6 +71,7 @@ func (a *App) look(p *pane, title string) *dialog {
 // found shows in such a dialog what git said, with something to choose or
 // without. When the person has closed it meanwhile, nothing happens.
 func (a *App) found(d *dialog, say dialog) {
+	d.laidW = 0
 	d.body, d.items, d.pick, d.from = say.body, say.items, say.pick, a.clock().Add(answer.Pause)
 }
 
@@ -191,10 +194,10 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 	inner := w - 6
 	base := canvas.Style{Fg: t.Text, Bg: t.BgHi}
 	muted := canvas.Style{Fg: t.Muted, Bg: t.BgHi}
-	var body []canvas.Line
-	if d.body != nil {
-		body = d.body(inner)
+	if d.body != nil && d.laidW != inner {
+		d.laid, d.laidW = d.body(inner), inner
 	}
+	body := d.laid
 	fixed := 4 // borders, title, empty row
 	if d.find != nil {
 		fixed += 2

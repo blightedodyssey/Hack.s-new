@@ -1763,6 +1763,32 @@ func TestFreshCopyDeletesWhatWasShown(t *testing.T) {
 	}
 }
 
+// A long change is worked through once, and not again for every key. What is
+// not shown is not worked through at all.
+func TestLongChangesAreLaidOutOnce(t *testing.T) {
+	b := window(t, 160, 50, 1)
+	n := 0
+	b.open(&dialog{title: "Look", body: func(w int) []canvas.Line { n++; return b.para("the change")(w) }})
+	b.keys("down", "down", "up")
+	b.do(tickMsg{})
+	b.shows("the change")
+	if n != 1 {
+		t.Errorf("laid out %d times", n)
+	}
+	b.do(tea.WindowSizeMsg{Width: 70, Height: 50})
+	if b.shows("the change"); n != 2 {
+		t.Errorf("laid out %d times for two widths", n)
+	}
+	b.found(b.dialog, dialog{body: b.para("something else")})
+	b.shows("something else")
+
+	given := 0
+	rows := diffRows(strings.Repeat("+a line\n", 10000), 80, 100, palette{}, func(s string) string { given += len(s); return s })
+	if len(rows) != 101 || given > 1000 || !strings.Contains(rows[100][0].Text, "9901 more lines") {
+		t.Errorf("%d rows from %d bytes, and then %q", len(rows), given, rows[len(rows)-1][0].Text)
+	}
+}
+
 // The advice for keeping what a fresh copy would delete helps with all of it.
 func TestAdviceBeforeAFreshCopy(t *testing.T) {
 	const press, rest, only = "To keep the changed files instead, close this and press Ctrl+] k.",

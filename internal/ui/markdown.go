@@ -367,14 +367,13 @@ func diffRows(diff string, w, limit int, p palette, safe func(string) string) []
 	if diff == "" {
 		return nil
 	}
-	lines := strings.Split(safe(diff), "\n")
 	hidden := 0
-	if limit > 0 && len(lines) > limit+1 {
-		hidden = len(lines) - limit
-		lines = lines[:limit]
+	if n := strings.Count(diff, "\n") + 1; limit > 0 && n > limit+1 {
+		hidden = n - limit
+		diff = strings.Join(strings.SplitN(diff, "\n", limit+1)[:limit], "\n")
 	}
 	var out []canvas.Line
-	for _, l := range lines {
+	for _, l := range strings.Split(safe(diff), "\n") {
 		st := canvas.Style{Fg: p.muted}
 		switch {
 		case strings.HasPrefix(l, "+"):
