@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
@@ -372,6 +373,69 @@ func (w *world) wrapGit(line string) {
 		if strings.HasPrefix(e, "PATH=") {
 			w.env[i] = "PATH=" + dir + ":" + e[5:]
 		}
+	}
+}
+
+// When there is no copy for one agent, the others work in theirs.
+func TestOneCopyCannotBeMade(t *testing.T) {
+	w := newWorld(t).project()
+	w.wrapGit("case \"$*\" in *'worktree add'*/claude\\ /*) echo 'fatal: the disk is full' >&2; exit 128;; esac")
+	s := w.open(200, 50, ".")
+	s.wait("ready", "Enter starts it anyway")
+	s.leader("2")
+	s.say("write b.txt")
+	s.wait("I wrote b.txt", "1 file not in your folder yet")
+	s.leader("1")
+	s.leader("z")
+	s.wait("The copy could not be made: fatal: the disk is full. It would work directly in your folder.")
+	s.quit()
+}
+
+// What an agent runs in a container can leave files of another user. They stay
+// when the copy is deleted, and that is all there is to say about them. Here a
+// disk is in the copy, which even root can't delete.
+func TestFilesThatCannotBeDeleted(t *testing.T) {
+	w := newWorld(t).project()
+	s := w.open(200, 50, ".")
+	s.wait("ready", where)
+	s.say("write mine.txt")
+	s.wait("I wrote mine.txt")
+	s.quit()
+	if err := os.MkdirAll(filepath.Join(w.copyOf("claude"), "node_modules", "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	disks := filepath.Join(w.home, "disks")
+	w.put(disks, "#!/bin/sh\nfor d in $(find \"$HOME/.local/share/harness/worktrees\" -path '*/node_modules/x'); do mount -t tmpfs tmpfs \"$d\" || exit; done\nexec "+w.binary+" \"$@\"\n")
+	w.binary = filepath.Join(w.home, "with-disks")
+	w.put(w.binary, "#!/bin/sh\nexec unshare --user --map-root-user --mount sh "+disks+" \"$@\"\n")
+	if err := os.Chmod(w.binary, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out := w.command("version"); !strings.HasPrefix(out, "harness") {
+		testkit.Skip(t, "this system does not allow a disk of one's own: %s", out)
+	}
+	s = w.run(200, 50, "resume")
+	s.wait("ready", "1 file not in your folder yet")
+	s.leader("k")
+	s.wait("Put 1 file there")
+	s.answer("2")
+	s.wait("Put 1 file into ~/code/my-app")
+	s.leader("q")
+	said := "Some files of a deleted copy can't be deleted (device or resource busy). Nothing in them is needed any more: ~/.local/share/harness/worktrees/my-app-"
+	out := s.ended()
+	w.contains("quit", out, said, "harness resume ")
+	w.contains("clean", w.command("clean"), said)
+	if strings.Contains(out, "was kept") || w.branches() != "" {
+		t.Errorf("the copy is still there: %s", out)
+	}
+	s = w.run(200, 50, "resume")
+	s.wait("ready", where)
+	s.never("Enter starts it anyway")
+	s.quit()
+	w.binary = binary
+	w.contains("clean without the disk", w.command("clean"), "Nothing is left over")
+	if left, _ := filepath.Glob(filepath.Join(w.home, ".local/share/harness/worktrees/*")); len(left) != 0 {
+		t.Errorf("left: %v", left)
 	}
 }
 

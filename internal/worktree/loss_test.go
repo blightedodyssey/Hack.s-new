@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -553,4 +554,47 @@ func TestRemoveReadOnlyFolders(t *testing.T) {
 			t.Errorf("%v", err)
 		}
 	})
+}
+
+// A container that an agent ran can leave files of another user, which nobody
+// but that user can delete. A disk in the copy is as stubborn, also for root.
+func TestFilesThatCannotBeDeleted(t *testing.T) {
+	t.Parallel()
+	if !ownDisks(t) {
+		return
+	}
+	root := project(t)
+	tr := create(t, root, "claude")
+	data := strings.Split(tr.Path, "/worktrees/")[0]
+	stubborn := filepath.Join("node_modules", "x")
+	for range 2 {
+		put(t, tr.Path, "node_modules/x/y", "y")
+		put(t, tr.Path, "mine.txt", "x")
+		mount(t, filepath.Join(tr.Path, stubborn))
+		if err := tr.Remove(tr.Loss()); err != nil || tr.Left() {
+			t.Fatalf("%v, still there: %v", err, tr.Left())
+		}
+		if _, err := Create(root, tr.First, data, session, "claude"); err != nil || exists(tr.Path, "mine.txt") || tr.Loss().Any() {
+			t.Fatalf("not made again: %v, %v", err, tr.Loss())
+		}
+	}
+	if err := tr.Remove(Loss{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Strays(data, "*", nil); len(got) != 0 {
+		t.Errorf("they count as copies: %+v", got)
+	}
+	said := Rubbish(data, session)
+	if len(said) != 2 || !strings.HasPrefix(said[0], "Some files of a deleted copy can't be deleted (device or resource busy). Nothing in them is needed any more: "+filepath.Dir(tr.Path)) {
+		t.Errorf("%q", said)
+	}
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(tr.Path), "*", stubborn))
+	for _, d := range left {
+		if err := syscall.Unmount(d, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if said := Rubbish(data, "*"); len(left) != 2 || len(said) != 0 || exists(data, "worktrees/"+filepath.Base(filepath.Dir(filepath.Dir(tr.Path)))) {
+		t.Errorf("%q, %q", left, said)
+	}
 }

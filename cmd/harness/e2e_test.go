@@ -674,7 +674,7 @@ func (w *world) command(args ...string) string {
 
 func (w *world) commandIn(stdin string, args ...string) string {
 	w.t.Helper()
-	cmd := exec.Command(binary, args...)
+	cmd := exec.Command(w.binary, args...)
 	cmd.Dir, cmd.Env, cmd.Stdin = w.app, w.env, strings.NewReader(stdin)
 	out, _ := cmd.CombinedOutput()
 	return string(out)

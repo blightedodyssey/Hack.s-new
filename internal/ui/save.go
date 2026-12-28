@@ -191,11 +191,13 @@ func (a *App) Close() []string {
 	for _, t := range worktree.Strays(config.DataDir(), x.ID, known) {
 		said = append(said, "An agent made a folder itself, beside the copies: "+t.Where())
 	}
+	rubbish := worktree.Rubbish(config.DataDir(), x.ID)
 	if unused && len(said) == 0 {
 		_ = a.saver.wait()
 		_ = x.Delete()
-		return nil
+		return rubbish
 	}
+	said = append(said, rubbish...)
 	a.saver.put(x)
 	if err := a.saver.wait(); err != nil {
 		return append(said, "The session could not be saved: "+err.Error())

@@ -438,7 +438,8 @@ func Strays(data, session string, known []Tree) []Tree {
 	dirs, _ := fs.Glob(os.DirFS(top), "*/"+session+"/*")
 	var out []Tree
 	for _, d := range dirs {
-		if !isDir(filepath.Join(top, d)) || strings.HasPrefix(filepath.Base(d), stagePrefix) {
+		name := filepath.Base(d)
+		if !isDir(filepath.Join(top, d)) || strings.HasPrefix(name, stagePrefix) || strings.HasPrefix(name, rubbishPrefix) {
 			continue
 		}
 		d = strings.TrimSuffix(d, asideEnd)

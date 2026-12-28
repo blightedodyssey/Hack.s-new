@@ -62,7 +62,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 - When harness uses git, git has no terminal on which it could ask you for a password or a passphrase. If git-lfs has to fetch files over ssh, add your key to the ssh agent first.
 - Submodules and other git repositories inside your project are empty in the copies. What an agent puts there is named, but stays in the copy too.
 - After you kept one agent's work, the others don't have it. `Ctrl+]` `u` gives an agent a fresh copy.
-- When you quit, a copy that holds nothing new is removed. One with work stays, and harness says where.
+- When you quit, a copy that holds nothing new is removed. One with work stays, and harness says where. If an agent ran a container, it can have left files of another user in its copy, which harness can't delete. harness says where they are, and you don't need them.
 - Commits that an agent made in its copy are work too, also when it went to another branch or threw them away with `git reset`. Not noticed are commits that it replaced itself, by amending or with a rebase, and commits that it left more than a month ago, because git forgets those. Once you have put a file into your folder, older versions of it in those commits don't count. What an agent stashes is in your own `git stash list`.
 - Without git, or before the first commit, there are no copies. Then one agent works in your folder, and the others wait until you start them. Once there is a commit, starting one gives it its own copy.
 - Copies are stored as git worktrees with branches called `harness/…`. To make them, harness stores your uncommitted and new files in the project's `.git`, but not files that git ignores. git clears them away about two weeks after they are no longer needed.

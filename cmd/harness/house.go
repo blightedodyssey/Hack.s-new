@@ -106,6 +106,10 @@ func clean(stdin io.Reader, out io.Writer) error {
 		tidy(in, out, t, "A folder beside the copies that belongs to no saved session")
 		held.Release()
 	}
+	for _, r := range worktree.Rubbish(config.DataDir(), "*") {
+		found++
+		say(out, "%s\n", r)
+	}
 	session.Tidy()
 	if found == 0 {
 		say(out, "Nothing is left over.\n")

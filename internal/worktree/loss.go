@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
@@ -387,31 +388,82 @@ func (t Tree) setAside() error {
 	if !isDir(t.Path) {
 		return nil
 	}
-	_ = os.RemoveAll(t.aside()) // from an earlier time
+	if err := t.deleteAside(); err != nil { // from an earlier time
+		return err
+	}
 	return os.Rename(t.Path, t.aside())
 }
 
-// removeFolder deletes what was set aside, also when a tool has made some
-// folders read-only.
-func (t Tree) removeFolder() error {
-	err := os.RemoveAll(t.aside())
-	if err != nil {
-		_ = filepath.WalkDir(t.aside(), func(p string, d fs.DirEntry, _ error) error {
-			if d != nil && d.IsDir() {
-				_ = os.Chmod(p, 0o700)
-			}
-			return nil
-		})
-		err = os.RemoveAll(t.aside())
+// deleteAside deletes what was set aside. Some files can't be deleted, such as
+// those of another user that a container made. They are rubbish and no copy, so
+// they get a name of their own that is never in the way of a new one.
+func (t Tree) deleteAside() error {
+	err := deleteAll(t.aside())
+	if err == nil {
+		return nil
 	}
-	// The folders of the session and the project, when no copy is in them. A
-	// hand-off that was cut off can have left its own folder there.
-	defer hold(t.top(), syscall.LOCK_EX)()
-	session := filepath.Dir(t.Path)
+	rubbish, errName := os.MkdirTemp(filepath.Dir(t.Path), rubbishPrefix+"*")
+	if errName != nil {
+		return err
+	}
+	return syscall.Rename(t.aside(), rubbish)
+}
+
+const rubbishPrefix = ".harness-deleted-"
+
+// Rubbish tries again to delete what stayed of deleted copies of a session, or
+// of all with "*". It returns a sentence about each folder that still can't be
+// deleted.
+func Rubbish(data, session string) []string {
+	top := filepath.Join(real(data), "worktrees")
+	dirs, _ := fs.Glob(os.DirFS(top), "*/"+session+"/"+rubbishPrefix+"*")
+	var left []string
+	for _, d := range dirs {
+		dir := filepath.Join(top, d)
+		if err := deleteAll(dir); err != nil {
+			if e, ok := errors.AsType[*fs.PathError](err); ok {
+				err = e.Err // without the name of a single file
+			}
+			left = append(left, fmt.Sprintf("Some files of a deleted copy can't be deleted (%v). Nothing in them is needed any more: %s", err, config.Short(dir)))
+			continue
+		}
+		clearAbove(dir)
+	}
+	return left
+}
+
+// deleteAll deletes a folder, also when a tool has made some folders in it
+// read-only.
+func deleteAll(dir string) error {
+	if os.RemoveAll(dir) == nil {
+		return nil
+	}
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, _ error) error {
+		if d != nil && d.IsDir() {
+			_ = os.Chmod(p, 0o700)
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
+}
+
+// removeFolder deletes what was set aside, and the folders above it.
+func (t Tree) removeFolder() error {
+	err := t.deleteAside()
+	clearAbove(t.Path)
+	return err
+}
+
+// clearAbove deletes the folders of the session and the project that a copy
+// was in, when nothing else is in them. A hand-off that was cut off can have
+// left its own folder there.
+func clearAbove(copy string) {
+	session := filepath.Dir(copy)
+	project := filepath.Dir(session)
+	defer hold(filepath.Dir(project), syscall.LOCK_EX)()
 	stages, _ := filepath.Glob(filepath.Join(session, stagePrefix+"*"))
 	if all, _ := os.ReadDir(session); len(all) == len(stages) {
 		_ = os.RemoveAll(session)
 	}
-	_ = os.Remove(filepath.Dir(session))
-	return err
+	_ = os.Remove(project)
 }
