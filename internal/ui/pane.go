@@ -56,7 +56,7 @@ type pane struct {
 
 	files                int  // in the copy that are not in the person's folder yet
 	counting, countAgain bool // see count
-	moving               bool // files are on their way into the person's folder, or out of it
+	moving               bool // files are on their way into the copy or the person's folder, or out of that
 	listening            bool // see whenQuiet
 
 	// gen counts starts. Messages from an earlier start are ignored.
@@ -664,8 +664,22 @@ func (a *App) next(p *pane) tea.Cmd {
 		return nil
 	}
 	m := p.queue[0]
+	if m.gift != nil && a.halfway() {
+		return nil // sendLate does it
+	}
 	p.queue = p.queue[1:]
 	return a.send(p, m)
+}
+
+// sendLate sends what waited for other files to be at their place.
+func (a *App) sendLate() tea.Cmd {
+	var cmds []tea.Cmd
+	for _, p := range a.panes {
+		if len(p.queue) > 0 && p.queue[0].gift != nil && !a.halfway() {
+			cmds = append(cmds, a.next(p))
+		}
+	}
+	return tea.Batch(cmds...)
 }
 
 // send gives the agent a prompt now.
@@ -684,13 +698,13 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 		}
 	}
 	var to *worktree.Tree
-	if p.tree != nil {
+	if p.tree != nil && !g.change.Empty() {
 		t := *p.tree
 		to = &t
 	}
 	now := &giving{}
 	p.giving = now
-	return a.errands.do(func() tea.Msg {
+	return a.bring(p, to, func() tea.Msg {
 		if now.stopped() {
 			return notGivenMsg{p, now, m, false, nil}
 		}
@@ -709,6 +723,23 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 		}
 		return nil
 	})
+}
+
+// bring runs f, which puts files into an agent's copy, if there is one to put
+// them into. Until that is done, nothing else can change what a copy counts
+// from.
+func (a *App) bring(p *pane, to *worktree.Tree, f func() tea.Msg) tea.Cmd {
+	if to == nil {
+		return a.errands.do(f)
+	}
+	p.moving = true
+	return a.errands.do(func() tea.Msg { return placedMsg{p, f()} })
+}
+
+// placedMsg comes when files are no longer on their way into an agent's copy.
+type placedMsg struct {
+	p    *pane
+	then tea.Msg // what came of it
 }
 
 // giving is a message on its way to an agent, while the files that go with it

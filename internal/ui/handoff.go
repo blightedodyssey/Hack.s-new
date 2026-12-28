@@ -19,7 +19,7 @@ type gift struct {
 	label      string // for the prompt and the log
 	coming     bool   // git still collects it
 	ask, reply string // what it was asked, and what it said last
-	change     worktree.Change
+	change     worktree.Work
 }
 
 type giftMsg struct {
@@ -39,7 +39,7 @@ func (a *App) handOff(p *pane) tea.Cmd {
 		a.flash("There is no other agent to hand this to.")
 		return nil
 	}
-	if a.tooEarly(p) {
+	if a.tooEarly(p) || a.moving() {
 		return nil
 	}
 	if p.busy() {
@@ -70,6 +70,9 @@ func (a *App) handOff(p *pane) tea.Cmd {
 // wrapUp collects an agent's work for another one. The person goes there right
 // away, because what they type next is for that one.
 func (a *App) wrapUp(from, to *pane) tea.Cmd {
+	if a.moving() {
+		return nil
+	}
 	g := gift{from: a.index(from), name: from.Name}
 	if !from.cli {
 		g.ask, g.reply = from.lastRequest(), from.lastReply()
@@ -92,7 +95,7 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 		m.wait = &gift{from: g.from, name: g.name, label: collecting, coming: true}
 		to.gift = m.wait
 	}
-	return a.errands.do(func() tea.Msg {
+	return a.bring(to, dst, func() tea.Msg {
 		if src != nil {
 			// All of its work, also what was put into the folder already.
 			if g.change, m.err = src.Work(); m.err != nil {
@@ -121,14 +124,14 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 // place puts the files into another agent's copy. When they are not there
 // afterwards it says why. An error means that only some of them are, so the
 // other agent must not go on.
-func (g *gift) place(to *worktree.Tree, put func(dir string, c worktree.Change) error) (placed bool, why string, err error) {
+func (g *gift) place(to *worktree.Tree, give func(worktree.Tree, worktree.Work) error) (placed bool, why string, err error) {
 	switch {
 	case g.change.Empty():
 		return false, "", nil
 	case to == nil:
 		return false, "it has no copy to put them into now", nil
 	}
-	return g.came(put(to.Path, g.change))
+	return g.came(give(*to, g.change))
 }
 
 func (g *gift) came(err error) (placed bool, why string, _ error) {

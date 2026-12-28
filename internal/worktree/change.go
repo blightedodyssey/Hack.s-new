@@ -2,13 +2,13 @@ package worktree
 
 import (
 	"bytes"
-	"cmp"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // Change is what an agent did in its copy.
@@ -47,18 +47,17 @@ func (c Change) paths() []string {
 }
 
 // Changes returns what is new since the last keep. It includes commits the
-// agent made, edits it did not commit, and new files.
-func (t Tree) Changes() (Change, error) { return t.since(t.Base) }
-
-// Work returns everything since the copy was made.
-func (t Tree) Work() (Change, error) { return t.since(cmp.Or(t.First, t.Base)) }
-
-func (t Tree) since(from string) (Change, error) {
+// agent made, edits it did not commit, and new files. Work of other agents that
+// came into the copy is in it too, as far as the project does not have that.
+func (t Tree) Changes() (Change, error) {
 	r, err := t.open()
 	if err != nil {
 		return Change{}, err
 	}
-	c, err := t.compare(r, from)
+	if t, err = t.counts(r); err != nil {
+		return Change{}, err
+	}
+	c, err := t.compare(r, t.Base)
 	if err != nil {
 		return c, err
 	}
@@ -94,7 +93,11 @@ func (t Tree) compare(r repo, from string) (Change, error) {
 	if c.ends, err = t.ends(r, true); err != nil {
 		return c, err
 	}
-	s, err := r.snapshot(t.Base)
+	like, err := t.like(r)
+	if err != nil {
+		return c, err
+	}
+	s, err := r.snapshot(like)
 	if err != nil {
 		return c, err
 	}
@@ -184,8 +187,8 @@ func (t Tree) Missing(files []string) []string {
 	})
 }
 
-// Waiting returns the same for the changes since the last keep, without storing
-// anything in the project.
+// Waiting returns those of the files that Changes lists and the project does
+// not have like this, without storing the agent's files in the project.
 func (t Tree) Waiting() ([]string, error) {
 	r, err := t.open()
 	if err == nil {
@@ -194,7 +197,14 @@ func (t Tree) Waiting() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := r.changed(t.Base)
+	if t, err = t.counts(r); err != nil {
+		return nil, err
+	}
+	like, err := t.like(r)
+	if err != nil {
+		return nil, err
+	}
+	files, err := r.changed(t.Base, like)
 	return t.Missing(files), err
 }
 
@@ -204,7 +214,9 @@ func equal(a, b string) bool {
 	x, errA := os.Lstat(a)
 	y, errB := os.Lstat(b)
 	if errA != nil || errB != nil {
-		return errors.Is(errA, fs.ErrNotExist) && errors.Is(errB, fs.ErrNotExist)
+		// There is also none where its folder is a file.
+		none := func(err error) bool { return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) }
+		return none(errA) && none(errB)
 	}
 	const run = 0o100 // the only permission git knows
 	switch {

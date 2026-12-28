@@ -251,6 +251,9 @@ func (a *App) settle(m tea.Msg) []string {
 		m.p.say(m.said())
 	case freshMsg:
 		m.p.tree = &m.at.tree
+	case placedMsg:
+		m.p.moving = false
+		return a.settle(m.then)
 	case notGivenMsg:
 		a.onNotGiven(m)
 		if m.err != nil {

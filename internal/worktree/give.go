@@ -1,0 +1,102 @@
+package worktree
+
+import "cmp"
+
+// Work is what an agent has done since its copy was made, to hand it to another
+// one.
+type Work struct {
+	Change
+	had []moment // what the copy it comes from had until then, see had.go
+}
+
+// Work reads it, and notes that it went out. See had.go.
+func (t Tree) Work() (Work, error) {
+	r, err := t.open()
+	if err != nil {
+		return Work{}, err
+	}
+	if t, err = t.counts(r); err != nil {
+		return Work{}, err
+	}
+	c, err := t.compare(r, cmp.Or(t.First, t.Base))
+	if err == nil {
+		err = c.read(r)
+	}
+	if err != nil {
+		return Work{Change: c}, err
+	}
+	project, err := open(t.Root)
+	if err != nil {
+		return Work{Change: c}, err
+	}
+	noting.Lock()
+	defer noting.Unlock()
+	id, err := t.has(project, c.To)
+	if err != nil {
+		return Work{Change: c}, err
+	}
+	if err := r.update(refs{t.hadRef(): id}); err != nil {
+		return Work{Change: c}, err
+	}
+	had, err := t.had(project)
+	return Work{c, had}, err
+}
+
+// Give puts what another agent handed over into this copy: only what is new here,
+// and also what the other one has taken out of the work of this one. It fits or
+// not, as with Put.
+//
+// It is noted last. If the computer stops before that, the files are there and
+// count as this agent's own work.
+func (t Tree) Give(w Work) error {
+	r, err := open(t.Root)
+	if err != nil {
+		return err
+	}
+	noting.Lock()
+	defer noting.Unlock()
+	if t, err = t.counts(r); err != nil {
+		return err
+	}
+	had, err := t.had(r)
+	if err != nil {
+		return err
+	}
+	common, err := r.lastShared(w.From, w.had, had)
+	if err != nil {
+		return err
+	}
+	c := w.Change
+	if c.From, err = r.commit(common, "What two copies have in common"); err != nil {
+		return err
+	}
+	if err := c.list(r); err != nil {
+		return err
+	}
+	done, err := deliver(t.Path, c)
+	if err != nil {
+		return err
+	}
+	if err := t.took(r, done.then); err != nil {
+		return Halfway{err}
+	}
+	return nil
+}
+
+// took notes the files of the copy after work of another agent came in. The
+// project can have some of them already.
+func (t Tree) took(r repo, files string) error {
+	project, err := r.snapshot(t.Base)
+	if err != nil {
+		return err
+	}
+	base, err := r.onTo(t.Base, []moment{{files: files}}, project.tree, "")
+	if err != nil {
+		return err
+	}
+	id, err := t.has(r, files)
+	if err != nil {
+		return err
+	}
+	return r.update(refs{t.ref(): base, t.hadRef(): id})
+}

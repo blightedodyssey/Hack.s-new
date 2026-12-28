@@ -62,7 +62,7 @@ type App struct {
 	oldText bool             // that text is from before the session was opened again
 	clock   func() time.Time // for what tests have to set
 	after   func(time.Duration, func() tea.Msg) tea.Cmd
-	putIn   func(dir string, c worktree.Change) error
+	putIn   func(worktree.Tree, worktree.Work) error
 	ctrlC   time.Time
 	dialog  *dialog
 	flashed time.Time
@@ -105,7 +105,7 @@ type (
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
-	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Put, boxed: map[string]bool{}}
+	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}}
 	var removed []string
 	a.env, removed = agents.Env(o.Config.UseAPIKeys)
 	if len(removed) > 0 {
@@ -429,6 +429,7 @@ func (a *App) tickIfNeeded() tea.Cmd {
 func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := a.update(m)
 	a.showCovered()
+	cmd = tea.Batch(cmd, a.sendLate())
 	news := a.sendNews()
 	if err := a.saver.failed(); err != nil {
 		a.flash("This session could not be saved: " + err.Error())
@@ -496,6 +497,9 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.inform(m.p, m.text, m.bad)
 	case flashMsg:
 		a.flash(string(m))
+	case placedMsg:
+		m.p.moving = false
+		return a.update(m.then)
 	case notGivenMsg:
 		return a.onNotGiven(m)
 	case refusedMsg:

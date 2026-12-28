@@ -333,6 +333,29 @@ func TestStagedWorkCounts(t *testing.T) {
 	}
 }
 
+// What is in the project too is not mentioned to the person. It can leave the
+// project before the answer, and then only the copy has it.
+func TestRemoveWhatHasLeftTheProject(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "new.txt", "work\n")
+	put(t, root, "new.txt", "work\n")
+	l := tr.Loss()
+	if m := tr.Missing(l.Files); list(l.Files) != "A new.txt" || len(m) > 0 {
+		t.Fatal(l.Files, m)
+	}
+	if err := os.Remove(filepath.Join(root, "new.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.Remove(l); !isLoss(err) || !tr.Exists() {
+		t.Errorf("deleted, and nobody was told: %v", err)
+	}
+	if err := tr.Remove(tr.Loss()); err != nil {
+		t.Error(err)
+	}
+}
+
 // git was told to keep no list of where a folder has been.
 func TestCommitsCountWithoutReflog(t *testing.T) {
 	t.Parallel()

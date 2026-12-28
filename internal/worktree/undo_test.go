@@ -25,9 +25,9 @@ func last(t *testing.T, tr Tree, others ...Tree) Last {
 }
 
 // undo does what the window does when the person says yes.
-func undo(t *testing.T, tr Tree) Tree {
+func undo(t *testing.T, tr Tree, others ...Tree) Tree {
 	t.Helper()
-	l := last(t, tr)
+	l := last(t, tr, others...)
 	if l.Empty() {
 		t.Fatal("there is nothing to undo")
 	}
@@ -232,6 +232,14 @@ func TestUndoWhatAnotherAgentDidToo(t *testing.T) {
 			put(t, b.Path, "text", nineth(fix(nine)))
 			return b
 		}, ""},
+		{"it began with that work, and got it too", func(t *testing.T, root string, a, b Tree) Tree {
+			if err := b.Remove(b.Loss()); err != nil {
+				t.Fatal(err)
+			}
+			b = create(t, root, "chatgpt")
+			give(t, b, a)
+			return b
+		}, ""},
 		// The person put one line of it into the project before the copy was
 		// made, so the agent only did the rest.
 		{"it began with a part of it", func(t *testing.T, root string, a, b Tree) Tree {
@@ -274,7 +282,7 @@ func TestUndoWhatAnotherAgentDidToo(t *testing.T) {
 			if len(u.Trees) == 2 {
 				now = u.Trees[1]
 			}
-			if got := list(changes(t, now).Files); got != c.again || (now == b) != (c.again == "") || counted(t, now) != now.Base {
+			if got := list(changes(t, now).Files); got != c.again || len(u.Trees) == 2 && l.Steps[1].New != (c.again != "") || counted(t, now) != now.Base {
 				t.Fatalf("%q count as new, want %q", got, c.again)
 			}
 			if err := now.Remove(Loss{}); (err == nil) != (c.again == "") {
@@ -476,8 +484,9 @@ func TestUndoLeavesACommitWithAnotherName(t *testing.T) {
 	}
 }
 
-// When git can't tell what of a file was whose, all of it counts as new.
-func TestUndoWhatIsNotClear(t *testing.T) {
+// What was kept before that keep is in the project when that one is out again,
+// also if the person has changed something in the same file in between.
+func TestUndoLeavesWhatWasKeptBefore(t *testing.T) {
 	root := project(t)
 	b := create(t, root, "chatgpt")
 	put(t, b.Path, "new", "new\n")
@@ -488,11 +497,31 @@ func TestUndoWhatIsNotClear(t *testing.T) {
 	put(t, a.Path, "new", "NEW\nmine\n")
 	a = keep(t, a)
 	u, err := last(t, a, b).Undo()
-	if err != nil || len(u.Trees) != 2 {
+	if err != nil || len(u.Trees) != 1 {
 		t.Fatalf("%+v, %v", u, err)
 	}
-	if got := list(changes(t, u.Trees[1]).Files); got != "A new" || get(t, root, "new") != "new\nmine\n" {
-		t.Errorf("%s counts as new, and the project has %q", got, get(t, root, "new"))
+	if got := changes(t, b).Files; len(got) > 0 || get(t, root, "new") != "new\nmine\n" {
+		t.Errorf("%v count as new, and the project has %q", got, get(t, root, "new"))
+	}
+}
+
+// The other agent began with the work, and what it made of it was kept.
+func TestUndoWhatAnotherAgentWentOnWith(t *testing.T) {
+	root := project(t, "text", nine)
+	a := create(t, root, "claude")
+	put(t, a.Path, "text", strings.Replace(nine, "1", "one", 1))
+	a = keep(t, a)
+	b := create(t, root, "chatgpt")
+	put(t, b.Path, "text", strings.Replace(nine, "1", "one, and better", 1))
+	b = keep(t, b)
+	_, err := last(t, a, b).Undo()
+	if c, ok := errors.AsType[*Conflict](err); !ok || list(c.Files) != "text" {
+		t.Error(err)
+	}
+	b = undo(t, b, a)
+	undo(t, a, b)
+	if get(t, root, "text") != nine {
+		t.Errorf("%q", get(t, root, "text"))
 	}
 }
 

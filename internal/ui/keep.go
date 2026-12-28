@@ -48,12 +48,17 @@ func (a *App) still(p *pane, t worktree.Tree) bool {
 	return false
 }
 
+// halfway is moving for what waits by itself until that is over.
+func (a *App) halfway() bool {
+	return slices.ContainsFunc(a.panes, func(p *pane) bool { return p.moving })
+}
+
 // moving reports whether files are on their way into or out of the person's
 // folder or a copy, and says so. Only one of these runs at a time, also for
 // different agents: what one of them does can decide what counts as kept for
 // another.
 func (a *App) moving() bool {
-	on := slices.ContainsFunc(a.panes, func(p *pane) bool { return p.moving || p.state == waiting })
+	on := a.halfway() || slices.ContainsFunc(a.panes, func(p *pane) bool { return p.state == waiting })
 	if on {
 		a.flash(onTheWay)
 	}
@@ -148,7 +153,7 @@ func (a *App) onChanges(m changesMsg) {
 		stays = append(stays, names(n)+" can't be read, so that stays in the copy.")
 	}
 	if len(m.missing) == 0 {
-		said := p.Name + " has not changed any files."
+		said := p.Name + " has nothing new for your folder."
 		if !m.change.Empty() {
 			said = "What " + p.Name + " changed is already in your folder."
 		} else if len(stays) > 0 {

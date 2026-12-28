@@ -160,7 +160,7 @@ func TestWorkIsEverythingSinceTheStart(t *testing.T) {
 	if err != nil || list(c.Files) != "A first.txt|A second.txt|A third.txt" {
 		t.Fatalf("%v %v", c.Files, err)
 	}
-	if err := Put(to.Path, c); err != nil {
+	if err := Put(to.Path, c.Change); err != nil {
 		t.Fatal(err)
 	}
 	if got := changes(t, to); list(got.Files) != list(c.Files) || !bytes.Equal(got.Patch, c.Patch) {
@@ -885,6 +885,7 @@ func TestMissing(t *testing.T) {
 	put(t, root, "tool.sh", "run\n")
 	put(t, root, "old.txt", "old\n")
 	put(t, root, "gone.txt", "gone\n")
+	put(t, root, "moved/x", "x\n")
 	commitAll(t, root)
 	tr := create(t, root, "claude")
 	for _, dir := range []string{root, tr.Path} {
@@ -893,12 +894,14 @@ func TestMissing(t *testing.T) {
 		_ = os.Symlink("to "+filepath.Base(dir), filepath.Join(dir, "link"))
 		_ = os.Symlink("a.txt", filepath.Join(dir, "same link"))
 		_ = os.Remove(filepath.Join(dir, "gone.txt"))
+		_ = os.RemoveAll(filepath.Join(dir, "moved"))
 	}
+	put(t, root, "moved", "a file\n")
 	_ = os.Remove(filepath.Join(tr.Path, "old.txt"))
 	_ = os.Chmod(filepath.Join(tr.Path, "tool.sh"), 0o755)
 	put(t, tr.Path, "new.txt", "new\n")
 	all := changes(t, tr).Files
-	if list(all) != "M a.txt|A dir/there too.txt|D gone.txt|A link|A new.txt|D old.txt|A same link|M tool.sh" {
+	if list(all) != "M a.txt|A dir/there too.txt|D gone.txt|A link|D moved/x|A new.txt|D old.txt|A same link|M tool.sh" {
 		t.Errorf("%v", all)
 	}
 	if got := list(tr.Missing(all)); got != "M a.txt|A link|A new.txt|D old.txt|M tool.sh" {

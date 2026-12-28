@@ -260,7 +260,7 @@ func TestHalfMadeCopy(t *testing.T) {
 		t.Error("half a copy counts as a copy")
 	}
 	// What is missing in it is no work, and nothing is put into it.
-	for what, look := range map[string]func() (Change, error){"changes": tr.Changes, "work": tr.Work} {
+	for what, look := range map[string]func() (Change, error){"changes": tr.Changes, "work": func() (Change, error) { w, err := tr.Work(); return w.Change, err }} {
 		if c, err := look(); err == nil || !c.Empty() {
 			t.Errorf("the %s of half a copy: %v, %v", what, c.Files, err)
 		}
@@ -703,6 +703,36 @@ exec '`+git+`' "$@"
 	}
 }
 
+// git was stopped before the copy was all there, or it could not go on. Until
+// it is, the copy counts as one without a folder: what is in git is work.
+func TestAgainThatFails(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "staged", "work\n")
+	run(t, tr.Path, "add", "staged")
+	if err := os.RemoveAll(tr.Path); err != nil {
+		t.Fatal(err)
+	}
+	lock := ".git/" + tr.hadRef() + ".lock"
+	put(t, root, lock, "")
+	if err := tr.Again(); err == nil || tr.Exists() {
+		t.Fatalf("%v, and it exists: %v", err, tr.Exists())
+	}
+	if err := os.Remove(filepath.Join(root, lock)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.Remove(Loss{}); !isLoss(err) || err.Error() != "1 changed file" {
+		t.Fatalf("staged work was deleted: %v", err)
+	}
+	if err := tr.Again(); err != nil || !tr.Exists() || get(t, tr.Path, "staged") != "work\n" {
+		t.Errorf("%v, %v", err, files(t, tr.Path))
+	}
+	if l := tr.Loss(); list(l.Files) != "A staged" {
+		t.Error(l)
+	}
+}
+
 // Potluck and its git were killed while they made the folder of a copy again,
 // before any file was written. The files come the next time, and don't count as
 // deleted.
@@ -724,6 +754,49 @@ func TestAgainAfterACutOff(t *testing.T) {
 	}
 	if s := run(t, tr.Path, "status", "--porcelain"); s != "" {
 		t.Error(s)
+	}
+}
+
+// They were killed a moment earlier, before the file that leads to the project
+// was in the folder.
+func TestAnEmptyFolderIsNoCopy(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "work.txt", "work\n")
+	commitAll(t, tr.Path)
+	own := strings.TrimSpace(run(t, tr.Path, "rev-parse", "--git-dir"))
+	_ = os.RemoveAll(tr.Path)
+	put(t, own, "locked", unfinished)
+	put(t, tr.Path, ".git", "")
+	_ = os.Remove(filepath.Join(tr.Path, ".git"))
+	if tr.Exists() {
+		t.Error("an empty folder counts as a copy")
+	}
+	if err := tr.Again(); err != nil || !tr.Exists() || get(t, tr.Path, "work.txt") != "work\n" {
+		t.Fatalf("%v, %v", err, files(t, tr.Path))
+	}
+	// An agent can delete that file too. Its work still counts.
+	put(t, tr.Path, "more.txt", "more\n")
+	_ = os.Remove(filepath.Join(tr.Path, ".git"))
+	if !tr.Exists() || !tr.Loss().Any() {
+		t.Error("the copy does not count without its .git file")
+	}
+	run(t, root, "worktree", "prune")
+	if !tr.Exists() {
+		t.Error("the copy does not count after git has tidied up")
+	}
+	// And they can be killed before git's list has the folder.
+	_ = os.RemoveAll(tr.Path)
+	if err := os.Mkdir(tr.Path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, root, ".git/worktrees/claude/locked", unfinished)
+	if tr.Exists() {
+		t.Error("an empty folder that git does not know counts as a copy")
+	}
+	if err := tr.Again(); err != nil || !tr.Exists() || get(t, tr.Path, "work.txt") != "work\n" {
+		t.Fatalf("%v, %v", err, files(t, tr.Path))
 	}
 }
 

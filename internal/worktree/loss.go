@@ -99,19 +99,22 @@ func (t Tree) Loss() Loss {
 	if t.Base == "" {
 		return Loss{Err: errors.New("an agent made this folder, not Potluck, so there is nothing to compare it with")}
 	}
+	if t, err = t.counts(r); err != nil {
+		return Loss{Err: err}
+	}
 	l := Loss{each: map[string]bool{}}
 	var deltas []delta
 	c, err := r.copyAt(t.Path)
 	known := err == nil
 	switch {
-	case known && lockedBy(c.gitDir) == unfinished:
+	case known && lockedBy(c.gitDir) == unfinished && !c.hasIndex():
 		// git was stopped while it made this copy, so no agent has seen it.
-	case known && isDir(t.Path):
+	case known && isDir(t.Path) && lockedBy(c.gitDir) != unfinished:
 		var change Change
 		change, l.Err = t.compare(c, t.Base)
 		l.Files, l.Repos, l.Ignored, l.Unread = change.Files, change.Repos, change.Ignored, change.Unread
 		deltas = change.deltas
-	case known: // only its folder is gone
+	case known: // its folder is gone, or Again did not get to its end
 		deltas, l.Err = c.from(t.Root).staged(t.Base)
 		l.Files, l.Repos = named(deltas), c.modules(nil)
 	case isDir(t.Path) || err != ErrUnknown:
@@ -119,6 +122,11 @@ func (t Tree) Loss() Loss {
 	}
 	for _, d := range deltas {
 		l.each[d.new+" "+d.newID+" "+d.path] = true
+	}
+	// The person is told of these. Another file is in the project too, and is
+	// new to them when it leaves that.
+	for _, f := range t.Missing(l.Files) {
+		l.each["only here: "+f] = true
 	}
 	for _, p := range slices.Concat(l.Repos, l.Ignored, l.Unread) {
 		t.look(p, l.each)
@@ -362,7 +370,7 @@ func (t Tree) forget(r repo, at string) error {
 			return err
 		}
 	}
-	if _, err := r.do("", "update-ref", "-d", t.ref()); err != nil {
+	if err := r.update(refs{t.ref(): "", t.hadRef(): ""}); err != nil {
 		return err
 	}
 	where, err := r.ask("for-each-ref", "--format=%(worktreepath)", "refs/heads/"+t.Branch)

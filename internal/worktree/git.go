@@ -313,9 +313,10 @@ func (r repo) resolve(name string) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
-// commit stores a tree as a commit that is on no branch.
+// commit stores a tree, or the files of another commit, as a commit that is on
+// no branch.
 func (r repo) commit(tree, msg string, parents ...string) (string, error) {
-	args := []string{"commit-tree", tree, "-m", msg}
+	args := []string{"commit-tree", tree + "^{tree}", "-m", msg}
 	for i, p := range parents {
 		if p != "" && !slices.Contains(parents[:i], p) {
 			args = append(args, "-p", p)
@@ -340,6 +341,9 @@ type delta struct {
 // entry is the old file, as git update-index takes it. Where there was none,
 // it takes the new one out.
 func (d delta) entry() string { return d.old + " " + d.oldID + "\t" + d.path + "\x00" }
+
+// after is the same for the new file.
+func (d delta) after() string { return d.new + " " + d.newID + "\t" + d.path + "\x00" }
 
 const (
 	absent  = "000000"

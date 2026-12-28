@@ -110,13 +110,13 @@ func (a *App) onLast(m lastMsg) {
 	for i, s := range m.last.Steps {
 		was = append(was, s.Was)
 		for _, x := range a.spots() {
-			if i > 0 && x.p != nil && **x.tree == s.Was {
+			if i > 0 && s.New && x.p != nil && **x.tree == s.Was {
 				too = append(too, x.p.Name)
 			}
 		}
 	}
 	if len(too) > 0 {
-		notes = append(notes, and(too)+" made some of the same changes. They leave your folder too, and count as new there.")
+		notes = append(notes, and(too)+"'s work has some of these changes too. They count as new there after this.")
 	}
 	a.found(m.d, dialog{
 		body: a.listed(listing{cut: m.cut, files: m.last.Files, notes: notes, color: color, patch: m.last.Patch}),
