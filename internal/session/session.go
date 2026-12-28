@@ -60,7 +60,7 @@ func (t Tile) Empty() bool {
 // a higher number it does not open the file. testdata has a session of each
 // version. Files without a number are from before there was one, and read the
 // same.
-const version = 1
+const version = 2
 
 // Session is one window of tiles in one folder.
 type Session struct {

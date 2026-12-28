@@ -1,10 +1,12 @@
 package session
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -63,21 +65,14 @@ func TestSaveAndLoad(t *testing.T) {
 }
 
 // A session that was saved by an earlier harness opens with all it holds. The
-// file stays as it is, also when the format changes.
-func TestVersion1(t *testing.T) {
+// files stay as they are when the format changes, and the new version gets one.
+func TestVersions(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	b, err := os.ReadFile("testdata/version1.json")
-	if err != nil {
-		t.Fatal(err)
-	}
 	const id, root = "20261227-120000-abcd", "/home/me/code/my-app"
-	if err := config.WriteFile(path(id), b, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	at := func(minute int) time.Time { return time.Date(2026, 12, 27, 12, minute, 0, 0, time.UTC) }
 	copies := filepath.Join(config.DataDir(), "worktrees", "my-app-1d936584", id)
 	base, first := strings.Repeat("a1", 20), strings.Repeat("b2", 20)
-	want := &Session{
+	want := Session{
 		Version: 1, ID: id, Dir: root, Created: at(0), Updated: at(30), Title: "Add a greeting",
 		Tiles: []Tile{{
 			Provider: "claude", View: "built-in", ID: "0a1b2c3d-0000-4000-8000-0123456789ab", Model: "opus",
@@ -94,8 +89,33 @@ func TestVersion1(t *testing.T) {
 			Tree: &worktree.Tree{Root: root, Path: copies + "/chatgpt", Branch: "harness-copy/" + id + "/chatgpt", Base: base},
 		}},
 	}
-	if got, err := Load(id); err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("%v\n%+v\nwant\n%+v", err, got, want)
+	two := want
+	two.Version, two.Draft = 2, "Say it in\n\tDanish"
+	all := []Session{want, two}
+	if len(all) != version {
+		t.Fatalf("version %d has no session here", version)
+	}
+	for _, want := range all {
+		b, err := os.ReadFile(fmt.Sprintf("testdata/version%d.json", want.Version))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := config.WriteFile(path(id), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := Load(id); err != nil || !reflect.DeepEqual(got, &want) {
+			t.Errorf("version %d: %v\n%+v\nwant\n%+v", want.Version, err, got, want)
+		}
+		if want.Version != version {
+			continue
+		}
+		for _, kind := range []any{Session{}, Tile{}, Entry{}, worktree.Tree{}} {
+			for _, f := range reflect.VisibleFields(reflect.TypeOf(kind)) {
+				if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != "-" && !strings.Contains(string(b), strconv.Quote(name)+": ") {
+					t.Errorf("%T.%s is new. It needs another version, and a session of that here", kind, f.Name)
+				}
+			}
+		}
 	}
 }
 
@@ -163,7 +183,7 @@ func TestFilesThatCannotBeRead(t *testing.T) {
 		}
 	}
 	put("20250101-000000-aaaa.json", `{"dir": "/old", "tiles": [{"provider": "claude", "mode": "ask"}]}`) // before there was a number
-	put("20250101-000000-bbbb.json", `{"version": 2, "dir": {"path": "/new"}, "tiles": "others"}`)
+	put("20250101-000000-bbbb.json", fmt.Sprintf(`{"version": %d, "dir": {"path": "/new"}, "tiles": "others"}`, version+1))
 	put("20250101-000000-cccc.json", `{"dir": "/cut", "tiles": [{`)
 	put("20250101-000000-dddd.json", `null`)
 	put("20250101-000000-eeee.json", `{"dir": 5}`)
