@@ -155,6 +155,14 @@ func TestBarShowsTheTiles(t *testing.T) {
 	if _, got, _ := strings.Cut(now(), "\n"); got != other+" idle It has stopped" {
 		t.Fatal(got)
 	}
+	// What an agent did before it was started again is over.
+	p.tile, p.cli, p.over = nil, false, "Its turn is over"
+	p.loading()
+	p.state = ready
+	b.do(nil)
+	if _, got, _ := strings.Cut(now(), "\n"); got != other+" idle" {
+		t.Fatal(got)
+	}
 
 	p.state = missing
 	b.do(nil)
@@ -169,9 +177,17 @@ func TestBarHearsOfTheEnd(t *testing.T) {
 	barOf(b)
 	dir := filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "borderline", "sources")
 	agent := b.agent(0)
+	var left []os.DirEntry
+	look := func() {
+		var err error
+		if left, err = os.ReadDir(dir); err != nil {
+			t.Error(err)
+		}
+	}
+	agent.asked = look // the window asks each one for its id before it ends it
 	agent.closing = func() {
-		if left, err := os.ReadDir(dir); err != nil || len(left) > 0 {
-			t.Error("an agent is ended while the bar still shows it:", left, err)
+		if len(left) > 0 {
+			t.Error("an agent is ended while the bar still shows it:", left)
 		}
 	}
 	b.Close()

@@ -40,7 +40,8 @@ type puppet struct {
 	refuse error
 	id     string
 
-	closing func() // what else happens when it is ended
+	asked   func() // what else happens when somebody wants its id
+	closing func() // and when it is ended
 }
 
 func (s *puppet) note(format string, a ...any) error {
@@ -68,7 +69,12 @@ func (s *puppet) Approve(id string, d provider.Decision) error {
 func (s *puppet) Reply(id string, a map[string][]string) error { return s.note("reply %s %v", id, a) }
 func (s *puppet) SetModel(m string) error                      { return s.note("model %s", m) }
 func (s *puppet) SetMode(m provider.Mode) error                { return s.note("mode %s", m) }
-func (s *puppet) ID() string                                   { return s.id }
+func (s *puppet) ID() string {
+	if s.asked != nil {
+		s.asked()
+	}
+	return s.id
+}
 func (s *puppet) Close() {
 	_ = s.note("close")
 	if s.closing != nil {

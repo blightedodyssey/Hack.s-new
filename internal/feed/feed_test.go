@@ -39,7 +39,7 @@ func open(t *testing.T, id string) *Feed {
 
 type reader struct {
 	*testing.T
-	net.Conn
+	*net.UnixConn
 	lines *bufio.Scanner
 }
 
@@ -51,7 +51,7 @@ func dial(t *testing.T, f *Feed) *reader {
 	}
 	t.Cleanup(func() { _ = c.Close() })
 	_ = c.SetDeadline(time.Now().Add(20 * time.Second))
-	return &reader{t, c, bufio.NewScanner(c)}
+	return &reader{t, c.(*net.UnixConn), bufio.NewScanner(c)}
 }
 
 func (r *reader) send(line string) {
@@ -242,6 +242,47 @@ func TestSockets(t *testing.T) {
 	}
 }
 
+// The path to a socket can be too long. Then Open says so, and never makes one
+// that nobody can connect to.
+func TestLongPath(t *testing.T) {
+	place(t)
+	top := os.Getenv("XDG_RUNTIME_DIR")
+	opened, failed := 0, 0
+	for n := 1; n < 80; n++ {
+		dir := filepath.Join(top, strings.Repeat("x", n))
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("XDG_RUNTIME_DIR", dir)
+		f, err := Open("a")
+		if err != nil {
+			failed++
+			continue
+		}
+		opened++
+		dial(t, f)
+		f.Close()
+	}
+	if opened == 0 || failed == 0 {
+		t.Fatalf("%d opened and %d failed", opened, failed)
+	}
+}
+
+// Whoever asks again and again gets it slowly.
+func TestManyRequests(t *testing.T) {
+	place(t)
+	f := open(t, "a")
+	r := dial(t, f)
+	began := time.Now()
+	for range 5 {
+		r.ask("hello")
+		r.says(ack)
+	}
+	if d := time.Since(began); d < 2*breath {
+		t.Fatalf("five answers took only %v", d)
+	}
+}
+
 func TestNowhere(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	if _, err := Open("a"); !errors.Is(err, ErrNowhere) {
@@ -250,6 +291,19 @@ func TestNowhere(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(t.TempDir(), "gone"))
 	if _, err := Open("a"); !errors.Is(err, ErrNowhere) {
 		t.Fatal(err)
+	}
+	if os.Getuid() == 0 { // the variable of another person, as sudo -E keeps it
+		dir := t.TempDir()
+		if err := os.Chown(dir, 1000, 1000); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("XDG_RUNTIME_DIR", dir)
+		if _, err := Open("a"); !errors.Is(err, ErrNowhere) {
+			t.Fatal(err)
+		}
+		if left, _ := os.ReadDir(dir); len(left) > 0 {
+			t.Fatal("root made", left)
+		}
 	}
 	dir := place(t)
 	if err := os.MkdirAll(dir, 0o755); err != nil {

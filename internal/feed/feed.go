@@ -98,24 +98,31 @@ type Feed struct {
 	closed  bool
 }
 
+// ours reports whether a file belongs to the person who runs this.
+func ours(fi fs.FileInfo) bool {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	return ok && int(st.Uid) == os.Getuid()
+}
+
 func folder() (string, error) {
 	d := os.Getenv("XDG_RUNTIME_DIR")
 	if !filepath.IsAbs(d) {
 		return "", ErrNowhere
 	}
+	// Root would make a folder in there that the person could not use.
+	if st, err := os.Stat(d); err != nil || !ours(st) {
+		return "", ErrNowhere // the variable is from another person, or from a desktop that has gone
+	}
 	d = filepath.Join(d, "borderline") // the service's own folder
 	for _, dir := range []string{d, filepath.Join(d, "sources")} {
-		switch err := os.Mkdir(dir, 0o700); {
-		case errors.Is(err, fs.ErrNotExist):
-			return "", ErrNowhere // the variable is from a desktop that has gone
-		case err != nil && !errors.Is(err, fs.ErrExist):
+		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return "", err
 		}
 		fi, err := os.Lstat(dir)
 		if err != nil {
 			return "", err
 		}
-		if st, ok := fi.Sys().(*syscall.Stat_t); !fi.IsDir() || !ok || int(st.Uid) != os.Getuid() || fi.Mode().Perm()&0o077 != 0 {
+		if !fi.IsDir() || !ours(fi) || fi.Mode().Perm()&0o077 != 0 {
 			return "", fmt.Errorf("%s is not a folder that only you can use", dir)
 		}
 	}
@@ -134,7 +141,9 @@ func Open(id string) (*Feed, error) {
 	name := fmt.Sprintf("%s-%s-%d", brand.Name, id, os.Getpid())
 	f := &Feed{path: filepath.Join(dir, name+".sock"), changed: make(chan struct{}), open: map[net.Conn]bool{}}
 	// It gets its name only when it answers, so nobody finds one that doesn't.
-	early := filepath.Join(dir, "."+name)
+	// The path to a socket can only have some hundred bytes, and this one is
+	// the longer of the two. So one that is too long fails right here.
+	early := filepath.Join(dir, "."+name+".sock")
 	if f.socket, err = net.ListenUnix("unix", &net.UnixAddr{Name: early, Net: "unix"}); err != nil {
 		return nil, err
 	}
@@ -252,15 +261,18 @@ func mine(c *net.UnixConn) bool {
 
 func (f *Feed) serve(c net.Conn) {
 	r := bufio.NewReaderSize(c, maxRequest)
-	for greeted := false; ; greeted = true {
+	for asked := 0; ; asked++ {
 		_ = c.SetReadDeadline(time.Now().Add(patience))
 		kind, err := read(r)
-		if err == nil && !greeted && kind != "hello" {
+		if err == nil && asked == 0 && kind != "hello" {
 			err = errors.New("say hello first")
 		}
 		if err != nil {
 			_ = write(c, refusal{request{protocol, "error"}, err.Error()})
 			return
+		}
+		if asked > 2 { // Whoever asks again and again gets it slowly.
+			time.Sleep(breath)
 		}
 		switch kind {
 		case "hello":
@@ -268,7 +280,6 @@ func (f *Feed) serve(c net.Conn) {
 		case "get_snapshot":
 			now, _ := f.now()
 			err = write(c, now)
-			time.Sleep(breath)
 		case "watch":
 			f.watch(c, r)
 			return
