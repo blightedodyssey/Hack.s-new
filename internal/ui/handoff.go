@@ -201,17 +201,22 @@ func (a *App) askTools(m giftMsg) tea.Cmd {
 	if t := a.panes[g.from].tree; t != nil {
 		rest = "The files are in " + textsafe.Line(config.Short(t.Path)) + "."
 	}
+	items := []choice{
+		{label: "Leave " + these(len(names)) + " out", about: "The rest goes to " + to.Name + "."},
+		{label: "Hand over " + these(len(names)) + " too", about: to.Name + " can run what is named above.", value: "yes", read: true},
+	}
+	if tooLong(m.patch) {
+		items = items[:1]
+		rest = "That is too long to be shown here, so it can't be handed over. " + rest
+	}
 	a.open(&dialog{
 		title: g.name + "'s work changes what a tool runs",
 		body: func(w int) []canvas.Line {
 			out := append(a.para(byItself)(w), nil)
 			out = append(append(out, a.aboutTools(m.tools)(w)...), nil)
-			return append(out, patchRows(string(m.patch), w, maxPatch, rest, a.colors())...)
+			return append(out, toolRows(m.patch, w, rest, a.colors())...)
 		},
-		items: []choice{
-			{label: "Leave " + these(len(names)) + " out", about: "The rest goes to " + to.Name + "."},
-			{label: "Hand over " + these(len(names)) + " too", about: to.Name + " can run what is named above.", value: "yes", read: true},
-		},
+		items: items,
 		from:  a.clock().Add(answer.Pause),
 		ready: func() bool { return !a.moving() },
 		pick:  func(c choice) tea.Cmd { return on(c.value == "yes") },

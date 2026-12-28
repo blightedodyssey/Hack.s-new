@@ -921,3 +921,22 @@ func TestKeptAndChangedInTheProject(t *testing.T) {
 		t.Errorf("%v", c.Files)
 	}
 }
+
+// What the project says about its files must not hide what is in them.
+func TestPatchShowsWhatAttributesHide(t *testing.T) {
+	t.Parallel()
+	root := project(t, "x", "1\n", ".gitattributes", "x -diff\n")
+	a := create(t, root, "a")
+	put(t, a.Path, "x", "2\n")
+	put(t, a.Path, "y", "3\n")
+	put(t, a.Path, ".gitattributes", "* -diff\n")
+	c := changes(t, a)
+	for _, l := range []string{"-1\n+2\n", "+3\n", "+* -diff\n"} {
+		if !strings.Contains(string(c.Patch), l) {
+			t.Errorf("%q is not in %s", l, c.Patch)
+		}
+	}
+	if o, err := c.Only([]string{"x"}); err != nil || !strings.Contains(string(o.Patch), "+2") || strings.Contains(string(o.Patch), "+3") {
+		t.Errorf("only x is %v, %s", err, o.Patch)
+	}
+}
