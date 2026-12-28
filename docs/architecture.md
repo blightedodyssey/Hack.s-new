@@ -8,6 +8,7 @@ internal/ui                 the window: tiles, prompt, actions
 internal/agents             the list of agents: names, commands, rules, adapters
 internal/provider/claude    Claude Code: JSON lines on stdin and stdout
 internal/provider/codex     Codex: `codex app-server`, JSON-RPC
+internal/provider/acp       OpenCode: Agent Client Protocol v1 over standard input and output (not registered)
 internal/provider/antigravity  one settings file of Antigravity, and nothing else
 internal/omarchy            usage records, menu entry, shortcut, notifications
 internal/provider           events and requests every adapter shares

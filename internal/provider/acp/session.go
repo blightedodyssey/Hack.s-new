@@ -1,0 +1,365 @@
+// Package acp connects Potluck to an Agent Client Protocol v1 subprocess.
+package acp
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	"github.com/blightedodyssey/hack.s/internal/provider"
+)
+
+type object = map[string]any
+
+// OpenCode runs its ACP transport, never its interactive terminal. The
+// OpenCode agent (build, plan, ...) is not a Potluck permission mode.
+func OpenCode(o provider.Options) (provider.Session, error) {
+	if len(o.Servers) != 0 {
+		return nil, errors.New("OpenCode ACP does not support shared servers yet")
+	}
+	if o.Mode != "" && o.Mode != provider.Ask {
+		return nil, errors.New("OpenCode ACP supports ask mode only")
+	}
+	if o.Resume != "" && !safeID.MatchString(o.Resume) {
+		return nil, errors.New("invalid ACP session id")
+	}
+	dir, err := filepath.Abs(o.Dir)
+	if err != nil {
+		return nil, err
+	}
+	o.Dir = dir
+	o.Command = cmp.Or(o.Command, "opencode")
+	if o.Env == nil {
+		o.Env = os.Environ()
+	}
+	for _, e := range o.Env {
+		if strings.HasPrefix(e, "OPENCODE_CONFIG_CONTENT=") {
+			return nil, errors.New("OpenCode inline configuration would conflict with ask mode")
+		}
+	}
+	o.Env = append(o.Env[:len(o.Env):len(o.Env)], `OPENCODE_CONFIG_CONTENT={"permission":{"*":"ask"}}`)
+	p, err := provider.StartPipe(o, []string{"acp"})
+	if err != nil {
+		return nil, err
+	}
+	s := &session{p: p, dir: dir, resume: o.Resume, want: o.Model, asks: make(map[string]permission)}
+	err = s.call("initialize", object{"protocolVersion": 1, "clientCapabilities": object{}})
+	p.Listen(s.receive, s.exit)
+	if err != nil {
+		p.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+var safeID = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
+
+type session struct {
+	p *provider.Pipe
+	// Serialize events with their state transitions. ID and Close must
+	// remain usable even while the reader is waiting for space in Events.
+	mu                         sync.Mutex
+	id                         atomic.Value
+	dir, resume, want          string
+	ready, dead, stopping      bool
+	next, serial               int
+	pending                    string
+	model, configID, requested string
+	models                     []provider.Model
+	asks                       map[string]permission
+	tools                      map[string]bool
+}
+
+func (s *session) ID() string                              { id, _ := s.id.Load().(string); return id }
+func (s *session) Close()                                  { s.p.Close() }
+func (s *session) Events() <-chan provider.Event           { return s.p.Events() }
+func (s *session) Reply(string, map[string][]string) error { return provider.ErrStale }
+
+// Only one outbound request can be in flight. Cancellation is a
+// notification, and the peer's own requests have a separate id space.
+func (s *session) call(method string, params object) error {
+	s.next++
+	err := s.p.Write(object{"jsonrpc": "2.0", "id": s.next, "method": method, "params": params})
+	if err == nil {
+		s.pending = method
+	}
+	return err
+}
+
+func (s *session) Send(text, others string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dead {
+		return provider.ErrGone
+	}
+	if !s.ready || s.pending != "" {
+		return errors.New("ACP session is not ready for a prompt")
+	}
+	var blocks []object
+	if others != "" {
+		blocks = append(blocks, object{"type": "text", "text": others})
+	}
+	blocks = append(blocks, object{"type": "text", "text": text})
+	s.tools = make(map[string]bool)
+	s.p.Emit(provider.TurnStarted{})
+	err := s.call("session/prompt", object{"sessionId": s.ID(), "prompt": blocks})
+	if err != nil {
+		s.finish(provider.TurnEnded{Err: err.Error()})
+	}
+	return err
+}
+
+func (s *session) Interrupt() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pending != "session/prompt" || s.stopping {
+		return nil
+	}
+	s.stopping = true
+	s.withdraw()
+	return s.p.Write(object{"jsonrpc": "2.0", "method": "session/cancel", "params": object{"sessionId": s.ID()}})
+}
+
+func (s *session) finish(end provider.TurnEnded) {
+	s.withdraw()
+	for id, active := range s.tools {
+		if active {
+			s.p.Emit(provider.ToolDone{ID: id, OK: false})
+		}
+	}
+	s.tools = nil
+	end.Interrupted = end.Interrupted || s.stopping
+	s.stopping = false
+	s.p.Emit(end)
+}
+
+func (s *session) exit(why string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dead = true
+	if s.pending == "session/prompt" {
+		s.finish(provider.TurnEnded{Err: cmp.Or(why, "OpenCode stopped before answering")})
+	}
+	s.p.Emit(provider.Exited{Err: why})
+}
+
+func (s *session) SetMode(m provider.Mode) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dead {
+		return provider.ErrGone
+	}
+	e := provider.ModeChanged{Mode: provider.Ask}
+	if m != provider.Ask {
+		e.Refused = "OpenCode ACP supports ask mode only"
+	}
+	s.p.Emit(e)
+	return nil
+}
+
+func (s *session) SetModel(model string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dead {
+		return provider.ErrGone
+	}
+	if !s.ready {
+		if s.pending == "session/set_config_option" {
+			s.p.Emit(provider.ModelChanged{Model: s.model, Refused: "OpenCode is changing models"})
+			return nil
+		}
+		s.want = model
+		return nil
+	}
+	if s.pending != "" {
+		s.p.Emit(provider.ModelChanged{Model: s.model, Refused: "OpenCode is busy"})
+		return nil
+	}
+	return s.choose(model)
+}
+
+func (s *session) choose(model string) error {
+	if s.configID != "" && model != "" && model != s.model {
+		s.requested = model
+		return s.call("session/set_config_option", object{"sessionId": s.ID(), "configId": s.configID, "value": model})
+	}
+	reason := ""
+	if model != "" && model != s.model {
+		reason = "OpenCode did not offer a model selector"
+	}
+	s.p.Emit(provider.ModelChanged{Model: s.model, Refused: reason})
+	s.accept()
+	return nil
+}
+
+func (s *session) accept() {
+	if !s.ready {
+		s.ready = true
+		s.p.Emit(provider.Ready{Model: s.model, Models: s.models})
+	}
+}
+
+type envelope struct {
+	JSONRPC            string
+	ID, Params, Result json.RawMessage
+	Method             string
+	Error              *struct {
+		Code    int
+		Message string
+	}
+}
+
+func (s *session) receive(raw json.RawMessage) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var m envelope
+	if json.Unmarshal(raw, &m) != nil || m.JSONRPC != "2.0" || s.dead {
+		return
+	}
+	if m.Method != "" {
+		if m.ID != nil {
+			s.request(m)
+		} else if m.Method == "session/update" {
+			s.update(m.Params)
+		}
+		return
+	}
+	if s.pending == "" || string(m.ID) != strconv.Itoa(s.next) {
+		return
+	}
+	method := s.pending
+	s.pending = ""
+	var result struct {
+		ProtocolVersion       int
+		AgentCapabilities     struct{ LoadSession bool }
+		SessionID, StopReason string
+		ConfigOptions         []configOption
+	}
+	var why string
+	switch {
+	case m.Error != nil:
+		why = cmp.Or(m.Error.Message, fmt.Sprintf("ACP error %d", m.Error.Code))
+	case json.Unmarshal(m.Result, &result) != nil || string(m.Result) == "null":
+		why = "Invalid reply from OpenCode to " + method
+	}
+	if method == "session/prompt" {
+		end := provider.TurnEnded{Err: why}
+		if why == "" {
+			switch result.StopReason {
+			case "end_turn":
+			case "cancelled":
+				end.Interrupted = true
+			default:
+				end.Err = "OpenCode stopped: " + cmp.Or(result.StopReason, "missing stop reason")
+			}
+		}
+		s.finish(end)
+		return
+	}
+	if method == "session/set_config_option" {
+		if why == "" {
+			s.configure(result.ConfigOptions)
+			if s.model != s.requested {
+				why = "OpenCode did not confirm the requested model"
+			}
+		}
+		s.p.Emit(provider.ModelChanged{Model: s.model, Refused: why})
+		s.accept()
+		return
+	}
+	if m.Error != nil && m.Error.Code == -32000 {
+		s.dead = true
+		s.p.Emit(provider.SignedOut{Reason: why})
+		return
+	}
+	if method == "session/load" && m.Error != nil && m.Error.Code == -32002 {
+		s.p.Emit(provider.Notice{Text: "OpenCode could not find the saved conversation. Starting a new one."})
+		s.open(false)
+		return
+	}
+	if why != "" {
+		s.fail(why)
+		return
+	}
+	if method == "initialize" {
+		if result.ProtocolVersion != 1 {
+			s.fail("OpenCode did not agree to ACP version 1")
+			return
+		}
+		if s.resume != "" && !result.AgentCapabilities.LoadSession {
+			s.p.Emit(provider.Notice{Text: "OpenCode cannot load saved conversations. Starting a new one."})
+		}
+		s.open(s.resume != "" && result.AgentCapabilities.LoadSession)
+		return
+	}
+	id := result.SessionID
+	if method == "session/load" {
+		id = s.resume
+	}
+	if !safeID.MatchString(id) {
+		s.fail("OpenCode returned an invalid session id")
+		return
+	}
+	s.id.Store(id)
+	s.configure(result.ConfigOptions)
+	if s.want != "" && s.want != s.model {
+		if err := s.choose(s.want); err != nil {
+			s.fail(err.Error())
+		}
+	} else {
+		s.accept()
+	}
+}
+
+func (s *session) open(load bool) {
+	method := "session/new"
+	params := object{"cwd": s.dir, "mcpServers": []object{}}
+	if load {
+		method = "session/load"
+		params["sessionId"] = s.resume
+	}
+	if err := s.call(method, params); err != nil {
+		s.fail(err.Error())
+	}
+}
+
+func (s *session) fail(why string) {
+	s.dead = true
+	s.p.Emit(provider.Notice{Bad: true, Text: why})
+}
+
+// The model selector may group options by backend.
+type configOption struct {
+	ID, Category, CurrentValue string
+	Options                    []struct {
+		Value, Name string
+		Options     []struct{ Value, Name string }
+	}
+}
+
+func (s *session) configure(options []configOption) {
+	for _, c := range options {
+		if c.Category != "model" && c.ID != "model" {
+			continue
+		}
+		s.model, s.configID = c.CurrentValue, c.ID
+		s.models = nil
+		for _, v := range c.Options {
+			if v.Value != "" {
+				s.models = append(s.models, provider.Model{ID: v.Value, Name: v.Name})
+			}
+			for _, opt := range v.Options {
+				s.models = append(s.models, provider.Model{ID: opt.Value, Name: opt.Name})
+			}
+		}
+		return
+	}
+}
