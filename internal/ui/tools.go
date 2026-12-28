@@ -78,10 +78,12 @@ func toolFiles(c worktree.Change, dir, sub string) ([]toolFile, error) {
 			}
 		}
 	}
-	// A script can change while the file that names it stays as it is.
+	// A script can change while the file that names it stays as it is. What is
+	// there now counts also for a file that changes: it can be left out, or the
+	// two versions are put together.
 	for _, name := range known {
-		at, file := g.places(name), filepath.Join(dir, name)
-		if fi, err := os.Stat(file); err != nil || !fi.Mode().IsRegular() || g.in[at[len(at)-1]] {
+		file := filepath.Join(dir, name)
+		if fi, err := os.Stat(file); err != nil || !fi.Mode().IsRegular() {
 			continue
 		}
 		text, err := os.ReadFile(file)
@@ -141,6 +143,9 @@ func under(as map[string]string, p string) string {
 			return name + p[len(at):]
 		}
 	}
+	if name := as[""]; name != "" { // a link to the top folder
+		return name + "/" + p
+	}
 	return ""
 }
 
@@ -164,8 +169,8 @@ func (g goal) places(name string) (list []string) {
 	at, rest := "", strings.Split(name, "/")
 	for steps := 0; len(rest) > 0 && steps < 1000; steps++ { // links can go round
 		at, rest = path.Join(at, rest[0]), rest[1:]
-		if at == "." {
-			at = ""
+		if at == "." || strings.HasPrefix(at, "../") {
+			at = g.inside(filepath.Join(g.dir, at)) // it can come back in
 		}
 		to, ok := g.link(at)
 		if !ok {
@@ -173,15 +178,29 @@ func (g goal) places(name string) (list []string) {
 		}
 		list = append(list, at)
 		if at = path.Dir(at); filepath.IsAbs(to) {
-			rel, err := filepath.Rel(g.dir, to)
-			if err != nil {
-				return list
-			}
-			at, to = "", rel
+			at, to = "", g.inside(to)
 		}
 		rest = append(strings.Split(filepath.ToSlash(to), "/"), rest...)
 	}
 	return append(list, at)
+}
+
+// inside is a full path as seen from the folder, with nothing for the folder.
+func (g goal) inside(full string) string {
+	outside := func(rel string, err error) bool { return err != nil || rel == ".." || strings.HasPrefix(rel, "../") }
+	rel, err := filepath.Rel(g.dir, full)
+	if outside(rel, err) {
+		// The folder can have another name too.
+		dir, errA := filepath.EvalSymlinks(g.dir)
+		real, errB := filepath.EvalSymlinks(full)
+		if r, err := filepath.Rel(dir, real); errA == nil && errB == nil && !outside(r, err) {
+			rel = r
+		}
+	}
+	if rel == "." {
+		return ""
+	}
+	return filepath.ToSlash(rel)
 }
 
 func (g goal) link(p string) (to string, ok bool) {
