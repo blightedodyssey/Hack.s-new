@@ -31,7 +31,7 @@ command = "agy"         # this one only has its own CLI, so it has no view, mode
 zoom = "f"              # any name from the table in docs/settings.md
 ```
 
-An address such as `ANTHROPIC_BASE_URL` is always passed on to the tools, whatever `use_api_keys` says. The one exception is `AGY_LLM_GATEWAY_URL`, because it switches Antigravity to a company's account.
+An address such as `ANTHROPIC_BASE_URL` is always passed on to the tools, whatever `use_api_keys` says. The one exception is `AGY_LLM_GATEWAY_URL`, because it switches Antigravity to a company's account. If your company wants your work to go through its gateway, set `use_api_keys = true`.
 
 Some settings in your terminal make a tool charge a company or API account instead of your plan. Unless `use_api_keys` is true, Border-line keeps those it knows from the tools and tells you which were set. It can't see what is in the tools' own files. Claude Code can find another account there too (`apiKeyHelper` or `env` in its settings, or a profile in `~/.config/anthropic`). To see which account it uses, type `/status` in Claude Code's own CLI.
 
