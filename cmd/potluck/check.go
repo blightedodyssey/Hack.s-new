@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -436,7 +437,31 @@ var (
 // ask runs a command that only tells something, and returns what it printed.
 // The error is errNo when the command says no, by the code it ends with, and
 // otherwise why there is no answer.
+//
+// When Potluck is told to end meanwhile, what the tool has started would stay
+// behind. So that ends first, and then Potluck as it would have. What it ignores,
+// as with nohup, it goes on ignoring.
 func ask(cmd *exec.Cmd, limit time.Duration) (string, error) {
+	told := make(chan os.Signal, 1)
+	for _, sig := range []os.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM} {
+		if !signal.Ignored(sig) {
+			signal.Notify(told, sig)
+		}
+	}
+	var sig os.Signal
+	defer func() {
+		signal.Stop(told)
+		select {
+		case sig = <-told:
+		default:
+		}
+		if sig != nil {
+			// Several questions can be open. Potluck ends with the last of them. The
+			// system can take a moment, and until then nothing may go on.
+			_ = syscall.Kill(os.Getpid(), sig.(syscall.Signal))
+			time.Sleep(time.Second)
+		}
+	}()
 	var out beginning
 	cmd.Stdout, cmd.WaitDelay = &out, time.Second
 	tool := procs.Mark(cmd)
@@ -450,6 +475,9 @@ func ask(cmd *exec.Cmd, limit time.Duration) (string, error) {
 	go func() { err = cmd.Wait(); close(done) }()
 	select {
 	case <-done:
+	case sig = <-told:
+		tool.Stop(syscall.SIGTERM, done, 0)
+		return "", errSlow
 	case <-time.After(limit):
 		tool.Stop(syscall.SIGTERM, done, 0)
 		return "", errSlow

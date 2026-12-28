@@ -4,14 +4,18 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/creack/pty"
 
 	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/edit"
+	"github.com/blightedodyssey/hack.s/internal/omarchy"
 )
 
 // installed puts Potluck itself where the shell finds it.
@@ -331,6 +335,36 @@ exit 1`)
 	}
 }
 
+// Nor does anything stay behind when a program ends Potluck, or the terminal
+// closes. A shell starts what goes on in the background so that it ignores
+// Ctrl+C.
+func TestCheckIsEnded(t *testing.T) {
+	w := newWorld(t).project().installed()
+	w.program(filepath.Join(w.home, "slow-claude"), `sleep 600 &
+echo here >> "$FAKE_LOG/asked"
+wait`)
+	w.config("[tools.claude]\ncommand = \"~/slow-claude\"\n")
+	asked := 0
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT} {
+		if signal.Ignored(sig) {
+			continue // these tests run in the background, so Potluck ignores it too
+		}
+		asked++
+		cmd := exec.Command(w.binary, "status")
+		cmd.Dir, cmd.Env = w.app, w.env
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		until(t, "the question to the tool", func() bool { return strings.Count(w.sent("asked"), "here") == asked })
+		_ = cmd.Process.Signal(sig)
+		_ = cmd.Wait()
+		if got := cmd.ProcessState.Sys().(syscall.WaitStatus).Signal(); got != sig {
+			t.Errorf("it ended with %v, want %v", got, sig)
+		}
+		w.noneLeft()
+	}
+}
+
 // Nobody would see the answer any more when Potluck was killed.
 func TestCheckIsKilled(t *testing.T) {
 	w := newWorld(t).project().installed()
@@ -376,6 +410,34 @@ echo "the answer"`)
 	w.noneLeft()
 	if out := w.sent("out"); !strings.Contains(out, "signed in") || strings.Contains(out, "does not run") {
 		t.Errorf("%s", out)
+	}
+}
+
+// One file that can't be changed is no reason to leave the other as it is.
+func TestUndoGoesOn(t *testing.T) {
+	person(t)
+	write(t, omarchy.MenuPath(), "{\n}\n")
+	write(t, omarchy.BindingsPath(), "-- mine\n")
+	menu, err := omarchy.MenuEdit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, _, err := omarchy.BindingEdit("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []*edit.Edit{menu, keys} {
+		if _, err := e.Apply(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out strings.Builder
+	err = undoSetup(&meanwhile{do: func() { write(t, omarchy.MenuPath(), "{\n}\n// new\n") }}, &out)
+	if err == nil || !strings.Contains(err.Error(), "changed in the meantime") {
+		t.Errorf("nobody is told about the menu: %v", err)
+	}
+	if b, _ := os.ReadFile(omarchy.BindingsPath()); string(b) != "-- mine\n" {
+		t.Errorf("the shortcut is still there:\n%s\n%s", b, &out)
 	}
 }
 

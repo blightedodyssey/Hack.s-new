@@ -454,13 +454,16 @@ func sign(cfg config.Config, what string, args []string) error {
 		if what == "logout" {
 			do = ag.Logout
 		}
-		tool := config.Expand(cfg.Tools[ag.Key].Command)
-		if _, err := exec.LookPath(tool); err != nil {
-			say(os.Stdout, "%s: not installed. %s\n", ag.Name, ag.Missing)
-			continue
+		var not error
+		if _, err := exec.LookPath(config.Expand(cfg.Tools[ag.Key].Command)); err != nil {
+			not = fmt.Errorf("%s: not installed. %s", ag.Name, ag.Missing)
+		} else if do == nil {
+			not = fmt.Errorf("%s: %s does not do this for %s. Open %s %s and do it there.", ag.Name, brand.Title, ag.Command, brand.Name, ag.Key)
 		}
-		if do == nil {
-			say(os.Stdout, "%s: %s does not do this for %s. Open %s %s and do it there.\n", ag.Name, brand.Title, ag.Command, brand.Name, ag.Key)
+		if not != nil && len(args) == 1 {
+			return not // nothing of what was asked for is done
+		} else if not != nil {
+			say(os.Stdout, "%v\n", not)
 			continue
 		}
 		if len(args) == 0 {

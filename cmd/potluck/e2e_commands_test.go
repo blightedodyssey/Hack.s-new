@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
+	"github.com/blightedodyssey/hack.s/internal/config"
 )
 
 // Help, and looking after sessions, work whatever is wrong with the settings.
@@ -103,6 +104,17 @@ func TestLoginGoesOn(t *testing.T) {
 	}
 	if strings.Contains(out, "potluck antigravity") {
 		t.Errorf("it points to a tool that is not installed: %s", out)
+	}
+}
+
+// Asked for by name, an agent is not passed over: a script has to notice.
+func TestLoginOfOneThatCannot(t *testing.T) {
+	person(t, "agy")
+	for key, want := range map[string]string{"claude": "Claude: not installed. Install", "antigravity": "does not do this for agy"} {
+		err := sign(config.Default(agents.Rules()), "login", []string{key})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", key, err)
+		}
 	}
 }
 

@@ -363,7 +363,12 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 		s := w.open(200, 50)
 		s.wait("The copy could not be made: ", "Enter tries again and asks first")
 		s.leader("z")
-		s.wait("It would work directly in your folder.")
+		// The reason before it names a path of any length, so it can go over two
+		// rows.
+		until(t, "the word on the folder", func() bool {
+			text := strings.ReplaceAll(s.Text(), "│", " ")
+			return strings.Contains(strings.Join(strings.Fields(text), " "), "It would work directly in your folder.")
+		})
 		s.never("had a copy before")
 		time.Sleep(300 * time.Millisecond)
 		if got := w.sent("codex.args") + w.sent("agy.args") + strings.ReplaceAll(w.sent("claude.args"), "auth status\n", ""); got != "" {

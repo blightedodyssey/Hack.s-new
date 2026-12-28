@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -95,6 +96,17 @@ func (m *meanwhile) Read(p []byte) (int, error) {
 
 const greet = "---\nname: greet\ndescription: Greets.\n---\n"
 
+// everyone names the agents, but for those with these keys.
+func everyone(but ...string) string {
+	var names []string
+	for _, ag := range agents.All {
+		if !slices.Contains(but, ag.Key) {
+			names = append(names, ag.Name)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
 func files(t *testing.T, dir string) (out []string) {
 	t.Helper()
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
@@ -142,7 +154,7 @@ func TestSkillsAreShownBeforeTheyAreShared(t *testing.T) {
 	if out, err = tell(t, "", "skills", "add", "greet"); err != nil || !strings.Contains(out, "shared already") {
 		t.Error(out, err)
 	}
-	if out, err = tell(t, "", "skills"); err != nil || !strings.Contains(out, "greet  (Claude, ChatGPT, Antigravity)") {
+	if out, err = tell(t, "", "skills"); err != nil || !strings.Contains(out, "greet  ("+everyone()+")") {
 		t.Error(out, err)
 	}
 	at := filepath.Join(skills.Pool(), "greet")
@@ -306,7 +318,7 @@ func TestWhatIsSaidOfASkill(t *testing.T) {
 	if err := os.Remove(filepath.Join(home, ".claude/skills/greet")); err != nil {
 		t.Fatal(err)
 	}
-	if out, _ = tell(t, "", "skills"); !strings.Contains(out, "greet  (ChatGPT, Antigravity)") {
+	if out, _ = tell(t, "", "skills"); !strings.Contains(out, "greet  ("+everyone("claude")+")") {
 		t.Error(out)
 	}
 	if out, err = tell(t, "y\n", "skills", "add", "greet"); err != nil || !strings.Contains(out, "Done.") {

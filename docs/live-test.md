@@ -16,7 +16,7 @@ It starts with what is known to be missing or weak. Then come installing, a test
 
 **Work that can get lost or stay behind**
 
-- The folders `build`, `out`, `dist`, `target` and `.cache` in a copy are deleted with it without a question when git ignores them and the project has no files of its own in them, other than `.gitkeep` and `.gitignore`. The other ignored files are asked about.
+- What tools make again by themselves is deleted with a copy without a question when git ignores it. Those are files that end in `.pyc`, `.o`, `.class` or `.tsbuildinfo`, `.DS_Store`, `.eslintcache`, and these folders, if the project has no files of its own in them other than `.gitkeep` and `.gitignore`: `node_modules`, `target`, `dist`, `build`, `out`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.parcel-cache`, `.venv`, `venv`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.gradle` and `.cache`. The other ignored files are asked about.
 - Nothing mentions what an agent put into `git stash`. It is in your own `git stash list`.
 - Commits that an agent replaced itself, by amending or with a rebase, are not noticed when its copy is deleted.
 - What an agent puts into a submodule is named, but stays in the copy.
@@ -93,7 +93,8 @@ Use a small project you could lose, with git and something not committed in it. 
 | Give Antigravity some work in its tile | The top of the tile says "working", "needs you" when it asks something, and "ready" at the end. This has never been tried with the real Antigravity |
 | Limits at the bottom of each tile | How much of your plan you have used, the same numbers as in Omarchy's panel |
 | `context` at the bottom of a tile after an answer, then `Ctrl+]` `v`, one more answer, and `/context` for Claude or `/status` for ChatGPT | About the same number in its own CLI. ChatGPT says how much is left instead |
-| Drag over text in a tile, wheel, click | Copies, scrolls, moves the focus |
+| Drag over text in a tile, wheel, click | Copies, scrolls, moves the focus. A tool that uses the mouse itself gets the drag and the wheel |
+| Shift+drag over a tile whose tool uses the mouse | Your terminal should make its own selection, across all tiles. This was never tried |
 | `potluck setup`, and a second time | It asks only for what is missing. The menu entry and the shortcut open Potluck. The second time it asks nothing |
 | Leave three agents working and look at `btop` | Potluck itself should need little: here it was 24 MB and 0% when idle |
 
