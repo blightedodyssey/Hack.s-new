@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -164,6 +165,37 @@ func TestAnotherProjectInItsPlace(t *testing.T) {
 	s.quit()
 	// While the project is there, another folder is a mistake.
 	w.contains("resume", w.command("resume", id, w.app), "the project of this session is still there", "~/code/my-app-old")
+}
+
+// The person moved harness's folder to a disk with more room and left a link.
+// The copies are still those of the session, and new ones work as before.
+func TestDataFolderBehindALink(t *testing.T) {
+	w := newWorld(t).project()
+	s := w.open(200, 50, ".")
+	s.wait("ready", where)
+	s.say("write mine.txt")
+	s.wait("I wrote mine.txt")
+	s.quit()
+	data, big := filepath.Join(w.home, ".local/share/harness"), filepath.Join(w.home, "big")
+	if err := errors.Join(os.Rename(data, big), os.Symlink(big, data)); err != nil {
+		t.Fatal(err)
+	}
+	if out := w.commandIn("n\ny\n", "clean"); strings.Contains(out, "belongs to no saved session") || len(w.copies()) != 1 {
+		t.Errorf("clean took the copy of a session for nobody's:\n%s", out)
+	}
+	s = w.run(200, 50, "resume")
+	s.wait("ready", where, "1 file not in your folder yet")
+	w.put(filepath.Join(w.copyOf("chatgpt"), "other.txt"), "work\n")
+	s.leader("2")
+	s.leader("k")
+	s.wait("Put 1 file there")
+	s.answer("2")
+	s.wait("Put 1 file into ~/code/my-app")
+	w.is("other.txt", "work\n")
+	s.leader("q")
+	if out := s.ended(); strings.Contains(out, "made a folder itself") || len(w.copies()) != 1 {
+		t.Errorf("quit took the copy of a session for nobody's:\n%s", out)
+	}
 }
 
 // Somebody deleted the folder of a copy. What the agent committed or staged

@@ -172,7 +172,7 @@ func (r repo) staged(base string) ([]delta, error) {
 // cutOffs returns what is left of hand-offs to this copy.
 func (t Tree) cutOffs(project repo) ([]CutOff, error) {
 	all, err := project.cutOffs()
-	return slices.DeleteFunc(all, func(c CutOff) bool { return c.Dir != t.Path }), err
+	return slices.DeleteFunc(all, func(c CutOff) bool { return !c.In(t.Path) }), err
 }
 
 // look notes every file in a folder of the copy, or a single one. git does not
@@ -338,20 +338,25 @@ func (t Tree) discard() error {
 	if err != nil {
 		return err
 	}
-	if err := t.forget(r, known); err != nil {
+	at := ""
+	if known {
+		at = linked(c.gitDir)
+	}
+	if err := t.forget(r, at); err != nil {
 		return err
 	}
 	return t.removeFolder()
 }
 
-// forget takes the copy out of git's list, and deletes its branch.
-func (t Tree) forget(r repo, known bool) error {
+// forget takes the copy out of git's list, and deletes its branch. at is where
+// the list has the copy, or "" when it does not.
+func (t Tree) forget(r repo, at string) error {
 	defer r.list()()
-	if known {
+	if at != "" {
 		// Twice, because git locks a copy until it is finished. This takes out
 		// only this one. git worktree prune would also take out copies of the
 		// person that are on a drive that is not plugged in.
-		if _, err := r.do("", "worktree", "remove", "--force", "--force", t.Path); err != nil {
+		if _, err := r.do("", "worktree", "remove", "--force", "--force", at); err != nil {
 			return err
 		}
 	}

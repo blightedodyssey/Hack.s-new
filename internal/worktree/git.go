@@ -248,7 +248,7 @@ var ErrUnknown = errors.New("git does not know this copy any more")
 // is the agent's version of it.
 func (r repo) copyAt(dir string) (repo, error) {
 	for _, own := range r.others() {
-		if linked(own) == dir {
+		if samePlace(linked(own), dir) {
 			// Asked from the project, because the folder of the copy can be gone.
 			c, err := repo{dir: r.dir, gitDir: own, common: r.common, copy: true}.with("GIT_DIR=" + own).without(hooks + "|" + filters)
 			c.dir = dir

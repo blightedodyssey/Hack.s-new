@@ -362,6 +362,53 @@ func TestMoved(t *testing.T) {
 	}
 }
 
+// The copies took too much room, so the person moved them to another disk and
+// left a link. Then one place has two names, and git knows the other one.
+func TestCopiesBehindALink(t *testing.T) {
+	t.Parallel()
+	for _, moved := range []string{"", "worktrees"} {
+		root, data := project(t), filepath.Join(t.TempDir(), "harness")
+		base, err := Start(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr, err := Create(root, base, data, session, "claude")
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(t, tr.Path, "x.txt", "x\n")
+		place, big := filepath.Join(data, moved), filepath.Join(t.TempDir(), "big")
+		if err := errors.Join(os.Rename(place, big), os.Symlink(big, place)); err != nil {
+			t.Fatal(err)
+		}
+		check := func(when string) {
+			t.Helper()
+			if got := Strays(data, "*", []Tree{tr}); len(got) != 0 {
+				t.Errorf("%s, a copy of a session counts as nobody's: %+v", when, got)
+			}
+			if err := tr.Known(); err != nil || !tr.Below(data) || list(changes(t, tr).Files) != "A x.txt" {
+				t.Errorf("%s: %v, %v", when, err, tr.Loss())
+			}
+		}
+		check("after the move")
+		if err := tr.Remove(tr.Loss()); err != nil {
+			t.Fatal(err)
+		}
+		if tr, err = Planned(root, base, data, session, "claude").InPlaceOf(tr).Create(); err != nil {
+			t.Fatal(err)
+		}
+		put(t, tr.Path, "x.txt", "x\n")
+		check("made again")
+		// The folders above it are gone too, so git can't look for the place.
+		if err := os.RemoveAll(filepath.Dir(tr.Path)); err != nil {
+			t.Fatal(err)
+		}
+		if err := tr.Remove(Loss{}); err != nil || tr.Left() {
+			t.Error(err)
+		}
+	}
+}
+
 func TestStrays(t *testing.T) {
 	t.Parallel()
 	root := project(t)

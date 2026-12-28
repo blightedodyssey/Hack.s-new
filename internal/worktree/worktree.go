@@ -154,7 +154,7 @@ var commitID = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 // folder. What a session file says decides where an agent works, and git gets
 // the commits as arguments, so they must not look like options.
 func (t Tree) Below(data string) bool {
-	return t.made() && real(t.top()) == filepath.Join(real(data), "worktrees") &&
+	return t.made() && real(t.top()) == real(filepath.Join(data, "worktrees")) &&
 		commitID.MatchString(t.Base) && (t.First == "" || commitID.MatchString(t.First))
 }
 
@@ -180,6 +180,14 @@ func real(p string) string {
 		return filepath.Join(real(up), filepath.Base(p))
 	}
 	return p
+}
+
+// samePlace reports whether two paths lead to one place, where nothing has to be.
+// A person who needs room can move harness's folder and leave a link, and git
+// only knows where that leads. The last name counts as it is, because an agent
+// can put a link in the place of its copy.
+func samePlace(a, b string) bool {
+	return filepath.Base(a) == filepath.Base(b) && real(filepath.Dir(a)) == real(filepath.Dir(b))
 }
 
 // Create makes a copy of the project for one agent, from a commit that Start
@@ -435,7 +443,7 @@ func Strays(data, session string, known []Tree) []Tree {
 		}
 		d = strings.TrimSuffix(d, asideEnd)
 		path := filepath.Join(top, d)
-		if !slices.ContainsFunc(slices.Concat(known, out), func(t Tree) bool { return t.Path == path }) {
+		if !slices.ContainsFunc(slices.Concat(known, out), func(t Tree) bool { return samePlace(t.Path, path) }) {
 			project, name, _ := strings.Cut(d, "/")
 			out = append(out, stray(top, project, name))
 		}
@@ -456,7 +464,7 @@ func stray(top, project, name string) Tree {
 	if err == nil {
 		_, err = r.copyAt(t.Path)
 	}
-	if err != nil || within(root, []string{top}) { // no project is in there, but an agent can write there
+	if err != nil || within(real(root), []string{real(top)}) { // no project is in there, but an agent can write there
 		return t
 	}
 	t.Root = root

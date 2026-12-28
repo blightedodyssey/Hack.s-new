@@ -88,6 +88,9 @@ func (r repo) stageOf(name, dir string) string {
 	return filepath.Join(filepath.Dir(dir), stagePrefix+name)
 }
 
+// In reports whether it is about this folder.
+func (c CutOff) In(dir string) bool { return samePlace(c.Dir, dir) }
+
 // running reports whether a keep still holds its folder, see newSwap.
 func (c CutOff) running() bool {
 	d, err := os.Open(c.stage)
