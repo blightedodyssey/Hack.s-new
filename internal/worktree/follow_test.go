@@ -219,3 +219,88 @@ func treeOf(t *testing.T, r repo, files []made, alike bool) string {
 	}
 	return strings.TrimSpace(tree)
 }
+
+// one makes a tree with one file. Its lines are words here, a star in front says
+// that it can be run, ~ that it is no text and - that there is none.
+func one(t *testing.T, r repo, text string) string {
+	t.Helper()
+	mode := "100644"
+	rest, runs := strings.CutPrefix(text, "*")
+	if runs {
+		mode = "100755"
+	}
+	list := ""
+	if rest != "-" {
+		ids, err := r.store(map[string]string{"x": strings.NewReplacer(" ", "\n", "~", "\x00").Replace(rest) + "\n"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		list = mode + " blob " + ids["x"] + "\tx\n"
+	}
+	tree, err := r.do(list, "mktree")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(tree)
+}
+
+// TestFollowOneFile has the cases that TestFollow does not make up.
+func TestFollowOneFile(t *testing.T) {
+	t.Parallel()
+	r, err := open(project(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ about, base, had, was, now, first, want string }{
+		// A line that looks like others stands for only one of them. Otherwise the copy
+		// would offer to take out one that its agent never had.
+		{"one of its own, next to different lines later", "a b", "a b|a } b|a p } b", "a b", "a } p } b", "", "a p } b"},
+		{"one from the base", "a } b", "a } b|a p } b", "a } b", "a } p } b", "", "a } p b"},
+		{"one from the base that is gone by now", "a } b", "a } b|a b|a b p }", "a } b", "a b p }", "", "a b p }"},
+		{"two of its own", "a b", "a b|a } b }", "a b", "a } b } c", "", "a } b }"},
+		{"two at different times", "a b", "a b|a } b|a b|a b }", "a b", "a } b }", "", "a } b }"},
+
+		{"no text", "~a", "~a|~b", "~a", "~b", "", "~b"},
+		{"no text, and only the project has it", "~a", "~a|~c", "~a", "~b", "", "~a"},
+		{"no text, from before the base", "~a", "~b|~a", "~a", "~b", "", "~a"},
+		{"no text, out again", "~b", "~a|~b", "~b", "~a", "~a", "~a"},
+		{"no text, and the person changed it while an undo ran", "~b", "~a|~b", "~b", "~c", "~a", "~a"},
+		{"a new one, out again", "~b", "-|~b", "~b", "-", "-", "-"},
+		{"text that becomes something else", "a b", "a b|~b", "a b", "~b", "", "~b"},
+
+		{"can be run", "a b", "a b|*a b", "a b", "*a b", "", "*a b"},
+		{"can be run in the project only", "a b", "a b|a b c", "a b", "*a b c", "", "a b c"},
+		{"can be run, and more lines", "a b", "a b|*a b", "a b", "*a b c", "", "*a b"},
+		{"can no longer be run after an undo", "*a b c", "a b|*a b c", "*a b c", "a b", "a b", "a b"},
+		{"no text, and can be run in the project only", "~a", "~a|~b", "~a", "*~b", "", "~b"},
+		{"new, and can be run in the project", "-", "-|a", "-", "*a", "", "*a"},
+
+		{"a new file of both", "-", "-|a b", "-", "a b c", "", "a b"},
+		{"two new files that have only a bracket in common", "-", "-|a }", "-", "b }", "", "-"},
+		{"a new file with nothing but a bracket", "-", "-|}", "-", "}", "", "}"},
+		{"a new one, and an undo leaves only lines of others", "a b", "-|a b", "a b c", "c", "-", "-"},
+		{"a new one, and an undo leaves a part of it", "a b", "-|a b", "a b c", "a c", "-", "a"},
+		{"deleted by both", "a b", "a b|-", "a b", "-", "", "-"},
+		{"deleted in the project only", "a b", "a b|a c", "a b", "-", "", "a b"},
+		{"deleted by the copy, with less left in the project", "a b", "a b|-", "a b", "a", "", "a"},
+		{"back after an undo", "-", "a b|-", "-", "a b", "a b", "a b"},
+		{"back after an undo, with a line of the person", "-", "a b|-", "-", "a m b", "a b", "a b"},
+	} {
+		var had []string
+		for _, h := range strings.Split(c.had, "|") {
+			had = append(had, one(t, r, h))
+		}
+		first := ""
+		if c.first != "" {
+			first = one(t, r, c.first)
+		}
+		got, err := r.follow(one(t, r, c.base), had, one(t, r, c.was), one(t, r, c.now), first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := one(t, r, c.want); got != want {
+			ds, _ := r.diff(want, got)
+			t.Errorf("%s: want %q, and it differs by %v with %q", c.about, c.want, ds, textsIn(t, r, got))
+		}
+	}
+}
