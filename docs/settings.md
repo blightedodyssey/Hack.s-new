@@ -38,7 +38,7 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 | `ask` | Asks before edits and commands. Commands that only read may run without a question. | Looks around without a question, inside a sandbox that can only read. Asks before it changes a file, uses the network or leaves that sandbox. A command you say yes to may run outside the sandbox. |
 | `auto` | Claude Code's own reviewer looks at each action and decides. | Changes files in its folder and in `/tmp`, and runs commands there, without a question or a review. Codex's own reviewer only decides about steps that need more, such as the network. |
 
-- harness passes the mode every time it starts a tool, and to ChatGPT with every message, so another default in the tool's own settings does not apply. If Claude Code changes its mode by itself, harness puts it back and tells you.
+- harness passes the mode every time it starts a tool, and to ChatGPT with every message, so another default in the tool's own settings does not apply. Nor do the network access and the extra folders that `[sandbox_workspace_write]` in Codex's settings can give to every sandbox. If Claude Code changes its mode by itself, harness puts it back and tells you.
 - **Rules you saved in a tool's own settings still count**, in both modes. A command that Claude Code or Codex was once told to always allow (for Codex in `~/.codex/rules`) runs without a question here too.
 - Claude takes on a new mode at once, ChatGPT with its next turn. Until then the tile shows the old one. Esc stops the turn. If a helper of ChatGPT still works in auto, changing to `ask` starts ChatGPT again with the same conversation.
 

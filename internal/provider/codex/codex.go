@@ -75,6 +75,10 @@ func rulesFor(m provider.Mode) rules {
 	return rules{"user", "read-only"}
 }
 
+// closed keeps the network and other folders out of the sandbox for auto. The
+// person's own Codex config can add them to every workspace-write sandbox.
+var closed = []string{"-c", "sandbox_workspace_write.network_access=false", "-c", "sandbox_workspace_write.writable_roots=[]"}
+
 // CLIArgs are the arguments for Codex's own screen.
 func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server) []string {
 	r := rulesFor(m)
@@ -83,6 +87,9 @@ func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server) []strin
 		a = append(a, "resume")
 	}
 	a = append(a, "--ask-for-approval", approval, "--sandbox", r.sandbox, "-c", fmt.Sprintf("approvals_reviewer=%q", r.reviewer))
+	if m == provider.Auto {
+		a = append(a, closed...)
+	}
 	if model != "" {
 		a = append(a, "--model", model)
 	}
@@ -109,7 +116,7 @@ func newSession(o provider.Options) *Session {
 // Start runs Codex.
 func Start(o provider.Options) (*Session, error) {
 	s := newSession(o)
-	p, err := provider.StartPipe(o, append([]string{"app-server"}, servers(o.Servers)...))
+	p, err := provider.StartPipe(o, slices.Concat([]string{"app-server"}, closed, servers(o.Servers)))
 	if err != nil {
 		return nil, err
 	}

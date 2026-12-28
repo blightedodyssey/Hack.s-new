@@ -61,13 +61,19 @@ func model(w http.ResponseWriter, r *http.Request) {
 				Text   string `json:"text"`
 				Hidden string `json:"encrypted_content"` // how a helper gets its task
 			} `json:"content"`
+			Output any `json:"output"`
 		}
 		_ = json.Unmarshal(in, &x)
 		if strings.HasSuffix(x.Type, "_output") {
 			at++
 		}
+		goal, _ := x.Output.(string) // Codex gives a goal as if the model had asked for it
+		texts := []string{goal}
 		for _, c := range x.Content {
-			if m := planned.FindStringSubmatch(c.Text + c.Hidden); m != nil {
+			texts = append(texts, c.Text+c.Hidden)
+		}
+		for _, text := range texts {
+			if m := planned.FindStringSubmatch(text); m != nil {
 				var p []say
 				if json.Unmarshal([]byte(m[1]), &p) == nil {
 					steps, at = p, 0

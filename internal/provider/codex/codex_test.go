@@ -534,7 +534,7 @@ func TestCLIArgs(t *testing.T) {
 	if a := strings.Join(CLIArgs("abc", "m", provider.Ask, nil), " "); a != want {
 		t.Error(a)
 	}
-	want = `--ask-for-approval on-request --sandbox workspace-write -c approvals_reviewer="auto_review"`
+	want = `--ask-for-approval on-request --sandbox workspace-write -c approvals_reviewer="auto_review" -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[]`
 	if a := strings.Join(CLIArgs("", "", provider.Auto, nil), " "); a != want {
 		t.Error(a)
 	}

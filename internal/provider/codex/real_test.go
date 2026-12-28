@@ -3,6 +3,7 @@ package codex
 import (
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,6 +66,17 @@ func (r run) does(t *testing.T, d provider.Decision, steps ...say) (asked []prov
 		return false
 	})
 	return asked, done
+}
+
+// goal gives Codex a goal, so it starts turns by itself. From 0.180 on, the
+// model has to look for the tool that does this.
+func (r run) goal(t *testing.T, what string) {
+	t.Helper()
+	refused := make(chan string, 1)
+	_ = r.call("thread/goal/set", map[string]any{"threadId": r.thread, "objective": what, "origin": "user", "status": "active"}, func(_ json.RawMessage, e string) { refused <- e })
+	if e := <-refused; e != "" {
+		t.Fatal(e)
+	}
 }
 
 func (r run) file(name string) string {
@@ -248,18 +260,30 @@ func TestRealPolicies(t *testing.T) {
 	t.Run("goes on by itself until it is stopped", func(t *testing.T) {
 		r := start(t, provider.Options{Mode: provider.Ask})
 		r.does(t, provider.Deny, say{Text: "One.", Wait: 200})
-		// From 0.180 on, the model has to look for the tool that sets a goal.
-		thread, refused := r.ID(), make(chan string, 1)
-		_ = r.call("thread/goal/set", map[string]any{"threadId": thread, "objective": "Count", "origin": "user", "status": "active"}, func(_ json.RawMessage, e string) { refused <- e })
-		if e := <-refused; e != "" {
-			t.Fatal(e)
-		}
+		r.goal(t, "Count")
 		faketest.Next[provider.TurnStarted](t, r)
 		_ = r.Interrupt()
 		faketest.Until(t, r, "a stopped turn", func(e provider.Event) bool {
 			end, ok := e.(provider.TurnEnded)
 			return ok && end.Interrupted // some may end before the stop arrives
 		})
+	})
+
+	t.Run("the person's own settings don't open the sandbox", func(t *testing.T) {
+		site := httptest.NewServer(nil)
+		defer site.Close()
+		out := t.TempDir()
+		// The last two only make it stricter. This test itself runs in /tmp.
+		r := real(t, provider.Options{Mode: provider.Auto}, "[sandbox_workspace_write]", "network_access = true",
+			fmt.Sprintf("writable_roots = [%q]", out), "exclude_slash_tmp = true", "exclude_tmpdir_env_var = true")
+		faketest.Next[provider.Ready](t, r)
+		// Codex starts this turn by itself, so no prompt has told it the rules.
+		r.goal(t, plan(shell("echo x > made; echo x > "+out+"/made; (: > /dev/tcp/"+strings.Replace(site.Listener.Addr().String(), ":", "/", 1)+") && echo x > online; true", false)))
+		faketest.Next[provider.ToolDone](t, r)
+		_, err := os.Stat(filepath.Join(out, "made"))
+		if r.file("made") != "x\n" || err == nil || r.file("online") != "(none)" {
+			t.Errorf("in the folder: %q, outside: %v, network: %q", r.file("made"), err, r.file("online"))
+		}
 	})
 
 	t.Run("asks and goes on", func(t *testing.T) {

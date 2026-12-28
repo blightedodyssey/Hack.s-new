@@ -723,7 +723,7 @@ func TestStepsAreForgotten(t *testing.T) {
 func TestNoConversation(t *testing.T) {
 	w := wire(t, provider.Ask)
 	w.thread = ""
-	w.open(nil, "", "")
+	w.open(nil, "")
 	w.hear(`{"id":1,"result":{"thread":{}}}`)
 	w.expect(provider.Notice{Text: "Codex could not start a conversation: it did not name one", Bad: true})
 	if err := w.Send("hello"); err == nil {
