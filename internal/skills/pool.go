@@ -78,6 +78,8 @@ type manifest map[string]record
 type record struct {
 	Hash  string    `json:"hash"`
 	Added time.Time `json:"added"`
+	// Own is where the skill went that Claude had before this one was shared.
+	Own string `json:"own,omitempty"`
 }
 
 func manifestPath() string { return filepath.Join(config.DataDir(), "skills.json") }
@@ -128,6 +130,7 @@ func onDisk(dir string, known ...string) string {
 			if os.RemoveAll(p) != nil {
 				return "" // then it counts
 			}
+			os.Remove(filepath.Dir(p)) // which fails while more is in it
 		}
 	}
 	return now
@@ -136,7 +139,7 @@ func onDisk(dir string, known ...string) string {
 // measure returns the hash of an installed skill, with every file that is
 // there. A file more, a link or anything unreadable makes it a different one.
 // What Python compiled does not count, because it comes back when a script
-// runs. Those folders are returned.
+// runs. Those files are returned.
 func measure(dir string) (now string, compiled []string) {
 	var files []File
 	size := int64(0)
@@ -145,10 +148,10 @@ func measure(dir string) (now string, compiled []string) {
 			return err
 		}
 		if d.IsDir() {
-			if d.Name() == cache {
-				compiled = append(compiled, p)
-				return fs.SkipDir
-			}
+			return nil
+		}
+		if d.Type().IsRegular() && filepath.Ext(p) == ".pyc" && filepath.Base(filepath.Dir(p)) == cache {
+			compiled = append(compiled, p)
 			return nil
 		}
 		fi, err := d.Info()
@@ -254,7 +257,8 @@ func (p *Plan) apply() (old []string, err error) {
 	// The record comes first. Without one, nobody could remove the skill again
 	// or would notice a change to it.
 	was, had := m[p.Name]
-	m[p.Name] = record{Hash: hash(p.Files), Added: time.Now().UTC().Truncate(time.Second)}
+	r := record{Hash: hash(p.Files), Added: time.Now().UTC().Truncate(time.Second), Own: was.Own}
+	m[p.Name] = r
 	if err := m.save(); err != nil {
 		return nil, err
 	}
@@ -268,11 +272,17 @@ func (p *Plan) apply() (old []string, err error) {
 		return old, nil
 	}
 	to, err := p.link()
-	if to != "" {
-		old = append(old, to)
-	}
 	if err != nil {
 		err = fmt.Errorf("ChatGPT and Antigravity have %s now, but Claude does not: %w", p.Name, err)
+	}
+	if to != "" {
+		old = append(old, to)
+		// A later one only took the place of the link.
+		if _, gone := os.Lstat(r.Own); gone != nil {
+			r.Own = to
+			m[p.Name] = r
+			err = errors.Join(err, m.save())
+		}
 	}
 	return old, err
 }
@@ -484,6 +494,18 @@ func copyFile(from, to string, perm fs.FileMode) error {
 	return errors.Join(err, w.Close())
 }
 
+// Before is where the skill is that Claude had before the shared one, or "".
+func Before(name string) string {
+	m, err := load()
+	if err != nil {
+		return ""
+	}
+	if _, err := os.Lstat(m[name].Own); err != nil {
+		return ""
+	}
+	return m[name].Own
+}
+
 // Remove takes a skill out that Potluck added, with Claude's link to it. The
 // folder is moved to where it returns.
 func Remove(name string) (old string, err error) {
@@ -526,6 +548,7 @@ type Entry struct {
 	Gone              bool // added by Potluck, but not there any more
 	Changed           bool // not what it was when it was added
 	Swapped           bool // Claude sees something else in place of the link it had
+	New               bool // came since Changed last looked, and not from Potluck
 	Claude            bool // Claude sees one with this name too
 	Tokens            int  // roughly what listing it costs a session
 }
@@ -600,10 +623,37 @@ func peek(path string) (string, error) {
 	return string(b), err
 }
 
-// Changed are the skills that are not what the person agreed to any more. An
-// agent can write to these folders, and what it writes there instructs the
-// others.
+// Changed are the skills that are not what the person agreed to any more, and
+// once those that somebody else put there. An agent can write to these folders,
+// and what it writes there instructs the others.
 func Changed() ([]Entry, error) {
 	list, err := List()
-	return slices.DeleteFunc(list, func(e Entry) bool { return !e.Changed && !e.Swapped }), err
+	if err == nil {
+		err = markNew(list)
+	}
+	return slices.DeleteFunc(list, func(e Entry) bool { return !e.Changed && !e.Swapped && !e.New }), err
+}
+
+// markNew finds the skills that Potluck did not add and that were not there the
+// last time. The first time it only notes the names, one in each line.
+func markNew(list []Entry) error {
+	path := filepath.Join(config.DataDir(), "other-skills")
+	b, err := os.ReadFile(path)
+	first := errors.Is(err, fs.ErrNotExist)
+	if err != nil && !first {
+		return err
+	}
+	now, known := "", strings.Split(string(b), "\n")
+	for i, e := range list {
+		if e.Ours {
+			continue
+		}
+		name := fmt.Sprintf("%q", e.Name)
+		list[i].New = !first && !slices.Contains(known, name)
+		now += name + "\n"
+	}
+	if !first && now == string(b) {
+		return nil
+	}
+	return config.WriteFile(path, []byte(now), 0o600)
 }

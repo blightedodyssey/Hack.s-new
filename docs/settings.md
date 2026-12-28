@@ -146,6 +146,7 @@ Potluck has questions of its own, such as whether to put changes into your folde
 | `~/.config/potluck/mcp.json` | The MCP servers all agents share, and where they are on. `potluck mcp` changes it |
 | `~/.agents/skills` | The skills all agents share, with a link to each in `~/.claude/skills` |
 | `~/.local/share/potluck/skills.json` | Which of those skills Potluck added, and what they were |
+| `~/.local/share/potluck/other-skills` | The names of the skills there that Potluck did not add, to tell you about new ones |
 | `~/.local/share/potluck/removed-skills` | Skills you removed or replaced. Delete them when you like |
 | `~/.local/share/potluck/to-read` | A long skill, while Potluck asks you about it |
 | `~/.local/share/potluck/servers` | Where the shared MCP servers run. What is in it, they put there |

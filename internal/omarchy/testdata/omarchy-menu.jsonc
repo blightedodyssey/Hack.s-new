@@ -1,0 +1,5 @@
+{
+  "notes": {"label": "Notes"},
+  // potluck (added by potluck setup)
+  "potluck": {"action":"omarchy-launch-or-focus-tui potluck","description":"Coding agents side by side","icon":"󰸅","label":"Potluck"}
+}

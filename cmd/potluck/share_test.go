@@ -892,3 +892,73 @@ func TestSignInOnlyWhereItHelps(t *testing.T) {
 		t.Error(out, err)
 	}
 }
+
+// Another project can have a server of its own with this name.
+func TestOnBesideTheirOwn(t *testing.T) {
+	home, _ := person(t, "codex")
+	if out, err := tell(t, "y\n", "mcp", "add", "docs", "https://example.com/mcp"); err != nil {
+		t.Fatal(out, err)
+	}
+	other := filepath.Join(home, "other")
+	write(t, filepath.Join(other, ".git/HEAD"), "ref: refs/heads/main\n")
+	t.Chdir(other)
+	write(t, filepath.Join(home, "bin/codex"), "#!/bin/sh\n[ \"$PWD $1 $2 $3\" = \"$HOME/other mcp get docs\" ]\n")
+	for _, more := range [][]string{nil, {"--everywhere"}} {
+		if out, err := tell(t, "", append([]string{"mcp", "on", "docs"}, more...)...); err == nil || !strings.Contains(err.Error(), "already has a server docs") {
+			t.Errorf("%s %v", out, err)
+		}
+	}
+	if l, err := mcp.Load(); err != nil || l["docs"].In(other) {
+		t.Errorf("it is on: %+v %v", l, err)
+	}
+	if out, err := tell(t, "", "mcp", "off", "docs"); err != nil {
+		t.Error("off needs no such question:", out, err)
+	}
+}
+
+func TestProjectThatCantBeSaved(t *testing.T) {
+	home, _ := person(t)
+	if out, err := tell(t, "y\n", "mcp", "add", "docs", "https://example.com/mcp"); err != nil {
+		t.Fatal(out, err)
+	}
+	odd := filepath.Join(home, "caf\xe9")
+	write(t, filepath.Join(odd, ".git/HEAD"), "ref: refs/heads/main\n")
+	t.Chdir(odd)
+	for _, args := range [][]string{{"mcp", "add", "x", "--", "z"}, {"mcp", "on", "docs"}} {
+		if out, err := tell(t, "y\n", args...); err == nil || !strings.Contains(err.Error(), `caf\xe9" can't be saved`) {
+			t.Errorf("%q: %s %v", args, out, err)
+		}
+	}
+	if out, err := tell(t, "", "mcp", "on", "docs", "--everywhere"); err != nil {
+		t.Error(out, err)
+	}
+}
+
+func TestWhatClaudeHadBefore(t *testing.T) {
+	home, _ := person(t)
+	own := filepath.Join(home, ".claude/skills/greet")
+	write(t, filepath.Join(own, "SKILL.md"), greet)
+	if out, err := tell(t, "y\n", "skills", "add", own); err != nil {
+		t.Fatal(out, err)
+	}
+	at := skills.Before("greet")
+	if out, err := tell(t, "", "skills", "remove", "greet"); err != nil || at == "" || !strings.Contains(out, "The one that Claude had before is in "+config.Short(at)+"\n") {
+		t.Errorf("%q: %s %v", at, out, err)
+	}
+}
+
+// At the start of a window.
+func TestNewSkillsAreNamed(t *testing.T) {
+	home, _ := person(t)
+	changes(t)
+	write(t, filepath.Join(home, ".agents/skills/x\x1b[2J/SKILL.md"), greet)
+	list, err := skills.Changed()
+	if err != nil || len(list) != 1 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	if text := changed(list[0]); strings.Contains(text, "\x1b") {
+		t.Errorf("%q", text)
+	} else {
+		want(t, text, "a new skill x", "~/.agents/skills", "Potluck did not add")
+	}
+}

@@ -1,0 +1,11 @@
+{
+  "say-hello": {
+    "hash": "4643b49e20d37b333cd7c3718bfdeb46e1905f3a4be48dfba6086922321b36f1",
+    "added": "2026-12-27T20:00:00Z"
+  },
+  "say-more": {
+    "hash": "e8509aff14ab4a84c8c1cc361281eb409eb1f773b8694b74d8dec7bee75365ee",
+    "added": "2026-12-28T12:00:00Z",
+    "own": "/home/ada/.local/share/potluck/removed-skills/say-more-20261228-120000"
+  }
+}

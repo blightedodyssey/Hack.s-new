@@ -53,7 +53,8 @@ The starter skills run a project's tests and show only the failures, find out wh
 - A script may do no more than any other command. Claude asks before it runs one. ChatGPT runs it in its sandbox and asks when it needs more. If you say yes for the whole session to the script that runs tests, the agent can run anything it writes into a test.
 - They go to `~/.agents/skills`. ChatGPT and Antigravity look there, and Claude gets a link. A skill with the same name that Potluck did not add stays as it is, with one exception: when Claude has one of its own, and you share that one or have shared the name already, the link takes its place. Potluck tells you before you say yes. That way all agents have the same one.
 - If a shared skill is changed later, also by an agent, or something else takes the place of Claude's link to it, Potluck says so when you open a window, and asks before any agent starts. It doesn't look again while the window is open.
-- A skill you remove or replace is kept. It goes to `~/.local/share/potluck/removed-skills`.
+- If a new skill is in `~/.agents/skills` that Potluck did not add, it says so in the same place, once. It names none of those that were there when you opened the first window.
+- A skill you remove or replace is kept. It goes to `~/.local/share/potluck/removed-skills`. If Claude had one of its own before, Potluck says where that is when you remove the shared one.
 
 They are there for the agents outside of Potluck too.
 
@@ -86,7 +87,7 @@ Use the version you want. Without one, `npx` may fetch another each time.
 - Potluck believes its own list, `~/.config/potluck/mcp.json`. What is written there by hand starts without a question.
 - Keys never go into the list. Set them in your shell and name the variable: `--pass GITHUB_TOKEN` for a program, `--bearer DOCS_KEY` for an address. If it isn't set, the server is left out and Potluck says so. For settings that are not secret there is `--env NAME=value`.
 - Potluck refuses what looks like a key in a command, a setting or an address. It can't recognize every key. If it takes something harmless for one, put the command into a small script and share that.
-- Claude and ChatGPT get the servers as options when their tile starts. Their own settings stay as they are, and servers you set up there still work. A shared one can't have the name of one of those. If you add one there later with the same name, ChatGPT may not start until one of the two has another name.
+- Claude and ChatGPT get the servers as options when their tile starts. Their own settings stay as they are, and servers you set up there still work. A shared one can't have the name of one of those, and `add` and `on` check that in the folder where you are. If you add one there later with the same name, ChatGPT may not start until one of the two has another name.
 - When a server doesn't start or needs a sign-in, the built-in view says so once and what to do, and the agent goes on without it.
 - Outside of Potluck, Claude and ChatGPT don't have the shared servers.
 

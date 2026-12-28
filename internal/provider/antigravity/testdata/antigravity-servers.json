@@ -1,0 +1,20 @@
+{
+  "docs": [
+    {
+      "serverUrl": "https://example.com/mcp"
+    }
+  ],
+  "files": [
+    {
+      "command": "/usr/bin/env",
+      "args": [
+        "-C",
+        "/home/ada/.local/share/potluck/servers",
+        "npx"
+      ]
+    },
+    {
+      "command": "older"
+    }
+  ]
+}
