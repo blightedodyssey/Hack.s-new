@@ -32,7 +32,7 @@ type gift struct {
 
 type giftMsg struct {
 	to     *pane
-	wait   *gift // what the prompt showed until now, or nil for a tool's own screen
+	wait   *gift // what the prompt or a waiting message had until now, or nil for a tool's own screen
 	gift   gift
 	text   string // for a tool's own screen, which the person pastes
 	placed bool
@@ -189,7 +189,7 @@ func (a *App) askTools(m giftMsg) tea.Cmd {
 			return place(m)
 		})
 	}
-	if a.dialog != nil && a.unsettled() {
+	if a.dialog != nil && (to.holds(m.wait) || a.unsettled()) {
 		a.later = append(a.later, m)
 		return nil
 	}
@@ -216,6 +216,9 @@ func (a *App) askTools(m giftMsg) tea.Cmd {
 		ready: func() bool { return !a.moving() },
 		pick:  func(c choice) tea.Cmd { return on(c.value == "yes") },
 		cancel: func() tea.Cmd {
+			if to.holds(m.wait) {
+				return a.withoutWork(to)
+			}
 			if m.wait != nil && to.gift == m.wait {
 				to.gift = nil
 			}
@@ -224,6 +227,25 @@ func (a *App) askTools(m giftMsg) tea.Cmd {
 		},
 	})
 	return nil
+}
+
+// decided sends the message that waited for a decision about its work.
+func (a *App) decided(p *pane, g *gift) tea.Cmd {
+	m := &p.queue[0]
+	m.shown = strings.TrimSuffix(m.shown, m.gift.label) + g.label
+	m.gift, m.undecided = g, false
+	return a.next(p)
+}
+
+// withoutWork gives that message back to the person instead, without its work.
+// What waits behind it has nothing to do with that and goes on.
+func (a *App) withoutWork(p *pane) tea.Cmd {
+	m := p.queue[0]
+	p.queue = p.queue[1:]
+	p.say(noLonger(m.gift.name + "'s"))
+	a.giveBack(p, m.text, p.gift != nil)
+	a.save()
+	return a.next(p)
 }
 
 func these(n int) string {
@@ -341,11 +363,18 @@ func limitText(s string, n int) string {
 
 func (a *App) onGift(m giftMsg) tea.Cmd {
 	if m.wait != nil {
-		if m.to.gift != m.wait {
+		held := m.to.holds(m.wait)
+		switch {
+		case !held && m.to.gift != m.wait:
 			return nil // the person took it back
-		}
-		if m.err == nil && len(m.tools) > 0 {
-			return a.askTools(m) // until then it waits in the prompt
+		case m.err == nil && len(m.tools) > 0:
+			return a.askTools(m) // until then it waits where it is
+		case held && m.err == nil:
+			return a.decided(m.to, &m.gift)
+		case held:
+			cmd := a.withoutWork(m.to)
+			a.flash("Nothing was handed over: " + m.err.Error() + ".")
+			return cmd
 		}
 		m.to.gift = nil
 	}

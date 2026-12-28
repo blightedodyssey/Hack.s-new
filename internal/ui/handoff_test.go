@@ -597,3 +597,111 @@ func TestAChoiceWhileFilesAreOnTheirWay(t *testing.T) {
 		})
 	}
 }
+
+// Two messages wait, each with work of its own. A text only goes out with the
+// work that it was written for.
+func TestTwoMessagesWithWork(t *testing.T) {
+	const box = "Claude's work changes what a tool runs"
+	begin := func(t *testing.T) *bench {
+		b := copies(t, 160, 50, 3)
+		to := b.panes[1]
+		b.event(1, provider.TurnStarted{})
+		for i, text := range map[int]string{0: "the first", 2: "the second"} {
+			b.put(b.panes[i].tree.Path, "of "+b.panes[i].Name, text+"\n")
+		}
+		b.put(b.panes[0].tree.Path, "run.sh", "echo\n")
+		b.hand(0, "1")
+		b.write("the first")
+		b.keys("enter")
+		b.hand(2, "2")
+		b.write("the second")
+		b.keys("enter")
+		if len(to.queue) != 2 {
+			t.Fatalf("%d wait", len(to.queue))
+		}
+		// Only now a tool runs that script.
+		if err := os.Mkdir(filepath.Join(to.tree.Path, ".claude"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b.put(to.tree.Path, ".claude/settings.json", runsIt)
+		return b
+	}
+	// said checks which messages went out, and with whose work.
+	said := func(b *bench, want ...string) {
+		b.Helper()
+		var got []string
+		for _, s := range strings.Split("\n"+b.agent(1).told(), "\nsend ")[1:] {
+			for _, x := range []string{"Claude", "Agent2", "the first", "the second"} {
+				if strings.Contains(s, "another agent, "+x) || strings.HasSuffix(s, x) {
+					got = append(got, x)
+				}
+			}
+		}
+		if strings.Join(got, "|") != strings.Join(want, "|") {
+			b.Errorf("it got %q, not %q, of %q", got, want, b.agent(1).told())
+		}
+	}
+	has := func(b *bench, name string) bool {
+		_, err := os.Stat(filepath.Join(b.panes[1].tree.Path, name))
+		return err == nil
+	}
+
+	for key, runs := range map[string]bool{"1": false, "2": true} {
+		t.Run("choice "+key, func(t *testing.T) {
+			b := begin(t)
+			b.event(1, provider.TurnEnded{})
+			b.shows(box)
+			said(b)
+			b.later(answer.Pause)
+			b.keys(key, "enter")
+			said(b, "Claude", "the first")
+			b.event(1, provider.TurnEnded{})
+			said(b, "Claude", "the first", "Agent2", "the second")
+			if has(b, "run.sh") != runs || !has(b, "of Claude") || !has(b, "of Agent2") {
+				t.Error("these are not the files")
+			}
+		})
+	}
+	t.Run("esc", func(t *testing.T) {
+		b := begin(t)
+		b.event(1, provider.TurnEnded{})
+		b.shows(box)
+		b.keys("esc")
+		b.shows("ChatGPT › the first", "Claude's work is no longer attached")
+		if said(b, "Agent2", "the second"); has(b, "of Claude") || b.panes[1].gift != nil {
+			t.Error("the work went along")
+		}
+	})
+	t.Run("another box", func(t *testing.T) {
+		b := begin(t)
+		b.keys("ctrl+]", "?")
+		b.event(1, provider.TurnEnded{})
+		b.do(tickMsg{})
+		b.hides(box)
+		said(b)
+		b.keys("esc")
+		b.shows(box)
+		b.later(answer.Pause)
+		b.keys("enter")
+		said(b, "Claude", "the first")
+	})
+	t.Run("both taken back", func(t *testing.T) {
+		b := begin(t)
+		b.keys("esc")
+		b.event(1, provider.TurnEnded{Interrupted: true})
+		b.shows("⤷ Claude's work", "the second", "Agent2's work is no longer attached")
+		if s := b.edit.String(); s != "the first\n\nthe second" {
+			t.Errorf("in the prompt: %q", s)
+		}
+	})
+	t.Run("with work in the prompt", func(t *testing.T) {
+		b := begin(t)
+		b.hand(2, "2")
+		mine := b.panes[1].gift
+		b.event(1, provider.TurnEnded{Interrupted: true})
+		if b.panes[1].gift != mine || !b.edit.Empty() {
+			t.Errorf("in the prompt: %q", b.edit.String())
+		}
+		b.shows("Claude's and Agent2's work is no longer", "Press Up in")
+	})
+}
