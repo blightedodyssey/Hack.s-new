@@ -41,7 +41,7 @@ func TestGiveWorkFromBeforeAnUndo(t *testing.T) {
 	line(t, b.Path, "x", "1", "b2")
 	gift := workOf(t, b) // waits in the prompt, or in the queue of a busy agent
 	a = undoOf(t, a, b, c)[0]
-	if err := c.Give(gift); err != nil {
+	if err := c.Give(gift, all); err != nil {
 		t.Fatal(err)
 	}
 	c = keep(t, c)
@@ -453,7 +453,7 @@ func TestGiveWithALineOfBoth(t *testing.T) {
 	line(t, a.Path, "x", "3", "3\nlock\ncount++")
 	line(t, b.Path, "x", "3", "3\ncount++\ntell")
 	before := get(t, b.Path, "x")
-	err := b.Give(workOf(t, a))
+	err := b.Give(workOf(t, a), all)
 	now := get(t, b.Path, "x")
 	if err != nil && now != before {
 		t.Errorf("refused, and yet it is %q", now)
@@ -509,7 +509,7 @@ func TestWithoutSomeFiles(t *testing.T) {
 	if err != nil || list(w.Files) != "M x" || strings.Contains(string(w.Patch), "tool") {
 		t.Fatalf("%v %v %s", w.Files, err, w.Patch)
 	}
-	if err := b.Give(w); err != nil {
+	if err := b.Give(w, all); err != nil {
 		t.Fatal(err)
 	}
 	if get(t, b.Path, "x") != get(t, a.Path, "x") || exists(b.Path, "tool/new") || get(t, b.Path, "tool/old") != "old\n" || !exists(b.Path, "gone") {

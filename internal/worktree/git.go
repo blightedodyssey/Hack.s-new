@@ -349,6 +349,7 @@ func (d delta) after() string { return d.new + " " + d.newID + "\t" + d.path + "
 const (
 	absent  = "000000"
 	program = "100755"
+	link    = "120000"
 	ownRepo = "160000" // a link to a repository of its own, such as a submodule
 )
 
