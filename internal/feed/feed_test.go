@@ -45,7 +45,7 @@ type reader struct {
 
 func dial(t *testing.T, f *Feed) *reader {
 	t.Helper()
-	c, err := net.Dial("unix", f.path)
+	c, err := net.Dial("unix", f.socket.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestState(t *testing.T) {
 	r.says(state(3, ""))
 	f.Close()
 	r.says("")
-	if _, err := os.Stat(f.path); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(f.socket.Path); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal("the socket is still there", err)
 	}
 	f.Show([]Card{c}) // a window says things until its very end
@@ -209,56 +209,5 @@ func TestTooManyReaders(t *testing.T) {
 		if time.Now().After(limit) {
 			t.Fatal("a reader that has gone still counts")
 		}
-	}
-}
-
-func TestSockets(t *testing.T) {
-	dir := place(t)
-	a, b := open(t, "a"), open(t, "b")
-	// What a killed window leaves: a socket that nobody listens on.
-	dead := filepath.Join(dir, filepath.Base(strings.Replace(a.path, "-a-", "-dead-", 1)))
-	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: dead, Net: "unix"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	l.SetUnlinkOnClose(false)
-	_ = l.Close()
-	other := filepath.Join(dir, "another.sock")
-	if err := os.WriteFile(other, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c := open(t, "c")
-	left, _ := filepath.Glob(filepath.Join(dir, "*"))
-	if want := []string{other, a.path, b.path, c.path}; fmt.Sprint(left) != fmt.Sprint(want) {
-		t.Fatalf("there is %v, want %v", left, want)
-	}
-	if hidden, _ := filepath.Glob(filepath.Join(dir, ".*")); len(hidden) > 0 {
-		t.Fatal("left behind:", hidden)
-	}
-	for path, want := range map[string]fs.FileMode{filepath.Dir(dir): fs.ModeDir | 0o700, dir: fs.ModeDir | 0o700, a.path: fs.ModeSocket | 0o600} {
-		if fi, err := os.Stat(path); err != nil || fi.Mode() != want {
-			t.Errorf("%s has the rights %v, want %v (%v)", path, fi.Mode(), want, err)
-		}
-	}
-}
-
-func TestNowhere(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", "")
-	if _, err := Open("a"); !errors.Is(err, ErrNowhere) {
-		t.Fatal(err)
-	}
-	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(t.TempDir(), "gone"))
-	if _, err := Open("a"); !errors.Is(err, ErrNowhere) {
-		t.Fatal(err)
-	}
-	dir := place(t)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Open("a"); err == nil {
-		t.Fatal("others could look into this folder")
 	}
 }

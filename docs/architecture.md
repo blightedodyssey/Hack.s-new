@@ -11,6 +11,8 @@ internal/provider/codex     Codex: `codex app-server`, JSON-RPC
 internal/provider/antigravity  one settings file of Antigravity, and nothing else
 internal/omarchy            usage records, menu entry, shortcut, notifications
 internal/feed               what the tiles do, for the panel in the desktop's bar
+internal/door               lets that panel go to a tile, and nothing else
+internal/sock               the sockets of both, for programs of the same person only
 internal/provider           events and requests every adapter shares
 internal/mcp                the list of shared MCP servers
 internal/skills             the folder of shared skills
@@ -39,7 +41,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 4. **Text from an agent is hostile.** It goes through `textsafe.Clean` before it is drawn, and through `Reveal` when it is something to approve or a step the agent takes. What the person writes is kept as it is, without control characters, and goes through `Typed` to be drawn. What is printed without a window goes through `say` in `cmd/potluck`, which cleans it. That holds for names of files and folders too.
 5. **Say the mode every time.** The defaults of the tools change. Both tools have started to approve things by themselves in some versions.
 6. **Never lose work.** A copy that holds anything new is not deleted without a yes. "Keep" writes all files or none.
-7. **A question can open while the person types.** So no single key, and no sentence, answers one: only Enter does, on what is marked, and the first choice does no harm. A box that needs git opens at once and gets its choices later. They count from a moment after they came. What ends in the background never moves the keyboard to another tile.
+7. **A question can open while the person types.** So no single key, and no sentence, answers one: only Enter does, on what is marked, and the first choice does no harm. A box that needs git opens at once and gets its choices later. They count from a moment after they came. What ends in the background never moves the keyboard to another tile. Only the person does, here or with a click in the bar.
 8. **Sharing gives no permission.** A shared skill loses everything that would let an agent skip a question, and one that makes Claude Code run commands or read files outside the project while it loads is refused, in every form that is known. Every use of a shared server's tool asks in Claude Code and Codex, or goes to their reviewer in auto. A server never runs in a folder where an agent works. Keys are only ever named: no value goes into a file or onto a command line.
 
 ## The window
@@ -55,10 +57,14 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 ## The desktop's bar
 
 - The panel in the bar (the project Eggentic) can show what each tile does. Every window has a socket for that in `$XDG_RUNTIME_DIR/borderline/sources`, and the panel's service finds it by itself. There is nothing to set up, and without the service nobody reads it.
-- It can only be read. `feed` has no way to reach a tile, so nothing that a reader sends can answer an agent, start one or type anything. That stays so: a click in the bar that does something needs another door, and a decision of the person first.
+- It can only be read. `feed` has no way to reach a tile, so nothing that a reader sends can answer an agent, start one or type anything. That stays so: whatever does something goes through the door below.
 - A card has the project, the agent, its state and Potluck's own words for the reason, as in a notification. What an agent wrote or wants to do is never in it. `doing` in `internal/ui/feed.go` has the list.
 - Only a question that an adapter passed on counts as an agent that asks for permission (`trusted_structured_approval`). A tool's own CLI can say that it waits for permission too, but so can any command that prints in it. Those are only blocked.
 - A socket gets its name when it already answers, and loses it before the window hangs up. So a reader that is cut off looks for the name: when it is gone, or nobody answers, the window has closed.
+
+- The door is a second socket with the same name, in `$XDG_RUNTIME_DIR/borderline/doors`. It has two words. `look` says which tile has the keyboard and what Hyprland calls the window. `show` goes to a tile, and does what a click on that tile does. It answers nothing, types nothing, and starts and stops nothing. A new word needs a decision of the person first.
+- A tile that is gone, or whose tool was started again since, is refused: its name has `pane.gen` in it. So is any while a box is open, the window is too small, or the person typed in the window a moment ago. Then what they type next would end up with another agent.
+- The door never brings the window to the front. Whoever asks does that, and `look` is there to check that the right window and tile have the keyboard after it.
 
 ## Starting and ending tools
 

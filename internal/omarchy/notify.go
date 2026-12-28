@@ -50,7 +50,7 @@ func (n Notice) Send() (id string, err error) {
 		// Without a name of our own it would count as one of Omarchy's, and
 		// low is for news that can be missed.
 		args = append(args, "-p", "--app-name", brand.Title, "-u", "normal", n.Title, text)
-		if w := windowOf(n.Window); w != "" {
+		if w := WindowOf(n.Window); w != "" {
 			args = append(args, "--exec", "sh", "-c", focus, "focus", w)
 		}
 	} else if tool, err = exec.LookPath("notify-send"); err == nil {
@@ -93,12 +93,12 @@ const focus = `hyprctl dispatch "hl.dsp.focus({ window = \"address:$1\" })" >/de
 
 var address = regexp.MustCompile(`^0x[0-9a-f]+$`)
 
-// windowOf finds the window Potluck runs in, by Hyprland's name for it. It is
+// WindowOf finds the window Potluck runs in, by Hyprland's name for it. It is
 // the one whose program started Potluck, by way of a shell or not. Some
 // terminals are one program for all their windows, so then the title decides.
 // When it can't tell, as in tmux, it returns "". It takes little time, because
 // a notification without a click is better than none.
-func windowOf(title string) string {
+func WindowOf(title string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	out, err := output(ctx, "hyprctl", "clients", "-j")

@@ -72,7 +72,8 @@ type App struct {
 	boxed     map[string]bool // what was in a box for that already
 	w, h      int
 	lay       layout
-	focused   bool // the terminal window has the focus
+	focused   bool      // the terminal window has the focus
+	typed     time.Time // the last key or paste
 	frame     int
 	ticking   bool
 	dirty     bool
@@ -89,7 +90,7 @@ type App struct {
 	looked  bool // see lookAgain
 	errands *errands
 	ending  sync.WaitGroup // tools that were told to end
-	bar     bar            // what the desktop's bar can read, see offer
+	bar     bar            // what the desktop's bar can read and do, see offer
 }
 
 type (
@@ -436,9 +437,9 @@ func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	a.syncSecret()
 	a.relayout()
-	a.offer()
+	bar := a.offer()
 	a.dirty = true
-	return a, tea.Batch(cmd, news, a.tickIfNeeded())
+	return a, tea.Batch(cmd, news, bar, a.tickIfNeeded())
 }
 
 func (a *App) update(m tea.Msg) tea.Cmd {
@@ -447,6 +448,10 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		if !a.focused {
 			a.here()
 		}
+	}
+	switch m.(type) {
+	case tea.KeyPressMsg, tea.PasteMsg:
+		a.typed = a.clock()
 	}
 	if a.lay.small { // nobody can see what one of these would do
 		switch m := m.(type) {
@@ -484,6 +489,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.onEvents(m)
 	case tileMsg:
 		return a.onTile(m)
+	case doorMsg:
+		return a.onDoor(m)
 	case errandMsg:
 		return a.update(a.errands.take(m.n))
 	case planMsg:

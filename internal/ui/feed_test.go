@@ -24,7 +24,7 @@ func barOf(b *bench) func() string {
 	}
 	b.Setenv("XDG_RUNTIME_DIR", dir)
 	b.Cleanup(func() { b.bar.close(); _ = os.RemoveAll(dir) })
-	b.do(nil)
+	b.App.Update(nil) // what it returns waits for somebody at the door, see door_test.go
 	return func() string {
 		b.Helper()
 		all, _ := filepath.Glob(filepath.Join(dir, "borderline", "sources", "*.sock"))
