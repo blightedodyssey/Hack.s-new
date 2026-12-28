@@ -1,7 +1,10 @@
 name: test
+# Only for pushes, which covers the pull requests of this repository. With
+# pull_request each of them got a second, skipped "test", and GitHub takes a
+# skipped check for a passed one. A pull request from a fork has no check: push
+# it to a branch here first.
 on:
   push:
-  pull_request:
   workflow_dispatch: # to repeat a check by hand
 permissions:
   contents: read
@@ -10,11 +13,6 @@ permissions:
 # used here has a known problem.
 jobs:
   test:
-    # A branch of this repository was already checked when it was pushed. The run
-    # that is skipped gets another name: GitHub takes a skipped check for a
-    # passed one, so it must not stand beside the real "test".
-    name: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'checked when pushed' || 'test' }}
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
