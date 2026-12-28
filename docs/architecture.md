@@ -139,6 +139,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 | The messages of both connections that Border-line acts on, and broken ones | `internal/provider/...` |
 | The finished program, used through a terminal | `cmd/borderline` |
 | Window sizes up to 260 by 90, the width in steps of 3. Random text and keys | `internal/ui` |
+| That `THIRD-PARTY-NOTICES.txt` holds the licence of every module in the program, and none that nobody has looked at | `tools/notices`, which also writes it |
 | Options and settings against the real tools, and what they ask and change, with a model inside the test | `BORDERLINE_REAL_TOOLS`, see the README |
 
 A few rare messages of Codex are handled but have no test: a changed model or account, a plain warning, a web search, a picture it looks at, and tools that another client provides.
