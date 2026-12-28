@@ -3,7 +3,7 @@
 
 #leader = "ctrl+]"       # the key before all others
 #theme = "omarchy"       # follow your Omarchy theme, if there is one. "own": always Border-line's own colors
-#tiles = ["claude", "codex", "antigravity"]
+#tiles = ["claude", "codex", "antigravity"]  # also "opencode", "pi", "hermes". See "Tools and tiles"
 #worktrees = true        # false: all agents work in your folder itself
 #notify = "all"          # "needs-you": not when an agent is just done. "off": never
 #use_api_keys = false    # true: tools see API keys such as ANTHROPIC_API_KEY, and may bill them
@@ -23,7 +23,7 @@
 #mode = "ask"
 
 [tools.antigravity]
-#command = "agy"         # this one only has its own CLI, so it has no view, model or mode
+#command = "agy"         # this one only has its own CLI, so it has no view, model or mode. opencode, pi and hermes too
 
 [keys]
 #zoom = "f"              # any name from the table in docs/settings.md

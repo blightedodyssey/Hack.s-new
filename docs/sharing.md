@@ -1,6 +1,6 @@
 # Sharing skills and tools
 
-All three agents can use the same skills and the same MCP servers. You add each once.
+Claude Code, Codex and Antigravity can use the same skills and the same MCP servers. You add each once. OpenCode and Pi read the skills too, Hermes does not. None of these three gets the servers.
 
 **Skill first, MCP server second.** A skill is a short text and usually a script. An MCP server is a program that offers an agent more tools. Where a command line tool can do the job, a skill with a script needs fewer calls and far less context. Use an MCP server for what no command line tool does, such as using a browser.
 

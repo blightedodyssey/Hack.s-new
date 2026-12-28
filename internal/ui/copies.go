@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,6 +30,7 @@ type planMsg struct {
 	again map[*pane]worktree.Tree // the folder is gone, but not all of the work
 	new   map[*pane]worktree.Tree
 	about map[*pane]string // why one agent can't have a copy
+	stays map[*pane]bool   // goes on in the person's folder
 	had   bool             // the session had copies before
 	err   error            // no copies can be made
 }
@@ -38,6 +40,7 @@ type copiesMsg struct {
 	panes []*pane // that it is about
 	there map[*pane]place
 	about map[*pane]string // what became of single copies
+	stays map[*pane]bool
 	had   bool
 	// What the copies lack: git projects of their own, and what can't be read.
 	repos, unread []string
@@ -72,15 +75,16 @@ const notMade = "The copy could not be made"
 // about it.
 func (a *App) planCopies(panes ...*pane) tea.Cmd {
 	dir, id := a.dir, a.sess.ID
-	have := map[*pane]worktree.Tree{}
+	have, stays := map[*pane]worktree.Tree{}, map[*pane]bool{}
 	for _, p := range panes {
 		if p.tree != nil {
 			have[p] = *p.tree
 		}
+		stays[p] = p.belongsHere()
 	}
 	return a.errands.do(func() tea.Msg {
 		m := planMsg{
-			panes: panes, there: map[*pane]place{}, had: len(have) > 0,
+			panes: panes, there: map[*pane]place{}, had: len(have) > 0, stays: stays,
 			again: map[*pane]worktree.Tree{}, new: map[*pane]worktree.Tree{}, about: map[*pane]string{},
 		}
 		var todo []*pane
@@ -94,7 +98,9 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 				}
 				continue
 			}
-			todo = append(todo, p)
+			if !stays[p] {
+				todo = append(todo, p)
+			}
 		}
 		if len(todo) == 0 {
 			return m
@@ -111,7 +117,7 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 			return m
 		}
 		for _, p := range todo {
-			t := worktree.Planned(root, base, config.DataDir(), id, p.Key)
+			t := worktree.Planned(root, base, config.DataDir(), id, p.tag())
 			if old, ok := have[p]; ok {
 				if old.Left() && old.Loss().Any() {
 					m.again[p] = old
@@ -127,7 +133,7 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 
 func (a *App) onPlan(m planMsg) tea.Cmd {
 	if m.err != nil || len(m.new)+len(m.again) == 0 {
-		return a.onCopies(copiesMsg{panes: m.panes, there: m.there, about: m.about, had: m.had, err: m.err})
+		return a.onCopies(copiesMsg{panes: m.panes, there: m.there, about: m.about, stays: m.stays, had: m.had, err: m.err})
 	}
 	old := map[*pane]worktree.Tree{}
 	for p, t := range m.new {
@@ -139,7 +145,7 @@ func (a *App) onPlan(m planMsg) tea.Cmd {
 	a.saver.put(a.snapshot())
 	dir := a.dir
 	return a.errands.do(func() tea.Msg {
-		out := copiesMsg{panes: m.panes, there: m.there, about: m.about, had: m.had}
+		out := copiesMsg{panes: m.panes, there: m.there, about: m.about, stays: m.stays, had: m.had}
 		if out.err = a.saver.wait(); out.err != nil {
 			return out
 		}
@@ -236,14 +242,29 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 	if m.had {
 		direct = " Now it would work directly in your folder."
 	}
-	for i, p := range none {
+	taken := slices.ContainsFunc(a.panes, func(p *pane) bool { return p.worksDirectly() && !slices.Contains(none, p) })
+	slices.SortStableFunc(none, func(x, y *pane) int {
+		if m.stays[x] == m.stays[y] {
+			return 0
+		} else if m.stays[x] {
+			return -1
+		}
+		return 1
+	})
+	for _, p := range none {
 		again := p.why != "" // it was held before, and then the person pressed Enter
 		switch {
+		case m.stays[p] && !taken:
+			taken = true
+			cmds = append(cmds, a.startHere(p))
+		case m.stays[p]:
+			a.hold(p, "Its conversation is in your folder itself. Another agent already works there, and both would change the same files.", again)
 		case m.about[p] != "":
 			a.hold(p, m.about[p]+direct, again)
 		case m.had:
 			a.hold(p, why+" It had a copy before."+direct, again)
-		case i == 0 && plain && !again:
+		case plain && !taken:
+			taken = true
 			if len(a.panes) > 1 {
 				a.mention(p, p.Name+" works directly in your folder. "+why)
 			}
@@ -256,6 +277,14 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 	}
 	a.save()
 	return tea.Batch(cmds...)
+}
+
+// belongsHere reports whether an agent has its conversation in the person's
+// folder itself. That happens when it was alone in the window at first. In a
+// copy its tool would not find the conversation again.
+func (p *pane) belongsHere() bool {
+	t := p.saved()
+	return t.Tree == nil && (t.Used || t.ID != "") && !p.lost
 }
 
 // hold keeps an agent from starting in the person's folder. What waited for it
@@ -366,14 +395,7 @@ func (a *App) onLoss(m lossMsg) {
 	gone.Files = m.missing
 	if gone.Any() {
 		body = append(body, "", "This would be deleted for good: "+textsafe.Line(gone.Error())+".")
-		if rest := gone; len(gone.Files) > 0 {
-			body = append(body, "To keep the changed files instead, close this and press "+a.leaderName()+" "+a.keyFor("keep")+".")
-			if rest.Files = nil; rest.Any() {
-				body = append(body, "That does not bring the rest. To keep that, copy it yourself from "+textsafe.Line(config.Short(p.tree.Path))+".")
-			}
-		} else {
-			body = append(body, "Border-line can't put that into your folder. To keep it, copy it yourself from "+textsafe.Line(config.Short(p.tree.Path))+".")
-		}
+		body = append(body, a.howToKeep(gone, p.tree.Path)...)
 		yes = "Delete that and make a fresh copy"
 	}
 	a.found(m.d, dialog{
@@ -400,7 +422,7 @@ func (a *App) onLoss(m lossMsg) {
 					out.err = err
 					return out
 				}
-				if t, out.err = worktree.Planned(t.Root, base, config.DataDir(), id, p.Key).InPlaceOf(t).Create(); out.err == nil {
+				if t, out.err = worktree.Planned(t.Root, base, config.DataDir(), id, p.tag()).InPlaceOf(t).Create(); out.err == nil {
 					out.at, out.err = placeIn(t, dir)
 				}
 				return out

@@ -1,5 +1,6 @@
 // Command borderline shows Claude Code, Codex and Antigravity side by side in
-// one terminal window, each running through its own official tool.
+// one terminal window, each running through its own official tool. A tile can
+// also run OpenCode, Pi or Hermes.
 package main
 
 import (
@@ -35,9 +36,9 @@ const usage = `%[3]s shows Claude Code, Codex and Antigravity side by side.
   %[1]s [folder]              open the tiles in a folder (default: this
                                    one). In a git project each agent gets a
                                    copy of its own
-  %[1]s claude [folder]       open one agent; also codex, antigravity.
-                                   It works directly in the folder, without a
-                                   copy
+  %[1]s claude [folder]       open one agent; also codex, antigravity,
+                                   opencode, pi, hermes. It works directly
+                                   in the folder, without a copy
   %[1]s resume [id] [folder]  open the last session of this folder, or a
                                    given one, with the folder if you moved the
                                    project
@@ -158,7 +159,7 @@ func run(args []string) error {
 	if strings.HasPrefix(first, "-") {
 		return fmt.Errorf("there is no option %s; see %s help", first, brand.Name)
 	}
-	keys := cfg.Tiles
+	var keys []string // those of the settings, or of the last window
 	if ag, ok := agents.Find(first); ok {
 		keys, args = []string{ag.Key}, args[1:]
 	}
@@ -203,6 +204,9 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 	}
 	if cfg, err = cfg.Chosen(); err != nil {
 		notices = append(notices, err.Error())
+	}
+	if keys == nil {
+		keys = cfg.Tiles
 	}
 	o := ui.Options{Dir: dir, Config: cfg, Theme: theme.Warm(), Session: s, Held: held, Notices: notices}
 	o.Desktop, o.Themes = theme.Follow(theme.OmarchyPath(), time.Tick(time.Second))

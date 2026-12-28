@@ -41,6 +41,7 @@ const (
 // pane is one tile.
 type pane struct {
 	agents.Agent
+	number  int // among the tiles with the same tool, from 1 on
 	look    theme.Pane
 	colors  palette
 	command string // the tool, as set in the settings file
@@ -56,6 +57,7 @@ type pane struct {
 	dir     string
 	tree    *worktree.Tree // the copy it works in, or nil when it works in the person's folder
 	old     *worktree.Tree // a copy the session remembers but that can't be used now
+	lost    bool           // the session has a copy or a conversation of it that can't be read
 
 	files                int  // in the copy that are not in the person's folder yet
 	counting, countAgain bool // see count
@@ -184,7 +186,7 @@ func (a *App) start(p *pane) tea.Cmd {
 	p.loading()
 	p.wasReady = false
 	o := provider.Options{
-		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
+		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "" && a.alone(p),
 		Servers: shared, Limited: a.trust.Limited,
 	}
 	gen, begin, c := p.gen, p.Start, &coming{}
@@ -252,6 +254,18 @@ func (a *App) startCLI(p *pane, shared []mcp.Server) tea.Cmd {
 	if p.newID && !p.used {
 		p.id = "" // nothing was ever said in it
 	}
+	switch {
+	case !p.used || p.NewID != nil && p.id != "":
+	case !a.alone(p) && p.id == "":
+		a.newTalk(p, "Another tile runs "+p.Agent.Command+" in the same folder, and nobody can tell which conversation was whose. So this is a new one.")
+	case p.Last != nil && a.alone(p):
+		return a.lookUp(p)
+	}
+	return a.runCLI(p, shared)
+}
+
+// runCLI is startCLI once the conversation is known.
+func (a *App) runCLI(p *pane, shared []mcp.Server) tea.Cmd {
 	c := agents.CLI{Resume: p.id, Model: p.want, Mode: p.mode, Used: p.used, Servers: shared, Dir: p.dir, Limited: a.trust.Limited}
 	p.newID = false
 	if p.id == "" && p.NewID != nil {
@@ -259,7 +273,13 @@ func (a *App) startCLI(p *pane, shared []mcp.Server) tea.Cmd {
 		c.New = p.id
 	}
 	cmd := exec.Command(p.command, p.Args(c)...)
-	cmd.Dir, cmd.Env = p.dir, slices.Concat(a.env, p.Env)
+	env, removed := p.Environ(a.env, a.cfg.UseAPIKeys)
+	if len(removed) > 0 {
+		s := a.withoutKeys(p, removed)
+		p.sayOnce(s)
+		a.cover(p, s)
+	}
+	cmd.Dir, cmd.Env = p.dir, env
 	sig := make(chan struct{}, 1)
 	w, h := p.body.W, p.body.H
 	if w == 0 || h == 0 {

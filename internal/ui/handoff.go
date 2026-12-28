@@ -19,7 +19,7 @@ import (
 // gift is one agent's work on its way to another. Nothing happens to the
 // other agent's copy until the message it goes with is sent.
 type gift struct {
-	from       int
+	from       *pane
 	name       string // of the agent whose work it is
 	label      string // for the prompt and the log
 	coming     bool   // git still collects it
@@ -58,7 +58,7 @@ func (a *App) handOff(p *pane) tea.Cmd {
 	}
 	d := &dialog{title: "Hand " + p.Name + "'s work to", pick: func(c choice) tea.Cmd {
 		for _, to := range a.panes {
-			if to.Key == c.value {
+			if to.tag() == c.value {
 				return a.wrapUp(p, to)
 			}
 		}
@@ -70,7 +70,7 @@ func (a *App) handOff(p *pane) tea.Cmd {
 			if to.cli {
 				about = "It is copied, for you to paste into its CLI"
 			}
-			d.items = append(d.items, choice{label: to.Name, about: about, value: to.Key})
+			d.items = append(d.items, choice{label: to.Name, about: about, value: to.tag()})
 		}
 	}
 	a.open(d)
@@ -83,7 +83,7 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 	if a.moving() {
 		return nil
 	}
-	g := gift{from: a.index(from), name: from.Name, sub: from.startsIn()}
+	g := gift{from: from, name: from.Name, sub: from.startsIn()}
 	if !from.cli {
 		g.ask, g.reply = from.lastRequest(), from.lastReply()
 	}
@@ -198,7 +198,7 @@ func (a *App) askTools(m giftMsg) tea.Cmd {
 		return on(false)
 	}
 	rest := "The files are in " + g.name + "'s copy."
-	if t := a.panes[g.from].tree; t != nil {
+	if t := g.from.tree; t != nil {
 		rest = "The files are in " + textsafe.Line(config.Short(t.Path)) + "."
 	}
 	items := []choice{

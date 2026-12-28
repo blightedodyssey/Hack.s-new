@@ -37,6 +37,8 @@ type Entry struct {
 // Tile is what is remembered about one tile.
 type Tile struct {
 	Provider string         `json:"provider"`
+	Number   int            `json:"number,omitempty"` // among the tiles with the same tool, from 2 on
+	Aside    bool           `json:"aside,omitempty"`  // the person has put it aside
 	View     string         `json:"view"`
 	ID       string         `json:"id,omitempty"` // the tool's own conversation id
 	Model    string         `json:"model,omitempty"`
@@ -62,7 +64,7 @@ func (t Tile) Empty() bool {
 // again, and with a higher number it does not open the file. testdata has a
 // session of each version. Files without a number are from before there was
 // one, and read the same.
-const version = 2
+const version = 3
 
 // Session is one window of tiles in one folder.
 type Session struct {

@@ -56,7 +56,7 @@ func (a *App) still(p *pane, t worktree.Tree) bool {
 
 // halfway is moving for what waits by itself until that is over.
 func (a *App) halfway() bool {
-	return slices.ContainsFunc(a.panes, func(p *pane) bool { return p.moving })
+	return slices.ContainsFunc(a.everyone(), func(p *pane) bool { return p.moving })
 }
 
 // moving reports whether files are on their way into or out of the person's

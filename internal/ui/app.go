@@ -21,7 +21,6 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/procs"
-	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/theme"
@@ -56,6 +55,7 @@ type App struct {
 	heard   []string
 	changed *again // the open question about files that set up the tools
 	panes   []*pane
+	aside   []*pane   // tiles that the person has put aside, which run nothing
 	share   []float64 // of the space, for each tile
 	focus   int
 	zoom    bool
@@ -136,19 +136,19 @@ func New(o Options) (*App, error) {
 		return nil, err
 	}
 	a.sess = o.Session
-	for _, ag := range o.Agents {
-		tool := o.Config.Tools[ag.Key]
-		look := a.theme.Pane(ag.Key, ag.Name)
-		p := &pane{
-			Agent: ag, look: look, command: config.Expand(tool.Command), cli: tool.View == "cli" || ag.Start == nil,
-			mode: provider.Mode(tool.Mode), want: tool.Model, model: tool.Model, dir: a.dir,
-			colors: colorsOf(look, a.theme),
-		}
-		a.panes = append(a.panes, p)
-		a.share = append(a.share, 1)
-	}
 	if a.sess != nil {
 		a.restore()
+	}
+	for _, ag := range o.Agents {
+		if a.sess == nil || !slices.ContainsFunc(a.everyone(), func(p *pane) bool { return p.Key == ag.Key }) {
+			a.insert(a.newPane(ag, 0), len(a.panes), 1)
+		}
+	}
+	for _, p := range a.panes {
+		// The same at every start of this window is no reason for a box either.
+		if _, removed := p.Environ(a.env, a.cfg.UseAPIKeys); len(removed) > 0 {
+			a.boxed[a.withoutKeys(p, removed)] = true
+		}
 	}
 	return a, nil
 }
@@ -156,14 +156,20 @@ func New(o Options) (*App, error) {
 // restore puts back what a saved session had.
 func (a *App) restore() {
 	for _, t := range a.sess.Tiles {
-		i := slices.IndexFunc(a.panes, func(p *pane) bool { return p.Key == t.Provider })
-		if i < 0 {
+		ag, ok := a.knows(t.Provider)
+		if !ok {
 			a.others = append(a.others, t)
 			a.opt.Notices = append(a.opt.Notices, "This session also has a tile for "+textsafe.Line(t.Provider)+", which this version does not know. It is kept, but not shown.")
 			a.dropped(t.Provider, t)
 			continue
 		}
-		p := a.panes[i]
+		p := a.newPane(ag, t.Number)
+		if t.Aside || len(a.panes) == maxTiles {
+			p.state = ended
+			a.aside = append(a.aside, p)
+		} else {
+			a.insert(p, len(a.panes), 1)
+		}
 		p.id, p.used, p.latest = t.ID, t.Used, t.Used && t.ID == ""
 		p.cli = p.Start == nil || t.View == "cli"
 		a.dropped(p.Name, t)
@@ -173,6 +179,8 @@ func (a *App) restore() {
 		if t.Tree != nil {
 			tr := *t.Tree
 			p.tree = &tr
+		} else if len(t.Dropped) > 0 {
+			p.lost = true
 		}
 		for _, e := range t.Log {
 			if e.State == "running" {
@@ -187,9 +195,13 @@ func (a *App) restore() {
 			p.queue = append(p.queue, message{shown: text, text: text})
 		}
 	}
+	if len(a.panes) == 0 && len(a.aside) > 0 { // the file was edited
+		a.insert(a.aside[0], 0, 1)
+		a.aside = a.aside[1:]
+	}
 	a.edit.Set(a.sess.Draft)
 	a.oldText = a.sess.Draft != ""
-	for _, p := range a.panes {
+	for _, p := range a.everyone() {
 		a.unqueue(p)
 	}
 }
@@ -251,7 +263,7 @@ func (a *App) begin() tea.Cmd {
 		copies = copies || p.tree != nil
 	}
 	if copies {
-		return tea.Batch(a.lookForCutOffs(), a.planCopies(a.panes...))
+		return tea.Batch(a.lookForCutOffs(), a.planCopies(slices.Clone(a.panes)...))
 	}
 	return tea.Batch(a.lookForCutOffs(), a.startHere(a.panes...))
 }
@@ -263,6 +275,7 @@ func (a *App) startHere(panes ...*pane) tea.Cmd {
 	a.saver.put(a.snapshot())
 	cmds := []tea.Cmd{a.lookForOthers(panes[0])}
 	for _, p := range panes {
+		p.lost = false
 		cmds = append(cmds, a.start(p))
 	}
 	return tea.Batch(cmds...)
@@ -273,7 +286,7 @@ func (a *App) lookForOthers(p *pane) tea.Cmd {
 	dir, id := a.dir, a.sess.ID
 	return func() tea.Msg {
 		for _, s := range session.Others(id) {
-			if s.Dir == dir && slices.ContainsFunc(s.Tiles, func(t session.Tile) bool { return t.Tree == nil }) {
+			if s.Dir == dir && slices.ContainsFunc(s.Tiles, func(t session.Tile) bool { return t.Tree == nil && !t.Aside }) {
 				return othersMsg{p}
 			}
 		}
@@ -522,6 +535,12 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.onQuiet(m)
 	case lossMsg:
 		a.onLoss(m)
+	case closingMsg:
+		return a.onClosing(m)
+	case closedMsg:
+		a.onClosed(m)
+	case talkMsg:
+		return a.onTalk(m)
 	case freshMsg:
 		return a.onFresh(m)
 	}

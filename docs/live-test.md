@@ -77,6 +77,10 @@ Use a small project you could lose, with git and something not committed in it. 
 | `Ctrl+]` `a`, a question, Enter | Claude Code and Codex get it. It is copied for Antigravity, and nothing appears there until you paste |
 | `Ctrl+]` `v` on Claude Code, then again | Its own CLI with the same conversation, then back. The first time, that asks if you trust the folder. No is marked first, so go to Yes with the arrow before Enter |
 | `Ctrl+]` `v` on Codex, then again | The same, also with a question about trust the first time. This has never been tried with a signed-in account |
+| `Ctrl+]` `p`, choose OpenCode, Pi or Hermes, then "In a new tile" | Its own CLI in a new tile, in the folder of its own copy. At the bottom it says if it asks. This was tried with the real tools and a made-up model, never with a signed-in account |
+| `Ctrl+]` `p`, and a second Claude Code | A tile called "Claude Code 2" with a conversation of its own. An answer in one does not show in the other |
+| `Ctrl+]` `w`, "Put it aside", then `Ctrl+]` `p` | The tile goes, and comes back with the same conversation |
+| `Ctrl+]` `w` on a tile with changes | It says what "Close it for good" would delete |
 | `Ctrl+]` `h` | Choose who gets one agent's work. It goes there with your next message |
 | `Ctrl+]` `k` | Shows an agent's changes. `2`, then Enter, puts them into your folder, not committed |
 | `Ctrl+]` `x` after that | Shows what it takes out again. `2`, then Enter, does it. What you changed elsewhere stays |

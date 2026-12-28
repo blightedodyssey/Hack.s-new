@@ -2088,7 +2088,7 @@ func TestHints(t *testing.T) {
 		t.Error("a zoom that nobody saw is still on")
 	}
 	// Ten tiles: only nine have a number, and the row of names still fits.
-	b = window(t, 200, 50, 10)
+	b = window(t, 100, 50, 10)
 	b.shows("1-9 tile", "10 ")
 }
 

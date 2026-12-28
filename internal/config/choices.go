@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -17,6 +18,9 @@ import (
 // choices win over the settings.
 type Choices struct {
 	Theme string `json:"theme,omitempty"` // as in Config
+	// Tiles are the tools of the window in which tiles were opened or closed
+	// last. The same one can be there twice.
+	Tiles []string `json:"tiles,omitempty"`
 }
 
 // ChoicesPath is where they are kept.
@@ -72,6 +76,10 @@ func (c Config) Chosen() (Config, error) {
 	was, err := choices()
 	if themes[was.Theme] {
 		c.Theme = was.Theme
+	}
+	known := slices.DeleteFunc(was.Tiles, func(key string) bool { _, ok := c.Tools[key]; return !ok })
+	if len(known) > 0 {
+		c.Tiles = known
 	}
 	return c, err
 }
