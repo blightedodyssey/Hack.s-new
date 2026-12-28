@@ -255,6 +255,9 @@ func (r repo) list() (release func()) { return hold(r.common, syscall.LOCK_EX) }
 // fill writes the files of a copy that git has locked as unfinished: what is
 // staged, or for a new copy the last commit. Then the copy counts.
 func (r repo) fill() error {
+	// Nobody works in it yet. So this is from a git that was killed here before,
+	// and the next one would give up because of it.
+	_ = os.Remove(filepath.Join(r.gitDir, "index.lock"))
 	args := []string{"checkout-index", "--all", "--force", "--index"}
 	if _, err := os.Stat(filepath.Join(r.gitDir, "index")); errors.Is(err, fs.ErrNotExist) {
 		args = []string{"reset", "--hard", "--quiet", "--no-recurse-submodules"}
