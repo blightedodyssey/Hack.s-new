@@ -222,12 +222,14 @@ func (c *claude) control(id string, r obj) {
 		ok(obj{"mode": mode})
 		c.setMode(mode)
 	case "interrupt":
-		gone := []string{}
+		waiting, gone := []string{}, []string{}
 		for _, p := range c.queue {
-			gone = append(gone, p.ids...)
+			waiting = append(waiting, p.ids...)
 		}
-		c.queue = nil
-		ok(obj{"still_queued": []string{}, "cancelled": gone})
+		if r["cancel_queued"] == true {
+			c.queue, waiting, gone = nil, gone, waiting
+		}
+		ok(obj{"still_queued": waiting, "cancelled": gone})
 		c.stopTurn()
 		c.stopHelpers()
 		c.helpersOn, c.stopHelpers = context.WithCancel(context.Background())

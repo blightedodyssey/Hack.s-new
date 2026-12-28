@@ -460,6 +460,7 @@ func TestNamesAreOnlyText(t *testing.T) {
 	see := func(text string) {
 		t.Helper()
 		b.shows(text)
+		b.hides("evil") // the canvas drops the codes too, but not the rest of them
 		if raw := b.View().Content; strings.Contains(raw, "\x1b]0;") || strings.Contains(raw, "\x1b[2J") || strings.Contains(raw, "\a") {
 			t.Errorf("the codes in %q reach the terminal", text)
 		}
@@ -470,6 +471,16 @@ func TestNamesAreOnlyText(t *testing.T) {
 	see("Which?")
 	see("Red")
 	see("like clay")
+	b = window(t, 160, 50, 1)
+	b.event(0, provider.TurnStarted{})
+	b.event(0, provider.ToolStarted{ID: "1", Title: evil + "Run it"})
+	see("Run it")
+	b.event(0, provider.TurnEnded{})
+	b.event(0, provider.Ready{Models: []provider.Model{{ID: "m", Name: evil + "Big", About: evil + "slow"}, {ID: "n", Name: "Small"}}})
+	b.keys("ctrl+]")
+	b.write("m")
+	see("Big")
+	see("slow")
 }
 
 // What a tool goes on with after its turn is on the screen, and nothing ends
