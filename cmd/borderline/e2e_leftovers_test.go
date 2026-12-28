@@ -120,7 +120,7 @@ func TestLeaveWhileFilesArrive(t *testing.T) {
 	s.leader("k")
 	s.wait("Put 1 file there")
 	s.answer("2")
-	until(t, "the keep", func() bool { return w.exists(busy) })
+	s.until("the keep", func() bool { return w.exists(busy) })
 	s.leader("q")
 	s.wait("Saving and tidying up")
 	for range 10 { // more than three, because signals that come together count as one

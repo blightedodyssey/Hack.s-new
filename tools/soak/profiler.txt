@@ -1,0 +1,61 @@
+package main
+
+// Only in a Border-line that tools/soak builds with -profile. At each SIGUSR1 it
+// writes what is in memory, what runs, and then what the processor does for a
+// while.
+
+import (
+	"fmt"
+	"os"
+	"os/signal"
+	"runtime"
+	"runtime/debug"
+	"runtime/pprof"
+	"strconv"
+	"syscall"
+	"time"
+)
+
+func init() {
+	base := os.Getenv("SOAK_PROFILES")
+	if base == "" {
+		return
+	}
+	first, _ := strconv.Atoi(os.Getenv("SOAK_PROFILES_FROM"))
+	long, _ := time.ParseDuration(os.Getenv("SOAK_PROFILES_FOR"))
+	now := make(chan os.Signal, 4)
+	signal.Notify(now, syscall.SIGUSR1)
+	go func() {
+		for n := first; ; n++ {
+			<-now
+			at := fmt.Sprintf("%s-%d", base, n)
+			var before, m runtime.MemStats
+			runtime.ReadMemStats(&before)
+			runtime.GC()
+			runtime.GC() // what the first one found is only counted after the second
+			runtime.ReadMemStats(&m)
+			if f, err := os.Create(at + ".heap"); err == nil {
+				_ = pprof.Lookup("heap").WriteTo(f, 0)
+				f.Close()
+			}
+			if f, err := os.Create(at + ".goroutines"); err == nil {
+				_ = pprof.Lookup("goroutine").WriteTo(f, 1)
+				f.Close()
+			}
+			if f, err := os.Create(at + ".stats"); err == nil {
+				mb := func(b uint64) float64 { return float64(b) / (1 << 20) }
+				fmt.Fprintf(f, "live_mb=%.1f before_gc_mb=%.1f heap_sys_mb=%.1f released_mb=%.1f stacks_mb=%.1f goroutines=%d objects=%d gcs=%d gc_percent=%d\n",
+					mb(m.HeapAlloc), mb(before.HeapAlloc), mb(m.HeapSys), mb(m.HeapReleased), mb(m.StackInuse), runtime.NumGoroutine(), m.HeapObjects, m.NumGC, debug.SetGCPercent(100))
+				f.Close()
+			}
+			if f, err := os.Create(at + ".cpu"); err == nil {
+				if pprof.StartCPUProfile(f) == nil {
+					time.Sleep(long)
+					pprof.StopCPUProfile()
+				}
+				f.Close()
+			}
+			_ = os.WriteFile(at+".done", nil, 0o600)
+		}
+	}()
+}
