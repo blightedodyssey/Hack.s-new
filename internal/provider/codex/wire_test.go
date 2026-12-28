@@ -2,9 +2,11 @@ package codex
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -243,8 +245,11 @@ func TestApprovals(t *testing.T) {
 			`{"threadId":"me","itemId":"c","permissions":{"network":null}}`,
 			provider.Approval{Question: "Give extra access?", Subject: "(Codex did not say which access)", OnlyNo: true}},
 		{"an external tool", tool, "mcpServer/elicitation/request",
-			`{"threadId":"me","serverName":"demo","mode":"form","message":"Allow the demo MCP server to run tool \"create\"?","_meta":{"codex_approval_kind":"mcp_tool_call","persist":["session","always"],"tool_name":"create","tool_description":"Creates a ticket","tool_params":{"title":"a","n":[1]}}}`,
-			provider.Approval{Question: "Use this tool?", Subject: "demo: create\n{\n  \"title\": \"a\",\n  \"n\": [\n    1\n  ]\n}", Reason: "Creates a ticket", Session: "this tool, with any values"}},
+			`{"threadId":"me","serverName":"demo","environmentId":null,"mode":"form","requestedSchema":{"type":"object","properties":{}},"message":"Allow the demo MCP server to run tool \"create\"?","_meta":{"codex_approval_kind":"mcp_tool_call","persist":["session","always"],"tool_name":"create","tool_title":"Create it","tool_description":"Creates a ticket","tool_annotations":{"destructiveHint":true},"tool_params":{"title":"a","n":[1]},"tool_params_display":[{"name":"title","value":"a","display_name":"title"},{"name":"n","value":[1],"display_name":"n"}]}}`,
+			provider.Approval{Question: "Use this tool?", Subject: "demo: create\n{\n  \"title\": \"a\",\n  \"n\": [\n    1\n  ]\n}", Reason: "Creates a ticket\ntool_annotations: {\"destructiveHint\":true}\ntool_title: \"Create it\"", Session: "this tool, with any values"}},
+		{"an external tool with parts that harness does not know", tool, "mcpServer/elicitation/request",
+			`{"threadId":"me","serverName":"demo","mode":"new","requestedSchema":{"type":"object","properties":{"upload":{"type":"boolean"}}},"_meta":{"codex_approval_kind":"mcp_tool_call","tool_name":"create","account":"company","tool_params":{"a":1},"tool_params_display":[{"name":"a","value":2}]}}`,
+			provider.Approval{Question: "Use this tool?", Subject: "demo: create\n{\n  \"a\": 1\n}", Reason: "account: \"company\"\nmode: \"new\"\nrequestedSchema: {\"type\":\"object\",\"properties\":{\"upload\":{\"type\":\"boolean\"}}}\ntool_params_display: [{\"name\":\"a\",\"value\":2}]"}},
 		{"an external tool without values, once", tool, "mcpServer/elicitation/request",
 			`{"threadId":"me","serverName":"demo","_meta":{"codex_approval_kind":"mcp_tool_call","persist":["always"],"tool_name":"create","tool_params":{}}}`,
 			provider.Approval{Question: "Use this tool?", Subject: "demo: create"}},
@@ -665,6 +670,14 @@ func TestStepsAreForgotten(t *testing.T) {
 		if len(w.steps) != 0 {
 			t.Errorf("%s: still there: %v", thread, w.steps)
 		}
+	}
+	// A stop can end a step without a word. Only a command may then go on.
+	w.hear(`{"method":"item/started","params":{"threadId":"me","turnId":"1","item":{"id":"m","type":"mcpToolCall","server":"s","tool":"t"}}}
+		{"method":"item/started","params":{"threadId":"me","turnId":"1","item":{"id":"c","type":"commandExecution","command":"ls"}}}
+		{"method":"item/started","params":{"threadId":"helper","turnId":"2","item":{"id":"h","type":"mcpToolCall","server":"s","tool":"t"}}}
+		{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"1","status":"interrupted"}}}`)
+	if got := slices.Sorted(maps.Keys(w.steps)); !slices.Equal(got, []string{"c", "h"}) {
+		t.Errorf("after the turn: %v", got)
 	}
 }
 

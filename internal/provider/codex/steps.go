@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"path"
 	"path/filepath"
@@ -139,6 +140,8 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 	case "turn/completed":
 		s.mu.Lock()
 		delete(s.turns, v.ThreadID)
+		// A stop can end a step without a word. Only commands go on.
+		maps.DeleteFunc(s.steps, func(_ string, st step) bool { return st.turn == v.Turn.ID && st.command == "" })
 		s.mu.Unlock()
 		if nested { // this conversation's own turn goes on without it
 			s.tell()

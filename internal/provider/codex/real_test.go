@@ -28,6 +28,20 @@ func shell(command string, outside bool) say {
 	return say{Tool: "exec_command", Args: a}
 }
 
+// mcpServer is an MCP server with one tool.
+const mcpServer = `#!/bin/bash
+while IFS= read -r l; do
+	id=$(sed -n 's/.*"id":\([0-9]*\).*/\1/p' <<<"$l")
+	case "$l" in
+	*'"method":"initialize"'*) r='{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"demo","version":"1"}}' ;;
+	*'"tools/list"'*) r='{"tools":[{"name":"create","title":"Create it","description":"Creates a ticket","inputSchema":{"type":"object","properties":{"title":{"type":"string"}}},"annotations":{"destructiveHint":true}}]}' ;;
+	*'"tools/call"'*) r='{"content":[{"type":"text","text":"made"}]}' ;;
+	*) r='{}' ;;
+	esac
+	[ -z "$id" ] || echo '{"jsonrpc":"2.0","id":'"$id"',"result":'"$r"'}'
+done
+`
+
 func patch(lines ...string) say {
 	return say{Tool: "apply_patch", Raw: "*** Begin Patch\n" + strings.Join(lines, "\n") + "\n*** End Patch"}
 }
@@ -173,6 +187,21 @@ func TestRealPolicies(t *testing.T) {
 		})
 		if r.file("made") != "x\n" {
 			t.Errorf("%q", r.file("made"))
+		}
+	})
+
+	t.Run("asks about an external tool with all it knows", func(t *testing.T) {
+		server := filepath.Join(t.TempDir(), "server")
+		if err := os.WriteFile(server, []byte(mcpServer), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		r := real(t, provider.Options{Mode: provider.Ask}, "[mcp_servers.demo]", fmt.Sprintf("command = %q", server))
+		faketest.Next[provider.Ready](t, r)
+		asked, done := r.does(t, provider.Allow, say{Tool: "create", In: "mcp__demo", Args: map[string]any{"title": "x"}})
+		want := provider.Approval{ID: "0", Question: "Use this tool?", Subject: "demo: create\n{\n  \"title\": \"x\"\n}",
+			Reason: "Creates a ticket\ntool_annotations: {\"destructiveHint\":true}\ntool_title: \"Create it\"", Session: "this tool, with any values"}
+		if len(asked) != 1 || asked[0] != want || len(done) != 1 || done[0].Output != "made" {
+			t.Errorf("%+v %+v", asked, done)
 		}
 	})
 

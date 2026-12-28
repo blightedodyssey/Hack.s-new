@@ -138,26 +138,57 @@ func (s *Session) replyLater(items []provider.QuestionItem, answers map[string][
 	})
 }
 
-// told are the parts of an approval that are shown, or that say nothing about
-// what a yes would do.
-var told = []string{
-	"threadId", "turnId", "itemId", "approvalId", "startedAtMs", "kind", "command", "commandActions", "cwd", "reason",
-	"grantRoot", "permissions", "networkApprovalContext", "availableDecisions", "proposedExecpolicyAmendment",
-	"proposedNetworkPolicyAmendments", "serverName", "message", "mode", "requestedSchema", "_meta",
-}
+// told are the parts of an approval that are shown in words, or that say
+// nothing about what a yes would do. toldTool are those of an external tool.
+var (
+	told = []string{
+		"threadId", "turnId", "itemId", "approvalId", "startedAtMs", "kind", "command", "commandActions", "cwd", "reason",
+		"grantRoot", "permissions", "networkApprovalContext", "availableDecisions", "proposedExecpolicyAmendment",
+		"proposedNetworkPolicyAmendments", "serverName", "message",
+	}
+	toldTool = []string{"codex_approval_kind", "persist", "tool_name", "tool_description", "tool_params"}
+)
+
+// usual are values that say nothing either.
+var usual = map[string]string{"environmentId": `"local"`, "mode": `"form"`, "requestedSchema": `{"type":"object","properties":{}}`}
 
 // untold lists the other parts as they came.
-func untold(raw json.RawMessage) []string {
+func untold(raw json.RawMessage, told []string) []string {
 	var all map[string]json.RawMessage
 	_ = json.Unmarshal(raw, &all)
 	var out []string
 	for k, v := range all {
-		if !slices.Contains(told, k) && string(v) != "null" && !(k == "environmentId" && string(v) == `"local"`) {
+		switch {
+		case slices.Contains(told, k), string(v) == "null", string(v) == usual[k]:
+		case k == "tool_params_display" && repeats(v, all["tool_params"]):
+		case k == "_meta":
+			out = append(out, untold(v, toldTool)...)
+		default:
 			out = append(out, k+": "+string(v))
 		}
 	}
 	slices.Sort(out)
 	return out
+}
+
+// repeats reports whether a list for the screen only says again what a tool
+// would be called with.
+func repeats(display, params json.RawMessage) bool {
+	var list []struct {
+		Name  string          `json:"name"`
+		Value json.RawMessage `json:"value"`
+	}
+	var all map[string]json.RawMessage
+	_ = json.Unmarshal(params, &all)
+	if json.Unmarshal(display, &list) != nil {
+		return false
+	}
+	for _, x := range list {
+		if string(x.Value) != string(all[x.Name]) {
+			return false
+		}
+	}
+	return true
 }
 
 // request is everything Codex asks for. Each approval shows all that Codex
@@ -213,7 +244,7 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 	s.mu.Unlock()
 
 	a := provider.Approval{ID: key}
-	why := append([]string{v.Reason}, untold(raw)...)
+	why := append([]string{v.Reason, v.Meta.About}, untold(raw, told)...)
 	switch {
 	case method == "item/commandExecution/requestApproval":
 		a.Question, a.Subject, a.Session = "Run this command?", v.Command, "this same command"
@@ -263,7 +294,6 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		if v.Message != fmt.Sprintf("Allow the %s MCP server to run tool %q?", v.Server, v.Meta.Tool) {
 			why = append(why, v.Message)
 		}
-		why = append(why, v.Meta.About)
 		if strings.Contains(string(v.Meta.Persist), `"session"`) { // a word or a list
 			a.Session = "this tool, with any values"
 		}

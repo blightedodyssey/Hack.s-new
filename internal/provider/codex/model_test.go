@@ -115,8 +115,9 @@ func model(w http.ResponseWriter, r *http.Request) {
 }
 
 // real starts the installed Codex with a home of its own, the model above
-// and nothing from this computer's own settings or accounts.
-func real(t *testing.T, o provider.Options) run {
+// and nothing from this computer's own settings or accounts. settings are more
+// lines for its config.
+func real(t *testing.T, o provider.Options, settings ...string) run {
 	t.Helper()
 	tools := os.Getenv("HARNESS_REAL_TOOLS")
 	if tools == "" {
@@ -144,7 +145,7 @@ stream_max_retries = 1
 enabled = false
 [features]
 plugins = false
-`
+` + strings.Join(settings, "\n")
 	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
