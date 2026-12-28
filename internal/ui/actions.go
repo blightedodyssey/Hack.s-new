@@ -319,7 +319,7 @@ func (a *App) newConversation(p *pane) tea.Cmd {
 	a.unqueue(p)
 	stop := a.stop(p)
 	gen := p.gen
-	p.id, p.newID, p.latest, p.used, p.gift = "", false, false, false, nil
+	p.id, p.newID, p.latest, p.used = "", false, false, false
 	p.loading()
 	p.startOver()
 	a.save()

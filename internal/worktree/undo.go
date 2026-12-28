@@ -18,6 +18,8 @@ type Last struct {
 	// is the one that was asked for. The others have some of the same work. It
 	// leaves the project, so there it has to count as new again.
 	Steps []Step
+	// Goes is what an undo would do in the project's folder now, see Change.Into.
+	Goes Change
 	// Newer lists those of the files that are not in the agent's copy as they
 	// were kept, because it went on. That version is nowhere after this.
 	Newer []string
@@ -106,14 +108,11 @@ func (t Tree) Last(others ...Tree) (Last, error) {
 	if err := l.list(r); err != nil {
 		return Last{}, err
 	}
-	before, after := l.From, l.To
-	switch f, err := fit(l.root, l.Change); {
-	case err == nil:
-		before, after = f.was, f.now
-	case !isConflict(err): // that one is said when the person says yes
-		return Last{}, err
+	f, err := fit(l.root, l.Change)
+	if l.Goes, err = f.goesOr(l.Change, err); err != nil {
+		return Last{}, err // a conflict is said when the person says yes
 	}
-	if l.Steps, err = l.steps(r, before, after); err != nil {
+	if l.Steps, err = l.steps(r, l.Goes.From, l.Goes.To); err != nil {
 		return Last{}, err
 	}
 	l.Steps = slices.DeleteFunc(l.Steps, func(s Step) bool { return !slices.Contains(l.who, s.Was) })

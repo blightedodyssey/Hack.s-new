@@ -23,12 +23,11 @@ type changesMsg struct {
 	p       *pane
 	tree    worktree.Tree
 	change  worktree.Change
-	sub     string     // see startsIn
-	missing []string   // of its files, in the person's folder
-	cut     string     // see cutOffs
-	tools   []toolFile // which of the missing ones need a yes of their own
-	first   []byte     // the patch of these, if there are any
-	rest    []byte     // and that of the others
+	sub     string   // see startsIn
+	missing []string // of its files, in the person's folder
+	cut     string   // see cutOffs
+	tools   setUp    // what needs a yes of its own
+	rest    []byte   // the patch of everything else
 	err     error
 }
 
@@ -120,17 +119,13 @@ func (a *App) keep(p *pane) tea.Cmd {
 	d := a.look(p, "Put "+p.Name+"'s changes into "+textsafe.Line(config.Short(t.Root))+"?")
 	return a.errands.do(func() tea.Msg {
 		m := changesMsg{d: d, p: p, tree: t, sub: sub, cut: cutOffs(t.Root, t.Root, t.Path)}
+		var goes worktree.Change
 		if m.change, m.err = t.Changes(); m.err == nil {
 			m.missing = t.Missing(m.change.Files)
-			m.tools, m.err = toolFiles(m.change, t.Root, sub)
+			goes, m.err = m.change.Into(t.Root)
 		}
-		if m.err == nil && len(m.tools) > 0 {
-			m.first, m.err = linesOf(m.change, m.tools)
-		}
-		if m.err == nil && len(m.tools) > 0 {
-			var rest worktree.Change
-			rest, m.err = m.change.Without(toolNames(m.tools))
-			m.rest = rest.Patch
+		if m.err == nil {
+			m.tools, m.rest, m.err = apart(m.change, goes, t.Root, sub)
 		}
 		return m
 	})
@@ -191,7 +186,7 @@ func (a *App) onChanges(m changesMsg) {
 		return
 	}
 	const how = "As edits that are not committed. "
-	tools := toolNames(m.tools)
+	tools := toolNames(m.tools.files)
 	tools = slices.DeleteFunc(tools, func(name string) bool {
 		return !slices.ContainsFunc(m.missing, func(f string) bool { return strings.HasSuffix(f, " "+name) && len(f) == len(name)+2 })
 	})
@@ -204,18 +199,14 @@ func (a *App) onChanges(m changesMsg) {
 		all.label += ", also what sets up a tool"
 	}
 	items = append(items, all)
-	if tooLong(m.first) && len(tools) > 0 {
+	if tooLong(m.tools.patch) && len(tools) > 0 {
 		items = items[:len(items)-1]
 		stays = append(stays, "What sets up a tool is too long to be shown here, so Border-line can't put it there. Copy it yourself after you have read it.")
-	}
-	patch := m.change.Patch
-	if len(m.tools) > 0 {
-		patch = m.rest
 	}
 	a.found(m.d, dialog{
 		body: a.listed(listing{
 			cut: m.cut, files: m.missing, already: len(m.change.Files) - len(m.missing),
-			tools: m.tools, notes: stays, color: a.theme.Warn, first: m.first, patch: patch, path: t.Path,
+			tools: m.tools, notes: stays, color: a.theme.Warn, patch: m.rest, path: t.Path,
 		}),
 		items: items,
 		pick: func(c choice) tea.Cmd {
@@ -225,7 +216,7 @@ func (a *App) onChanges(m changesMsg) {
 			p.moving = true
 			dir, look := a.dir, a.newFiles(a.dir)
 			return a.errands.do(func() tea.Msg {
-				change, yes := m.change, m.tools
+				change, yes := m.change, m.tools.files
 				if c.value == "some" {
 					yes = nil
 					var err error
@@ -233,11 +224,13 @@ func (a *App) onChanges(m changesMsg) {
 						return keptMsg{p: p, kept: worktree.Kept{Tree: t}, err: err}
 					}
 				}
-				k, err := t.Keep(change, onlyAsked(yes, t.Root, m.sub))
+				var went worktree.Change
+				asked := onlyAsked(yes, t.Root, m.sub)
+				k, err := t.Keep(change, func(c worktree.Change) error { went = c; return asked(c) })
 				if err != nil {
 					return keptMsg{p: p, kept: k, cut: cutOffs(t.Root, t.Root), err: err}
 				}
-				return keptMsg{p: p, kept: k, agreed: comeWith(change, toolNames(yes), t.Root, dir, look)}
+				return keptMsg{p: p, kept: k, agreed: comeWith(went, toolNames(yes), t.Root, dir, look)}
 			})
 		},
 	})
@@ -247,14 +240,13 @@ const orNothing = "If any part does not fit, nothing is written."
 
 // listing is a change as a dialog shows it.
 type listing struct {
-	cut     string     // see cutOffs
-	files   []string   // as in worktree.Change
-	already int        // how many more are in the person's folder
-	tools   []toolFile // which of them set up a tool
-	notes   []string   // what else there is to know
+	cut     string   // see cutOffs
+	files   []string // as in worktree.Change
+	already int      // how many more are in the person's folder
+	tools   setUp    // what sets up a tool, for a yes that needs all of it
+	notes   []string // what else there is to know
 	color   color.Color
-	first   []byte // the patch of what sets up a tool, for a yes that needs all of it
-	patch   []byte
+	patch   []byte // of everything else
 	path    string // where all of it can be read
 }
 
@@ -288,10 +280,10 @@ func (a *App) listed(l listing) func(w int) []canvas.Line {
 		if l.already > 0 {
 			out = append(out, canvas.Line{{Text: plural(l.already, "more file") + " already in your folder", Style: canvas.Style{Fg: pal.muted}}})
 		}
-		if len(l.tools) > 0 {
+		if len(l.tools.files) > 0 {
 			out = append(out, nil)
 			out = append(out, wrap(canvas.Line{{Text: byItself, Style: canvas.Style{Fg: pal.warn}}}, w, 0)...)
-			out = append(out, a.aboutTools(l.tools)(w)...)
+			out = append(out, a.aboutTools(l.tools.files)(w)...)
 		}
 		if len(l.notes) > 0 {
 			out = append(out, nil)
@@ -301,7 +293,7 @@ func (a *App) listed(l listing) func(w int) []canvas.Line {
 		}
 		out = append(out, nil)
 		rest := "The files are in " + textsafe.Line(config.Short(l.path)) + "."
-		out = append(out, toolRows(l.first, w, rest, pal)...)
+		out = append(out, toolRows(l.tools.patch, w, rest, pal)...)
 		return append(out, patchRows(string(l.patch), w, maxPatch, rest, pal)...)
 	}
 }
@@ -358,10 +350,12 @@ func whyNot(err error, clash string) string {
 		return "Nothing was written, because " + names(c.Files) + clash
 	}
 	if _, half := errors.AsType[worktree.Halfway](err); half {
-		return "This went wrong in the middle, so your folder is not as it was before: " + err.Error()
+		return "This went wrong in the middle, so your folder is not as it was before: " + sentence(err)
 	}
-	return "Nothing was written into your folder: " + err.Error()
+	return "Nothing was written into your folder: " + sentence(err)
 }
+
+func sentence(err error) string { return strings.TrimSuffix(err.Error(), ".") + "." }
 
 // onlyCopy says how to go on when some files are half changed, see cutOffs.
 func onlyCopy(p *pane, cut string) string {

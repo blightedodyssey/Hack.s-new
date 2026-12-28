@@ -17,9 +17,10 @@ type lastMsg struct {
 	p     *pane
 	trees []worktree.Tree // all copies as they were then, first the one of p
 	last  worktree.Last
-	sub   string     // see startsIn
-	tools []toolFile // what comes back and sets up a tool
-	cut   string     // see cutOffs
+	sub   string // see startsIn
+	tools setUp  // what comes back and sets up a tool
+	rest  []byte // the patch of everything else
+	cut   string // see cutOffs
 	err   error
 }
 
@@ -86,7 +87,7 @@ func (a *App) undo(p *pane) tea.Cmd {
 	return a.errands.do(func() tea.Msg {
 		m := lastMsg{d: d, p: p, trees: trees, sub: sub, cut: cutOffs(trees[0].Root, trees[0].Root)}
 		if m.last, m.err = trees[0].Last(trees[1:]...); m.err == nil {
-			m.tools, m.err = toolFiles(m.last.Change, trees[0].Root, sub)
+			m.tools, m.rest, m.err = apart(m.last.Change, m.last.Goes, trees[0].Root, sub)
 		}
 		return m
 	})
@@ -125,7 +126,7 @@ func (a *App) onLast(m lastMsg) {
 		notes = append(notes, and(too)+"'s work has some of these changes too. They count as new there after this.")
 	}
 	a.found(m.d, dialog{
-		body: a.listed(listing{cut: m.cut, files: m.last.Files, tools: m.tools, notes: notes, color: color, patch: m.last.Patch, path: m.trees[0].Root}),
+		body: a.listed(listing{cut: m.cut, files: m.last.Files, tools: m.tools, notes: notes, color: color, patch: m.rest, path: m.trees[0].Root}),
 		items: []choice{
 			{label: "Not now"},
 			{label: "Change " + plural(len(m.last.Files), "file") + " back", about: "What you changed since then stays. " + orNothing, value: "yes", read: true},
@@ -151,7 +152,7 @@ func (a *App) onLast(m lastMsg) {
 					out.err = fmt.Errorf("the session could not be saved: %w", err)
 					return out
 				}
-				if out.done, out.err = m.last.Undo(onlyAsked(m.tools, was[0].Root, m.sub)); out.err != nil {
+				if out.done, out.err = m.last.Undo(onlyAsked(m.tools.files, was[0].Root, m.sub)); out.err != nil {
 					out.cut = cutOffs(was[0].Root, was[0].Root)
 				}
 				return out

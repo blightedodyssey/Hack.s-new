@@ -56,8 +56,7 @@ func (t Tree) Work() (Work, error) {
 // and also what the other one has taken out of the work of this one. It fits or
 // not, as with Put.
 //
-// allow gets the change as it really goes in, which can be more or less than Work
-// has shown, and with an error of its nothing is written.
+// allow is as with Keep. What it gets can be more or less than Work has shown.
 //
 // It is noted last. If the computer stops before that, the files are there and
 // count as this agent's own work.
@@ -71,38 +70,61 @@ func (t Tree) Give(w Work, allow func(Change) error) error {
 	if t, err = t.counts(r); err != nil {
 		return err
 	}
-	had, err := t.had(r)
+	f, err := t.fits(r, w)
+	if err == nil {
+		err = f.ask(allow)
+	}
 	if err != nil {
 		return err
 	}
-	common, err := r.lastShared(w.From, w.had, had)
+	done, err := f.write()
 	if err != nil {
 		return err
 	}
-	c := w.Change
-	if c.From, err = r.commit(common, "What two copies have in common"); err != nil {
-		return err
-	}
-	if err := c.list(r); err != nil {
-		return err
-	}
-	if c, err = c.without(r, w.stay); err != nil {
-		return err
-	}
-	if err := allow(c); err != nil {
-		return err
-	}
-	if c.like, err = t.like(r, c.From); err != nil {
-		return err
-	}
-	done, err := deliver(t.Path, c)
-	if err != nil {
-		return err
-	}
-	if err := t.took(r, w, c, done); err != nil {
+	if err := t.took(r, w, f.change, done); err != nil {
 		return Halfway{err}
 	}
 	return nil
+}
+
+// Gets returns what Give would do in this copy now, as Into does.
+func (t Tree) Gets(w Work) (Change, error) {
+	r, err := open(t.Root)
+	if err != nil {
+		return Change{}, err
+	}
+	noting.Lock()
+	defer noting.Unlock()
+	if t, err = t.counts(r); err != nil {
+		return Change{}, err
+	}
+	f, err := t.fits(r, w)
+	return f.goesOr(w.Change, err)
+}
+
+func (t Tree) fits(r repo, w Work) (f fitted, err error) {
+	had, err := t.had(r)
+	if err != nil {
+		return f, err
+	}
+	common, err := r.lastShared(w.From, w.had, had)
+	if err != nil {
+		return f, err
+	}
+	c := w.Change
+	if c.From, err = r.commit(common, "What two copies have in common"); err != nil {
+		return f, err
+	}
+	if err := c.list(r); err != nil {
+		return f, err
+	}
+	if c, err = c.without(r, w.stay); err != nil {
+		return f, err
+	}
+	if c.like, err = t.like(r, c.From); err != nil {
+		return f, err
+	}
+	return fit(t.Path, c)
 }
 
 // took notes what the copy has after a change of another agent came in. The

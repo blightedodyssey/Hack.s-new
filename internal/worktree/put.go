@@ -143,19 +143,33 @@ func fit(dir string, c Change) (f fitted, err error) {
 
 func (f fitted) like() string { return cmp.Or(f.change.like, f.change.From) }
 
-// ask gives allow those files of the change that differ in the folder.
+// goes is what it really does there. A file that both sides changed is put together
+// from the two, so this can be a version that neither of them has. It has no patch.
+func (f fitted) goes() Change {
+	return Change{From: f.was, To: f.now, Files: named(f.deltas), root: f.change.root, deltas: f.deltas}
+}
+
 func (f fitted) ask(allow func(Change) error) error {
 	if len(f.deltas) == 0 {
 		return nil
 	}
-	there := slices.DeleteFunc(f.change.paths(), func(p string) bool {
-		return slices.ContainsFunc(f.deltas, func(d delta) bool { return d.path == p })
-	})
-	c, err := f.change.without(f.repo, there)
-	if err != nil {
-		return err
+	return allow(f.goes())
+}
+
+// goesOr is goes for a change that may not fit. Then nothing gets there, and all there
+// is to see is the change itself.
+func (f fitted) goesOr(c Change, err error) (Change, error) {
+	if isConflict(err) {
+		return c, nil
 	}
-	return allow(c)
+	return f.goes(), err
+}
+
+// Into returns what the change would do in the project's folder now, without a
+// patch, or the change itself when it doesn't fit there.
+func (c Change) Into(dir string) (Change, error) {
+	f, err := fit(dir, c)
+	return f.goesOr(c, err)
 }
 
 // write puts it there. With an error, w says nothing.
