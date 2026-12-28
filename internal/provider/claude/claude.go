@@ -324,6 +324,9 @@ func (s *Session) setMode(m provider.Mode, tell string) error {
 // confirmed the tile shows auto, because it must never look stricter than
 // Claude Code is.
 func (s *Session) checkMode(name string) {
+	if name == "manual" {
+		name = modes[provider.Ask] // its newer name for the same mode
+	}
 	if name == "" || name == "plan" {
 		return // a plan changes nothing, and ends in the mode it began in
 	}

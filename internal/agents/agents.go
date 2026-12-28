@@ -75,9 +75,10 @@ type Agent struct {
 	// exist, so Border-line can start a new one instead.
 	Gone string
 	// APIKeys are the variables that would make the tool bill an API or cloud
-	// account instead of using the plan the person signed in with. No tool
-	// gets them, unless use_api_keys is set. Variables that only change where
-	// its traffic goes, such as ANTHROPIC_BASE_URL, are passed on.
+	// account instead of using the plan the person signed in with: keys, and
+	// switches to another sign-in. No tool gets them, unless use_api_keys is
+	// set. Variables that only change where its traffic goes, such as
+	// ANTHROPIC_BASE_URL, are passed on.
 	APIKeys []string
 	// Always are variables that the tool needs wherever it runs. All tools get
 	// them, because one agent can start the tool of another.
@@ -120,8 +121,12 @@ var All = []Agent{
 		Has:       func(name string) []string { return []string{"mcp", "get", name} },
 		Login:     []string{"auth", "login", "--claudeai"}, Logout: []string{"auth", "logout"}, Status: []string{"auth", "status"},
 		Gone: "No conversation found",
+		// Federation needs two variables. Without the rule, the one for the
+		// organization does nothing.
 		APIKeys: []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
-			"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"},
+			"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+			"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_MANTLE",
+			"ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID"},
 		// It can move a conversation to a background service that all its
 		// windows share. That would go on unseen in a tile's copy, or stop the
 		// other windows when the tile closes.
@@ -177,7 +182,7 @@ var All = []Agent{
 		// terminal first, and Border-line never answers. "brief" leaves out
 		// what it works on.
 		Env:     []string{"AGY_CLI_OSC7501=on", "AGY_CLI_OSC7501_MESSAGES=brief"},
-		APIKeys: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"},
+		APIKeys: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "AGY_ADC_AUTH"},
 		Missing: "Install the Antigravity CLI from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli agy",
 	},
 }

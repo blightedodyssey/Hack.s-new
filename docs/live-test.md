@@ -120,7 +120,7 @@ Start with [architecture.md](architecture.md). The parts where a mistake would h
 4. Delete what is left of Border-line, and nothing else. Another program with this name can keep its own things in the same folders, also its sign-ins. [settings.md](settings.md) says what each of these is:
    - `~/.local/bin/borderline`
    - in `~/.config/borderline`: `config.toml` and `mcp.json`
-   - in `~/.local/share/borderline`: `sessions`, `worktrees`, `servers`, `removed-skills`, `to-read`, `skills.json`, `antigravity-servers.json` and `trusted.json`
+   - in `~/.local/share/borderline`: `sessions`, `worktrees`, `servers`, `removed-skills`, `to-read`, `skills.json`, `choices.json`, `antigravity-servers.json` and `trusted.json`
    - these two folders, if they are empty then
 
 Your sign-ins belong to the official tools and stay as they are.

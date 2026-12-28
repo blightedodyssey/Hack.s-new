@@ -4,7 +4,7 @@ The settings file is `~/.config/borderline/config.toml`. You don't need one. `bo
 
 ```toml
 leader = "ctrl+]"       # the key before all others
-theme = "borderline"       # or "omarchy", to follow your Omarchy theme
+theme = "omarchy"       # follow your Omarchy theme, if there is one. "own": always Border-line's own colors
 tiles = ["claude", "codex", "antigravity"]
 worktrees = true        # false: all agents work in your folder itself
 notify = "all"          # "needs-you": not when an agent is just done. "off": never
@@ -33,6 +33,8 @@ zoom = "f"              # any name from the table in docs/settings.md
 
 An address such as `ANTHROPIC_BASE_URL` is always passed on to the tools, whatever `use_api_keys` says.
 
+Without `use_api_keys`, Border-line leaves out the variables that would make a tool bill an API or a cloud account instead of your plan, and names those that were set. It does not look into the tools' own files. Claude Code also takes another account from there: from `apiKeyHelper` or `env` in its settings, and from a federation profile in `~/.config/anthropic`. `/status` in its own CLI shows which one it uses.
+
 A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The leader needs Ctrl or Alt, or has to be a function key, because plain keys belong to the text you type. A name that no terminal can send, two actions on one key, or an action on the leader key stops Border-line with a message too.
 
 ## Modes
@@ -45,6 +47,17 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 - Border-line passes the mode every time it starts a tool, and to Codex with every message, so another default in the tool's own settings does not apply. Nor do the network access and the extra folders that `[sandbox_workspace_write]` in Codex's settings can give to every sandbox. If Claude Code changes its mode by itself, Border-line puts it back and tells you.
 - **Rules you saved in a tool's own settings still count**, in both modes. A command that Claude Code or Codex was once told to always allow (for Codex in `~/.codex/rules`) runs without a question here too.
 - Claude Code takes on a new mode at once, Codex with its next turn. Until then the tile shows the old one. Esc stops the turn. If Codex had just gone on by itself in auto when you send your next message, Border-line stops that and sends the message again. If one of its helpers still works in auto, changing to `ask` starts Codex again with the same conversation.
+
+## Colors
+
+On Omarchy, the whole window has the colors of your theme: the frame, the tiles, the agents' characters, and a tool's own CLI as far as it draws with the terminal's colors. When you change the theme, also with Aether, the window changes within a second.
+
+- Each agent has its own color out of the theme, and none has the one of another as long as the theme has enough of them.
+- Text that would be hard to read on the theme's background is made lighter or darker.
+- Red, yellow and green always mean wrong, careful and fine. If a theme uses other colors under those names, Border-line takes its own there. A word or a sign always says the same.
+- `Ctrl+]` `c` goes back to Border-line's own colors, and to the theme again.
+
+Border-line only reads the theme, from `~/.local/state/omarchy/current/theme/colors.toml`. If that is no theme it can read, the window says so and keeps the colors it has.
 
 ## Notifications
 
@@ -82,6 +95,7 @@ While you are in another window, a notification says that an agent is done, need
 | `wider` | `>` | Make this tile larger. Right and down do the same |
 | `narrower` | `<` | Make this tile smaller. Left and up do the same |
 | `even` | `=` | Make all tiles the same size |
+| `colors` | `c` | Follow your Omarchy theme, or go back to Border-line's own colors. It stays that way for new windows |
 | `help` | `?` | Show all keys |
 | `quit` | `q` | Quit |
 | | `pgup`, `pgdown` | Scroll a tool's own CLI |
@@ -168,6 +182,7 @@ Border-line has questions of its own, such as whether to put changes into your f
 | Where | What |
 |---|---|
 | `~/.config/borderline/config.toml` | Settings |
+| `~/.local/share/borderline/choices.json` | What you chose inside the window, such as the colors. It counts before the settings. Delete it to go by the settings again |
 | `~/.config/borderline/mcp.json` | The MCP servers all agents share, and where they are on. `borderline mcp` changes it |
 | `~/.agents/skills` | The skills all agents share, with a link to each in `~/.claude/skills` |
 | `~/.local/share/borderline/skills.json` | Which of those skills Border-line added, and what they were |

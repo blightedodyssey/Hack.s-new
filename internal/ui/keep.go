@@ -2,7 +2,6 @@ package ui
 
 import (
 	"errors"
-	"image/color"
 	"slices"
 	"strings"
 	"time"
@@ -215,7 +214,7 @@ func (a *App) onChanges(m changesMsg) {
 	a.found(m.d, dialog{
 		body: a.listed(listing{
 			cut: m.cut, files: m.missing, already: len(m.change.Files) - len(m.missing),
-			tools: m.tools, notes: stays, color: a.theme.Warn, first: m.first, patch: patch, path: t.Path,
+			tools: m.tools, notes: stays, careful: true, first: m.first, patch: patch, path: t.Path,
 		}),
 		items: items,
 		pick: func(c choice) tea.Cmd {
@@ -252,8 +251,8 @@ type listing struct {
 	already int        // how many more are in the person's folder
 	tools   []toolFile // which of them set up a tool
 	notes   []string   // what else there is to know
-	color   color.Color
-	first   []byte // the patch of what sets up a tool, for a yes that needs all of it
+	careful bool       // the notes are about something that can go wrong
+	first   []byte     // the patch of what sets up a tool, for a yes that needs all of it
 	patch   []byte
 	path    string // where all of it can be read
 }
@@ -269,8 +268,12 @@ func (a *App) colors() palette {
 }
 
 func (a *App) listed(l listing) func(w int) []canvas.Line {
-	pal := a.colors()
 	return func(w int) []canvas.Line {
+		pal := a.colors() // as they are when this is drawn
+		note := canvas.Style{Fg: pal.muted}
+		if l.careful {
+			note.Fg = pal.warn
+		}
 		var out []canvas.Line
 		if l.cut != "" {
 			out = append(plainRows(l.cut, w, canvas.Style{Fg: pal.warn}), nil)
@@ -297,7 +300,7 @@ func (a *App) listed(l listing) func(w int) []canvas.Line {
 			out = append(out, nil)
 		}
 		for _, n := range l.notes {
-			out = append(out, wrap(canvas.Line{{Text: n, Style: canvas.Style{Fg: l.color}}}, w, 0)...)
+			out = append(out, wrap(canvas.Line{{Text: n, Style: note}}, w, 0)...)
 		}
 		out = append(out, nil)
 		rest := "The files are in " + textsafe.Line(config.Short(l.path)) + "."
