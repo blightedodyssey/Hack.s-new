@@ -3,6 +3,7 @@ package worktree
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -13,8 +14,8 @@ import (
 func TestNothingIsFetched(t *testing.T) {
 	both := offline
 	defer func() { offline = both }()
-	// Each of them is enough, because the oldest versions of git know only one.
-	for _, kv := range append(both, "") {
+	// The second one is enough. The oldest versions of git don't know the first.
+	for _, set := range [][]string{both, both[1:]} {
 		root := project(t, "far/b.txt", "not here\n")
 		mark := filepath.Join(t.TempDir(), "ran")
 		for _, kv := range [][2]string{
@@ -29,14 +30,18 @@ func TestNothingIsFetched(t *testing.T) {
 		if err := os.Remove(filepath.Join(root, ".git/objects", id[:2], id[2:])); err != nil {
 			t.Fatal(err)
 		}
-		offline = both
-		if kv != "" {
-			offline = []string{kv}
-		}
+		offline = set
 		// What is left out of the project is left out of the copy.
 		tr := create(t, root, "claude")
 		put(t, tr.Path, "a.txt", "one\n2\nthree\n")
-		keep(t, tr)
+		tr = keep(t, tr)
+		put(t, tr.Path, "a.txt", "one\n2\n3\n")
+		if w, err := tr.Waiting(); err != nil || !slices.Equal(w, []string{"M a.txt"}) {
+			t.Errorf("%s: after a keep these wait: %q, %v", set, w, err)
+		}
+		if l := tr.Loss(); l.Err != nil || !slices.Equal(l.Files, []string{"M a.txt"}) {
+			t.Errorf("%s: after a keep this is new: %q, %v", set, l.Files, l.Err)
+		}
 		// Now the copy needs the file.
 		if err := os.Remove(filepath.Join(root, ".git/info/sparse-checkout")); err != nil {
 			t.Fatal(err)
@@ -46,10 +51,10 @@ func TestNothingIsFetched(t *testing.T) {
 			_, err = Create(root, base, t.TempDir(), session, "codex")
 		}
 		if err == nil || !strings.HasPrefix(err.Error(), lacks+"\n") {
-			t.Errorf("%s: %v", kv, err)
+			t.Errorf("%s: %v", set, err)
 		}
 		if ran := get(t, "/", mark); ran != "" {
-			t.Errorf("%s: the project's program ran: %q", kv, ran)
+			t.Errorf("%s: the project's program ran: %q", set, ran)
 		}
 	}
 }

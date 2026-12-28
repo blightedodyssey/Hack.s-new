@@ -202,7 +202,7 @@ func TestPlannedIsWhatCreateMakes(t *testing.T) {
 func TestCreateLeavesNothingBehind(t *testing.T) {
 	// git-lfs is the only filter that is on in a copy.
 	works := filepath.Join(t.TempDir(), "works")
-	standIn(t, "[ $1 = clean ] || [ -e '"+works+"' ] && cat")
+	standIn(t, newLFS, "[ $1 = clean ] || [ -e '"+works+"' ] && cat")
 	root := project(t, "big.bin", strings.Repeat("x", 1<<20))
 	run(t, root, "config", "filter.lfs.clean", "git-lfs clean -- %f")
 	run(t, root, "config", "filter.lfs.smudge", "git-lfs smudge -- %f")

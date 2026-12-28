@@ -201,11 +201,14 @@ func TestWhatAFilterLeavesOutIsWork(t *testing.T) {
 	}
 }
 
-// standIn makes git find another git-lfs.
-func standIn(t *testing.T, script string) {
+// newLFS is what a git-lfs says that is new enough.
+const newLFS = "git-lfs/3.8.1 (GitHub; linux amd64; go 1.27.5)"
+
+// standIn makes git find another git-lfs, of this version.
+func standIn(t *testing.T, version, script string) {
 	t.Helper()
 	bin := t.TempDir()
-	put(t, bin, "git-lfs", "#!/bin/sh\n"+script+"\n")
+	put(t, bin, "git-lfs", "#!/bin/sh\n[ $1 = version ] && echo '"+version+"' && exit\n"+script+"\n")
 	_ = os.Chmod(filepath.Join(bin, "git-lfs"), 0o755)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 }
@@ -213,7 +216,7 @@ func standIn(t *testing.T, script string) {
 // git-lfs stays on. Both ways of starting it that it sets up itself work, and
 // a copy has the real files.
 func TestLargeFiles(t *testing.T) {
-	standIn(t, "BORDERLINE_TEST_LFS='"+t.TempDir()+"' exec '"+os.Args[0]+"' \"$@\"")
+	standIn(t, newLFS, "BORDERLINE_TEST_LFS='"+t.TempDir()+"' exec '"+os.Args[0]+"' \"$@\"")
 	for _, long := range []bool{false, true} {
 		root := project(t)
 		run(t, root, "config", "filter.lfs.clean", "git-lfs clean -- %f")
@@ -259,6 +262,7 @@ func TestAFilterCalledLFS(t *testing.T) {
 	person := filepath.Join(t.TempDir(), "gitconfig")
 	put(t, "/", person, "[credential]\n\thelper = store\n[core]\n\tsshCommand = ssh -v\n")
 	t.Setenv("GIT_CONFIG_GLOBAL", person)
+	standIn(t, newLFS, "cat")
 	for _, c := range []struct {
 		name  string
 		set   [][2]string
@@ -275,7 +279,9 @@ func TestAFilterCalledLFS(t *testing.T) {
 		{"a name that begins so", [][2]string{{"filter.lfs.x.clean", "sh tools/run.sh"}}, false},
 		{"an extension", [][2]string{{"filter.lfs.clean", own}, {"lfs.extension.x.clean", "sh tools/run.sh"}}, false},
 		{"a program that fetches", [][2]string{{"filter.lfs.clean", own}, {"lfs.customtransfer.x.path", "tools/run.sh"}}, false},
+		{"one in capital letters", [][2]string{{"filter.lfs.clean", own}, {"lfs.CustomTransfer.x.path", "tools/run.sh"}}, false},
 		{"ssh", [][2]string{{"filter.lfs.clean", own}, {"core.sshCommand", "sh tools/run.sh"}}, false},
+		{"only for the copy", [][2]string{{"filter.lfs.clean", own}, {"extensions.worktreeConfig", "true"}, {"--worktree core.sshCommand", "sh tools/run.sh"}}, false},
 		{"passwords", [][2]string{{"filter.lfs.clean", own}, {"credential.https://localhost.helper", "!sh tools/run.sh"}}, false},
 		{"a question", [][2]string{{"filter.lfs.clean", own}, {"core.askPass", "tools/run.sh"}}, false},
 	} {
@@ -283,7 +289,11 @@ func TestAFilterCalledLFS(t *testing.T) {
 			root := project(t)
 			tr := create(t, root, "claude")
 			for _, kv := range c.set {
-				run(t, root, "config", kv[0], kv[1])
+				if name, ok := strings.CutPrefix(kv[0], "--worktree "); ok {
+					run(t, tr.Path, "config", "--worktree", name, kv[1])
+				} else {
+					run(t, root, "config", kv[0], kv[1])
+				}
 			}
 			r, err := tr.open()
 			if err != nil {
@@ -301,6 +311,23 @@ func TestAFilterCalledLFS(t *testing.T) {
 				if got, ok := now[kv[0]]; ok && got != want {
 					t.Errorf("%s is %q, want %q", kv[0], got, want)
 				}
+			}
+		})
+	}
+	// Older ones start programs that a file in the project names.
+	for version, stays := range map[string]bool{
+		newLFS: true, "git-lfs/3.10.0-pre (GitHub)": true, "git-lfs/4.0.0": true,
+		"git-lfs/3.8.0 (GitHub; linux amd64; go 1.27.1)": false, "git-lfs/3.7.1": false, "git-lfs/2.13.3": false,
+		"git-lfs/3.8": false, "something else": false, "": false,
+	} {
+		t.Run("version "+version, func(t *testing.T) {
+			standIn(t, version, "cat")
+			root := project(t)
+			tr := create(t, root, "claude")
+			run(t, root, "config", "filter.lfs.clean", own)
+			run(t, root, "config", "alias.lfs", "!echo '"+newLFS+"'")
+			if r, err := tr.open(); err != nil || r.filtered == stays {
+				t.Errorf("filtered is %v, %v", r.filtered, err)
 			}
 		})
 	}
