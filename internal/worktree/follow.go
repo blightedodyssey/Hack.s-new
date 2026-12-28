@@ -164,19 +164,24 @@ func (s turn) whole() version {
 	return s.base
 }
 
-// mode decides whether a file can be run, no matter what is in it. That is like a
-// line that is in the file or not.
+// mode decides whether a file can be run, no matter what is in it.
 func (s turn) mode() string {
-	runs := func(v version) bool { return v.mode == program }
-	asNow := func(v version) bool { return runs(v) == runs(s.now) }
-	changed := !asNow(s.base) && (s.was == nil || !s.was.usual() || !asNow(*s.was))
-	switch {
-	case changed && s.did(runs(s.now), asNow), changed && s.first != nil && (asNow(*s.first) || slices.ContainsFunc(s.had, asNow)):
-		return s.now.mode
-	case s.base.usual():
-		return s.base.mode
+	if s.about(func(v version) bool { return v.mode == program }) {
+		return program
 	}
 	return "100644"
+}
+
+// about decides something that is so for a file or not. That is like a line that is
+// in the file or not.
+func (s turn) about(is func(version) bool) bool {
+	so := is(s.now)
+	asNow := func(v version) bool { return is(v) == so }
+	changed := !asNow(s.base) && (s.was == nil || !s.was.usual() || !asNow(*s.was))
+	if changed && (s.did(so, asNow) || s.first != nil && (asNow(*s.first) || slices.ContainsFunc(s.had, asNow))) {
+		return so
+	}
+	return is(s.base)
 }
 
 // did reports whether the copy has changed something to what the project has now.
@@ -203,6 +208,7 @@ func (know *reader) lines(s turn) (lines []string, isText bool) {
 	after := f.after()
 
 	some := false // of them are in both
+	ends := false // the last one is only in the project, where it has an end
 	i, k := 0, 0
 	for i < len(f.base) || k < len(f.now) {
 		switch {
@@ -211,19 +217,14 @@ func (know *reader) lines(s turn) (lines []string, isText bool) {
 		case k < len(f.now) && f.nowBase[k] < 0 && !comes[k]:
 			k++
 		case i < len(f.base) && k < len(f.now) && f.baseNow[i] == k:
-			lines, some = append(lines, f.base[i]), some || says(f.base[i])
+			lines, some, ends = append(lines, f.base[i]), some || says(f.base[i]), false
 			i, k = i+1, k+1
 		case k == len(f.now) || f.nowBase[k] >= 0 || i < len(f.base) && f.baseNow[i] < 0 && after[i] < k:
-			lines = append(lines, f.base[i])
+			lines, ends = append(lines, f.base[i]), false
 			i++
 		default:
-			lines, some = append(lines, f.now[k]), some || says(f.now[k])
+			lines, some, ends = append(lines, f.now[k]), some || says(f.now[k]), strings.HasSuffix(f.now[k], "\n")
 			k++
-		}
-	}
-	for i := range lines {
-		if i < len(lines)-1 && !strings.HasSuffix(lines[i], "\n") {
-			lines[i] += "\n"
 		}
 	}
 	// Two files are not the same one because of their name, or of a bracket.
@@ -232,9 +233,21 @@ func (know *reader) lines(s turn) (lines []string, isText bool) {
 		return nil, true
 	}
 	if lines == nil {
-		lines = []string{}
+		return []string{}, true
+	}
+	for i := range lines {
+		lines[i] = strings.TrimSuffix(lines[i], "\n") + "\n"
+	}
+	if last := len(lines) - 1; last >= 0 && !ends && s.about(know.noEnd) {
+		lines[last] = strings.TrimSuffix(lines[last], "\n")
 	}
 	return lines, true
+}
+
+// noEnd reports whether the last line of a file has no end.
+func (know *reader) noEnd(v version) bool {
+	lines := know.split(v)
+	return len(lines) > 0 && !strings.HasSuffix(lines[len(lines)-1], "\n")
 }
 
 // sides has the lines of a file in the base and in the project. The other numbers
@@ -485,7 +498,7 @@ func (know *reader) back(out, was, now version) bool {
 			return false
 		}
 	}
-	return true
+	return know.noEnd(out) == know.noEnd(was) || know.noEnd(now) == know.noEnd(was)
 }
 
 // place is where two versions of a file differ: so many lines after so many ones.
@@ -534,7 +547,39 @@ func (know *reader) match(old, new version) (m match, ok bool) {
 	if known && both.places == nil {
 		return match{none: true}, false
 	}
+	if both.noEnd {
+		return match{places: sameEnd(both.places, know.split(old), know.split(new))}, true
+	}
 	return match{places: both.places}, true
+}
+
+// sameEnd takes a line out of the last place where two versions differ, if the only
+// difference is that it has no end in one of them. For git these are two lines.
+func sameEnd(places []place, old, new []string) []place {
+	last := places[len(places)-1]
+	if last.old+last.olds > len(old) || last.new+last.news > len(new) {
+		return places // the texts are not there yet
+	}
+	a, b := old[last.old:last.old+last.olds], new[last.new:last.new+last.news]
+	if len(a) == 0 || len(b) == 0 {
+		return places
+	}
+	i, k := len(a)-1, len(b)-1
+	if at := slices.Index(b, a[i]+"\n"); at >= 0 {
+		k = at
+	} else if i = slices.Index(a, b[k]+"\n"); i < 0 {
+		return places
+	}
+	places = slices.Clone(places[:len(places)-1])
+	for _, p := range []place{
+		{last.old, i, last.new, k},
+		{last.old + i + 1, last.olds - i - 1, last.new + k + 1, last.news - k - 1},
+	} {
+		if p.olds > 0 || p.news > 0 {
+			places = append(places, p)
+		}
+	}
+	return places
 }
 
 // of returns for each of n lines of the old version which one it is in the new one,

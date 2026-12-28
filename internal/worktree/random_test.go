@@ -161,6 +161,27 @@ var sequences = map[string]string{
 		a del x
 		a give c
 		b keep`,
+	"a last line without an end, and another version of it": `
+		a line x 9 a1
+		a give b
+		b noend x
+		a line x 9 a3
+		b keep`,
+	"a last line without an end, and one after it": `
+		a noend x
+		a give b
+		b keep
+		a ins x 9 a3
+		a give b
+		a keep`,
+	"made again without a commit, and taken out": `
+		a line x 1 a2
+		a commit
+		a give b
+		b gone
+		b line x 1
+		b give c
+		a keep`,
 	"kept, and then from a commit after the folder was made again": `
 		a line x 1 a1
 		a give b

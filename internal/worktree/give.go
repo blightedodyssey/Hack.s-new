@@ -113,7 +113,7 @@ func (t Tree) took(r repo, w Work, c Change, done written) error {
 		return err
 	}
 	// This agent may have changed a file that the other one has made. Then it had
-	// both: that file as it came, and with its own lines.
+	// both: that file as it came, and then with what it did there itself.
 	came := ""
 	for _, d := range w.deltas {
 		if d.old == absent && slices.Contains(c.paths(), d.path) {
@@ -126,7 +126,7 @@ func (t Tree) took(r repo, w Work, c Change, done written) error {
 		if err != nil {
 			return err
 		}
-		now = []moment{{files: done.was}, {files: as, given: true}, {files: done.then, given: true}}
+		now = []moment{{files: done.was}, {files: as, given: true}, {files: done.then}}
 	}
 	base, err := r.onTo(t.Base, now, project.tree, "")
 	if err != nil {

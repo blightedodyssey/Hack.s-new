@@ -261,6 +261,7 @@ func (r *reader) edits(d delta) edits {
 type compare struct {
 	edits  edits
 	places []place
+	noEnd  bool // a line without an end is among these edits
 }
 
 func (r *reader) compare(d delta) (both compare, ok bool) {
@@ -367,6 +368,7 @@ func placesIn(patch string) (both compare, err error) {
 		case l[0] == '+':
 			new, last = append(new, l[1:]), &new
 		case l[0] == '\\' && len(*last) > 0: // the line before it has no end
+			both.noEnd = true
 			end := &(*last)[len(*last)-1]
 			*end = strings.TrimSuffix(*end, "\n")
 		}

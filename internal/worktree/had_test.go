@@ -371,6 +371,13 @@ func TestGiveToAnAgentThatDoesNothing(t *testing.T) {
 			line(t, a.Path, "x", "1", "1\none")
 			*a = keep(t, *a)
 		},
+		"a last line that loses its end, and more after it": func(t *testing.T, a, b *Tree) {
+			put(t, a.Path, "x", strings.TrimSuffix(toNine, "\n"))
+			give(t, *b, *a)
+			*a = keep(t, *a)
+			put(t, a.Path, "x", toNine+"ten")
+			*a = keep(t, *a)
+		},
 		"back to an older line": func(t *testing.T, a, b *Tree) {
 			line(t, a.Path, "x", "3", "one")
 			give(t, *b, *a)

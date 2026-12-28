@@ -10,12 +10,13 @@ import (
 )
 
 // made is a file for this test. Each of its lines has a place of its own among all
-// the lines there are, so it is known which ones are the same. The last one is no
-// line, it says whether the file can be run.
+// the lines there are, so it is known which ones are the same. The last two are no
+// lines. They say whether the file can be run, and that its last line has no end.
 type made []bool
 
-func (f made) lines() made { return f[:len(f)-1] }
-func (f made) runs() bool  { return f[len(f)-1] }
+func (f made) lines() made { return f[:len(f)-2] }
+func (f made) runs() bool  { return f[len(f)-2] }
+func (f made) noEnd() bool { return f[len(f)-1] }
 
 // any reports whether there is such a file. One without a line is none.
 func (f made) any() bool { return slices.Contains(f.lines(), true) }
@@ -31,6 +32,9 @@ func (f made) text(alike bool) string {
 			text += fmt.Sprintf("w%d\n", i)
 		}
 	}
+	if f.noEnd() {
+		return strings.TrimSuffix(text, "\n")
+	}
 	return text
 }
 
@@ -45,7 +49,7 @@ func TestFollow(t *testing.T) {
 	}
 	const cases, moments = 400, 3
 	for _, alike := range []bool{false, true} {
-		for _, kind := range []string{"any change", "a keep", "an undo"} {
+		for _, kind := range []string{"any change", "a hand-over", "a keep", "an undo"} {
 			t.Run(fmt.Sprint(kind, alike), func(t *testing.T) {
 				rnd := rand.New(rand.NewPCG(7, uint64(len(kind))))
 				like := func(f made) made {
@@ -60,7 +64,7 @@ func TestFollow(t *testing.T) {
 				// The order is base, had, was, now, first.
 				trees := make([][]made, moments+4)
 				for range cases {
-					base := like(make(made, 13))
+					base := like(make(made, 14))
 					was := like(base)
 					now, first := like(was), like(base)
 					trees[0] = append(trees[0], base)
@@ -81,13 +85,21 @@ func TestFollow(t *testing.T) {
 					ids = append(ids, treeOf(t, r, files, alike))
 				}
 				was, now, first := ids[moments+1], ids[moments+2], ids[moments+3]
+				given := make([]bool, moments)
 				switch kind {
+				case "a hand-over":
+					given[1] = true
+					fallthrough
 				case "any change":
 					was, first = "", ""
 				case "a keep":
 					first = ""
 				}
-				got, err := r.follow(ids[0], momentsOf(ids[1:1+moments]...), was, now, first)
+				list := momentsOf(ids[1 : 1+moments]...)
+				for i := range list {
+					list[i].given = given[i]
+				}
+				got, err := r.follow(ids[0], list, was, now, first)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -132,7 +144,7 @@ func TestFollow(t *testing.T) {
 						}
 						continue
 					}
-					file := expected(vs[0], vs[1:1+moments], vs[moments+1], vs[moments+2], vs[moments+3], kind)
+					file := expected(vs[0], vs[1:1+moments], vs[moments+1], vs[moments+2], vs[moments+3], kind, given)
 					want := file.text(false)
 					if is && canRun[name(c)] != file.runs() {
 						t.Errorf("that it can be run is %v, want %v of%s", !file.runs(), file.runs(), about())
@@ -140,12 +152,21 @@ func TestFollow(t *testing.T) {
 					if !maps.Equal(count(text), count(want)) {
 						t.Errorf("it is %q, want %q of%s", text, want, about())
 					}
+					// A last line that only the project has keeps the end it has there.
+					last := text[strings.LastIndex(strings.TrimSuffix(text, "\n"), "\n")+1:]
+					noEnd, inNow := file.noEnd(), vs[moments+2].text(false)
+					if l := strings.TrimSuffix(last, "\n"); count(inNow)[l] > 0 && count(vs[0].text(false))[l] == 0 {
+						noEnd = noEnd && strings.HasSuffix(inNow, l)
+					}
+					if text != "" && strings.HasSuffix(last, "\n") == noEnd {
+						t.Errorf("the last line of %q has no end is %v, want %v of%s", text, !noEnd, noEnd, about())
+					}
 					// Lines that were in the same file at some time keep their order.
 					for _, f := range append([]made{vs[0], vs[moments+2]}, had...) {
 						inF := count(f.text(false))
 						in := func(text string) (all []string) {
 							for l := range strings.Lines(text) {
-								if inF[l] > 0 {
+								if l = strings.TrimSuffix(l, "\n"); inF[l] > 0 {
 									all = append(all, l)
 								}
 							}
@@ -161,50 +182,50 @@ func TestFollow(t *testing.T) {
 	}
 }
 
-func expected(base made, had []made, was, now, first made, kind string) (want made) {
-	only := made.lines
-	hadLines := []made{}
-	for _, f := range had {
-		hadLines = append(hadLines, only(f))
-	}
-	want = slices.Clone(expectedLines(only(base), hadLines, only(was), only(now), only(first), kind))
-	if !now.any() {
-		return append(want, slices.Equal(want, only(base)) && base.runs() || !slices.Equal(want, only(base)) && first.runs())
-	}
-	// Whether it can be run is like a line in a place of its own. No file can't be.
-	runs := func(f made) made { return made{f.any() && f.runs()} }
-	var hadRuns []made
-	for _, f := range had {
-		hadRuns = append(hadRuns, runs(f))
-	}
-	before := runs(was)
-	if !was.any() {
-		before[0] = !now.runs() // it is new, so this is too
-	}
-	return append(want, byLines(runs(base), hadRuns, before, runs(now), runs(first), kind)...)
-}
-
-func expectedLines(base made, had []made, was, now, first made, kind string) made {
-	some := func(f made) bool { return slices.Contains(f, true) }
-	if w := whole(base, had, was, now, first, kind); !some(now) || !some(base) && slices.Equal(w, now) {
-		return w // no file has no lines, and a new one that is the same is just that
-	}
-	want := byLines(base, had, was, now, first, kind)
-	if kind == "an undo" && !some(first) {
-		for i := range want {
-			if want[i] && now[i] {
-				return want
-			}
+func expected(base made, had []made, was, now, first made, kind string, given []bool) made {
+	each := func(f func(made) made) (made, []made, made, made, made) {
+		var all []made
+		for _, h := range had {
+			all = append(all, f(h))
 		}
+		return f(base), all, f(was), f(now), f(first)
+	}
+	// about is for something that is so for a file or not. That is like a line in a
+	// place of its own. It is not so for no file.
+	about := func(is func(made) bool) bool {
+		b, h, w, n, f := each(func(f made) made { return made{f.any() && is(f)} })
+		if !was.any() {
+			w[0] = !n[0] // it is new, so this is too
+		}
+		return byLines(b, h, w, n, f, kind, given)[0]
+	}
+
+	b, h, w, n, f := each(func(f made) made { return append(slices.Clone(f.lines()), f.any() && f.noEnd()) })
+	switch as := whole(b, h, w, n, f, kind, given); {
+	case !now.any(): // no file has no lines
+		runs := first.runs()
+		if slices.Equal(as, b) {
+			runs = base.runs()
+		}
+		return append(slices.Clone(as[:len(as)-1]), runs, as[len(as)-1])
+	case !base.any() && slices.Equal(as, n): // a new one that is the same is just that
+		return append(slices.Clone(now.lines()), about(made.runs), now.noEnd())
+	}
+	want := slices.Clone(byLines(base.lines(), h, was.lines(), now.lines(), first.lines(), kind, given))
+	both := false
+	for i := range want {
+		both = both || want[i] && now[i]
+	}
+	if kind == "an undo" && !first.any() && !both {
 		return make(made, len(base)) // two files are not the same one because of their name
 	}
-	return want
+	return append(want, about(made.runs), about(made.noEnd))
 }
 
 // byLines tells the rules for lines.
-func byLines(base made, had []made, was, now, first made, kind string) made {
+func byLines(base made, had []made, was, now, first made, kind string, given []bool) made {
 	undo, want := kind == "an undo", slices.Clone(base)
-	changed := func(i int) bool { return base[i] != now[i] && (kind == "any change" || was[i] != now[i]) }
+	changed := func(i int) bool { return base[i] != now[i] && (anyTime(kind) || was[i] != now[i]) }
 	// at returns when the copy first had line i as in the base, and whether it has
 	// changed that later to what the project has now.
 	at := func(i, from int) (first int, did bool) {
@@ -232,6 +253,7 @@ func byLines(base made, had []made, was, now, first made, kind string) made {
 		}
 		for i := begin; i < end; i++ {
 			_, did := at(i, from)
+			did = did && !(now[i] && handedOut(had, given, func(f made) bool { return f[i] }))
 			ever := first[i] == now[i] || slices.ContainsFunc(had, func(f made) bool { return f[i] == now[i] })
 			switch {
 			case !changed(i):
@@ -249,12 +271,12 @@ func byLines(base made, had []made, was, now, first made, kind string) made {
 }
 
 // whole is expected for a file that only changes as a whole.
-func whole(base made, had []made, was, now, first made, kind string) made {
+func whole(base made, had []made, was, now, first made, kind string, given []bool) made {
 	same := func(as made) func(made) bool { return func(f made) bool { return slices.Equal(f, as) } }
 	switch since := slices.IndexFunc(had, same(base)) + 1; {
-	case same(now)(base), kind != "any change" && same(now)(was):
+	case same(now)(base), !anyTime(kind) && same(now)(was):
 		return base
-	case slices.ContainsFunc(had[since:], same(now)):
+	case slices.ContainsFunc(had[since:], same(now)) && !(slices.Contains(now, true) && handedOut(had, given, same(now))):
 		return now
 	case kind != "an undo":
 		return base
@@ -264,6 +286,19 @@ func whole(base made, had []made, was, now, first made, kind string) made {
 		return first
 	}
 	return base
+}
+
+// anyTime reports whether it does not matter what the project had before.
+func anyTime(kind string) bool { return kind == "any change" || kind == "a hand-over" }
+
+// handedOut reports whether the copy had something last right before a hand-over.
+func handedOut(had []made, given []bool, has func(made) bool) bool {
+	for m := len(had) - 1; m >= 0; m-- {
+		if has(had[m]) {
+			return m+1 < len(had) && given[m+1]
+		}
+	}
+	return false
 }
 
 func momentsOf(files ...string) (all []moment) {
@@ -278,7 +313,7 @@ func name(i int) string { return fmt.Sprintf("%04d", i) }
 func count(text string) map[string]int {
 	n := map[string]int{}
 	for l := range strings.Lines(text) {
-		n[l]++
+		n[strings.TrimSuffix(l, "\n")]++
 	}
 	return n
 }
@@ -411,6 +446,15 @@ func TestFollowOneFile(t *testing.T) {
 		{"back to an older line, and the copy has taken out the next one", "a y w b", "a w b|a x w b|a x b|a y b", "a y w b", "a x b", "", "a y b"},
 		{"back to an older line that the copy put back itself", "a y b", "a y b|a x b|a y b", "a y b", "a x b", "", "a x b"},
 
+		{"no line end in the copy, and then more", "a b", "a b|a b!", "a b", "a b c", "", "a b"},
+		{"no line end in the copy, and another line after it", "a b", "a b|a b!", "a b", "a b x", "", "a b"},
+		{"no line end in the project only", "a b", "a b|a b c", "a b", "a b!", "", "a b"},
+		{"no line end in both", "a b", "a b|a b!", "a b", "a b!", "", "a b!"},
+		{"no line end, and it has one in both", "a b!", "a b!|a b", "a b!", "a b", "", "a b"},
+		{"no line end in both, and more before it", "a b", "a b|a x b!", "a b", "a x y b!", "", "a x b!"},
+		{"no line end, out again", "a b!", "a b|a b!", "a b!", "a b", "a b", "a b"},
+		{"a new file, and only the copy has no line end", "-", "-|a!", "-", "a", "", "a"},
+		{"a new file, and only the project has no line end", "-", "-|a", "-", "a!", "", "a"},
 		{"no line end, and then more", "a b!", "a b!|a b!", "a b!", "a b c", "", "a b!"},
 		{"no line end, and a line of its own after it", "a b!", "a b!|a b c", "a b!", "a x b c", "", "a b c"},
 		{"no line end, and only what comes after it", "a!", "a!|c", "x", "x c", "", "a c"},
