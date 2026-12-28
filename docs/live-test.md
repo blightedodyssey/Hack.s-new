@@ -24,7 +24,10 @@ It starts with what is known to be missing or weak. Then come installing, a test
 
 **Weak spots**
 
-- When harness itself was killed, it finds what an agent had started by a mark in the program's environment. A few servers hide theirs, such as Redis, PostgreSQL and nginx. These go on running then.
+- When harness itself was killed, it finds what an agent had started by a mark in the program's environment. A few servers hide theirs, such as Redis and nginx. These go on running then, and also when a tile closes.
+- The built-in view has no place for a password. A command that asks for one, such as `sudo` or `ssh`, fails at once. The agent hears why.
+- Another Claude Code session on your computer can write to the one in a tile, and so begin a turn there. That is a feature of Claude Code, and harness leaves it on.
+- When you paste another agent's work into Claude Code's own CLI, it takes a name after an `@` in that text as a file to read. Codex's own CLI takes a name after a `$` as a skill to load. The built-in views do neither.
 - Codex can't end a command that it left running. To end one, harness starts Codex again with the same conversation.
 - There is one tile for each agent. Two Claude tiles in one window are not possible.
 - harness depends on the way the official tools talk to it. An update of one of them can break its tile. `HARNESS_REAL_TOOLS`, below, shows that without an account.
