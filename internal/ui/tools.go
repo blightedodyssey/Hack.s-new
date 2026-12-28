@@ -93,7 +93,8 @@ func toolFiles(c worktree.Change, dir, sub string) ([]toolFile, error) {
 	var out []toolFile
 	for _, p := range paths {
 		f, ok := list[p]
-		if !ok && (runs[p] || runs[path.Dir(p)] && startsFolder(path.Base(p))) {
+		// "go run" gets a folder and takes all of its files.
+		if !ok && (runs[p] || path.Ext(p) == ".go" && runs[path.Dir(p)]) {
 			f, ok = toolFile{p, []string{"a tool runs this"}, c.Version(p)}, true
 		}
 		if ok {
@@ -155,16 +156,6 @@ func (g goal) scripts(name string, text []byte, runs map[string]bool) {
 			runs[at] = true
 		}
 	}
-}
-
-// startsFolder reports whether a program that is given a folder starts this file
-// in it.
-func startsFolder(name string) bool {
-	switch strings.TrimSuffix(name, path.Ext(name)) {
-	case "__main__", "index", "main", "package", "Makefile", "makefile", "GNUmakefile":
-		return true
-	}
-	return path.Ext(name) == ".go"
 }
 
 // places returns the links on the way to a file, and as the last one where it
