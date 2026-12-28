@@ -29,7 +29,7 @@ var actions = []action{
 	{"view", "v", "Switch between the built-in view and the tool's own CLI"},
 	{"stop", "s", "Stop what the agent is doing (also Esc)"},
 	{"model", "m", "Choose the model"},
-	{"mode", "o", "Ask first, or let the provider's reviewer decide"},
+	{"mode", "o", "Switch between asking first and auto, where the agent works by itself"},
 	{"handoff", "h", "Hand this agent's work to another"},
 	{"keep", "k", "Put this agent's changes into your folder"},
 	{"undo", "x", "Take this agent's last changes back out of your folder"},

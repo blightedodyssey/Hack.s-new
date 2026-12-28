@@ -69,7 +69,7 @@ While you are in another window, a notification says that an agent is done, need
 | `view` | `v` | Switch between the built-in view and the tool's own CLI |
 | `stop` | `s` | Stop what the agent is doing. When it isn't working: end the commands and helpers it left running |
 | `model` | `m` | Choose the model |
-| `mode` | `o` | Ask first, or let the provider's reviewer decide |
+| `mode` | `o` | Switch between asking first and auto, where the agent works by itself |
 | `handoff` | `h` | Hand this agent's work to another |
 | `keep` | `k` | Put this agent's changes into your folder |
 | `undo` | `x` | Take this agent's last changes back out of your folder |
@@ -136,6 +136,7 @@ Potluck has questions of its own, such as whether to put changes into your folde
 
 - Up, Down or a number marks a choice. Enter takes the marked one, and so does a click on it. Esc closes the box.
 - Where a yes would write, delete or allow something, the first choice is the no.
+- A yes that puts changes into your folder, or takes them out again, only counts when all that the box shows has been on your screen, as with a command. The box says how many rows are still to come. PgDn, held down, goes through a long change quickly. Of a very long change it shows the first 3000 rows and a line for each file, and says how many lines are missing and where the files are.
 - If a box opens while you are typing a sentence, the sentence chooses nothing, and Enter tells you that the box is open. What was in the prompt before is still there.
 
 ## Files

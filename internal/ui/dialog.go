@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,12 +44,16 @@ type dialog struct {
 	known []choice // what find looks through
 	text  editor
 
+	gate        answer.Gate // for choices that have to be read first
 	scroll, top int
 	bodyH       int
 	rows        []itemRow
 }
 
-type choice struct{ label, about, value string }
+type choice struct {
+	label, about, value string
+	read                bool // it only counts when all of the body was on the screen
+}
 
 type itemRow struct {
 	r canvas.Rect
@@ -72,7 +77,7 @@ func (a *App) look(p *pane, title string) *dialog {
 // found shows in such a dialog what git said, with something to choose or
 // without. When the person has closed it meanwhile, nothing happens.
 func (a *App) found(d *dialog, say dialog) {
-	d.laidW = 0
+	d.laidW, d.gate = 0, answer.Gate{}
 	d.body, d.items, d.pick, d.from = say.body, say.items, say.pick, a.clock().Add(answer.Pause)
 }
 
@@ -137,6 +142,16 @@ func (a *App) choose(i int) tea.Cmd {
 	if a.clock().Before(d.from) {
 		a.flash(tooEarly)
 		return nil
+	}
+	if now := a.clock(); d.items[i].read {
+		switch d.gate.Enter(now, now, answer.Yes) {
+		case answer.Early:
+			a.flash(tooEarly)
+			return nil
+		case answer.Unread:
+			a.flash(unread)
+			return nil
+		}
 	}
 	a.dialog = nil
 	if d.pick == nil {
@@ -278,7 +293,12 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 		c.Line(x, y, inner, withBase(l, base))
 		y++
 	}
+	d.gate.Shown(a.clock(), inner, len(body), d.scroll, d.scroll+d.bodyH)
 	if d.bodyH > 0 && listH > 0 {
+		if !d.gate.Seen() && slices.ContainsFunc(d.items, func(c choice) bool { return c.read }) {
+			say := "PgDn " + plural(d.gate.Unseen(), "row") + " more, then choose"
+			c.Text(x, y, inner, canvas.Truncate(say, inner), canvas.Style{Fg: t.Warn, Bg: t.BgHi})
+		}
 		y++
 	}
 	// Keep the selected item in view.

@@ -84,7 +84,10 @@ func (p *pane) answered(k *ask) {
 	}
 }
 
-const tooEarly = "This question only just appeared. Read it, then press Enter again."
+const (
+	tooEarly = "This question only just appeared. Read it, then press Enter again."
+	unread   = "Scroll down to see all of it first (PgDn), then press Enter."
+)
 
 // answerWith handles Enter while something waits for an answer. It reports
 // false when text is a message instead.
@@ -135,7 +138,7 @@ func (a *App) answerWith(p *pane, k *ask, text string) (tea.Cmd, bool) {
 		a.flash(tooEarly)
 		return nil, true
 	case answer.Unread:
-		a.flash("Scroll down to see all of it first (PgDn), then press Enter.")
+		a.flash(unread)
 		if k.visible == 0 {
 			a.flash("Zoom this tile or enlarge the window to see what you are approving.")
 		}

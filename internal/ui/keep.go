@@ -168,11 +168,11 @@ func (a *App) onChanges(m changesMsg) {
 	a.found(m.d, dialog{
 		body: a.listed(listing{
 			cut: m.cut, files: m.missing, already: len(m.change.Files) - len(m.missing),
-			notes: stays, color: a.theme.Warn, patch: m.change.Patch,
+			notes: stays, color: a.theme.Warn, patch: m.change.Patch, path: t.Path,
 		}),
 		items: []choice{
 			{label: "Not now"},
-			{label: "Put " + plural(len(m.missing), "file") + " there", about: "As edits that are not committed. " + orNothing, value: "yes"},
+			{label: "Put " + plural(len(m.missing), "file") + " there", about: "As edits that are not committed. " + orNothing, value: "yes", read: true},
 		},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "" || !a.still(p, t) {
@@ -200,7 +200,13 @@ type listing struct {
 	notes   []string // what else there is to know
 	color   color.Color
 	patch   []byte
+	path    string // where all of it can be read
 }
+
+// maxPatch is how many rows of changed lines a dialog shows. All of them have
+// to be on the screen before a yes, so without it nobody could keep a generated
+// file of a hundred thousand lines.
+const maxPatch = 3000
 
 func (a *App) listed(l listing) func(w int) []canvas.Line {
 	pal := palette{a.theme.Text, a.theme.Muted, a.theme.Accent, a.theme.Muted, a.theme.Good, a.theme.Bad, a.theme.Warn}
@@ -217,7 +223,7 @@ func (a *App) listed(l listing) func(w int) []canvas.Line {
 			case 'D':
 				st.Fg = pal.bad
 			}
-			out = append(out, hard(textsafe.Reveal(f), w, st)...)
+			out = append(out, hard(revealName(f), w, st)...)
 		}
 		if l.already > 0 {
 			out = append(out, canvas.Line{{Text: plural(l.already, "more file") + " already in your folder", Style: canvas.Style{Fg: pal.muted}}})
@@ -229,7 +235,7 @@ func (a *App) listed(l listing) func(w int) []canvas.Line {
 			out = append(out, wrap(canvas.Line{{Text: n, Style: canvas.Style{Fg: l.color}}}, w, 0)...)
 		}
 		out = append(out, nil)
-		return append(out, diffRows(string(l.patch), w, 3000, pal, textsafe.Reveal)...)
+		return append(out, patchRows(string(l.patch), w, maxPatch, "The files are in "+textsafe.Line(config.Short(l.path))+".", pal)...)
 	}
 }
 

@@ -119,10 +119,10 @@ func (a *App) onLast(m lastMsg) {
 		notes = append(notes, and(too)+"'s work has some of these changes too. They count as new there after this.")
 	}
 	a.found(m.d, dialog{
-		body: a.listed(listing{cut: m.cut, files: m.last.Files, notes: notes, color: color, patch: m.last.Patch}),
+		body: a.listed(listing{cut: m.cut, files: m.last.Files, notes: notes, color: color, patch: m.last.Patch, path: m.trees[0].Root}),
 		items: []choice{
 			{label: "Not now"},
-			{label: "Change " + plural(len(m.last.Files), "file") + " back", about: "What you changed since then stays. " + orNothing, value: "yes"},
+			{label: "Change " + plural(len(m.last.Files), "file") + " back", about: "What you changed since then stays. " + orNothing, value: "yes", read: true},
 		},
 		pick: func(c choice) tea.Cmd {
 			// Also the copies that have nothing to do with it have to be as they
