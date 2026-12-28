@@ -43,9 +43,13 @@ func Work(t testing.TB, pid int) time.Duration {
 // Running reports whether a program runs that has this text in its command
 // line.
 func Running(text string) bool {
+	return anyProgram(func(line string) bool { return strings.Contains(line, text) })
+}
+
+func anyProgram(ok func(line string) bool) bool {
 	all, _ := filepath.Glob("/proc/[0-9]*/cmdline")
 	for _, p := range all {
-		if b, _ := os.ReadFile(p); strings.Contains(strings.ReplaceAll(string(b), "\x00", " "), text) {
+		if b, _ := os.ReadFile(p); ok(strings.ReplaceAll(strings.TrimSuffix(string(b), "\x00"), "\x00", " ")) {
 			return true
 		}
 	}
@@ -80,7 +84,7 @@ func Killed(t *testing.T, command string, work func()) {
 	}
 	ended := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(ended) }()
-	for !Running(command) {
+	for !anyProgram(func(line string) bool { return line == command }) {
 		select {
 		case <-ended:
 			if strings.Contains(said.String(), "--- SKIP") {

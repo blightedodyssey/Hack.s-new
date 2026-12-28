@@ -38,6 +38,9 @@ func TestApproval(t *testing.T) {
 	if strings.Contains(in, "localSettings") {
 		t.Error("a rule would have been saved for good")
 	}
+	if n := strings.Count(in, "The person said no to this. Do not try it another way."); n != 1 {
+		t.Errorf("Claude heard %d times that a no is not about the way", n)
+	}
 	if n := strings.Count(in, `"destination":"session"`); n != 1 {
 		t.Errorf("%d session rules sent, want 1", n)
 	}

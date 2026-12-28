@@ -91,13 +91,14 @@ sleep 60
 `
 
 // deaf is a tool that closes its input when a file appears, and runs on. It
-// hands the input on until then. Asked something without a connection, such as
-// whether the person is signed in, it answers as usual.
+// hands the input on until then, also the part of a line that a read has when
+// its time is up. Asked something without a connection, such as whether the
+// person is signed in, it answers as usual.
 const deaf = `#!/bin/bash
 tool=%q now=%q
 [ -p /dev/stdin ] || exec "$tool" "$@"
 exec "$tool" "$@" < <(
-	while [ ! -e "$now" ]; do IFS= read -r -t 0.05 line && printf '%%s\n' "$line"; done
+	while [ ! -e "$now" ]; do IFS= read -r -t 0.05 part && part+=$'\n'; printf %%s "$part"; done
 	exec <&-
 	touch "$now.done"
 	exec sleep 60

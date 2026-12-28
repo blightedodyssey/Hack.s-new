@@ -46,8 +46,8 @@ type Agent struct {
 	AutoMeans string
 
 	// Login, Logout and Status are arguments of the official tool. They are
-	// nil when those only exist inside the agent's own screen. Status must
-	// end with code 0 when signed in.
+	// nil for an agent that harness must not run by itself. Status must end
+	// with code 0 when signed in.
 	Login, Logout, Status []string
 
 	// Gone is what the tool says when a conversation to resume does not
