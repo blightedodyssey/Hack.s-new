@@ -41,6 +41,7 @@ func (s *Session) change(do func(*work), end provider.TurnEnded) bool {
 		s.p.Emit(provider.TurnStarted{})
 	}
 	if was && !is {
+		s.halting.Store(false)
 		s.p.Emit(end)
 	}
 	return was && !is
@@ -57,6 +58,7 @@ func (s *Session) Send(text, others string) error {
 	}
 	id := NewID()
 	s.tasks.stopping(false)
+	s.halting.Store(false)
 	s.change(func(w *work) { w.prompts = append(w.prompts, id) }, provider.TurnEnded{})
 	err := s.p.Write(map[string]any{"type": "user", "uuid": id, "message": map[string]any{"role": "user", "content": content}})
 	if err != nil {
@@ -72,7 +74,14 @@ func (s *Session) Send(text, others string) error {
 func (s *Session) Interrupt() error {
 	s.work.mu.Lock()
 	busy := s.work.busy()
+	s.halting.Store(busy)
 	s.work.mu.Unlock()
+	s.mu.Lock()
+	for id, p := range s.pending {
+		p.stopped = true
+		s.pending[id] = p
+	}
+	s.mu.Unlock()
 	for _, id := range s.tasks.stop(busy) {
 		s.endTask(id)
 	}

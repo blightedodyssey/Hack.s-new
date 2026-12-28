@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/mcp"
@@ -38,6 +39,7 @@ type Session struct {
 	model     string
 	seq       int
 	pending   map[string]pending
+	halting   atomic.Bool // the turn that was told to stop still runs
 	control   map[string]func(reply)
 	windows   map[string]provider.Window
 
@@ -401,7 +403,7 @@ func (s *Session) message(raw json.RawMessage) {
 	case "control_request":
 		s.request(m.RequestID, m.Request)
 	case "control_cancel_request":
-		if _, ok := s.take(m.RequestID); ok {
+		if _, ok := s.take(m.RequestID, true); ok {
 			s.p.Emit(provider.Closed{ID: m.RequestID})
 		}
 	case "control_response":

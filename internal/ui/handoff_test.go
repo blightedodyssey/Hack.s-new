@@ -348,6 +348,8 @@ func TestWhatAToolReadsAndRuns(t *testing.T) {
 		"one that is a link":          {there: []string{".claude/settings.json", "> ../a/b.json", "a/b.json", "{}"}, change: []string{"a/b.json", runsIt, "a/c.json", "{}"}, want: "a/b.json"},
 		"a script that is a link":     {there: []string{".claude/settings.json", runsIt, "run.sh", "> bin/x", "bin/x", "echo"}, change: []string{"bin/x", "echo 2", "bin/y", "echo"}, want: "bin/x"},
 		"a script behind two links":   {there: []string{".claude/settings.json", runsIt, "run.sh", "> one/x", "one", "> two", "two/x", "echo"}, change: []string{"two/x", "echo 2", "two/y", "echo"}, want: "two/x"},
+		"a link to the top folder":    {there: []string{".claude", "> ."}, change: []string{"settings.json", runsIt}, want: "settings.json"},
+		"settings that change too":    {there: []string{".claude/settings.json", runsIt, "run.sh", "echo"}, change: []string{".claude/settings.json", "{}", "run.sh", "echo 2"}, want: ".claude/settings.json run.sh"},
 		"links that go round":         {there: []string{".claude/settings.json", runsIt, "run.sh", "> b", "b", "> run.sh"}, change: []string{"x", "x"}},
 		"a folder that is run":        {there: []string{".claude/settings.json", runsTool, "tool/__main__.py", "1", "tool/data.txt", "1"}, change: []string{"tool/__main__.py", "2", "tool/data.txt", "2"}, want: "tool/__main__.py"},
 		"go run":                      {there: []string{".claude/settings.json", `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"go run ./x"}]}]}}`, "x/a.go", "1"}, change: []string{"x/a.go", "2", "x/y/a.go", "2"}, want: "x/a.go"},
