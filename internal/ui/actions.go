@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -77,7 +76,7 @@ func (a *App) give(p *pane, m message) tea.Cmd {
 		}
 		m.shown += "\n⤷ " + m.gift.label
 	}
-	if p.state != ready || p.sess == nil || len(p.queue) > 0 {
+	if p.state != ready || p.sess == nil || len(p.queue) > 0 || m.gift != nil && a.halfway() {
 		p.queue = append(p.queue, m)
 		p.scroll = 0
 		return a.lookAgain(p)
@@ -86,8 +85,8 @@ func (a *App) give(p *pane, m message) tea.Cmd {
 }
 
 // submitAll sends to every built-in view. A tool's own CLI never gets
-// anything from Potluck, so for those the text goes to the clipboard and the
-// person pastes it.
+// anything from Border-line, so for those the text goes to the clipboard and
+// the person pastes it.
 func (a *App) submitAll(text string) tea.Cmd {
 	if text == "" {
 		return nil
@@ -154,11 +153,15 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 		a.flash("Stop it with its own key, usually Esc.")
 		return nil
 	}
+	if p.state != working && len(p.queue) > 0 {
+		a.unqueue(p) // it would begin with that in a moment
+		return nil
+	}
 	if p.sess == nil {
 		a.flash(p.Name + " is not running.")
 		return nil
 	}
-	// It is told to stop whatever Potluck believes it is doing.
+	// It is told to stop whatever Border-line believes it is doing.
 	switch {
 	case p.state == working:
 		if p.stopAt.IsZero() {
@@ -172,6 +175,11 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 	if p.giving != nil && p.giving.stop() {
 		return nil
 	}
+	for _, k := range p.asks {
+		k.stopped = true // a yes could reach the tool before the stop does
+	}
+	p.halting = p.state == working
+	a.syncSecret()
 	return refusal(p, "It could not be stopped: ", p.sess.Interrupt)
 }
 
@@ -219,11 +227,11 @@ func (a *App) inTheWay(p *pane) bool {
 	if p.unfinished() == "" {
 		return false
 	}
-	with := a.leaderName() + " " + a.keyFor("stop")
+	first := "Stop it first: " + a.leaderName() + " " + a.keyFor("stop") + "."
 	if p.cli {
-		with = "its own key, usually Esc"
+		first = "Stop it first with its own key, usually Esc."
 	}
-	a.flash(p.inTheMiddle("Stop it first with " + with + "."))
+	a.flash(p.inTheMiddle(first))
 	return true
 }
 
@@ -233,7 +241,7 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 	case held:
 		// Files may be on their way into the folder that would be copied, and an
 		// undo can be changing what the old copy counts from.
-		if slices.ContainsFunc(a.panes, func(x *pane) bool { return x.moving }) {
+		if a.halfway() {
 			a.flash(onTheWay)
 			return nil
 		}
@@ -251,8 +259,10 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 			return nil
 		}
 		cmd := exec.Command(p.command, p.Login...)
-		// The browser that a sign-in opens is the person's.
-		cmd.Dir, cmd.Env = p.dir, procs.Unmarked(a.env)
+		// The browser that a sign-in opens is the person's. And the project's
+		// own settings have no say in it.
+		home, _ := os.UserHomeDir()
+		cmd.Dir, cmd.Env = cmp.Or(home, p.dir), procs.Unmarked(a.env)
 		stop := a.stop(p)
 		gen := p.gen
 		// While the tool has the terminal, and when that is over, nobody says
@@ -324,7 +334,7 @@ func (p *pane) startOver() {
 
 func (a *App) switchView(p *pane) tea.Cmd {
 	if p.Start == nil {
-		a.flash(p.Name + " only runs in its own CLI. Potluck never drives it.")
+		a.flash(p.Name + " only runs in its own CLI. Border-line never drives it.")
 		return nil
 	}
 	if p.state == waiting || p.state == held {
@@ -462,7 +472,25 @@ func (a *App) askQuit() tea.Cmd {
 	return nil
 }
 
-// foldersMsg brings the projects Potluck knows of.
+// quitSmall is all that Ctrl+C does in a window that is too small. There is no
+// room for the question of askQuit, so what would be cut off is said before the
+// second press.
+func (a *App) quitSmall() tea.Cmd {
+	if time.Since(a.ctrlC) < 2*time.Second {
+		return tea.Quit
+	}
+	a.ctrlC = time.Now()
+	say := []string{"Press Ctrl+C again to quit."}
+	for _, p := range a.panes {
+		if s := p.unfinished(); s != "" {
+			say = append(say, s)
+		}
+	}
+	a.flash(strings.Join(say, " "))
+	return nil
+}
+
+// foldersMsg brings the projects Border-line knows of.
 type foldersMsg struct {
 	d     *dialog
 	known []choice

@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -21,10 +22,12 @@ type ask struct {
 	approval *provider.Approval
 	question *provider.Question
 	gate     answer.Gate
+	stopped  bool // the person has stopped the tool since it asked
 
 	scroll  int
-	visible int // rows of the body on the screen
-	more    int // rows still below
+	visible int  // rows of the body on the screen
+	shown   bool // some of the question itself is on the screen
+	more    int  // rows still below
 
 	item    int
 	answers map[string][]string
@@ -36,6 +39,7 @@ type ask struct {
 }
 
 func (a *App) asked(p *pane, k *ask) tea.Cmd {
+	k.stopped = p.halting
 	k.answers = map[string][]string{}
 	if k.question != nil && len(k.question.Items) == 0 {
 		p.say(p.Name + " asked a question but did not say what, so it got an empty answer.")
@@ -75,6 +79,12 @@ func (a *App) asking() *ask {
 	return nil
 }
 
+// dropStopped takes away the questions that a stop has left open. Approvals
+// stay, because a tool can still wait for the no.
+func (p *pane) dropStopped() {
+	p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool { return k.stopped && k.question != nil })
+}
+
 func (p *pane) answered(k *ask) {
 	for i, x := range p.asks {
 		if x == k {
@@ -84,26 +94,47 @@ func (p *pane) answered(k *ask) {
 	}
 }
 
-const tooEarly = "This question only just appeared. Read it, then press Enter again."
+const (
+	tooEarly = "This question only just appeared. Read it, then press Enter again."
+	unread   = "Scroll down to see all of it first (PgDn), then press Enter."
+	tooSoon  = "This question only just appeared. Read it first, then choose."
+	typedToo = "This question only just appeared. Read it, delete what is in the prompt, and type your answer."
+	wordsToo = "This question only just appeared. Change your text to answer it with that, then press Enter."
+	stopped  = " was told to stop, so only no is possible here."
+)
 
 // answerWith handles Enter while something waits for an answer. It reports
 // false when text is a message instead.
 func (a *App) answerWith(p *pane, k *ask, text string) (tea.Cmd, bool) {
 	now := a.clock()
 	if it := k.now(); it != nil {
+		if k.stopped {
+			return nil, false
+		}
 		if text == "" {
 			a.flash("Type a number or an answer first.")
 			return nil, true
 		}
 		picked := answer.Pick(text, len(it.Options), it.Many)
-		switch k.gate.Choose(now, a.begun, k.laid.rowsOf(picked)) {
+		counts, early := k.gate.Choose(a.begun, k.laid.rowsOf(picked)), typedToo
+		if picked == nil {
+			counts, early = k.gate.Words(now, a.begun, a.edited, k.laid.rowsOf(picked)), wordsToo
+		}
+		switch counts {
 		case answer.Early:
-			a.flash("This question only just appeared. Press Enter again to answer it with your text.")
+			if !k.shown {
+				early = "Zoom this tile or enlarge the window to see what you are answering."
+			}
+			a.flash(early)
 			return nil, true
 		case answer.Unread:
-			a.flash("Scroll to your choice first (PgDn), then press Enter.")
-			if k.visible == 0 {
-				a.flash("Zoom this tile or enlarge the window to see what you are choosing.")
+			switch {
+			case k.visible == 0:
+				a.flash("Zoom this tile or enlarge the window to see what you are answering.")
+			case picked == nil:
+				a.flash("See all of the question first (PgDn), then press Enter.")
+			default:
+				a.flash("Scroll to your choice first (PgDn), then press Enter.")
 			}
 			return nil, true
 		}
@@ -125,13 +156,23 @@ func (a *App) answerWith(p *pane, k *ask, text string) (tea.Cmd, bool) {
 	case x != answer.No && k.approval.OnlyNo:
 		a.flash("Only no is possible here, because " + p.Name + " did not say what this would do.")
 		return nil, true
+	case x != answer.No && k.stopped:
+		a.flash(p.Name + stopped)
+		return nil, true
 	}
 	switch k.gate.Enter(now, a.begun, x) {
 	case answer.Early:
-		a.flash(tooEarly)
+		switch {
+		case x == answer.No:
+			a.flash(tooEarly)
+		case !k.shown:
+			a.flash("Zoom this tile or enlarge the window to see what you are approving.")
+		default:
+			a.flash(typedToo)
+		}
 		return nil, true
 	case answer.Unread:
-		a.flash("Scroll down to see all of it first (PgDn), then press Enter.")
+		a.flash(unread)
 		if k.visible == 0 {
 			a.flash("Zoom this tile or enlarge the window to see what you are approving.")
 		}
@@ -148,7 +189,7 @@ func (a *App) answerWith(p *pane, k *ask, text string) (tea.Cmd, bool) {
 // said since then.
 func (a *App) strayAnswer(text string) bool {
 	k := a.replyTo
-	return text != "" && k != nil && k != a.asking() && (k.question != nil || answer.Read(text) != answer.None)
+	return text != "" && k != nil && (k != a.asking() || k.question != nil && k.stopped) && (k.question != nil || answer.Read(text) != answer.None)
 }
 
 func (a *App) decide(p *pane, k *ask, d provider.Decision) tea.Cmd {
@@ -236,14 +277,23 @@ func (a *App) keysFor(p *pane, k *ask, w int) canvas.Line {
 		return first("*Esc* first, then answer", "*Esc* first")
 	case a.pane() != p:
 		return first("Click here to answer", "Click to answer")
+	case k.now() != nil && k.stopped:
+		return first("*Enter* sends your text as a message", "*Enter* sends a message")
 	case k.now() != nil:
 		it := k.now()
-		seen := k.gate.SeenTo(k.laid.rowsOf(answer.Pick(text, len(it.Options), it.Many)))
+		picked := answer.Pick(text, len(it.Options), it.Many)
+		seen := k.gate.SeenTo(k.laid.rowsOf(picked))
 		switch {
 		case !seen && k.visible == 0:
 			return first("Zoom this tile or enlarge the window to answer", "Zoom this tile to answer", "Zoom to answer")
+		case !seen && picked == nil:
+			return first("*PgDn* shows the rest of the question", "*PgDn* shows the rest", "*PgDn*")
 		case !seen:
 			return first("*PgDn* shows your choice, then *Enter*", "*PgDn*, then *Enter*")
+		case picked != nil && k.gate.Early(a.begun):
+			return first("Delete this first, then type your answer", "Delete this first")
+		case text != "" && k.gate.Early(a.begun):
+			return first("*Enter* answers once you have changed your text", "Change your text, then *Enter*", "Change your text")
 		case text != "":
 			return first("*Enter* answers", "*Enter*")
 		case len(it.Options) == 0:
@@ -259,6 +309,10 @@ func (a *App) keysFor(p *pane, k *ask, w int) canvas.Line {
 		typed = answer.None
 	}
 	switch {
+	case typed == answer.Yes && !k.shown, typed == answer.Session && !k.shown:
+		return first("Zoom this tile or enlarge the window to answer", "Zoom this tile to answer", "Zoom to answer")
+	case typed != answer.None && typed != answer.No && k.gate.Early(a.begun):
+		return first("Delete this first, then type your answer", "Delete this first")
 	case typed == answer.No:
 		return first("*Enter* says no", "*Enter*")
 	case k.approval.OnlyNo && text == "":
@@ -281,8 +335,9 @@ func (a *App) keysFor(p *pane, k *ask, w int) canvas.Line {
 }
 
 // askRows lays out a question: a title that stays, and a body that scrolls.
-// ends has the row of the body after each option.
-func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line, ends []int) {
+// asks is how many rows of the body, from the first, have the question itself,
+// and ends has the row of the body after each option.
+func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line, asks int, ends []int) {
 	pal := p.colors
 	head := canvas.Style{Fg: pal.warn, Bold: true}
 	text := canvas.Style{Fg: pal.text}
@@ -312,7 +367,7 @@ func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line, ends [
 			add(nil)
 			add(wrap(canvas.Line{{Text: "Yes for this session allows: ", Style: muted}, {Text: line(q.Session), Style: muted}}, w, 0)...)
 		}
-		return title, body, nil
+		return title, body, 0, nil
 	}
 	it := k.now()
 	if n := len(k.question.Items); n > 1 {
@@ -324,6 +379,7 @@ func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line, ends [
 	}
 	title = wrap(canvas.Line{{Text: about + textsafe.Line(it.Text), Style: head}, {Text: count, Style: muted}}, w, 0)
 	if len(title) > 4 { // a long one scrolls, so the choices can be reached
+		asks = len(title)
 		body, title = append(title, nil), wrap(canvas.Line{{Text: p.Name + " asks", Style: head}, {Text: count, Style: muted}}, w, 0)
 	}
 	picked := map[int]bool{}
@@ -356,20 +412,22 @@ func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line, ends [
 		}
 		ends = append(ends, len(body))
 	}
-	return title, body, ends
+	return title, body, asks, ends
 }
 
 // askBox is a question laid out for a place in its tile.
 type askBox struct {
 	title, body []canvas.Line
+	asks        int // see askRows, for this and ends
 	ends        []int
 	h           int
 	bare        bool // no border, because the tile is too short for one
 }
 
-// rowsOf is how many rows of the body, from the first, have all of these
-// options on them.
-func (b askBox) rowsOf(options []int) (rows int) {
+// rowsOf is how many rows of the body, from the first, have the question and
+// all of these options on them.
+func (b askBox) rowsOf(options []int) int {
+	rows := b.asks
 	for _, i := range options {
 		if i >= len(b.ends) {
 			return math.MaxInt // it was never laid out
@@ -382,16 +440,20 @@ func (b askBox) rowsOf(options []int) (rows int) {
 func (a *App) layoutAsk(p *pane, k *ask, r canvas.Rect) askBox {
 	b := k.laid
 	if k.approval == nil || k.laidW != r.W || k.of != len(p.asks) {
-		b.title, b.body, b.ends = a.askRows(p, k, r.W-4)
+		b.title, b.body, b.asks, b.ends = a.askRows(p, k, r.W-4)
 		if k.laidW != r.W || len(k.laid.body) != len(b.body) {
 			// None of these rows count as read, so reading begins at the top.
 			k.scroll = 0
 		}
-		k.laid, k.laidW, k.of = b, r.W, len(p.asks)
+		k.laidW, k.of = r.W, len(p.asks)
 	}
 	all := len(b.title) + len(b.body) + 4 // and borders, an empty row, the keys
 	b.h = min(r.H, max(all, 6))
 	b.bare = b.h < all && r.H < 9
+	if b.bare && len(b.title) >= b.h {
+		b.asks = math.MaxInt // the title does not fit, and that is the question
+	}
+	k.laid = b
 	return b
 }
 
@@ -416,10 +478,13 @@ func (a *App) drawAsk(c *canvas.Canvas, p *pane, k *ask, r canvas.Rect, b askBox
 	for i := range h {
 		c.Line(x, y+i, w, b.body[k.scroll+i])
 	}
-	if a.asking() == k && a.dialog == nil {
-		k.gate.Shown(a.clock(), w, len(b.body), k.scroll, k.scroll+h)
-	} else {
+	// A question without choices has all of it in the title.
+	k.shown = h > 0 || len(b.body) == 0 && b.asks == 0
+	switch {
+	case a.asking() != k || a.dialog != nil, !k.shown && len(b.body) == 0:
 		k.gate.Away()
+	default:
+		k.gate.Shown(a.clock(), w, len(b.body), k.scroll, k.scroll+h)
 	}
 	c.Line(x, bottom, w, a.keysFor(p, k, w))
 	if h > 0 && (k.scroll > 0 || k.more > 0) {

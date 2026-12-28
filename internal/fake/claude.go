@@ -52,7 +52,7 @@ type task struct {
 type prompt struct {
 	ids  []string // of the person's messages
 	text string
-	own  bool // Claude started the turn by itself
+	own  bool // Claude Code started the turn by itself
 }
 
 var claudeModels = []obj{
@@ -222,7 +222,7 @@ func (c *claude) control(id string, r obj) {
 		}})
 	case "get_context_usage":
 		if r["detail"] != "summary" {
-			refuse("the full count costs dozens of requests, and Potluck must not ask for it", obj{})
+			refuse("the full count costs dozens of requests, and Border-line must not ask for it", obj{})
 			return
 		}
 		if c.full < 0 {
@@ -577,7 +577,7 @@ func (c *claude) turn(p prompt) int {
 		c.send(obj{"type": "control_cancel_request", "request_id": id})
 		c.say("Never mind.")
 	case "edit":
-		old, new := edited("Claude")
+		old, new := edited("Claude Code")
 		in := obj{"file_path": c.abs("notes.txt"), "old_string": old, "new_string": new, "replace_all": false}
 		id := c.tool("", "Edit", in)
 		if !c.may("Edit", "", c.abs("notes.txt")) {
@@ -595,14 +595,14 @@ func (c *claude) turn(p prompt) int {
 		c.done(id, "The file was updated.", false)
 		c.say("I added a line to `notes.txt`.")
 	case "write":
-		id := c.tool("", "Write", obj{"file_path": c.abs(rest), "content": "made by Claude\n"})
-		_ = os.WriteFile(rest, []byte("made by Claude\n"), 0o644)
+		id := c.tool("", "Write", obj{"file_path": c.abs(rest), "content": "made by Claude Code\n"})
+		_ = os.WriteFile(rest, []byte("made by Claude Code\n"), 0o644)
 		c.done(id, "Written", false)
 		c.say("I wrote " + rest + ".")
 	case "question":
 		a := c.ask(c.turnOn, "AskUserQuestion", obj{"questions": []obj{
 			{"question": "Which color should it be?", "header": "Color", "options": []obj{
-				{"label": "Clay", "description": "Warm and calm", "preview": "+------+\n| clay |\n+------+"}, {"label": "Mint", "description": "Fresh"}}},
+				{"label": "Sand", "description": "Warm and calm", "preview": "+------+\n| sand |\n+------+"}, {"label": "Mint", "description": "Fresh"}}},
 			{"question": "Which parts?", "header": "Parts", "multiSelect": true, "options": []obj{
 				{"label": "Header"}, {"label": "Footer"}, {"label": "Border"}}},
 		}}, nil)

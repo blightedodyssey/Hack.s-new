@@ -61,14 +61,17 @@ func (r repo) snapshot(like string) (snapshot, error) {
 
 // changed names the files that differ from a commit, as Change does. It stores
 // nothing in the project. After every turn somebody asks for it, and git would
-// keep each version of each file for weeks.
-func (r repo) changed(from string) ([]string, error) {
+// keep each version of each file for weeks. like is as in snapshot.
+func (r repo) changed(from, like string) ([]string, error) {
 	r, done, err := r.staging()
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	files, err := r.align(from)
+	files, err := r.align(like)
+	if err == nil && from != like { // it can have a file where like has a folder
+		files, err = r.align(from)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -116,11 +119,11 @@ func (r repo) changed(from string) ([]string, error) {
 	return slices.SortedFunc(maps.Values(names), func(a, b string) int { return strings.Compare(a[2:], b[2:]) }), nil
 }
 
-const stagingPrefix = "potluck-index-"
+const stagingPrefix = "borderline-index-"
 
 // staging makes git work on a copy of the staging area.
 func (r repo) staging() (repo, func(), error) {
-	// A Potluck that was killed could not take away its own.
+	// A Border-line that was killed could not take away its own.
 	old, _ := filepath.Glob(filepath.Join(os.TempDir(), stagingPrefix+"*"))
 	for _, dir := range old {
 		if fi, err := os.Lstat(dir); err == nil && fi.IsDir() && time.Since(fi.ModTime()) > 24*time.Hour {

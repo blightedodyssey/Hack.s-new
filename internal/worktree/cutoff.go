@@ -25,8 +25,8 @@ type CutOff struct {
 }
 
 const (
-	beforeKeep = "refs/potluck/before-keep/"
-	beforeSaid = "The files before Potluck changed " // and the folder, in the message of that commit
+	beforeKeep = "refs/borderline/before-keep/"
+	beforeSaid = "The files before Border-line changed " // and the folder, in the message of that commit
 )
 
 // CutOffs returns the keeps, undos and hand-offs of a project that were cut

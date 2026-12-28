@@ -38,7 +38,14 @@ func (a *App) render() tea.View {
 	switch {
 	case a.w == 0:
 	case a.lay.small:
-		c.Text(1, 0, a.w-2, "Make this window larger", canvas.Style{Fg: t.Accent, Bold: true})
+		say := canvas.Line{{Text: "Make this window larger. Until then, keys, pastes and clicks do nothing, but Ctrl+C twice quits.", Style: canvas.Style{Fg: t.Accent, Bold: true}}}
+		rows := wrap(say, a.w-2, 0)
+		if a.flashText != "" { // what the next Ctrl+C would do comes first
+			rows = append(wrap(canvas.Line{{Text: a.flashText, Style: canvas.Style{Fg: t.Warn}}}, a.w-2, 0), rows...)
+		}
+		for y, l := range rows {
+			c.Line(1, y, a.w-2, l)
+		}
 	default:
 		a.drawHeader(c)
 		for _, p := range a.panes {
@@ -91,19 +98,19 @@ func (a *App) windowTitle() string {
 
 func (a *App) drawHeader(c *canvas.Canvas) {
 	t, r := a.theme, a.lay.header
-	bold := canvas.Style{Fg: t.Text, Bold: true}
+	name := canvas.Style{Fg: t.Accent, Bold: true}
 	muted := canvas.Style{Fg: t.Muted}
 	where := a.where()
 	if !a.lay.big {
 		x := r.X + 1
-		x += c.Text(x, r.Y, r.W, theme.ClayPotSmall+" ", canvas.Style{Fg: t.Accent})
-		x += c.Text(x, r.Y, r.W, brand.Title+"  ", bold)
+		x += c.Text(x, r.Y, r.W, theme.BorderPostSmall+" ", canvas.Style{Fg: t.Accent})
+		x += c.Text(x, r.Y, r.W, brand.Title+"  ", name)
 		c.Text(x, r.Y, r.X+r.W-x, canvas.Truncate(where, r.X+r.W-x), muted)
 		return
 	}
 	t.Mascot.Draw(c, r.X+2, r.Y+1, t.Bg, a.blink())
 	x, w := r.X+theme.MascotW+6, r.W-theme.MascotW-6
-	c.Text(x, r.Y+2, w, brand.Title, bold)
+	c.Text(x, r.Y+2, w, brand.Title, name)
 	line := greeting(time.Now()) + "."
 	if where != "" {
 		line += " " + where
@@ -175,8 +182,12 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 		st = canvas.Style{Fg: p.colors.warn, Bold: true}
 	}
 	name := c.Text(title.X, title.Y, title.W, k.Glyph+" "+k.Name, canvas.Style{Fg: k.Accent, Bold: true})
-	if n := canvas.Width(status); name+n+2 <= title.W {
-		c.Text(title.X+title.W-n, title.Y, n, status, st)
+	_, short, _ := strings.Cut(status, " · ") // the first part is only that it is ready
+	for _, s := range []string{status, short} {
+		if n := canvas.Width(s); name+n+2 <= title.W {
+			c.Text(title.X+title.W-n, title.Y, n, s, st)
+			break
+		}
 	}
 	if intro.H > 0 {
 		k.Mascot.Draw(c, intro.X, intro.Y, k.Bg, p.state == working && a.frame%30 == 0)
@@ -372,6 +383,9 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 	switch p.state {
 	case waiting:
 		head, text = "Making a copy of the project", "Each agent gets its own, so they can't overwrite each other."
+		if p.decides.open() {
+			head, text = "The settings of its tools have changed", "Answer the question about that first."
+		}
 	case held:
 		head, enter = "Not started yet", "Enter tries again and asks first"
 	case starting:
@@ -442,6 +456,9 @@ func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 				slices.Concat(own, dot, canvas.Line{{Text: plural(p.files, "file") + " to keep", Style: canvas.Style{Fg: p.look.Text}}}))
 		}
 		views = append(views, own, short)
+	}
+	if a.trust.Limited {
+		views = slices.Insert(views, 0, slices.Concat(views[0], canvas.Line{{Text: " · without the project's programs", Style: muted}}))
 	}
 	view, use := views[len(views)-1], canvas.Line(nil)
 fit:
@@ -713,7 +730,7 @@ func (a *App) reachHint() string {
 		out = append(out, "Goes to "+and(paneNames(to.sent)))
 	}
 	if len(to.paste) > 0 {
-		out = append(out, "Copied for you to paste into "+and(paneNames(to.paste)))
+		out = append(out, "Copied to paste into "+and(paneNames(to.paste)))
 	}
 	if len(to.not) > 0 {
 		out = append(out, "Not to "+and(paneNames(to.not)))

@@ -16,6 +16,9 @@ import (
 // on working, so there is no request that waits for the answer.
 const asyncAsk = "async question"
 
+// editAsk is the method of a question about an edit. It only names the step.
+const editAsk = "item/fileChange/requestApproval"
+
 // pending is something the person was asked and has not answered yet.
 type pending struct {
 	id     json.RawMessage
@@ -24,12 +27,21 @@ type pending struct {
 	items  []provider.QuestionItem // of an async question
 	noAll  bool                    // "for this session" is not a valid answer
 	onlyNo bool
+	about  step // what a question about an edit has shown
+	itemID string
+	// The person has stopped Codex since then.
+	stopped bool
 }
 
-func (s *Session) take(id string) (pending, bool) {
+// take returns a question that gets its answer. After a stop that can only be a
+// no. The question stays until Codex takes it back.
+func (s *Session) take(id string, no bool) (pending, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, ok := s.pending[id]
+	if p.stopped && !no {
+		return p, false
+	}
 	delete(s.pending, id)
 	return p, ok
 }
@@ -37,6 +49,7 @@ func (s *Session) take(id string) (pending, bool) {
 func (s *Session) keep(id string, p pending) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	p.stopped = p.stopped || s.halting
 	s.pending[id] = p
 }
 
@@ -44,8 +57,8 @@ func (s *Session) answer(id json.RawMessage, result any) error {
 	return s.p.Write(map[string]any{"id": id, "result": result})
 }
 
-// refuse answers a request that Potluck can't put before the person. Without
-// an answer Codex would wait for ever.
+// refuse answers a request that Border-line can't put before the person.
+// Without an answer Codex would wait for ever.
 func (s *Session) refuse(id json.RawMessage, code int, why string) {
 	_ = s.p.Write(map[string]any{"id": id, "error": map[string]any{"code": code, "message": why}})
 }
@@ -56,7 +69,7 @@ func (s *Session) notShown(what string) {
 
 // Approve answers an approval.
 func (s *Session) Approve(id string, d provider.Decision) error {
-	p, ok := s.take(id)
+	p, ok := s.take(id, d == provider.Deny)
 	if !ok {
 		return provider.ErrStale
 	}
@@ -91,7 +104,7 @@ func (s *Session) Approve(id string, d provider.Decision) error {
 
 // Reply answers questions by their id.
 func (s *Session) Reply(id string, answers map[string][]string) error {
-	p, ok := s.take(id)
+	p, ok := s.take(id, false)
 	if !ok {
 		return provider.ErrStale
 	}
@@ -198,9 +211,9 @@ func repeats(display, params json.RawMessage) bool {
 // told about what a yes would do.
 func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage) {
 	key := string(id)
-	if _, twice := s.take(key); twice {
+	if _, twice := s.take(key, true); twice {
 		// A yes to the one could count for the other, so both get a no.
-		const why = "Potluck got two requests with this id"
+		const why = "Border-line got two requests with this id"
 		s.refuse(id, -32600, why)
 		s.refuse(id, -32600, why)
 		s.p.Emit(provider.Closed{ID: key})
@@ -243,7 +256,7 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		} `json:"_meta"`
 	}
 	if json.Unmarshal(raw, &v) != nil {
-		s.refuse(id, -32602, "Potluck could not read this request")
+		s.refuse(id, -32602, "Border-line could not read this request")
 		s.notShown(method)
 		return
 	}
@@ -282,9 +295,9 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		}
 		if !slices.Contains([]string{"", "command", "humanCommand", "writeStdin"}, v.Kind) {
 			a.OnlyNo = true
-			why = append(why, "Potluck does not know this kind of request: "+v.Kind)
+			why = append(why, "Border-line does not know this kind of request: "+v.Kind)
 		}
-	case method == "item/fileChange/requestApproval":
+	case method == editAsk:
 		a.Question, a.Subject, a.Diff, a.Session = "Make these edits?", about.files, about.diff, "edits to these files"
 		if about.files == "" {
 			a.Subject, a.OnlyNo = "(Codex did not say which files)", true
@@ -327,7 +340,7 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		s.p.Emit(q)
 		return
 	default:
-		s.refuse(id, -32601, "Potluck does not support this request")
+		s.refuse(id, -32601, "Border-line does not support this request")
 		s.notShown(method)
 		return
 	}
@@ -338,7 +351,7 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		a.Session = ""
 	}
 	a.Reason = strings.Join(slices.DeleteFunc(why, func(l string) bool { return l == "" }), "\n")
-	s.keep(key, pending{id: id, method: method, perms: v.Perms, noAll: a.Session == "", onlyNo: a.OnlyNo})
+	s.keep(key, pending{id: id, method: method, perms: v.Perms, noAll: a.Session == "", onlyNo: a.OnlyNo, about: about, itemID: v.ItemID})
 	s.p.Emit(a)
 }
 

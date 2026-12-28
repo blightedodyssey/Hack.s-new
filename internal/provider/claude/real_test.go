@@ -40,6 +40,7 @@ type model struct {
 	mu    sync.Mutex
 	lines []line
 	last  string // the last request of the conversation
+	all   string // everything that was asked
 	asked int    // how many requests came, of any kind
 }
 
@@ -66,6 +67,7 @@ func (m *model) answer(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(b, &body)
 	m.mu.Lock()
 	m.asked++
+	m.all += string(b)
 	m.mu.Unlock()
 	fail := func(status int, kind string) {
 		w.Header().Set("Content-Type", "application/json")
@@ -142,11 +144,17 @@ func (m *model) answer(w http.ResponseWriter, r *http.Request) {
 
 // realClaude starts the real Claude Code with a model that this test plays. It
 // needs no account: the key is made up, and nothing goes to Anthropic. See
-// internal/agents/real_test.go for POTLUCK_REAL_TOOLS.
+// internal/agents/real_test.go for BORDERLINE_REAL_TOOLS.
 func realClaude(t *testing.T) (run, *model) {
-	dir := os.Getenv("POTLUCK_REAL_TOOLS")
+	t.Helper()
+	return realClaudeIn(t, t.TempDir(), false)
+}
+
+func realClaudeIn(t *testing.T, project string, limited bool) (run, *model) {
+	t.Helper()
+	dir := os.Getenv("BORDERLINE_REAL_TOOLS")
 	if dir == "" {
-		t.Skip("set POTLUCK_REAL_TOOLS to test against the real tools")
+		t.Skip("set BORDERLINE_REAL_TOOLS to test against the real tools")
 	}
 	path := "claude"
 	if dir != "PATH" {
@@ -158,7 +166,7 @@ func realClaude(t *testing.T) (run, *model) {
 	m := &model{}
 	m.Server = httptest.NewServer(http.HandlerFunc(m.answer))
 	t.Cleanup(m.Close)
-	home, project := t.TempDir(), t.TempDir()
+	home := t.TempDir()
 	for file, text := range map[string]string{
 		filepath.Join(home, ".claude.json"): `{"hasCompletedOnboarding":true}`,
 		filepath.Join(project, "notes.txt"): "one\n",
@@ -168,7 +176,7 @@ func realClaude(t *testing.T) (run, *model) {
 		}
 	}
 	// Nothing else of the person's surroundings gets in, above all no account.
-	return open(t, provider.Options{Command: path, Dir: project, Env: []string{
+	return open(t, provider.Options{Command: path, Dir: project, Limited: limited, Env: []string{
 		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + t.TempDir(), "IS_SANDBOX=1",
 		"ANTHROPIC_BASE_URL=" + m.URL, "ANTHROPIC_API_KEY=made-up-for-a-test",
 		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "DISABLE_AUTOUPDATER=1",
@@ -364,8 +372,8 @@ func TestRealStopEndsCommands(t *testing.T) {
 	}
 }
 
-// Claude Code alone would finish its turn when Potluck was killed.
-func TestRealKilledPotluck(t *testing.T) {
+// Claude Code alone would finish its turn when Border-line was killed.
+func TestRealKilledBorderline(t *testing.T) {
 	const command = "timeout 303.7 tail -f /dev/null"
 	testkit.Killed(t, command, func() {
 		r, m := realClaude(t)
@@ -441,7 +449,7 @@ func TestRealKilledInTheFirstTurn(t *testing.T) {
 		t.Errorf("%q, %+v", last(ev), end)
 	}
 	if m.heard("remember the plugh") == 0 {
-		t.Error("Claude forgot the first prompt")
+		t.Error("Claude Code forgot the first prompt")
 	}
 }
 
@@ -495,8 +503,8 @@ func TestRealFilesNamed(t *testing.T) {
 	}
 }
 
-// Claude can begin a plan by itself. In a plan, commands ask as they do outside
-// of one.
+// Claude Code can begin a plan by itself. In a plan, commands ask as they do
+// outside of one.
 func TestRealPlanAsks(t *testing.T) {
 	r, m := realClaude(t)
 	m.will(line{call: "EnterPlanMode", args: map[string]any{}}, bash("touch made"), line{text: "tried"})

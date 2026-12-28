@@ -1,5 +1,7 @@
 package worktree
 
+import "errors"
+
 // Kept is what a keep did.
 type Kept struct {
 	Tree  Tree  // the copy with its new starting point
@@ -11,15 +13,45 @@ type Kept struct {
 // the agent did after the change was read still counts as new. The error is
 // that of Put.
 //
+// allow gets what of the change is not in the project yet, as it is now, and with
+// an error of its nothing is written.
+//
 // The files move first. If the computer stops before the copy is marked, its
 // work counts as new, and nothing of it gets deleted.
-func (t Tree) Keep(c Change) (Kept, error) {
-	w, err := deliver(t.Root, c)
+//
+// Another copy can have some of this work too, see had.go.
+func (t Tree) Keep(c Change, allow func(Change) error) (Kept, error) {
+	r, err := open(t.Root)
 	if err != nil {
 		return Kept{Tree: t}, err
 	}
-	k := Kept{Files: w.files}
-	k.Tree, k.After = t.kept(c, w)
+	noting.Lock()
+	defer noting.Unlock()
+	now, err := t.counts(r)
+	if err != nil {
+		return Kept{Tree: t}, err
+	}
+	// What the project had of other agents' work can be out of it by now.
+	if now.Base != c.From {
+		return Kept{Tree: t}, errors.New("other changes were put into your folder or taken out meanwhile. Look at it again")
+	}
+	f, err := fit(t.Root, c)
+	if err == nil {
+		err = f.ask(allow)
+	}
+	if err != nil {
+		return Kept{Tree: t}, err
+	}
+	w, err := f.write()
+	if err != nil {
+		return Kept{Tree: t}, err
+	}
+	k := Kept{Tree: t, Files: w.files}
+	if now, err = now.kept(r, c, w); err != nil {
+		k.After = err
+		return k, nil
+	}
+	k.Tree = now
 	return k, nil
 }
 
@@ -28,12 +60,10 @@ func (t Tree) Keep(c Change) (Kept, error) {
 // from after it.
 const undoes = "The files before that: "
 
-func (t Tree) kept(c Change, w written) (Tree, error) {
-	r, err := open(t.Root)
-	if err != nil {
-		return t, err
-	}
-	msg, was := "Brought back to the project", ""
+const broughtBack = "Brought back to the project"
+
+func (t Tree) kept(r repo, c Change, w written) (Tree, error) {
+	msg, was := broughtBack, ""
 	if w.files > 0 {
 		then, err := r.commit(w.then, "The files after a keep")
 		if err != nil {
@@ -60,7 +90,15 @@ func (t Tree) kept(c Change, w written) (Tree, error) {
 	if err != nil {
 		return t, err
 	}
-	if _, err := r.do("", "update-ref", t.ref(), base); err != nil {
+	now, err := t.movesOn(r, w)
+	if err != nil {
+		return t, err
+	}
+	now[t.ref()] = base
+	if now[t.hadRef()], err = t.has(r, c.To); err != nil {
+		return t, err
+	}
+	if err := r.update(now); err != nil {
 		return t, err
 	}
 	t.Base = base

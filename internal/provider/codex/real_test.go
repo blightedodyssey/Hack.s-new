@@ -17,7 +17,7 @@ import (
 
 // These tests run the real Codex through the adapter, with a model that says
 // what the test wants. They need no account, and no prompt leaves this
-// computer. See internal/agents/real_test.go for POTLUCK_REAL_TOOLS.
+// computer. See internal/agents/real_test.go for BORDERLINE_REAL_TOOLS.
 
 // shell is the model running a command. Outside means that it asks to leave
 // Codex's sandbox for it.
@@ -87,7 +87,7 @@ func (r run) file(name string) string {
 	return string(b)
 }
 
-func TestRealKilledPotluck(t *testing.T) {
+func TestRealKilledBorderline(t *testing.T) {
 	testkit.Killed(t, "sleep 303.8", func() {
 		r := real(t, provider.Options{Mode: provider.Auto})
 		faketest.Next[provider.Ready](t, r)
