@@ -92,7 +92,11 @@ func window(t *testing.T, w, h, n int) *bench {
 		}
 		list = append(list, ag)
 	}
-	a, err := New(Options{Dir: t.TempDir(), Agents: list, Config: config.Default(agents.Rules()), Theme: theme.Warm()})
+	dir := filepath.Join(os.Getenv("HOME"), "project") // short on the screen, wherever the tests run
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(Options{Dir: dir, Agents: list, Config: config.Default(agents.Rules()), Theme: theme.Warm()})
 	if err != nil {
 		t.Fatal(err)
 	}
