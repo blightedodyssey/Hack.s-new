@@ -11,7 +11,7 @@ import (
 )
 
 // cutOffs says what is half changed in these folders of a project, or in all
-// of them, because harness ended in the middle of a keep or a hand-off.
+// of them, because harness ended in the middle of a keep, an undo or a hand-off.
 func cutOffs(root string, in ...string) string {
 	list, _ := worktree.CutOffs(root) // an error of git shows up elsewhere too
 	var say []string

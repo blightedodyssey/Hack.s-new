@@ -43,9 +43,12 @@ func (a *App) asked(p *pane, k *ask) tea.Cmd {
 	}
 	p.asks = append(p.asks, k)
 	p.scroll = 0
-	if !a.focused {
-		return ring()
+	why := "It asks for permission"
+	if k.question != nil {
+		why = "It has a question"
 	}
+	a.tell(p, true, "needs you", why)
+	p.newsAsks = true
 	return nil
 }
 

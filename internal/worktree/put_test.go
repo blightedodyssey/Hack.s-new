@@ -580,3 +580,54 @@ func TestPutThatCannotGoBack(t *testing.T) {
 		t.Error("the files are not where they should be")
 	}
 }
+
+// A filter of the project can keep a part of a file from git. Then git does
+// not know that the person changed it, and has no copy of it. So the file
+// stays, whether something goes in or out.
+func TestPutWhatGitDoesNotSee(t *testing.T) {
+	const code, result = "code 1\ncode 2\n", "OUT an hour of work\n"
+	start := func(t *testing.T) (string, Tree) {
+		root := project(t)
+		run(t, root, "config", "filter.strip.clean", "grep -v ^OUT || true")
+		// One that changes the file on both ways, and leaves nothing out.
+		run(t, root, "config", "filter.up.clean", "tr a-z A-Z")
+		run(t, root, "config", "filter.up.smudge", "tr A-Z a-z")
+		put(t, root, ".gitattributes", "*.nb filter=strip\n*.crlf filter=strip eol=crlf\n*.big filter=lfs\n*.off -filter\n*.up filter=up\n")
+		for _, name := range []string{"a.nb", "b.nb", "c.crlf", "d.off", "e.up"} {
+			put(t, root, name, code)
+		}
+		commitAll(t, root)
+		tr := create(t, root, "claude")
+		for _, name := range []string{"a.nb", "c.crlf", "d.off", "e.up", "new.nb"} {
+			put(t, tr.Path, name, code+"more\n")
+		}
+		return root, tr
+	}
+	t.Run("into the project", func(t *testing.T) {
+		root, tr := start(t)
+		put(t, root, "a.nb", "code 1\n"+result+"code 2\n")
+		before := files(t, root)
+		_, err := tr.Keep(changes(t, tr))
+		if err == nil || err.Error() != `a.nb holds more than git sees, because the filter "strip" of the project leaves something out. That would be lost` {
+			t.Errorf("%v", err)
+		}
+		same(t, "the project", before, files(t, root))
+		clean(t, root)
+	})
+	t.Run("out of it", func(t *testing.T) {
+		root, tr := start(t)
+		put(t, root, "b.nb", code+result) // is not part of this
+		kept := keep(t, tr)
+		put(t, root, "new.nb", code+result+"more\n")
+		before := files(t, root)
+		if _, err := last(t, kept).Undo(); err == nil || !strings.Contains(err.Error(), "new.nb holds more than git sees") {
+			t.Errorf("%v", err)
+		}
+		same(t, "the project", before, files(t, root))
+		put(t, root, "new.nb", code+"more\n")
+		undo(t, kept)
+		if exists(root, "new.nb") || get(t, root, "a.nb") != code || get(t, root, "e.up") != code || get(t, root, "b.nb") != code+result {
+			t.Errorf("%v", files(t, root))
+		}
+	})
+}

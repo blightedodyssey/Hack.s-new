@@ -57,7 +57,7 @@ type App struct {
 	edit    editor
 	begun   time.Time        // when the text in the prompt was begun
 	replyTo *ask             // what that text answers, or nil for a message
-	clock   func() time.Time // for what decides about answers, so tests can set it
+	clock   func() time.Time // for what tests have to set
 	after   func(time.Duration, func() tea.Msg) tea.Cmd
 	ctrlC   time.Time
 	dialog  *dialog
@@ -89,6 +89,7 @@ type (
 	tickMsg    struct{}
 	usageMsg   map[string]omarchy.Usage
 	othersMsg  struct{ p *pane }
+	awayMsg    struct{} // the person may be in another window from now on
 	restartMsg struct {
 		p   *pane
 		gen int
@@ -360,22 +361,27 @@ func (a *App) tickIfNeeded() tea.Cmd {
 // Update handles one message.
 func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := a.update(m)
+	news := a.sendNews()
 	if err := a.saver.failed(); err != nil {
 		a.flash("This session could not be saved: " + err.Error())
 	}
 	a.syncSecret()
 	a.relayout()
 	a.dirty = true
-	return a, tea.Batch(cmd, a.tickIfNeeded())
+	return a, tea.Batch(cmd, news, a.tickIfNeeded())
 }
 
 func (a *App) update(m tea.Msg) tea.Cmd {
+	switch m.(type) {
+	case tea.FocusMsg, tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg:
+		if !a.focused {
+			a.here()
+		}
+	}
 	switch m := m.(type) {
 	case tea.WindowSizeMsg:
 		a.w, a.h = m.Width, m.Height
 		a.sel = selection{}
-	case tea.FocusMsg:
-		a.setFocus(true, a.focus)
 	case tea.BlurMsg:
 		a.setFocus(false, a.focus)
 	case tea.KeyPressMsg:
@@ -407,6 +413,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.onFolders(m)
 	case usageMsg:
 		return a.onUsage(m)
+	case awayMsg:
+		a.setFocus(false, a.focus)
 	case restartMsg:
 		if m.gen == m.p.gen {
 			return a.start(m.p)
@@ -430,6 +438,12 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.onChanges(m)
 	case keptMsg:
 		return a.onKept(m)
+	case lastMsg:
+		a.onLast(m)
+	case undoneMsg:
+		return a.onUndone(m)
+	case toldMsg:
+		return a.onTold(m)
 	case giftMsg:
 		return a.onGift(m)
 	case countMsg:

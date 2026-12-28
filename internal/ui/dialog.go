@@ -211,15 +211,29 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 	if d.find != nil {
 		fixed += 2
 	}
-	itemH := func(ch choice) int {
-		if ch.about != "" {
-			return 2
+	number := func(i int) string {
+		if d.find == nil && i < 9 && len(d.items) > 1 {
+			return fmt.Sprintf("%d ", i+1)
 		}
-		return 1
+		return ""
 	}
+	// What is said about an item is never cut off, except in a list to search
+	// through, where it is a path.
+	about := func(i int) []canvas.Line {
+		w, line := inner-2-len(number(i)), canvas.Line{{Text: d.items[i].about, Style: muted}}
+		switch {
+		case line[0].Text == "":
+			return nil
+		case d.find != nil:
+			line[0].Text = canvas.Truncate(line[0].Text, w)
+			return []canvas.Line{line}
+		}
+		return wrap(line, w, 0)
+	}
+	itemH := func(i int) int { return 1 + len(about(i)) }
 	all := 0
-	for _, it := range d.items {
-		all += itemH(it)
+	for i := range d.items {
+		all += itemH(i)
 	}
 	room := c.H - 2 - fixed
 	listH := min(all, max(room/2, room-len(body)-1))
@@ -236,9 +250,11 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 	c.Text(x, y, inner, canvas.Truncate(d.title, inner), canvas.Style{Fg: t.Accent, Bg: t.BgHi, Bold: true})
 	if len(body) > d.bodyH && d.bodyH > 0 {
 		s := fmt.Sprintf("PgUp PgDn  %d of %d", min(d.scroll+d.bodyH, len(body)), len(body))
-		if canvas.Width(d.title)+canvas.Width(s)+2 < inner {
-			c.Text(x+inner-canvas.Width(s), y, inner, s, muted)
+		row := y
+		if canvas.Width(d.title)+canvas.Width(s)+2 >= inner {
+			row++ // the empty one below a long title
 		}
+		c.Text(x+inner-canvas.Width(s), row, inner, s, muted)
 	}
 	y += 2
 	var cur *tea.Cursor
@@ -268,7 +284,7 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 	for d.top < d.sel {
 		used := 0
 		for i := d.top; i <= d.sel; i++ {
-			used += itemH(d.items[i])
+			used += itemH(i)
 		}
 		if used <= listH {
 			break
@@ -283,16 +299,14 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 		if i == d.sel {
 			mark, st = "› ", canvas.Style{Fg: t.Accent, Bg: t.BgHi, Bold: true}
 		}
-		n := ""
-		if d.find == nil && i < 9 && len(d.items) > 1 {
-			n = fmt.Sprintf("%d ", i+1)
-		}
-		top := y
+		n, top := number(i), y
 		c.Text(x, y, inner, canvas.Truncate(mark+n+it.label, inner), st)
 		y++
-		if it.about != "" && y < end {
-			c.Text(x+2+len(n), y, inner-2-len(n), canvas.Truncate(it.about, inner-2-len(n)), muted)
-			y++
+		for _, l := range about(i) {
+			if y < end {
+				c.Line(x+2+len(n), y, inner-2-len(n), l)
+				y++
+			}
 		}
 		d.rows = append(d.rows, itemRow{canvas.Rect{X: r.X, Y: top, W: r.W, H: y - top}, i})
 	}

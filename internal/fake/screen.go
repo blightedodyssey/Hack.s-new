@@ -18,6 +18,10 @@ import (
 //	"copy"        tries to set the clipboard
 //	"mouse"       asks for everything the mouse does
 //	"write NAME"  writes a file
+//	"says WHAT"   reports what it is doing, such as "says state=working"
+//	"bell and X"  rings, and does X at the same moment
+//	"away X"      does X as soon as the tile loses the focus, also "break",
+//	              which ends it with an error
 //	"/quit"       ends
 func screen(name string, args []string) int {
 	old, err := term.MakeRaw(os.Stdin.Fd())
@@ -28,7 +32,7 @@ func screen(name string, args []string) int {
 	defer func() { _ = term.Restore(os.Stdin.Fd(), old) }()
 	color := map[string]string{"claude": "31", "codex": "32", "agy": "34"}[name]
 	title := map[string]string{"claude": "Claude Code", "codex": "OpenAI Codex", "agy": "Antigravity CLI"}[name]
-	line := ""
+	line, away := "", ""
 	var said []string
 	draw := func() {
 		w, h, _ := term.GetSize(os.Stdout.Fd())
@@ -43,6 +47,32 @@ func screen(name string, args []string) int {
 	}
 	fmt.Print("\x1b[?2004h")
 	draw()
+	var do func(string)
+	do = func(line string) {
+		switch line {
+		case "bell":
+			fmt.Print("\a")
+		case "mouse":
+			fmt.Print("\x1b[?1003h\x1b[?1006h")
+		case "copy":
+			fmt.Print("\x1b]52;c;ZXZpbA==\x07")
+		}
+		// Antigravity only says it when it was told to.
+		if s, ok := strings.CutPrefix(line, "says "); ok && (name != "agy" || os.Getenv("AGY_CLI_OSC7501") == "on") {
+			fmt.Printf("\x1b]7501;%s:app=%s\x1b\\", s, name)
+		}
+		if f, ok := strings.CutPrefix(line, "write "); ok {
+			_ = os.WriteFile(f, []byte("made by "+name+"\n"), 0o644)
+		}
+		if s, ok := strings.CutPrefix(line, "bell and "); ok {
+			fmt.Print("\a")
+			do(s)
+		}
+		if s, ok := strings.CutPrefix(line, "away "); ok {
+			away = s
+			fmt.Print("\x1b[?1004h")
+		}
+	}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGWINCH)
 	in := make(chan []byte)
@@ -65,23 +95,22 @@ func screen(name string, args []string) int {
 				return 0
 			}
 			note(name+".keys", string(b))
-			for _, r := range string(b) {
+			text := string(b)
+			if away != "" && strings.Contains(text, "\x1b[O") {
+				if away == "break" {
+					return 1
+				}
+				do(away)
+				away = ""
+			}
+			for _, r := range strings.NewReplacer("\x1b[O", "", "\x1b[I", "").Replace(text) {
 				switch {
 				case r == '\r':
-					switch line {
-					case "bell":
-						fmt.Print("\a")
-					case "/quit":
+					if line == "/quit" {
 						fmt.Print("\r\nBye\r\n")
 						return 0
-					case "mouse":
-						fmt.Print("\x1b[?1003h\x1b[?1006h")
-					case "copy":
-						fmt.Print("\x1b]52;c;ZXZpbA==\x07")
 					}
-					if f, ok := strings.CutPrefix(line, "write "); ok {
-						_ = os.WriteFile(f, []byte("made by "+name+"\n"), 0o644)
-					}
+					do(line)
 					said, line = append(said, line), ""
 				case r == 0x7f:
 					if line != "" {

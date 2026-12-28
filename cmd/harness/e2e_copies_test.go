@@ -114,6 +114,75 @@ func TestKeepTakesWhatWasShown(t *testing.T) {
 	}
 }
 
+// A keep can be taken back, while the agent goes on. What the person did in
+// the meantime stays.
+func TestUndo(t *testing.T) {
+	w := newWorld(t).project()
+	s := w.open(200, 50)
+	s.wait("ready", where)
+	s.leader("x")
+	s.wait("There is no change of Claude's that harness can take back out.")
+	s.Press("esc")
+	s.say("write new.txt")
+	s.wait("I wrote new.txt")
+	s.settled()
+	keep := func() {
+		s.leader("k")
+		s.wait("Put 1 file there")
+		s.answer("2")
+		s.wait("Put 1 file into ~/code/my-app, not committed. Ctrl+] x takes that back out.")
+	}
+	keep()
+	written := w.read(filepath.Join(w.app, "new.txt"))
+	w.put(filepath.Join(w.app, "notes.txt"), first+"my own line\n")
+	s.say("slow")
+	s.wait("Working on it.")
+	s.leader("x")
+	s.wait("Take Claude's last changes back out of ~/code/my-app?", "D new.txt", "You put them there 1 minute ago.")
+	s.answer("1")
+	s.gone("back out of ~/code/my-app?")
+	w.is("new.txt", written)
+	s.leader("x")
+	s.wait("Change 1 file back")
+	s.answer("2")
+	s.wait("Took Claude's last changes back out of ~/code/my-app, 1 file.")
+	if w.exists(filepath.Join(w.app, "new.txt")) || w.read(filepath.Join(w.copyOf("claude"), "new.txt")) != written {
+		t.Error("the file is not in the copy alone")
+	}
+	w.is("notes.txt", first+"my own line\n")
+	s.leader("x")
+	s.wait("There is no change of Claude's that harness can take back out.")
+	s.Press("esc")
+	s.leader("s")
+	s.settled()
+	s.wait("1 file not in your folder yet") // so it counts as new again
+
+	// Where the person changed the same, nothing is written.
+	keep()
+	w.put(filepath.Join(w.app, "new.txt"), "mine\n")
+	s.leader("x")
+	s.wait("Change 1 file back")
+	s.answer("2")
+	s.wait("Nothing was written. See Claude's tile.", "Otherwise edit the file")
+	w.is("new.txt", "mine\n")
+	w.put(filepath.Join(w.app, "new.txt"), written)
+	s.leader("u")
+	s.wait("can't take it out any more")
+	s.Press("esc")
+	s.leader("x")
+	s.wait("Change 1 file back")
+	s.answer("2")
+	s.wait("1 file not in your folder yet")
+	if end := s.quit(); !strings.Contains(end, "Claude has 1 changed file that you have not put into your folder") {
+		t.Errorf("%s", end)
+	}
+	s = w.run(200, 50, "resume")
+	s.wait("ready", "1 file not in your folder yet")
+	keep()
+	w.is("new.txt", written)
+	s.quit()
+}
+
 // When the person changed the same lines, nothing is written, and there are
 // two ways on that work.
 func TestKeepConflict(t *testing.T) {
@@ -322,7 +391,7 @@ func TestGitDoesNotAskInTheWindow(t *testing.T) {
 	w.git(w.app, "config", "filter.lfs.smudge", "sh "+ssh)
 	w.git(w.app, "config", "filter.lfs.required", "true")
 	s := w.open(200, 50, ".")
-	s.wait("Enter starts it anyway")
+	s.wait("Enter tries again and asks first")
 	s.leader("z")
 	s.wait("The copy could not be made: "+ssh, "Permission denied (publickey).")
 	if strings.Contains(w.output(), "Enter passphrase") {
@@ -367,15 +436,8 @@ func TestResumeWithoutCopies(t *testing.T) {
 func (w *world) wrapGit(line string) {
 	w.t.Helper()
 	dir := filepath.Join(w.home, "wrapped")
-	w.put(filepath.Join(dir, "git"), "#!/bin/sh\n"+line+"\nPATH=${PATH#*:} exec git \"$@\"\n")
-	if err := os.Chmod(filepath.Join(dir, "git"), 0o755); err != nil {
-		w.t.Fatal(err)
-	}
-	for i, e := range w.env {
-		if strings.HasPrefix(e, "PATH=") {
-			w.env[i] = "PATH=" + dir + ":" + e[5:]
-		}
-	}
+	w.program(filepath.Join(dir, "git"), line+"\nPATH=${PATH#*:} exec git \"$@\"")
+	w.first(dir)
 }
 
 // When there is no copy for one agent, the others work in theirs.
@@ -383,7 +445,7 @@ func TestOneCopyCannotBeMade(t *testing.T) {
 	w := newWorld(t).project()
 	w.wrapGit("case \"$*\" in *'worktree add'*/claude\\ /*) echo 'fatal: the disk is full' >&2; exit 128;; esac")
 	s := w.open(200, 50, ".")
-	s.wait("ready", "Enter starts it anyway")
+	s.wait("ready", "Enter tries again and asks first")
 	s.leader("2")
 	s.say("write b.txt")
 	s.wait("I wrote b.txt", "1 file not in your folder yet")
@@ -406,13 +468,10 @@ func TestFilesThatCannotBeDeleted(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(w.copyOf("claude"), "node_modules", "x"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	disks := filepath.Join(w.home, "disks")
-	w.put(disks, "#!/bin/sh\nfor d in $(find \"$HOME/.local/share/harness/worktrees\" -path '*/node_modules/x'); do mount -t tmpfs tmpfs \"$d\" || exit; done\nexec "+w.binary+" \"$@\"\n")
+	disks, all := filepath.Join(w.home, "disks"), "PATH='"+os.Getenv("PATH")+"' "
+	w.program(disks, "for d in $("+all+"find \"$HOME/.local/share/harness/worktrees\" -path '*/node_modules/x'); do "+all+"mount -t tmpfs tmpfs \"$d\" || exit; done\nexec "+w.binary+" \"$@\"")
 	w.binary = filepath.Join(w.home, "with-disks")
-	w.put(w.binary, "#!/bin/sh\nexec unshare --user --map-root-user --mount sh "+disks+" \"$@\"\n")
-	if err := os.Chmod(w.binary, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	w.program(w.binary, "exec \"$("+all+"command -v unshare)\" --user --map-root-user --mount "+disks+" \"$@\"")
 	if out := w.command("version"); !strings.HasPrefix(out, "harness") {
 		testkit.Skip(t, "this system does not allow a disk of one's own: %s", out)
 	}
@@ -432,7 +491,7 @@ func TestFilesThatCannotBeDeleted(t *testing.T) {
 	}
 	s = w.run(200, 50, "resume")
 	s.wait("ready", where)
-	s.never("Enter starts it anyway")
+	s.never("Enter tries again and asks first")
 	s.quit()
 	w.binary = binary
 	w.contains("clean without the disk", w.command("clean"), "Nothing is left over")

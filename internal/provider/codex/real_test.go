@@ -328,6 +328,27 @@ func TestRealPolicies(t *testing.T) {
 		}
 	})
 
+	t.Run("tells how full the conversation is", func(t *testing.T) {
+		r := start(t, provider.Options{Mode: provider.Ask})
+		_ = r.Send(plan(say{Text: "Done.", Used: 100000}))
+		c := faketest.Next[provider.Context](t, r)
+		if c.Used < 0.1 || c.Used > 0.9 {
+			t.Errorf("%+v", c)
+		}
+		r.end(t)
+		o := r.Session.o
+		o.Resume = r.ID()
+		r.Close()
+		s, err := Start(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		if again := faketest.Next[provider.Context](t, s); again != c {
+			t.Errorf("opened again it says %+v, and before that %+v", again, c)
+		}
+	})
+
 	t.Run("a refused sign-in", func(t *testing.T) {
 		r := start(t, provider.Options{Mode: provider.Ask})
 		_ = r.Send(plan(say{Text: "no", Fail: 401}))

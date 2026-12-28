@@ -3,6 +3,7 @@
 package omarchy
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -130,7 +131,7 @@ func MenuEdit() (*edit.Edit, error) {
 	}
 	entries, err := parseMenu(src)
 	if err != nil {
-		return nil, fmt.Errorf("%s can't be read as it is, so I left it alone: %w", path, err)
+		return nil, fmt.Errorf("%s can't be read as it is: %w", path, err)
 	}
 	if _, ok := entries[brand.Name]; ok {
 		return nil, nil
@@ -148,7 +149,7 @@ func MenuEdit() (*edit.Edit, error) {
 	out := head + "\n  // " + mark + "\n" + line + "\n" + src[end:]
 	got, err := parseMenu(out)
 	if err != nil || len(got) != len(entries)+1 {
-		return nil, fmt.Errorf("adding to %s would break it, so I left it alone", path)
+		return nil, fmt.Errorf("adding to %s would break it", path)
 	}
 	return &edit.Edit{Path: path, Added: "  // " + mark + "\n" + line, Result: []byte(out), Old: old}, nil
 }
@@ -244,8 +245,9 @@ func combo(l string) string {
 
 // Keybindings asks Omarchy for its shortcuts.
 func Keybindings() (string, error) {
-	out, err := exec.Command("omarchy", "menu", "keybindings", "--print").Output()
-	return string(out), err
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return output(ctx, "omarchy", "menu", "keybindings", "--print")
 }
 
 // BindingEdit adds the shortcut. It returns nil when one is already there.
@@ -261,7 +263,7 @@ func BindingEdit(taken string) (*edit.Edit, string, error) {
 		}
 	}
 	if ends(string(old)) {
-		return nil, "", fmt.Errorf("%s ends with a return, and Lua allows nothing after that, so I left it alone", path)
+		return nil, "", fmt.Errorf("%s ends with a return, and Lua allows nothing after that", path)
 	}
 	key := FreeShortcut(taken, string(old))
 	if key == "" {

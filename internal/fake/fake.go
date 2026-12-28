@@ -28,10 +28,12 @@
 //	               itself and works for 5s, or as long as "background 1m" says
 //	"helper"       a helper asks to run a command after the turn has ended
 //	"address"      an MCP server wants the person to open an address
+//	"wait FILE"    works until there is such a file
 //	"retry"        tries three times to reach a busy server, then answers
 //	"/compact"     shortens the conversation
 //	"/clear"       begins a new one
 //	"limits"       reports how much of the plan is used
+//	"full 87"      fills 87% of the conversation, "full unknown" can't tell
 //	"raw JSON"     sends the rest of the prompt as it is
 //
 // It keeps to its mode and to the rules it is given: a file command such as
@@ -55,12 +57,15 @@
 // Environment: FAKE_LOG is a folder where it writes down its arguments,
 // everything it was sent and, in the file "ran", every command that it would
 // have run. FAKE_SIGNED_OUT makes it start signed out until its sign-in command
-// has run. FAKE_SIGN_IN is how long that takes. The MCP server, mcp-server,
+// has run. FAKE_SIGN_IN is how long that takes. FAKE_NO_AUTO makes Claude refuse
+// auto mode, and FAKE_OLD makes it a version that does not say which one it is.
+// FAKE_VERSION is what it prints for --version. The MCP server, mcp-server,
 // keeps its notes in the file FAKE_NOTES, with the value of NOTES_KEY.
 package fake
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -129,6 +134,9 @@ func Main(args []string) int {
 	case has("mcp", "get"):
 		fmt.Println("No MCP server named that.")
 		return 1
+	case has("--version"):
+		fmt.Println(cmp.Or(os.Getenv("FAKE_VERSION"), map[string]string{"claude": "2.1.358 (Claude Code)", "codex": "codex-cli 0.180.0", "agy": "1.5.28"}[name]))
+		return 0
 	}
 	switch name {
 	case "claude":
@@ -163,6 +171,11 @@ func note(file, text string) {
 // ran notes a command at the moment when the real tool would run it.
 func ran(command string) { note("ran", command+"\n") }
 
+func there(file string) bool {
+	_, err := os.Stat(file)
+	return err == nil
+}
+
 func signedIn(name string) string {
 	dir := os.Getenv("FAKE_LOG")
 	if dir == "" {
@@ -175,8 +188,7 @@ func signedOut(name string) bool {
 	if os.Getenv("FAKE_SIGNED_OUT") == "" {
 		return false
 	}
-	_, err := os.Stat(signedIn(name))
-	return err != nil
+	return !there(signedIn(name))
 }
 
 // out writes lines of JSON from several goroutines.

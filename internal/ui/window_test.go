@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"image/color"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -335,7 +336,7 @@ func TestAKeepThatFailed(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := window(t, 200, 60, 1)
-			c.m.p, c.m.tree = b.panes[0], worktree.Tree{Root: "/r", Path: "/c"}
+			c.m.p, c.m.kept.Tree = b.panes[0], worktree.Tree{Root: "/r", Path: "/c"}
 			b.do(c.m)
 			b.shows(c.shows...)
 			for _, x := range c.hides {
@@ -774,6 +775,10 @@ func TestTheFirstChoiceDoesNoHarm(t *testing.T) {
 			b.keep(p)
 			b.do(changesMsg{d: b.dialog, p: p, change: worktree.Change{Files: []string{"A x"}}, missing: []string{"A x"}})
 		},
+		"undo": func() {
+			b.undo(p)
+			b.do(lastMsg{d: b.dialog, p: p, trees: []worktree.Tree{*p.tree}, last: worktree.Last{Change: worktree.Change{Files: []string{"D x"}}}})
+		},
 		"fresh": func() { b.fresh(p); b.do(lossMsg{d: b.dialog, p: p, loss: worktree.Loss{Files: []string{"A x"}}}) },
 		"quit":  func() { p.state = working; b.askQuit(); p.state = ready },
 		"auto":  func() { b.switchMode(p) },
@@ -790,16 +795,19 @@ func TestTheFirstChoiceDoesNoHarm(t *testing.T) {
 // what is typed meanwhile goes into it. What git says then opens nothing, and
 // an answer counts from a moment after the person could read it.
 func TestChoicesThatComeLate(t *testing.T) {
-	for key, choice := range map[string]string{"k": "2 Put 1 file there", "u": "2 Delete that and make a fresh copy"} {
+	for key, choice := range map[string]string{"k": "2 Put 1 file there", "x": "2 Change 1 file back", "u": "2 Delete that and make a fresh copy"} {
 		b := window(t, 120, 40, 1)
 		p := b.panes[0]
 		p.tree = &worktree.Tree{Root: "/r", Path: "/nowhere"}
 		git := func(d *dialog) tea.Msg {
 			files := []string{"A evil.sh"}
-			if key == "k" {
+			switch key {
+			case "k":
 				return changesMsg{d: d, p: p, tree: *p.tree, change: worktree.Change{Files: files}, missing: files}
+			case "x":
+				return lastMsg{d: d, p: p, trees: []worktree.Tree{*p.tree}, last: worktree.Last{Change: worktree.Change{Files: files}}}
 			}
-			return lossMsg{d, p, worktree.Loss{Files: files}, files}
+			return lossMsg{d: d, p: p, tree: *p.tree, loss: worktree.Loss{Files: files}, missing: files}
 		}
 		begin := func() *dialog {
 			b.keys("ctrl+]")
@@ -1483,7 +1491,7 @@ func TestReadingIsNotDisturbed(t *testing.T) {
 func TestLimits(t *testing.T) {
 	b := window(t, 120, 40, 1)
 	p := b.panes[0]
-	now := time.Now()
+	now := b.time
 	b.do(usageMsg{"claude": omarchy.Usage{At: now.Add(-14 * 24 * time.Hour), Stale: true, Windows: []provider.Window{
 		{Name: "5h", Used: 0.95, Resets: now.Add(-13 * 24 * time.Hour)}, {Name: "7d", Used: 0.8, Resets: now.Add(time.Hour)}}}})
 	b.hides("5h 95%")
@@ -1495,6 +1503,129 @@ func TestLimits(t *testing.T) {
 	b.shows("5h 10%") // an older record does not replace newer numbers
 	p.limits[0].Resets = now.Add(-time.Second)
 	b.hides("5h 10%")
+}
+
+// The line under a tile says how full the conversation is and how much of the
+// limits is used. The less room there is, the less it says, but never without
+// the mode.
+func TestUse(t *testing.T) {
+	noon := time.Date(2026, 5, 4, 12, 0, 0, 0, time.Local)
+	for _, c := range []struct {
+		at   time.Time
+		want string
+	}{
+		{noon.Add(3 * time.Hour), "15:00"}, {noon.Add(15 * time.Hour), "Tue 03:00"},
+		{noon.Add(5 * 24 * time.Hour), "Sat 12:00"}, {noon.Add(7 * 24 * time.Hour), "11 May"},
+	} {
+		if got := clockTime(c.at, noon); got != c.want {
+			t.Errorf("%s is %q, want %q", c.at, got, c.want)
+		}
+	}
+
+	b := window(t, 120, 40, 1)
+	b.time = noon
+	p := b.panes[0]
+	foot := func(w int) string {
+		c := canvas.New(w, 1, b.theme.Bg, b.theme.Text)
+		b.drawFoot(c, p, canvas.Rect{W: w, H: 1})
+		return strings.Join(strings.Fields(c.Plain(canvas.Rect{W: w, H: 1})), " ")
+	}
+	// is checks the line in tiles that get narrower and narrower.
+	is := func(widths map[int]string) {
+		t.Helper()
+		for w, want := range widths {
+			if got := foot(w); got != want {
+				t.Errorf("%d columns: %q\nwant %q", w, got, want)
+			}
+		}
+	}
+	is(map[int]string{110: "built-in view · asks first", 12: "asks first"}) // the tool has not said anything yet
+	b.event(0, provider.Status{Text: "It waits for the server"})
+	b.event(0, provider.Context{Used: 0.624})
+	if p.note == "" {
+		t.Error("the count took away what the tool waits for")
+	}
+	is(map[int]string{110: "built-in view · asks first context 62%", 30: "asks first context 62%", 12: "asks first"})
+	limits := []provider.Window{{Name: "5h", Used: 0.82, Resets: noon.Add(time.Hour)}, {Name: "7d", Used: 0.31, Resets: noon.Add(50 * time.Hour)}}
+	b.event(0, provider.Limits{Windows: limits})
+	is(map[int]string{
+		110: "built-in view · asks first context 62% · 5h 82%, resets 13:00 · 7d 31%, resets Wed 14:00",
+		80:  "built-in view · asks first context 62% · 5h 82%, resets 13:00 · 7d 31%",
+		60:  "asks first context 62% · 5h 82%, resets 13:00 · 7d 31%",
+		42:  "asks first context 62% · 5h 82% · 7d 31%",
+		32:  "asks first context 62% · 5h 82%",
+		30:  "asks first 5h 82% · 7d 31%",
+		20:  "asks first 5h 82%",
+		12:  "asks first",
+	})
+	// Old limits say how old they are, and are worth less than the count.
+	b.time = noon.Add(23 * time.Hour)
+	is(map[int]string{
+		110: "built-in view · asks first context 62% · 7d 31% (23 hours ago)",
+		46:  "built-in view · asks first context 62%",
+		36:  "asks first context 62%",
+		22:  "asks first",
+	})
+	p.context = nil
+	is(map[int]string{46: "asks first 7d 31% (23 hours ago)", 24: "asks first"})
+
+	// Nothing but this line says that a tool's own CLI was started in auto, or
+	// that there are files to keep. A time never takes their place.
+	b.time, p.cli, p.mode = noon, true, provider.Auto
+	is(map[int]string{
+		77: "its own CLI · started in auto 5h 82%, resets 13:00 · 7d 31%",
+		60: "its own CLI · started in auto 5h 82%, resets 13:00 · 7d 31%",
+		48: "its own CLI · started in auto 5h 82% · 7d 31%",
+		36: "started in auto 5h 82% · 7d 31%",
+		16: "started in auto",
+	})
+	p.files = 3
+	is(map[int]string{
+		120: "its own CLI · started in auto · 3 files not in your folder yet · Ctrl+] k 5h 82%, resets 13:00 · 7d 31%",
+		100: "its own CLI · started in auto · 3 files not in your folder yet · Ctrl+] k 5h 82% · 7d 31%",
+		66:  "its own CLI · started in auto · 3 files to keep 5h 82% · 7d 31%",
+		48:  "its own CLI · started in auto 5h 82% · 7d 31%",
+	})
+	// Nor does the age of old numbers.
+	b.time, p.mode = noon.Add(23*time.Hour), provider.Ask
+	is(map[int]string{
+		90: "its own CLI · 3 files not in your folder yet · Ctrl+] k 7d 31% (23 hours ago)",
+		70: "its own CLI · 3 files not in your folder yet · Ctrl+] k",
+		40: "its own CLI · 3 files to keep",
+		20: "its own CLI",
+	})
+}
+
+// The color goes by the number that is shown.
+func TestUseColors(t *testing.T) {
+	b := window(t, 120, 40, 1)
+	p := b.panes[0]
+	calm, warn, bad := p.look.Muted, p.colors.warn, p.colors.bad
+	for _, c := range []struct {
+		used           float64
+		context, limit color.Color
+	}{{0.744, calm, calm}, {0.746, calm, warn}, {0.794, calm, warn}, {0.796, warn, warn}, {0.894, warn, warn}, {0.896, warn, bad}} {
+		p.context = &provider.Context{Used: c.used}
+		p.limits, p.limitsAt = []provider.Window{{Name: "5h", Used: c.used}}, b.time
+		l := b.useLines(p)[0]
+		if l.Line[0].Style.Fg != c.context || l.Line[2].Style.Fg != c.limit {
+			t.Errorf("%v: %+v", c.used, l)
+		}
+	}
+}
+
+// What a conversation has used goes away with it, not when its tool has closed.
+func TestUseGoesWithTheConversation(t *testing.T) {
+	for _, key := range []string{"n", "v", "r"} {
+		b := window(t, 120, 40, 1)
+		b.event(0, provider.Context{Used: 0.62})
+		b.shows("context 62%")
+		b.keys("ctrl+]")
+		if _, cmd := b.Update(tea.KeyPressMsg{Code: rune(key[0]), Text: key}); cmd == nil {
+			t.Errorf("%s does nothing", key)
+		}
+		b.hides("context 62%")
+	}
 }
 
 func TestSendToAllSaysWhoGetsIt(t *testing.T) {
@@ -1832,7 +1963,7 @@ func TestAdviceBeforeAFreshCopy(t *testing.T) {
 		b := window(t, 160, 50, 1)
 		p := b.panes[0]
 		p.tree = &worktree.Tree{Root: "/r", Path: "/c"}
-		b.do(lossMsg{b.look(p, "Start again?"), p, c.loss, c.loss.Files})
+		b.do(lossMsg{d: b.look(p, "Start again?"), p: p, tree: *p.tree, loss: c.loss, missing: c.loss.Files})
 		b.shows(c.want...)
 		for _, x := range c.not {
 			b.hides(x)

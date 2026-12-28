@@ -58,12 +58,9 @@ func entry(s mcp.Server) json.RawMessage {
 
 // Shared is the change that makes Antigravity's file hold these servers, and
 // no others of harness's. It is nil if the file is right already. notes say
-// what is left out or left alone.
+// what is left out or left alone. Without anything of harness's to put in or
+// take out, the file is not even read, whatever is wrong with it.
 func Shared(want []mcp.Server) (e *edit.Edit, notes []string, err error) {
-	old, err := os.ReadFile(settings())
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, err
-	}
 	ours := map[string][]json.RawMessage{}
 	if b, err := os.ReadFile(record()); err == nil {
 		if err := json.Unmarshal(b, &ours); err != nil {
@@ -72,10 +69,6 @@ func Shared(want []mcp.Server) (e *edit.Edit, notes []string, err error) {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, err
 	}
-	now := old
-	if len(bytes.TrimSpace(now)) == 0 {
-		now = []byte("{}\n")
-	}
 	entries := map[string]json.RawMessage{}
 	for _, s := range want {
 		if len(s.Pass) > 0 || s.Bearer != "" {
@@ -83,6 +76,17 @@ func Shared(want []mcp.Server) (e *edit.Edit, notes []string, err error) {
 			continue
 		}
 		entries[s.Name] = entry(s)
+	}
+	if len(entries)+len(ours) == 0 {
+		return nil, notes, nil
+	}
+	old, err := os.ReadFile(settings())
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, notes, err
+	}
+	now := old
+	if len(bytes.TrimSpace(now)) == 0 {
+		now = []byte("{}\n")
 	}
 	doc, err := parse(now)
 	if err != nil {

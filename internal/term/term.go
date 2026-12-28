@@ -90,6 +90,7 @@ type Tile struct {
 	// Set from emulator callbacks, which run while its lock is held.
 	altScroll, syncing, bell atomic.Bool
 	bracketed                atomic.Bool
+	reports                  reports
 	mouse                    [4]atomic.Bool // modes 9, 1000, 1002, 1003
 
 	input   *inputQueue
@@ -164,6 +165,7 @@ func Start(o Options) (*Tile, error) {
 	}
 	noPictures(t.emu.Emulator)
 	shortRepeats(t.emu.Emulator)
+	t.emu.RegisterOscHandler(7501, t.reports.hear)
 	t.emu.SetCallbacks(cvt.Callbacks{
 		Bell:        func() { t.bell.Store(true) },
 		EnableMode:  func(m ansi.Mode) { t.mode(m, true) },

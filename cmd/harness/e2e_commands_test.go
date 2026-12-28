@@ -86,10 +86,7 @@ func TestDeadKeys(t *testing.T) {
 func TestLoginGoesOn(t *testing.T) {
 	w := newWorld(t, "FAKE_SIGNED_OUT=1").project()
 	bad := filepath.Join(w.home, "bad-claude")
-	w.put(bad, "#!/bin/sh\nexit 1\n")
-	if err := os.Chmod(bad, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	w.program(bad, "exit 1")
 	w.config("[tools.claude]\ncommand = \"" + bad + "\"\n[tools.antigravity]\ncommand = \"/nowhere/agy\"\n")
 	cmd := exec.Command(binary, "login")
 	cmd.Dir, cmd.Env = w.app, w.env

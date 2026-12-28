@@ -13,8 +13,9 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/config"
 )
 
-// CutOff is a keep or a hand-off that was stopped in the middle, by a crash, a
-// kill or a disk that failed. Some files are changed then, and others are not.
+// CutOff is a keep, an undo or a hand-off that was stopped in the middle, by a
+// crash, a kill or a disk that failed. Some files are changed then, and others
+// are not.
 type CutOff struct {
 	Dir string // the project or the copy it was writing into
 	Ref string // the commit with the files as they were, or "" when none was changed
@@ -28,8 +29,8 @@ const (
 	beforeSaid = "The files before harness changed " // and the folder, in the message of that commit
 )
 
-// CutOffs returns the keeps and hand-offs of a project that were cut off. One
-// that is running, also in another window, is not among them.
+// CutOffs returns the keeps, undos and hand-offs of a project that were cut
+// off. One that is running, also in another window, is not among them.
 func CutOffs(root string) ([]CutOff, error) {
 	r, err := open(root)
 	if err != nil {
@@ -91,7 +92,7 @@ func (r repo) stageOf(name, dir string) string {
 // In reports whether it is about this folder.
 func (c CutOff) In(dir string) bool { return sameCopy(c.Dir, dir) }
 
-// running reports whether a keep still holds its folder, see newSwap.
+// running reports whether its folder is still held, see newSwap.
 func (c CutOff) running() bool {
 	d, err := os.Open(c.stage)
 	if err != nil {
@@ -101,10 +102,11 @@ func (c CutOff) running() bool {
 	return errors.Is(syscall.Flock(int(d.Fd()), syscall.LOCK_SH|syscall.LOCK_NB), syscall.EWOULDBLOCK)
 }
 
-// Error says what happened, and how to get the files back.
+// Error says what happened, and how to get the files back. It does not say
+// which of the three it was, so it has to be true for all of them.
 func (c CutOff) Error() string {
-	return "Putting changes into " + config.Short(c.Dir) + " was cut off, so some files there may have changed and others not. " +
-		"This gets the files back as they were, and undoes what you changed there since. Run it in that folder:\n" +
+	return "Changing files in " + config.Short(c.Dir) + " was cut off, so some of them may have changed and others not. " +
+		"This gets the files back as they were just before that, and undoes what you changed there since. Run it in that folder:\n" +
 		"git restore --source=" + c.Ref + " --worktree -- ."
 }
 

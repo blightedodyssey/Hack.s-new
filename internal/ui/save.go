@@ -163,8 +163,9 @@ func (a *App) Close() []string {
 	a.ending.Wait()
 	// A tool may only just be starting, and files may still be on their way
 	// into a folder. What came of that matters for the copies.
+	var said []string
 	for _, m := range a.errands.finish() {
-		a.settle(m)
+		said = append(said, a.settle(m)...)
 	}
 	x := a.snapshot()
 	if x == nil {
@@ -183,7 +184,7 @@ func (a *App) Close() []string {
 		}
 	}
 	wg.Wait()
-	said := slices.DeleteFunc(left, func(s string) bool { return s == "" })
+	said = append(said, slices.DeleteFunc(left, func(s string) bool { return s == "" })...)
 
 	unused := len(a.others) == 0 && x.Draft == ""
 	var known []worktree.Tree
@@ -218,8 +219,12 @@ func (a *App) Abandon() {
 	}
 }
 
-// settle takes in the result of an errand after the window has closed.
-func (a *App) settle(m tea.Msg) {
+// settle takes in the result of an errand after the window has closed. It
+// returns what the person asked for and did not get, in lines.
+func (a *App) settle(m tea.Msg) []string {
+	failed := func(what, why, cut string) []string {
+		return strings.Split(strings.TrimSpace(what+" failed. "+why+"\n"+cut), "\n")
+	}
 	switch m := m.(type) {
 	case startedMsg:
 		if m.sess != nil {
@@ -230,9 +235,20 @@ func (a *App) settle(m tea.Msg) {
 			p.tree = &at.tree
 		}
 	case keptMsg:
-		if m.err == nil {
-			m.p.tree = &m.tree
+		m.p.moving = false
+		if m.err != nil {
+			m.p.fail(a.kept(m))
+			return failed("Putting "+m.p.Name+"'s changes into your folder", a.kept(m), m.cut)
 		}
+		m.p.tree = &m.kept.Tree
+		m.p.say(a.kept(m))
+	case undoneMsg:
+		set(m.spots, m.done.Trees, false)
+		if m.err != nil {
+			m.p.fail(m.said())
+			return failed("Taking "+m.p.Name+"'s last changes out of your folder", m.said(), m.cut)
+		}
+		m.p.say(m.said())
 	case freshMsg:
 		m.p.tree = &m.at.tree
 	case notGivenMsg:
@@ -240,6 +256,7 @@ func (a *App) settle(m tea.Msg) {
 	case noteMsg:
 		m.p.say(m.text)
 	}
+	return nil
 }
 
 // tidyUp removes the tile's copy, unless something would be lost with it.
