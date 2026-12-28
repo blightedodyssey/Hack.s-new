@@ -116,6 +116,7 @@ func (t Tree) Last(others ...Tree) (Last, error) {
 	if l.Steps, err = l.steps(r, before, after); err != nil {
 		return Last{}, err
 	}
+	l.Steps = slices.DeleteFunc(l.Steps, func(s Step) bool { return !slices.Contains(l.who, s.Was) })
 	if l.Newer, err = now.newer(r, k.id, l.paths()); err != nil {
 		return Last{}, err
 	}
@@ -133,13 +134,25 @@ func isConflict(err error) bool {
 // What comes back into it counts for every copy that once had it, and what goes
 // is new again. So nothing counts as in the project that is not there, whoever
 // had brought it. Only what the person took out by hand is not offered again.
+//
+// There are also steps for copies that nobody named, see others.
 func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
-	for i, t := range l.who {
+	who := slices.Clone(l.who)
+	others, err := l.who[0].others(r)
+	if err != nil {
+		return nil, err
+	}
+	for _, x := range others {
+		if !slices.ContainsFunc(who, func(t Tree) bool { return t.name() == x.name() }) {
+			who = append(who, x)
+		}
+	}
+	for i, t := range who {
 		now, err := t.counts(r)
 		if err != nil {
 			return nil, err
 		}
-		if i > 0 && (now.First == "" || now.First == now.Base || !t.Left()) {
+		if i > 0 && (now.First == "" || now.First == now.Base || t.Path != "" && !t.Left()) {
 			continue // nothing of it was kept, there is no telling, or it is gone for good
 		}
 		had, err := now.had(r)

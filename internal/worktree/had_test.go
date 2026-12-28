@@ -546,3 +546,28 @@ func TestWithoutSomeFiles(t *testing.T) {
 		t.Errorf("%v would be lost", l)
 	}
 }
+
+// An undo for one copy also counts for one that the window does not know of.
+func TestUndoForACopyThatNobodyNames(t *testing.T) {
+	t.Parallel()
+	root := project(t, "x", toNine)
+	a, b := create(t, root, "a"), create(t, root, "b")
+	line(t, a.Path, "x", "1", "one")
+	give(t, b, a)
+	line(t, b.Path, "x", "9", "nine")
+	give(t, a, b)
+	a = keep(t, a)
+	if l := b.Loss(); l.Any() {
+		t.Errorf("all of it is in the project, and yet: %v", l)
+	}
+	l := last(t, a)
+	if len(l.Steps) != 1 || l.Steps[0].Was != a {
+		t.Errorf("steps: %v", l.Steps)
+	}
+	if u, err := l.Undo(); err != nil || len(u.Trees) != 1 {
+		t.Fatal(u, err)
+	}
+	if l := b.Loss(); list(l.Files) != "M x" {
+		t.Errorf("it is in no project any more, and yet: %v", l)
+	}
+}

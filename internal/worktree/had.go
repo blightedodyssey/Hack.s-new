@@ -125,6 +125,28 @@ func (r repo) note(files, before string) (string, error) {
 	return r.commit(files, hadSaid+strconv.FormatInt(time.Now().UnixNano(), 10), before)
 }
 
+// others returns the other copies of the session, as git knows them, without their
+// folders. A window can know less of them, for example when it does not trust what
+// its session file says about one.
+func (t Tree) others(r repo) (list []Tree, err error) {
+	session, _, _ := strings.Cut(t.name(), "/")
+	out, err := r.ask("for-each-ref", "--format=%(refname)", hadRefs+session+"/")
+	for ref := range strings.FieldsSeq(out) {
+		x := Tree{Root: t.Root, Branch: "/" + strings.TrimPrefix(ref, hadRefs)}
+		if x.name() == t.name() {
+			continue
+		}
+		if x, err = x.counts(r); err != nil {
+			return nil, err
+		}
+		if x.Base != "" {
+			x.First = r.first(x.Base)
+			list = append(list, x)
+		}
+	}
+	return list, err
+}
+
 // movesOn finds the starting points that move on after a keep of this copy. The
 // project has more now of what the other copies of the session had, also those
 // whose folder is gone.
@@ -132,23 +154,12 @@ func (r repo) note(files, before string) (string, error) {
 // Only what the keep has changed there counts. What the person changes by hand
 // must not lead to a change that nobody made.
 func (t Tree) movesOn(r repo, w written) (refs, error) {
-	session, _, _ := strings.Cut(t.name(), "/")
-	out, err := r.ask("for-each-ref", "--format=%(refname)", hadRefs+session+"/")
+	others, err := t.others(r)
 	if err != nil {
 		return nil, err
 	}
 	now := refs{}
-	for ref := range strings.FieldsSeq(out) {
-		x := Tree{Branch: "/" + strings.TrimPrefix(ref, hadRefs)}
-		if x.name() == t.name() {
-			continue
-		}
-		if x, err = x.counts(r); err != nil {
-			return nil, err
-		}
-		if x.Base == "" {
-			continue
-		}
+	for _, x := range others {
 		had, err := x.had(r)
 		if err != nil {
 			return nil, err

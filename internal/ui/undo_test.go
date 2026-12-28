@@ -511,6 +511,9 @@ func TestQuestionsInASmallWindow(t *testing.T) {
 					t.Errorf("%v: %q is cut off:\n%s", size, x, b.screen())
 				}
 			}
+			for i := 0; i < 50 && !b.dialog.gate.Seen(); i++ { // a yes counts only then
+				b.do(tea.KeyPressMsg{Code: tea.KeyPgDown})
+			}
 			b.agree()
 		}
 		if b.has("filea") {
