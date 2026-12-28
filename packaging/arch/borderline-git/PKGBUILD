@@ -10,7 +10,6 @@ pkgrel=1
 pkgdesc='Claude Code, Codex and Antigravity side by side in one terminal window'
 arch=('x86_64')
 url="https://github.com/blightedodyssey/$_repo"
-# Not to be uploaded before the project has its LICENSE file.
 license=('Apache-2.0')
 depends=('glibc' 'git>=2.40')
 # makepkg wants to see git here without a version, because the source is in git.
@@ -79,12 +78,5 @@ package() {
   install -Dm644 packaging/arch/completions/borderline.fish "$pkgdir/usr/share/fish/vendor_completions.d/borderline.fish"
   install -Dm644 README.md -t "$pkgdir/usr/share/doc/borderline"
   install -Dm644 docs/{settings,sharing,architecture,adding-an-agent}.md -t "$pkgdir/usr/share/doc/borderline/docs"
-  # What belongs to the licences of the program and of the modules in it, as
-  # soon as the project has these files.
-  local f
-  for f in NOTICE THIRD-PARTY-NOTICES.txt; do
-    if [[ -f $f ]]; then
-      install -Dm644 "$f" -t "$pkgdir/usr/share/licenses/$pkgname"
-    fi
-  done
+  install -Dm644 NOTICE THIRD-PARTY-NOTICES.txt -t "$pkgdir/usr/share/licenses/$pkgname"
 }
