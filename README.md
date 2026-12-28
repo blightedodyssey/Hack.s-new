@@ -53,7 +53,7 @@ If something does not work, `potluck status` shows the same check, with what to 
 | `potluck login`, `logout` | Sign in and out with the official tools |
 | `potluck skills` | List the skills all agents share. `skills starter` adds three to begin with, `skills add FOLDER` and `skills remove NAME` do the rest |
 | `potluck mcp` | List the MCP servers all agents share, and where they are on. `mcp add NAME` shares one in this project, and `mcp on`, `off`, `remove` and `login` do the rest |
-| `potluck clean` | Remove copies that are left over, and what is left when changing files in a folder was cut off. End programs that a killed Potluck left behind. Asks before it deletes work or something it can't check, and leaves open windows alone |
+| `potluck clean` | Remove copies that are left over, and what is left when changing files in a folder was cut off. End programs that were left behind when Potluck was killed. Asks before it deletes work or something it can't check, and leaves open windows alone |
 
 Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.md](docs/settings.md).
 

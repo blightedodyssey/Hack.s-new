@@ -8,7 +8,7 @@ This is enough for any tool that runs in a terminal.
    - `Key`, `Name`, `Command`, `Args` and `Missing` are needed. Leave `Start` and `Modes` out.
    - `APIKeys` are the variables that would make the tool bill an API or cloud account. Look them up in its documentation. Nothing can check this list for you, and as long as one is missing, the promise that nobody is billed by surprise does not hold.
    - `Tested` are the versions you tried Potluck with. `potluck status` then asks the tool for its own with `--version`, and tells people when theirs is older. Leave it out until you have tried the real tool.
-   - `Default: true` opens its tile for everyone who has no `tiles` in the settings. Without it, `Potluck <key>` or `tiles` opens it.
+   - `Default: true` opens its tile for everyone who has no `tiles` in the settings. Without it, `potluck <key>` or `tiles` opens it.
    - If the tool can hand its work to a background service that all its windows share, turn that off in `Args`, or with a variable in `Always`, which every start of a tool gets. Otherwise closing a tile can end work in other windows.
    - `Inside` are the variables that the tool sets for the commands it starts, so that another one of it knows where it runs. Potluck removes them, because it can be started from such a command too.
    - If the tool can say how it is doing with OSC 7501, its tile shows that. Should it need a variable to do so, put it in `Env`, which only its own screen gets.
@@ -23,7 +23,7 @@ This is enough for any tool that runs in a terminal.
 3. Teach the stand-in to play it: its command in `Names` in `internal/fake/faketest/faketest.go`, and a color and a title in `internal/fake/screen.go`. If signing in works with other words than `login`, `login status` and `logout`, with or without `auth` before them, add them to `Main` in `internal/fake/fake.go`.
 4. Name it where people read: `usage` and the first comment in `cmd/potluck/main.go`, `README.md`, and the example in `docs/settings.md`. `internal/config/sample.toml` holds the same example with every setting switched off. `TestSample` compares the two, and has a list of the agents that needs the new one.
 
-It is now a tile, a command (`Potluck <key>`), and a `[tools.<key>]` table in the settings. "Send to all" and hand-over use the clipboard for it.
+It is now a tile, a command (`potluck <key>`), and a `[tools.<key>]` table in the settings. "Send to all" and hand-over use the clipboard for it.
 
 ## With a built-in view
 

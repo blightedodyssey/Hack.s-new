@@ -85,6 +85,8 @@ func TestSaveAndLoad(t *testing.T) {
 
 // A session that was saved by an earlier Potluck opens with all it holds. The
 // files stay as they are when the format changes, and the new version gets one.
+// They say potluck where they once had the old name of the program. Nothing looks
+// for sessions under that.
 func TestVersions(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	const id, root = "20261227-120000-abcd", "/home/me/code/my-app"

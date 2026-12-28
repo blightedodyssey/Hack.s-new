@@ -29,7 +29,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
-const usage = `%[1]s shows Claude, ChatGPT and Antigravity side by side.
+const usage = `%[3]s shows Claude, ChatGPT and Antigravity side by side.
 
   %[1]s [folder]              open the tiles in a folder (default: this one)
                                 In a git project each agent gets its own copy
@@ -45,7 +45,7 @@ const usage = `%[1]s shows Claude, ChatGPT and Antigravity side by side.
                                 and what to do about the rest
 
   %[1]s skills                list the skills all agents share
-  %[1]s skills starter        add those that come with %[1]s
+  %[1]s skills starter        add those that come with %[3]s
   %[1]s skills add <folder>   share a skill; skills remove <name>
   %[1]s mcp                   list the MCP servers all agents share
   %[1]s mcp add <name> -- <command>, or an https address
@@ -57,7 +57,7 @@ const usage = `%[1]s shows Claude, ChatGPT and Antigravity side by side.
   %[1]s clean                 remove copies of projects that are left over,
                                 after asking about each one that holds work
                                 or can't be checked
-  %[1]s setup                 get ready step by step: sign in, add %[1]s to
+  %[1]s setup                 get ready step by step: sign in, add %[3]s to
                                 the Omarchy menu, set a shortcut, make a
                                 settings file. Asks before each step
   %[1]s setup --undo          take the menu entry and the shortcut out again
@@ -104,7 +104,7 @@ func run(args []string) error {
 	}
 	// These need no settings, so they work when the settings are broken.
 	if first == "help" || slices.Contains(ours, "--help") || slices.Contains(ours, "-h") {
-		say(os.Stdout, usage, brand.Name, config.Short(config.Path()))
+		say(os.Stdout, usage, brand.Name, config.Short(config.Path()), brand.Title)
 		return nil
 	}
 	undo := slices.Equal(args, []string{"setup", "--undo"})
