@@ -11,6 +11,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
+	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
@@ -37,6 +38,7 @@ type giftMsg struct {
 	placed bool
 	why    string     // when the files are not in the other agent's copy
 	tools  []toolFile // files among them that need a yes of their own first
+	patch  []byte     // what changes in these
 	err    error
 }
 
@@ -120,7 +122,10 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 			return m
 		}
 		m.gift = g
-		if m.tools, m.err = toolFiles(g.change.Change, into, g.sub); m.err != nil || len(m.tools) > 0 {
+		if m.tools, m.err = toolFiles(g.change.Change, into, g.sub); m.err == nil {
+			m.patch, m.err = linesOf(g.change.Change, m.tools)
+		}
+		if m.err != nil || len(m.tools) > 0 {
 			return m
 		}
 		return place(m)
@@ -147,7 +152,7 @@ func (a *App) wrap(to *pane, f func(place func(giftMsg) giftMsg) tea.Msg) tea.Cm
 			if cli {
 				m.placed, m.why, m.err = g.place(dst, a.putIn)
 				if u, ok := errors.AsType[unasked](m.err); ok {
-					m.tools, m.err = u.files, nil
+					m.tools, m.patch, m.err = u.files, u.patch, nil
 				} else if m.err == nil {
 					m.text = g.words(m.placed)
 				}
@@ -197,11 +202,16 @@ func (a *App) askTools(m giftMsg) tea.Cmd {
 		a.flash("Some files of " + g.name + "'s work were left out. Hand it over again to see them.")
 		return on(false)
 	}
+	rest := "The files are in " + g.name + "'s copy."
+	if t := a.panes[g.from].tree; t != nil {
+		rest = "The files are in " + textsafe.Line(config.Short(t.Path)) + "."
+	}
 	a.open(&dialog{
 		title: g.name + "'s work changes what a tool runs",
 		body: func(w int) []canvas.Line {
 			out := append(a.para(byItself)(w), nil)
-			return append(out, a.aboutTools(m.tools)(w)...)
+			out = append(append(out, a.aboutTools(m.tools)(w)...), nil)
+			return append(out, patchRows(string(m.patch), w, maxPatch, rest, a.colors())...)
 		},
 		items: []choice{
 			{label: "Leave " + these(len(names)) + " out", about: "The rest goes to " + to.Name + "."},
@@ -247,7 +257,11 @@ func (g *gift) asked(c worktree.Change, into string) error {
 	}
 	files = slices.DeleteFunc(files, func(f toolFile) bool { return g.yes[f.name] == f.version })
 	if len(files) > 0 {
-		return unasked{files}
+		patch, err := linesOf(c, files)
+		if err != nil {
+			return err
+		}
+		return unasked{files, patch}
 	}
 	return nil
 }

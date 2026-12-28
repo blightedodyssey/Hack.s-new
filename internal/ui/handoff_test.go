@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
@@ -511,6 +513,48 @@ func TestToolFilesThatTheBoxDidNotName(t *testing.T) {
 			b.keys("2", "enter")
 			if after, _ := os.ReadFile(filepath.Join(b.dir, "run.sh")); string(after) == string(before) {
 				t.Error("it does not go there with a yes either")
+			}
+		})
+	}
+}
+
+// The person sees what changes in the files they say yes to, all of it, and of no
+// others.
+func TestTheLinesOfToolFiles(t *testing.T) {
+	for name, late := range map[string]bool{"when it is handed over": false, "when it is sent": true} {
+		t.Run(name, func(t *testing.T) {
+			b := copies(t, 160, 40, 2)
+			from, to := b.panes[0], b.panes[1]
+			settings := func() {
+				if err := os.Mkdir(filepath.Join(to.tree.Path, ".claude"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				b.put(to.tree.Path, ".claude/settings.json", runsIt)
+			}
+			b.put(from.tree.Path, "run.sh", "the first\n"+strings.Repeat("echo\n", 100)+"the last\n")
+			b.put(from.tree.Path, "own", "something else\n")
+			if !late {
+				settings()
+			}
+			if b.hand(0, "1"); late {
+				b.shows("Claude's work, 2 files")
+				settings()
+				b.write("go on")
+				b.keys("enter")
+			}
+			b.shows("Claude's work changes what a tool runs", "new file: run.sh", "+the first")
+			b.hides("something else")
+			b.later(answer.Pause)
+			b.keys("2", "enter")
+			b.shows(unread)
+			for range 20 {
+				b.do(tea.KeyPressMsg{Code: tea.KeyPgDown})
+			}
+			b.shows("+the last")
+			b.later(answer.Pause)
+			b.keys("enter")
+			if b.dialog != nil {
+				t.Error("it does not count after all of it was shown")
 			}
 		})
 	}

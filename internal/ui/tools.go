@@ -232,10 +232,22 @@ func (p *pane) startsIn() string {
 }
 
 // unasked says that nobody has said yes to these files yet.
-type unasked struct{ files []toolFile }
+type unasked struct {
+	files []toolFile
+	patch []byte // what changes in them
+}
 
 func (unasked) Error() string {
 	return "it has files that set up a tool, and you decide about these first"
+}
+
+// linesOf is what a change does in these files.
+func linesOf(c worktree.Change, files []toolFile) ([]byte, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	c, err := c.Only(toolNames(files))
+	return c.Patch, err
 }
 
 // onlyAsked is for changes to the person's folder: what sets up a tool there now

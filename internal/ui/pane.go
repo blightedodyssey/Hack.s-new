@@ -851,7 +851,7 @@ func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 	}
 	a.save()
 	if ok && p.gift != nil && p.gift == m.m.gift {
-		return tea.Batch(a.count(p), a.askTools(giftMsg{to: p, wait: p.gift, gift: *p.gift, tools: ask.files}))
+		return tea.Batch(a.count(p), a.askTools(giftMsg{to: p, wait: p.gift, gift: *p.gift, tools: ask.files, patch: ask.patch}))
 	}
 	return a.count(p)
 }

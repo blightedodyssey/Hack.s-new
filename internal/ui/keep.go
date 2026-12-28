@@ -234,8 +234,13 @@ type listing struct {
 // file of a hundred thousand lines.
 const maxPatch = 3000
 
+// colors are for the lines of a change in a dialog.
+func (a *App) colors() palette {
+	return palette{a.theme.Text, a.theme.Muted, a.theme.Accent, a.theme.Muted, a.theme.Good, a.theme.Bad, a.theme.Warn}
+}
+
 func (a *App) listed(l listing) func(w int) []canvas.Line {
-	pal := palette{a.theme.Text, a.theme.Muted, a.theme.Accent, a.theme.Muted, a.theme.Good, a.theme.Bad, a.theme.Warn}
+	pal := a.colors()
 	return func(w int) []canvas.Line {
 		var out []canvas.Line
 		if l.cut != "" {
