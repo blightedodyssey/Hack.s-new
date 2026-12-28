@@ -75,6 +75,12 @@ type Agent struct {
 	// gets them, unless use_api_keys is set. Variables that only change where
 	// its traffic goes, such as ANTHROPIC_BASE_URL, are passed on.
 	APIKeys []string
+	// Env are variables that the tool needs in a tile. All tools get them,
+	// because one agent can start the tool of another.
+	Env []string
+	// Inside are the variables by which the tool knows that one of its own
+	// sessions started it. In a tile that is not true, so no tool gets them.
+	Inside []string
 	// Missing tells the person how to install the tool.
 	Missing string
 	// Usage is Omarchy's name for this agent in its usage records.
@@ -104,6 +110,11 @@ var All = []Agent{
 		Gone: "No conversation found",
 		APIKeys: []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
 			"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"},
+		// It can move a conversation to a background service that all its
+		// windows share. That would go on unseen in a tile's copy, or stop the
+		// other windows when the tile closes.
+		Env:     []string{"CLAUDE_CODE_DISABLE_AGENT_VIEW=1"},
+		Inside:  []string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SSE_PORT"},
 		Missing: "Install Claude Code from the Omarchy menu: Install > AI > CLI.",
 	},
 	{
@@ -173,17 +184,15 @@ func Find(name string) (Agent, bool) {
 // are left out unless keepKeys is set, so nobody is billed by surprise: one
 // agent can start the tool of another. removed lists them by name.
 func Env(keepKeys bool) (env, removed []string) {
-	var keys []string
+	var keys, inside, more []string
 	for _, a := range All {
 		if !keepKeys {
 			keys = append(keys, a.APIKeys...)
 		}
+		inside, more = append(inside, a.Inside...), append(more, a.Env...)
 	}
-	env, removed = provider.EnvWithout(keys)
-	// Claude Code can move a conversation to a background service that all
-	// its windows share. That would go on unseen in a tile's copy, or stop
-	// the other windows when the tile closes.
-	return append(env, "CLAUDE_CODE_DISABLE_AGENT_VIEW=1"), removed
+	env, removed = provider.EnvWithout(keys, inside)
+	return append(env, more...), removed
 }
 
 // Rules are the settings each agent allows.

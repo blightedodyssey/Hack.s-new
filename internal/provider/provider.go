@@ -254,12 +254,10 @@ type Options struct {
 	Servers []mcp.Server
 }
 
-// outer describes the terminal harness itself runs in, or an agent it was
-// started from. Neither is true for a tool inside a tile.
+// outer describes the terminal harness itself runs in. A tile is another one.
 func outer(k string) bool {
 	switch k {
-	case "TMUX", "TMUX_PANE", "STY", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "WINDOWID", "COLUMNS", "LINES",
-		"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SSE_PORT", "OSC7577_TOKEN":
+	case "TMUX", "TMUX_PANE", "STY", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "WINDOWID", "COLUMNS", "LINES", "OSC7577_TOKEN":
 		return true
 	}
 	for _, p := range []string{"ALACRITTY_", "KITTY_", "GHOSTTY_", "WEZTERM_", "VTE_"} {
@@ -271,15 +269,15 @@ func outer(k string) bool {
 }
 
 // EnvWithout is the environment for an official tool, without the variables
-// named in keys. removed lists those of them that were set, by name only. Use
-// agents.Env, which knows the keys of every agent.
-func EnvWithout(keys []string) (env, removed []string) {
+// named in keys and in others. removed lists the keys that were set, by name
+// only. Use agents.Env, which knows the variables of every agent.
+func EnvWithout(keys, others []string) (env, removed []string) {
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		switch {
 		case slices.Contains(keys, k):
 			removed = append(removed, k)
-		case outer(k), k == "TERM", k == "COLORTERM":
+		case slices.Contains(others, k), outer(k), k == "TERM", k == "COLORTERM":
 		default:
 			env = append(env, kv)
 		}

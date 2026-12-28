@@ -21,7 +21,7 @@ func TestEnv(t *testing.T) {
 	t.Setenv("CLAUDECODE", "1")
 	t.Setenv("TERM", "alacritty")
 	t.Setenv("MY_SETTING", "kept")
-	env, removed := EnvWithout([]string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "NOT_SET"})
+	env, removed := EnvWithout([]string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "NOT_SET"}, []string{"CLAUDECODE"})
 	all := strings.Join(env, "\n")
 	for _, no := range []string{"secret-value", "ALACRITTY", "CLAUDECODE", "TERM=alacritty"} {
 		if strings.Contains(all, no) {
@@ -34,7 +34,7 @@ func TestEnv(t *testing.T) {
 	if slices.Sort(removed); !slices.Equal(removed, []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY"}) {
 		t.Errorf("%v", removed)
 	}
-	if env, _ = EnvWithout(nil); !slices.Contains(env, "OPENAI_API_KEY=secret-value") {
+	if env, _ = EnvWithout(nil, nil); !slices.Contains(env, "OPENAI_API_KEY=secret-value") {
 		t.Error("use_api_keys did not keep the key")
 	}
 }

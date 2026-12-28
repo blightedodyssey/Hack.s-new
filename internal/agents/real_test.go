@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -42,15 +41,16 @@ func realTool(t *testing.T, name string) (path string) {
 	return path
 }
 
-// newHome is an empty home folder and the environment for it. No key and no
-// sign-in of the person gets into it, and no setting of the tools either,
-// because those change what the tools do.
+// newHome is an empty home folder and the environment for it. Nothing else of
+// the person's surroundings gets in: no key, no sign-in and no setting of a
+// tool, whatever its name is.
 func newHome(t *testing.T) (home string, env []string) {
 	home = t.TempDir()
-	env, _ = Env(false)
-	given, theirs := os.Environ(), regexp.MustCompile(`^(CLAUDE|ANTHROPIC|CODEX|OPENAI)`)
-	env = slices.DeleteFunc(env, func(kv string) bool { return theirs.MatchString(kv) && slices.Contains(given, kv) })
-	return home, append(env, "HOME="+home, "CODEX_HOME="+home, "CLAUDE_CONFIG_DIR="+home)
+	env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "TMPDIR=" + os.TempDir(), "LANG=C.UTF-8", "TERM=xterm-256color"}
+	for _, a := range All {
+		env = append(env, a.Env...)
+	}
+	return home, env
 }
 
 // real runs a tool until it ends and returns what it said.
@@ -62,6 +62,17 @@ func real(t *testing.T, name string) func(args ...string) (string, error) {
 		cmd.Dir, cmd.Env = home, env
 		out, err := cmd.CombinedOutput()
 		return string(out), err
+	}
+}
+
+// The tests with the real tools must never reach an account.
+func TestNewHomeIsEmpty(t *testing.T) {
+	t.Setenv("ANOTHER_TOOLS_KEY", "secret-value")
+	t.Setenv("XDG_CONFIG_HOME", "/home/person/.config")
+	if _, env := newHome(t); slices.ContainsFunc(env, func(kv string) bool {
+		return strings.HasPrefix(kv, "ANOTHER") || strings.HasPrefix(kv, "XDG_")
+	}) {
+		t.Errorf("the tools would get %q", env)
 	}
 }
 
@@ -161,10 +172,14 @@ func TestRealToolsSayAConversationIsGone(t *testing.T) {
 			// is reachable, and none is asked.
 			for name, text := range map[string]string{
 				".claude.json": fmt.Sprintf(`{"hasCompletedOnboarding":true,"theme":"dark","projects":{%q:{"hasTrustDialogAccepted":true}}}`, dir),
-				"config.toml": fmt.Sprintf("model = \"m\"\nmodel_provider = \"none\"\n[projects.%q]\ntrust_level = \"trusted\"\n"+
+				".codex/config.toml": fmt.Sprintf("model = \"m\"\nmodel_provider = \"none\"\n[projects.%q]\ntrust_level = \"trusted\"\n"+
 					"[model_providers.none]\nname = \"none\"\nbase_url = \"http://127.0.0.1:9/v1\"\nwire_api = \"responses\"\n", dir),
 			} {
-				if err := os.WriteFile(filepath.Join(home, name), []byte(text), 0o600); err != nil {
+				file := filepath.Join(home, name)
+				if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}

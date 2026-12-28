@@ -9,6 +9,7 @@ This is enough for any tool that runs in a terminal.
    - `APIKeys` are the variables that would make the tool bill an API or cloud account. Look them up in its documentation. Nothing can check this list for you, and as long as one is missing, the promise that nobody is billed by surprise does not hold.
    - `Default: true` opens its tile for everyone who has no `tiles` in the settings. Without it, `harness <key>` or `tiles` opens it.
    - If the tool can hand its work to a background service that all its windows share, turn that off in `Args` or `Env`. Otherwise closing a tile can end work in other windows.
+   - `Inside` are the variables that the tool sets for the commands it starts, so that another one of it knows where it runs. harness removes them, because it can be started from such a command too.
    - Set `Login`, `Logout` and `Status` if the tool has such commands. `Status` must end with code 0 only when signed in.
    - `Servers` in `CLI` are the shared MCP servers. Turn them into options in `Args`, in a form that makes the tool ask before each use. If the tool takes none that way, set `Shared`, as Antigravity does. If it takes them, set `Has` too, so that a name is never used twice.
    - Shared skills need nothing if the tool reads `~/.agents/skills`. If it doesn't, it needs a link to each skill, as Claude has: see `internal/skills/pool.go`, and `listSkills` in `cmd/harness/share.go`.
