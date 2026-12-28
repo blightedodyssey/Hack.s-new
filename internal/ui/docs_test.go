@@ -10,6 +10,27 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/config"
 )
 
+// What a person can't guess is explained in the help and in both documents.
+func TestExplained(t *testing.T) {
+	b := window(t, 200, 80, 3)
+	b.help()
+	texts := map[string]string{"the help": b.screen()}
+	for _, name := range []string{"README.md", "docs/settings.md"} {
+		doc, err := os.ReadFile("../../" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		texts[name] = string(doc)
+	}
+	for name, text := range texts {
+		for _, want := range []string{"Ctrl+C", "5h 6%", "you trust the folder", "No is marked first"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s says nothing about %q", name, want)
+			}
+		}
+	}
+}
+
 // The documentation lists every key and every setting, with the right key.
 func TestDocsAreComplete(t *testing.T) {
 	b, err := os.ReadFile("../../docs/settings.md")

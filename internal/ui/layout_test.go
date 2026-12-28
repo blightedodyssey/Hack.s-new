@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/blightedodyssey/hack.s/internal/canvas"
@@ -89,6 +90,9 @@ func TestBindings(t *testing.T) {
 		if _, err := bindings(config.Config{Keys: c}); err == nil {
 			t.Errorf("%v was taken", c)
 		}
+	}
+	if _, err := New(Options{Config: config.Config{Leader: "Ctrl+G", Keys: map[string]string{"zoom": "ctrl+g"}}}); err == nil || !strings.Contains(err.Error(), "ctrl+g for zoom, but that is the leader key") {
+		t.Errorf("zoom would never work: %v", err)
 	}
 	k, err := bindings(config.Config{Keys: map[string]string{"zoom": "F5", "keep": "Shift+Ctrl+X", "mode": "+", "help": "é"}})
 	if err != nil || k["f5"] != "zoom" || k["ctrl+shift+x"] != "keep" || k["+"] != "mode" || k["é"] != "help" {

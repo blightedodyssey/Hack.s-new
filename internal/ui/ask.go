@@ -76,6 +76,8 @@ func (p *pane) answered(k *ask) {
 	}
 }
 
+const tooEarly = "This question only just appeared. Read it, then press Enter again."
+
 // answerWith handles Enter while something waits for an answer. It reports
 // false when text is a message instead.
 func (a *App) answerWith(p *pane, k *ask, text string) (tea.Cmd, bool) {
@@ -110,7 +112,7 @@ func (a *App) answerWith(p *pane, k *ask, text string) (tea.Cmd, bool) {
 	}
 	switch k.gate.Enter(now, a.begun, x) {
 	case answer.Early:
-		a.flash("This question only just appeared. Read it, then press Enter again.")
+		a.flash(tooEarly)
 		return nil, true
 	case answer.Unread:
 		a.flash("Scroll down to see all of it first (PgDn), then press Enter.")
@@ -255,8 +257,9 @@ func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line) {
 		count = fmt.Sprintf("  (1 of %d)", n)
 	}
 	add := func(rows ...canvas.Line) { body = append(body, rows...) }
+	line := func(s string) string { return textsafe.Reveal(strings.ReplaceAll(s, "\n", " ")) }
 	if q := k.approval; q != nil {
-		title = wrap(canvas.Line{{Text: textsafe.Line(q.Question), Style: head}, {Text: count, Style: muted}}, w, 0)
+		title = wrap(canvas.Line{{Text: line(q.Question), Style: head}, {Text: count, Style: muted}}, w, 0)
 		add(hard(textsafe.Reveal(q.Subject), w, text)...)
 		if q.Diff != "" {
 			add(diffRows(q.Diff, w, 0, pal, textsafe.Reveal)...)
@@ -272,7 +275,7 @@ func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line) {
 			add(wrap(canvas.Line{{Text: p.Name + " did not say what this would do, so you can only say no.", Style: canvas.Style{Fg: pal.warn}}}, w, 0)...)
 		} else if q.Session != "" {
 			add(nil)
-			add(wrap(canvas.Line{{Text: "Yes for this session allows: ", Style: muted}, {Text: textsafe.Reveal(strings.ReplaceAll(q.Session, "\n", " ")), Style: muted}}, w, 0)...)
+			add(wrap(canvas.Line{{Text: "Yes for this session allows: ", Style: muted}, {Text: line(q.Session), Style: muted}}, w, 0)...)
 		}
 		return title, body
 	}
@@ -307,6 +310,11 @@ func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line) {
 			l = append(l, canvas.Span{Text: "  " + textsafe.Line(o.About), Style: muted})
 		}
 		add(wrap(l, w, canvas.Width(mark))...)
+		if o.Preview != "" {
+			for _, r := range plainRows(o.Preview, w-2, muted) {
+				add(append(canvas.Line{{Text: "  "}}, r...))
+			}
+		}
 	}
 	return title, body
 }
@@ -322,6 +330,10 @@ func (a *App) layoutAsk(p *pane, k *ask, r canvas.Rect) askBox {
 	b := k.laid
 	if k.approval == nil || k.laidW != r.W || k.of != len(p.asks) {
 		b.title, b.body = a.askRows(p, k, r.W-4)
+		if k.laidW != r.W || len(k.laid.body) != len(b.body) {
+			// None of these rows count as read, so reading begins at the top.
+			k.scroll = 0
+		}
 		k.laid, k.laidW, k.of = b, r.W, len(p.asks)
 	}
 	all := len(b.title) + len(b.body) + 4 // and borders, an empty row, the keys

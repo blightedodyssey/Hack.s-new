@@ -44,7 +44,7 @@ harness setup
 | `harness resume ID FOLDER` | The same after you moved the project |
 | `harness sessions` | List saved sessions, and which are open |
 | `harness login`, `logout`, `status` | Sign in and out with the official tools, and see where you stand |
-| `harness clean` | Remove copies that are left over. Asks before it deletes work, and leaves open windows alone |
+| `harness clean` | Remove copies that are left over, and what is left of putting changes into a folder. End programs that a killed harness left behind. Asks before it deletes work or something it can't check, and leaves open windows alone |
 
 Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.md](docs/settings.md).
 
@@ -52,24 +52,34 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 
 **The copies**
 
-- A copy starts with your files as they are, including edits you have not committed. Files that git ignores, such as `.env` and installed packages, are not in it.
+- A copy starts with your files as they are, including edits you have not committed. Files that git ignores, such as `.env` and installed packages, are not in it. A folder that can't be read isn't either, and harness says so.
 - `Ctrl+]` `k` puts an agent's changes into your folder as edits that are not committed. If something doesn't fit, nothing is written.
 - New files that git ignores stay in the copy. harness names them, and does not delete such a copy without a yes. Folders that tools make again, such as `node_modules`, `build`, `dist`, `target` and `.venv`, don't count.
+- Git filters are off in the copies, except git-lfs. So an agent sees such files as git stores them: with git-crypt they are encrypted. In your folder everything is as usual.
 - Submodules and other git repositories inside your project are empty in the copies. What an agent puts there is named, but stays in the copy too.
 - After you kept one agent's work, the others don't have it. `Ctrl+]` `u` gives an agent a fresh copy.
 - When you quit, a copy that holds nothing new is removed. One with work stays, and harness says where.
-- Without git, or before the first commit, there are no copies. Then one agent works in your folder, and the others wait until you start them.
+- Commits that an agent made in its copy are work too, also when it went to another branch or threw them away with `git reset`. Not noticed are commits that it replaced itself, by amending or with a rebase, and commits that it left more than a month ago, because git forgets those. Once you have put a file into your folder, older versions of it in those commits don't count. What an agent stashes is in your own `git stash list`.
+- Without git, or before the first commit, there are no copies. Then one agent works in your folder, and the others wait until you start them. Once there is a commit, starting one gives it its own copy.
 - Copies are stored as git worktrees with branches called `harness/…`. To make them, harness stores your uncommitted and new files in the project's `.git`, but not files that git ignores. git clears them away about two weeks after they are no longer needed.
-- If the computer stops in the middle of putting changes into your folder, your files as they were are still in git. `git for-each-ref refs/harness/before-keep` shows the name, and `git restore --source=<name> --worktree -- .` brings them back. New files that were already added stay.
+- **Pushing such a branch publishes your files as they were when the copy was made**, also new ones that you never committed. A push of your own branch doesn't send them. `git push --all`, `git push --mirror` and a push that an agent makes from its copy do.
+- If the computer stops in the middle of putting changes into your folder, your files as they were are still in git. harness says so the next time and names the command that brings them back: `git restore --source=<name> --worktree -- .`, where `git for-each-ref refs/harness/before-keep` shows the name. New files that were already added stay. `harness clean` deletes the old files when you don't need them any more.
+- If the folder of a copy was deleted, what the agent committed is still on its branch. `harness resume` makes the copy again from there.
 
 **The tools' own CLIs**
 
+- The first time, a tool's own CLI asks you again if you trust the folder. In Claude Code, No is marked first and closes it, so go to Yes with the arrow before you press Enter.
 - "Send to all" can't reach a tool's own CLI. It copies the text for you to paste there.
 - What is said there is remembered by the tool, but the built-in view does not show it.
 - Copying with a tool's own shortcut inside a tile does not reach your clipboard. Drag over the text instead.
 - ChatGPT looks around without a question, inside a sandbox that can only read. It has to ask before it changes a file or uses the network. Codex has no setting that asks before every command.
-- When a tile closes, everything its tool started ends too, such as a development server in the background. Only a browser stays open.
+- When a tile closes, everything its tool started ends too, such as a development server in the background. Only a browser stays open. If harness itself is killed, the tools end with it. What they started ends when you open the session again, or with `harness clean`.
 - In a tile, the tools don't use the background services that all their windows can share. Codex runs with `--no-daemon`, and Claude Code without its agent view.
+
+**Keys and numbers**
+
+- Ctrl+C empties the prompt. When it is empty, it stops the agent, or quits when you press it twice. In a tool's own CLI it goes to the tool.
+- `5h 6% · 7d 5%` at the bottom of a tile means that you have used 6% of your plan's limit for 5 hours, and 5% of the one for 7 days.
 
 ## For developers
 
@@ -82,7 +92,7 @@ go test -race ./...
 HARNESS_REAL_TOOLS=PATH go test -count=1 ./internal/agents ./internal/provider/...
 ```
 
-The first line uses stand-ins for the official tools. The second uses the real, installed ones, with a small model inside the test, to see whether they still do what harness expects. Run it after an update of those tools. Neither uses an account.
+The first line uses stand-ins for the official tools. The second uses the real, installed ones, with a small model inside the test, to see whether they still do what harness expects. Run it after an update of those tools. Neither uses an account. The real Codex may still contact OpenAI by itself, as it does whenever it starts.
 
 ## Whose tools these are
 

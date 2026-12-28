@@ -83,10 +83,15 @@ func Describe(tool string, raw json.RawMessage) (title, diff string) {
 	case "ExitPlanMode":
 		return "Finish the plan", ""
 	}
+	return toolName(tool), ""
+}
+
+// toolName writes the tool of an MCP server as "server: tool".
+func toolName(tool string) string {
 	if name, ok := strings.CutPrefix(tool, "mcp__"); ok {
-		return strings.ReplaceAll(name, "__", ": "), ""
+		return strings.Replace(name, "__", ": ", 1)
 	}
-	return tool, ""
+	return tool
 }
 
 // approval words a permission request. It shows every input, because what is
@@ -152,14 +157,17 @@ func approval(dir string, r permission) provider.Approval {
 		}
 	}
 	if a.Subject == "" { // a tool this does not know, or not the input it should have
-		a.Question = "Use " + strings.ReplaceAll(strings.TrimPrefix(r.Tool, "mcp__"), "__", ": ") + "?"
+		a.Question = "Use " + toolName(r.Tool) + "?"
 		in = fields(r.Input)
 	}
 	a.Subject = strings.TrimPrefix(a.Subject+list(in), "\n")
 	if name, outside := provider.Place(dir, r.Blocked); outside != "" && remark == "" {
 		remark = name + "\n" + outside
 	}
-	a.Reason = strings.TrimSpace(r.Reason + "\n" + remark)
+	if r.Helper != "" {
+		remark += "\nA helper agent asks for this."
+	}
+	a.Reason = strings.TrimSpace(r.Reason + "\n" + strings.TrimSpace(remark))
 	return a
 }
 

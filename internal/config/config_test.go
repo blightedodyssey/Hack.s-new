@@ -76,6 +76,31 @@ func TestWrongSettingsAreErrors(t *testing.T) {
 	}
 }
 
+// A value of the wrong kind is said like every other mistake.
+func TestWrongKinds(t *testing.T) {
+	const text, list = "text in quotes", `a list of texts in quotes, such as ["a", "b"]`
+	for setting, want := range map[string]string{
+		"theme = 5":                          "theme has to be " + text,
+		"leader = [\"ctrl+g\"]":              "leader has to be " + text,
+		"worktrees = \"yes\"":                "worktrees has to be true or false",
+		"use_api_keys = 1":                   "use_api_keys has to be true or false",
+		"tiles = \"claude\"":                 "tiles has to be " + list,
+		"projects = [1, 2]":                  "projects has to be " + list,
+		"keys = \"f\"":                       "keys has to be a part of its own that starts with the line [keys]",
+		"[[keys]]\nzoom = \"f\"":             "keys has to be a part of its own that starts with the line [keys]",
+		"tools = 1":                          "tools has to be a part of its own that starts with the line [tools]",
+		"[tools]\nclaude = \"opus\"":         "tools.claude has to be a part of its own that starts with the line [tools.claude]",
+		"[tools.claude]\nmodel = 5":          "tools.claude.model has to be " + text,
+		"[tools.claude]\nmode = true":        "tools.claude.mode has to be " + text,
+		"[keys]\nzoom = 1979-05-27T07:32:00": "keys.zoom has to be " + text,
+	} {
+		_, err := load(t, setting)
+		if err == nil || !strings.HasSuffix(err.Error(), "/config.toml: "+want) {
+			t.Errorf("%q: %v", setting, err)
+		}
+	}
+}
+
 func TestWriteFile(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "a", "b")
 	for _, s := range []string{"one", "two"} {

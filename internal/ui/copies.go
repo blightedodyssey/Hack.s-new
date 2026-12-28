@@ -1,16 +1,15 @@
 package ui
 
 import (
+	"cmp"
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
@@ -24,7 +23,9 @@ var errIgnored = errors.New("git ignores this folder")
 
 // planMsg says which copies are there and which have to be made.
 type planMsg struct {
+	panes []*pane // that it is about
 	there map[*pane]place
+	again map[*pane]worktree.Tree // the folder is gone, but not all of the work
 	new   map[*pane]worktree.Tree
 	had   bool  // the session had copies before
 	err   error // no copies can be made
@@ -32,10 +33,13 @@ type planMsg struct {
 
 // copiesMsg says where each agent works.
 type copiesMsg struct {
+	panes []*pane // that it is about
 	there map[*pane]place
+	about map[*pane]string // what became of the copies whose folder was gone
 	had   bool
-	repos []string // empty in the copies, because git has them as their own
-	err   error
+	// What the copies lack: git projects of their own, and what can't be read.
+	repos, unread []string
+	err           error
 }
 
 // place is a copy, and the folder in it that matches the person's folder.
@@ -54,19 +58,22 @@ func placeIn(t worktree.Tree, dir string) (place, error) {
 	return p, os.MkdirAll(p.dir, 0o755)
 }
 
-// planCopies finds out what is there. The plan is saved before anything is
-// made, so whatever happens afterwards, `harness clean` knows about it.
-func (a *App) planCopies() tea.Cmd {
+// planCopies finds out what is there for these tiles. The plan is saved before
+// anything is made, so whatever happens afterwards, `harness clean` knows
+// about it.
+func (a *App) planCopies(panes ...*pane) tea.Cmd {
 	dir, id := a.dir, a.sess.ID
-	panes := slices.Clone(a.panes)
 	have := map[*pane]worktree.Tree{}
 	for _, p := range panes {
 		if p.tree != nil {
 			have[p] = *p.tree
 		}
 	}
-	return func() tea.Msg {
-		m := planMsg{there: map[*pane]place{}, new: map[*pane]worktree.Tree{}, had: len(have) > 0}
+	return a.errands.do(func() tea.Msg {
+		m := planMsg{
+			panes: panes, there: map[*pane]place{}, had: len(have) > 0,
+			again: map[*pane]worktree.Tree{}, new: map[*pane]worktree.Tree{},
+		}
 		var todo []*pane
 		for _, p := range panes {
 			if t, ok := have[p]; ok && t.Exists() {
@@ -97,17 +104,21 @@ func (a *App) planCopies() tea.Cmd {
 		for _, p := range todo {
 			t := worktree.Planned(root, base, config.DataDir(), id, p.Key)
 			if old, ok := have[p]; ok {
+				if old.Left() && old.Loss().Any() {
+					m.again[p] = old
+					continue
+				}
 				t = t.InPlaceOf(old)
 			}
 			m.new[p] = t
 		}
 		return m
-	}
+	})
 }
 
 func (a *App) onPlan(m planMsg) tea.Cmd {
-	if m.err != nil || len(m.new) == 0 {
-		return a.onCopies(copiesMsg{there: m.there, had: m.had, err: m.err})
+	if m.err != nil || len(m.new)+len(m.again) == 0 {
+		return a.onCopies(copiesMsg{panes: m.panes, there: m.there, had: m.had, err: m.err})
 	}
 	old := map[*pane]worktree.Tree{}
 	for p, t := range m.new {
@@ -119,14 +130,25 @@ func (a *App) onPlan(m planMsg) tea.Cmd {
 	a.saver.put(a.snapshot())
 	dir := a.dir
 	return a.errands.do(func() tea.Msg {
-		out := copiesMsg{there: m.there, had: m.had}
+		out := copiesMsg{panes: m.panes, there: m.there, about: map[*pane]string{}, had: m.had}
 		if out.err = a.saver.wait(); out.err != nil {
 			return out
+		}
+		for p, t := range m.again {
+			where := t.Where()
+			err := t.Again()
+			at, errDir := placeIn(t, dir)
+			if err = cmp.Or(err, errDir); err != nil {
+				out.about[p] = "Its copy could not be made again: " + textsafe.Line(err.Error()) + ". What was committed in it is still on " + where + "."
+				continue
+			}
+			out.about[p] = "The folder of " + p.Name + "'s copy was gone. It was made again from what " + p.Name + " had committed."
+			out.there[p] = at
 		}
 		for p, t := range m.new {
 			if was, ok := old[p]; ok {
 				// Its folder is gone, but its branch may still hold work.
-				if out.err = was.Remove(false); out.err != nil {
+				if out.err = was.Remove(worktree.Loss{}); out.err != nil {
 					return out
 				}
 			}
@@ -144,7 +166,7 @@ func (a *App) onPlan(m planMsg) tea.Cmd {
 		}
 		if len(m.new) > 0 {
 			for _, t := range m.new {
-				out.repos, _ = worktree.Repos(t.Root)
+				out.repos, out.unread, _ = worktree.NotCopied(t.Root)
 				break
 			}
 		}
@@ -155,11 +177,11 @@ func (a *App) onPlan(m planMsg) tea.Cmd {
 // onCopies starts the agents that have a copy. The others would share the
 // person's folder. When that is how the project is, the first one starts
 // there. When copying failed, or worked the last time, none does, because the
-// person counts on copies.
+// person counts on copies. After Enter in a tile that said so, it starts there.
 func (a *App) onCopies(m copiesMsg) tea.Cmd {
 	var cmds []tea.Cmd
 	var none []*pane
-	for _, p := range a.panes {
+	for _, p := range m.panes {
 		at, ok := m.there[p]
 		if !ok {
 			// What the session remembers stays in it, but isn't used.
@@ -168,38 +190,56 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 			continue
 		}
 		p.tree, p.dir = &at.tree, at.dir
+		if s := m.about[p]; s != "" {
+			p.say(s)
+		}
 		cmds = append(cmds, a.start(p), a.count(p))
 	}
-	if n := len(m.repos); n > 0 {
-		names := textsafe.Line(strings.Join(m.repos[:min(n, 3)], ", "))
+	lack := func(why string, dirs []string) {
+		n := len(dirs)
+		if n == 0 {
+			return
+		}
+		names := textsafe.Line(strings.Join(dirs[:min(n, 3)], ", "))
 		if n > 3 {
 			names += " and " + strconv.Itoa(n-3) + " more"
 		}
-		a.panes[0].say("Empty in the agents' copies, because they are git projects of their own: " + names)
+		m.panes[0].say(why + names)
 	}
-	why, plain := "", true
+	lack("Empty in the agents' copies, because they are git projects of their own: ", m.repos)
+	lack("Not in the agents' copies, because they can't be read: ", m.unread)
+	why, later, plain := "", "", true
 	switch {
 	case m.err == nil:
 	case errors.Is(m.err, worktree.ErrNoRepo):
 		why = "This is not a git project, so there are no copies."
 	case errors.Is(m.err, worktree.ErrNoCommit):
-		why = "This git project has no commit yet. After the first one, each agent gets its own copy."
+		why = "This git project has no commit yet, so there are no copies."
+		later = " After the first commit, Enter gives this one its own copy."
 	case errors.Is(m.err, errIgnored):
 		why = "git ignores this folder, so it can't be copied."
 	default:
 		why, plain = "The copy could not be made: "+strings.TrimRight(textsafe.Line(m.err.Error()), ". ")+".", false
 	}
 	for i, p := range none {
+		// The tile said this already, and then the person pressed Enter.
+		failed := !plain || m.about[p] != ""
+		yes := p.why != "" && (!failed || p.failed)
+		p.failed = failed
 		switch {
+		case yes:
+			cmds = append(cmds, a.startHere(p))
+		case m.about[p] != "":
+			p.state, p.why = held, m.about[p]+" Now it would work directly in your folder."
 		case m.had:
 			p.state, p.why = held, why+" It had a copy before. Now it would work directly in your folder."
 		case i == 0 && plain:
 			if len(a.panes) > 1 {
 				p.say(p.Name + " works directly in your folder. " + why)
 			}
-			cmds = append(cmds, a.start(p), a.lookForOthers())
+			cmds = append(cmds, a.startHere(p))
 		case plain:
-			p.state, p.why = held, why+" Another agent already works in your folder, and both would change the same files."
+			p.state, p.why = held, why+" Another agent already works in your folder, and both would change the same files."+later
 		default:
 			p.state, p.why = held, why+" It would work directly in your folder."
 		}
@@ -266,56 +306,50 @@ func (a *App) fresh(p *pane) tea.Cmd {
 	case p.tree == nil:
 		a.flash(p.Name + " works in your folder itself, so it has everything already.")
 		return nil
-	case p.busy() || len(p.asks) > 0:
-		a.flash(p.Name + " is still working. Stop it first.")
-		return nil
-	case p.state == waiting:
+	case p.state == waiting, a.inTheWay(p):
 		return nil
 	}
-	t := *p.tree
-	return func() tea.Msg {
+	t, d := *p.tree, a.look(p, "Start "+p.Name+" from your folder as it is now?")
+	return a.errands.do(func() tea.Msg {
 		l := t.Loss()
-		return lossMsg{p, l}
-	}
+		return lossMsg{d, p, l, t.Missing(l.Files)}
+	})
 }
 
 // lossMsg says what would be lost with an agent's copy.
 type lossMsg struct {
-	p    *pane
-	loss worktree.Loss
+	d       *dialog
+	p       *pane
+	loss    worktree.Loss
+	missing []string // of its files, in the person's folder
 }
 
-func (a *App) onLoss(m lossMsg) tea.Cmd {
+func (a *App) onLoss(m lossMsg) {
 	p := m.p
-	if p.tree == nil {
-		return nil
-	}
 	body := []string{p.Name + " keeps its conversation, but its copy is made again from your folder as it is now."}
 	yes := "Make a fresh copy"
-	if m.loss.Any() {
-		body = append(body, "", "This would be deleted for good: "+textsafe.Line(m.loss.Error())+".", "To keep it instead, close this and press "+a.leaderName()+" "+a.keyFor("keep")+".")
+	gone := m.loss
+	gone.Files = m.missing
+	if gone.Any() {
+		body = append(body, "", "This would be deleted for good: "+textsafe.Line(gone.Error())+".", "To keep it instead, close this and press "+a.leaderName()+" "+a.keyFor("keep")+".")
 		yes = "Delete that and make a fresh copy"
 	}
-	a.open(&dialog{
-		title: "Start " + p.Name + " from your folder as it is now?",
-		body:  para(canvas.Style{Fg: a.theme.Muted}, body...),
+	a.found(m.d, dialog{
+		body:  a.para(body...),
 		items: []choice{{label: "Leave it"}, {label: yes, value: "yes"}},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "" || p.tree == nil {
 				return nil
 			}
-			a.keepID(p)
 			a.unqueue(p)
 			t, was, dir, id := *p.tree, p.dir, a.dir, a.sess.ID
-			stop := p.stop()
-			p.state = starting
-			force := m.loss.Any()
+			stop := a.stop(p)
+			p.state = waiting
 			return tea.Sequence(stop, a.errands.do(func() tea.Msg {
 				out := freshMsg{p: p, at: place{t, was}}
 				base, err := worktree.Start(t.Root)
 				if err == nil {
-					// Without force it refuses if something came in since.
-					err = t.Remove(force)
+					err = t.Remove(m.loss)
 				}
 				if err != nil {
 					out.err = err
@@ -328,13 +362,16 @@ func (a *App) onLoss(m lossMsg) tea.Cmd {
 			}))
 		},
 	})
-	return nil
 }
 
 func (a *App) onFresh(m freshMsg) tea.Cmd {
 	p := m.p
 	if m.err != nil {
-		p.fail("There is no fresh copy: " + m.err.Error())
+		if now, ok := m.err.(*worktree.Loss); ok {
+			p.fail("Nothing was deleted, because the copy changed after you were asked. It now holds " + now.Error() + ". To look again, press " + a.leaderName() + " " + a.keyFor("fresh") + ".")
+		} else {
+			p.fail("There is no fresh copy: " + m.err.Error())
+		}
 		if !m.at.tree.Exists() {
 			p.state, p.why = held, "Its copy could not be made. It would work directly in your folder."
 			p.old, p.tree, p.dir = p.tree, nil, a.dir

@@ -51,6 +51,86 @@ func TestOmarchyTheme(t *testing.T) {
 	}
 }
 
+// The colors of Omarchy 4.6.3's Tokyo Night. Its themes name the colors, those
+// from before Omarchy 4 number them.
+func TestOmarchyColors(t *testing.T) {
+	const names = `mode = "dark"
+accent = "#7aa2f7"
+muted = "#414868"
+background = "#1a1b26"
+foreground = "#a9b1d6"
+bright_foreground = "#c0caf5"
+red = "#f7768e"
+yellow = "#e0af68"
+orange = "#eb927b"
+green = "#9ece6a"
+cyan = "#449dab"
+blue = "#7aa2f7"
+magenta = "#ad8ee6"
+bright_red = "#ff7a93"
+bright_yellow = "#ff9e64"
+bright_green = "#b9f27c"
+bright_cyan = "#0db9d7"
+bright_blue = "#7da6ff"
+bright_magenta = "#bb9af7"
+`
+	const numbers = `background = "#1a1b26"
+foreground = "#a9b1d6"
+accent = "#7aa2f7"
+color0 = "#32344a"
+color1 = "#f7768e"
+color2 = "#9ece6a"
+color3 = "#e0af68"
+color4 = "#7aa2f7"
+color5 = "#ad8ee6"
+color6 = "#449dab"
+color7 = "#787c99"
+color8 = "#444b6a"
+color9 = "#ff7a93"
+color10 = "#b9f27c"
+color11 = "#ff9e64"
+color12 = "#7da6ff"
+color13 = "#bb9af7"
+color14 = "#0db9d7"
+color15 = "#acb0d0"
+`
+	common := []string{1: "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#ad8ee6", "#449dab", 9: "#ff7a93", "#b9f27c", "#ff9e64", "#7da6ff", "#bb9af7", "#0db9d7"}
+	for _, c := range []struct {
+		text, claude                string
+		black, white, gray, brightW string
+	}{
+		{names, "#eb927b", "#1a1b26", "#a9b1d6", "#414868", "#c0caf5"},
+		{numbers, "#e0af68", "#32344a", "#787c99", "#444b6a", "#acb0d0"},
+	} {
+		path := filepath.Join(t.TempDir(), "colors.toml")
+		if err := os.WriteFile(path, []byte(c.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		th, ok := Omarchy(path)
+		if !ok {
+			t.Fatal("no theme")
+		}
+		if th.Bad != Hex("#f7768e") || th.Good != Hex("#9ece6a") || th.Warn != Hex("#e0af68") || th.Accent != Hex("#7aa2f7") {
+			t.Errorf("%v %v %v %v", th.Bad, th.Good, th.Warn, th.Accent)
+		}
+		for key, want := range map[string]string{"claude": c.claude, "chatgpt": "#9ece6a", "antigravity": "#7aa2f7"} {
+			p := th.Pane(key, "")
+			if p.Accent != Hex(want) {
+				t.Errorf("%s has the accent %v", key, p.Accent)
+			}
+			for i, got := range p.ANSI {
+				w := map[int]string{0: c.black, 7: c.white, 8: c.gray, 15: c.brightW}[i]
+				if w == "" {
+					w = common[i]
+				}
+				if got != Hex(w) || th.ANSI[i] != Hex(w) {
+					t.Errorf("%s color %d is %v and %v, not %s", key, i, got, th.ANSI[i], w)
+				}
+			}
+		}
+	}
+}
+
 // The window uses every field, so none may stay empty.
 func TestALookIsFilledIn(t *testing.T) {
 	th := Warm()

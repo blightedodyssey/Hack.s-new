@@ -46,8 +46,9 @@ func (s *Session) answer(id json.RawMessage, result any) error {
 
 // refuse answers a request that harness can't put before the person. Without
 // an answer Codex would wait for ever.
-func (s *Session) refuse(id json.RawMessage, code int, why string) {
+func (s *Session) refuse(id json.RawMessage, code int, method, why string) {
 	_ = s.p.Write(map[string]any{"id": id, "error": map[string]any{"code": code, "message": why}})
+	s.p.Emit(provider.Notice{Text: provider.NotShown("Codex", method)})
 }
 
 // Approve answers an approval.
@@ -137,6 +138,28 @@ func (s *Session) replyLater(items []provider.QuestionItem, answers map[string][
 	})
 }
 
+// told are the parts of an approval that are shown, or that say nothing about
+// what a yes would do.
+var told = []string{
+	"threadId", "turnId", "itemId", "approvalId", "startedAtMs", "kind", "command", "commandActions", "cwd", "reason",
+	"grantRoot", "permissions", "networkApprovalContext", "availableDecisions", "proposedExecpolicyAmendment",
+	"proposedNetworkPolicyAmendments", "serverName", "message", "mode", "requestedSchema", "_meta",
+}
+
+// untold lists the other parts as they came.
+func untold(raw json.RawMessage) []string {
+	var all map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &all)
+	var out []string
+	for k, v := range all {
+		if !slices.Contains(told, k) && string(v) != "null" && !(k == "environmentId" && string(v) == `"local"`) {
+			out = append(out, k+": "+string(v))
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // request is everything Codex asks for. Each approval shows all that Codex
 // told about what a yes would do.
 func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage) {
@@ -145,6 +168,7 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		ItemID   string          `json:"itemId"`
 		Kind     string          `json:"kind"`
 		Command  string          `json:"command"`
+		Can      []any           `json:"availableDecisions"` // the answers that count
 		Cwd      string          `json:"cwd"`
 		Reason   string          `json:"reason"`
 		Root     string          `json:"grantRoot"`
@@ -165,26 +189,31 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		} `json:"questions"`
 		Server  string `json:"serverName"`
 		Message string `json:"message"`
+		URL     string `json:"url"`
 		Meta    struct {
 			Kind    string          `json:"codex_approval_kind"`
-			Persist []string        `json:"persist"`
+			Persist json.RawMessage `json:"persist"`
 			Tool    string          `json:"tool_name"`
 			About   string          `json:"tool_description"`
 			Params  json.RawMessage `json:"tool_params"`
 		} `json:"_meta"`
 	}
 	if json.Unmarshal(raw, &v) != nil {
-		s.refuse(id, -32602, "harness could not read this request")
+		s.refuse(id, -32602, method, "harness could not read this request")
 		return
 	}
 	key := string(id)
 	s.mu.Lock()
 	about := s.steps[v.ItemID]
 	helper := v.ThreadID != "" && v.ThreadID != s.thread
+	calling := false // Codex asks when it is about to call a tool, an MCP server whenever it likes
+	for _, st := range s.steps {
+		calling = calling || st.server != "" && st.server == v.Server && st.tool == v.Meta.Tool
+	}
 	s.mu.Unlock()
 
 	a := provider.Approval{ID: key}
-	why := []string{v.Reason}
+	why := append([]string{v.Reason}, untold(raw)...)
 	switch {
 	case method == "item/commandExecution/requestApproval":
 		a.Question, a.Subject, a.Session = "Run this command?", v.Command, "this same command"
@@ -204,8 +233,12 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 			// Codex doesn't say here if it keeps its sandbox for this one.
 			why = append(why, "If you say yes, Codex may run this without its sandbox. It can then change any file and use the network.")
 		}
-		if v.Kind == "humanCommand" {
+		if v.Kind == "humanCommand" || v.Can != nil && !slices.Contains(v.Can, any("acceptForSession")) {
 			a.Session = ""
+		}
+		if !slices.Contains([]string{"", "command", "humanCommand", "writeStdin"}, v.Kind) {
+			a.OnlyNo = true
+			why = append(why, "harness does not know this kind of request: "+v.Kind)
 		}
 	case method == "item/fileChange/requestApproval":
 		a.Question, a.Subject, a.Diff, a.Session = "Make these edits?", about.files, about.diff, "edits to these files"
@@ -220,19 +253,23 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		if a.Subject == "" {
 			a.Subject, a.OnlyNo = "(Codex did not say which access)", true
 		}
-	case method == "mcpServer/elicitation/request" && v.Meta.Kind == "mcp_tool_call":
-		a.Question, a.Subject = "Use this tool?", v.Server+": "+v.Meta.Tool+arguments(v.Meta.Params)
-		why = append(why, v.Meta.About)
-		if slices.Contains(v.Meta.Persist, "session") {
-			a.Session = "this tool, with any values"
+		if v.Cwd != "" && v.Cwd != s.o.Dir {
+			why = append(why, "In the folder "+v.Cwd)
 		}
-		if v.Server == "" || v.Meta.Tool == "" {
-			a.Subject, a.OnlyNo = "(Codex did not say which tool)", true
+	case method == "mcpServer/elicitation/request" && v.Meta.Kind == "mcp_tool_call" && calling:
+		a.Question, a.Subject = "Use this tool?", v.Server+": "+v.Meta.Tool+arguments(v.Meta.Params)
+		// A tool that already runs can ask something of its own that looks
+		// like this, so any message but Codex's is shown.
+		if v.Message != fmt.Sprintf("Allow the %s MCP server to run tool %q?", v.Server, v.Meta.Tool) {
 			why = append(why, v.Message)
+		}
+		why = append(why, v.Meta.About)
+		if strings.Contains(string(v.Meta.Persist), `"session"`) { // a word or a list
+			a.Session = "this tool, with any values"
 		}
 	case method == "mcpServer/elicitation/request":
 		_ = s.answer(id, map[string]any{"action": "decline"})
-		s.p.Emit(provider.Notice{Text: fmt.Sprintf("The %s server asked for details in a form. harness can't show forms, so it said no. Switch this tile to its own CLI for that.", v.Server)})
+		s.p.Emit(provider.Notice{Text: provider.NoForm(v.Server, v.Message, v.URL)})
 		return
 	case method == "item/tool/requestUserInput" && len(v.Questions) > 0:
 		q := provider.Question{ID: key}
@@ -247,7 +284,7 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		s.p.Emit(q)
 		return
 	default:
-		s.refuse(id, -32601, "harness does not support this request")
+		s.refuse(id, -32601, method, "harness does not support this request")
 		return
 	}
 	if helper {

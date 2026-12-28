@@ -6,13 +6,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
-	"github.com/blightedodyssey/hack.s/internal/fake/skip"
+	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
 )
 
 // start runs a script as a tool. The script prints the number of each process
@@ -25,7 +26,7 @@ func start(t *testing.T, count int, script string) (tool *Tool, done chan struct
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cmd.Start(); err != nil {
+	if err := tool.Start(); err != nil {
 		t.Fatal(err)
 	}
 	sc := bufio.NewScanner(out)
@@ -60,6 +61,20 @@ func until(t *testing.T, what string, ok func() bool) {
 		if time.Now().After(end) {
 			t.Fatalf("waited for %s", what)
 		}
+	}
+}
+
+func TestHelpers(t *testing.T) {
+	tool, done, pids := start(t, 2, `setsid bash -c 'echo $$; exec sleep 987' & sleep 987 & echo $!; wait`)
+	got := tool.Helpers()
+	slices.Sort(got)
+	slices.Sort(pids)
+	if !slices.Equal(got, pids) {
+		t.Errorf("%v, want %v and not the tool itself", got, pids)
+	}
+	tool.Stop(syscall.SIGTERM, done, time.Second)
+	if got := tool.Helpers(); got != nil {
+		t.Errorf("still %v", got)
 	}
 }
 
@@ -146,6 +161,72 @@ func TestTheBrowserIsLeftAlone(t *testing.T) {
 	}
 }
 
+func TestSession(t *testing.T) {
+	const id, other = "20260102-030405-aaaa", "20260102-030405-aaab"
+	left := func(id string) int {
+		cmd := exec.Command("setsid", "sleep", "987")
+		cmd.Env = InSession(os.Environ(), id)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		go func() { _ = cmd.Wait() }()
+		t.Cleanup(func() { _ = cmd.Process.Kill() })
+		return cmd.Process.Pid
+	}
+	mine, theirs := left(id), left(other)
+	until(t, "both to run with their environment", func() bool {
+		return (&Tool{&exec.Cmd{}, []byte(id)}).signal(0) && (&Tool{&exec.Cmd{}, []byte(other)}).signal(0)
+	})
+	if EndSession("") {
+		t.Error("no session at all ended something")
+	}
+	if !EndSession(id) || running(mine) || !running(theirs) {
+		t.Errorf("running: this session's %v, another one's %v", running(mine), running(theirs))
+	}
+	if EndSession(id) {
+		t.Error("it ended something twice")
+	}
+	KillSession("")
+	KillSession(other)
+	if running(theirs) {
+		t.Error("still running")
+	}
+	t.Setenv(session, id)
+	mine = left(id)
+	if EndSession(id) || !running(mine) {
+		t.Error("it would have ended itself")
+	}
+}
+
+// A killed harness can't end anything, so the system has to.
+func TestToolEndsWithItsStarter(t *testing.T) {
+	const inside = "HARNESS_TEST_STARTER"
+	if os.Getenv(inside) != "" {
+		cmd := exec.Command("sleep", "987")
+		if err := Mark(cmd).Start(); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Println("started", cmd.Process.Pid)
+		time.Sleep(time.Minute)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
+	cmd.Env = append(os.Environ(), inside+"=1")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := 0
+	if _, err := fmt.Fscanf(out, "started %d", &pid); err != nil || !running(pid) {
+		t.Fatalf("%d: %v", pid, err)
+	}
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+	until(t, "the tool to end", func() bool { return !running(pid) })
+}
+
 // A mark must only ever match its own tool.
 func TestNothingElseIsStopped(t *testing.T) {
 	const helper = `sleep 987 & echo $!; exit`
@@ -176,7 +257,7 @@ func TestAReusedNumberIsLeftAlone(t *testing.T) {
 	if os.Getenv(inside) == "" {
 		apart := []string{"--user", "--map-root-user", "--pid", "--fork", "--mount-proc"}
 		if out, err := exec.Command("unshare", append(apart, "true")...).CombinedOutput(); err != nil {
-			skip.Here(t, "this computer allows no process namespace: %v %s", err, out)
+			testkit.Skip(t, "this computer allows no process namespace: %v %s", err, out)
 		}
 		cmd := exec.Command("unshare", append(apart, os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")...)
 		cmd.Env = append(os.Environ(), inside+"=1")
@@ -225,7 +306,7 @@ func TestEachToolHasItsOwnMark(t *testing.T) {
 
 func TestMarksAdd(t *testing.T) {
 	outer := Mark(exec.Command("true"))
-	t.Setenv(variable, string(outer.id))
+	t.Setenv(Variable, string(outer.id))
 	inner, done, pids := start(t, 1, `sleep 987 & echo $!; exit`)
 	<-done
 	if !outer.signal(0) || !inner.signal(0) {

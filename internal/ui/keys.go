@@ -13,6 +13,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
 // action is something a key after the leader does.
@@ -64,6 +65,9 @@ func bindings(c config.Config) (map[string]string, error) {
 		}
 		if len(k) == 1 && k[0] >= '0' && k[0] <= '9' {
 			return nil, fmt.Errorf("the settings file uses %s for %s, but numbers choose a tile", k, x.name)
+		}
+		if k == c.Leader {
+			return nil, fmt.Errorf("the settings file uses %s for %s, but that is the leader key", k, x.name)
 		}
 		if other, ok := out[k]; ok {
 			return nil, fmt.Errorf("the settings file uses the key %s for both %s and %s", k, other, x.name)
@@ -165,14 +169,17 @@ func (a *App) key(k tea.KeyPressMsg) tea.Cmd {
 	}
 	if p.cli && !a.all {
 		if p.tile != nil && !p.tile.Exited() {
-			if name == "enter" && !p.used {
-				p.used = true
-				a.save() // so that a crash of this computer can't lose it
-			}
 			p.lastKey = time.Now()
 			p.bell = false
 			p.tile.Key(k)
-			return nil
+			if name != "enter" {
+				return nil
+			}
+			if !p.used {
+				p.used = true
+				a.save() // so that a crash of this computer can't lose it
+			}
+			return a.lookAgain(p)
 		}
 		if name == "enter" {
 			return a.wakeUp(p)
@@ -262,6 +269,8 @@ func (a *App) paste(m tea.PasteMsg) tea.Cmd {
 		if d := a.dialog; d.find != nil {
 			d.text.Insert(strings.TrimSpace(m.Content))
 			d.items, d.sel = d.find(d.text.String()), 0
+		} else {
+			d.write(m.Content)
 		}
 		return nil
 	}
@@ -324,6 +333,10 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 	}
+	if len(a.panes) == 1 && (act == "zoom" || act == "all") {
+		a.flash("There is only one agent.")
+		return nil
+	}
 	switch act {
 	case "next", "previous":
 		d := 1
@@ -333,12 +346,13 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 		a.setAll(false)
 		a.setFocus(a.focused, (a.focus+d)%len(a.panes))
 	case "zoom":
-		a.zoom = !a.zoom
-	case "all":
-		if len(a.panes) == 1 {
-			a.flash("There is only one agent.")
+		if a.roomForOne() {
+			a.zoom = false
+			a.flash("This window only has room for one tile at a time.")
 			return nil
 		}
+		a.zoom = !a.zoom
+	case "all":
 		a.setAll(!a.all)
 	case "view":
 		return a.switchView(p)
@@ -357,7 +371,7 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 	case "copy":
 		if s := p.lastReply(); s != "" && !p.cli {
 			a.flash("Copied " + p.Name + "'s last reply.")
-			return tea.SetClipboard(s)
+			return tea.SetClipboard(textsafe.Clean(s)) // as it is on the screen
 		}
 		a.flash("There is no reply to copy here. Drag over text to copy it.")
 	case "expand":
@@ -424,11 +438,15 @@ func (a *App) help() {
 			add(line("Up, Down", "Earlier messages"))
 			add(line("PgUp, PgDn", "Scroll the tile, or a long question"))
 			add(line("Esc", "Stop the agent, or take back a message that waits"))
+			add(line("Ctrl+C", "Empty the prompt, then stop the agent. Twice to quit"))
 			add(line("y, n, s", "Yes, no, or yes for this session, then Enter. This answers an approval, once all of it was on the screen"))
 			out = append(out, nil, canvas.Line{{Text: "With the mouse:", Style: muted}})
 			add(line("Click", "Go to a tile"))
 			add(line("Drag", "Copy text from one tile"))
 			add(line("Wheel", "Scroll"))
+			out = append(out, nil, canvas.Line{{Text: "In a tile:", Style: muted}})
+			add(line("5h 6%", "You have used 6% of your plan's limit for 5 hours. 7d is the same for 7 days"))
+			add(line("Trust?", "A tool's own CLI can ask once more if you trust the folder. In Claude Code, No is marked first"))
 			return out
 		},
 	})

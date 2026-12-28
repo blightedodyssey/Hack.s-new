@@ -3,6 +3,7 @@ package worktree
 import (
 	"bytes"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 )
 
 func TestKeep(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	put(t, root, "mine.txt", "my own work\n")
 	tr := create(t, root, "claude")
@@ -64,6 +66,7 @@ func TestKeep(t *testing.T) {
 // The agent works on while the person reads the change. Only what was shown
 // counts as brought back.
 func TestKeptIsExactlyWhatWasShown(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	tr := create(t, root, "claude")
 	put(t, tr.Path, "first.txt", "first\n")
@@ -85,20 +88,74 @@ func TestKeptIsExactlyWhatWasShown(t *testing.T) {
 	if l := tr.Loss(); list(l.Files) != "M first.txt|A late.txt" || l.Commits != 1 {
 		t.Errorf("%+v", l)
 	}
-	if err := tr.Remove(false); !isLoss(err) || !tr.Exists() {
+	if err := tr.Remove(Loss{}); !isLoss(err) || !tr.Exists() {
 		t.Errorf("work that was never brought back was deleted: %v", err)
 	}
 	tr = keep(t, tr)
 	if get(t, root, "first.txt") != "first, but better\n" || get(t, root, "late.txt") != "late\n" {
 		t.Error("the next keep lacks something")
 	}
-	if err := tr.Remove(false); err != nil {
+	if err := tr.Remove(Loss{}); err != nil {
 		t.Error(err)
+	}
+}
+
+// A commit whose files did not come back with a keep still counts.
+func TestKeptCommits(t *testing.T) {
+	t.Parallel()
+	add := func(t *testing.T, tr Tree, name, text string) {
+		put(t, tr.Path, name, text)
+		commitAll(t, tr.Path)
+	}
+	for _, c := range []struct {
+		name string
+		do   func(t *testing.T, tr Tree)
+		want int
+	}{
+		{"all of it came back", func(t *testing.T, tr Tree) {
+			add(t, tr, "y.txt", "1\n")
+			add(t, tr, "y.txt", "2\n")
+			run(t, tr.Path, "mv", "a.txt", "b.txt")
+			commitAll(t, tr.Path)
+			run(t, tr.Path, "mv", "b.txt", "c.txt")
+			commitAll(t, tr.Path)
+		}, 0},
+		{"in one commit instead of two", func(t *testing.T, tr Tree) {
+			add(t, tr, "y.txt", "1\n")
+			add(t, tr, "y.txt", "2\n")
+			run(t, tr.Path, "reset", "-q", "--soft", tr.Base)
+			run(t, tr.Path, "commit", "-qm", "both")
+		}, 0},
+		{"taken back", func(t *testing.T, tr Tree) {
+			add(t, tr, "experiment.txt", "hours of work\n")
+			run(t, tr.Path, "revert", "--no-edit", "HEAD")
+		}, 2},
+		{"thrown away", func(t *testing.T, tr Tree) {
+			add(t, tr, "y.txt", "1\n")
+			add(t, tr, "experiment.txt", "hours of work\n")
+			run(t, tr.Path, "reset", "-q", "--hard", "HEAD~1")
+		}, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tr := create(t, project(t), "claude")
+			c.do(t, tr)
+			put(t, tr.Path, "last.txt", "x\n")
+			tr = keep(t, tr)
+			if l := tr.Loss(); l.Commits != c.want || len(l.Files) != 0 || l.Err != nil {
+				t.Errorf("%+v, want %d commits", l, c.want)
+			}
+			// A later keep does not change that.
+			add(t, tr, "later.txt", "x\n")
+			if l := keep(t, tr).Loss(); l.Commits < c.want || c.want == 0 && l.Any() {
+				t.Errorf("%+v, want %d commits", l, c.want)
+			}
+		})
 	}
 }
 
 // Handing over is about all of the work, also what was kept already.
 func TestWorkIsEverythingSinceTheStart(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	put(t, root, "mine.txt", "not committed\n")
 	from, to := create(t, root, "claude"), create(t, root, "chatgpt")
@@ -145,6 +202,7 @@ func fill(t *testing.T, dir string) {
 	put(t, dir, " lead and trail ", "lead\n")
 	put(t, dir, ":(glob)*", "a name that looks like a pattern\n")
 	put(t, dir, "Case.txt", "case\n")
+	put(t, dir, "CASE.txt", "another file\n")
 	for name, to := range map[string]string{"link": "a.txt", "dangling": "/nowhere", "becomes file": "a.txt"} {
 		_ = os.Symlink(to, filepath.Join(dir, name))
 	}
@@ -207,7 +265,7 @@ func TestSettingsDoNotMatter(t *testing.T) {
 		tr = keep(t, tr)
 		same(t, "after the keep", all(tr.Path), all(root))
 		clean(t, root)
-		if err := tr.Remove(false); err != nil {
+		if err := tr.Remove(Loss{}); err != nil {
 			t.Error(err)
 		}
 		if after := inGit(); list(after) != list(before) {
@@ -227,6 +285,9 @@ func TestSettingsDoNotMatter(t *testing.T) {
 		{"feature.manyFiles", "true"}, {"index.sparse", "true"}, {"apply.whitespace", "fix"}, {"status.showUntrackedFiles", "no"},
 		{"merge.renames", "true"}, {"merge.conflictStyle", "zdiff3"}, {"merge.renormalize", "true"}, {"submodule.recurse", "true"},
 		{"commit.gpgSign", "true", "gpg.program", "false"}, {"log.showSignature", "true"}, {"add.ignoreErrors", "true"},
+		{"core.ignoreCase", "true"}, {"core.symlinks", "false"}, {"core.precomposeUnicode", "true"}, {"core.sparseCheckout", "true"},
+		{"core.fsmonitor", "true"}, {"core.logAllRefUpdates", "false"}, {"core.logAllRefUpdates", "always"},
+		{"status.renames", "copies", "status.submoduleSummary", "true"}, {"submodule.active", ".", "submodule.x.ignore", "all"},
 	} {
 		t.Run(strings.Join(kv, "="), func(t *testing.T) {
 			t.Parallel()
@@ -240,6 +301,7 @@ func TestSettingsDoNotMatter(t *testing.T) {
 
 // Windows line endings on disk and plain ones in git, as many projects have.
 func TestLineEndings(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	run(t, root, "config", "core.autocrlf", "true")
 	run(t, root, "config", "core.safecrlf", "true")
@@ -270,7 +332,9 @@ func withoutIDs(patch []byte) []byte {
 }
 
 // Line endings, filters and encodings are the project's, in both directions.
+// But filters are off in the copy, so it has x.up as git stores it.
 func TestAttributes(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	run(t, root, "config", "filter.up.clean", "tr a-z A-Z")
 	run(t, root, "config", "filter.up.smudge", "tr A-Z a-z")
@@ -281,13 +345,16 @@ func TestAttributes(t *testing.T) {
 	commitAll(t, root)
 	put(t, root, "x.up", "hello\nworld\nmore\n")
 	tr := create(t, root, "claude")
-	put(t, tr.Path, "x.up", "hello\nthere\nmore\n")
+	put(t, tr.Path, "x.up", "HELLO\nTHERE\nMORE\n")
 	put(t, tr.Path, "x.crlf", "a\r\nB\r\nc\r\n")
 	put(t, tr.Path, "x.u16", "a\x00\n\x00c\x00\n\x00")
 	put(t, tr.Path, "new.bat", "x\r\ny\r\n")
 	put(t, tr.Path, ".gitattributes", get(t, tr.Path, ".gitattributes")+"*.bat text eol=crlf\n")
 	keep(t, tr)
-	for _, n := range []string{"x.up", "x.crlf", "x.u16", "new.bat", ".gitattributes"} {
+	if got := get(t, root, "x.up"); got != "hello\nthere\nmore\n" {
+		t.Errorf("x.up: %q", got)
+	}
+	for _, n := range []string{"x.crlf", "x.u16", "new.bat", ".gitattributes"} {
 		if got, want := get(t, root, n), get(t, tr.Path, n); got != want {
 			t.Errorf("%s: %q, want %q", n, got, want)
 		}
@@ -297,6 +364,7 @@ func TestAttributes(t *testing.T) {
 // Files are only read when they changed, so a big project is quick. The clean
 // filter sees every file that git reads.
 func TestUnchangedFilesAreNotRead(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	log := filepath.Join(t.TempDir(), "log")
 	run(t, root, "config", "filter.log.clean", "echo read >> '"+log+"'; cat")
@@ -323,6 +391,7 @@ func TestUnchangedFilesAreNotRead(t *testing.T) {
 
 // An edit of the same length in the same second as git add is easy to miss.
 func TestEditInTheSameSecond(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	tr := create(t, root, "claude")
 	for try := 0; ; try++ {
@@ -343,6 +412,7 @@ func TestEditInTheSameSecond(t *testing.T) {
 
 // The same length and the same time, and git was told that this is enough.
 func TestEditWithTheOldTime(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	run(t, root, "config", "core.trustctime", "false")
 	run(t, root, "config", "core.checkStat", "minimal")
@@ -367,16 +437,21 @@ func TestVariablesDoNotMatter(t *testing.T) {
 	put(t, tr.Path, "web/.git", "a repository of its own\n")
 	put(t, tr.Path, ".gitignore", "build/\nweb/*.md\n")
 	want := changes(t, tr)
+	other := project(t)
 	for _, k := range foreign {
 		t.Setenv(k, "1")
 	}
 	t.Setenv("GIT_DIFF_OPTS", "--unified=0")
+	t.Setenv("GIT_DIR", filepath.Join(other, ".git")) // as in a hook of another project
+	if got, err := Root(root); got != root {
+		t.Errorf("the project is %s, %v", got, err)
+	}
 	c := changes(t, tr)
 	if list(c.Files) != list(want.Files) || !bytes.Equal(c.Patch, want.Patch) {
 		t.Errorf("%v\n%s", c.Files, c.Patch)
 	}
 	tr = keep(t, tr)
-	if err := tr.Remove(false); err != nil {
+	if err := tr.Remove(Loss{}); err != nil {
 		t.Error(err)
 	}
 	if get(t, root, "a.txt") != "one\ntwo\n3\n" {
@@ -387,6 +462,7 @@ func TestVariablesDoNotMatter(t *testing.T) {
 // Ctrl+C in the terminal goes to every program in harness's group. git must
 // finish what it is doing.
 func TestGitHasItsOwnGroup(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	mark := filepath.Join(t.TempDir(), "group")
 	run(t, root, "config", "filter.x.clean", "cut -d' ' -f5 /proc/self/stat > "+mark+"; cat")
@@ -402,6 +478,7 @@ func TestGitHasItsOwnGroup(t *testing.T) {
 
 // An agent can tell git to look away from a file.
 func TestHiddenEdits(t *testing.T) {
+	t.Parallel()
 	root := project(t, "assumed.txt", "x\n", "skipped.txt", "x\n", "gone.txt", "x\n", "untracked.txt", "x\n", "kept as it is.txt", "x\n")
 	tr := create(t, root, "claude")
 	run(t, tr.Path, "update-index", "--assume-unchanged", "assumed.txt")
@@ -423,6 +500,7 @@ func TestHiddenEdits(t *testing.T) {
 
 // While a merge or a rebase is not finished, the files count as they are.
 func TestUnfinishedMerge(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	run(t, root, "switch", "-qc", "x")
 	put(t, root, "a.txt", "x\ntwo\nthree\n")
@@ -473,6 +551,7 @@ func hostile(t *testing.T, dir string, commits bool) (ran func() bool) {
 // Repositories inside the copy are named, count as work, and don't stop the
 // rest from being kept. No program that they name runs.
 func TestRepositoriesInTheCopy(t *testing.T) {
+	t.Parallel()
 	lib := project(t)
 	root := project(t, "tracked/a.js", "a\n")
 	run(t, root, "submodule", "add", "-q", lib, "lib")
@@ -518,10 +597,10 @@ func TestRepositoriesInTheCopy(t *testing.T) {
 	if l := tr.Loss(); len(l.Files) != 0 || l.Commits != 0 || list(l.Repos) != list(c.Repos) || l.Err != nil {
 		t.Errorf("%+v", l)
 	}
-	if err := tr.Remove(false); !isLoss(err) || !tr.Exists() {
+	if err := tr.Remove(Loss{}); !isLoss(err) || !tr.Exists() {
 		t.Errorf("the repositories were deleted: %v", err)
 	}
-	if repos, err := Repos(root); err != nil || list(repos) != "lib|lib2" {
+	if repos, _, err := NotCopied(root); err != nil || list(repos) != "lib|lib2" {
 		t.Errorf("%v %v", repos, err)
 	}
 	for i, r := range ran {
@@ -531,8 +610,38 @@ func TestRepositoriesInTheCopy(t *testing.T) {
 	}
 }
 
+// A program that the agent left running can bring a repository to the place of
+// a submodule at any moment, also when git has just begun to look.
+func TestASubmoduleThatAppears(t *testing.T) {
+	lib := project(t)
+	root := project(t)
+	run(t, root, "submodule", "add", "-q", lib, "lib")
+	commitAll(t, root)
+	tr := create(t, root, "claude")
+	away, place := filepath.Join(t.TempDir(), "lib"), filepath.Join(tr.Path, "lib")
+	run(t, root, "clone", "-q", lib, away)
+	// git only asks about its files when it is at the commit it should be at,
+	// and only reads one that is as long as before.
+	ran := hostile(t, away, false)
+	put(t, away, "a.txt", "ONE\ntwo\nthree\n")
+	_ = os.Remove(place)
+	if c := changes(t, tr); len(c.Files)+len(c.Repos) != 0 {
+		t.Errorf("a submodule that is not there counts: %v %v", c.Files, c.Repos)
+	}
+
+	bin := t.TempDir()
+	put(t, bin, "git", "#!/bin/sh\ncase \"$*\" in *' add -A '*) mv '"+away+"' '"+place+"';; esac\nPATH=${PATH#*:} exec git \"$@\"\n")
+	_ = os.Chmod(filepath.Join(bin, "git"), 0o755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	changes(t, tr)
+	if !exists(place, ".git") || ran() {
+		t.Errorf("it is there: %v, its program ran: %v", exists(place, ".git"), ran())
+	}
+}
+
 // The person's own project can hold repositories, with or without a commit.
 func TestRepositoriesInTheProject(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	put(t, root, "tool/main.go", "package main\n")
 	ran := hostile(t, filepath.Join(root, "tool"), false)
@@ -546,7 +655,7 @@ func TestRepositoriesInTheProject(t *testing.T) {
 	if exists(tr.Path, "tool/main.go") {
 		t.Error("a repository of its own was copied")
 	}
-	if repos, err := Repos(root); err != nil || list(repos) != "tool" {
+	if repos, _, err := NotCopied(root); err != nil || list(repos) != "tool" {
 		t.Errorf("%v %v", repos, err)
 	}
 	// Files that belong to the project stay that, also with a .git beside them.
@@ -574,6 +683,7 @@ func TestRepositoriesInTheProject(t *testing.T) {
 }
 
 func TestProgramsInSettingsDoNotRun(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	mark := filepath.Join(t.TempDir(), "ran")
 	run(t, root, "config", "diff.external", "touch "+mark)
@@ -593,7 +703,7 @@ func TestProgramsInSettingsDoNotRun(t *testing.T) {
 	}
 	put(t, root, "a.txt", "one\ntwo\nthree\n")
 	tr = keep(t, tr)
-	if err := tr.Remove(false); err != nil {
+	if err := tr.Remove(Loss{}); err != nil {
 		t.Error(err)
 	}
 	if exists("/", mark) {
@@ -603,6 +713,7 @@ func TestProgramsInSettingsDoNotRun(t *testing.T) {
 
 // The agent can replace the copy's .git with a repository of its own making.
 func TestTheCopysGitFileIsNotTrusted(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	tr := create(t, root, "claude")
 	_ = os.Remove(filepath.Join(tr.Path, ".git"))
@@ -612,10 +723,116 @@ func TestTheCopysGitFileIsNotTrusted(t *testing.T) {
 		t.Errorf("%s", got)
 	}
 	tr = keep(t, tr)
-	if err := tr.Remove(false); err != nil || tr.Exists() {
+	// The files are in the project now. What the agent committed is only here.
+	if err := tr.Remove(Loss{}); !isLoss(err) || err.Error() != ".git (a git repository of its own)" || !tr.Exists() {
+		t.Errorf("the agent's own repository was deleted: %v", err)
+	}
+	if err := tr.Remove(tr.Loss()); err != nil || tr.Exists() {
 		t.Error(err)
 	}
 	if ran() {
 		t.Error("a program that the agent chose was started")
+	}
+}
+
+// Whatever happens to the files, the staging area and the history of a copy,
+// and to the project meanwhile: the number under a tile is of the same files
+// that a keep brings. The check for that is in changes.
+func TestWaitingIsWhatAKeepBrings(t *testing.T) {
+	t.Parallel()
+	for seed := range uint64(4) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			r := rand.New(rand.NewPCG(seed, 1))
+			names := []string{"a.txt", "b.txt", "dir/c.txt", "dir/d.txt", "new.txt", "dir/new.txt"}
+			root := project(t, "b.txt", "b\n", "dir/c.txt", "c\n", "dir/d.txt", "d\n")
+			tr := create(t, root, "claude")
+			var did []string
+			for range 15 {
+				name, text := names[r.IntN(len(names))], strings.Repeat("x\n", r.IntN(3))
+				in, file := tr.Path, filepath.Join(tr.Path, name)
+				what := []string{"write", "write", "write in the project", "delete", "add", "commit", "take back", "forget", "mode", "link", "touch", "keep"}[r.IntN(12)]
+				switch what {
+				case "write in the project":
+					in = root
+					fallthrough
+				case "write":
+					_ = os.Remove(filepath.Join(in, name)) // it can be a link
+					put(t, in, name, text)
+				case "delete":
+					_ = os.Remove(file)
+				case "add":
+					_, _ = try(tr.Path, "add", "-A", name)
+				case "commit":
+					_, _ = try(tr.Path, "commit", "-qm", "x")
+				case "take back":
+					_, _ = try(tr.Path, "checkout", tr.First, "--", name)
+				case "forget":
+					_, _ = try(tr.Path, "rm", "-q", "--cached", name)
+				case "mode":
+					if fi, err := os.Lstat(file); err == nil && fi.Mode().IsRegular() {
+						_ = os.Chmod(file, fi.Mode()^0o111)
+					}
+				case "link":
+					if os.Remove(file) == nil {
+						_ = os.Symlink("elsewhere", file)
+					}
+				case "touch":
+					_ = os.Chtimes(file, time.Now(), time.Now().Add(-time.Hour))
+				case "keep":
+					c := changes(t, tr)
+					if err := Put(root, c); err != nil {
+						what += " (refused)"
+					} else if tr, err = tr.Kept(c); err != nil {
+						t.Fatal(err)
+					}
+				}
+				did = append(did, what+" "+name)
+				if changes(t, tr); t.Failed() {
+					t.Fatal("after: " + strings.Join(did, ", "))
+				}
+			}
+		})
+	}
+}
+
+// What the project has already, from another copy or by hand, is not missing.
+func TestMissing(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	put(t, root, "tool.sh", "run\n")
+	put(t, root, "old.txt", "old\n")
+	put(t, root, "gone.txt", "gone\n")
+	commitAll(t, root)
+	tr := create(t, root, "claude")
+	for _, dir := range []string{root, tr.Path} {
+		put(t, dir, "dir/there too.txt", "the same\n")
+		put(t, dir, "a.txt", dir)
+		_ = os.Symlink("to "+filepath.Base(dir), filepath.Join(dir, "link"))
+		_ = os.Symlink("a.txt", filepath.Join(dir, "same link"))
+		_ = os.Remove(filepath.Join(dir, "gone.txt"))
+	}
+	_ = os.Remove(filepath.Join(tr.Path, "old.txt"))
+	_ = os.Chmod(filepath.Join(tr.Path, "tool.sh"), 0o755)
+	put(t, tr.Path, "new.txt", "new\n")
+	all := changes(t, tr).Files
+	if list(all) != "M a.txt|A dir/there too.txt|D gone.txt|A link|A new.txt|D old.txt|A same link|M tool.sh" {
+		t.Errorf("%v", all)
+	}
+	if got := list(tr.Missing(all)); got != "M a.txt|A link|A new.txt|D old.txt|M tool.sh" {
+		t.Errorf("missing: %s", got)
+	}
+}
+
+// The person goes on with a file that was kept. Nothing waits then.
+func TestKeptAndChangedInTheProject(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "a.txt", "kept\n")
+	tr = keep(t, tr)
+	put(t, root, "a.txt", "kept\nand more\n")
+	if c := changes(t, tr); len(c.Files) != 0 {
+		t.Errorf("%v", c.Files)
 	}
 }

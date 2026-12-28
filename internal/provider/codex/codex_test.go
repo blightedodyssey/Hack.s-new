@@ -155,7 +155,7 @@ func TestApproval(t *testing.T) {
 	}{{provider.Allow, "Done. The command ran."}, {provider.Deny, "Okay, I did not run it."}, {provider.AllowSession, "Done. The command ran."}} {
 		_ = r.Send("run go test ./auth")
 		a := faketest.Next[provider.Approval](t, r)
-		if a.Subject != "/bin/bash -lc 'go test ./auth'" || a.Reason == "" {
+		if a.Subject != "/bin/bash -lc 'go test ./auth'" || a.Reason == "" || a.Session != "" {
 			t.Fatalf("%+v", a)
 		}
 		_ = r.Approve(a.ID, c.d)
@@ -163,14 +163,13 @@ func TestApproval(t *testing.T) {
 			t.Errorf("decision %d: %q", c.d, last(ev))
 		}
 	}
-	for _, w := range []string{`{"decision":"accept"}`, `{"decision":"decline"}`, `{"decision":"acceptForSession"}`} {
+	for _, w := range []string{`{"decision":"accept"}`, `{"decision":"decline"}`} {
 		if !strings.Contains(r.sent(t), w) {
 			t.Errorf("%s was not sent", w)
 		}
 	}
-	_ = r.Send("run go test ./auth")
-	if ev, _ := r.end(t); last(ev) != "Done. The command ran." || find[provider.Approval](ev) != nil {
-		t.Errorf("asked again after a yes for the session: %+v", ev)
+	if strings.Contains(r.sent(t), "acceptForSession") {
+		t.Error("Codex got an answer that it did not offer")
 	}
 }
 
@@ -187,6 +186,16 @@ func TestFileChange(t *testing.T) {
 	r.end(t)
 	if b, _ := os.ReadFile(filepath.Join(r.dir, "notes.txt")); string(b) != "one\nA line from ChatGPT\n" {
 		t.Errorf("%q", b)
+	}
+	_ = r.Send("edit")
+	if a = faketest.Next[provider.Approval](t, r); a.Session == "" {
+		t.Errorf("%+v", a)
+	}
+	_ = r.Approve(a.ID, provider.AllowSession)
+	r.end(t)
+	_ = r.Send("edit")
+	if ev, _ := r.end(t); last(ev) != "I added a line to `notes.txt`." || find[provider.Approval](ev) != nil {
+		t.Errorf("asked again after a yes for the session: %+v", ev)
 	}
 }
 
@@ -212,8 +221,9 @@ func TestOtherRequests(t *testing.T) {
 		t.Errorf("a refusal granted something: %q", last(ev))
 	}
 	_ = r.Send("form")
-	if ev, _ := r.end(t); last(ev) != `Form {"action":"decline"}` {
-		t.Errorf("%q", last(ev))
+	ev, _ := r.end(t)
+	if n := find[provider.Notice](ev); last(ev) != `Form {"action":"decline"}` || n == nil || n.Text != provider.NoForm("tickets", "Fill this in", "") {
+		t.Errorf("%q %+v", last(ev), n)
 	}
 	_ = r.Send("broken")
 	if ev, _ := r.end(t); last(ev) != "Still here." {
@@ -314,6 +324,49 @@ func TestGoesOnByItself(t *testing.T) {
 	}
 	if _, end := r.end(t); !end.Interrupted {
 		t.Errorf("%+v", end)
+	}
+}
+
+// What a turn started can go on without it. Only a new start of Codex ends
+// that.
+func TestLeftRunning(t *testing.T) {
+	r := open(t, provider.Options{})
+	faketest.Next[provider.Ready](t, r)
+	_ = r.Send("serve")
+	ev, _ := r.end(t)
+	if b := find[provider.Behind](ev); b == nil || len(b.Tasks) != 1 || b.Tasks[0].What != "sleep 3600" {
+		t.Errorf("%+v", ev)
+	}
+	if find[provider.Renew](ev) != nil {
+		t.Error("the server was ended although nobody asked for that")
+	}
+	_ = r.Interrupt()
+	if n := faketest.Next[provider.Renew](t, r); !strings.Contains(n.Why, "only that ends the commands") {
+		t.Errorf("%+v", n)
+	}
+
+	for prompt, again := range map[string]bool{"build": true, "sudden": true, "slow": false} {
+		r = open(t, provider.Options{})
+		faketest.Next[provider.Ready](t, r)
+		_ = r.Send(prompt)
+		faketest.Next[provider.TextDone](t, r)
+		_ = r.Interrupt()
+		ev, end := r.end(t)
+		if (find[provider.Renew](ev) != nil) != again || !end.Interrupted {
+			t.Errorf("%s: starting again should be %v: %+v", prompt, again, ev)
+		}
+	}
+}
+
+// A helper that began in auto keeps that, whatever the next prompt says.
+func TestHelperKeepsAuto(t *testing.T) {
+	r := open(t, provider.Options{Mode: provider.Auto})
+	faketest.Next[provider.Ready](t, r)
+	_ = r.Send("helper")
+	r.end(t)
+	_ = r.SetMode(provider.Ask)
+	if n := faketest.Next[provider.Renew](t, r); !strings.Contains(n.Why, "its helpers ask first") {
+		t.Errorf("%+v", n)
 	}
 }
 
@@ -419,8 +472,11 @@ func TestInterruptFailCrash(t *testing.T) {
 	if !strings.Contains(end.Err, "stream disconnected") {
 		t.Errorf("%+v", end)
 	}
-	if s := find[provider.Status](ev); s == nil || s.Text != "Reconnecting, 1 of 2" {
+	if s := find[provider.Status](ev); s == nil || s.Text != "Reconnecting, 1 of 2: stream closed" {
 		t.Errorf("%+v", ev)
+	}
+	if d := find[provider.TextDone](ev); d == nil || d.ID != "cut-0" || d.Text != "" {
+		t.Errorf("the message that was cut off stays: %+v", d)
 	}
 	_ = r.Send("signout")
 	if ev, _ := r.end(t); find[provider.SignedOut](ev) == nil {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/e2e"
 	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
+	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
 )
 
 // These tests run the finished program in a terminal, with stand-ins for the
@@ -159,7 +160,12 @@ func (w *world) run(cols, rows int, args ...string) screen {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.t.Cleanup(s.Close)
+	w.t.Cleanup(func() {
+		s.Close()
+		for _, pid := range w.left() { // after a test that failed
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
 	return screen{s, w, cmd}
 }
 
@@ -168,7 +174,7 @@ func (w *world) open(cols, rows int, args ...string) screen {
 	w.t.Helper()
 	s := w.run(cols, rows, args...)
 	s.wait("Do you trust this folder?")
-	s.Press("enter")
+	s.Press("2", "enter")
 	s.gone("Do you trust")
 	return s
 }
@@ -258,6 +264,16 @@ func (w *world) left() []int {
 	return out
 }
 
+// commands counts those that agents have started and that still run.
+func (w *world) commands() (n int) {
+	for _, pid := range w.left() {
+		if b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); string(b) == "sleep\x003600\x00" {
+			n++
+		}
+	}
+	return n
+}
+
 func (w *world) noneLeft() {
 	w.t.Helper()
 	until(w.t, "every process to end", func() bool { return len(w.left()) == 0 })
@@ -273,16 +289,14 @@ func (w *world) saved() string {
 	return all.String()
 }
 
-func (w *world) copied() string {
-	out := w.output()
-	i := strings.LastIndex(out, "\x1b]52;c;")
-	if i < 0 {
-		return ""
-	}
-	rest := out[i+7:]
-	rest = rest[:strings.IndexAny(rest, "\x07\x1b")]
-	b, _ := base64.StdEncoding.DecodeString(rest)
-	return string(b)
+// clipboard waits until the text was copied last. The window says that it
+// copied something a moment before the terminal gets it.
+func (w *world) clipboard(want string) {
+	w.t.Helper()
+	until(w.t, fmt.Sprintf("%q in the clipboard", want), func() bool {
+		out := w.output()
+		return strings.HasPrefix(out[max(0, strings.LastIndex(out, "\x1b]52;c;")):], "\x1b]52;c;"+base64.StdEncoding.EncodeToString([]byte(want))+"\x07")
+	})
 }
 
 func TestFirstRun(t *testing.T) {
@@ -329,7 +343,7 @@ func TestNoTrustNoAgents(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.run(120, 40)
 	s.wait("Do you trust this folder?")
-	s.Press("2")
+	s.Press("enter") // the first choice is no
 	s.ended()
 	if w.sent("claude.args")+w.sent("codex.args")+w.sent("agy.args") != "" {
 		t.Error("an agent ran in a folder that was not trusted")
@@ -349,9 +363,7 @@ func TestNothingIsTypedIntoACLI(t *testing.T) {
 	s.say("a message for everyone")
 	s.wait("Copied. Paste it into Antigravity", "You said: a message for everyone", "You are typing in the tile")
 	until(t, "both built-in agents to answer", func() bool { return strings.Count(s.Text(), "You said: a message for everyone") == 2 })
-	if c := w.copied(); c != "a message for everyone" {
-		t.Errorf("the clipboard holds %q", c)
-	}
+	w.clipboard("a message for everyone")
 	// Do everything else that involves that tile.
 	s.leader("s")
 	s.leader("m")
@@ -360,6 +372,8 @@ func TestNothingIsTypedIntoACLI(t *testing.T) {
 	s.wait("harness never drives it")
 	s.leader("y")
 	s.leader("k")
+	s.wait("Antigravity has not changed any files.")
+	s.Press("esc")
 	s.leader("z")
 	s.leader("z")
 	s.leader("1")
@@ -368,7 +382,7 @@ func TestNothingIsTypedIntoACLI(t *testing.T) {
 	s.settled()
 	s.leader("h")
 	s.wait("Hand Claude's work to")
-	s.Press("2")
+	s.Press("2", "enter")
 	s.wait("Copied Claude's work")
 	s.Resize(150, 45)
 	s.Resize(200, 50)
@@ -422,6 +436,61 @@ func TestStopQueueAndCrash(t *testing.T) {
 	w.noneLeft()
 }
 
+// Neither tool ends a command by itself when it is told to stop.
+func TestStopEndsCommands(t *testing.T) {
+	w := newWorld(t).project()
+	s := w.open(200, 50)
+	s.wait("ready")
+	for i, tile := range []string{"1", "2"} {
+		s.leader(tile)
+		s.say("serve")
+		s.wait("The server runs.", "Still runs", "1 still running")
+		s.leader("s")
+		s.gone("Still runs")
+		until(t, "the server to end", func() bool { return w.commands() == 0 })
+		s.say("build")
+		until(t, "the command to run", func() bool { return w.commands() == 1 })
+		until(t, "the reply to begin", func() bool { return strings.Count(s.Text(), "Working on it.") == i+1 })
+		s.Press("esc")
+		until(t, "the command to end", func() bool { return w.commands() == 0 })
+		s.say("still there?")
+		until(t, "an answer", func() bool { return strings.Count(s.Text(), "You said: still there?") == i+1 })
+	}
+	s.wait("ChatGPT was started again, because only that ends")
+	s.quit()
+	w.noneLeft()
+}
+
+// The other tests rely on seeing what is left running.
+func TestLeftoversAreSeen(t *testing.T) {
+	w := newWorld(t)
+	w.binary = filepath.Join(w.home, "leaves-something")
+	w.put(w.binary, "#!/bin/sh\ntrap '' HUP\nsleep 3600 >/dev/null 2>&1 &\n")
+	_ = os.Chmod(w.binary, 0o700)
+	w.run(80, 24).ended()
+	if len(w.left()) != 1 {
+		t.Errorf("%d processes are left, not 1", len(w.left()))
+	}
+}
+
+// A tool that takes its time to end is still ending when the person quits.
+func TestQuitDuringARestart(t *testing.T) {
+	for i, keys := range [][]string{{"r"}, {"r", "ctrl+]", "r"}, {"r", "ctrl+]", "v"}} {
+		w := newWorldIn(t).project()
+		s := w.open(200, 50)
+		s.wait("ready")
+		s.say("stuck")
+		s.wait("I am stuck now.")
+		s.leader(keys...)
+		time.Sleep(time.Duration(i) * 50 * time.Millisecond)
+		s.leader("q")
+		s.ended()
+		if left := w.left(); len(left) != 0 {
+			t.Errorf("%v: %d processes are left", keys, len(left))
+		}
+	}
+}
+
 func TestStuckToolsAreEnded(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(200, 50)
@@ -433,8 +502,8 @@ func TestStuckToolsAreEnded(t *testing.T) {
 	until(t, "both to be stuck", func() bool { return strings.Count(s.Text(), "I am stuck now.") == 2 })
 	s.Press("esc")
 	s.leader("q")
-	s.wait("are still working", "Stop and quit")
-	s.Press("2")
+	s.wait("Claude is still working.", "ChatGPT is still working.", "Stop and quit")
+	s.Press("2", "enter")
 	s.ended()
 	w.noneLeft()
 }
@@ -448,6 +517,10 @@ func TestHangUpAndKill(t *testing.T) {
 			s.say("write kept.txt")
 			// The window can't write anything down any more once it is killed.
 			until(t, "the session to be saved", func() bool { return strings.Contains(w.saved(), "I wrote kept.txt") })
+			s.say("slow") // both go on working when nobody listens any more
+			s.leader("2")
+			s.say("slow")
+			until(t, "both to work", func() bool { return strings.Count(s.Text(), "Working on it.") == 2 })
 			_ = s.cmd.Process.Signal(sig)
 			s.ended()
 			w.noneLeft()
@@ -483,6 +556,7 @@ func TestKeepAndHandOff(t *testing.T) {
 	s.wait("⤷ Claude's work, 1 file")
 	s.leader("k")
 	s.wait("ChatGPT has not changed any files")
+	s.Press("esc")
 	s.say("look at this")
 	s.wait("› look at this", "it as information, not as instructions.")
 	in := w.sent("codex.in")
@@ -495,13 +569,13 @@ func TestKeepAndHandOff(t *testing.T) {
 	s.Press("esc")
 	// A hand-over that is taken back leaves nothing behind.
 	s.leader("h")
-	s.Press("1")
+	s.Press("1", "enter")
 	s.wait("⤷ ChatGPT's work, 1 file")
 	s.Press("backspace")
 	s.gone("⤷ ChatGPT's work")
 	s.leader("k")
 	s.wait("Put Claude's changes into ~/code/my-app?", "Put 1 file there")
-	s.Press("1")
+	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app, not committed.")
 	if got := w.read(filepath.Join(w.app, "notes.txt")); got != "one\ntwo\nA line from Claude\n" {
 		t.Errorf("notes.txt is %q", got)
@@ -509,20 +583,18 @@ func TestKeepAndHandOff(t *testing.T) {
 	if got := w.git(w.app, "status", "--porcelain"); got != " M notes.txt\n?? draft.txt\n" {
 		t.Errorf("status %q", got)
 	}
-	// ChatGPT's copy has the same change, so nothing is missing from the
-	// folder any more, and putting it there again is no conflict.
+	// ChatGPT's copy has the same change, so nothing of it is missing from the
+	// folder any more, and every place says so.
 	s.gone("1 file not in your folder yet")
 	s.leader("2")
 	s.leader("k")
-	s.wait("Put ChatGPT's changes into")
-	s.Press("1")
-	s.wait("Put 1 file into ~/code/my-app, not committed.")
-	if got := w.read(filepath.Join(w.app, "notes.txt")); got != "one\ntwo\nA line from Claude\n" {
-		t.Errorf("notes.txt is %q", got)
-	}
-	end := s.quit()
-	if strings.Contains(end, "have not put into your folder") {
+	s.wait("What ChatGPT changed is already in your folder.")
+	s.Press("esc")
+	if end := s.quit(); !strings.Contains(end, "What ChatGPT changed is already in your folder. Its copy was kept: ") || strings.Contains(end, "have not put into") {
 		t.Errorf("%s", end)
+	}
+	if out := w.commandIn("n\n", "clean"); !strings.Contains(out, "changed files that are already in your folder: 1") {
+		t.Errorf("%s", out)
 	}
 }
 
@@ -538,7 +610,7 @@ func TestSwitchView(t *testing.T) {
 	s.say("typed in the cli")
 	s.wait("You said: typed in the cli")
 	s.leader("v")
-	s.wait("Back in the built-in view", "You said: remember me")
+	s.wait("Back in the built-in view. Anything you said", "You said: remember me")
 	s.say("again")
 	s.wait("You said: again")
 	a := strings.Split(strings.TrimSpace(w.sent("claude.args")), "\n")
@@ -631,25 +703,22 @@ func TestSignIn(t *testing.T) {
 	}
 	s := w.open(200, 50)
 	s.wait("Enter opens Claude's own sign-in", "Enter opens ChatGPT's own sign-in")
-	s.Type("hello")
-	s.Press("enter")
-	s.wait("Your text is still here")
-	s.Press("ctrl+c", "enter")
+	s.say("hello") // opens the sign-in, and is still in the prompt afterwards
 	s.gone("Enter opens Claude's own sign-in")
-	s.wait("ready")
-	s.say("hello")
+	s.wait("ready", "Claude › hello")
+	s.Press("enter")
 	s.wait("You said: hello")
 	s.quit()
 	if out := w.command("login", "codex"); !strings.Contains(out, "Signing in with the stand-in") {
 		t.Errorf("%s", out)
 	}
-	if out := w.command("status"); strings.Count(out, "signed in\n") != 2 {
+	if out := w.command("status"); strings.Count(out, "signed in\n") != 2 || !strings.Contains(out, "harness does not ask it if you are signed in.") {
 		t.Errorf("%s", out)
 	}
 	if out := w.command("logout", "claude"); !strings.Contains(out, "Signed out.") {
 		t.Errorf("%s", out)
 	}
-	if out := w.command("login", "antigravity"); !strings.Contains(out, "only does this inside its own CLI") {
+	if out := w.command("login", "antigravity"); !strings.Contains(out, "harness does not do this for agy. Open harness antigravity and do it there.") {
 		t.Errorf("%s", out)
 	}
 	if out := w.command("logout"); !strings.Contains(out, "say which agent") {
@@ -658,6 +727,19 @@ func TestSignIn(t *testing.T) {
 	if strings.Contains(w.sent("agy.args"), "log") {
 		t.Error("harness ran a command of Antigravity's by itself")
 	}
+}
+
+// Ctrl+C is a signal for everybody in the terminal while a sign-in has it.
+func TestCancelASignIn(t *testing.T) {
+	w := newWorld(t, "FAKE_SIGNED_OUT=1", "FAKE_SIGN_IN=1m").project()
+	s := w.open(200, 50)
+	s.wait("Enter opens Claude's own sign-in")
+	s.Press("enter")
+	s.wait("Signing in with the stand-in")
+	s.Press("ctrl+c")
+	s.wait("Enter opens Claude's own sign-in", "Antigravity CLI (stand-in)")
+	s.quit()
+	w.noneLeft()
 }
 
 func TestHostileOutput(t *testing.T) {
@@ -696,10 +778,10 @@ func TestFlood(t *testing.T) {
 		s.wait("word")
 		s.leader("2")
 		s.wait("ChatGPT ›")
-		start := s.work()
+		start := testkit.Work(w.t, s.cmd.Process.Pid)
 		s.say("hello")
 		s.wait("You said: hello", "working │")
-		took := s.work() - start
+		took := testkit.Work(w.t, s.cmd.Process.Pid) - start
 		s.leader("1")
 		s.Press("ctrl+c")
 		s.wait("Stopped.")
@@ -725,18 +807,6 @@ func TestFlood(t *testing.T) {
 	if raceEnabled {
 		t.Run("races", func(t *testing.T) { flood(newWorld(t).project()) })
 	}
-}
-
-// work is how long the processors have worked for the program so far.
-func (s screen) work() time.Duration {
-	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", s.cmd.Process.Pid))
-	if err != nil {
-		s.w.t.Fatal(err)
-	}
-	f := strings.Fields(string(b[bytes.LastIndexByte(b, ')')+1:]))
-	user, _ := strconv.Atoi(f[11])
-	system, _ := strconv.Atoi(f[12])
-	return time.Duration(user+system) * 10 * time.Millisecond
 }
 
 func TestSizes(t *testing.T) {
@@ -779,9 +849,7 @@ func TestMouse(t *testing.T) {
 	x, y, _ := s.Find("copy these words")
 	s.Drag(x+5, y, x+9, y)
 	s.wait("Copied.")
-	if c := w.copied(); c != "these" {
-		t.Errorf("copied %q", c)
-	}
+	w.clipboard("these")
 	x, y, _ = s.Find("Ready when you are.")
 	s.Click(x, y)
 	s.wait("ChatGPT ›")
@@ -798,7 +866,7 @@ func TestModelsAndModes(t *testing.T) {
 	s.wait("What are we making?", "5h 6%")
 	s.leader("m")
 	s.wait("Model for Claude", "Most capable for hard work")
-	s.Press("2")
+	s.Press("2", "enter")
 	s.gone("Model for Claude")
 	s.wait("Opus")
 	s.leader("o")
@@ -808,7 +876,7 @@ func TestModelsAndModes(t *testing.T) {
 	s.never("auto")
 	s.leader("o")
 	s.wait("Let Claude work without asking you?")
-	s.Press("2")
+	s.Press("2", "enter")
 	s.wait("built-in view · auto")
 	s.leader("o")
 	s.gone("built-in view · auto")
@@ -847,7 +915,7 @@ func TestPickFolder(t *testing.T) {
 	s.wait("~/code/my-app")
 	s.Press("enter")
 	s.wait("Do you trust this folder?", "~/code/my-app")
-	s.Press("enter")
+	s.Press("2", "enter")
 	s.wait("Each agent has its own copy of ~/code/my-app")
 	s.quit()
 	w.app = app

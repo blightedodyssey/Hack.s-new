@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,19 +9,20 @@ import (
 )
 
 func TestRemove(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	tr := create(t, root, "claude")
 	put(t, tr.Path, "x.txt", "x\n")
-	if err := tr.Remove(false); !isLoss(err) || err.Error() != "1 changed file" || !tr.Exists() {
+	if err := tr.Remove(Loss{}); !isLoss(err) || err.Error() != "1 changed file" || !tr.Exists() {
 		t.Fatalf("a copy with changes was removed: %v", err)
 	}
 	_ = os.Remove(filepath.Join(tr.Path, "x.txt"))
 	run(t, tr.Path, "commit", "-q", "--allow-empty", "-m", "only a commit")
-	if err := tr.Remove(false); !isLoss(err) || err.Error() != "1 commit" {
+	if err := tr.Remove(Loss{}); !isLoss(err) || err.Error() != "1 commit" {
 		t.Fatalf("a copy with a commit was removed: %v", err)
 	}
 	tr = keep(t, tr)
-	if err := tr.Remove(false); err != nil || tr.Exists() {
+	if err := tr.Remove(Loss{}); err != nil || tr.Exists() {
 		t.Fatalf("not removed: %v", err)
 	}
 	if out := run(t, root, "for-each-ref"); strings.Contains(out, "harness") {
@@ -33,7 +35,7 @@ func TestRemove(t *testing.T) {
 	tr = create(t, root, "chatgpt")
 	_ = os.RemoveAll(tr.Path)
 	for range 2 {
-		if err := tr.Remove(false); err != nil {
+		if err := tr.Remove(Loss{}); err != nil {
 			t.Error(err)
 		}
 	}
@@ -41,30 +43,90 @@ func TestRemove(t *testing.T) {
 	tr = create(t, root, "chatgpt")
 	run(t, tr.Path, "commit", "-q", "--allow-empty", "-m", "work")
 	_ = os.RemoveAll(tr.Path)
-	if err := tr.Remove(false); !isLoss(err) {
+	if err := tr.Remove(Loss{}); !isLoss(err) {
 		t.Errorf("a branch with commits was deleted: %v", err)
 	}
-	if err := tr.Remove(true); err != nil {
+	if err := tr.Remove(tr.Loss()); err != nil {
 		t.Error(err)
 	}
-	// With the project gone there is only the folder left to delete.
-	tr = create(t, root, "chatgpt")
-	_ = os.RemoveAll(root)
-	if err := tr.Remove(false); !isLoss(err) {
-		t.Errorf("%v", err)
+	// With the project gone there is only the folder left to delete, also when
+	// another folder has its name.
+	for i, tr := range []Tree{create(t, root, "chatgpt"), create(t, root, "antigravity")} {
+		_ = os.RemoveAll(root + []string{"/.git", ""}[i])
+		if err := tr.Remove(Loss{}); !isLoss(err) || !strings.Contains(err.Error(), "there is no git project in "+root+" any more") {
+			t.Errorf("%v", err)
+		}
+		if err := tr.Remove(tr.Loss()); err != nil || tr.Exists() {
+			t.Error(err)
+		}
 	}
-	if err := tr.Remove(true); err != nil || tr.Exists() {
-		t.Error(err)
+}
+
+// The person said yes to deleting what they were shown. An agent or its tools
+// can go on working until then, and what came in since stays.
+func TestRemoveOnlyWhatWasShown(t *testing.T) {
+	t.Parallel()
+	work := func(t *testing.T) Tree {
+		root := project(t, ".gitignore", ".env\nnotes/\n", "b.txt", "b\n")
+		tr := create(t, root, "claude")
+		put(t, tr.Path, "a.txt", "one\n2\nthree\n")
+		put(t, tr.Path, "new.txt", "new\n")
+		put(t, tr.Path, "done.txt", "done\n")
+		run(t, tr.Path, "add", "done.txt")
+		run(t, tr.Path, "commit", "-qm", "work")
+		put(t, tr.Path, ".env", "WORK=1\n")
+		put(t, tr.Path, "notes/plan.md", "plan\n")
+		run(t, tr.Path, "init", "-q", "web")
+		put(t, tr.Path, "web/app.js", "app\n")
+		return tr
+	}
+	for name, c := range map[string]struct {
+		since func(t *testing.T, tr Tree)
+		stays bool
+	}{
+		"nothing": {func(t *testing.T, tr Tree) {}, false},
+		"less": {func(t *testing.T, tr Tree) {
+			for _, n := range []string{"new.txt", ".env", "notes/plan.md", "web/app.js"} {
+				_ = os.Remove(filepath.Join(tr.Path, n))
+			}
+			put(t, tr.Path, "a.txt", "one\ntwo\nthree\n")
+		}, false},
+		"another file":              {func(t *testing.T, tr Tree) { put(t, tr.Path, "late.txt", "late\n") }, true},
+		"another edit":              {func(t *testing.T, tr Tree) { put(t, tr.Path, "a.txt", "one\n2\n333333\n") }, true},
+		"a file was deleted":        {func(t *testing.T, tr Tree) { _ = os.Remove(filepath.Join(tr.Path, "b.txt")) }, true},
+		"another commit":            {func(t *testing.T, tr Tree) { run(t, tr.Path, "commit", "-q", "--allow-empty", "-m", "late") }, true},
+		"the commit was replaced":   {func(t *testing.T, tr Tree) { run(t, tr.Path, "commit", "-q", "--amend", "-m", "better") }, true},
+		"another ignored file":      {func(t *testing.T, tr Tree) { put(t, tr.Path, "notes/late.md", "late\n") }, true},
+		"an edit of an ignored one": {func(t *testing.T, tr Tree) { put(t, tr.Path, ".env", "WORK=12\n") }, true},
+		"a file in a repository":    {func(t *testing.T, tr Tree) { put(t, tr.Path, "web/late.js", "late\n") }, true},
+		"another repository":        {func(t *testing.T, tr Tree) { run(t, tr.Path, "init", "-q", "api"); put(t, tr.Path, "api/x", "x") }, true},
+		"no way to look any more":   {func(t *testing.T, tr Tree) { put(t, tr.Root, ".git/worktrees/claude/index", "garbage") }, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tr := work(t)
+			shown := tr.Loss()
+			if len(shown.Files) != 3 || shown.Commits != 1 || list(shown.Repos) != "web" || list(shown.Ignored) != ".env|notes/" || shown.Err != nil {
+				t.Fatalf("%+v", shown)
+			}
+			c.since(t, tr)
+			if err := tr.Remove(shown); isLoss(err) != c.stays || tr.Exists() != c.stays {
+				t.Errorf("%v, it exists: %v", err, tr.Exists())
+			}
+		})
 	}
 }
 
 func TestLossSaysWhat(t *testing.T) {
+	t.Parallel()
 	for want, l := range map[string]Loss{
 		"nothing":                            {},
 		"1 commit":                           {Commits: 1},
 		"3 changed files, 1 commit and .env": {Files: []string{"M a", "M b", "D c"}, Commits: 1, Ignored: []string{".env"}},
-		"web (a git repository of its own), a, b, c and 2 more ignored files":     {Repos: []string{"web"}, Ignored: strings.Split("abcde", "")},
+		"web (a git repository of its own), a, b, c and 2 more ignored files": {Repos: []string{"web"}, Ignored: strings.Split("abcde", "")},
+		"a and b (can't be read)": {Ignored: []string{"a"}, Unread: []string{"b"}},
 		"2 commits and something that could not be checked: git is not installed": {Commits: 2, Err: errorText("git is not installed")},
+		// Names come from an agent, and this is also printed in the terminal.
+		"a (a git repository of its own) and b": {Repos: []string{"a\x1b]52;c;x\a"}, Ignored: []string{"\u202eb\x1b[2K"}},
 	} {
 		if got := l.Error(); got != want || l.Any() != (want != "nothing") {
 			t.Errorf("%q, want %q", got, want)
@@ -77,6 +139,7 @@ type errorText string
 func (e errorText) Error() string { return string(e) }
 
 func TestIgnoredFilesCount(t *testing.T) {
+	t.Parallel()
 	root := project(t, "used/x", "x", "forced.log", "x")
 	put(t, root, ".gitignore", "build/\nnode_modules/\n__pycache__/\n*.pyc\n.env\nnotes/\n*.local.md\n*.log\nempty/\n")
 	run(t, root, "add", "-f", "forced.log")
@@ -96,13 +159,56 @@ func TestIgnoredFilesCount(t *testing.T) {
 	if !c.Empty() || list(c.Ignored) != ".env|notes/|used/plan.local.md" {
 		t.Errorf("%v %v", c.Files, c.Ignored)
 	}
-	if err := tr.Remove(false); !isLoss(err) || err.Error() != ".env, notes/ and used/plan.local.md" || !tr.Exists() {
+	if err := tr.Remove(Loss{}); !isLoss(err) || err.Error() != ".env, notes/ and used/plan.local.md" || !tr.Exists() {
 		t.Errorf("%v", err)
 	}
 }
 
+// What can't be read may be work. git goes on as if it was not there.
+func TestFoldersThatCannotBeRead(t *testing.T) {
+	t.Parallel()
+	asOwner(t, func(t *testing.T) {
+		root := project(t, "half/tracked", "x\n", "half/below/tracked", "x\n", "names only/tracked", "x\n")
+		put(t, root, ".gitignore", "notes/\nnode_modules/\n")
+		commitAll(t, root)
+		mine := filepath.Join(root, "mine/data")
+		put(t, mine, "x", "x\n")
+		_ = os.Chmod(mine, 0)
+		defer os.Chmod(mine, 0o755)
+		tr := create(t, root, "claude") // it is no reason to have no copies
+		if repos, unread, err := NotCopied(root); len(repos) != 0 || list(unread) != "mine/data" || err != nil {
+			t.Errorf("the copies lack %v and %v, %v", repos, unread, err)
+		}
+		if l := tr.Loss(); l.Any() {
+			t.Errorf("%v", l)
+		}
+		put(t, tr.Path, "names only/tracked", "hours of work\n")
+		_ = os.Chmod(filepath.Join(tr.Path, "names only"), 0o444)
+		names := []string{"half", "new\nline", "notes/deep", "used/node_modules"}
+		for _, n := range names {
+			put(t, tr.Path, n+"/plan.txt", "hours of work\n")
+		}
+		put(t, tr.Path, "a.txt", "edited\n")
+		for _, mode := range []os.FileMode{0, 0o300} {
+			for _, n := range names {
+				_ = os.Chmod(filepath.Join(tr.Path, n), mode)
+			}
+			if c := changes(t, tr); list(c.Files) != "M a.txt" || list(c.Unread) != "half|names only|new\nline|notes/deep" {
+				t.Errorf("%v: files %v, can't be read %v", mode, c.Files, c.Unread)
+			}
+			if err := tr.Remove(Loss{}); !isLoss(err) || !strings.HasPrefix(err.Error(), "1 changed file, half (can't be read), ") || !tr.Exists() {
+				t.Errorf("%v: %v", mode, err)
+			}
+		}
+		if err := tr.Remove(tr.Loss()); err != nil || tr.Left() {
+			t.Error(err)
+		}
+	})
+}
+
 // Every commit that would go away with the copy counts, wherever the agent is.
 func TestCommitsCount(t *testing.T) {
+	t.Parallel()
 	work := func(t *testing.T, tr Tree) {
 		put(t, tr.Path, "work.txt", "work\n")
 		commitAll(t, tr.Path)
@@ -123,6 +229,10 @@ func TestCommitsCount(t *testing.T) {
 			run(t, tr.Path, "commit", "-q", "--allow-empty", "-m", "another")
 			run(t, tr.Path, "switch", "-q", tr.Branch)
 		}, 2},
+		{"threw it away", func(t *testing.T, root string, tr Tree) {
+			work(t, tr)
+			run(t, tr.Path, "reset", "-q", "--hard", "main")
+		}, 1},
 		{"is on no branch", func(t *testing.T, root string, tr Tree) {
 			run(t, tr.Path, "switch", "-q", "--detach")
 			work(t, tr)
@@ -166,7 +276,22 @@ func TestCommitsCount(t *testing.T) {
 	}
 }
 
+// git was told to keep no list of where a folder has been.
+func TestCommitsCountWithoutReflog(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	run(t, root, "config", "core.logAllRefUpdates", "false")
+	tr := create(t, root, "claude")
+	run(t, tr.Path, "switch", "-q", "--detach")
+	run(t, tr.Path, "commit", "-q", "--allow-empty", "-m", "work")
+	run(t, tr.Path, "switch", "-q", tr.Branch)
+	if l := tr.Loss(); l.Commits != 1 {
+		t.Errorf("%v, want 1 commit", l)
+	}
+}
+
 func TestNotSureIsALoss(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	for name, spoil := range map[string]func(*Tree){
 		"no such commit": func(tr *Tree) { tr.Base = strings.Repeat("0", 40) },
@@ -181,10 +306,10 @@ func TestNotSureIsALoss(t *testing.T) {
 		if l := tr.Loss(); l.Err == nil || !l.Any() {
 			t.Errorf("%s: %+v", name, l)
 		}
-		if err := tr.Remove(false); !isLoss(err) || !tr.Exists() {
+		if err := tr.Remove(Loss{}); !isLoss(err) || !tr.Exists() {
 			t.Errorf("%s: removed, %v", name, err)
 		}
-		if err := real.Remove(true); err != nil {
+		if err := real.Remove(real.Loss()); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -192,12 +317,13 @@ func TestNotSureIsALoss(t *testing.T) {
 
 // The folder is gone, and with it git's knowledge of what is new.
 func TestABranchStaysWhenNotSure(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	tr := create(t, root, "claude")
 	run(t, tr.Path, "commit", "-q", "--allow-empty", "-m", "work")
 	_ = os.RemoveAll(tr.Path)
 	tr.Base = strings.Repeat("0", 40)
-	if err := tr.Remove(false); !isLoss(err) {
+	if err := tr.Remove(Loss{}); !isLoss(err) {
 		t.Errorf("%v", err)
 	}
 	run(t, root, "rev-parse", "--verify", "refs/heads/"+tr.Branch)
@@ -205,6 +331,7 @@ func TestABranchStaysWhenNotSure(t *testing.T) {
 
 // A damaged session file must not delete a branch or a folder of the person.
 func TestOnlyWhatHarnessMade(t *testing.T) {
+	t.Parallel()
 	root := project(t, "docs/x", "x")
 	run(t, root, "switch", "-qc", "feature")
 	run(t, root, "commit", "-q", "--allow-empty", "-m", "the person's work")
@@ -222,8 +349,8 @@ func TestOnlyWhatHarnessMade(t *testing.T) {
 		{Root: root, Path: "", Branch: tr.Branch},
 		{},
 	} {
-		for _, force := range []bool{false, true} {
-			if err := bad.Remove(force); err == nil {
+		for _, shown := range []Loss{{}, bad.Loss()} {
+			if err := bad.Remove(shown); err == nil {
 				t.Errorf("%+v was removed", bad)
 			}
 		}
@@ -239,15 +366,85 @@ func TestOnlyWhatHarnessMade(t *testing.T) {
 	// The person looks at the agent's branch in their own folder.
 	run(t, tr.Path, "switch", "-q", "--detach")
 	run(t, root, "switch", "-q", tr.Branch)
-	if err := tr.Remove(false); err != nil || tr.Exists() {
+	if err := tr.Remove(Loss{}); err != nil || tr.Exists() {
 		t.Error(err)
 	}
 	run(t, root, "rev-parse", "--verify", "HEAD")
 }
 
+// harness can be stopped while it deletes a copy. What is left is no copy with
+// deleted files, and the next one who comes along finishes the removal.
+func TestRemovalThatWasCutOff(t *testing.T) {
+	t.Parallel()
+	root := project(t, "b.txt", "b\n")
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "x.txt", "x\n")
+	commitAll(t, tr.Path)
+	data := strings.Split(tr.Path, "/worktrees/")[0]
+	cut := func() {
+		t.Helper()
+		if err := tr.setAside(); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Remove(filepath.Join(tr.aside(), "b.txt"))
+		if tr.Exists() || !tr.Left() || tr.Loss().Any() {
+			t.Errorf("exists %v, left %v, loss %v", tr.Exists(), tr.Left(), tr.Loss())
+		}
+		if c, err := tr.Changes(); err == nil || !c.Empty() {
+			t.Errorf("%v %v", c.Files, err)
+		}
+	}
+	cut()
+	again, err := Create(root, tr.First, data, session, "claude")
+	if err != nil || again != tr || get(t, tr.Path, "b.txt") != "b\n" || exists(tr.Path, "x.txt") || tr.Loss().Any() {
+		t.Fatalf("not made again: %+v %v", again, err)
+	}
+	// Also when no session knows of it.
+	cut()
+	strays := Strays(data, "*", nil)
+	if len(strays) != 1 || strays[0].Path != tr.Path || strays[0].Root != root {
+		t.Fatalf("%+v", strays)
+	}
+	if err := strays[0].Remove(Loss{}); err != nil || tr.Left() || len(Strays(data, "*", nil)) != 0 {
+		t.Errorf("not finished: %v", err)
+	}
+	if out := run(t, root, "for-each-ref"); strings.Contains(out, "harness") {
+		t.Errorf("left behind:\n%s", out)
+	}
+}
+
+// Whoever looks while a copy is deleted sees all of it, or none.
+func TestCopyIsNeverHalfThere(t *testing.T) {
+	t.Parallel()
+	var files []string
+	for i := range 1000 {
+		files = append(files, fmt.Sprintf("f%d.txt", i), "x")
+	}
+	tr := create(t, project(t, files...), "claude")
+	all, _ := os.ReadDir(tr.Path)
+	done := make(chan error)
+	go func() { done <- tr.Remove(Loss{}) }()
+	for {
+		if now, _ := os.ReadDir(tr.Path); len(now) < len(all) && tr.Exists() {
+			t.Errorf("a copy with %d of %d files", len(now), len(all))
+			<-done
+			return
+		}
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+			return
+		default:
+		}
+	}
+}
+
 // The person has a second folder of this project on a drive that is not
 // plugged in now.
 func TestCopiesOfThePersonStay(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	drive := filepath.Join(t.TempDir(), "drive")
 	run(t, root, "worktree", "add", "-q", "--detach", drive)
@@ -258,7 +455,7 @@ func TestCopiesOfThePersonStay(t *testing.T) {
 	}
 	tr := create(t, root, "claude")
 	for range 2 { // once when harness ends, once when it opens again
-		if err := tr.Remove(false); err != nil {
+		if err := tr.Remove(Loss{}); err != nil {
 			t.Error(err)
 		}
 	}
@@ -272,6 +469,7 @@ func TestCopiesOfThePersonStay(t *testing.T) {
 
 // The commits that a keep needs stay, whatever the agent and git do.
 func TestCleanUpByGit(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	put(t, root, "a.txt", "the person's edit\n")
 	tr := create(t, root, "claude")
@@ -290,19 +488,20 @@ func TestCleanUpByGit(t *testing.T) {
 	if c, err := tr.Work(); err != nil || list(c.Files) != "A b.txt|A c.txt" {
 		t.Errorf("%v %v", c.Files, err)
 	}
-	if err := tr.Remove(false); err != nil {
+	if err := tr.Remove(Loss{}); err != nil {
 		t.Error(err)
 	}
 }
 
 // Tools leave folders behind that can't be written, such as Go's modules.
 func TestRemoveReadOnlyFolders(t *testing.T) {
+	t.Parallel()
 	asOwner(t, func(t *testing.T) {
 		root := project(t)
 		tr := create(t, root, "claude")
 		put(t, tr.Path, "build/mod/x", "x")
 		_ = os.Chmod(filepath.Join(tr.Path, "build/mod"), 0o555)
-		if err := tr.Remove(false); err != nil || tr.Exists() {
+		if err := tr.Remove(Loss{}); err != nil || tr.Exists() {
 			t.Errorf("%v", err)
 		}
 	})

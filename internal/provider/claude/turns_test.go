@@ -46,12 +46,22 @@ func TestWorkInTheBackground(t *testing.T) {
 	r := open(t, provider.Options{})
 	faketest.Next[provider.Limits](t, r) // the last event of the start
 	_ = r.Send("background 100ms")
-	if ev, _ := r.end(t); last(ev) != "I started it in the background." {
+	ev, _ := r.end(t)
+	if last(ev) != "I started it in the background." {
 		t.Fatalf("%q", last(ev))
 	}
+	if got := left(ev); !slices.Equal(got, []provider.Task{{What: "Build it"}}) {
+		t.Errorf("in the background: %+v", got)
+	}
+	if out := outputs(ev); !slices.Equal(out, []string{"It goes on in the background."}) {
+		t.Errorf("Claude Code's own note is shown: %q", out)
+	}
 	ev, end := r.end(t)
-	if _, first := ev[0].(provider.TurnStarted); !first || count[provider.TurnStarted](ev) != 1 {
-		t.Errorf("the turn that Claude started by itself does not begin with one TurnStarted: %#v", ev)
+	if got := left(ev); got != nil {
+		t.Errorf("still in the background: %+v", got)
+	}
+	if count[provider.TurnStarted](ev) != 1 {
+		t.Errorf("the turn that Claude started by itself has %d beginnings", count[provider.TurnStarted](ev))
 	}
 	if last(ev) != "The background work is fine." || end != (provider.TurnEnded{}) {
 		t.Errorf("%q, %+v", last(ev), end)
@@ -71,6 +81,66 @@ func TestStopWorkInTheBackground(t *testing.T) {
 		t.Errorf("%+v", end)
 	}
 	r.alone(t)
+}
+
+// left is what goes on in the background, as told last.
+func left(events []provider.Event) (out []provider.Task) {
+	for _, e := range events {
+		if b, ok := e.(provider.Behind); ok {
+			out = b.Tasks
+		}
+	}
+	return out
+}
+
+func outputs(events []provider.Event) (out []string) {
+	for _, e := range events {
+		if d, ok := e.(provider.ToolDone); ok {
+			out = append(out, d.Output)
+		}
+	}
+	return out
+}
+
+// A stop ends the commands that the turn left in the background. Those of
+// earlier turns stay until there is nothing else to stop.
+func TestStopEndsCommands(t *testing.T) {
+	r := open(t, provider.Options{})
+	gone := func(n int) {
+		t.Helper()
+		faketest.Until(t, r, "the end of a command", func(e provider.Event) bool {
+			b, ok := e.(provider.Behind)
+			return ok && len(b.Tasks) == n
+		})
+	}
+	_ = r.Send("serve")
+	ev, _ := r.end(t)
+	server := []provider.Task{{What: "Serve the page"}}
+	if got := left(ev); !slices.Equal(got, server) {
+		t.Fatalf("in the background: %+v", got)
+	}
+	_ = r.Send("build")
+	r.said(t, "Working on it.")
+	_ = r.Interrupt()
+	ev, end := r.end(t)
+	if !end.Interrupted {
+		t.Errorf("%+v", end)
+	}
+	if got := left(ev); !slices.Equal(got, server) {
+		t.Errorf("the stop left %+v", got)
+	}
+	_ = r.Interrupt()
+	gone(0)
+
+	// One that only shows up after the stop does not get away.
+	r.goesOn([]byte(`{"tasks":[{"task_id":"late","description":"Late"}]}`))
+	r.got(t, `"subtype":"stop_task","task_id":"late"`)
+	r.alone(t)
+	r.goesOn([]byte(`{"tasks":[{"task_id":"fine","description":"Fine"}]}`))
+	r.alone(t)
+	if strings.Contains(r.read(t, "claude.in"), `"task_id":"fine"`) {
+		t.Error("a stop still counts after the next message")
+	}
 }
 
 // Claude Code takes a prompt into the turn that runs, or goes on with it in
@@ -136,8 +206,14 @@ func TestStopIsAlwaysSent(t *testing.T) {
 func TestHelperAsksAfterTheTurn(t *testing.T) {
 	r := open(t, provider.Options{})
 	_ = r.Send("helper")
-	r.end(t)
+	ev, _ := r.end(t)
+	if got := left(ev); !slices.Equal(got, []provider.Task{{What: "a helper (look after it)"}}) {
+		t.Errorf("in the background: %+v", got)
+	}
 	a := faketest.Next[provider.Approval](t, r)
+	if !strings.HasSuffix(a.Reason, "A helper agent asks for this.") {
+		t.Errorf("%+v", a)
+	}
 	if err := r.Approve(a.ID, provider.Allow); err != nil {
 		t.Fatal(err)
 	}
@@ -245,6 +321,13 @@ func TestErrorsAreShownOnce(t *testing.T) {
 		t.Errorf("%+v after %#v", end, ev)
 	}
 
+	// The end can also repeat a normal reply.
+	_ = r.Send(`raw {"type":"assistant","message":{"content":[{"type":"text","text":"All good."}]}}` + "\n" +
+		`{"type":"result","subtype":"success","is_error":true,"result":"All good."}`)
+	if ev, end = r.end(t); last(ev) != "All good." || end != (provider.TurnEnded{}) {
+		t.Errorf("%q, %+v", last(ev), end)
+	}
+
 	// Should the end not say it, the message still counts.
 	_ = r.Send(`raw {"type":"assistant","error":"server_error","message":{"content":[{"type":"text","text":"Oops"}]}}`)
 	ev, end = r.end(t)
@@ -255,4 +338,28 @@ func TestErrorsAreShownOnce(t *testing.T) {
 		t.Errorf("%+v", n)
 	}
 	r.alone(t)
+}
+
+// /clear begins another conversation in the same process.
+func TestClear(t *testing.T) { clears(t, open(t, provider.Options{}), func(string) {}) }
+
+func clears(t *testing.T, r run, will func(string)) {
+	t.Helper()
+	will("yes")
+	_ = r.Send("hello")
+	r.end(t)
+	before := r.ID()
+	_ = r.Send("/clear")
+	ev, end := r.end(t)
+	if !slices.Contains(ev, provider.Event(provider.Forgot{})) || end != (provider.TurnEnded{}) {
+		t.Errorf("%+v, %+v", ev, end)
+	}
+	if r.ID() == before || r.ID() == "" {
+		t.Errorf("the id is %q, and was %q", r.ID(), before)
+	}
+	will("again")
+	_ = r.Send("hello again")
+	if ev, end := r.end(t); last(ev) == "" || end != (provider.TurnEnded{}) || slices.Contains(ev, provider.Event(provider.Forgot{})) {
+		t.Errorf("%+v, %+v", ev, end)
+	}
 }

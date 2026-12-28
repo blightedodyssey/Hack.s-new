@@ -2,13 +2,16 @@ package worktree
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"time"
 
-	"github.com/blightedodyssey/hack.s/internal/fake/skip"
+	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
 )
 
 func TestRoot(t *testing.T) {
@@ -63,6 +66,7 @@ func oldGit(t *testing.T) {
 }
 
 func TestIgnored(t *testing.T) {
+	t.Parallel()
 	root := project(t, "src/x", "x")
 	put(t, root, "build/deep/x", "x")
 	for dir, want := range map[string]bool{"": false, "src": false, "build": true, "build/deep": true} {
@@ -75,6 +79,7 @@ func TestIgnored(t *testing.T) {
 // A copy starts with the files as they are, whatever the settings and the
 // staging area say about them.
 func TestCopySeesUncommittedWork(t *testing.T) {
+	t.Parallel()
 	root := project(t, "assumed.txt", "old\n", "skipped.txt", "old\n", "untracked.txt", "old\n", "gone.txt", "old\n")
 	run(t, root, "config", "status.showUntrackedFiles", "no")
 	put(t, root, "new.txt", "new\n")
@@ -115,6 +120,7 @@ func TestCopySeesUncommittedWork(t *testing.T) {
 }
 
 func TestStartWithoutEdits(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	if base, err := Start(root); err != nil || base != strings.TrimSpace(run(t, root, "rev-parse", "HEAD")) {
 		t.Errorf("%s %v", base, err)
@@ -131,6 +137,7 @@ func TestStartWithoutEdits(t *testing.T) {
 
 // A sparse checkout leaves files out on purpose. They are not deleted.
 func TestSparseCheckout(t *testing.T) {
+	t.Parallel()
 	root := project(t, "in/a.txt", "a\n", "out/b.txt", "b\n")
 	run(t, root, "sparse-checkout", "set", "in")
 	put(t, root, "in/a.txt", "mine\n")
@@ -151,6 +158,7 @@ func TestSparseCheckout(t *testing.T) {
 }
 
 func TestPlannedIsWhatCreateMakes(t *testing.T) {
+	t.Parallel()
 	for _, branch := range []string{"", "harness"} {
 		root := project(t)
 		if branch != "" {
@@ -180,7 +188,7 @@ func TestPlannedIsWhatCreateMakes(t *testing.T) {
 		if out := run(t, root, "rev-parse", tr.Branch); strings.Contains(out, "ambiguous") {
 			t.Errorf("%s", out)
 		}
-		if err := tr.Remove(false); err != nil {
+		if err := tr.Remove(Loss{}); err != nil {
 			t.Error(err)
 		}
 		if out := run(t, root, "for-each-ref", "refs/heads"); strings.Contains(out, session) || branch != "" && !strings.Contains(out, "refs/heads/harness\n") {
@@ -190,11 +198,12 @@ func TestPlannedIsWhatCreateMakes(t *testing.T) {
 }
 
 func TestCreateLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	root := project(t, "big.bin", strings.Repeat("x", 1<<20))
-	run(t, root, "config", "filter.broken.clean", "cat")
-	run(t, root, "config", "filter.broken.smudge", "false")
-	run(t, root, "config", "filter.broken.required", "true")
-	put(t, root, ".gitattributes", "*.bin filter=broken\n")
+	run(t, root, "config", "filter.lfs.clean", "cat")
+	run(t, root, "config", "filter.lfs.smudge", "false") // the only one that is on in a copy
+	run(t, root, "config", "filter.lfs.required", "true")
+	put(t, root, ".gitattributes", "*.bin filter=lfs\n")
 	base, err := Start(root)
 	if err != nil {
 		t.Fatal(err)
@@ -209,21 +218,53 @@ func TestCreateLeavesNothingBehind(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(data, "worktrees/*")); len(left) > 0 {
 		t.Errorf("left behind: %v", left)
 	}
-	run(t, root, "config", "filter.broken.smudge", "cat")
+	run(t, root, "config", "filter.lfs.smudge", "cat")
 	if _, err := Create(root, base, data, session, "claude"); err != nil {
 		t.Errorf("the next try does not work: %v", err)
 	}
 }
 
+// Newer versions of git can write the way to the project as a relative one.
+func TestRelativeGitFile(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	own := filepath.Join(root, ".git/worktrees/claude")
+	rel, err := filepath.Rel(tr.Path, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, tr.Path, ".git", "gitdir: "+rel+"\n")
+	if l := tr.Loss(); l.Any() || !tr.Exists() {
+		t.Errorf("%v", l)
+	}
+	put(t, own, "locked", unfinished)
+	if tr.Exists() {
+		t.Error("half a copy counts as a copy")
+	}
+}
+
 // git was killed while it made a copy. No agent may start in half a copy.
 func TestHalfMadeCopy(t *testing.T) {
+	t.Parallel()
 	root := project(t, "b.txt", "b\n")
 	put(t, root, "mine.txt", "not committed\n")
 	tr := create(t, root, "claude")
+	put(t, tr.Path, "a.txt", "theirs\n")
+	work := changes(t, tr)
 	put(t, root, ".git/worktrees/claude/locked", unfinished)
 	_ = os.Remove(filepath.Join(tr.Path, "b.txt"))
 	if tr.Exists() {
 		t.Error("half a copy counts as a copy")
+	}
+	// What is missing in it is no work, and nothing is put into it.
+	for what, look := range map[string]func() (Change, error){"changes": tr.Changes, "work": tr.Work} {
+		if c, err := look(); err == nil || !c.Empty() {
+			t.Errorf("the %s of half a copy: %v, %v", what, c.Files, err)
+		}
+	}
+	if err := Put(tr.Path, work); err == nil {
+		t.Error("something was put into half a copy")
 	}
 	data := filepath.Join(tr.Path, "../../../..")
 	again, err := Create(root, tr.Base, data, session, "claude")
@@ -232,12 +273,13 @@ func TestHalfMadeCopy(t *testing.T) {
 	}
 	// A lock of the person holds, even after a yes.
 	run(t, root, "worktree", "lock", "--reason", "don't touch", again.Path)
-	if err := again.Remove(true); err == nil || !again.Exists() {
+	if err := again.Remove(again.Loss()); err == nil || !again.Exists() {
 		t.Errorf("a locked copy was removed: %v", err)
 	}
 }
 
 func TestSubmodulesAndOddNames(t *testing.T) {
+	t.Parallel()
 	// The project can be a second folder of a repository, or hold spaces.
 	main := project(t)
 	root := filepath.Join(t.TempDir(), "with space é")
@@ -250,13 +292,13 @@ func TestSubmodulesAndOddNames(t *testing.T) {
 		t.Error("the change did not go to the project")
 	}
 	clean(t, root)
-	if err := tr.Remove(false); err != nil {
+	if err := tr.Remove(Loss{}); err != nil {
 		t.Error(err)
 	}
 	// JSON can't hold this name, so the session would never find the copy.
 	latin := filepath.Join(t.TempDir(), "caf\xe9")
 	if err := os.Mkdir(latin, 0o755); err != nil {
-		skip.Here(t, "this disk only takes UTF-8 names")
+		testkit.Skip(t, "this disk only takes UTF-8 names")
 	}
 	run(t, latin, "init", "-q")
 	run(t, latin, "commit", "-q", "--allow-empty", "-m", "x")
@@ -270,6 +312,7 @@ func TestSubmodulesAndOddNames(t *testing.T) {
 }
 
 func TestMoved(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	tr := create(t, root, "claude")
 	put(t, tr.Path, "x.txt", "x\n")
@@ -300,7 +343,7 @@ func TestMoved(t *testing.T) {
 		t.Error("the change did not arrive")
 	}
 	// A copy that was removed is made again in the same folder.
-	if err := moved.Remove(true); err != nil {
+	if err := moved.Remove(moved.Loss()); err != nil {
 		t.Fatal(err)
 	}
 	tr.Root = root
@@ -319,6 +362,7 @@ func TestMoved(t *testing.T) {
 }
 
 func TestStrays(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	put(t, root, "mine.txt", "not committed\n")
 	base, err := Start(root)
@@ -326,7 +370,7 @@ func TestStrays(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := t.TempDir()
-	if got := Strays(data, nil); len(got) != 0 {
+	if got := Strays(data, "*", nil); len(got) != 0 {
 		t.Errorf("%+v", got)
 	}
 	var trees []Tree
@@ -344,7 +388,7 @@ func TestStrays(t *testing.T) {
 	put(t, forged, ".git", "gitdir: "+forged+"/fake\n")
 	put(t, forged, "fake/commondir", ".\n")
 
-	got := Strays(data, trees[:1])
+	got := Strays(data, "*", trees[:1])
 	if len(got) != 2 {
 		t.Fatalf("%+v", got)
 	}
@@ -360,17 +404,90 @@ func TestStrays(t *testing.T) {
 		t.Errorf("%+v", l)
 	}
 	for _, s := range got {
-		if err := s.Remove(true); err != nil || s.Exists() {
+		if err := s.Remove(s.Loss()); err != nil || s.Exists() {
 			t.Errorf("%s: %v", s.Path, err)
 		}
 	}
-	if got := Strays(data, nil); len(got) != 1 {
+	if got := Strays(data, "*", nil); len(got) != 1 {
 		t.Errorf("%+v", got)
+	}
+}
+
+// Removing a copy also removes the folders above it when they are empty. A copy
+// that is being made at that moment needs them.
+func TestTheFolderStaysForTheNextCopy(t *testing.T) {
+	t.Parallel()
+	var files []string // enough of them that making a copy takes a moment
+	for i := range 500 {
+		files = append(files, fmt.Sprintf("f%d.txt", i), "x")
+	}
+	root, data := project(t, files...), t.TempDir()
+	base, err := Start(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := Create(root, base, data, session, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	above := filepath.Dir(a.Path)
+	shows := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(30 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("waited for %s", what)
+			}
+		}
+	}
+
+	release := hold(a.top(), syscall.LOCK_SH) // as while a copy is made
+	done := make(chan error, 1)
+	go func() { done <- a.Remove(Loss{}) }()
+	shows("the copy to go", func() bool { return !isDir(a.Path) })
+	time.Sleep(50 * time.Millisecond)
+	if !isDir(above) {
+		t.Error("the folder was taken away from a copy that is being made")
+	}
+	release()
+	if err := <-done; err != nil || isDir(above) {
+		t.Errorf("the empty folder stayed: %v", err)
+	}
+
+	// While git makes a copy, nobody else gets hold of the folders.
+	go func() {
+		_, err := a.Create()
+		done <- err
+	}()
+	top, err := os.Open(a.top())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer top.Close()
+	making := func() bool { return lockedBy(gitFile(a.Path)) == unfinished }
+	for ; ; time.Sleep(time.Millisecond) {
+		select {
+		case err := <-done:
+			if err != nil || !a.Exists() {
+				t.Errorf("no copy: %v", err)
+			}
+			return
+		default:
+		}
+		if !making() {
+			continue
+		}
+		if syscall.Flock(int(top.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+			if making() {
+				t.Error("the folders can be removed while a copy is made")
+			}
+			_ = syscall.Flock(int(top.Fd()), syscall.LOCK_UN)
+		}
 	}
 }
 
 // Three tiles make and remove their copies at the same time.
 func TestAtTheSameTime(t *testing.T) {
+	t.Parallel()
 	root := project(t)
 	put(t, root, "mine.txt", "not committed\n")
 	base, err := Start(root)
@@ -384,7 +501,7 @@ func TestAtTheSameTime(t *testing.T) {
 			for range 3 {
 				tr, err := Create(root, base, data, session, n)
 				if err == nil {
-					err = tr.Remove(false)
+					err = tr.Remove(Loss{})
 				}
 				if err != nil {
 					t.Errorf("%s: %v", n, err)
@@ -401,4 +518,117 @@ func TestAtTheSameTime(t *testing.T) {
 func isLoss(err error) bool {
 	_, ok := errors.AsType[*Loss](err)
 	return ok
+}
+
+// Somebody deleted the folder of a copy. What the agent committed is not
+// lost: every message names the branch, and the copy can be made again.
+func TestFolderOfACopyIsGone(t *testing.T) {
+	t.Parallel()
+	for name, pruned := range map[string]bool{"git still knows": false, "git has tidied up": true} {
+		t.Run(name, func(t *testing.T) {
+			root := project(t)
+			tr := create(t, root, "claude")
+			put(t, tr.Path, "work.txt", "work\n")
+			commitAll(t, tr.Path)
+			_ = os.RemoveAll(filepath.Dir(tr.Path))
+			if pruned {
+				run(t, root, "worktree", "prune")
+			}
+			if _, err := tr.Changes(); err == nil || !strings.Contains(err.Error(), "folder of this copy is gone") || !strings.Contains(err.Error(), tr.Branch) {
+				t.Errorf("%v", err)
+			}
+			if at := tr.Where(); !strings.Contains(at, "the branch "+tr.Branch+" in "+root) {
+				t.Error(at)
+			}
+			if err := tr.Again(); err != nil || !tr.Exists() || tr.Where() != tr.Path {
+				t.Fatalf("%v, %s", err, tr.Where())
+			}
+			put(t, tr.Path, "more.txt", "more\n")
+			keep(t, tr)
+			if get(t, root, "work.txt") != "work\n" || get(t, root, "more.txt") != "more\n" {
+				t.Error("the work did not arrive")
+			}
+		})
+	}
+	t.Run("not on its branch", func(t *testing.T) {
+		tr := create(t, project(t), "claude")
+		run(t, tr.Path, "switch", "-q", "--detach")
+		put(t, tr.Path, "work.txt", "work\n")
+		commitAll(t, tr.Path)
+		put(t, tr.Path, "added.txt", "added\n")
+		run(t, tr.Path, "add", "added.txt")
+		_ = os.RemoveAll(tr.Path)
+		if err := tr.Again(); err != nil {
+			t.Fatal(err)
+		}
+		if c := changes(t, tr); list(c.Files) != "A added.txt|A work.txt" || tr.Loss().Commits != 1 {
+			t.Errorf("%v, %v", c.Files, tr.Loss())
+		}
+	})
+}
+
+// Another project can stand where the copy's own one was.
+func TestKnown(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	if err := tr.Known(); err != nil {
+		t.Error(err)
+	}
+	other := tr
+	other.Root = project(t)
+	if err := other.Known(); !errors.Is(err, ErrUnknown) {
+		t.Errorf("%v", err)
+	}
+	_ = os.RemoveAll(tr.Path)
+	if err := other.Known(); err != nil {
+		t.Errorf("there is no copy to ask about: %v", err)
+	}
+}
+
+// Agents can make copies too, and they land beside those of harness.
+func TestStrayOfAnAgent(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	data := t.TempDir()
+	tr, err := Planned(root, strings.TrimSpace(run(t, root, "rev-parse", "HEAD")), data, session, "claude").Create()
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, tr.Path, "worktree", "add", "-q", "../feature")
+	put(t, tr.Path, "../feature/work.txt", "work\n")
+	if got := Strays(data, "20261227-120000-zzzz", nil); len(got) != 0 {
+		t.Errorf("of another session: %+v", got)
+	}
+	got := Strays(data, session, []Tree{tr})
+	if len(got) != 1 || filepath.Base(got[0].Path) != "feature" {
+		t.Fatalf("%+v", got)
+	}
+	if err := got[0].Remove(Loss{}); !isLoss(err) || !strings.Contains(err.Error(), "an agent made this folder") || strings.Contains(err.Error(), "fatal") {
+		t.Errorf("%v", err)
+	}
+	if err := got[0].Remove(got[0].Loss()); err != nil || got[0].Exists() {
+		t.Errorf("%v", err)
+	}
+	run(t, root, "rev-parse", "--verify", "refs/heads/feature")
+}
+
+// The repository of a submodule is in the one of the project around it.
+func TestStrayOfASubmodule(t *testing.T) {
+	t.Parallel()
+	outer := project(t)
+	run(t, outer, "submodule", "add", "-q", project(t), "part")
+	root := filepath.Join(outer, "part")
+	data := t.TempDir()
+	tr, err := Planned(root, strings.TrimSpace(run(t, root, "rev-parse", "HEAD")), data, session, "claude").Create()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := Strays(data, "*", nil)
+	if len(got) != 1 || got[0].Root != root {
+		t.Fatalf("%+v", got)
+	}
+	if err := got[0].Remove(Loss{}); err != nil || tr.Exists() {
+		t.Errorf("%v", err)
+	}
 }

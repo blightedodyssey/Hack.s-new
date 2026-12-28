@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -87,9 +88,21 @@ func Load(path string, rules []Rule) (Config, error) {
 	}
 	def := c.Tools
 	c.Tools = nil // so a partly filled table can be told from a missing one
+	wrong := func(name string) (Config, error) {
+		return Default(rules), fmt.Errorf("%s: %s has to be %s", path, name, kind(name))
+	}
 	md, err := toml.DecodeFile(path, &c)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if m := wrongKind.FindStringSubmatch(err.Error()); m != nil {
+			return wrong(m[1])
+		}
 		return Default(rules), fmt.Errorf("%s: %w", path, err)
+	}
+	for _, name := range []string{"keys", "tools"} {
+		// The decoder passes over a plain value here, without an error.
+		if k := md.Type(name); k != "" && k != "Hash" {
+			return wrong(name)
+		}
 	}
 	if u := md.Undecoded(); len(u) > 0 {
 		return Default(rules), fmt.Errorf("%s: there is no setting called %q", path, u[0].String())
@@ -117,6 +130,24 @@ func Load(path string, rules []Rule) (Config, error) {
 		return Default(rules), err
 	}
 	return c, nil
+}
+
+// wrongKind is how the decoder says that a value is of the wrong kind. It names
+// the setting nowhere else.
+var wrongKind = regexp.MustCompile(`\(last key "(.+)"\): (?:incompatible types|type mismatch)`)
+
+// kind says what a setting has to be.
+func kind(name string) string {
+	tool, inTools := strings.CutPrefix(name, "tools.")
+	switch {
+	case name == "use_api_keys" || name == "worktrees":
+		return "true or false"
+	case name == "tiles" || name == "projects":
+		return `a list of texts in quotes, such as ["a", "b"]`
+	case name == "keys" || name == "tools" || inTools && !strings.Contains(tool, "."):
+		return "a part of its own that starts with the line [" + name + "]"
+	}
+	return "text in quotes"
 }
 
 func (c *Config) check(path string, rules []Rule) error {
@@ -184,12 +215,15 @@ func Short(p string) string {
 	return p
 }
 
+// Unfinished is what the name of a file begins with until all of it is written.
+const Unfinished = ".tmp-"
+
 // WriteFile replaces a file in one step, so a crash never leaves half of it.
 func WriteFile(path string, data []byte, perm os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	f, err := os.CreateTemp(filepath.Dir(path), Unfinished+"*")
 	if err != nil {
 		return err
 	}

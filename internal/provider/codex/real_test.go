@@ -1,12 +1,16 @@
 package codex
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
+	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
@@ -55,6 +59,15 @@ func (r run) file(name string) string {
 		return "(none)"
 	}
 	return string(b)
+}
+
+func TestRealKilledHarness(t *testing.T) {
+	testkit.Killed(t, "sleep 303.8", func() {
+		r := real(t, provider.Options{Mode: provider.Auto})
+		faketest.Next[provider.Ready](t, r)
+		_ = r.Send(plan(shell("sleep 303.8", false)))
+		r.end(t)
+	})
 }
 
 func TestRealPolicies(t *testing.T) {
@@ -163,9 +176,55 @@ func TestRealPolicies(t *testing.T) {
 		}
 	})
 
+	t.Run("a stop ends the command once Codex starts again", func(t *testing.T) {
+		const command = "sleep 301.7"
+		r := start(t, provider.Options{Mode: provider.Auto})
+		_ = r.Send(plan(shell(command, false)))
+		faketest.Next[provider.ToolStarted](t, r)
+		_ = r.Interrupt()
+		faketest.Next[provider.Renew](t, r)
+		if !testkit.Running(command) {
+			t.Error("the stop ended it already, so Codex need not start again for that")
+		}
+		r.Close()
+		testkit.Gone(t, command)
+	})
+
+	// Codex ends some of these by itself. The others it never tells of.
+	t.Run("a stop ends a command that is only just starting", func(t *testing.T) {
+		for i := range 6 {
+			command := fmt.Sprintf("sleep 302.%d", i)
+			r := start(t, provider.Options{Mode: provider.Auto})
+			_ = r.Send(plan(shell(command, false)))
+			for !testkit.Running(command) {
+				time.Sleep(time.Millisecond)
+			}
+			time.Sleep(time.Duration(i) * 10 * time.Millisecond)
+			_ = r.Interrupt()
+			if ev, _ := r.end(t); find[provider.Renew](ev) != nil {
+				t.Log(i, "goes on")
+				r.Close()
+			}
+			testkit.Gone(t, command)
+		}
+	})
+
+	t.Run("a helper from auto does not outlive it", func(t *testing.T) {
+		r := start(t, provider.Options{Mode: provider.Auto})
+		r.does(t, provider.Deny, say{Tool: "spawn_agent", In: "multi_agent_v1", Args: map[string]any{"message": plan(say{Text: "I am here.", Wait: 60000})}})
+		_ = r.SetMode(provider.Ask)
+		faketest.Next[provider.Renew](t, r)
+	})
+
 	t.Run("goes on by itself until it is stopped", func(t *testing.T) {
 		r := start(t, provider.Options{Mode: provider.Ask})
-		r.does(t, provider.Deny, say{Tool: "create_goal", Args: map[string]any{"objective": "Count"}}, say{Text: "One.", Wait: 200})
+		r.does(t, provider.Deny, say{Text: "One.", Wait: 200})
+		// From 0.180 on, the model has to look for the tool that sets a goal.
+		thread, refused := r.ID(), make(chan string, 1)
+		_ = r.call("thread/goal/set", map[string]any{"threadId": thread, "objective": "Count", "origin": "user", "status": "active"}, func(_ json.RawMessage, e string) { refused <- e })
+		if e := <-refused; e != "" {
+			t.Fatal(e)
+		}
 		faketest.Next[provider.TurnStarted](t, r)
 		_ = r.Interrupt()
 		faketest.Until(t, r, "a stopped turn", func(e provider.Event) bool {

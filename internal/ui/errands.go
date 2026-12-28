@@ -7,7 +7,8 @@ import (
 )
 
 // errands are commands that write files, such as making the copies or putting
-// changes into the person's folder. Bubble Tea drops what still runs when the
+// changes into the person's folder. Looking at a copy is one too, because git
+// needs files of its own for that. Bubble Tea drops what still runs when the
 // window closes. These are waited for, and their results are not lost.
 type errands struct {
 	mu      sync.Mutex

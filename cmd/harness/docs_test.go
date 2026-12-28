@@ -3,10 +3,31 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 )
+
+// Whatever is printed goes through say, which cleans it.
+func TestOnlySayPrints(t *testing.T) {
+	files, _ := filepath.Glob("*.go")
+	n := 0
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n += len(regexp.MustCompile(`fmt\.F?[Pp]rint|\bprint(ln)?\(|os\.Std(out|err)\.Write`).FindAll(b, -1))
+	}
+	if n != 1 {
+		t.Errorf("there are %d places that print, and only say may", n)
+	}
+}
 
 // docs/architecture.md lists the parts from top to bottom, and says that a
 // part only uses parts below it. Other work is built on that.

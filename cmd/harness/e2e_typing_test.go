@@ -20,7 +20,7 @@ func (s screen) leave() {
 	asks := func() bool { return strings.Contains(s.Text(), "Stop and quit") }
 	until(s.w.t, "the end", func() bool { return s.T.Exited() || asks() })
 	if asks() {
-		s.Press("2")
+		s.Press("2", "enter")
 	}
 	s.ended()
 }
@@ -36,13 +36,11 @@ func TestAllFromAFocusedCLI(t *testing.T) {
 	s.leader("a")
 	s.wait("All ›")
 	s.Type("a messagge")
-	s.Press("backspace", "backspace", "e", "up", "down", "home", "end", "pgup", "pgdown")
+	s.Press("backspace", "backspace", "e", "up", "down", "home", "end", "pgup", "pgdown", "ctrl+]", "ctrl+]")
 	s.Paste(" for everyone")
 	s.Press("enter")
 	until(t, "both built-in agents to answer", func() bool { return strings.Count(s.Text(), "You said: a message for everyone") == 2 })
-	if c := w.copied(); c != "a message for everyone" {
-		t.Errorf("the clipboard holds %q", c)
-	}
+	w.clipboard("a message for everyone")
 	if k := w.sent("agy.keys"); k != "" {
 		t.Fatalf("Antigravity got %q, which was typed for everyone", k)
 	}
@@ -74,15 +72,14 @@ func TestTheMouseReachesOnlyTheFocusedCLI(t *testing.T) {
 	s.wait("Claude ›")
 	s.Wheel(x, y, true)
 	s.Wheel(x, y, false)
-	s.Click(x, y) // chooses the tile, and does nothing in it
+	fx, fy, _ := s.Find("✻ Claude")
+	s.Drag(fx, fy, x, y) // over the tile, with the button held down
+	s.Click(x, y)        // chooses the tile, and does nothing in it
 	s.wait("You are typing in the tile")
 	s.Click(x, y)
-	// The first thing that arrives is this second press, so not even the
-	// release of the first one did.
-	press := regexp.MustCompile(`\x1b\[<0;\d+;\d+M`)
-	until(t, "the click to arrive", func() bool { return press.MatchString(w.sent("agy.keys")) })
-	if k := w.sent("agy.keys"); !strings.HasPrefix(k, typed) || press.FindStringIndex(k)[0] != len(typed) {
-		t.Errorf("without the focus, Antigravity got %q", k)
+	until(t, "the click to arrive", func() bool { return strings.HasSuffix(w.sent("agy.keys"), "m") })
+	if k := w.sent("agy.keys"); !regexp.MustCompile(`^` + typed + `\x1b\[<0;\d+;\d+M\x1b\[<0;\d+;\d+m$`).MatchString(k) {
+		t.Errorf("Antigravity got more than one press and its release: %q", k)
 	}
 	s.Wheel(x, y, true)
 	until(t, "the wheel to arrive", func() bool { return strings.Contains(w.sent("agy.keys"), "\x1b[<64;") })
