@@ -456,7 +456,7 @@ func TestStopEndsCommands(t *testing.T) {
 		s.say("still there?")
 		until(t, "an answer", func() bool { return strings.Count(s.Text(), "You said: still there?") == i+1 })
 	}
-	s.wait("ChatGPT was started again, because only that ends")
+	s.wait("ChatGPT was started again to end the commands")
 	s.quit()
 	w.noneLeft()
 }

@@ -4,8 +4,9 @@
 // when the tool ends first. So none of those say whom it belongs to. What a
 // program does keep is the environment it was started with. Every tool gets a
 // mark there that nothing else has, and whatever carries the mark ends with
-// the tool. A program that was given an empty environment has no mark, and is
-// left alone. So is a web browser: a tool opens it to sign the person in, and
+// the tool. A program is not found if it was given an empty environment, if it
+// overwrites its own, as Redis does, or if others may not look into it. A web
+// browser is left alone on purpose: a tool opens it to sign the person in, and
 // from then on it is theirs, with everything else they have open in it and all
 // that they open from it.
 package procs

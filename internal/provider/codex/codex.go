@@ -414,7 +414,7 @@ func (s *Session) renew() bool {
 	case s.loose && s.mode == provider.Ask:
 		why = "ChatGPT was started again, so that its helpers ask first too."
 	case len(s.turns) == 0 && s.outlived():
-		why = "ChatGPT was started again, because only that ends the commands it was running."
+		why = "ChatGPT was started again to end the commands it was running."
 	}
 	s.renewed = s.renewed || why != ""
 	s.mu.Unlock()

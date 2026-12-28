@@ -480,7 +480,7 @@ func TestStop(t *testing.T) {
 // window has to hear what goes on, and a stop has to end it.
 func TestStopEndsCommands(t *testing.T) {
 	const (
-		stopped = "ChatGPT was started again, because only that ends the commands it was running."
+		stopped = "ChatGPT was started again to end the commands it was running."
 		begin   = `{"method":"turn/started","params":{"threadId":"me","turn":{"id":"T"}}}
 			{"method":"item/started","params":{"threadId":"me","turnId":"T","item":{"id":"cT","type":"commandExecution","command":"/bin/bash -lc 'serve T'"}}}`
 		done = `{"method":"item/completed","params":{"threadId":"me","turnId":"T","item":{"id":"cT","type":"commandExecution","status":"completed"}}}`

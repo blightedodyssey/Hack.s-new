@@ -341,7 +341,7 @@ func TestLeftRunning(t *testing.T) {
 		t.Error("the server was ended although nobody asked for that")
 	}
 	_ = r.Interrupt()
-	if n := faketest.Next[provider.Renew](t, r); !strings.Contains(n.Why, "only that ends the commands") {
+	if n := faketest.Next[provider.Renew](t, r); !strings.Contains(n.Why, "to end the commands") {
 		t.Errorf("%+v", n)
 	}
 
