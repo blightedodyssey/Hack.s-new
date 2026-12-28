@@ -142,8 +142,13 @@ func TestRules(t *testing.T) {
 
 	r = open(t, provider.Options{Mode: provider.Auto, Model: "gpt-5.6-mini", Resume: "019f0000-0000-7000-8000-000000000001"})
 	faketest.Next[provider.Ready](t, r)
-	want = []string{`thread/resume {"approvalPolicy":"on-request","approvalsReviewer":"auto_review","cwd":"` + r.dir + `","excludeTurns":true,"model":"gpt-5.6-mini","permissions":"` + AutoProfile + `","threadId":"019f0000-0000-7000-8000-000000000001"}`}
-	if got := r.told(t, "thread/resume"); !slices.Equal(got, want) {
+	_ = r.Send("three", "")
+	r.end(t)
+	want = []string{
+		`thread/resume {"approvalPolicy":"on-request","approvalsReviewer":"user","cwd":"` + r.dir + `","excludeTurns":true,"model":"gpt-5.6-mini","permissions":"` + AskProfile + `","threadId":"019f0000-0000-7000-8000-000000000001"}`,
+		`turn/start {"approvalPolicy":"on-request","approvalsReviewer":"auto_review","input":[{"text":"three","type":"text"}],"model":"gpt-5.6-mini","permissions":"` + AutoProfile + `","threadId":"019f0000-0000-7000-8000-000000000001"}`,
+	}
+	if got := append(r.told(t, "thread/resume"), r.told(t, "turn/start")...); !slices.Equal(got, want) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

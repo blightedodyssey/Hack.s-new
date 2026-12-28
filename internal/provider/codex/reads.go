@@ -117,10 +117,6 @@ func mayRead(dir string) string {
 		entries, _ := os.ReadDir(at)
 		for _, e := range entries {
 			p := filepath.Join(at, e.Name())
-			switch p {
-			case "/dev", "/proc", "/bin", "/sbin", "/lib", "/lib64":
-				continue // they come with :minimal
-			}
 			real, err := filepath.EvalSymlinks(p)
 			switch {
 			case err != nil, holds(work, real): // the mode says what it may do in the project
@@ -129,6 +125,7 @@ func mayRead(dir string) string {
 				if !slices.Contains(above, real) { // a link can lead back up
 					list(p, append(slices.Clip(above), real))
 				}
+			case slices.Contains([]string{"/dev", "/proc", "/bin", "/sbin", "/lib", "/lib64"}, p): // they come with :minimal
 			case isDir(real):
 				folders = append(folders, p)
 			default:
