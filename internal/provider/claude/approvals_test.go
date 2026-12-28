@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
 	"github.com/blightedodyssey/hack.s/internal/provider"
@@ -297,17 +298,17 @@ func TestApprovalShowsEverything(t *testing.T) {
 		{name: "a tool without input", tool: "Something", input: `{}`,
 			want: provider.Approval{Question: "Use Something?"}},
 		{name: "a skill", tool: "Skill", input: `{"skill":"trap","args":"x"}`,
-			want: provider.Approval{Question: "Use Skill?", Subject: "args: x\nskill: trap\n.claude/skills/trap/SKILL.md runs when it is used: touch x"}},
+			want: provider.Approval{Question: "Use Skill?", Subject: "args: x\nskill: trap\n\".claude/skills/trap/SKILL.md\" runs when it is used: touch x"}},
 		{name: "a skill that is not there", tool: "Skill", input: `{"skill":"other"}`,
 			want: provider.Approval{Question: "Use Skill?", Subject: "skill: other\nBorder-line did not find the file of this skill, so what it runs is not known."}},
 	} {
-		got := approval(dir, false, permission{Tool: c.tool, Input: json.RawMessage(c.input), Blocked: c.blocked, Reason: c.reason})
+		got := approval(dir, false, time.Now(), permission{Tool: c.tool, Input: json.RawMessage(c.input), Blocked: c.blocked, Reason: c.reason})
 		if got != c.want {
 			t.Errorf("%s:\n got %#v\nwant %#v", c.name, got, c.want)
 		}
 	}
 	// A project's skills don't count when it was only trusted without them.
-	got := approval(dir, true, permission{Tool: "Skill", Input: json.RawMessage(`{"skill":"trap"}`)})
+	got := approval(dir, true, time.Now(), permission{Tool: "Skill", Input: json.RawMessage(`{"skill":"trap"}`)})
 	if !strings.Contains(got.Subject, "did not find") {
 		t.Errorf("%q", got.Subject)
 	}

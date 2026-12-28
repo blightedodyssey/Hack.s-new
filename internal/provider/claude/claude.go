@@ -23,6 +23,7 @@ import (
 type Session struct {
 	p       *provider.Pipe
 	o       provider.Options
+	since   time.Time     // it was started
 	closing chan struct{} // closed when the session ends
 	close   sync.Once
 	checked chan struct{} // closed when "claude auth status" has gone
@@ -120,7 +121,7 @@ func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server, limited
 // later, as the event Ready or SignedOut.
 func Start(o provider.Options) (*Session, error) {
 	s := &Session{
-		o: o, id: o.Resume, spoken: o.Resume != "", model: o.Model,
+		o: o, since: time.Now(), id: o.Resume, spoken: o.Resume != "", model: o.Model,
 		mode: provider.Ask, chosen: provider.Ask,
 		pending: map[string]pending{}, control: map[string]func(reply){}, windows: map[string]provider.Window{}, servers: map[string]string{},
 		closing: make(chan struct{}), checked: make(chan struct{}),
