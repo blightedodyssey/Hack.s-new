@@ -21,7 +21,8 @@ import (
 //
 // had are the files of the copy, in the order of time. What it had only before it
 // first had that of the base is no change of it: a copy that began without a line,
-// and got it later, has not taken it out.
+// and got it later, has not taken it out. And when it got two versions of a line
+// one after the other, and the project goes back to the first, this copy has not.
 //
 // was are the files of the project before that, if only what has changed since then
 // counts. now are those it has.
@@ -107,7 +108,7 @@ func (know *reader) follow(s turn) (v version, lines []string) {
 			case s.base.usual():
 				return version{s.mode(), s.base.id}, l
 			}
-			return version{s.now.mode, s.now.id}, l
+			return version{s.mode(), s.now.id}, l
 		}
 	}
 	switch whole {
@@ -118,7 +119,7 @@ func (know *reader) follow(s turn) (v version, lines []string) {
 	default:
 		v = *s.first
 	}
-	if v.usual() && s.base.usual() {
+	if v.usual() && s.now.usual() {
 		v.mode = s.mode()
 	}
 	return v, nil
@@ -157,23 +158,32 @@ func (s turn) whole() version {
 	return s.base
 }
 
-// mode decides whether a file can be run, no matter what is in it.
+// mode decides whether a file can be run, no matter what is in it. The copy never
+// counts from an answer that it did not have itself.
 func (s turn) mode() string {
-	usual := func(v version) version {
-		if !v.usual() {
-			return s.now // nothing speaks against that
+	var had []string
+	for _, v := range s.had {
+		if v.usual() {
+			had = append(had, v.mode)
 		}
-		return version{mode: v.mode}
 	}
-	s.now = version{mode: s.now.mode}
-	s.had = slices.DeleteFunc(slices.Clone(s.had), func(v version) bool { return !v.usual() })
-	if s.was != nil && !s.was.usual() {
-		s.was = nil
+	ever := had
+	if s.first != nil && s.first.usual() {
+		ever = append([]string{s.first.mode}, had...)
 	}
-	if s.was == nil {
-		s.first = nil
+	base, now := s.base.mode, s.now.mode
+	switch {
+	case !s.base.usual():
+		if !slices.Contains(ever, now) && len(ever) > 0 {
+			return ever[len(ever)-1]
+		}
+		return now
+	case s.was != nil && s.was.mode == now:
+		return base
+	case slices.Contains(had[slices.Index(had, base)+1:], now), s.first != nil && slices.Contains(ever, now):
+		return now
 	}
-	return s.each(usual).whole().mode
+	return base
 }
 
 // gone is git's id for no file.
@@ -188,8 +198,9 @@ func (know *reader) lines(s turn) (lines []string, isText bool) {
 	if !isText || know.lacked {
 		return nil, isText
 	}
-	stays := f.stays(s.first != nil)
-	comes := f.comes(s.first != nil, stays)
+	since := f.since()
+	stays := f.stays(s.first != nil, since)
+	comes := f.comes(s.first != nil, since, stays)
 	after := f.after()
 
 	some := false // of them are in both
@@ -217,7 +228,8 @@ func (know *reader) lines(s turn) (lines []string, isText bool) {
 		}
 	}
 	// Two files are not the same one because of their name, or of a bracket.
-	if !some && !slices.Equal(lines, f.now) && (s.base.mode == absent || s.first != nil && s.first.mode == absent) {
+	none := s.base.mode == absent || s.first != nil && s.first.mode == absent
+	if !some && none && (len(lines) == 0 || !slices.Equal(lines, f.now)) {
 		return nil, true
 	}
 	if lines == nil {
@@ -230,6 +242,7 @@ func (know *reader) lines(s turn) (lines []string, isText bool) {
 // say for each of them where it is in another version, or -1.
 type sides struct {
 	base, now        []string
+	places           []place // where these two differ
 	baseNow, nowBase []int
 	baseWas, nowWas  []int // in the project before, if that matters
 	had              []held
@@ -275,7 +288,10 @@ func (know *reader) sides(s turn) (f sides, isText bool) {
 	if !isText {
 		return f, false
 	}
-	f.base, f.now = know.split(s.base), know.split(s.now)
+	f.base, f.now, f.places = know.split(s.base), know.split(s.now), inNow.places
+	if inNow.none {
+		f.places = []place{{0, len(f.base), 0, len(f.now)}}
+	}
 	if know.lacked {
 		return f, true
 	}
@@ -306,25 +322,64 @@ func (know *reader) sides(s turn) (f sides, isText bool) {
 	return f, true
 }
 
-// did reports whether the copy has changed a line at one moment or another. What it
+// did reports whether the copy has changed a line at one of these moments. What it
 // had before it first was as in the base does not count.
-func (f sides) did(changed func(held) bool) bool {
-	since := slices.IndexFunc(f.had, func(h held) bool { return !changed(h) })
-	return slices.ContainsFunc(f.had[since+1:], changed)
+func did(had []held, changed func(held) bool) bool {
+	since := slices.IndexFunc(had, func(h held) bool { return !changed(h) })
+	return slices.ContainsFunc(had[since+1:], changed)
+}
+
+func (f sides) out(i int) func(held) bool { return func(h held) bool { return h.base[i] < 0 } }
+func (f sides) in(k int) func(held) bool  { return func(h held) bool { return h.now[k] >= 0 } }
+
+// left and came report whether a line changed in the project just now.
+func (f sides) left(i int) bool { return f.baseNow[i] < 0 && (f.baseWas == nil || f.baseWas[i] >= 0) }
+func (f sides) came(k int) bool { return f.nowBase[k] < 0 && (f.nowWas == nil || f.nowWas[k] < 0) }
+
+// since returns for each line of the base, and of the project, the moment from
+// which on it matters what the copy had. Lines in the same place belong together:
+// when the copy never changed one of them after it got that of the base, then the
+// others matter since that moment too.
+func (f sides) since() (since struct{ base, now []int }) {
+	since.base, since.now = make([]int, len(f.base)), make([]int, len(f.now))
+	for _, p := range f.places {
+		from := 0
+		look := func(changed func(held) bool) {
+			if !did(f.had, changed) {
+				from = max(from, slices.IndexFunc(f.had, func(h held) bool { return !changed(h) }))
+			}
+		}
+		for i := p.old; i < p.old+p.olds; i++ {
+			if f.left(i) {
+				look(f.out(i))
+			}
+		}
+		for k := p.new; k < p.new+p.news; k++ {
+			if f.came(k) {
+				look(f.in(k))
+			}
+		}
+		for i := p.old; i < p.old+p.olds; i++ {
+			since.base[i] = from
+		}
+		for k := p.new; k < p.new+p.news; k++ {
+			since.now[k] = from
+		}
+	}
+	return since
 }
 
 // stays decides about each line of the base.
-func (f sides) stays(undo bool) []bool {
+func (f sides) stays(undo bool, since struct{ base, now []int }) []bool {
 	stays := make([]bool, len(f.base))
 	for i := range stays {
-		out := func(h held) bool { return h.base[i] < 0 }
 		switch {
-		case f.baseNow[i] >= 0, f.baseWas != nil && f.baseWas[i] < 0:
+		case !f.left(i):
 			stays[i] = true
 		case undo:
-			stays[i] = !slices.ContainsFunc(f.had, out)
+			stays[i] = !slices.ContainsFunc(f.had, f.out(i))
 		default:
-			stays[i] = !f.did(out)
+			stays[i] = !did(f.had[since.base[i]:], f.out(i))
 		}
 	}
 	return stays
@@ -332,7 +387,7 @@ func (f sides) stays(undo bool) []bool {
 
 // comes decides about each line of the project that is not in the base. A line that
 // the copy had is only one of those that look alike.
-func (f sides) comes(undo bool, stays []bool) []bool {
+func (f sides) comes(undo bool, since struct{ base, now []int }, stays []bool) []bool {
 	used := map[int]bool{} // by the numbers
 	for _, h := range f.had {
 		for i, at := range h.base {
@@ -346,8 +401,7 @@ func (f sides) comes(undo bool, stays []bool) []bool {
 		for i, at := range h.now {
 			switch {
 			case at < 0 || comes[i] || used[h.number[at]]:
-			case f.nowBase[i] >= 0, f.nowWas != nil && f.nowWas[i] >= 0:
-			case undo || f.did(func(h held) bool { return h.now[i] >= 0 }):
+			case f.came(i) && (undo || did(f.had[since.now[i]:], f.in(i))):
 				comes[i], used[h.number[at]] = true, true
 			}
 		}

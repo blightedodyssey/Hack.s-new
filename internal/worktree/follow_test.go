@@ -13,6 +13,9 @@ import (
 // the lines there are, so it is known which ones are the same.
 type made []bool
 
+// any reports whether there is such a file. One without a line is none.
+func (f made) any() bool { return slices.Contains(f, true) }
+
 // text writes the lines. Some of them look like others, as in real files.
 func (f made) text(alike bool) string {
 	text := ""
@@ -86,7 +89,7 @@ func TestFollow(t *testing.T) {
 				}
 				texts := textsIn(t, r, got)
 				for c := range cases {
-					text := texts[name(c)]
+					text, is := texts[name(c)]
 					var vs []made
 					for _, files := range trees {
 						vs = append(vs, files[c])
@@ -102,9 +105,15 @@ func TestFollow(t *testing.T) {
 						}
 						return all
 					}
+					if is && text == "" && !vs[0].any() {
+						t.Errorf("an empty file came from nowhere, of%s", about())
+					}
 					if alike {
 						// Which of the lines that look alike is meant is anybody's guess. But none
 						// comes that the project does not have, or that the copy never had.
+						if !vs[moments+2].any() {
+							continue // that is about whole files, and the same in both rounds
+						}
 						for l, n := range count(text) {
 							most := count(vs[0].text(alike))[l]
 							ever := make(made, len(vs[0]))
@@ -145,26 +154,78 @@ func TestFollow(t *testing.T) {
 }
 
 func expected(base made, had []made, was, now, first made, kind string) made {
-	want := slices.Clone(base)
-	for i := range base {
-		// Has the copy changed it to what the project has now?
-		did, since := false, kind == "an undo" && first[i] == base[i]
-		ever := first[i] == now[i]
-		for _, f := range had {
-			since = since || f[i] == base[i]
-			did = did || since && f[i] == now[i]
-			ever = ever || f[i] == now[i]
+	undo, want := kind == "an undo", slices.Clone(base)
+	if w := whole(base, had, was, now, first, kind); !now.any() || !base.any() && slices.Equal(w, now) {
+		return w // no file has no lines, and a new one that is the same is just that
+	}
+	changes := func(i int) bool { return base[i] != now[i] && (kind == "any change" || was[i] != now[i]) }
+	// at returns when the copy first had line i as in the base, and whether it has
+	// changed that later to what the project has now.
+	at := func(i, from int) (first int, did bool) {
+		first = -1
+		for m := from; m < len(had); m++ {
+			if had[m][i] == base[i] && first < 0 {
+				first, did = m, false
+			} else if had[m][i] == now[i] {
+				did = true
+			}
 		}
-		did = did || !since
-		switch {
-		case base[i] == now[i], kind != "any change" && was[i] == now[i]:
-		case kind == "an undo" && base[i]:
-			want[i] = first[i] && !did
-		case kind == "an undo" && ever, did:
-			want[i] = now[i]
+		return first, did
+	}
+	for begin := 0; begin < len(base); {
+		// What is between two lines that did not change belongs together.
+		end := begin
+		for end < len(base) && !(base[end] && now[end]) {
+			end++
 		}
+		from := 0
+		for i := begin; i < end; i++ {
+			if first, did := at(i, 0); changes(i) && !did {
+				from = max(from, first)
+			}
+		}
+		for i := begin; i < end; i++ {
+			_, did := at(i, from)
+			ever := first[i] == now[i] || slices.ContainsFunc(had, func(f made) bool { return f[i] == now[i] })
+			switch {
+			case !changes(i):
+			case undo:
+				if ever {
+					want[i] = now[i]
+				}
+			case did:
+				want[i] = now[i]
+			}
+		}
+		begin = end + 1
+	}
+	if undo && !first.any() {
+		for i := range want {
+			if want[i] && now[i] {
+				return want
+			}
+		}
+		return make(made, len(base)) // two files are not the same one because of their name
 	}
 	return want
+}
+
+// whole is expected for a file that only changes as a whole.
+func whole(base made, had []made, was, now, first made, kind string) made {
+	same := func(as made) func(made) bool { return func(f made) bool { return slices.Equal(f, as) } }
+	switch since := slices.IndexFunc(had, same(base)) + 1; {
+	case same(now)(base), kind != "any change" && same(now)(was):
+		return base
+	case slices.ContainsFunc(had[since:], same(now)):
+		return now
+	case kind != "an undo":
+		return base
+	case same(now)(first), slices.ContainsFunc(had, same(now)):
+		return now
+	case was.any():
+		return first
+	}
+	return base
 }
 
 func name(i int) string { return fmt.Sprintf("%04d", i) }
@@ -203,15 +264,19 @@ func treeOf(t *testing.T, r repo, files []made, alike bool) string {
 	t.Helper()
 	texts := map[string]string{}
 	for i, f := range files {
-		texts[name(i)] = f.text(alike)
+		if f.any() {
+			texts[name(i)] = f.text(alike)
+		}
 	}
 	ids, err := r.store(texts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	list := ""
-	for i := range files {
-		list += "100644 blob " + ids[name(i)] + "\t" + name(i) + "\n"
+	for i, f := range files {
+		if f.any() {
+			list += "100644 blob " + ids[name(i)] + "\t" + name(i) + "\n"
+		}
 	}
 	tree, err := r.do(list, "mktree")
 	if err != nil {
@@ -279,12 +344,21 @@ func TestFollowOneFile(t *testing.T) {
 		{"can be run in the project only", "a b", "a b|a b c", "a b", "*a b c", "", "a b c"},
 		{"can be run, and more lines", "a b", "a b|*a b", "a b", "*a b c", "", "*a b"},
 		{"can no longer be run after an undo", "*a b c", "a b|*a b c", "*a b c", "a b", "a b", "a b"},
-		{"a new one that can no longer be run after an undo", "*a b", "-|*a b", "*a b", "a b", "-", "a b"},
+		{"a new one that can no longer be run after an undo", "*a b", "-|*a b", "*a b", "a b", "-", "*a b"},
 		{"back after an undo, and can be run now", "a b", "a b", "-", "*a b", "a b", "a b"},
 		{"no text, and can be run in the project only", "~a", "~a|~b", "~a", "*~b", "", "~b"},
 		{"a link in between", "a b", "a b|>x|*a b", "a b", "*a b", "", "*a b"},
 		{"a link before, and a file that can be run now", "a b", "a b|a c", ">x", "*a c", "", "a b c"},
-		{"new, and can be run in the project", "-", "-|a", "-", "*a", "", "*a"},
+		{"new, and can be run in the project", "-", "-|a", "-", "*a", "", "a"},
+		{"new, and can be run in both", "-", "-|*a|a", "-", "*a", "", "*a"},
+		{"new, no text, and can be run in the project", "-", "-|~a", "-", "*~a", "", "~a"},
+		{"new for the copy, which can't run it after an undo either", "a b", "-|a b", "a b", "*a b", "-", "a b"},
+
+		// The project goes back to a version that the copy had before this one.
+		{"back to an older line", "a y b", "a b|a x b|a y b", "a y b", "a x b", "", "a y b"},
+		{"back to older lines", "a y b", "a y b|a x b|a b|a y b", "a y b", "a x b", "", "a x b"},
+		{"back to an older line, and the copy has taken out the next one", "a y w b", "a w b|a x w b|a x b|a y b", "a y w b", "a x b", "", "a y b"},
+		{"back to an older line that the copy put back itself", "a y b", "a y b|a x b|a y b", "a y b", "a x b", "", "a x b"},
 
 		{"no line end, and then more", "a b!", "a b!|a b!", "a b!", "a b c", "", "a b!"},
 		{"no line end, and a line of its own after it", "a b!", "a b!|a b c", "a b!", "a x b c", "", "a b c"},
@@ -294,6 +368,12 @@ func TestFollowOneFile(t *testing.T) {
 		{"a new file with nothing but a bracket", "-", "-|}", "-", "}", "", "}"},
 		{"a new one, and an undo leaves only lines of others", "a b", "-|a b", "a b c", "c", "-", "-"},
 		{"a new one, and an undo leaves a part of it", "a b", "-|a b", "a b c", "a c", "-", "a"},
+		{"a new empty file that the copy never had", "-", "-", "-", "!", "", "-"},
+		{"a new empty file next to one with something in it", "-", "-|a", "-", "!", "", "-"},
+		{"a new empty file of both", "-", "-|!", "-", "!", "", "!"},
+		{"an undo leaves an empty file", "a", "-|a", "a", "!", "-", "-"},
+		{"empty in both", "a", "a|!", "a", "!", "", "!"},
+		{"empty in the project only", "a", "a|a b", "a", "!", "", "a"},
 		{"deleted by both", "a b", "a b|-", "a b", "-", "", "-"},
 		{"deleted in the project only", "a b", "a b|a c", "a b", "-", "", "a b"},
 		{"deleted by the copy, with less left in the project", "a b", "a b|-", "a b", "a", "", "a"},
