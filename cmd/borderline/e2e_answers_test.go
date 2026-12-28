@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -146,7 +147,7 @@ func TestNoAccidentalApproval(t *testing.T) {
 	}
 	s.Press("ctrl+c")
 	s.answer("y")
-	until(t, "the approval", func() bool { return w.allowed("claude") })
+	s.until("the approval", func() bool { return w.allowed("claude") })
 	s.wait("Done. The command ran.", "ready")
 	s.quit()
 }
@@ -268,5 +269,33 @@ func TestQuestions(t *testing.T) {
 	s.Press("up")
 	s.never("› plugh")
 	s.Press("ctrl+c")
+	s.quit()
+}
+
+// What is typed while the machine holds the window up can't have been an answer
+// to what it shows after that.
+func TestAnswerToAWindowThatStoodStill(t *testing.T) {
+	w := newWorld(t).project()
+	s := w.open(200, 50)
+	s.wait("ready")
+	s.say("run danger")
+	s.wait("Run this command?")
+	time.Sleep(pause)
+	if err := s.cmd.Process.Signal(syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(pause)
+	s.answer("y")
+	if err := s.cmd.Process.Signal(syscall.SIGCONT); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Wait(soon, early); err != nil {
+		t.Fatal(err)
+	}
+	if w.allowed("claude") {
+		t.Fatal("it approved the command")
+	}
+	s.until("the approval once it is typed again", func() bool { return w.allowed("claude") })
+	s.wait("Done. The command ran.", "ready")
 	s.quit()
 }
