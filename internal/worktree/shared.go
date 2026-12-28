@@ -23,36 +23,6 @@ func filesOf(all []moment) (trees []string) {
 	return trees
 }
 
-// shared returns some files with every change to them that is in one of mine and
-// also in one of theirs. The last of mine wins. If there is a not, a change that
-// these files have as well is left out.
-//
-// So a line that it adds is always one that both sides have. What only one side
-// knows never gets in, and is still a change afterwards.
-//
-// Mine are in the order of time. What they have only from before they first had
-// that of these files is no change of theirs: a copy that began without a line,
-// and got it later, has not taken it out.
-func (r repo) shared(files string, mine, theirs []string, not string) (string, error) {
-	b, err := r.versions(files, theirs)
-	if err != nil || len(b) == 0 {
-		return files, err
-	}
-	a, err := r.versions(files, mine)
-	if err != nil {
-		return "", err
-	}
-	var never map[string][]delta
-	if not != "" {
-		if never, err = r.versions(files, []string{not}); err != nil {
-			return "", err
-		}
-	}
-	return r.each(files, a, b, func(know *reader, a, b []delta) delta {
-		return know.sharedIn(a, b, never[a[0].path])
-	})
-}
-
 // lastShared returns some files as two copies had them the last time they had the
 // same, line by line. Both sides are in the order of time. What is not in both of
 // them stays as it is in the files.
@@ -69,7 +39,13 @@ func (r repo) lastShared(files string, mine, theirs []moment) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return r.each(files, a, b, func(know *reader, a, b []delta) delta { return know.lastIn(a, b, mine, theirs) })
+	var both []string
+	for path := range a {
+		if b[path] != nil {
+			both = append(both, path)
+		}
+	}
+	return r.each(files, both, func(know *reader, path string) delta { return know.lastIn(a[path], b[path], mine, theirs) })
 }
 
 // versions returns the versions of each file that is not the same in all of these
@@ -93,19 +69,13 @@ func (r repo) versions(files string, trees []string) (map[string][]delta, error)
 	return all, nil
 }
 
-// each works out every file that both sides have changed.
-func (r repo) each(files string, a, b map[string][]delta, f func(know *reader, a, b []delta) delta) (string, error) {
-	var both []string
-	for path := range a {
-		if b[path] != nil {
-			both = append(both, path)
-		}
-	}
+// each works out some files of a tree, and returns it with these changes.
+func (r repo) each(files string, paths []string, f func(know *reader, path string) delta) (string, error) {
 	know := &reader{repo: r}
-	now := make([]delta, len(both))
-	err := know.all(len(both), func(i int) {
-		delete(know.made, both[i])
-		now[i] = f(know, a[both[i]], b[both[i]])
+	now := make([]delta, len(paths))
+	err := know.all(len(paths), func(i int) {
+		delete(know.made, paths[i])
+		now[i] = f(know, paths[i])
 	})
 	if err != nil {
 		return "", err
@@ -136,38 +106,6 @@ func (d delta) version() string { return d.new + " " + d.newID }
 func (d delta) from(x delta) delta {
 	d.old, d.oldID = x.new, x.newID
 	return d
-}
-
-// sharedIn is shared for one file. It returns the change to it.
-func (know *reader) sharedIn(mine, theirs, not []delta) delta {
-	in := func(all []delta, d delta) bool {
-		return slices.ContainsFunc(all, func(x delta) bool { return know.within(d, x) })
-	}
-	same := mine[0]
-	same.new, same.newID = same.old, same.oldID
-	since := slices.IndexFunc(mine, func(x delta) bool { return x.version() == same.version() })
-	lines := slices.IndexFunc(mine, know.lined)
-	for i, d := range slices.Backward(mine) {
-		if i <= since || i < len(mine)-1 && (know.lined(d) || i < lines) {
-			continue
-		}
-		if in(theirs, d) && !in(not, d) {
-			return d
-		}
-	}
-	knows := func(all []delta, at, text string) bool {
-		return slices.ContainsFunc(all, func(x delta) bool { t, ok := know.edits(x)[at]; return ok && t == text })
-	}
-	fix := edits{}
-	for i, d := range mine {
-		for at, text := range know.edits(d) {
-			since := slices.IndexFunc(mine, func(x delta) bool { _, other := know.edits(x)[at]; return know.lined(x) && !other })
-			if i > since && knows(theirs, at, text) && !knows(not, at, text) {
-				fix[at] = text
-			}
-		}
-	}
-	return know.rewritten(same, fix)
 }
 
 // lastIn is lastShared for one file.
@@ -230,58 +168,6 @@ type edits map[string]string
 
 const permission = "permission"
 
-// leaving returns some files without what goes away between two states of the
-// project. There it has the older version, of what the copy began with.
-func (r repo) leaving(files, older, before, after string) (string, error) {
-	goes, err := r.versions(files, []string{before, after})
-	if err != nil {
-		return "", err
-	}
-	back, err := r.versions(files, []string{older})
-	if err != nil {
-		return "", err
-	}
-	return r.each(files, goes, back, func(know *reader, goes, back []delta) delta {
-		was, is, d := know.lacks(goes[0]), know.lacks(goes[1]), back[0]
-		// A new file that has more lines now still has these.
-		maps.DeleteFunc(is, func(at string, _ bool) bool { return was[at] || !lined(d) && strings.HasSuffix(at, "+") })
-		same := d
-		same.new, same.newID = d.old, d.oldID
-		lines := know.edits(d)
-		switch {
-		case len(is) == 0:
-			return same
-		case is[whole] || !lined(d) || len(lines) == 0:
-			return d
-		}
-		fix := edits{}
-		for at, text := range lines {
-			if is[at] {
-				fix[at] = text
-			}
-		}
-		return know.rewritten(same, fix)
-	})
-}
-
-// whole is the place of all lines at once.
-const whole = "all"
-
-// lacks returns the places of a file whose lines are not in another version.
-func (r *reader) lacks(x delta) map[string]bool {
-	at := map[string]bool{}
-	switch lines := r.edits(x); {
-	case x.old == x.new && x.oldID == x.newID:
-	case !lined(x) || len(lines) == 0:
-		at[whole] = true
-	default:
-		for p := range lines {
-			at[p] = true
-		}
-	}
-	return at
-}
-
 // lined reports whether both sides of a change are usual files. Others have no
 // lines that could be compared.
 func lined(d delta) bool {
@@ -293,12 +179,12 @@ func lined(d delta) bool {
 // counts as nothing until all the questions go to one git, see all.
 type reader struct {
 	repo   repo
-	known  map[string]edits  // by the ids of two versions
-	texts  map[string]string // by id
-	pairs  map[string]delta  // to ask about
-	ids    map[string]bool   // to ask for
-	lacked bool              // something since this was last set to false
-	made   map[string]string // new texts, by the name of the file
+	known  map[string]compare // by the ids of two versions
+	texts  map[string]string  // by id
+	pairs  map[string]delta   // to ask about
+	ids    map[string]bool    // to ask for
+	lacked bool               // something since this was last set to false
+	made   map[string]string  // new texts, by the name of the file
 }
 
 // all works out n things. It does those again for which something was missing, once
@@ -331,7 +217,7 @@ func (r *reader) fetch() error {
 			return err
 		}
 		if r.known == nil {
-			r.known = map[string]edits{}
+			r.known = map[string]compare{}
 		}
 		maps.Copy(r.known, found)
 		r.pairs = nil
@@ -350,60 +236,17 @@ func (r *reader) fetch() error {
 	return nil
 }
 
-// within reports whether one version of a file is another one, or a new file that
-// has more lines there.
-func (r *reader) within(d, x delta) bool {
-	if d.version() == x.version() {
-		return true
-	}
-	if more := x.from(d); d.old == absent && r.lined(more) {
-		for at := range r.edits(more) {
-			if !strings.HasSuffix(at, "+") {
-				return false
-			}
-		}
-		return !r.lacked
-	}
-	return false
-}
-
-// contains reports whether a change to a file has all of another one to the same
-// version of it.
-func (r *reader) contains(x, d delta) bool {
-	if r.within(d, x) {
-		return true
-	}
-	if !r.lined(d) || !r.lined(x) {
-		return false
-	}
-	has := r.edits(x)
-	for at, text := range r.edits(d) {
-		if now, ok := has[at]; !ok || now != text {
-			return false
-		}
-	}
-	return true
-}
-
-// lined reports whether a change can be told line by line.
-func (r *reader) lined(d delta) bool {
-	return lined(d) && (d.oldID == d.newID || len(r.edits(d)) > 0)
-}
-
 func (r *reader) edits(d delta) edits {
 	if !lined(d) {
 		return nil
 	}
 	lines := edits{}
 	if d.newID != d.oldID {
-		var ok bool
-		if lines, ok = r.known[d.pair()]; !ok {
-			if r.pairs == nil {
-				r.pairs = map[string]delta{}
-			}
-			r.pairs[d.pair()], r.lacked = d, true
+		both, ok := r.compare(d)
+		if !ok {
 			return nil
 		}
+		lines = both.edits
 	}
 	if d.new != d.old {
 		lines = maps.Clone(lines)
@@ -412,16 +255,44 @@ func (r *reader) edits(d delta) edits {
 	return lines
 }
 
+// compare is what git says about two versions of a file. Without places the file is
+// not text.
+type compare struct {
+	edits  edits
+	places []place
+}
+
+func (r *reader) compare(d delta) (both compare, ok bool) {
+	if both, ok = r.known[d.pair()]; !ok {
+		if r.pairs == nil {
+			r.pairs = map[string]delta{}
+		}
+		r.pairs[d.pair()], r.lacked = d, true
+	}
+	return both, ok
+}
+
+// text returns a version of a file.
+func (r *reader) text(id string) (text string, ok bool) {
+	if text, ok = r.texts[id]; !ok {
+		if r.ids == nil {
+			r.ids = map[string]bool{}
+		}
+		r.ids[id], r.lacked = true, true
+	}
+	return text, ok
+}
+
 // pair is a name for two versions of a file.
 func (d delta) pair() string { return d.oldID + "-" + d.newID }
 
 // compared returns the edits between many pairs of versions. One git reads them all,
 // as the files of two trees that are made for this. A file that is not text has no
 // lines.
-func (r repo) compared(pairs map[string]delta) (map[string]edits, error) {
-	all, old, new := map[string]edits{}, "", ""
+func (r repo) compared(pairs map[string]delta) (map[string]compare, error) {
+	all, old, new := map[string]compare{}, "", ""
 	for name, d := range pairs {
-		all[name] = edits{}
+		all[name] = compare{}
 		old += "100644 blob " + d.oldID + "\t" + name + "\n"
 		new += "100644 blob " + d.newID + "\t" + name + "\n"
 	}
@@ -434,7 +305,7 @@ func (r repo) compared(pairs map[string]delta) (map[string]edits, error) {
 		return nil, err
 	}
 	out, err := r.ask("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--no-relative", "--src-prefix=", "--dst-prefix=",
-		"--unified=0", "--inter-hunk-context=0", strings.TrimSpace(from), strings.TrimSpace(to), "--")
+		"--diff-algorithm=default", "--unified=0", "--inter-hunk-context=0", strings.TrimSpace(from), strings.TrimSpace(to), "--")
 	if err != nil {
 		return nil, err
 	}
@@ -442,21 +313,21 @@ func (r repo) compared(pairs map[string]delta) (map[string]edits, error) {
 	const begins = "diff --git "
 	for part := range strings.SplitSeq("\n"+out, "\n"+begins) {
 		name, _, _ := strings.Cut(part, " ")
-		if all[name] == nil {
+		if _, ours := pairs[name]; !ours {
 			continue
 		}
-		if all[name], err = editsIn(part + "\n"); err != nil { // the split took it
+		if all[name], err = placesIn(part + "\n"); err != nil { // the split took it
 			return nil, err
 		}
 	}
 	return all, nil
 }
 
-// editsIn reads what git says about one file.
+// placesIn reads what git says about one file.
 //
-// git shows lines that are next to each other as one change. Here each line
-// counts for itself, because the other side may have only a part of it.
-func editsIn(patch string) (edits, error) {
+// git shows lines that are next to each other as one change. Among the edits each
+// line counts for itself, because the other side may have only a part of it.
+func placesIn(patch string) (both compare, err error) {
 	all := edits{}
 	var old, new []string
 	at := 0
@@ -479,11 +350,14 @@ func editsIn(patch string) (edits, error) {
 		case strings.HasPrefix(l, "@@ -"):
 			flush()
 			in = true
-			n, _, _ := strings.Cut(l[4:], " ")
-			n, _, _ = strings.Cut(n, ",")
-			var err error
-			if at, err = strconv.Atoi(n); err != nil {
-				return nil, err
+			p, err := placeIn(l)
+			if err != nil {
+				return compare{}, err
+			}
+			both.places = append(both.places, p)
+			at = p.old
+			if p.olds > 0 {
+				at++
 			}
 		case !in:
 		case l[0] == '-':
@@ -496,7 +370,8 @@ func editsIn(patch string) (edits, error) {
 		}
 	}
 	flush()
-	return all, nil
+	both.edits = all
+	return both, nil
 }
 
 // rewritten returns a change with more edits to its result, which is in made then.
@@ -510,12 +385,8 @@ func (r *reader) rewritten(d delta, fix edits) delta {
 	if len(fix) == 0 {
 		return d
 	}
-	text, ok := r.texts[d.newID]
+	text, ok := r.text(d.newID)
 	if !ok {
-		if r.ids == nil {
-			r.ids = map[string]bool{}
-		}
-		r.ids[d.newID], r.lacked = true, true
 		return d
 	}
 	out := []string{fix["0+"]}
@@ -534,11 +405,16 @@ func (r *reader) rewritten(d delta, fix edits) delta {
 			return d
 		}
 	}
+	r.make(d.path, out)
+	return d
+}
+
+// make gives a file new lines.
+func (r *reader) make(path string, lines []string) {
 	if r.made == nil {
 		r.made = map[string]string{}
 	}
-	r.made[d.path] = strings.Join(out, "")
-	return d
+	r.made[path] = strings.Join(lines, "")
 }
 
 // blobs reads many files that git has, by id.

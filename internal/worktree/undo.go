@@ -170,18 +170,15 @@ func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
 			if tree = from; again {
 				tree = t.First
 			}
-			if tree, err = r.shared(tree, []string{now.Base}, []string{after}, ""); err != nil {
+			if tree, err = r.follow(tree, []string{now.Base}, "", after, ""); err != nil {
 				return nil, err
 			}
 		}
-		if tree, err = r.shared(tree, filesOf(had), []string{after}, before); err == nil {
-			tree, err = r.leaving(tree, t.First, before, after)
-		}
-		if err != nil {
+		if tree, err = r.follow(tree, filesOf(had), before, after, t.First); err != nil {
 			return nil, err
 		}
 		// All that counted as in the project, and does it still?
-		still, err := r.shared(t.First, []string{from}, []string{tree}, "")
+		still, err := r.follow(t.First, []string{from}, "", tree, "")
 		if err != nil {
 			return nil, err
 		}
@@ -265,7 +262,12 @@ func (r repo) outAgain(t Tree, ends []string) ([]string, error) {
 		}
 		back := make([]bool, len(left))
 		err = know.all(len(left), func(i int) {
-			back[i] = slices.ContainsFunc(since, func(s delta) bool { return s.path == left[i].path && know.contains(s, left[i]) })
+			was := left[i]
+			now := version{was.old, was.oldID}
+			if at := slices.IndexFunc(since, func(s delta) bool { return s.path == was.path }); at >= 0 {
+				now = version{since[at].new, since[at].newID}
+			}
+			back[i] = know.back(version{was.old, was.oldID}, version{was.new, was.newID}, now)
 		})
 		if err != nil {
 			return nil, err
