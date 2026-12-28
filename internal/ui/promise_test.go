@@ -66,7 +66,7 @@ func TestAPromiseThatIsKept(t *testing.T) {
 	back := b.ask("Improve the notes")
 	b.say(o, provider.TurnStarted{})
 	t1 := b.start(o, "Improve them", "haiku")
-	b.turn(o, "I've started one thread for this.")
+	b.turn(o, announced)
 	if back() != 0 || o.state != ready {
 		t.Fatal("it was sent back although it started a thread")
 	}
@@ -83,7 +83,7 @@ func TestAPromiseThatIsKept(t *testing.T) {
 	}
 	b.say(o, provider.TurnStarted{})
 	b.call(o, "message_thread", `{"thread":"t1","text":"Say more."}`)
-	b.turn(o, "I'll start the review when it has answered.")
+	b.turn(o, announced)
 	if back() != 1 || len(o.asks) != 0 {
 		t.Fatal("it was sent back although it wrote to a thread")
 	}
@@ -207,6 +207,9 @@ func TestAnOlderAnswer(t *testing.T) {
 		"a stop while a thread works": {func(b *orchestra) {
 			another(b)
 			b.keys("ctrl+]", "s")
+			if len(b.orch.asks) != 0 {
+				t.Error("the question is still there after a stop")
+			}
 			writes(b, "What do the notes say?")
 			b.turn(b.orch, "One line.")
 		}, 1},
@@ -240,12 +243,14 @@ func TestAnOlderAnswer(t *testing.T) {
 			b.answer(b.orch, "y")
 			b.turn(b.orch, "It is done.")
 		}, 1},
-		"a title that sounds like a promise": {func(b *orchestra) {
+		"words about a thread that is there": {func(b *orchestra) {
 			b.say(b.orch, provider.TurnStarted{})
-			t1 := b.start(b.orch, "I'll start a thread now", "haiku")
+			t1 := b.start(b.orch, "Improve the docs", "haiku")
 			b.turn(b.orch, "Started.")
 			b.turn(t1, "Done.")
-			b.turn(b.orch, "I'll start a thread now: done, nothing to add.")
+			b.turn(b.orch, "I started “Improve the docs” for this, and it worked.")
+			b.ask("And t1?")
+			b.turn(b.orch, "I started t1 for this, and it worked.")
 		}, 0},
 		"the limit": {func(b *orchestra) {
 			b.alone = maxAlone

@@ -770,7 +770,6 @@ func (a *App) goOn() {
 
 // calm lets an agent finish what it is at, but nothing after that.
 func (a *App) calm(p *pane) {
-	p.moveOn()
 	p.rest = max(p.rest, finishing)
 	missed := p.role == worker && !p.th.begun && p.th.owes()
 	for _, m := range p.takeBack() {
@@ -910,7 +909,6 @@ func (a *App) rests(p *pane) {
 	if a.orch == nil {
 		return
 	}
-	p.moveOn()
 	for _, m := range p.takeBack() {
 		if m.report {
 			p.leave(m.others)
