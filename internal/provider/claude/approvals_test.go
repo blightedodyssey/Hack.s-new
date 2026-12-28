@@ -212,7 +212,14 @@ func TestApprovalShowsEverything(t *testing.T) {
 	if err := os.Symlink(out, filepath.Join(dir, "link")); err != nil {
 		t.Fatal(err)
 	}
+	for _, file := range []string{filepath.Join(dir, "old.txt"), filepath.Join(out, "old.txt")} {
+		if err := os.WriteFile(file, []byte("was here\nstays\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	const elsewhere = "This is outside this agent's folder."
+	const old = "There is already a file with this name. It would be replaced."
+	const cell = "What is in this cell now is not shown here."
 	linked := "This is a link to " + out + "/x, outside this agent's folder."
 	for _, c := range []struct {
 		name, tool, input string
@@ -248,13 +255,17 @@ func TestApprovalShowsEverything(t *testing.T) {
 			want: provider.Approval{Question: "Write this file?", Subject: "b\nmode: 0777", Diff: "+one\n+two"}},
 		{name: "an empty file", tool: "Write", input: `{"file_path":"b","content":""}`,
 			want: provider.Approval{Question: "Write this file?", Subject: "b\ncontent: \"\""}},
+		{name: "a file in the place of an old one", tool: "Write", input: `{"file_path":"` + dir + `/old.txt","content":"new\nstays\n"}`,
+			want: provider.Approval{Question: "Write this file?", Subject: "old.txt", Diff: "-was here\n+new\n stays", Reason: old}},
+		{name: "emptying an old file elsewhere", tool: "Write", input: `{"file_path":"` + out + `/old.txt","content":""}`,
+			want: provider.Approval{Question: "Write this file?", Subject: out + "/old.txt", Diff: "-was here\n-stays", Reason: elsewhere + "\n" + old}},
 
 		{name: "a cell", tool: "NotebookEdit", input: `{"notebook_path":"` + dir + `/x.ipynb","cell_id":"c7","cell_type":"code","edit_mode":"insert","new_source":"a = 1"}`,
 			want: provider.Approval{Question: "Change this notebook?", Subject: "x.ipynb\ncell_id: c7\ncell_type: code\nedit_mode: insert", Diff: "+a = 1"}},
 		{name: "emptying a cell", tool: "NotebookEdit", input: `{"notebook_path":"x.ipynb","cell_id":"c7","new_source":""}`,
-			want: provider.Approval{Question: "Change this notebook?", Subject: "x.ipynb\ncell_id: c7\nnew_source: \"\""}},
+			want: provider.Approval{Question: "Change this notebook?", Subject: "x.ipynb\ncell_id: c7\nnew_source: \"\"", Reason: cell}},
 		{name: "deleting a cell", tool: "NotebookEdit", input: `{"notebook_path":"/etc/x.ipynb","cell_id":"c7","edit_mode":"delete","new_source":""}`,
-			want: provider.Approval{Question: "Delete a cell of this notebook?", Subject: "/etc/x.ipynb\ncell_id: c7\nedit_mode: delete", Reason: elsewhere}},
+			want: provider.Approval{Question: "Delete a cell of this notebook?", Subject: "/etc/x.ipynb\ncell_id: c7\nedit_mode: delete", Reason: elsewhere + "\n" + cell}},
 
 		{name: "reading", tool: "Read", input: `{"file_path":"/etc/x","offset":5}`,
 			want: provider.Approval{Question: "Read this?", Subject: "/etc/x\noffset: 5", Reason: elsewhere}},

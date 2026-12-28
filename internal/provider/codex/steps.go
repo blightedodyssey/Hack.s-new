@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -430,7 +429,7 @@ func changes(dir string, cs []fileChange, ahead bool) (files, diff string) {
 			ds = append(ds, "@@ "+name)
 		}
 		if ahead && fresh != "" {
-			old, remark := replaced(dir, fresh)
+			old, remark := provider.Replaced(dir, fresh)
 			if remark != "" {
 				fs = append(fs, remark)
 			}
@@ -476,25 +475,6 @@ func marked(mark, text string) []string {
 		lines = append(lines, `\ No newline at end of file`)
 	}
 	return lines
-}
-
-// replaced reads the file that a new one would take the place of, if there is
-// one. Codex calls that a new file and doesn't mention the old one.
-func replaced(dir, file string) (old, remark string) {
-	if !filepath.IsAbs(file) {
-		file = filepath.Join(dir, file)
-	}
-	fi, err := os.Stat(file)
-	if err != nil {
-		return "", ""
-	}
-	remark = "There is already a file with this name. It would be replaced."
-	if fi.Mode().IsRegular() && fi.Size() < 1<<20 {
-		if b, err := os.ReadFile(file); err == nil {
-			return string(b), remark
-		}
-	}
-	return "", remark + " What is in it now can't be shown."
 }
 
 func (s *Session) limits(raw json.RawMessage) {

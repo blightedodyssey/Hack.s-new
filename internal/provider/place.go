@@ -31,6 +31,23 @@ func Place(dir, file string) (name, remark string) {
 	return real, "This is outside this agent's folder."
 }
 
+// Replaced reads the file that a new one would take the place of, if there is
+// one. The tools don't mention it when they ask.
+func Replaced(dir, file string) (old, remark string) {
+	file = whole(dir, file)
+	fi, err := os.Stat(file)
+	if err != nil {
+		return "", ""
+	}
+	remark = "There is already a file with this name. It would be replaced."
+	if fi.Mode().IsRegular() && fi.Size() < 1<<20 {
+		if b, err := os.ReadFile(file); err == nil {
+			return string(b), remark
+		}
+	}
+	return "", remark + " What is in it now can't be shown."
+}
+
 // whole is the full path of a file. Tools name files from the agent's folder,
 // or from the home folder with ~.
 func whole(dir, file string) string {
