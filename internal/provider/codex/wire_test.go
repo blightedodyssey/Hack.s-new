@@ -324,6 +324,21 @@ func TestRefusals(t *testing.T) {
 	w.expect(unknown("something/new"), unknown("item/commandExecution/requestApproval"))
 }
 
+// A yes to the one that is on the screen could count for the other.
+func TestTwoRequestsWithOneID(t *testing.T) {
+	w := wire(t, provider.Ask)
+	w.hear(`{"id":3,"method":"item/commandExecution/requestApproval","params":{"command":"ls"}}`)
+	w.events()
+	w.hear(`{"id":3,"method":"item/permissions/requestApproval","params":{"permissions":{"network":{"enabled":true}}}}`)
+	w.expect(provider.Closed{ID: "3"}, provider.Notice{Text: provider.NotShown("Codex", "two requests with one id")})
+	for range 2 {
+		w.expectSent(`{"error":{"code":-32600,"message":"harness got two requests with this id"},"id":3}`)
+	}
+	if err := w.Approve("3", provider.Allow); err != provider.ErrStale {
+		t.Error(err)
+	}
+}
+
 // What the window is told about messages that are no request.
 func TestNotices(t *testing.T) {
 	const short = "Codex shortened the earlier conversation to make room."

@@ -29,6 +29,14 @@ func (s *Session) respond(id string, body map[string]any) error {
 	}})
 }
 
+// refuse answers a request that harness can't put before the person. Every
+// request must get an answer or Claude Code waits for ever.
+func (s *Session) refuse(id, why string) {
+	_ = s.p.Write(map[string]any{"type": "control_response", "response": map[string]any{
+		"subtype": "error", "request_id": id, "error": why,
+	}})
+}
+
 // Approve answers a permission request.
 func (s *Session) Approve(id string, d provider.Decision) error {
 	p, ok := s.take(id)
@@ -90,6 +98,15 @@ type rule struct {
 }
 
 func (s *Session) request(id string, raw json.RawMessage) {
+	if _, twice := s.take(id); twice {
+		// A yes to the one could count for the other, so both get a no.
+		const why = "harness got two requests with this id"
+		s.refuse(id, why)
+		s.refuse(id, why)
+		s.p.Emit(provider.Closed{ID: id})
+		s.p.Emit(provider.Notice{Text: provider.NotShown("Claude Code", "two requests with one id")})
+		return
+	}
 	var r permission
 	err := json.Unmarshal(raw, &r)
 	if r.Subtype == "elicitation" { // an MCP server wants something from the person
@@ -104,10 +121,7 @@ func (s *Session) request(id string, raw json.RawMessage) {
 		return
 	}
 	if err != nil || r.Subtype != "can_use_tool" || r.Tool == "" || fields(r.Input) == nil {
-		// Every request must get an answer or Claude Code waits for ever.
-		_ = s.p.Write(map[string]any{"type": "control_response", "response": map[string]any{
-			"subtype": "error", "request_id": id, "error": "harness does not support this request",
-		}})
+		s.refuse(id, "harness does not support this request")
 		s.p.Emit(provider.Notice{Text: provider.NotShown("Claude Code", r.Subtype)})
 		return
 	}

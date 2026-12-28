@@ -315,6 +315,28 @@ func TestFilesInAnApproval(t *testing.T) {
 	}
 }
 
+// A yes to the one that is on the screen could count for the other.
+func TestTwoRequestsWithOneID(t *testing.T) {
+	r := open(t, provider.Options{})
+	_ = r.Send("run ls")
+	a := faketest.Next[provider.Approval](t, r)
+	r.message(json.RawMessage(`{"type":"control_request","request_id":"` + a.ID + `","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm x"}}}`))
+	if c := faketest.Next[provider.Closed](t, r); c.ID != a.ID {
+		t.Errorf("%+v", c)
+	}
+	if n := faketest.Next[provider.Notice](t, r); n.Text != provider.NotShown("Claude Code", "two requests with one id") {
+		t.Errorf("%+v", n)
+	}
+	r.end(t)
+	if err := r.Approve(a.ID, provider.Allow); err != provider.ErrStale {
+		t.Error(err)
+	}
+	r.unasked(t, "hello") // so all before it has arrived
+	if n := strings.Count(r.read(t, "claude.in"), `"error":"harness got two requests with this id","request_id":"`+a.ID+`"`); n != 2 {
+		t.Errorf("%d of 2 were refused", n)
+	}
+}
+
 // Claude Code waits for ever without an answer.
 func TestRequestsThatMakeNoSense(t *testing.T) {
 	r := open(t, provider.Options{})

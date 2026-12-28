@@ -46,9 +46,12 @@ func (s *Session) answer(id json.RawMessage, result any) error {
 
 // refuse answers a request that harness can't put before the person. Without
 // an answer Codex would wait for ever.
-func (s *Session) refuse(id json.RawMessage, code int, method, why string) {
+func (s *Session) refuse(id json.RawMessage, code int, why string) {
 	_ = s.p.Write(map[string]any{"id": id, "error": map[string]any{"code": code, "message": why}})
-	s.p.Emit(provider.Notice{Text: provider.NotShown("Codex", method)})
+}
+
+func (s *Session) notShown(what string) {
+	s.p.Emit(provider.Notice{Text: provider.NotShown("Codex", what)})
 }
 
 // Approve answers an approval.
@@ -194,6 +197,16 @@ func repeats(display, params json.RawMessage) bool {
 // request is everything Codex asks for. Each approval shows all that Codex
 // told about what a yes would do.
 func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage) {
+	key := string(id)
+	if _, twice := s.take(key); twice {
+		// A yes to the one could count for the other, so both get a no.
+		const why = "harness got two requests with this id"
+		s.refuse(id, -32600, why)
+		s.refuse(id, -32600, why)
+		s.p.Emit(provider.Closed{ID: key})
+		s.notShown("two requests with one id")
+		return
+	}
 	var v struct {
 		ThreadID string          `json:"threadId"`
 		ItemID   string          `json:"itemId"`
@@ -230,10 +243,10 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		} `json:"_meta"`
 	}
 	if json.Unmarshal(raw, &v) != nil {
-		s.refuse(id, -32602, method, "harness could not read this request")
+		s.refuse(id, -32602, "harness could not read this request")
+		s.notShown(method)
 		return
 	}
-	key := string(id)
 	s.mu.Lock()
 	about := s.steps[v.ItemID]
 	helper := v.ThreadID != "" && v.ThreadID != s.thread
@@ -314,7 +327,8 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		s.p.Emit(q)
 		return
 	default:
-		s.refuse(id, -32601, method, "harness does not support this request")
+		s.refuse(id, -32601, "harness does not support this request")
+		s.notShown(method)
 		return
 	}
 	if helper {

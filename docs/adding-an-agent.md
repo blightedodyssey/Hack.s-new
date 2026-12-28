@@ -67,6 +67,7 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 - Give the tool `Options.Servers`, the shared MCP servers, and make sure that it asks before each use, also when the server says that a tool only reads, and before it reads a document of a server. Start them in `mcp.Folder`.
 - Pass the mode on every start, and make `ask` really ask. Find out what the tool allows without a question in that mode, and write it in `docs/settings.md`.
 - Every request from the tool needs an answer. Refuse what you don't know, and say so with `provider.NotShown`. Never approve it.
+- If a request comes with an id that already waits for an answer, refuse both and send `Closed`. A yes to the one that is on the screen could count for the other.
 - Look at what is still running after a stop. Tools leave commands behind, and some don't say so.
 - Put everything that would happen in `Approval.Subject` and `Diff`. Don't shorten or clean it: the window makes hidden characters visible. Use `provider.Place` for file names, so a file outside the agent's folder stands out, and `provider.Replaced` where a tool writes a whole file, so the person sees what would be lost.
 - If the tool said too little to know what a yes would do, set `OnlyNo`. Then only no is offered.
