@@ -207,3 +207,129 @@ func TestFilesForAToolsOwnCLI(t *testing.T) {
 		t.Errorf("%v, moving: %v", err, to.moving)
 	}
 }
+
+// runsIt are settings that make Claude Code run a script.
+const runsIt = `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"sh run.sh"}]}]}}`
+
+// Files that set up a tool only go to another agent when the person says so. The
+// first choice leaves them out, and so does an Enter from before.
+func TestToolFilesNeedAYesOfTheirOwn(t *testing.T) {
+	const set = ".claude/settings.json"
+	for name, c := range map[string]struct {
+		keys []string
+		cli  bool
+		want string
+	}{
+		"left out":              {keys: []string{"enter"}, want: "own"},
+		"with a yes":            {keys: []string{"2", "enter"}, want: set + " own run.sh"},
+		"not at all":            {keys: []string{"esc"}},
+		"into the tool's CLI":   {keys: []string{"enter"}, cli: true, want: "own"},
+		"there, with a yes":     {keys: []string{"2", "enter"}, cli: true, want: set + " own run.sh"},
+		"there, and not at all": {keys: []string{"esc"}, cli: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := copies(t, 160, 50, 2)
+			from, to := b.panes[0], b.panes[1]
+			if err := os.Mkdir(filepath.Join(from.tree.Path, ".claude"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			b.put(from.tree.Path, set, runsIt)
+			b.put(from.tree.Path, "run.sh", "echo\n")
+			b.put(from.tree.Path, "own", "x\n")
+			to.cli = c.cli
+			b.hand(0, "1")
+			b.shows("Claude's work changes what a tool runs", set, "run.sh", "Leave these 2 files out")
+			b.keys("enter") // it was on its way
+			b.shows("Claude's work changes what a tool runs")
+			b.later(answer.Pause)
+			b.keys(c.keys...)
+			if c.want != "" && !c.cli {
+				b.write("go on")
+				b.keys("enter")
+				if got := strings.Contains(b.agent(1).told(), "Left out by the person"); got == strings.Contains(c.want, set) {
+					t.Errorf("it was told %q", b.agent(1).told())
+				}
+			}
+			var got []string
+			for _, f := range []string{set, "own", "run.sh"} {
+				if _, err := os.Stat(filepath.Join(to.tree.Path, f)); err == nil {
+					got = append(got, f)
+				}
+			}
+			if s := strings.Join(got, " "); s != c.want {
+				t.Errorf("it got %q, not %q", s, c.want)
+			}
+			if c.want == "" && to.gift != nil {
+				t.Error("it still waits in the prompt")
+			}
+		})
+	}
+}
+
+// The same when they go into the person's folder.
+func TestToolFilesOnTheWayIntoTheFolder(t *testing.T) {
+	const set = ".claude/settings.json"
+	for name, c := range map[string]struct {
+		alone bool // there is nothing else
+		keys  []string
+		want  string
+	}{
+		"not now":        {keys: []string{"enter"}},
+		"the rest":       {keys: []string{"2", "enter"}, want: "own"},
+		"all":            {keys: []string{"3", "enter"}, want: set + " own run.sh"},
+		"nothing else":   {alone: true, keys: []string{"2", "enter"}, want: set + " run.sh"},
+		"nothing, a yes": {alone: true, keys: []string{"3", "enter"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := copies(t, 160, 50, 2)
+			from := b.panes[0]
+			if err := os.Mkdir(filepath.Join(from.tree.Path, ".claude"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			b.put(from.tree.Path, set, runsIt)
+			b.put(from.tree.Path, "run.sh", "echo\n")
+			if !c.alone {
+				b.put(from.tree.Path, "own", "x\n")
+			}
+			b.keys("ctrl+]", "k")
+			b.shows(byItself, set, "sh run.sh")
+			b.later(answer.Pause)
+			b.keys(c.keys...)
+			var got []string
+			for _, f := range []string{set, "own", "run.sh"} {
+				if b.has(f) {
+					got = append(got, f)
+				}
+			}
+			if s := strings.Join(got, " "); s != c.want {
+				t.Errorf("in the folder is %q, not %q", s, c.want)
+			}
+			if left := b.news(0); c.want == "own" && left != "A "+set+"|A run.sh" {
+				t.Errorf("still to put there: %q", left)
+			}
+		})
+	}
+}
+
+// Only a script is new, and the settings that name it have been there before.
+func TestAScriptThatAToolRuns(t *testing.T) {
+	b := copies(t, 160, 50, 2)
+	from, to := b.panes[0], b.panes[1]
+	for _, p := range []*pane{from, to} {
+		if err := os.Mkdir(filepath.Join(p.tree.Path, ".claude"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b.put(p.tree.Path, ".claude/settings.json", runsIt)
+		b.put(p.tree.Path, "run.sh", "echo\n")
+	}
+	b.put(from.tree.Path, "run.sh", "echo something else\n")
+	b.hand(0, "1")
+	b.shows("Claude's work changes what a tool runs", "run.sh")
+	b.later(answer.Pause)
+	b.keys("enter")
+	b.write("go on")
+	b.keys("enter")
+	if text, err := os.ReadFile(filepath.Join(to.tree.Path, "run.sh")); err != nil || string(text) != "echo\n" {
+		t.Errorf("it has %q, %v", text, err)
+	}
+}

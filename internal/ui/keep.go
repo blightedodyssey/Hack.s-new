@@ -22,8 +22,9 @@ type changesMsg struct {
 	p       *pane
 	tree    worktree.Tree
 	change  worktree.Change
-	missing []string // of its files, in the person's folder
-	cut     string   // see cutOffs
+	missing []string   // of its files, in the person's folder
+	cut     string     // see cutOffs
+	tools   []toolFile // which of the missing ones need a yes of their own
 	err     error
 }
 
@@ -106,8 +107,12 @@ func (a *App) keep(p *pane) tea.Cmd {
 	t := *p.tree
 	d := a.look(p, "Put "+p.Name+"'s changes into "+textsafe.Line(config.Short(t.Root))+"?")
 	return a.errands.do(func() tea.Msg {
-		c, err := t.Changes()
-		return changesMsg{d, p, t, c, t.Missing(c.Files), cutOffs(t.Root, t.Root, t.Path), err}
+		m := changesMsg{d: d, p: p, tree: t, cut: cutOffs(t.Root, t.Root, t.Path)}
+		if m.change, m.err = t.Changes(); m.err == nil {
+			m.missing = t.Missing(m.change.Files)
+			m.tools, m.err = toolFiles(m.change, t.Root)
+		}
+		return m
 	})
 }
 
@@ -165,22 +170,39 @@ func (a *App) onChanges(m changesMsg) {
 		a.found(m.d, dialog{body: a.para(append([]string{said}, stays...)...)})
 		return
 	}
+	const how = "As edits that are not committed. "
+	tools := toolNames(m.tools)
+	tools = slices.DeleteFunc(tools, func(name string) bool {
+		return !slices.ContainsFunc(m.missing, func(f string) bool { return strings.HasSuffix(f, " "+name) && len(f) == len(name)+2 })
+	})
+	items := []choice{{label: "Not now"}}
+	if n := len(m.missing) - len(tools); n > 0 && len(tools) > 0 {
+		items = append(items, choice{label: "Put " + plural(n, "file") + " there, without what sets up a tool", about: how + orNothing, value: "some", read: true})
+	}
+	all := choice{label: "Put " + plural(len(m.missing), "file") + " there", about: how + orNothing, value: "yes", read: true}
+	if len(tools) > 0 {
+		all.label += ", also what sets up a tool"
+	}
 	a.found(m.d, dialog{
 		body: a.listed(listing{
 			cut: m.cut, files: m.missing, already: len(m.change.Files) - len(m.missing),
-			notes: stays, color: a.theme.Warn, patch: m.change.Patch, path: t.Path,
+			tools: m.tools, notes: stays, color: a.theme.Warn, patch: m.change.Patch, path: t.Path,
 		}),
-		items: []choice{
-			{label: "Not now"},
-			{label: "Put " + plural(len(m.missing), "file") + " there", about: "As edits that are not committed. " + orNothing, value: "yes", read: true},
-		},
+		items: append(items, all),
 		pick: func(c choice) tea.Cmd {
 			if c.value == "" || !a.still(p, t) {
 				return nil
 			}
 			p.moving = true
 			return a.errands.do(func() tea.Msg {
-				k, err := t.Keep(m.change)
+				change := m.change
+				if c.value == "some" {
+					var err error
+					if change, err = change.Without(tools); err != nil {
+						return keptMsg{p, worktree.Kept{Tree: t}, "", err}
+					}
+				}
+				k, err := t.Keep(change)
 				if err != nil {
 					return keptMsg{p, k, cutOffs(t.Root, t.Root), err}
 				}
@@ -194,10 +216,11 @@ const orNothing = "If any part does not fit, nothing is written."
 
 // listing is a change as a dialog shows it.
 type listing struct {
-	cut     string   // see cutOffs
-	files   []string // as in worktree.Change
-	already int      // how many more are in the person's folder
-	notes   []string // what else there is to know
+	cut     string     // see cutOffs
+	files   []string   // as in worktree.Change
+	already int        // how many more are in the person's folder
+	tools   []toolFile // which of them set up a tool
+	notes   []string   // what else there is to know
 	color   color.Color
 	patch   []byte
 	path    string // where all of it can be read
@@ -227,6 +250,11 @@ func (a *App) listed(l listing) func(w int) []canvas.Line {
 		}
 		if l.already > 0 {
 			out = append(out, canvas.Line{{Text: plural(l.already, "more file") + " already in your folder", Style: canvas.Style{Fg: pal.muted}}})
+		}
+		if len(l.tools) > 0 {
+			out = append(out, nil)
+			out = append(out, wrap(canvas.Line{{Text: byItself, Style: canvas.Style{Fg: pal.warn}}}, w, 0)...)
+			out = append(out, a.aboutTools(l.tools)(w)...)
 		}
 		if len(l.notes) > 0 {
 			out = append(out, nil)
