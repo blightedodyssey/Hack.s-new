@@ -559,3 +559,41 @@ func TestTheLinesOfToolFiles(t *testing.T) {
 		})
 	}
 }
+
+// Other files can be on their way when the person decides. Then the box stays open,
+// and the work is not lost.
+func TestAChoiceWhileFilesAreOnTheirWay(t *testing.T) {
+	for name, other := range map[string]bool{"in the box": false, "in another box": true} {
+		t.Run(name, func(t *testing.T) {
+			b := copies(t, 160, 50, 3)
+			from, to, third := b.panes[0], b.panes[1], b.panes[2]
+			b.put(from.tree.Path, ".mcp.json", "{}")
+			b.put(from.tree.Path, "own", "x\n")
+			if other {
+				b.setFocus(b.focused, 0)
+				b.keys("ctrl+]", "h")
+				b.write("1")
+				_, cmd := b.App.Update(press("enter"))
+				b.keys("ctrl+]", "?")
+				third.moving = true
+				b.run(cmd)
+				if to.gift == nil {
+					t.Fatal("the work is gone")
+				}
+			} else {
+				b.hand(0, "1")
+				b.later(answer.Pause)
+				third.moving = true
+				b.keys("enter")
+				b.shows("Claude's work changes what a tool runs", onTheWay)
+			}
+			third.moving = false
+			if b.keys("enter"); other { // that closed the other box
+				b.shows("Claude's work changes what a tool runs")
+				b.later(answer.Pause)
+				b.keys("enter")
+			}
+			b.shows("⤷ Claude's work, 1 file")
+		})
+	}
+}

@@ -34,6 +34,9 @@ type dialog struct {
 	// They count from a moment after they came.
 	late bool
 	from time.Time // zero until then
+	// ready, if set, says whether a choice can be made now. Until then the dialog
+	// stays open.
+	ready func() bool
 	// pick runs after the dialog has closed, with the chosen item.
 	pick func(c choice) tea.Cmd
 	// cancel runs instead when it is closed with Esc. A dialog without one
@@ -153,6 +156,9 @@ func (a *App) choose(i int) tea.Cmd {
 			a.flash(unread)
 			return nil
 		}
+	}
+	if d.ready != nil && !d.ready() {
+		return nil
 	}
 	a.dialog = nil
 	if d.pick == nil {

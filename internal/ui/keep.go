@@ -60,11 +60,16 @@ func (a *App) halfway() bool {
 // different agents: what one of them does can decide what counts as kept for
 // another.
 func (a *App) moving() bool {
-	on := a.halfway() || slices.ContainsFunc(a.panes, func(p *pane) bool { return p.state == waiting })
+	on := a.unsettled()
 	if on {
 		a.flash(onTheWay)
 	}
 	return on
+}
+
+// unsettled is moving without a word.
+func (a *App) unsettled() bool {
+	return a.halfway() || slices.ContainsFunc(a.panes, func(p *pane) bool { return p.state == waiting })
 }
 
 const (

@@ -167,16 +167,7 @@ func (a *App) wrap(to *pane, f func(place func(giftMsg) giftMsg) tea.Msg) tea.Cm
 func (a *App) askTools(m giftMsg) tea.Cmd {
 	g, to := m.gift, m.to
 	names := toolNames(m.tools)
-	stop := func() {
-		if m.wait != nil && to.gift == m.wait {
-			to.gift = nil
-		}
-	}
 	on := func(all bool) tea.Cmd {
-		if a.moving() {
-			stop()
-			return nil
-		}
 		if all {
 			yes := maps.Clone(g.yes)
 			if yes == nil {
@@ -198,6 +189,10 @@ func (a *App) askTools(m giftMsg) tea.Cmd {
 			return place(m)
 		})
 	}
+	if a.dialog != nil && a.unsettled() {
+		a.later = append(a.later, m)
+		return nil
+	}
 	if a.dialog != nil { // the person is somewhere else by now
 		a.flash("Some files of " + g.name + "'s work were left out. Hand it over again to see them.")
 		return on(false)
@@ -217,10 +212,13 @@ func (a *App) askTools(m giftMsg) tea.Cmd {
 			{label: "Leave " + these(len(names)) + " out", about: "The rest goes to " + to.Name + "."},
 			{label: "Hand over " + these(len(names)) + " too", about: to.Name + " can run what is named above.", value: "yes", read: true},
 		},
-		from: a.clock().Add(answer.Pause),
-		pick: func(c choice) tea.Cmd { return on(c.value == "yes") },
+		from:  a.clock().Add(answer.Pause),
+		ready: func() bool { return !a.moving() },
+		pick:  func(c choice) tea.Cmd { return on(c.value == "yes") },
 		cancel: func() tea.Cmd {
-			stop()
+			if m.wait != nil && to.gift == m.wait {
+				to.gift = nil
+			}
 			a.flash("Nothing was handed over.")
 			return nil
 		},

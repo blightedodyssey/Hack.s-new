@@ -729,6 +729,11 @@ func (a *App) next(p *pane) tea.Cmd {
 // sendLate sends what waited for other files to be at their place.
 func (a *App) sendLate() tea.Cmd {
 	var cmds []tea.Cmd
+	later := a.later
+	a.later = nil
+	for _, m := range later {
+		cmds = append(cmds, a.onGift(m)) // or it waits on
+	}
 	for _, p := range a.panes {
 		if len(p.queue) > 0 && p.queue[0].gift != nil && !a.halfway() {
 			cmds = append(cmds, a.next(p))
