@@ -32,6 +32,7 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 
 - `provider.StartPipe` runs the tool. Store the `Pipe` it returns, then call its `Listen` once. Nothing is read before that, so your functions can use the pipe.
 - `Listen` calls your first function for each line of JSON, one after the other. It calls the second one when the tool has ended. That one ends a turn that is still open with `TurnEnded` and an `Err`, and then sends `Exited` with the text it was given.
+- `Write` queues a message for the tool and never waits, so any of your functions may call it. The messages arrive in that order. If the tool no longer takes them, the pipe ends it, because it could not hear of a stop either.
 - `Events` and `Close` come from the pipe. It closes the events after `Exited`, and `Close` also ends everything the tool started.
 - Send events with `Emit`. It waits when the window is behind, so never hold a lock of your own while you call it.
 - Return `provider.ErrSignedOut` from `Start` if you can tell that early.

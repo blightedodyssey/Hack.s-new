@@ -291,7 +291,8 @@ func (k *talk) crash() {
 	}
 }
 
-// unheard sends a prompt to a tool that no longer reads its input.
+// unheard sends a prompt to a tool that no longer reads its input. Such a tool
+// can't be told to stop either, so it has to end.
 func (k *talk) unheard(now string) {
 	if err := os.WriteFile(now, nil, 0o600); err != nil {
 		k.Fatal(err)
@@ -304,13 +305,19 @@ func (k *talk) unheard(now string) {
 			k.Fatal("the stand-in did not close its input")
 		}
 	}
-	if err := k.Send("hello"); err == nil {
-		k.Error("the prompt went nowhere, and Send does not say so")
-	}
+	_ = k.Send("hello") // the adapter may only find out later
 	if e := wait[provider.TurnEnded](k); e.Err == "" || e.Interrupted {
 		k.Errorf("%+v", e)
 	}
+	k.rest()
 	k.turns(1)
+	if e, ok := k.said[len(k.said)-1].(provider.Exited); !ok || e.Err == "" {
+		k.Errorf("the last event does not say why the tool was ended: %#v", k.said[len(k.said)-1])
+	}
+	if err := k.Send("hello"); err == nil {
+		k.Error("a prompt was taken for a tool that has ended")
+	}
+	k.closed()
 }
 
 func (k *talk) close() {

@@ -3,6 +3,7 @@ package provider
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -42,7 +43,10 @@ type Pipe struct {
 
 	out, errOut *os.File
 
-	wmu sync.Mutex
+	wmu     sync.Mutex
+	more    *sync.Cond // there is something to write, or nothing will come any more
+	waiting [][]byte   // messages that are not written yet
+	shut    bool       // the tool takes no more messages
 
 	emu    sync.Mutex
 	stderr []byte
@@ -84,10 +88,12 @@ func StartPipe(o Options, args []string) (*Pipe, error) {
 		errOut.Close()
 		return nil, err
 	}
-	return &Pipe{
+	p := &Pipe{
 		cmd: cmd, tool: tool, in: in, out: out, errOut: errOut,
 		done: make(chan struct{}), events: make(chan Event, 256), quit: make(chan struct{}),
-	}, nil
+	}
+	p.more = sync.NewCond(&p.wmu)
+	return p, nil
 }
 
 // Listen calls line for each message, in order, from one goroutine. When the
@@ -112,6 +118,16 @@ func (p *Pipe) Listen(line func(json.RawMessage), last func(err string)) {
 			}
 		}
 	}()
+	wrote := make(chan error, 1)
+	go func() {
+		if p.deliver() == nil || p.endsBy(leftover) {
+			wrote <- nil
+			return
+		}
+		// It would never hear of an answer or a stop.
+		p.tool.Stop(syscall.SIGTERM, p.done, grace)
+		wrote <- errors.New("it closed its input but went on running, so it was stopped")
+	}()
 	read := make(chan error, 1)
 	go func() {
 		err := readLines(out, line, func() { p.Emit(Notice{Text: unreadable}) })
@@ -127,11 +143,12 @@ func (p *Pipe) Listen(line func(json.RawMessage), last func(err string)) {
 	go func() {
 		werr := cmd.Wait()
 		close(p.done)
+		p.hangUp()
 		// What the tool started ends with it, also when nobody closed it.
 		p.tool.Stop(syscall.SIGTERM, nil, 0)
 		// The last messages are usually still in the pipe.
 		cut := time.AfterFunc(leftover, func() { out.Close(); errOut.Close() })
-		rerr := <-read
+		rerr := cmp.Or(<-wrote, <-read)
 		<-errDone
 		cut.Stop()
 		out.Close()
@@ -221,23 +238,54 @@ func (p *Pipe) Emit(e Event) {
 // Events is the stream of events.
 func (p *Pipe) Events() <-chan Event { return p.events }
 
-// Write sends one message to the tool.
+// Write sends one message to the tool. It never waits, so the function that
+// Listen calls may use it: a tool may not read before its own output is read.
+// When a message can't be delivered, the tool is ended.
 func (p *Pipe) Write(v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	select {
-	case <-p.done:
-		return ErrGone
-	default:
-	}
 	p.wmu.Lock()
 	defer p.wmu.Unlock()
-	if _, err := p.in.Write(append(b, '\n')); err != nil {
+	if p.shut {
 		return ErrGone
 	}
+	p.waiting = append(p.waiting, append(b, '\n'))
+	p.more.Signal()
 	return nil
+}
+
+// deliver writes the messages to the tool in order. After the last one it
+// closes the tool's input.
+func (p *Pipe) deliver() error {
+	defer p.in.Close()
+	defer p.hangUp()
+	for {
+		p.wmu.Lock()
+		for len(p.waiting) == 0 && !p.shut {
+			p.more.Wait()
+		}
+		out := p.waiting
+		p.waiting = nil
+		p.wmu.Unlock()
+		if len(out) == 0 {
+			return nil
+		}
+		for _, b := range out {
+			if _, err := p.in.Write(b); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// hangUp takes no more messages for the tool.
+func (p *Pipe) hangUp() {
+	p.wmu.Lock()
+	defer p.wmu.Unlock()
+	p.shut = true
+	p.more.Signal()
 }
 
 // Helpers returns the numbers of the programs that the tool has started and
@@ -260,7 +308,7 @@ func (p *Pipe) ErrText() string {
 func (p *Pipe) Close() {
 	p.once.Do(func() {
 		close(p.quit)
-		_ = p.in.Close()
+		p.hangUp()
 		p.endsBy(700 * time.Millisecond)
 		p.tool.Stop(syscall.SIGTERM, p.done, grace)
 	})

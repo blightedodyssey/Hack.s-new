@@ -160,6 +160,54 @@ func TestClosedOutputIsTheEnd(t *testing.T) {
 	}
 }
 
+// arrived waits until a file holds all of the texts.
+func arrived(t *testing.T, file string, texts ...string) {
+	t.Helper()
+	for end := time.Now().Add(15 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		b, _ := os.ReadFile(file)
+		missing := slices.DeleteFunc(slices.Clone(texts), func(s string) bool { return strings.Contains(string(b), s) })
+		if len(missing) == 0 {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatalf("%q never arrived", missing)
+		}
+	}
+}
+
+// A tool can write while it does not read, as Node does. Then a big prompt and
+// an answer to the tool must not wait for each other, and a stop gets through.
+func TestToolThatDoesNotReadMeanwhile(t *testing.T) {
+	const script = `head -c 100 >/dev/null; echo '{"ask":1}'; head -c 300000 /dev/zero | tr '\0' x; echo; exec cat > got`
+	dir := t.TempDir()
+	p, err := StartPipe(Options{Command: "bash", Dir: dir, Env: os.Environ()}, []string{"-c", script})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	p.Listen(func(json.RawMessage) { _ = p.Write("the answer") }, func(string) {})
+	go func() {
+		_ = p.Write(strings.Repeat("y", 200_000))
+		_ = p.Write("the stop")
+	}()
+	arrived(t, filepath.Join(dir, "got"), "the answer", "the stop")
+}
+
+func TestCloseDeliversWhatWasSent(t *testing.T) {
+	p, dir, _ := run(t, `trap '' TERM; exec cat > got`)
+	big := strings.Repeat("y", 200_000)
+	if err := p.Write(big); err != nil {
+		t.Fatal(err)
+	}
+	p.Close()
+	if b, _ := os.ReadFile(filepath.Join(dir, "got")); string(b) != `"`+big+"\"\n" {
+		t.Errorf("only %d bytes arrived", len(b))
+	}
+	if err := p.Write("more"); err != ErrGone {
+		t.Errorf("a message after the end gives %v", err)
+	}
+}
+
 // A message that gets lost can be a question that nobody then answers.
 func TestTextAroundMessages(t *testing.T) {
 	const script = `printf 'hook: done{"a":1}\n{plain} text\n{"b":2}{"c":3}\n{"d":\n{"e":5}\n{"cut":'`
