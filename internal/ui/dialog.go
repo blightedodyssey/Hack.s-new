@@ -141,6 +141,7 @@ func (a *App) choose(i int) tea.Cmd {
 	}
 	if a.clock().Before(d.from) {
 		a.flash(tooEarly)
+		d.typed, d.sentence, d.sel = 0, false, 0 // the first one does no harm, should Enter be held down
 		return nil
 	}
 	if now := a.clock(); d.items[i].read {
@@ -166,7 +167,12 @@ func (a *App) dialogKey(k tea.KeyPressMsg) tea.Cmd {
 	if k.Text == "" {
 		a.flashText = "" // the keys are shown again, but not while the person types on
 	}
-	switch key := keyName(k); key {
+	key := keyName(k)
+	if len(d.items) > 0 && a.clock().Before(d.from) && slices.Contains([]string{"up", "shift+tab", "ctrl+p", "down", "tab", "ctrl+n"}, key) {
+		a.flash(tooSoon)
+		return nil
+	}
+	switch key {
 	case "esc", "ctrl+c":
 		a.dialog = nil
 		if d.cancel != nil {

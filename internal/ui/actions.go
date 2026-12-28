@@ -175,6 +175,11 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 	if p.giving != nil && p.giving.stop() {
 		return nil
 	}
+	for _, k := range p.asks {
+		k.stopped = true // a yes could reach the tool before the stop does
+	}
+	p.halting = p.state == working
+	a.syncSecret()
 	return refusal(p, "It could not be stopped: ", p.sess.Interrupt)
 }
 

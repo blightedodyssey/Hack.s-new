@@ -205,7 +205,7 @@ func (p *pane) startsIn() string {
 		return ""
 	}
 	sub, err := filepath.Rel(p.tree.Path, p.dir)
-	if err != nil || sub == "." || strings.HasPrefix(sub, "..") {
+	if err != nil || sub == "." || sub == ".." || strings.HasPrefix(sub, "../") {
 		return ""
 	}
 	return filepath.ToSlash(sub)
