@@ -202,7 +202,11 @@ func (s screen) never(text string) {
 }
 
 func (s screen) say(text string) {
-	s.Type(text)
+	if len(text) > 60 {
+		s.Paste(text) // under the race detector, that many keys take seconds
+	} else {
+		s.Type(text)
+	}
 	s.Press("enter")
 }
 
