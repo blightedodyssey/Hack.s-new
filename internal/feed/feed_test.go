@@ -24,7 +24,7 @@ func place(t *testing.T) string {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(d) })
 	t.Setenv("XDG_RUNTIME_DIR", d)
-	return filepath.Join(d, "aether", "sources")
+	return filepath.Join(d, "borderline", "sources")
 }
 
 func open(t *testing.T, id string) *Feed {
@@ -63,7 +63,7 @@ func (r *reader) send(line string) {
 
 func (r *reader) ask(kind string) {
 	r.Helper()
-	r.send(fmt.Sprintf(`{"protocol":"aether.ipc.v1","kind":%q}`, kind))
+	r.send(fmt.Sprintf(`{"protocol":"borderline.ipc.v1","kind":%q}`, kind))
 }
 
 // next is the next line, or "" at the end.
@@ -85,10 +85,10 @@ func (r *reader) says(want string) {
 	}
 }
 
-const ack = `{"protocol":"aether.ipc.v1","kind":"hello_ack","read_only":true}`
+const ack = `{"protocol":"borderline.ipc.v1","kind":"hello_ack","read_only":true}`
 
 func state(epoch int, items string) string {
-	return fmt.Sprintf(`{"protocol":"aether.ipc.v1","kind":"queue_snapshot","epoch":%d,"stale":false,"items":[%s]}`, epoch, items)
+	return fmt.Sprintf(`{"protocol":"borderline.ipc.v1","kind":"queue_snapshot","epoch":%d,"stale":false,"items":[%s]}`, epoch, items)
 }
 
 const card = `{"id":"1.claude.1","project_id":"site","agent_name":"Claude","state":"%s","summary":"%s","trusted_structured_approval":%t}`
@@ -155,13 +155,13 @@ func TestManyChanges(t *testing.T) {
 func TestOnlyReading(t *testing.T) {
 	place(t)
 	f := open(t, "a")
-	const no = `{"protocol":"aether.ipc.v1","kind":"error","error":%q}`
+	const no = `{"protocol":"borderline.ipc.v1","kind":"error","error":%q}`
 	for name, x := range map[string]struct{ send, want string }{
-		"no hello":        {`{"protocol":"aether.ipc.v1","kind":"get_snapshot"}`, "say hello first"},
-		"another version": {`{"protocol":"aether.ipc.v2","kind":"hello"}`, "only aether.ipc.v1 is spoken here"},
-		"an approval":     {`{"protocol":"aether.ipc.v1","kind":"approve"}`, `this can only be read, not "approve"`},
-		"more in it":      {`{"protocol":"aether.ipc.v1","kind":"hello","id":"1"}`, "that is not a request"},
-		"two at once":     {`{"protocol":"aether.ipc.v1","kind":"hello"}{}`, "that is not a request"},
+		"no hello":        {`{"protocol":"borderline.ipc.v1","kind":"get_snapshot"}`, "say hello first"},
+		"another version": {`{"protocol":"borderline.ipc.v2","kind":"hello"}`, "only borderline.ipc.v1 is spoken here"},
+		"an approval":     {`{"protocol":"borderline.ipc.v1","kind":"approve"}`, `this can only be read, not "approve"`},
+		"more in it":      {`{"protocol":"borderline.ipc.v1","kind":"hello","id":"1"}`, "that is not a request"},
+		"two at once":     {`{"protocol":"borderline.ipc.v1","kind":"hello"}{}`, "that is not a request"},
 		"not JSON":        {"y", "that is not a request"},
 		"too long":        {strings.Repeat(" ", 2*maxRequest), "bufio: buffer full"},
 	} {
@@ -202,7 +202,7 @@ func TestTooManyReaders(t *testing.T) {
 	_ = all[0].Close()
 	for limit := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		r := dial(t, f)
-		_, _ = r.Write([]byte(`{"protocol":"aether.ipc.v1","kind":"hello"}` + "\n"))
+		_, _ = r.Write([]byte(`{"protocol":"borderline.ipc.v1","kind":"hello"}` + "\n"))
 		if r.next() == ack {
 			return
 		}

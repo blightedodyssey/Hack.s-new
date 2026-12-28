@@ -10,7 +10,7 @@ internal/provider/claude    Claude Code: JSON lines on stdin and stdout
 internal/provider/codex     Codex: `codex app-server`, JSON-RPC
 internal/provider/antigravity  one settings file of Antigravity, and nothing else
 internal/omarchy            usage records, menu entry, shortcut, notifications
-internal/feed               what the tiles do, for the AETHER panel in the desktop's bar
+internal/feed               what the tiles do, for the panel in the desktop's bar
 internal/provider           events and requests every adapter shares
 internal/mcp                the list of shared MCP servers
 internal/skills             the folder of shared skills
@@ -54,7 +54,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 
 ## The desktop's bar
 
-- The AETHER panel (the project Eggentic) can show what each tile does. Every window has a socket for that in `$XDG_RUNTIME_DIR/aether/sources`, and AETHER's service finds it by itself. There is nothing to set up, and without AETHER nobody reads it.
+- The panel in the bar (the project Eggentic) can show what each tile does. Every window has a socket for that in `$XDG_RUNTIME_DIR/borderline/sources`, and the panel's service finds it by itself. There is nothing to set up, and without the service nobody reads it.
 - It can only be read. `feed` has no way to reach a tile, so nothing that a reader sends can answer an agent, start one or type anything. That stays so: a click in the bar that does something needs another door, and a decision of the person first.
 - A card has the project, the agent, its state and Potluck's own words for the reason, as in a notification. What an agent wrote or wants to do is never in it. `doing` in `internal/ui/feed.go` has the list.
 - Only a question that an adapter passed on counts as an agent that asks for permission (`trusted_structured_approval`). A tool's own CLI can say that it waits for permission too, but so can any command that prints in it. Those are only blocked.

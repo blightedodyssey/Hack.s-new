@@ -27,7 +27,7 @@ func barOf(b *bench) func() string {
 	b.do(nil)
 	return func() string {
 		b.Helper()
-		all, _ := filepath.Glob(filepath.Join(dir, "aether", "sources", "*.sock"))
+		all, _ := filepath.Glob(filepath.Join(dir, "borderline", "sources", "*.sock"))
 		if len(all) != 1 {
 			b.Fatalf("there is not one socket, but %v", all)
 		}
@@ -38,7 +38,7 @@ func barOf(b *bench) func() string {
 		defer c.Close()
 		_ = c.SetDeadline(time.Now().Add(20 * time.Second))
 		for _, kind := range []string{"hello", "get_snapshot"} {
-			fmt.Fprintf(c, `{"protocol":"aether.ipc.v1","kind":%q}`+"\n", kind)
+			fmt.Fprintf(c, `{"protocol":"borderline.ipc.v1","kind":%q}`+"\n", kind)
 		}
 		r := bufio.NewScanner(c)
 		if !r.Scan() || !r.Scan() {
@@ -167,7 +167,7 @@ func TestBarShowsTheTiles(t *testing.T) {
 func TestBarHearsOfTheEnd(t *testing.T) {
 	b := window(t, 160, 40, 2)
 	barOf(b)
-	dir := filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "aether", "sources")
+	dir := filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "borderline", "sources")
 	agent := b.agent(0)
 	agent.closing = func() {
 		if left, err := os.ReadDir(dir); err != nil || len(left) > 0 {

@@ -9,7 +9,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
-// The AETHER panel in the desktop's bar can show what each tile does. It gets
+// The panel in the desktop's bar can show what each tile does. It gets
 // the project, the agent, its state and Potluck's own words for the reason, as
 // in a notification. What an agent wrote or wants to do is never in it.
 
@@ -36,7 +36,7 @@ func (a *App) offer() {
 		b.tried = true
 		var err error
 		if b.feed, err = feed.Open(a.sess.ID); err != nil && !errors.Is(err, feed.ErrNowhere) {
-			a.flash("The AETHER panel can't show this window: " + err.Error())
+			a.flash("The panel in the bar can't show this window: " + err.Error())
 		}
 	}
 	if b.feed == nil {

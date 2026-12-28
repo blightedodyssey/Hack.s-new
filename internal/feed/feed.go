@@ -1,12 +1,13 @@
-// Package feed offers what the tiles of a window do to the AETHER panel in the
+// Package feed offers what the tiles of a window do to the panel in the
 // desktop's bar. It can only be read: whatever a reader sends, no agent and no
 // tile hears of it. Potluck works the same when nobody reads.
 //
-// Each window has a socket of its own in $XDG_RUNTIME_DIR/aether/sources. Any
-// program that speaks this language can put one there, and AETHER's service
-// finds it by itself. The language is AETHER's own, aether.ipc.v1: one JSON
-// object on each line. A reader says hello, and then asks for the state once
-// (get_snapshot) or for the state now and after every change (watch).
+// Each window has a socket of its own in $XDG_RUNTIME_DIR/borderline/sources.
+// Any program that speaks this language can put one there, and the panel's
+// service finds it by itself. The language is that of the service,
+// borderline.ipc.v1: one JSON object on each line. A reader says hello, and
+// then asks for the state once (get_snapshot) or for the state now and after
+// every change (watch).
 package feed
 
 import (
@@ -39,7 +40,7 @@ type Card struct {
 	Approval bool `json:"trusted_structured_approval"`
 }
 
-// What a tile can do, in AETHER's words.
+// What a tile can do, in the words of the panel's service.
 const (
 	Idle    = "idle"
 	Working = "working"
@@ -53,7 +54,7 @@ const (
 var ErrNowhere = errors.New("there is no folder for sockets (XDG_RUNTIME_DIR)")
 
 const (
-	protocol   = "aether.ipc.v1"
+	protocol   = "borderline.ipc.v1"
 	maxRequest = 1 << 10 // bytes; a request has two short words
 	maxReaders = 16
 	patience   = 2 * time.Second // with a reader that says nothing, or takes nothing
@@ -102,7 +103,7 @@ func folder() (string, error) {
 	if !filepath.IsAbs(d) {
 		return "", ErrNowhere
 	}
-	d = filepath.Join(d, "aether")
+	d = filepath.Join(d, "borderline") // the service's own folder
 	for _, dir := range []string{d, filepath.Join(d, "sources")} {
 		switch err := os.Mkdir(dir, 0o700); {
 		case errors.Is(err, fs.ErrNotExist):
