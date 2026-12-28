@@ -271,7 +271,7 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		away := func() tea.Msg { return awayMsg{} }
 		return tea.Sequence(stop, away, tea.ExecProcess(cmd, func(err error) tea.Msg {
 			// Whatever happened, starting it again shows the real state.
-			return restartMsg{p, gen}
+			return restartMsg{p: p, gen: gen}
 		}))
 	}
 	return nil
@@ -282,7 +282,7 @@ func (a *App) again(p *pane) tea.Cmd {
 	stop := a.stop(p)
 	gen := p.gen
 	p.loading()
-	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p, gen} })
+	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p: p, gen: gen} })
 }
 
 // keepID notes the conversation, so the next start opens it again. It
@@ -322,7 +322,7 @@ func (a *App) newConversation(p *pane) tea.Cmd {
 	p.loading()
 	p.startOver()
 	a.save()
-	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p, gen} })
+	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p: p, gen: gen} })
 }
 
 // startOver marks in the log where a new conversation begins.
@@ -365,7 +365,7 @@ func (a *App) switchView(p *pane) tea.Cmd {
 	gen := p.gen
 	p.cli = !p.cli
 	p.loading()
-	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p, gen} })
+	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p: p, gen: gen} })
 }
 
 // nextMode is the mode the person chose last. A tool can take it on later

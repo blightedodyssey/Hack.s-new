@@ -2683,7 +2683,7 @@ func TestLateStarts(t *testing.T) {
 	p, now := b.panes[0], b.agent(0)
 	late := &puppet{}
 	b.do(startedMsg{p: p, gen: p.gen - 1, sess: late})
-	b.do(restartMsg{p, p.gen - 1})
+	b.do(restartMsg{p: p, gen: p.gen - 1})
 	if late.told() != "close" || p.sess != now || now.told() != "" || p.state != ready {
 		t.Errorf("the late one was told %q, the present one %q, state %d", late.told(), now.told(), p.state)
 	}

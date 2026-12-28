@@ -1,10 +1,15 @@
 package agents
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -53,7 +58,7 @@ var opencode = Agent{
 		`"plan":{"permission":{"bash":"ask","webfetch":"ask"}},` +
 		`"explore":{"permission":{"bash":"ask","webfetch":"ask"}}}}`},
 	Asks:      "asks first",
-	Unlimited: []string{".opencode", "opencode.json", "opencode.jsonc"},
+	Unlimited: []string{".opencode", "opencode.json", "opencode.jsonc", "tui.json", "tui.jsonc"},
 	Gone:      "Session not found",
 	Missing:   "Install OpenCode from the Omarchy menu (Install > AI > CLI), or see https://opencode.ai",
 	Tested:    []string{"1.19.6"},
@@ -90,19 +95,35 @@ var hermes = Agent{
 	// Its --continue is like OpenCode's. The list takes any folder whose path
 	// holds these letters, and only an export says which one it was.
 	Last: func(dir string, ask func(...string) (string, error)) (string, error) {
-		text, err := ask("sessions", "list", "--workspace", dir, "--limit", "20")
+		const most, asks = 200, 12
+		text, err := ask("sessions", "list", "--workspace", dir, "--limit", strconv.Itoa(most))
 		if err != nil {
 			return "", err
 		}
-		for _, m := range hermesID.FindAllStringSubmatch(text, 5) { // the newest comes first
-			said, err := ask("sessions", "export", "--session-id", m[1], "-")
+		rows := hermesID.FindAllStringSubmatch(text, -1) // the newest comes first
+		full := len(rows) >= most
+		// Its rows also name the folder, without the way to it. Those of a tile
+		// with a number would otherwise hide the ones of the first tile.
+		named := regexp.MustCompile(`(?:^|\s)` + regexp.QuoteMeta(filepath.Base(dir)) + `(?:\s|$)`)
+		slices.SortStableFunc(rows, func(x, y []string) int {
+			return cmp.Compare(btoi(named.MatchString(y[1])), btoi(named.MatchString(x[1])))
+		})
+		for i, m := range rows {
+			if i == asks {
+				full = true
+				break
+			}
+			said, err := ask("sessions", "export", "--session-id", m[2], "-")
 			if err != nil {
 				return "", err
 			}
 			var s struct{ Cwd string }
 			if json.Unmarshal([]byte(said), &s) == nil && s.Cwd == dir {
-				return m[1], nil
+				return m[2], nil
 			}
+		}
+		if full {
+			return "", errors.New("it has too many others with a folder of a similar name")
 		}
 		return "", nil
 	},
@@ -115,8 +136,15 @@ var hermes = Agent{
 	Tested:  []string{"0.19.0"},
 }
 
-// hermesID is the end of a row in its list.
-var hermesID = regexp.MustCompile(`(?m)\s(\d{8}_\d{6}_[0-9a-f]+)\s*$`)
+// hermesID is a row in its list, which ends with the id.
+var hermesID = regexp.MustCompile(`(?m)^(.*)[ \t](\d{8}_\d{6}_[0-9a-f]+)[ \t]*$`)
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
 
 // newID makes an id in the form of a UUID.
 func newID() string {

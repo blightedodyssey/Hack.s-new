@@ -380,7 +380,11 @@ func counts(name string, content []byte, exec bool, f *found) bool {
 			return true
 		}
 		// Here a setting that says nothing to us can matter too.
-		return base == ".mcp.json" || base == "config.toml" || strings.HasPrefix(base, "settings.") && !strings.Contains(name, ".vscode/")
+		switch base {
+		case ".mcp.json", "config.toml", "opencode.json", "opencode.jsonc", "tui.json", "tui.jsonc":
+			return true
+		}
+		return strings.HasPrefix(base, "settings.") && !strings.Contains(name, ".vscode/")
 	}
 	return exec || bytes.HasPrefix(content, []byte("#!")) || program("./"+base) && path.Ext(base) != "" ||
 		base == ".envrc" || strings.Contains(name, ".husky/")

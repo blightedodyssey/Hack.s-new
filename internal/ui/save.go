@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -124,6 +125,7 @@ func (a *App) snapshot() *session.Session {
 		x.Tiles = append(x.Tiles, t)
 	}
 	x.Tiles = append(x.Tiles, a.others...)
+	x.Closed = maps.Clone(a.closed)
 	x.Draft = ""
 	if !a.edit.secret {
 		x.Draft = a.edit.String()
@@ -167,6 +169,7 @@ func (p *pane) saved() session.Tile {
 func (a *App) Close() []string {
 	defer func() { a.held.Release() }()
 	a.refuse() // the messages that wait for the answer go back to the person
+	a.hush()
 	// First of all, in case the rest is interrupted.
 	a.save()
 	for _, p := range a.panes {

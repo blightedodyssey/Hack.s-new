@@ -205,10 +205,11 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 	if cfg, err = cfg.Chosen(); err != nil {
 		notices = append(notices, err.Error())
 	}
+	named := keys != nil && s == nil
 	if keys == nil {
 		keys = cfg.Tiles
 	}
-	o := ui.Options{Dir: dir, Config: cfg, Theme: theme.Warm(), Session: s, Held: held, Notices: notices}
+	o := ui.Options{Dir: dir, Config: cfg, Theme: theme.Warm(), Session: s, Held: held, Direct: named, Notices: notices}
 	o.Desktop, o.Themes = theme.Follow(theme.OmarchyPath(), time.Tick(time.Second))
 	if s != nil && procs.EndSession(s.ID) {
 		o.Notices = append(o.Notices, "Something that an agent had started was still running from the last time, so it was ended.")

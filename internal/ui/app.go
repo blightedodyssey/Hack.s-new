@@ -7,6 +7,8 @@
 package ui
 
 import (
+	"context"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -37,6 +39,7 @@ type Options struct {
 	Themes  <-chan *theme.Theme // those it has later, or nil. See theme.Follow
 	Session *session.Session    // to open again, or nil
 	Held    *session.Held       // the mark that Session is open, which the window gives back
+	Direct  bool                // the person named a single agent, which works in Dir itself
 	Notices []string            // to show at the start
 	Warning string              // to agree to before any agent starts
 }
@@ -55,8 +58,9 @@ type App struct {
 	heard   []string
 	changed *again // the open question about files that set up the tools
 	panes   []*pane
-	aside   []*pane   // tiles that the person has put aside, which run nothing
-	share   []float64 // of the space, for each tile
+	aside   []*pane        // tiles that the person has put aside, which run nothing
+	closed  map[string]int // see session.Session
+	share   []float64      // of the space, for each tile
 	focus   int
 	zoom    bool
 	all     bool // the prompt goes to every agent
@@ -97,6 +101,8 @@ type App struct {
 	held    *session.Held
 	others  []session.Tile // of agents this version does not know
 	saver   *saver
+	hush    context.CancelFunc // ends what tools are asked, see ask
+	life    context.Context
 	saving  bool // saveMsg is on its way
 	looked  bool // see lookAgain
 	errands *errands
@@ -113,12 +119,14 @@ type (
 	restartMsg struct {
 		p   *pane
 		gen int
+		now bool // see start
 	}
 )
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
 	a := &App{opt: o, cfg: o.Config, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}}
+	a.life, a.hush = context.WithCancel(context.Background())
 	a.theme = a.wantedTheme()
 	var removed []string
 	a.env, removed = agents.Env(o.Config.UseAPIKeys)
@@ -155,6 +163,7 @@ func New(o Options) (*App, error) {
 
 // restore puts back what a saved session had.
 func (a *App) restore() {
+	a.closed = maps.Clone(a.sess.Closed)
 	for _, t := range a.sess.Tiles {
 		ag, ok := a.knows(t.Provider)
 		if !ok {
@@ -163,7 +172,7 @@ func (a *App) restore() {
 			a.dropped(t.Provider, t)
 			continue
 		}
-		p := a.newPane(ag, t.Number)
+		p := a.newPane(ag, max(1, t.Number))
 		if t.Aside || len(a.panes) == maxTiles {
 			p.state = ended
 			a.aside = append(a.aside, p)
@@ -245,6 +254,7 @@ func (a *App) begin() tea.Cmd {
 		})
 		return nil
 	}
+	copies := a.cfg.Worktrees && (len(a.panes) > 1 || a.sess == nil && !a.opt.Direct)
 	if a.sess == nil {
 		a.sess = session.New(a.dir)
 		var err error
@@ -257,15 +267,20 @@ func (a *App) begin() tea.Cmd {
 		a.inform(a.reader(), n, false)
 	}
 	a.opt.Notices = nil
-	copies := a.cfg.Worktrees && len(a.panes) > 1
 	for _, p := range a.panes {
 		p.dir, p.state = a.dir, waiting
 		copies = copies || p.tree != nil
 	}
-	if copies {
-		return tea.Batch(a.lookForCutOffs(), a.planCopies(slices.Clone(a.panes)...))
+	cmds := []tea.Cmd{a.lookForCutOffs()}
+	for _, p := range a.aside {
+		cmds = append(cmds, a.count(p))
 	}
-	return tea.Batch(a.lookForCutOffs(), a.startHere(a.panes...))
+	if copies {
+		cmds = append(cmds, a.planCopies(slices.Clone(a.panes)...))
+	} else {
+		cmds = append(cmds, a.startHere(a.panes...))
+	}
+	return tea.Batch(cmds...)
 }
 
 // startHere starts agents in the person's folder itself. The session is saved
@@ -492,7 +507,11 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	case awayMsg:
 		a.setFocus(false, a.focus)
 	case restartMsg:
-		if m.gen == m.p.gen {
+		switch {
+		case m.gen != m.p.gen:
+		case m.now:
+			return a.startNow(m.p)
+		default:
 			return a.start(m.p)
 		}
 	case saveMsg:
@@ -541,6 +560,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.onClosed(m)
 	case talkMsg:
 		return a.onTalk(m)
+	case learnedMsg:
+		a.onLearned(m)
 	case freshMsg:
 		return a.onFresh(m)
 	}

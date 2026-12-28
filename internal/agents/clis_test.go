@@ -2,6 +2,7 @@ package agents
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -13,8 +14,9 @@ func TestNoKeyChoosesAnAccount(t *testing.T) {
 		"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE", "AWS_BEARER_TOKEN_BEDROCK", "AWS_ROLE_ARN",
 		"GITHUB_TOKEN", "GH_TOKEN", "HF_TOKEN", "OPENROUTER_API_KEY", "302AI_API_KEY", "SOME_APIKEY", "NEW_MAKER_KEY", "GITLAB_PAT",
 		"GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_VERTEX_PROJECT", "GOOGLE_CLOUD_PROJECT", "CLIENT_SECRET",
+		"GCP_PROJECT", "GCLOUD_PROJECT", "GEMINI_API_KEY_2", "OPENCODE_AUTH_CONTENT",
 	}
-	plain := []string{"HOME", "PATH", "TERM", "SSH_AUTH_SOCK", "KEYBOARD", "TOKENS_SHOWN", "MONKEY", "AWS_REGION", "ANTHROPIC_BASE_URL", "XDG_CONFIG_HOME"}
+	plain := []string{"HOME", "PATH", "TERM", "SSH_AUTH_SOCK", "KEYBOARD", "TOKENS_SHOWN", "MONKEY", "AWS_REGION", "ANTHROPIC_BASE_URL", "XDG_CONFIG_HOME", "STARSHIP_SESSION_KEY", "XDG_ACTIVATION_TOKEN"}
 	var env []string
 	for _, k := range slices.Concat(keys, plain) {
 		env = append(env, k+"=made-up")
@@ -80,6 +82,52 @@ func TestArgumentsOfTheOtherTools(t *testing.T) {
 	}
 }
 
+// The list of Hermes takes any folder whose path holds these letters, so that of
+// the first tile also has what was said in the second one.
+func TestHermesWithTwoTiles(t *testing.T) {
+	const one, two = "/copies/shop/hermes", "/copies/shop/hermes-2"
+	for _, c := range []struct {
+		name         string
+		newer, older int // in the second tile
+		mine         bool
+		want         string
+	}{
+		{"many newer ones in the second", 30, 0, true, "20261228_100000_aaaaaa"},
+		{"none of its own", 3, 0, false, ""},
+		{"too many to look at all", 13, 0, false, "error"},
+		{"a full list", 100, 100, false, "error"},
+	} {
+		dirs := map[string]string{"20261228_100000_aaaaaa": one}
+		list := ""
+		add := func(n int, day string) {
+			for i := range n {
+				id := fmt.Sprintf("202612%s_1%05d_bbbbbb", day, i)
+				dirs[id] = two
+				list += "Tea          hermes-2           1m ago        " + id + "\n"
+			}
+		}
+		add(c.newer, "29")
+		if c.mine {
+			list += "Tea          hermes             9m ago        20261228_100000_aaaaaa\n"
+		}
+		add(c.older, "27")
+		asked := 0
+		got, err := hermes.Last(one, func(args ...string) (string, error) {
+			if args[1] == "list" {
+				return list, nil
+			}
+			asked++
+			return fmt.Sprintf(`{"id":%q,"cwd":%q}`, args[3], dirs[args[3]]), nil
+		})
+		if err != nil {
+			got = "error"
+		}
+		if got != c.want || c.mine && asked != 1 || asked > 12 {
+			t.Errorf("%s: %q after %d questions (%v)", c.name, got, asked, err)
+		}
+	}
+}
+
 // What the real tools said on 28 December 2026, with other folders.
 func TestTheLastConversationOfAFolder(t *testing.T) {
 	const here = "/copies/shop/hermes"
@@ -104,12 +152,12 @@ Done as asked.               hermes             11m ago       20261228_184156_60
 		{"opencode", "error", map[string]string{"session list --format json": "Unknown command"}},
 		{"opencode", "error", nil},
 		{"hermes", "20261228_184156_602d99", map[string]string{
-			"sessions list --workspace " + here + " --limit 20":     list,
+			"sessions list --workspace " + here + " --limit 200":    list,
 			"sessions export --session-id 20261228_184258_993d9c -": `{"id": "20261228_184258_993d9c", "cwd": "/copies/shop/hermes-2"}`,
 			"sessions export --session-id 20261228_184214_aa6958 -": "Session '20261228_184214_aa6958' not found.",
 			"sessions export --session-id 20261228_184156_602d99 -": `{"id": "20261228_184156_602d99", "cwd": "/copies/shop/hermes"}` + "\n",
 		}},
-		{"hermes", "", map[string]string{"sessions list --workspace " + here + " --limit 20": "No sessions found.\n"}},
+		{"hermes", "", map[string]string{"sessions list --workspace " + here + " --limit 200": "No sessions found.\n"}},
 		{"hermes", "error", nil},
 	} {
 		a, _ := Find(c.name)

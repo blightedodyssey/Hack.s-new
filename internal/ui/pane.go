@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"os/exec"
@@ -89,14 +90,15 @@ type pane struct {
 	queue    []message
 	unsent   []string // messages that went back to the person, who can't see them now
 	asks     []*ask
-	gift     *gift           // work handed over, sent with the next prompt
-	giving   *giving         // a message on its way to the agent
-	decides  *again          // the question that it waits for, see askAgain
-	coming   *coming         // a start the window has not heard of yet
-	ending   chan struct{}   // closed once all that ran here before has ended
-	behind   []provider.Task // what the tool goes on with although no turn runs
-	renew    string          // why the tool has to start again when its turn is over
-	once     map[string]bool // notices that come with every start, and were shown
+	gift     *gift              // work handed over, sent with the next prompt
+	giving   *giving            // a message on its way to the agent
+	hush     context.CancelFunc // ends what the tool was asked, or nil. See ask
+	decides  *again             // the question that it waits for, see askAgain
+	coming   *coming            // a start the window has not heard of yet
+	ending   chan struct{}      // closed once all that ran here before has ended
+	behind   []provider.Task    // what the tool goes on with although no turn runs
+	renew    string             // why the tool has to start again when its turn is over
+	once     map[string]bool    // notices that come with every start, and were shown
 
 	context   *provider.Context // how full the conversation is, once the tool said so
 	limits    []provider.Window
@@ -164,8 +166,20 @@ type (
 	}
 )
 
-// start runs the tool in the tile's current view.
+// start runs the tool in the tile's current view, once it is known which
+// conversations here are those of other tiles.
 func (a *App) start(p *pane) tea.Cmd {
+	first := a.learn(p)
+	if len(first) == 0 {
+		return a.startNow(p)
+	}
+	p.gen++
+	p.loading()
+	gen := p.gen
+	return tea.Sequence(append(first, func() tea.Msg { return restartMsg{p, gen, true} })...)
+}
+
+func (a *App) startNow(p *pane) tea.Cmd {
 	p.gen++
 	p.cutOff()
 	p.why, p.bell, p.listening = "", false, false
@@ -257,7 +271,7 @@ func (a *App) startCLI(p *pane, shared []mcp.Server) tea.Cmd {
 	switch {
 	case !p.used || p.NewID != nil && p.id != "":
 	case !a.alone(p) && p.id == "":
-		a.newTalk(p, "Another tile runs "+p.Agent.Command+" in the same folder, and nobody can tell which conversation was whose. So this is a new one.")
+		a.newTalk(p, "Another tile with "+p.Agent.Command+" also has a conversation in this folder, and nobody can tell which one was whose. So this is a new one. The earlier ones stay in its own history.")
 	case p.Last != nil && a.alone(p):
 		return a.lookUp(p)
 	}
@@ -375,6 +389,9 @@ func (a *App) stop(p *pane) tea.Cmd {
 	a.keepID(p)
 	p.gen++
 	p.cutOff()
+	if p.hush != nil {
+		p.hush()
+	}
 	if p.giving != nil {
 		p.giving.stop()
 		p.giving = nil // what becomes of it says nothing about the next session
@@ -736,6 +753,9 @@ func noLonger(whose string) string {
 // giveBack puts text into the prompt, or where Up finds it. That is also for text
 // that has to stay apart from what the prompt holds.
 func (a *App) giveBack(p *pane, all string, apart bool) {
+	if !slices.Contains(a.everyone(), p) { // its tile was closed for good meanwhile
+		p = a.pane()
+	}
 	// While a question is open, Enter would take it for the answer.
 	if a.pane() == p && !a.all && a.edit.Empty() && !a.edit.secret && len(p.asks) == 0 && !apart {
 		a.edit.Set(all)

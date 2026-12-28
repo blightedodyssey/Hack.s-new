@@ -386,7 +386,7 @@ func (a *App) moved(p *pane, s string) tea.Cmd {
 func (a *App) recount() tea.Cmd {
 	a.save()
 	var cmds []tea.Cmd
-	for _, x := range a.panes {
+	for _, x := range a.everyone() {
 		cmds = append(cmds, a.count(x))
 	}
 	return tea.Batch(cmds...)

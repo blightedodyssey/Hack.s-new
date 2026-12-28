@@ -263,6 +263,8 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 			a.hold(p, m.about[p]+direct, again)
 		case m.had:
 			a.hold(p, why+" It had a copy before."+direct, again)
+		case plain && !taken && again:
+			a.hold(p, why+direct, true)
 		case plain && !taken:
 			taken = true
 			if len(a.panes) > 1 {
@@ -388,7 +390,7 @@ func (a *App) onLoss(m lossMsg) {
 	p := m.p
 	body := []string{p.Name + " keeps its conversation, but its copy is made again from your folder as it is now."}
 	if m.undo {
-		body = append(body, "What you kept of its work stays in your folder. "+a.leaderName()+" "+a.keyFor("undo")+" can't take it out any more.")
+		body = append(body, a.noUndo())
 	}
 	yes := "Make a fresh copy"
 	gone := m.loss

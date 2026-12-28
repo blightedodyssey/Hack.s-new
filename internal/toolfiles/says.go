@@ -155,6 +155,11 @@ func (f *found) walk(at []string, v any) {
 			f.object(at, x)
 		}
 	case []any:
+		if list := withOptions(v); len(list) == len(v) && loads(key, list) {
+			f.say("loads the %s: %s", strings.ToLower(key), some(list, 8, ", "))
+			f.runs(strings.Join(list, " "), "")
+			return
+		}
 		if list := texts(v); len(list) == len(v) && len(v) > 0 {
 			switch {
 			case starts(key):
@@ -162,10 +167,6 @@ func (f *found) walk(at []string, v any) {
 				return
 			case allows(key):
 				f.say("allows without a question: %s", some(list, 8, ", "))
-				return
-			case loads(key, list):
-				f.say("loads the %s: %s", strings.ToLower(key), some(list, 8, ", "))
-				f.runs(strings.Join(list, " "), "")
 				return
 			}
 		}
@@ -296,6 +297,9 @@ func allows(key string) bool {
 // loads reports whether a key names programs that become a part of the tool.
 // OpenCode also calls the ends of file names extensions.
 func loads(key string, list []string) bool {
+	if len(list) == 0 {
+		return false
+	}
 	switch strings.ToLower(key) {
 	case "plugin", "plugins", "packages":
 		return true
@@ -394,6 +398,20 @@ func some(list []string, n int, with string) string {
 		return strings.Join(list, with)
 	}
 	return strings.Join(list[:n], with) + " and " + strconv.Itoa(len(list)-n) + " more"
+}
+
+// withOptions are the names in a list where one can also stand as ["name", {...}].
+func withOptions(v []any) []string {
+	var all []string
+	for _, x := range v {
+		if in, ok := x.([]any); ok && len(in) > 0 {
+			x = in[0]
+		}
+		if s, ok := x.(string); ok {
+			all = append(all, s)
+		}
+	}
+	return all
 }
 
 func texts(v []any) []string {

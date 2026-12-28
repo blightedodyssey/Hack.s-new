@@ -127,6 +127,9 @@ func TestPutAsideAndClose(t *testing.T) {
 	s.say("write made.txt")
 	s.wait("I wrote made.txt")
 	s.settled()
+	if n := w.running("claude"); n != 1 {
+		t.Fatalf("%d run", n)
+	}
 	s.ask("w", "Close Claude Code's tile?")
 	s.wait("Closing it for good deletes this:", "made.txt")
 	s.choose("Put it aside")
@@ -173,11 +176,36 @@ func TestPutAsideAndClose(t *testing.T) {
 	}
 }
 
-// running counts the processes of a tool.
+// Tools that take turns in the person's folder itself each go on with their own
+// conversation.
+func TestAsideInTheFolderItself(t *testing.T) {
+	w := newWorld(t).project()
+	s := w.run(200, 55, "opencode")
+	s.wait("Do you trust this folder?")
+	s.choose("Yes, I trust it")
+	s.wait("OpenCode (stand-in)")
+	s.say("first tea")
+	s.wait("You said: first tea")
+	s.ask("p", "Open which tool?")
+	s.choose("OpenCode")
+	s.wait("OpenCode 2 then works directly in your folder.")
+	s.choose("In this tile, instead of OpenCode")
+	s.wait("OpenCode 2 ›", "OpenCode 2 works directly in", "OpenCode (stand-in)")
+	s.say("second tea")
+	s.wait("You said: second tea")
+	s.pick("OpenCode, as you left it", "In this tile, instead of OpenCode 2")
+	s.wait("OpenCode ›", "args: --session ses_1")
+	s.quit()
+	w.noneLeft()
+}
+
+// running counts the processes of a tool. The window starts it by its bare
+// name. What has the same name and a path is another program: in a cloud
+// session, git itself runs one that is called claude.
 func (w *world) running(tool string) (n int) {
 	for _, pid := range w.left() {
 		b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
-		if name, _, _ := strings.Cut(string(b), "\x00"); filepath.Base(name) == tool {
+		if name, _, _ := strings.Cut(string(b), "\x00"); name == tool {
 			n++
 		}
 	}

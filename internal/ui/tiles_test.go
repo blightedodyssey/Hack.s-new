@@ -132,13 +132,13 @@ func TestTheSameToolTwice(t *testing.T) {
 		t.Errorf("%q %+v %q", p.tag(), p.tree, p.id)
 	}
 
-	// A number that is free is used again, and nobody else's changes.
+	// The number of a tile in which something was said is not used again.
 	b.setFocus(true, 0)
 	b.keys("ctrl+]", "w")
 	b.pick("Delete that and close it for good")
 	b.tiles("Codex, Claude Code 2 | ")
 	b.openTool("Claude Code", "In a new tile")
-	b.tiles("Codex, Claude Code 2, Claude Code | ")
+	b.tiles("Codex, Claude Code 2, Claude Code 3 | ")
 }
 
 // next is what the next window opens with.
@@ -255,6 +255,192 @@ func TestClosingForGood(t *testing.T) {
 	b.tiles("Claude Code, Codex | ")
 }
 
+// What was written to a closed tile and not sent is still there, also in the
+// session.
+func TestClosingKeepsWhatWasNotSent(t *testing.T) {
+	b := copies(t, 200, 50, 2).installed()
+	p := b.panes[0]
+	b.write("one")
+	b.keys("enter") // it works
+	b.write("typed and never sent")
+	b.keys("enter") // it waits
+	b.write("a draft")
+	b.keys("ctrl+]", "w")
+	b.shows("What you wrote to it and did not send is not lost")
+	b.pick("Close it for good")
+	b.tiles("Codex | ")
+	if s := b.snapshot(); !slices.Equal(s.Tiles[0].Waiting, []string{"typed and never sent"}) || s.Draft != "a draft" {
+		t.Errorf("%q, and %q in the prompt", s.Tiles[0].Waiting, s.Draft)
+	}
+	b.shows("What you wrote to Claude Code was not sent.")
+
+	// One that was on its way comes back later than that.
+	b.giveBack(p, "on its way", false)
+	if s := b.snapshot(); !slices.Equal(s.Tiles[0].Waiting, []string{"typed and never sent", "on its way"}) {
+		t.Errorf("%q", s.Tiles[0].Waiting)
+	}
+}
+
+// A keep can't be undone once the copy that it came from is gone.
+func TestClosingEndsTheUndo(t *testing.T) {
+	b := copies(t, 200, 50, 2).installed()
+	b.kept(0, "new")
+	b.keys("ctrl+]", "w")
+	b.shows("Close Claude Code's tile?", "can't take it out any more")
+}
+
+// Work that was handed over goes with the tile, and that is said.
+func TestAsideWithWorkOfAnother(t *testing.T) {
+	b := copies(t, 200, 50, 2).installed()
+	b.put(b.panes[1].tree.Path, "of codex", "x\n")
+	b.setFocus(true, 1)
+	b.keys("ctrl+]", "h")
+	b.pick("Claude Code")
+	b.keys("ctrl+]", "w")
+	b.shows("Close Claude Code's tile?")
+	b.pick("Put it aside")
+	b.openTool("Claude Code, as you left it", "In a new tile")
+	b.shows("Codex's work is no longer attached to your message.")
+}
+
+// The bell of a tile rings on until the person was there.
+func TestABellBesideAReplacedTile(t *testing.T) {
+	b := window(t, 200, 50, 3).installed()
+	b.cfg.Worktrees = false
+	b.panes[1].bell = true
+	b.write("hello")
+	b.keys("enter")
+	b.openTool("Codex", "In this tile, instead of Claude Code")
+	if !b.panes[1].bell || b.focus != 0 {
+		t.Errorf("nobody has looked at %s, but its bell is off", b.panes[1].Name)
+	}
+}
+
+// lingers is a tool that takes until end to end.
+type lingers struct {
+	*puppet
+	end chan bool
+}
+
+func (s lingers) Close() { <-s.end }
+
+// In the person's folder itself, a tool in place of another one starts once that
+// one has ended.
+func TestOneAfterTheOtherInTheFolder(t *testing.T) {
+	b := window(t, 200, 50, 2).installed()
+	b.cfg.Worktrees = false
+	old := b.panes[0]
+	end := make(chan bool)
+	old.sess = lingers{&puppet{id: "old"}, end}
+	cmd := b.show(b.newPane(agents.All[1], 0), old)
+	over := make(chan bool)
+	go func() { // as Bubble Tea does it
+		defer close(over)
+		for _, c := range cmd().(tea.BatchMsg) {
+			if c == nil {
+				continue
+			}
+			if v := reflect.ValueOf(c()); v.Kind() == reflect.Slice && v.Type() != reflect.TypeFor[tea.BatchMsg]() {
+				for i := range v.Len() {
+					v.Index(i).Interface().(tea.Cmd)()
+				}
+			}
+		}
+	}()
+	select {
+	case <-over:
+		t.Error("the new one did not wait")
+	case end <- true:
+		<-over
+	}
+}
+
+// An agent never works in the person's folder without a word, whoever was there
+// before and however many tiles there are.
+func TestWhereANewToolWorks(t *testing.T) {
+	b := copies(t, 200, 50, 2).installed()
+	b.write("hello")
+	b.keys("enter", "ctrl+]", "2", "ctrl+]", "w")
+	b.pick("Close it for good")
+	b.tiles("Claude Code | ")
+	b.keys("ctrl+]", "p")
+	b.pick("Codex")
+	b.shows("With its own copy of your folder as it is now")
+	if strings.Contains(b.screen(), "directly in your folder") {
+		t.Errorf("the box is wrong:\n%s", b.screen())
+	}
+	b.pick("In this tile")
+	if p := b.pane(); p.tree == nil || p.sess == nil {
+		t.Errorf("%s works in %s", p.Name, p.dir)
+	}
+
+	// The next window has one tile too.
+	next := func(direct bool) *pane {
+		t.Helper()
+		c, err := b.cfg.Chosen()
+		if err != nil || !slices.Equal(c.Tiles, []string{"codex"}) {
+			t.Fatalf("%q %v", c.Tiles, err)
+		}
+		a, err := New(Options{Dir: b.dir, Agents: b.opt.Agents[1:], Config: c, Theme: b.theme, Direct: direct})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := &bench{T: t, App: a, time: b.time}
+		a.clock, a.after = func() time.Time { return n.time }, b.after
+		n.do(tea.WindowSizeMsg{Width: 200, Height: 50})
+		n.run(a.begin())
+		t.Cleanup(func() { _ = a.saver.wait() })
+		return n.pane()
+	}
+	if p := next(false); p.tree == nil || p.dir == b.dir || p.sess == nil {
+		t.Errorf("%s works in %s", p.Name, p.dir)
+	}
+	if p := next(true); p.tree != nil || p.dir != b.dir || p.sess == nil { // borderline codex
+		t.Errorf("%s works in %s", p.Name, p.dir)
+	}
+
+	// In place of one that works there, it does too, and the box says so.
+	b = window(t, 200, 50, 1)
+	b.opt.Agents = append(b.opt.Agents, agents.All[1])
+	b.installed().keys("ctrl+]", "p")
+	b.pick("Codex")
+	b.shows("Codex then works directly")
+	b.pick("In this tile")
+	if p := b.pane(); p.tree != nil || p.sess == nil || p.dir != b.dir {
+		t.Errorf("%s works in %s", p.Name, p.dir)
+	}
+}
+
+// The list says of a tile that was put aside how many files it has to keep, also
+// in a window that was opened again.
+func TestFilesOfATileThatIsAside(t *testing.T) {
+	b := copies(t, 200, 50, 2).installed()
+	b.put(b.panes[0].tree.Path, "new", "x\n")
+	b.write("hello")
+	b.keys("enter")
+	b.run(b.count(b.panes[0]))
+	b.keys("ctrl+]", "w")
+	b.pick("Put it aside")
+	a, err := New(Options{Dir: b.dir, Agents: b.opt.Agents, Config: b.cfg, Theme: b.theme, Session: b.snapshot()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := &bench{T: t, App: a, time: b.time}
+	a.clock, a.after = func() time.Time { return n.time }, b.after
+	n.do(tea.WindowSizeMsg{Width: 200, Height: 50})
+	n.run(a.begin())
+	t.Cleanup(func() { _ = a.saver.wait() })
+	n.keys("ctrl+]", "p")
+	n.shows("Claude Code, as you left it", "1 file to keep")
+	n.keys("esc")
+	n.put(b.dir, "new", "x\n") // the person has it now
+	n.run(n.recount())
+	n.keys("ctrl+]", "p")
+	if strings.Contains(n.screen(), "to keep") {
+		t.Errorf("it still counts:\n%s", n.screen())
+	}
+}
+
 // With no copies, a second tool waits for a yes to work in the same folder, and
 // never opens the conversation of the other tile.
 func TestAnotherToolInTheSameFolder(t *testing.T) {
@@ -262,7 +448,9 @@ func TestAnotherToolInTheSameFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := window(t, 200, 50, 1).installed()
+	b := window(t, 200, 50, 1)
+	b.opt.Agents = append(b.opt.Agents, agents.All[1])
+	b.installed()
 	if err := os.Symlink(git, filepath.Join(os.Getenv("PATH"), "git")); err != nil {
 		t.Fatal(err)
 	}
@@ -277,6 +465,25 @@ func TestAnotherToolInTheSameFolder(t *testing.T) {
 	b.isReady()
 	if second.state != ready || second.dir != b.dir {
 		t.Errorf("it is %v in %s", second.state, second.dir)
+	}
+
+	// Nor does Enter alone start one once it would be the only one there.
+	b.openTool("Codex", "In a new tile")
+	third := b.pane()
+	for range 2 {
+		b.setFocus(true, 0)
+		b.keys("ctrl+]", "w")
+		b.pick("Close it for good")
+	}
+	b.tiles("Codex | ")
+	b.keys("enter")
+	b.shows("Let Codex work directly in your folder?", "It would work directly in your folder.")
+	if third.sess != nil {
+		t.Error("it has started")
+	}
+	b.agree()
+	if third.sess == nil || third.dir != b.dir {
+		t.Errorf("it is %v in %s", third.state, third.dir)
 	}
 }
 

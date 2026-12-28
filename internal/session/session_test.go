@@ -3,6 +3,7 @@ package session
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -116,7 +117,7 @@ func TestVersions(t *testing.T) {
 	two := want
 	two.Version, two.Draft = 2, "Say it in\n\tDanish"
 	three := two
-	three.Version = 3
+	three.Version, three.Closed = 3, map[string]int{"claude": 3}
 	three.Tiles = append(slices.Clone(two.Tiles), Tile{Provider: "codex", View: "cli", Number: 2, Aside: true})
 	all := []Session{want, two, three}
 	if len(all) != version {
@@ -338,6 +339,41 @@ func TestEditedSessions(t *testing.T) {
 		if got, err := Load(s.ID); err != nil || (got.Tiles[0].ID == talk) != want || !want && got.Tiles[0].ID != "" || !got.Tiles[0].Used || (len(got.Tiles[0].Dropped) == 0) != want {
 			t.Errorf("%q: %+v %v", talk, got, err)
 		}
+	}
+}
+
+// Two tiles never share a conversation or a copy, and a number is one that Border-line
+// can have given.
+func TestTheSameTwice(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	plan := func(tag string) *worktree.Tree {
+		tr := worktree.Planned("/home/me/app", strings.Repeat("a1", 20), config.DataDir(), "20261227-120000-abcd", tag)
+		return &tr
+	}
+	s := New("/home/me/app")
+	s.Closed = map[string]int{"claude": 7, "codex": -1, "pi": 1 << 40}
+	s.Tiles = []Tile{
+		{Provider: "claude", ID: "one", Tree: plan("claude")},
+		{Provider: "claude", ID: "one", Used: true, Tree: plan("claude"), Number: 1 << 62},
+		{Provider: "codex", ID: "one", Tree: plan("codex"), Number: -5}, // another tool's
+		{Provider: "codex", ID: "two", Tree: plan("codex"), Number: 2},
+		{Provider: "codex", Used: true, Number: 3},
+		{Provider: "codex", Used: true, Number: 4},
+	}
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var is []string
+	for _, x := range got.Tiles {
+		is = append(is, fmt.Sprintln(x.Number, x.ID, x.Used, x.Tree != nil, len(x.Dropped)))
+	}
+	want := []string{"0 one false true 0\n", "0  false false 2\n", "0 one false true 0\n", "2 two false false 1\n", "3  true false 0\n", "4  true false 0\n"}
+	if !slices.Equal(is, want) || !maps.Equal(got.Closed, map[string]int{"claude": 7}) {
+		t.Errorf("%q %v", is, got.Closed)
 	}
 }
 

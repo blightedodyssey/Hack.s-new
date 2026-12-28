@@ -15,7 +15,7 @@ func TestNamed(t *testing.T) {
 	yes := []string{
 		".mcp.json", ".claude/settings.json", ".claude", "sub/.claude/hooks/a.sh", ".codex/config.toml", ".agents/mcp_config.json",
 		".agent/rules/a.md", ".gemini/settings.json", ".vscode/tasks.json", ".envrc", "a/b/.envrc", ".husky/pre-commit",
-		"opencode.json", "web/opencode.jsonc", ".opencode/plugin/x.js", ".pi/settings.json",
+		"opencode.json", "web/opencode.jsonc", "tui.json", ".opencode/plugin/x.js", ".pi/settings.json",
 		".Claude/settings.json", ".MCP.json", ".claude./settings.json", ".mcp.json ",
 	}
 	no := []string{"main.go", "claude/settings.json", ".claude.md", "docs/mcp.json", "x.mcp.json", "docs/opencode.md", ".envrc.example", "Makefile", "CLAUDE.md", ""}
@@ -51,6 +51,8 @@ func TestSays(t *testing.T) {
 		{"opencode.json", `{"$schema":"https://opencode.ai/config.json","plugin":["tea-plugin","./mine.ts"],"mcp":{"db":{"type":"local","command":["db","-v"]},"far":{"type":"remote","url":"https://example.com/mcp"}},"formatter":{"z":{"command":["fmt","x"],"extensions":[".txt"]}},"permission":{"edit":"ask","bash":{"git *":"allow"}},"agent":{"free":{"permission":{"edit":"allow"}}}}`,
 			[]string{"allows without a question: edit", "runs for z: fmt x", "starts the server db: db -v", "connects to the server far at https://example.com/mcp", "allows without a question: git *", "loads the plugin: tea-plugin, ./mine.ts"}, []string{"mine.ts"}},
 		{"opencode.json", `{"model":"allow"}`, []string{"sets model"}, nil},
+		{"opencode.json", `{"plugin":["a",["./mine.ts",{"b":"c"}]]}`, []string{"loads the plugin: a, ./mine.ts"}, []string{"mine.ts"}},
+		{"tui.json", `{"plugin":[["a",{}]],"theme":"x"}`, []string{"loads the plugin: a", "sets theme"}, nil},
 		{".pi/settings.json", `{"packages":["npm:tea"],"extensions":["./ext/a.ts"],"theme":"x"}`,
 			[]string{"loads the extensions: ./ext/a.ts", "loads the packages: npm:tea", "sets theme"}, []string{"ext/a.ts"}},
 		{".vscode/tasks.json", "// mine\n{\"tasks\":[{\"label\":\"a // b\",\"command\":\"cd tools && ./go.sh\", /* x */ \"runOptions\":{\"runOn\":\"folderOpen\"},},],}",
@@ -340,6 +342,8 @@ func TestLook(t *testing.T) {
 		"code/app/web/below/.mcp.json":                   `{}`,
 		"code/app/web/.opencode/node_modules/a/index.js": "1",
 		"code/app/web/.opencode/plugin/x.ts":             "1",
+		"code/app/web/opencode.jsonc":                    `{"unheard":"of"} // mine`,
+		"code/app/web/.opencode/tui.json":                `{"theme":"x"}`,
 		"code/app/opencode.json":                         `{"plugin":["a"]}`,
 		"code/opencode.json":                             `{"plugin":["a"]}`,
 		"code/app/.git/HEAD":                             "x",
@@ -360,7 +364,8 @@ func TestLook(t *testing.T) {
 	got := look(t, dir)
 	want := []string{
 		"../../../.mcp.json", "../../.mcp.json", "../../above.sh", "../.codex/config.toml", "../opencode.json", "../up.sh",
-		".claude/hooks/b.py", ".claude/settings.json", ".claude/skills/a/SKILL.md", ".opencode/plugin/x.ts", "tools/a.sh",
+		".claude/hooks/b.py", ".claude/settings.json", ".claude/skills/a/SKILL.md", ".opencode/plugin/x.ts", ".opencode/tui.json",
+		"opencode.jsonc", "tools/a.sh",
 	}
 	if names := slices.Sorted(keys(got)); !slices.Equal(names, want) {
 		t.Fatalf("got  %q\nwant %q", names, want)

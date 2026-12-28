@@ -249,7 +249,10 @@ func Env(keepKeys bool) (env, removed []string) {
 
 // looksLikeKey finds the variables that can hold a key or choose an account.
 // The tools with AnyKey know the names of hundreds, and new ones all the time.
-var looksLikeKey = regexp.MustCompile(`(?:^|_)(?:API_?KEY|KEY|KEY_ID|TOKEN|PAT|SECRET|CREDENTIALS|BEARER_TOKEN_BEDROCK)(?:_JSON)?$|^AWS_(?:PROFILE|ROLE_ARN|WEB_IDENTITY_TOKEN_FILE|CONTAINER_CREDENTIALS_(?:FULL|RELATIVE)_URI)$|^GOOGLE_(?:VERTEX_|CLOUD_PROJECT$)`)
+var looksLikeKey = regexp.MustCompile(`(?:^|_)(?:API_?KEY|KEY|KEY_ID|TOKEN|PAT|SECRET|CREDENTIALS|BEARER_TOKEN_BEDROCK)(?:_JSON|_\d+)?$|^AWS_(?:PROFILE|ROLE_ARN|WEB_IDENTITY_TOKEN_FILE|CONTAINER_CREDENTIALS_(?:FULL|RELATIVE)_URI)$|^(?:GOOGLE_CLOUD|GCP|GCLOUD)_PROJECT$|^GOOGLE_VERTEX_|^OPENCODE_AUTH_CONTENT$`)
+
+// noKeys look like one, but every shell or desktop has them.
+var noKeys = []string{"STARSHIP_SESSION_KEY", "XDG_ACTIVATION_TOKEN"}
 
 // Environ is what this agent's own screen gets of the environment that all tools
 // have, and which variables are left out for this one because it would choose
@@ -257,7 +260,7 @@ var looksLikeKey = regexp.MustCompile(`(?:^|_)(?:API_?KEY|KEY|KEY_ID|TOKEN|PAT|S
 func (a Agent) Environ(env []string, keepKeys bool) (own, removed []string) {
 	for _, v := range env {
 		name, _, _ := strings.Cut(v, "=")
-		if a.AnyKey && !keepKeys && looksLikeKey.MatchString(name) {
+		if a.AnyKey && !keepKeys && looksLikeKey.MatchString(name) && !slices.Contains(noKeys, name) {
 			removed = append(removed, name)
 			continue
 		}

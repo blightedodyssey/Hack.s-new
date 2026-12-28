@@ -76,7 +76,13 @@ type Session struct {
 	Title   string    `json:"title,omitempty"`
 	Draft   string    `json:"draft,omitempty"` // what was in the prompt and not sent
 	Tiles   []Tile    `json:"tiles"`
+	// Closed has the highest number of a tile that was closed for good, for each
+	// tool. A new one with that number would find the old conversation.
+	Closed map[string]int `json:"closed,omitempty"`
 }
+
+// maxNumber is more tiles with the same tool than anybody opens in a session.
+const maxNumber = 9999
 
 const maxLog = 400
 
@@ -185,17 +191,33 @@ func Load(id string) (*Session, error) {
 		return nil, errors.New("the file is damaged: it names no folder")
 	}
 	s.ID = id
+	maps.DeleteFunc(s.Closed, func(_ string, n int) bool { return n < 1 || n > maxNumber })
+	talks, copies := map[string]bool{}, map[string]bool{}
 	for i := range s.Tiles {
 		t := &s.Tiles[i]
+		if t.Number < 2 || t.Number > maxNumber {
+			t.Number = 0
+		}
 		if t.ID != "" && !Resumable(t.ID) {
 			t.Dropped = append(t.Dropped, fmt.Sprintf("The agent may not remember what was said here, because Border-line can't give its tool the conversation id %q.", t.ID))
 			t.ID = ""
 		}
+		if talk := t.Provider + " " + t.ID; t.ID != "" && talks[talk] {
+			t.Dropped = append(t.Dropped, "Its conversation is the one of another tile, so this one begins a new one.")
+			t.ID, t.Used = "", false
+		} else {
+			talks[talk] = true
+		}
 		if t.Tree == nil {
 			continue
 		}
-		if at, err := t.Tree.In(config.DataDir()); err == nil {
+		at, err := t.Tree.In(config.DataDir())
+		if err == nil && copies[at.Path] {
+			err = errors.New("another tile has it")
+		}
+		if err == nil {
 			t.Tree = &at
+			copies[at.Path] = true
 		} else {
 			t.Dropped = append(t.Dropped, fmt.Sprintf("The copy %s is not used, because %v. Nothing in it was changed.", config.Short(t.Tree.Path), err))
 			t.Tree = nil

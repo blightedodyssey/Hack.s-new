@@ -44,5 +44,6 @@
       "number": 2,
       "aside": true
     }
-  ]
+  ],
+  "closed": {"claude": 3}
 }
