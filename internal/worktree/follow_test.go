@@ -221,17 +221,21 @@ func treeOf(t *testing.T, r repo, files []made, alike bool) string {
 }
 
 // one makes a tree with one file. Its lines are words here, a star in front says
-// that it can be run, ~ that it is no text and - that there is none.
+// that it can be run, > that it is a link, ~ that it is no text and - that there is
+// none. After an exclamation mark at the end there is no line end.
 func one(t *testing.T, r repo, text string) string {
 	t.Helper()
 	mode := "100644"
 	rest, runs := strings.CutPrefix(text, "*")
 	if runs {
 		mode = "100755"
+	} else if strings.HasPrefix(rest, ">") {
+		mode = link
 	}
 	list := ""
 	if rest != "-" {
-		ids, err := r.store(map[string]string{"x": strings.NewReplacer(" ", "\n", "~", "\x00").Replace(rest) + "\n"})
+		rest = strings.NewReplacer(" ", "\n", "~", "\x00").Replace(rest + " ")
+		ids, err := r.store(map[string]string{"x": strings.TrimSuffix(rest, "!\n")})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -265,6 +269,9 @@ func TestFollowOneFile(t *testing.T) {
 		{"no text, from before the base", "~a", "~b|~a", "~a", "~b", "", "~a"},
 		{"no text, out again", "~b", "~a|~b", "~b", "~a", "~a", "~a"},
 		{"no text, and the person changed it while an undo ran", "~b", "~a|~b", "~b", "~c", "~a", "~a"},
+		{"no text, and the project had it all along", "~a", "~a|~b", "~b", "~b", "", "~a"},
+		{"no text, back to what the copy had in between", "~c", "~a|~b|~c", "~c", "~b", "~a", "~b"},
+		{"no text, back to what it began with, long ago", "~c", "~c", "~c", "~a", "~a", "~a"},
 		{"a new one, out again", "~b", "-|~b", "~b", "-", "-", "-"},
 		{"text that becomes something else", "a b", "a b|~b", "a b", "~b", "", "~b"},
 
@@ -272,9 +279,16 @@ func TestFollowOneFile(t *testing.T) {
 		{"can be run in the project only", "a b", "a b|a b c", "a b", "*a b c", "", "a b c"},
 		{"can be run, and more lines", "a b", "a b|*a b", "a b", "*a b c", "", "*a b"},
 		{"can no longer be run after an undo", "*a b c", "a b|*a b c", "*a b c", "a b", "a b", "a b"},
+		{"a new one that can no longer be run after an undo", "*a b", "-|*a b", "*a b", "a b", "-", "a b"},
+		{"back after an undo, and can be run now", "a b", "a b", "-", "*a b", "a b", "a b"},
 		{"no text, and can be run in the project only", "~a", "~a|~b", "~a", "*~b", "", "~b"},
+		{"a link in between", "a b", "a b|>x|*a b", "a b", "*a b", "", "*a b"},
+		{"a link before, and a file that can be run now", "a b", "a b|a c", ">x", "*a c", "", "a b c"},
 		{"new, and can be run in the project", "-", "-|a", "-", "*a", "", "*a"},
 
+		{"no line end, and then more", "a b!", "a b!|a b!", "a b!", "a b c", "", "a b!"},
+		{"no line end, and a line of its own after it", "a b!", "a b!|a b c", "a b!", "a x b c", "", "a b c"},
+		{"no line end, and only what comes after it", "a!", "a!|c", "x", "x c", "", "a c"},
 		{"a new file of both", "-", "-|a b", "-", "a b c", "", "a b"},
 		{"two new files that have only a bracket in common", "-", "-|a }", "-", "b }", "", "-"},
 		{"a new file with nothing but a bracket", "-", "-|}", "-", "}", "", "}"},
