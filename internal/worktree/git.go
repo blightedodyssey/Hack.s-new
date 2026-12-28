@@ -125,11 +125,18 @@ var notRead = regexp.MustCompile(`(?ms)^warning: could not open directory '(.*?)
 // lacks is said about a project that was cloned with a filter.
 const lacks = "git doesn't have all files of this project, and Border-line fetches none. This gets them: git fetch --refetch --no-filter"
 
+// wantedToFetch reports whether git failed because it lacks a file. The oldest versions
+// only say what they always do when they may not reach another repository.
+func wantedToFetch(said string) bool {
+	return strings.Contains(said, "lazy fetching disabled") ||
+		strings.Contains(said, "fatal: transport '") && (strings.Contains(said, "unable to read ") || strings.Contains(said, "from promisor remote"))
+}
+
 // reason takes the errors out of what git said. There can be one line for
 // each file, so it stops after a few.
 func reason(said string) string {
 	var lines []string
-	if strings.Contains(said, "lazy fetching disabled") || strings.Contains(said, "fatal: transport '") {
+	if wantedToFetch(said) {
 		lines = append(lines, lacks)
 	}
 	for l := range strings.Lines(said) {
@@ -225,9 +232,15 @@ func (r repo) settings(pattern string) (map[string]string, error) {
 const (
 	hooks   = `^hook\..*\.event$` // git 2.54 and newer, besides the files for core.hooksPath
 	filters = `^filter\..*\.(clean|smudge|process|required)$`
-	// Programs that git-lfs starts, to change a file or to fetch it.
-	helpers = `^lfs\.(extension|customtransfer)\.|^core\.(sshcommand|askpass)$|^credential\.(.*\.)?helper$`
 )
+
+// helpers are the settings with programs that git-lfs starts, to change a file or to
+// fetch it. For some of them it doesn't matter to git-lfs how they are written.
+var helpers = regexp.MustCompile(`(?i)^lfs\.(extension|customtransfer)\.|^core\.(sshcommand|askpass)$|^credential\.(.*\.)?helper$`)
+
+// oldestLFS is the first git-lfs that starts no program because of a file in the
+// project, or of a line break in a setting.
+var oldestLFS = [3]int{3, 8, 1}
 
 // gitLFS are the settings of git-lfs, with all commands that it sets there
 // itself. git runs them in a shell, so nothing else may be in them.
@@ -252,13 +265,21 @@ func (r repo) isLFS(set map[string]string) (bool, error) {
 	if !there {
 		return false, nil
 	}
-	// What the person has set for all projects is their own.
-	out, err := r.ask("config", "-z", "--show-scope", "--name-only", "--get-regexp", helpers)
-	if err != nil && code(err) != 1 {
+	out, err := r.ask("config", "-z", "--show-scope", "--name-only", "--list")
+	if err != nil {
 		return false, err
 	}
-	scopes := strings.Split(out, "\x00")
-	return !slices.Contains(scopes, "local") && !slices.Contains(scopes, "worktree"), nil
+	for list := strings.Split(out, "\x00"); len(list) > 1; list = list[2:] {
+		// What the person has set for all projects is their own.
+		if scope, name := list[0], list[1]; (scope == "local" || scope == "worktree") && helpers.MatchString(name) {
+			return false, nil
+		}
+	}
+	// Not asked in the project, where lfs could be another command of git.
+	out, err = repo{dir: "/"}.ask("lfs", "version")
+	var is [3]int
+	n, _ := fmt.Sscanf(out, "git-lfs/%d.%d.%d", &is[0], &is[1], &is[2])
+	return err == nil && n == 3 && slices.Compare(is[:], oldestLFS[:]) >= 0, nil
 }
 
 // without empties the settings whose name matches, so that git does not start

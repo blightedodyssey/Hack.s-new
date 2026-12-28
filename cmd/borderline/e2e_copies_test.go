@@ -387,7 +387,7 @@ func TestGitDoesNotAskInTheWindow(t *testing.T) {
 	w.put(filepath.Join(w.app, "a.big"), "x\n")
 	w.project()
 	ssh := filepath.Join(w.home, "bin", "git-lfs")
-	w.program(ssh, "[ $1 = clean ] && exec cat\nprintf 'Enter passphrase: ' > /dev/tty && read x < /dev/tty && exec cat\necho 'Permission denied (publickey).' >&2\nexit 1")
+	w.program(ssh, "[ $1 = version ] && echo git-lfs/3.8.1 && exit\n[ $1 = clean ] && exec cat\nprintf 'Enter passphrase: ' > /dev/tty && read x < /dev/tty && exec cat\necho 'Permission denied (publickey).' >&2\nexit 1")
 	w.first(filepath.Dir(ssh))
 	w.git(w.app, "config", "filter.lfs.clean", "git-lfs clean -- %f")
 	w.git(w.app, "config", "filter.lfs.smudge", "git-lfs smudge -- %f")
