@@ -602,7 +602,7 @@ func (c *claude) turn(p prompt) int {
 	case "question":
 		a := c.ask(c.turnOn, "AskUserQuestion", obj{"questions": []obj{
 			{"question": "Which color should it be?", "header": "Color", "options": []obj{
-				{"label": "Clay", "description": "Warm and calm", "preview": "+------+\n| clay |\n+------+"}, {"label": "Mint", "description": "Fresh"}}},
+				{"label": "Sand", "description": "Warm and calm", "preview": "+------+\n| sand |\n+------+"}, {"label": "Mint", "description": "Fresh"}}},
 			{"question": "Which parts?", "header": "Parts", "multiSelect": true, "options": []obj{
 				{"label": "Header"}, {"label": "Footer"}, {"label": "Border"}}},
 		}}, nil)

@@ -25,7 +25,7 @@ type Pane struct {
 	Touches []color.Color
 	Mascot  Art
 	// Omarchy names the color of an Omarchy theme that stands for this agent
-	// when Border-line follows that theme, such as "green".
+	// when Border-line follows that theme, such as "green". It is one of names.
 	Omarchy string
 	// ANSI is the 16-color palette given to a real CLI in this pane, so
 	// anything it draws with the terminal's own colors matches the pane.
@@ -70,25 +70,26 @@ func palette(hex ...string) (p [16]color.Color) {
 	return p
 }
 
-// Warm is the default look: charcoal and clay, with a theme for each pane.
+// Warm is the default look: charcoal and cream, with a theme for each pane. A
+// test checks that its colors can be read and told apart.
 func Warm() Theme {
 	t := Theme{
 		Bg: Hex("#211f1c"), BgHi: Hex("#2b2925"), Edge: Hex("#4a463f"),
 		Text: Hex("#f4efe4"), Muted: Hex("#b3aa9b"),
-		Accent: Hex("#d97757"), Good: Hex("#a3b88c"), Bad: Hex("#e58a7b"), Warn: Hex("#e3b866"),
-		Mascot: clayPot(),
-		ANSI: palette("#211f1c", "#e58a7b", "#a3b88c", "#e3b866", "#8fb4cf", "#c9a0b8", "#94bdb0", "#d9cfc0",
+		Accent: Hex("#d68aa3"), Good: Hex("#a3b88c"), Bad: Hex("#ee7b6b"), Warn: Hex("#ecc252"),
+		Mascot: borderPost(),
+		ANSI: palette("#211f1c", "#ee7b6b", "#a3b88c", "#ecc252", "#8fb4cf", "#c9a0b8", "#94bdb0", "#d9cfc0",
 			"#7d6f63", "#f0a596", "#bccfa6", "#f0cd87", "#adcbe0", "#dcb9cd", "#b1d3c8", "#f4efe4"),
 	}
 	t.Panes = map[string]Pane{
 		"claude": {
-			Name: "Claude Code", Glyph: "✻", Greeting: "What are we making?",
-			Omarchy: "orange",
+			Name: "Claude Code", Glyph: "◆", Greeting: "What shall we grow?",
+			Omarchy: "magenta", // yellow is also what warnings have there
 			Bg:      Hex("#2b2723"), BgHi: Hex("#38322c"), Edge: Hex("#5a4a40"),
-			Text: Hex("#f4efe4"), Muted: Hex("#bcab9b"), Accent: Hex("#e58c6d"),
-			Touches: []color.Color{Hex("#d97757"), Hex("#e3b866"), Hex("#a3b88c")},
+			Text: Hex("#f4efe4"), Muted: Hex("#bcab9b"), Accent: Hex("#dbb592"),
+			Touches: []color.Color{Hex("#dbb592"), Hex("#ecc252"), Hex("#a3b88c")},
 			Mascot:  clayPot(),
-			ANSI: palette("#2b2723", "#e58a7b", "#a3b88c", "#e3b866", "#8fb4cf", "#c9a0b8", "#94bdb0", "#d9cfc0",
+			ANSI: palette("#2b2723", "#ee7b6b", "#a3b88c", "#ecc252", "#8fb4cf", "#c9a0b8", "#94bdb0", "#d9cfc0",
 				"#7d6f63", "#f0a596", "#bccfa6", "#f0cd87", "#adcbe0", "#dcb9cd", "#b1d3c8", "#f4efe4"),
 		},
 		"codex": {
@@ -120,7 +121,7 @@ func Warm() Theme {
 func (t Theme) Pane(key, name string) Pane {
 	p := t.Panes[key]
 	p.Name = cmp.Or(p.Name, name)
-	p.Glyph = cmp.Or(p.Glyph, "◆")
+	p.Glyph = cmp.Or(p.Glyph, "◇")
 	p.Greeting = cmp.Or(p.Greeting, "Hello.")
 	p.Bg, p.BgHi, p.Edge = cmp.Or(p.Bg, t.Bg), cmp.Or(p.BgHi, t.BgHi), cmp.Or(p.Edge, t.Edge)
 	p.Text, p.Muted, p.Accent = cmp.Or(p.Text, t.Text), cmp.Or(p.Muted, t.Muted), cmp.Or(p.Accent, t.Accent)
@@ -163,12 +164,7 @@ func Omarchy(path string) (Theme, bool) {
 	}
 	// Themes from before Omarchy 4 have numbers instead of names.
 	number := func(i int) string { return "color" + strconv.Itoa(i) }
-	named := func(name string) color.Color {
-		if name == "orange" && get(name) == nil {
-			name = "yellow" // it has no number
-		}
-		return get(name, number(slices.Index(names[:], name)))
-	}
+	named := func(name string) color.Color { return get(name, number(slices.Index(names[:], name))) }
 	bg, fg := get("background"), get("foreground")
 	if bg == nil || fg == nil {
 		return Theme{}, false

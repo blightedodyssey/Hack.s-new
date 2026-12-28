@@ -34,7 +34,7 @@ func TestPick(t *testing.T) {
 		{"+1", 3, false, nil},
 		{"01", 3, false, nil},
 		{"1 2", 3, false, nil},
-		{"2 shades of clay please", 3, false, nil},
+		{"2 shades of sand please", 3, false, nil},
 		{"", 3, false, nil},
 		{"1", 0, false, nil},
 		{"1 3", 3, true, []int{0, 2}},

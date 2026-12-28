@@ -2,6 +2,7 @@ package theme
 
 import (
 	"image/color"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -99,8 +100,8 @@ color15 = "#acb0d0"
 		text, claude                string
 		black, white, gray, brightW string
 	}{
-		{names, "#eb927b", "#1a1b26", "#a9b1d6", "#414868", "#c0caf5"},
-		{numbers, "#e0af68", "#32344a", "#787c99", "#444b6a", "#acb0d0"},
+		{names, "#ad8ee6", "#1a1b26", "#a9b1d6", "#414868", "#c0caf5"},
+		{numbers, "#ad8ee6", "#32344a", "#787c99", "#444b6a", "#acb0d0"},
 	} {
 		path := filepath.Join(t.TempDir(), "colors.toml")
 		if err := os.WriteFile(path, []byte(c.text), 0o600); err != nil {
@@ -153,6 +154,74 @@ func TestALookIsFilledIn(t *testing.T) {
 	}
 	if p := th.Pane("plain", ""); p.Bg != Hex("#102030") || p.Greeting != "Hi." || p.Text != th.Text {
 		t.Errorf("its own parts were replaced: %+v", p)
+	}
+}
+
+// linear returns the red, green and blue of a color as amounts of light.
+func linear(c color.Color) (rgb [3]float64) {
+	r, g, b, _ := c.RGBA()
+	for i, v := range []uint32{r, g, b} {
+		x := float64(v) / 0xffff
+		if rgb[i] = x / 12.92; x > 0.04045 {
+			rgb[i] = math.Pow((x+0.055)/1.055, 2.4)
+		}
+	}
+	return rgb
+}
+
+// contrast is the one of WCAG, from 1 to 21.
+func contrast(a, b color.Color) float64 {
+	light := func(c color.Color) float64 {
+		l := linear(c)
+		return 0.2126*l[0] + 0.7152*l[1] + 0.0722*l[2] + 0.05
+	}
+	return max(light(a), light(b)) / min(light(a), light(b))
+}
+
+// apart says how different two colors look: their distance in Oklab. The
+// orange that the window once had and its red were 0.059 apart, and hard to
+// tell from each other.
+func apart(a, b color.Color) float64 {
+	oklab := func(c color.Color) [3]float64 {
+		l := linear(c)
+		long := math.Cbrt(0.4122214708*l[0] + 0.5363325363*l[1] + 0.0514459929*l[2])
+		medium := math.Cbrt(0.2119034982*l[0] + 0.6806995451*l[1] + 0.1073969566*l[2])
+		short := math.Cbrt(0.0883024619*l[0] + 0.2817188376*l[1] + 0.6299787005*l[2])
+		return [3]float64{
+			0.2104542553*long + 0.7936177850*medium - 0.0040720468*short,
+			1.9779984951*long - 2.4285922050*medium + 0.4505937099*short,
+			0.0259040371*long + 0.7827717662*medium - 0.8086757660*short,
+		}
+	}
+	x, y := oklab(a), oklab(b)
+	return math.Hypot(math.Hypot(x[0]-y[0], x[1]-y[1]), x[2]-y[2])
+}
+
+// 4.5 is what WCAG asks for text. Tiles take the colors for good, bad and
+// warnings from the window.
+func TestColorsCanBeReadAndToldApart(t *testing.T) {
+	th := Warm()
+	looks := map[string]Pane{"window": {Bg: th.Bg, BgHi: th.BgHi, Text: th.Text, Muted: th.Muted, Accent: th.Accent}}
+	for k := range th.Panes {
+		looks[k] = th.Pane(k, "")
+	}
+	for name, p := range looks {
+		means := map[string]color.Color{"accent": p.Accent, "good": th.Good, "bad": th.Bad, "warn": th.Warn}
+		for what, c := range means {
+			for other, d := range means {
+				if n := apart(c, d); what < other && n < 0.075 {
+					t.Errorf("%s: %s and %s are only %.3f apart", name, what, other, n)
+				}
+			}
+		}
+		means["text"], means["muted"] = p.Text, p.Muted
+		for what, c := range means {
+			for where, bg := range map[string]color.Color{"the background": p.Bg, "a box": p.BgHi} {
+				if n := contrast(c, bg); n < 4.5 {
+					t.Errorf("%s: %s has a contrast of %.1f on %s", name, what, n, where)
+				}
+			}
+		}
 	}
 }
 

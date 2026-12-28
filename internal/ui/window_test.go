@@ -569,10 +569,10 @@ func TestNamesAreOnlyText(t *testing.T) {
 	}
 	see("folder")
 	see("status")
-	b.event(0, provider.Question{ID: "7", Items: []provider.QuestionItem{{ID: "a", Text: evil + "Which?", Options: []provider.Option{{Label: evil + "Red", About: evil + "like clay"}}}}})
+	b.event(0, provider.Question{ID: "7", Items: []provider.QuestionItem{{ID: "a", Text: evil + "Which?", Options: []provider.Option{{Label: evil + "Red", About: evil + "like sand"}}}}})
 	see("Which?")
 	see("Red")
-	see("like clay")
+	see("like sand")
 	b = window(t, 160, 50, 1)
 	b.event(0, provider.TurnStarted{})
 	b.event(0, provider.ToolStarted{ID: "1", Title: "Run " + evil + "it"})

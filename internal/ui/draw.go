@@ -98,19 +98,19 @@ func (a *App) windowTitle() string {
 
 func (a *App) drawHeader(c *canvas.Canvas) {
 	t, r := a.theme, a.lay.header
-	bold := canvas.Style{Fg: t.Text, Bold: true}
+	name := canvas.Style{Fg: t.Accent, Bold: true}
 	muted := canvas.Style{Fg: t.Muted}
 	where := a.where()
 	if !a.lay.big {
 		x := r.X + 1
-		x += c.Text(x, r.Y, r.W, theme.ClayPotSmall+" ", canvas.Style{Fg: t.Accent})
-		x += c.Text(x, r.Y, r.W, brand.Title+"  ", bold)
+		x += c.Text(x, r.Y, r.W, theme.BorderPostSmall+" ", canvas.Style{Fg: t.Accent})
+		x += c.Text(x, r.Y, r.W, brand.Title+"  ", name)
 		c.Text(x, r.Y, r.X+r.W-x, canvas.Truncate(where, r.X+r.W-x), muted)
 		return
 	}
 	t.Mascot.Draw(c, r.X+2, r.Y+1, t.Bg, a.blink())
 	x, w := r.X+theme.MascotW+6, r.W-theme.MascotW-6
-	c.Text(x, r.Y+2, w, brand.Title, bold)
+	c.Text(x, r.Y+2, w, brand.Title, name)
 	line := greeting(time.Now()) + "."
 	if where != "" {
 		line += " " + where

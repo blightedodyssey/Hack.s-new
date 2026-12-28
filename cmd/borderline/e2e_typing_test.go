@@ -70,7 +70,7 @@ func TestTheMouseReachesOnlyTheFocusedCLI(t *testing.T) {
 	s.wait("Claude Code ›")
 	s.Wheel(x, y, true)
 	s.Wheel(x, y, false)
-	fx, fy, _ := s.Find("✻ Claude Code")
+	fx, fy, _ := s.Find("◆ Claude Code")
 	s.Drag(fx, fy, x, y) // over the tile, with the button held down
 	s.Click(x, y)        // chooses the tile, and does nothing in it
 	s.wait("You are typing in the tile")

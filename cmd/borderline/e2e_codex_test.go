@@ -9,7 +9,7 @@ import (
 func TestCodexAsksFirstWhenItIsTrue(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(200, 50)
-	s.wait("What are we making?", "5h 31%")
+	s.wait("What shall we grow?", "5h 31%")
 	s.leader("2")
 	s.wait("Codex ›")
 	s.leader("o")
@@ -37,7 +37,7 @@ func TestCodexAsksFirstWhenItIsTrue(t *testing.T) {
 func TestCodexGoesOnByItself(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(200, 50)
-	s.wait("What are we making?", "5h 31%")
+	s.wait("What shall we grow?", "5h 31%")
 	s.leader("2")
 	s.wait("Codex ›")
 	s.say("background")

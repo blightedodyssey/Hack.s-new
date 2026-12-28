@@ -118,7 +118,7 @@ func TestQuestion(t *testing.T) {
 	r := open(t, provider.Options{})
 	_ = r.Send("question", "")
 	q := faketest.Next[provider.Question](t, r)
-	if len(q.Items) != 2 || !q.Items[1].Many || q.Items[0].Options[0] != (provider.Option{Label: "Clay", About: "Warm and calm", Preview: "+------+\n| clay |\n+------+"}) {
+	if len(q.Items) != 2 || !q.Items[1].Many || q.Items[0].Options[0] != (provider.Option{Label: "Sand", About: "Warm and calm", Preview: "+------+\n| sand |\n+------+"}) {
 		t.Fatalf("%+v", q)
 	}
 	_ = r.Reply(q.ID, map[string][]string{q.Items[0].ID: {"Mint"}, q.Items[1].ID: {"Header", "Border"}})

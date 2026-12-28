@@ -32,10 +32,28 @@ const (
 
 func b(c string, x, y, w, h int) Block { return Block{x * 2, y, w * 2, h, Hex(c)} }
 
-// clayPot is a flowerpot with a sprout. It is Border-line's own character, so
-// it must not look like the mascot or logo of one of the tools.
+// borderPost is a striped post on a dashed line. It is Border-line's own
+// character, so it must not look like the mascot or logo of one of the tools.
+func borderPost() Art {
+	cream, berry, line, eye := Hex("#f1e7d6"), Hex("#b0607c"), Hex("#b3aa9b"), Hex("#211f1c")
+	return Art{
+		Blocks: []Block{
+			{8, 0, 8, 1, berry}, {6, 1, 12, 1, berry}, {6, 2, 12, 3, cream},
+			{6, 5, 12, 1, berry}, {6, 6, 12, 1, cream}, {6, 7, 12, 1, berry},
+			{0, 8, 3, 1, line}, {5, 8, 14, 1, line}, {21, 8, 3, 1, line},
+		},
+		Eyes: []Block{{8, 2, 2, 2, eye}, {14, 2, 2, 2, eye}},
+	}
+}
+
+// BorderPostSmall is the same post on its line in three cells, for a window
+// without room for it.
+const BorderPostSmall = "▁▇▁"
+
+// clayPot is a flowerpot with a sprout, in a cream glaze. It stands for Claude
+// Code, and must not look like that tool's own mascot or logo.
 func clayPot() Art {
-	clay, rim, foot := Hex("#d97757"), Hex("#e8916f"), Hex("#b85d3f")
+	clay, rim, foot := Hex("#dcc6a4"), Hex("#efe2cb"), Hex("#b3966f")
 	leaf, shade, eye := Hex("#9dbb74"), Hex("#7d9a58"), Hex("#211f1c")
 	return Art{
 		Blocks: []Block{
@@ -46,9 +64,6 @@ func clayPot() Art {
 		Eyes: []Block{{8, 6, 2, 2, eye}, {14, 6, 2, 2, eye}},
 	}
 }
-
-// ClayPotSmall is the same pot in three cells, for a window without room for it.
-const ClayPotSmall = "▜█▛"
 
 func codexMascot() Art {
 	w, s := "#f3f5f4", "#c4cbc8"

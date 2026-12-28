@@ -232,7 +232,7 @@ func TestQuestions(t *testing.T) {
 	s.say("question")
 	s.wait("Which color should it be?", "(1 of 2)", "2 Mint", "Fresh")
 	time.Sleep(pause)
-	s.Type("2 shades of clay please")
+	s.Type("2 shades of sand please")
 	time.Sleep(100 * time.Millisecond)
 	if strings.Contains(s.Text(), "You answered") {
 		t.Fatal("a number at the start of a sentence was taken as the answer")
