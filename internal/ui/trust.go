@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -270,15 +271,37 @@ type agreedMsg struct {
 }
 
 // comeWith are the files that are new in a folder because of a change that the
-// person said yes to, with the scripts that they name.
-func comeWith(yes map[string]string, look func() ([]toolfiles.File, error)) []toolfiles.File {
+// person said yes to, with the scripts that they name. yes holds the paths in
+// the change, which begin at root. A tool can have another name for such a file,
+// when it starts in a folder below or when there are links. What else is new
+// there is still asked about.
+func comeWith(yes []string, root, dir string, look func() ([]toolfiles.File, error)) []toolfiles.File {
 	if len(yes) == 0 {
 		return nil
 	}
+	var files []os.FileInfo
+	for _, name := range yes {
+		if fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(name))); err == nil {
+			files = append(files, fi)
+		}
+	}
 	list, _ := look() // what can't be looked at now is asked about later
+	came, named := map[string]bool{}, map[string]bool{}
+	for _, f := range list {
+		file := filepath.Join(dir, filepath.FromSlash(f.Name))
+		fi, err := os.Stat(file)
+		if err != nil || !slices.ContainsFunc(files, func(c os.FileInfo) bool { return os.SameFile(c, fi) }) {
+			continue
+		}
+		came[f.Name] = true
+		if text, err := os.ReadFile(file); err == nil && len(f.Says) > 0 {
+			for _, s := range toolfiles.Scripts(f.Name, text) {
+				named[s] = true
+			}
+		}
+	}
 	return slices.DeleteFunc(list, func(f toolfiles.File) bool {
-		_, ok := yes[f.Name]
-		return !ok && len(f.Says) > 0
+		return !came[f.Name] && (len(f.Says) > 0 || !named[f.Name])
 	})
 }
 

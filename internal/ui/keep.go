@@ -13,6 +13,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
+	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
@@ -33,6 +34,8 @@ type keptMsg struct {
 	kept worktree.Kept
 	cut  string // see cutOffs, when there is an err
 	err  error
+	// agreed are the files that set up a tool and came with a yes.
+	agreed []toolfiles.File
 }
 
 // still reports whether an agent's copy counts from where it did when the
@@ -195,19 +198,21 @@ func (a *App) onChanges(m changesMsg) {
 				return nil
 			}
 			p.moving = true
+			dir, look := a.dir, a.newFiles(a.dir)
 			return a.errands.do(func() tea.Msg {
-				change := m.change
+				change, yes := m.change, toolNames(m.tools)
 				if c.value == "some" {
 					var err error
 					if change, err = change.Without(tools); err != nil {
-						return keptMsg{p, worktree.Kept{Tree: t}, "", err}
+						return keptMsg{p: p, kept: worktree.Kept{Tree: t}, err: err}
 					}
+					yes = nil
 				}
 				k, err := t.Keep(change)
 				if err != nil {
-					return keptMsg{p, k, cutOffs(t.Root, t.Root), err}
+					return keptMsg{p: p, kept: k, cut: cutOffs(t.Root, t.Root), err: err}
 				}
-				return keptMsg{p: p, kept: k}
+				return keptMsg{p: p, kept: k, agreed: comeWith(yes, t.Root, dir, look)}
 			})
 		},
 	})
@@ -273,7 +278,11 @@ func (a *App) onKept(m keptMsg) tea.Cmd {
 	p.moving = false
 	if m.err == nil {
 		p.tree = &m.kept.Tree
-		return a.moved(p, a.kept(m))
+		said := a.moved(p, a.kept(m))
+		if len(m.agreed) > 0 {
+			return tea.Batch(a.agree(false, a.dir, m.agreed, nil), said)
+		}
+		return said
 	}
 	next := onlyCopy(p, m.cut)
 	if _, clash := errors.AsType[*worktree.Conflict](m.err); clash && m.cut == "" {

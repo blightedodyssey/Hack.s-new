@@ -115,6 +115,8 @@ A project can bring files that make a tool run something by itself: hooks, serve
 
 When such a file is new or has changed, Potluck asks again: when you open the folder, before a tool starts, and before an agent gets your next message. Until you say yes, your message stays in the prompt.
 
+What you say yes to when you put an agent's work into your folder, or hand it to another agent, isn't asked about a second time.
+
 - It looks at `.claude`, `.mcp.json`, `.codex`, `.agents`, `.agent`, `.gemini`, `.vscode`, `.envrc` and `.husky`, in the folder and above it up to the top of the repository. `.mcp.json` counts in every folder above, because Claude Code takes it from there.
 - It follows a command to the scripts that it names, but not from one script to the next.
 - A file that comes while an agent works is only seen before your next message.

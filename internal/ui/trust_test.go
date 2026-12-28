@@ -171,3 +171,59 @@ func TestFilesThatCantBeRead(t *testing.T) {
 		t.Error("the next window doesn't ask")
 	}
 }
+
+// What the person puts into their folder with a yes is not asked about again
+// when they open it. What else is new there is.
+func TestAKeepCountsAsAYes(t *testing.T) {
+	const set = ".claude/settings.json"
+	for name, c := range map[string]struct {
+		key  string
+		here bool // the file is in the person's folder then
+	}{"with a yes": {"3", true}, "left out": {"2", false}} {
+		t.Run(name, func(t *testing.T) {
+			b := copies(t, 160, 50, 1)
+			b.trust = session.Trust{}
+			b.place(b.dir, "tools/a.sh", "echo 1")
+			b.place(b.panes[0].tree.Path, set, hook)
+			b.put(b.panes[0].tree.Path, "own", "x\n")
+			b.keys("ctrl+]", "k")
+			b.shows(set, "runs at Stop: tools/a.sh")
+			b.later(answer.Pause)
+			b.keys("end")
+			b.keys(c.key, "enter")
+			if b.dialog != nil {
+				t.Fatalf("still open: %q", b.dialog.title)
+			}
+			if b.has(set) != c.here || !b.has("own") {
+				t.Fatalf("the folder holds the settings: %v, the work: %v", b.has(set), b.has("own"))
+			}
+			if left, err := b.newFiles(b.dir)(); err != nil || len(left) != 0 {
+				t.Errorf("asked about again: %+v %v", left, err)
+			}
+			if got, _ := session.Trusted(b.dir); (len(got.Files) == 2) != c.here {
+				t.Errorf("remembered: %+v", got.Files)
+			}
+			b.place(b.dir, ".mcp.json", `{"mcpServers":{"a":{"command":"x"}}}`)
+			if left, _ := b.newFiles(b.dir)(); len(left) != 1 {
+				t.Errorf("not asked about: %+v", left)
+			}
+		})
+	}
+}
+
+// A yes to some files is none to others that are new at the same time.
+func TestOnlyWhatCameWithTheYes(t *testing.T) {
+	b := window(t, 120, 50, 1)
+	b.place(b.dir, "part/.claude/settings.json", hook)
+	b.place(b.dir, "part/tools/a.sh", "echo 1")
+	b.place(b.dir, "part/.mcp.json", `{"mcpServers":{"a":{"command":"./b.sh"}}}`)
+	b.place(b.dir, "part/b.sh", "echo 2")
+	dir := filepath.Join(b.dir, "part")
+	var got []string
+	for _, f := range comeWith([]string{"part/.claude/settings.json"}, b.dir, dir, b.newFiles(dir)) {
+		got = append(got, f.Name)
+	}
+	if want := []string{".claude/settings.json", "tools/a.sh"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, not %q", got, want)
+	}
+}
