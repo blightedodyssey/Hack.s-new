@@ -3,7 +3,7 @@
 Border-line starts the official tools and draws them. It does no agent work itself: no prompts of its own, no model calls, no tokens.
 
 ```
-cmd/borderline                 commands, start and end of the window
+cmd/borderline              commands, start and end of the window
 internal/ui                 the window: tiles, prompt, actions
 internal/agents             the list of agents: names, commands, rules, adapters
 internal/provider/claude    Claude Code: JSON lines on stdin and stdout
