@@ -240,8 +240,9 @@ func (r repo) outAgain(t Tree, ends []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	know := reader{repo: r}
 	for id := range strings.FieldsSeq(out) {
-		left, err := r.diff(id+"^", id)
+		left, err := r.diff(id, id+"^")
 		if err != nil {
 			return nil, err
 		}
@@ -250,7 +251,11 @@ func (r repo) outAgain(t Tree, ends []string) ([]string, error) {
 			return nil, err
 		}
 		for _, d := range left {
-			if !slices.ContainsFunc(since, func(s delta) bool { return s.path == d.path }) {
+			back := slices.ContainsFunc(since, func(s delta) bool { return s.path == d.path && know.contains(s, d) })
+			if know.err != nil {
+				return nil, know.err
+			}
+			if !back {
 				return r.only(ends, []string{t.First})
 			}
 		}

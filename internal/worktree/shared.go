@@ -303,6 +303,24 @@ func (r *reader) within(d, x delta) bool {
 	return false
 }
 
+// contains reports whether a change to a file has all of another one to the same
+// version of it.
+func (r *reader) contains(x, d delta) bool {
+	if r.within(d, x) {
+		return true
+	}
+	if !r.lined(d) || !r.lined(x) {
+		return false
+	}
+	has := r.edits(x)
+	for at, text := range r.edits(d) {
+		if now, ok := has[at]; !ok || now != text {
+			return false
+		}
+	}
+	return true
+}
+
 // lined reports whether a change can be told line by line.
 func (r *reader) lined(d delta) bool {
 	return lined(d) && (d.oldID == d.newID || len(r.edits(d)) > 0)

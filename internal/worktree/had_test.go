@@ -462,3 +462,31 @@ func TestGiveWithALineOfBoth(t *testing.T) {
 		t.Errorf("a line is gone: %q", now)
 	}
 }
+
+// An undo has taken work out of the project that one agent now only has in a
+// commit. The next keep in the same file does not bring it back.
+func TestOnlyInACommitAfterAnUndo(t *testing.T) {
+	t.Parallel()
+	root := project(t, "x", toNine)
+	a, b, c := create(t, root, "a"), create(t, root, "b"), create(t, root, "c")
+	line(t, b.Path, "x", "1", "one")
+	commitAll(t, b.Path)
+	give(t, a, b)
+	a = keep(t, a)
+	line(t, b.Path, "x", "9", "nine")
+	b = keep(t, b)
+	line(t, b.Path, "x", "one", "1")
+	a = undo(t, a, b, c)
+	line(t, c.Path, "x", "5", "five")
+	give(t, b, c)
+	keep(t, c)
+	if l := b.Loss(); l.Commits != 1 {
+		t.Errorf("the only place with that work would be lost: %v", l)
+	}
+	// Now it is back.
+	line(t, b.Path, "x", "1", "one")
+	keep(t, b)
+	if l := b.Loss(); l.Any() {
+		t.Errorf("%v would be lost", l)
+	}
+}

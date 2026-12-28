@@ -2592,9 +2592,9 @@ func TestStopBeforeTheMessageArrives(t *testing.T) {
 func TestRestartBeforeTheMessageArrives(t *testing.T) {
 	b := window(t, 160, 40, 2)
 	p, old := b.panes[0], b.agent(0)
-	p.gift = &gift{name: "ChatGPT", label: "ChatGPT's work", change: worktree.Change{Files: []string{"M a.go"}, Patch: []byte("+x")}}
+	p.gift = &gift{name: "ChatGPT", label: "ChatGPT's work", change: worktree.Work{Change: worktree.Change{Files: []string{"M a.go"}, Patch: []byte("+x")}}}
 	p.tree = &worktree.Tree{Root: "/nowhere", Path: "/nowhere/copy"}
-	b.putIn = func(string, worktree.Change) error { t.Error("the files were put into the copy"); return nil }
+	b.putIn = func(worktree.Tree, worktree.Work) error { t.Error("the files were put into the copy"); return nil }
 	b.write("go on")
 	_, sending := b.App.Update(press("enter"))
 	b.App.Update(press("ctrl+]"))
