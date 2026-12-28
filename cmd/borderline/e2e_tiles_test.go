@@ -66,8 +66,8 @@ func TestAnyTool(t *testing.T) {
 	s.wait("You said: first tea")
 	s.pick("OpenCode", "In a new tile")
 	s.wait("OpenCode 2 ›")
-	s.never("doesn't get") // one box is enough for all of its tiles
 	until(t, "the second one to start", func() bool { return strings.Count(w.sent("opencode.args"), "\n") == 2 })
+	s.never("Before you go on") // one box is enough for all of its tiles, then the last line says it
 	s.say("second tea")
 	s.wait("You said: second tea")
 	s.leader("3")
