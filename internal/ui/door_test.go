@@ -216,6 +216,12 @@ func TestPauseBeginsWhenThePersonComes(t *testing.T) {
 	b.shows("only just appeared")
 	b.later(time.Minute)
 	b.keys("enter")
+	if did := b.agent(1).told(); did != "" {
+		t.Fatalf("an answer from before the pause was over told the agent %q", did)
+	}
+	b.keys("backspace")
+	b.write("y")
+	b.keys("enter")
 	if did := b.agent(1).told(); !strings.HasPrefix(did, "approve") {
 		t.Fatalf("the agent was told %q", did)
 	}
