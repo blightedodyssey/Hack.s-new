@@ -26,6 +26,8 @@ type changesMsg struct {
 	missing []string   // of its files, in the person's folder
 	cut     string     // see cutOffs
 	tools   []toolFile // which of the missing ones need a yes of their own
+	first   []byte     // the patch of these
+	patch   []byte     // and that of the rest
 	err     error
 }
 
@@ -119,6 +121,13 @@ func (a *App) keep(p *pane) tea.Cmd {
 			m.missing = t.Missing(m.change.Files)
 			m.tools, m.err = toolFiles(m.change, t.Root, sub)
 		}
+		if m.patch = m.change.Patch; m.err == nil && len(m.tools) > 0 {
+			if m.first, m.err = linesOf(m.change, m.tools); m.err == nil {
+				var rest worktree.Change
+				rest, m.err = m.change.Without(toolNames(m.tools))
+				m.patch = rest.Patch
+			}
+		}
 		return m
 	})
 }
@@ -190,12 +199,17 @@ func (a *App) onChanges(m changesMsg) {
 	if len(tools) > 0 {
 		all.label += ", also what sets up a tool"
 	}
+	items = append(items, all)
+	if tooLong(m.first) && len(tools) > 0 {
+		items = items[:len(items)-1]
+		stays = append(stays, "What sets up a tool is too long to be shown here, so Potluck can't put it there. Copy it yourself after you have read it.")
+	}
 	a.found(m.d, dialog{
 		body: a.listed(listing{
 			cut: m.cut, files: m.missing, already: len(m.change.Files) - len(m.missing),
-			tools: m.tools, notes: stays, color: a.theme.Warn, patch: m.change.Patch, path: t.Path,
+			tools: m.tools, notes: stays, color: a.theme.Warn, first: m.first, patch: m.patch, path: t.Path,
 		}),
-		items: append(items, all),
+		items: items,
 		pick: func(c choice) tea.Cmd {
 			if c.value == "" || !a.still(p, t) {
 				return nil
@@ -230,6 +244,7 @@ type listing struct {
 	tools   []toolFile // which of them set up a tool
 	notes   []string   // what else there is to know
 	color   color.Color
+	first   []byte // the patch of what sets up a tool, for a yes that needs all of it
 	patch   []byte
 	path    string // where all of it can be read
 }
@@ -276,7 +291,9 @@ func (a *App) listed(l listing) func(w int) []canvas.Line {
 			out = append(out, wrap(canvas.Line{{Text: n, Style: canvas.Style{Fg: l.color}}}, w, 0)...)
 		}
 		out = append(out, nil)
-		return append(out, patchRows(string(l.patch), w, maxPatch, "The files are in "+textsafe.Line(config.Short(l.path))+".", pal)...)
+		rest := "The files are in " + textsafe.Line(config.Short(l.path)) + "."
+		out = append(out, toolRows(l.first, w, rest, pal)...)
+		return append(out, patchRows(string(l.patch), w, maxPatch, rest, pal)...)
 	}
 }
 

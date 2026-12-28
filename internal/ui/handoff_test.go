@@ -313,6 +313,67 @@ func TestToolFilesOnTheWayIntoTheFolder(t *testing.T) {
 	}
 }
 
+// A yes needs to have seen what these files say. Neither the project's own words
+// about its files nor their length can get around that.
+func TestToolFilesAreShown(t *testing.T) {
+	begin := func(t *testing.T, script string) *bench {
+		b := copies(t, 160, 50, 2)
+		at := b.panes[0].tree.Path
+		if err := os.Mkdir(filepath.Join(at, ".claude"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b.put(at, ".claude/settings.json", runsIt)
+		b.put(at, ".gitattributes", "run.sh -diff\n.claude/** binary\n")
+		b.put(at, "run.sh", script)
+		return b
+	}
+	t.Run("as they are", func(t *testing.T) {
+		b := begin(t, "echo all of it\n")
+		b.keys("ctrl+]", "k")
+		b.shows("+echo all of it", `"command":"sh run.sh"`)
+		b.keys("esc")
+		b.hand(0, "1")
+		b.shows("+echo all of it", `"command":"sh run.sh"`)
+	})
+	t.Run("too long", func(t *testing.T) {
+		b := begin(t, strings.Repeat("#\n", maxPatch)+"echo the end\n")
+		b.keys("ctrl+]", "k")
+		b.shows("too long to be shown", "without what sets up a tool")
+		b.hides("also what sets up a tool")
+		b.later(answer.Pause)
+		b.keys("3", "enter")
+		if b.has("run.sh") {
+			t.Error("it is in the folder")
+		}
+		b.keys("esc")
+		b.hand(0, "1")
+		b.later(answer.Pause)
+		for range 200 {
+			b.do(tea.KeyPressMsg{Code: tea.KeyPgDown})
+		}
+		b.shows("too long to be shown", "Leave these 2 files out")
+		b.hides("too.")
+		b.keys("2", "enter")
+		b.write("go")
+		b.keys("enter")
+		if _, err := os.Stat(filepath.Join(b.panes[1].tree.Path, "run.sh")); err == nil {
+			t.Error("it was handed over")
+		}
+	})
+	t.Run("wide lines", func(t *testing.T) {
+		b := begin(t, strings.Repeat(strings.Repeat("# ", 40)+"\n", maxPatch/3)+"echo the end\n")
+		b.do(tea.WindowSizeMsg{Width: 60, Height: 40})
+		b.keys("ctrl+]", "k")
+		for range 200 {
+			b.do(tea.KeyPressMsg{Code: tea.KeyPgDown})
+			if strings.Contains(b.screen(), "+echo the end") {
+				return
+			}
+		}
+		t.Error("its last line never showed")
+	})
+}
+
 // An undo can bring one back as it was before, so its box says so too.
 func TestToolFilesThatAnUndoBringsBack(t *testing.T) {
 	b := copies(t, 160, 50, 1)

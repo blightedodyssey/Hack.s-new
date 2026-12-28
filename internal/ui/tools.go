@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -301,6 +302,21 @@ func linesOf(c worktree.Change, files []toolFile) ([]byte, error) {
 	}
 	c, err := c.Only(toolNames(files))
 	return c.Patch, err
+}
+
+// tooLong reports whether that is more than a dialog can show. Nobody can say yes to
+// what they have not seen.
+func tooLong(patch []byte) bool {
+	return len(patch) > 100_000 || bytes.Count(patch, []byte("\n")) > maxPatch
+}
+
+// toolRows shows such a patch, all of it unless it is too long.
+func toolRows(patch []byte, w int, rest string, p palette) []canvas.Line {
+	limit := maxPatch
+	if !tooLong(patch) {
+		limit = math.MaxInt
+	}
+	return patchRows(string(patch), w, limit, rest, p)
 }
 
 // onlyAsked is for changes to the person's folder: what sets up a tool there now

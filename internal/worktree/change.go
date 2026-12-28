@@ -144,11 +144,15 @@ func (c *Change) list(r repo) (err error) {
 	return err
 }
 
-// read fills in the patch.
+// read fills in the patch. A .gitattributes in the project can say that git shall
+// not show what is in a file. The person decides by this patch, so git reads it in
+// a place that has none.
 func (c *Change) read(r repo) error {
 	if c.Empty() {
 		return nil
 	}
+	r.dir = r.common
+	r = r.with("GIT_DIR="+r.common, "GIT_WORK_TREE="+r.common, "GIT_INDEX_FILE="+filepath.Join(r.common, "no-index"))
 	patch, err := r.ask("diff-tree", "-r", "-p", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color",
 		"--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0", "--ignore-submodules=all", c.From, c.To)
 	c.Patch = []byte(patch)
