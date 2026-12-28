@@ -371,7 +371,7 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 		}
 		s.Press("enter") // the person can still say yes
 		s.wait("Let Claude work directly in your folder?")
-		s.Press("2", "enter")
+		s.answer("2")
 		s.wait("Claude works directly in ~/code/my-app")
 		s.quit()
 	})

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -109,11 +108,34 @@ func TestVersions(t *testing.T) {
 		if want.Version != version {
 			continue
 		}
+		used := map[string]bool{}
+		fields(reflect.ValueOf(want), used)
 		for _, kind := range []any{Session{}, Tile{}, Entry{}, worktree.Tree{}} {
 			for _, f := range reflect.VisibleFields(reflect.TypeOf(kind)) {
-				if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != "-" && !strings.Contains(string(b), strconv.Quote(name)+": ") {
-					t.Errorf("%T.%s is new. It needs another version, and a session of that here", kind, f.Name)
+				if name := fmt.Sprintf("%T.%s", kind, f.Name); f.Tag.Get("json") != "-" && !used[name] {
+					t.Errorf("%s is new. It needs another version, and a session of that here", name)
 				}
+			}
+		}
+	}
+}
+
+// fields notes which fields of the structs in v hold something.
+func fields(v reflect.Value, used map[string]bool) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			fields(v.Elem(), used)
+		}
+	case reflect.Slice:
+		for i := range v.Len() {
+			fields(v.Index(i), used)
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if f := v.Field(i); !f.IsZero() {
+				used[v.Type().String()+"."+v.Type().Field(i).Name] = true
+				fields(f, used)
 			}
 		}
 	}

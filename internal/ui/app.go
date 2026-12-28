@@ -24,6 +24,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/theme"
+	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
 // Options open a window.
@@ -57,8 +58,10 @@ type App struct {
 	edit    editor
 	begun   time.Time        // when the text in the prompt was begun
 	replyTo *ask             // what that text answers, or nil for a message
+	oldText bool             // that text is from before the session was opened again
 	clock   func() time.Time // for what tests have to set
 	after   func(time.Duration, func() tea.Msg) tea.Cmd
+	putIn   func(dir string, c worktree.Change) error
 	ctrlC   time.Time
 	dialog  *dialog
 	flashed time.Time
@@ -98,7 +101,7 @@ type (
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
-	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after}
+	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Put}
 	var removed []string
 	a.env, removed = agents.Env(o.Config.UseAPIKeys)
 	if len(removed) > 0 {
@@ -165,6 +168,7 @@ func (a *App) restore() {
 		}
 	}
 	a.edit.Set(a.sess.Draft)
+	a.oldText = a.sess.Draft != ""
 	for _, p := range a.panes {
 		a.unqueue(p)
 	}

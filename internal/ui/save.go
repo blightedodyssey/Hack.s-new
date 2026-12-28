@@ -253,8 +253,15 @@ func (a *App) settle(m tea.Msg) []string {
 		m.p.tree = &m.at.tree
 	case notGivenMsg:
 		a.onNotGiven(m)
+		if m.err != nil {
+			return []string{m.said()}
+		}
 	case noteMsg:
-		m.p.say(m.text)
+		if m.bad {
+			m.p.fail(m.text)
+		} else {
+			m.p.say(m.text)
+		}
 	}
 	return nil
 }

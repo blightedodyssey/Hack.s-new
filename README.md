@@ -34,7 +34,7 @@ go build -o ~/.local/bin/harness ./cmd/harness
 harness setup
 ```
 
-`setup` first shows what is there and what is missing. Then it asks, one question after the other: to sign in to Claude and ChatGPT, to add a menu entry and a shortcut to Omarchy, and to make a settings file. It shows both edits of your Omarchy files first and keeps a backup of each. What is there already it skips, so you can run it again at any time. `harness setup --undo` takes the menu entry and the shortcut out again.
+`setup` first shows what is there and what is missing. Then it asks, one question after the other: to sign in to Claude and ChatGPT, to add a menu entry and a shortcut to Omarchy, and to make a settings file. It shows each edit of your Omarchy files before it makes it, and keeps a backup. What is there already it skips, so you can run it again at any time. `harness setup --undo` takes the menu entry and the shortcut out again.
 
 If something does not work, `harness status` shows the same check, with what to do about it. It names none of your projects, so you can show it to someone who helps you.
 

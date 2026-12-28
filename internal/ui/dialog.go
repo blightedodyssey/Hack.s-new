@@ -76,10 +76,11 @@ func (a *App) found(d *dialog, say dialog) {
 	d.body, d.items, d.pick, d.from = say.body, say.items, say.pick, a.clock().Add(answer.Pause)
 }
 
-// write takes what is typed or pasted into a dialog without find.
-func (d *dialog) write(s string) {
+// write takes what is typed or pasted into a dialog without find. A number that
+// comes too early for a choice belongs to a sentence the person was typing.
+func (d *dialog) write(s string, now time.Time) {
 	n := len(chars(s))
-	if i := answer.Pick(s, len(d.items), false); i != nil && d.typed == 0 {
+	if i := answer.Pick(s, len(d.items), false); i != nil && d.typed == 0 && !now.Before(d.from) {
 		d.typed, d.was, d.sel = n, d.sel, i[0]
 		return
 	}
@@ -166,10 +167,12 @@ func (a *App) dialogKey(k tea.KeyPressMsg) tea.Cmd {
 		d.scroll -= page
 	case "enter":
 		switch {
-		case d.sentence && d.cancel != nil:
-			a.flash("A question is open. Press an arrow to choose.")
 		case d.sentence:
-			a.flash("A question is open. Press Esc to go back to your text.")
+			back := ", or Esc to go back to your text."
+			if d.cancel != nil {
+				back = "."
+			}
+			a.flash("A question is open. Press an arrow to choose" + back)
 		case len(d.items) == 0 && d.find == nil:
 			if !d.late || !d.from.IsZero() {
 				a.dialog = nil
@@ -191,7 +194,7 @@ func (a *App) dialogKey(k tea.KeyPressMsg) tea.Cmd {
 				a.dialog = nil
 			}
 		case k.Text != "":
-			d.write(k.Text)
+			d.write(k.Text, a.clock())
 		}
 	}
 	return nil

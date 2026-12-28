@@ -42,6 +42,15 @@ func (a *App) submit() tea.Cmd {
 		a.flash("This was typed as an answer. Press Enter again to send it as a message.")
 		return nil
 	}
+	if a.oldText && text != "" {
+		a.oldText = false
+		to := p.Name
+		if a.all {
+			to = "all"
+		}
+		a.flash("This was in the prompt when the window closed. Press Enter again to send it to " + to + ".")
+		return nil
+	}
 	if a.all {
 		return a.submitAll(text)
 	}

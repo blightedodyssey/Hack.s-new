@@ -256,10 +256,13 @@ func (a *App) promptKey(p *pane, name string, k tea.KeyPressMsg) tea.Cmd {
 	before := a.edit.Empty()
 	a.edit.Key(k)
 	if before && !a.edit.Empty() {
-		a.begun, a.replyTo = a.clock(), a.asking()
+		a.begins(a.asking())
 	}
 	return nil
 }
+
+// begins notes that text comes into the empty prompt, and what it answers.
+func (a *App) begins(k *ask) { a.begun, a.replyTo, a.oldText = a.clock(), k, false }
 
 func (a *App) scroll(p *pane, n int) {
 	if k := p.ask(); k != nil && !p.cli && (k.more > 0 || k.scroll > 0) {
@@ -281,7 +284,7 @@ func (a *App) paste(m tea.PasteMsg) tea.Cmd {
 			d.text.Insert(strings.TrimSpace(m.Content))
 			d.items, d.sel = d.find(d.text.String()), 0
 		} else {
-			d.write(m.Content)
+			d.write(m.Content, a.clock())
 		}
 		return nil
 	}
@@ -295,7 +298,7 @@ func (a *App) paste(m tea.PasteMsg) tea.Cmd {
 		return nil
 	}
 	if a.edit.Empty() {
-		a.begun, a.replyTo = a.clock(), a.asking()
+		a.begins(a.asking())
 	}
 	a.edit.Insert(m.Content)
 	a.syncSecret()

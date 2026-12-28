@@ -642,7 +642,7 @@ func (a *App) unqueue(p *pane) {
 	all := strings.Join(text, "\n\n")
 	if a.pane() == p && !a.all && a.edit.Empty() && !a.edit.secret {
 		a.edit.Set(all)
-		a.begun, a.replyTo = a.clock(), nil
+		a.begins(nil)
 		a.flash("Your waiting message is back in the prompt.")
 		return
 	}
@@ -696,7 +696,7 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 		if now.stopped() {
 			return notGivenMsg{p, now, m, false, nil}
 		}
-		placed, why, err := g.place(to)
+		placed, why, err := g.place(to, a.putIn)
 		if err != nil || !now.finish() {
 			return notGivenMsg{p, now, m, placed, err}
 		}
@@ -738,10 +738,15 @@ type notGivenMsg struct {
 	err    error
 }
 
+func (m notGivenMsg) said() string {
+	return m.p.Name + " did not get your message: " + m.err.Error()
+}
+
 func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 	p := m.p
 	if m.err != nil {
-		p.fail(p.Name + " did not get this: " + m.err.Error())
+		p.fail(m.said())
+		a.tell(p, true, "needs you", "It did not get your message")
 	} else {
 		p.say("Stopped before " + p.Name + " got this.")
 	}
@@ -750,8 +755,11 @@ func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 	}
 	p.queue = append([]message{m.m}, p.queue...)
 	a.unqueue(p)
-	if p.giving == m.now && p.state == working {
-		p.state = ready
+	if p.giving == m.now {
+		p.giving = nil // there is nothing left to stop
+		if p.state == working {
+			p.state = ready
+		}
 	}
 	a.save()
 	return a.count(p)

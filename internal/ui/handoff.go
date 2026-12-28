@@ -108,7 +108,7 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 			g.label += ", " + plural(len(g.change.Files), "file")
 		}
 		if cli {
-			if m.placed, m.why, m.err = g.place(dst); m.err != nil {
+			if m.placed, m.why, m.err = g.place(dst, a.putIn); m.err != nil {
 				return m
 			}
 			m.text = g.words(m.placed)
@@ -121,14 +121,14 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 // place puts the files into another agent's copy. When they are not there
 // afterwards it says why. An error means that only some of them are, so the
 // other agent must not go on.
-func (g *gift) place(to *worktree.Tree) (placed bool, why string, err error) {
+func (g *gift) place(to *worktree.Tree, put func(dir string, c worktree.Change) error) (placed bool, why string, err error) {
 	switch {
 	case g.change.Empty():
 		return false, "", nil
 	case to == nil:
 		return false, "it has no copy to put them into now", nil
 	}
-	return g.came(worktree.Put(to.Path, g.change))
+	return g.came(put(to.Path, g.change))
 }
 
 func (g *gift) came(err error) (placed bool, why string, _ error) {

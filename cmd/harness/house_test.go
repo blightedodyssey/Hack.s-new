@@ -37,6 +37,11 @@ func TestCleanForgetsOnlyEmptySessions(t *testing.T) {
 	}
 	save("empty", session.Tile{})
 	save("talked", session.Tile{ID: "abc"})
+	unsent := save("holds an unsent message", session.Tile{})
+	unsent.Draft = "half a sentence"
+	if err := unsent.Save(); err != nil {
+		t.Fatal(err)
+	}
 	busy := save("written to", session.Tile{})
 	past := time.Now().Add(-time.Hour)
 	for _, s := range saved {

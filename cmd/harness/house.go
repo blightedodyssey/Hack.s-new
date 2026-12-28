@@ -83,7 +83,7 @@ func clean(stdin io.Reader, out io.Writer) error {
 			found++
 			say(out, "Ended what an agent had left running: the session %s in %s\n", s.ID, config.Short(s.Dir))
 		}
-		empty := true
+		empty := s.Draft == ""
 		for _, t := range s.Tiles {
 			empty = empty && t.Empty()
 			about := block(textsafe.Line(fmt.Sprintf("%s, from %s, in %s", t.Provider, s.Updated.Format("2 Jan 15:04"), config.Short(s.Dir))))

@@ -648,7 +648,7 @@ func TestStartsAgainForATool(t *testing.T) {
 // A dialog can open while the person is typing. Like an approval, it is only
 // answered with Enter, and not by a sentence that was meant for the prompt.
 func TestDialogsAreAnsweredWithEnter(t *testing.T) {
-	const stay = "Press Esc to go back to your text"
+	const stay = "or Esc to go back to your text"
 	b := window(t, 120, 40, 1)
 	open := func() { b.keys("ctrl+]"); b.write("o"); b.shows("Let Claude work without asking you?") }
 	still := func(marked string) {
@@ -825,12 +825,12 @@ func TestChoicesThatComeLate(t *testing.T) {
 		d := begin()
 		b.write("also fix 2 tests")
 		b.keys("enter")
-		b.shows("A question is open. Press Esc to go back to your text.")
+		b.shows("A question is open. Press an arrow to choose, or Esc to go back to your text.")
 		b.do(git(d))
 		b.later(time.Hour)
 		b.keys("enter")
 		open()
-		b.shows("› 1 ", choice, "A question is open. Press Esc to go back to your text.")
+		b.shows("› 1 ", choice, "A question is open. Press an arrow to choose, or Esc to go back to your text.")
 		b.keys("esc")
 
 		// Closed, it stays closed, and the prompt is as it was.
@@ -845,8 +845,11 @@ func TestChoicesThatComeLate(t *testing.T) {
 		}
 		b.keys("ctrl+c")
 
+		// A number that comes at once marks nothing. An arrow does.
 		b.do(git(begin()))
 		b.write("2")
+		b.shows("› 1 ", choice)
+		b.keys("down")
 		b.shows("› " + choice)
 		b.later(answer.Pause - 1)
 		b.keys("enter")
@@ -2065,14 +2068,18 @@ func TestEnterMakesThePromisedCopy(t *testing.T) {
 	b.keys("enter")
 	is(held, why)
 	b.shows("Let ChatGPT work directly in your folder?", "The copy could not be made: git is not installed")
+	b.later(answer.Pause)
 	b.keys("enter") // the first choice is the no
 	is(held, why)
-	b.keys("enter", "down", "enter")
+	b.keys("enter", "down")
+	b.later(answer.Pause)
+	b.keys("enter")
 	is(starts, "")
 
 	wait()
 	b.do(copiesMsg{panes: b.panes[1:], had: true, err: worktree.ErrNoCommit})
 	is(held, "It had a copy before.")
+	b.later(answer.Pause)
 	b.keys("down", "enter")
 	is(starts, "")
 }
@@ -2107,6 +2114,47 @@ func TestASentenceIsNoYesToWorkingInTheFolder(t *testing.T) {
 	if got := b.edit.String(); got != "delete the old tests" {
 		t.Errorf("Up brings %q", got)
 	}
+
+	// A number is a yes only once the person can have seen what it is for.
+	for name, before := range map[string]func(b *bench){
+		"in a sentence":     func(b *bench) { b.write("fix only the first ") },
+		"for another tile":  func(b *bench) { b.keys("ctrl+]") },
+		"with nothing else": func(*bench) {},
+	} {
+		b := window(t, 200, 50, 2)
+		p := b.panes[0]
+		p.sess, p.state, p.command, p.why = nil, waiting, "/nowhere/tool", "git was not there" // so they pressed Enter
+		before(b)
+		b.do(copiesMsg{panes: b.panes[:1], err: errors.New("disk full")})
+		b.shows("Let Claude work directly in your folder?")
+		b.write("2")
+		b.later(time.Second)
+		b.keys("enter")
+		if p.state != held || b.dialog == nil {
+			t.Errorf("%s: 2 and Enter started it, state %d", name, p.state)
+		}
+		b.keys("backspace")
+		b.write("2")
+		b.keys("enter")
+		if p.state != missing { // it was started, and there is no such tool
+			t.Errorf("%s: a yes does nothing, state %d", name, p.state)
+		}
+	}
+}
+
+// A box that opens by itself does not take the place of one the person reads.
+func TestOneBoxAtATime(t *testing.T) {
+	b := window(t, 200, 50, 2)
+	p := b.panes[0]
+	p.sess, p.state, p.command, p.why = nil, waiting, "/nowhere/tool", "git was not there"
+	b.keys("ctrl+]", "?")
+	help := b.dialog
+	b.do(copiesMsg{panes: b.panes[:1], err: errors.New("disk full")})
+	if b.dialog != help || p.state != held {
+		t.Errorf("another box is open, or state %d", p.state)
+	}
+	b.keys("esc", "enter") // and Enter in the tile asks
+	b.shows("Let Claude work directly in your folder?")
 }
 
 // A tool that says that it can't work can still run. It ends before another
@@ -2187,6 +2235,39 @@ func TestStopBeforeTheMessageArrives(t *testing.T) {
 	if !strings.HasSuffix(tool.told(), "interrupt") {
 		t.Errorf("told %q", tool.told())
 	}
+
+	// The stop comes while the files are being put into the copy, or something
+	// goes wrong there. The agent hears nothing of it, and later stops reach it.
+	for name, c := range map[string]struct {
+		stop bool
+		err  error
+		says string
+	}{
+		"stopped": {true, nil, "ChatGPT's files are in Claude's copy already."},
+		"failed":  {false, worktree.Halfway{Err: errors.New("the disk is gone")}, "Claude did not get your message: putting ChatGPT's files into its copy"},
+	} {
+		b := window(t, 160, 40, 2)
+		p, tool := b.panes[0], b.agent(0)
+		p.gift = &gift{name: "ChatGPT", label: "ChatGPT's work", change: worktree.Change{Files: []string{"M a.go"}, Patch: []byte("+x")}}
+		p.tree = &worktree.Tree{Root: "/nowhere", Path: "/nowhere/copy"}
+		b.putIn = func(string, worktree.Change) error {
+			if c.stop {
+				p.giving.stop()
+			}
+			return c.err
+		}
+		b.write("go on")
+		b.keys("enter")
+		b.shows(c.says)
+		if got := tool.told(); got != "" || p.state != ready || p.gift == nil || b.edit.String() != "go on" {
+			t.Errorf("%s: told %q, state %d, gift %v, prompt %q", name, got, p.state, p.gift, b.edit.String())
+		}
+		p.gift = nil
+		b.keys("enter", "esc")
+		if got := tool.told(); got != "send go on\ninterrupt" {
+			t.Errorf("%s: then told %q", name, got)
+		}
+	}
 }
 
 // The person hears why another agent did not get the files, and an agent whose
@@ -2229,9 +2310,13 @@ func TestWhatBecameOfHandedOverFiles(t *testing.T) {
 
 	b.write("one more")
 	b.do(notGivenMsg{p: p, m: message{shown: "x", text: "again", gift: work}, err: errors.New("half of it")})
-	says("Claude did not get this: half of it")
+	says("Claude did not get your message: half of it")
 	if p.gift != work {
 		t.Error("the work does not wait for the next message")
+	}
+	// After the window has closed, it is said in the terminal.
+	if got := b.settle(notGivenMsg{p: p, m: message{gift: work}, err: errors.New("half of it")}); !slices.Equal(got, []string{"Claude did not get your message: half of it"}) {
+		t.Errorf("at the end it says %q", got)
 	}
 }
 
@@ -2278,9 +2363,38 @@ func TestUnsentWordsAreSaved(t *testing.T) {
 	if got := b.edit.String(); got != "two" {
 		t.Errorf("Up brings %q", got)
 	}
-	// Once the person has gone on, it is no longer waiting.
-	b.panes[0].sess, b.panes[0].state = &puppet{}, ready
+	// Once the person has gone on, it is no longer waiting. What was in the
+	// prompt can have been for another agent, or an answer. So they hear first
+	// where it goes now.
+	tool := &puppet{}
+	b = again()
+	b.panes[0].sess, b.panes[0].state = tool, ready
+	b.keys("ctrl+c")
+	b.write("other words")
 	b.keys("enter")
+	if got := tool.told(); got != "send other words" {
+		t.Errorf("told %q", got)
+	}
+	b.keys("ctrl+c")
+	b.event(0, provider.TurnEnded{})
+	b.write("two")
+	tool, b = &puppet{}, again()
+	b.panes[0].sess, b.panes[0].state = tool, ready
+	b.keys("enter")
+	b.shows("This was in the prompt when the window closed. Press Enter again to send it to Claude.")
+	if got := tool.told(); got != "" {
+		t.Fatalf("told %q", got)
+	}
+	b.keys("enter")
+	if got := tool.told(); got != "send two" {
+		t.Errorf("told %q", got)
+	}
+	b.event(0, provider.TurnEnded{})
+	b.write("new")
+	b.keys("enter")
+	if got := tool.told(); got != "send two\nsend new" {
+		t.Errorf("told %q", got)
+	}
 	if x := b.snapshot(); len(x.Tiles[0].Waiting) != 0 || x.Draft != "" {
 		t.Errorf("still kept: %q %q", x.Tiles[0].Waiting, x.Draft)
 	}
@@ -2289,6 +2403,17 @@ func TestUnsentWordsAreSaved(t *testing.T) {
 	b.write("hunter2")
 	if x := b.snapshot(); x.Draft != "" {
 		t.Errorf("saved %q", x.Draft)
+	}
+	// A session that holds nothing else is kept too.
+	for text, want := range map[string]string{"": "", "only this": "only this"} {
+		b := window(t, 120, 40, 1)
+		b.panes[0].sess.(*puppet).id = ""
+		b.write(text)
+		b.Close()
+		s, err := session.Load(b.sess.ID)
+		if want == "" && !errors.Is(err, os.ErrNotExist) || want != "" && (err != nil || s.Draft != want) {
+			t.Errorf("after closing with %q in the prompt: %+v, %v", text, s, err)
+		}
 	}
 }
 

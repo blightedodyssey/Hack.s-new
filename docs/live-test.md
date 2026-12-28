@@ -20,7 +20,7 @@ It starts with what is known to be missing or weak. Then come installing, a test
 - Nothing mentions what an agent put into `git stash`. It is in your own `git stash list`.
 - Commits that an agent replaced itself, by amending or with a rebase, are not noticed when its copy is deleted.
 - What an agent puts into a submodule is named, but stays in the copy.
-- Saved sessions are only removed when you delete their files.
+- Saved sessions in which something was said or written are only removed when you delete their files.
 
 **Weak spots**
 

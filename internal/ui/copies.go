@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
@@ -276,6 +277,7 @@ func (a *App) hold(p *pane, why string, ask bool) {
 			}
 			return a.startHere(p)
 		},
+		from: a.clock().Add(answer.Pause), // nobody asked for this box, so they may be typing
 	})
 }
 
