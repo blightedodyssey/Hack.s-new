@@ -247,7 +247,16 @@ func TestRealOrchestratorOnChatGPT(t *testing.T) {
 	s.wait("harness sent this back:")
 	s.wait("Start 2 threads?", "1. Say one", "2. Say two")
 	s.answer("y")
-	s.wait("t1 “Say one” is done", "t2 “Say two” is done")
+	// One report comes after the other, and the first can be out of sight by then.
+	seen := map[string]bool{}
+	until(t, "both reports", func() bool {
+		for _, report := range []string{"t1 “Say one” is done", "t2 “Say two” is done"} {
+			if strings.Contains(s.Text(), report) {
+				seen[report] = true
+			}
+		}
+		return len(seen) == 2
+	})
 	s.quit()
 	w.noneLeft()
 }
