@@ -86,10 +86,10 @@ func TestSaveAndLoad(t *testing.T) {
 	}
 }
 
-// A session that was saved by an earlier Potluck opens with all it holds. The
-// files stay as they are when the format changes, and the new version gets one.
-// They say potluck where they once had the old name of the program. Nothing looks
-// for sessions under that.
+// A session that was saved by an earlier Border-line opens with all it holds.
+// The files stay as they are when the format changes, and the new version gets
+// one. They say borderline where they once had the old name of the program.
+// Nothing looks for sessions under that.
 func TestVersions(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	const id, root = "20261227-120000-abcd", "/home/me/code/my-app"
@@ -100,7 +100,7 @@ func TestVersions(t *testing.T) {
 		Version: 1, ID: id, Dir: root, Created: at(0), Updated: at(30), Title: "Add a greeting",
 		Tiles: []Tile{{
 			Provider: "claude", View: "built-in", ID: "0a1b2c3d-0000-4000-8000-0123456789ab", Model: "opus",
-			Tree: &worktree.Tree{Root: root, Path: copies + "/claude", Branch: "potluck/" + id + "/claude", Base: base, First: first},
+			Tree: &worktree.Tree{Root: root, Path: copies + "/claude", Branch: "borderline/" + id + "/claude", Base: base, First: first},
 			Log: []Entry{
 				{Kind: "you", Text: "Add a greeting", At: at(1)},
 				{Kind: "text", Text: "I add it to main.go.", At: at(2)},
@@ -109,8 +109,8 @@ func TestVersions(t *testing.T) {
 			},
 			Waiting: []string{"Now test it", "And commit"},
 		}, {
-			Provider: "chatgpt", View: "cli", Used: true,
-			Tree: &worktree.Tree{Root: root, Path: copies + "/chatgpt", Branch: "potluck-copy/" + id + "/chatgpt", Base: base},
+			Provider: "codex", View: "cli", Used: true,
+			Tree: &worktree.Tree{Root: root, Path: copies + "/codex", Branch: "borderline-copy/" + id + "/codex", Base: base},
 		}},
 	}
 	two := want
@@ -215,7 +215,7 @@ func TestTidy(t *testing.T) {
 			left = append(left, f.Name())
 		}
 	}
-	// The last two are of another program that is called Potluck too.
+	// The last two are of another program that is called Border-line too.
 	want := []string{"sessions", config.Unfinished + "new", ".tmp-other", "auth.lock", kept.ID + ".json", kept.ID + ".lock", open.ID + ".lock"}
 	slices.Sort(want)
 	slices.Sort(left)
@@ -256,7 +256,7 @@ func TestFilesThatCannotBeRead(t *testing.T) {
 	if len(list) != 2 || list[0].ID != good.ID || list[1].Dir != "/old" {
 		t.Errorf("%+v", list)
 	}
-	want := map[string]string{"bbbb": "newer version of Potluck", "cccc": "damaged", "dddd": "names no folder", "eeee": "damaged",
+	want := map[string]string{"bbbb": "newer version of Border-line", "cccc": "damaged", "dddd": "names no folder", "eeee": "damaged",
 		"ffff": `something that this one would lose (json: unknown field "role")`, "gggg": `unknown field "other"`, "hhhh": "damaged"}
 	for _, b := range bad {
 		id := strings.TrimSuffix(filepath.Base(b.Path), ".json")
@@ -394,9 +394,9 @@ func TestLatestGoesByTheSession(t *testing.T) {
 	}
 }
 
-// A newer Potluck can write its sessions in another way. What is in them can't
-// be told here, so one is not passed over without a word.
-func TestLatestIsOfANewerPotluck(t *testing.T) {
+// A newer Border-line can write its sessions in another way. What is in them
+// can't be told here, so one is not passed over without a word.
+func TestLatestIsOfANewerBorderline(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	old := New("/home/me/app")
 	old.Draft = "words"

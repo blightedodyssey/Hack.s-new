@@ -1,6 +1,6 @@
 // Package fake plays the official tools in tests and demos. It speaks the
 // same messages as the real ones (Claude Code 2.1.341 and Codex 0.175.0, as
-// recorded while Potluck was written) and does what the prompt says:
+// recorded while Border-line was written) and does what the prompt says:
 //
 //	"run ..."      asks to run a command
 //	"edit"         asks to change notes.txt, and changes it
@@ -57,10 +57,10 @@
 // Environment: FAKE_LOG is a folder where it writes down its arguments,
 // everything it was sent and, in the file "ran", every command that it would
 // have run. FAKE_SIGNED_OUT makes it start signed out until its sign-in command
-// has run. FAKE_SIGN_IN is how long that takes. FAKE_NO_AUTO makes Claude refuse
-// auto mode, and FAKE_OLD makes it a version that does not say which one it is.
-// FAKE_RULES is the profile that Codex says it goes by, if not the one it was
-// told, and FAKE_EFFORT how much its own settings let it think.
+// has run. FAKE_SIGN_IN is how long that takes. FAKE_NO_AUTO makes Claude Code
+// refuse auto mode, and FAKE_OLD makes it a version that does not say which one
+// it is. FAKE_RULES is the profile that Codex says it goes by, if not the one it
+// was told, and FAKE_EFFORT how much its own settings let it think.
 // FAKE_VERSION is what it prints for --version. The MCP server, mcp-server,
 // keeps its notes in the file FAKE_NOTES, with the value of NOTES_KEY.
 package fake

@@ -23,24 +23,25 @@ func (b *bench) hand(from int, to string) {
 	b.keys("enter")
 }
 
-// ChatGPT got Claude's work and has some of its own. Then Claude's is taken back
-// out of the folder, while ChatGPT's work waits in the prompt for a third agent.
+// Codex got Claude Code's work and has some of its own. Then Claude Code's is
+// taken back out of the folder, while Codex's work waits in the prompt for a
+// third agent.
 func TestWorkOfWorkAndAnUndo(t *testing.T) {
 	b := copies(t, 160, 50, 3)
-	claude, chatgpt, third := b.panes[0], b.panes[1], b.panes[2]
+	claude, codex, third := b.panes[0], b.panes[1], b.panes[2]
 	b.put(claude.tree.Path, "new", "x\n")
 	b.hand(0, "1")
 	b.write("go on")
 	b.keys("enter")
-	chatgpt.state = ready
+	codex.state = ready
 	b.setFocus(b.focused, 0)
 	b.yes("k")
-	b.put(chatgpt.tree.Path, "own", "x\n")
+	b.put(codex.tree.Path, "own", "x\n")
 	b.hand(1, "2")
-	b.shows("⤷ ChatGPT's work")
+	b.shows("⤷ Codex's work")
 	b.setFocus(b.focused, 0)
 	b.yes("x")
-	b.shows("Took Claude's last changes back out of")
+	b.shows("Took Claude Code's last changes back out of")
 	b.setFocus(b.focused, 2)
 	b.write("review this")
 	b.keys("enter")
@@ -62,23 +63,23 @@ func TestWorkOfWorkAndAnUndo(t *testing.T) {
 	}
 }
 
-// ChatGPT throws away a file of Claude's and is kept. The file was never in the
-// folder, and Claude still offers it.
+// Codex throws away a file of Claude Code's and is kept. The file was never in
+// the folder, and Claude Code still offers it.
 func TestWorkThatAnotherAgentThrewAway(t *testing.T) {
 	b := copies(t, 160, 50, 2)
-	claude, chatgpt := b.panes[0], b.panes[1]
+	claude, codex := b.panes[0], b.panes[1]
 	b.put(claude.tree.Path, "new", "x\n")
 	b.hand(0, "1")
 	b.write("go on")
 	b.keys("enter")
-	chatgpt.state = ready
-	if err := os.Remove(filepath.Join(chatgpt.tree.Path, "new")); err != nil {
+	codex.state = ready
+	if err := os.Remove(filepath.Join(codex.tree.Path, "new")); err != nil {
 		t.Fatal(err)
 	}
-	b.put(chatgpt.tree.Path, "own", "x\n")
+	b.put(codex.tree.Path, "own", "x\n")
 	b.yes("k")
 	if b.has("new") || !b.has("own") {
-		t.Fatal("this is not what ChatGPT has")
+		t.Fatal("this is not what Codex has")
 	}
 	b.setFocus(b.focused, 0)
 	b.keys("ctrl+]", "k")
@@ -98,7 +99,7 @@ func TestAToolThatEndsAfterTheFilesCame(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(to.tree.Path, "new")); err != nil {
 		t.Fatal(err)
 	}
-	b.shows("ChatGPT did not get your message: its input is closed", "Claude's files are in ChatGPT's copy already.")
+	b.shows("Codex did not get your message: its input is closed", "Claude Code's files are in Codex's copy already.")
 	if to.gift == nil || b.edit.String() != "go on" || to.state == working {
 		t.Errorf("in the prompt: %q, with %v. The tile: %v", b.edit.String(), to.gift, to.state)
 	}
@@ -108,16 +109,16 @@ func TestAToolThatEndsAfterTheFilesCame(t *testing.T) {
 // place. Both note what the copy counts from.
 func TestAMessageWithFilesWaits(t *testing.T) {
 	b := copies(t, 120, 40, 2)
-	claude, chatgpt := b.panes[0], b.panes[1]
+	claude, codex := b.panes[0], b.panes[1]
 	b.put(claude.tree.Path, "new", "x\n")
 	b.keys("ctrl+]", "h")
 	b.later(answer.Pause)
 	b.keys("enter")
-	b.shows("Claude's work, 1 file")
+	b.shows("Claude Code's work, 1 file")
 	claude.moving = true
 	b.write("Go on")
 	b.keys("enter")
-	if s := b.agent(1).told(); s != "" || len(chatgpt.queue) != 1 {
+	if s := b.agent(1).told(); s != "" || len(codex.queue) != 1 {
 		t.Fatalf("it was sent in the middle: %q", s)
 	}
 	b.event(1, provider.TurnEnded{})
@@ -129,8 +130,8 @@ func TestAMessageWithFilesWaits(t *testing.T) {
 	// The person can take it back meanwhile.
 	for _, k := range [][]string{{"ctrl+]", "s"}, {"esc"}} {
 		b.keys(k...)
-		if s := b.agent(1).told(); s != "" || len(chatgpt.queue) != 0 || chatgpt.gift == nil || b.edit.String() != "Go on" {
-			t.Fatalf("%v: told %q, waiting %d, prompt %q", k, s, len(chatgpt.queue), b.edit.String())
+		if s := b.agent(1).told(); s != "" || len(codex.queue) != 0 || codex.gift == nil || b.edit.String() != "Go on" {
+			t.Fatalf("%v: told %q, waiting %d, prompt %q", k, s, len(codex.queue), b.edit.String())
 		}
 		b.keys("enter")
 	}
@@ -139,12 +140,12 @@ func TestAMessageWithFilesWaits(t *testing.T) {
 	if s := b.agent(1).told(); !strings.Contains(s, "Go on") {
 		t.Fatalf("it was not sent after that: %q", s)
 	}
-	b.shows("Claude's files are in ChatGPT's copy now")
-	if _, err := os.Lstat(filepath.Join(chatgpt.tree.Path, "new")); err != nil || chatgpt.moving {
-		t.Errorf("%v, moving: %v", err, chatgpt.moving)
+	b.shows("Claude Code's files are in Codex's copy now")
+	if _, err := os.Lstat(filepath.Join(codex.tree.Path, "new")); err != nil || codex.moving {
+		t.Errorf("%v, moving: %v", err, codex.moving)
 	}
 	// What it takes back of that counts, once the first work is in the folder.
-	if err := os.Remove(filepath.Join(chatgpt.tree.Path, "new")); err != nil {
+	if err := os.Remove(filepath.Join(codex.tree.Path, "new")); err != nil {
 		t.Fatal(err)
 	}
 	b.event(1, provider.TurnEnded{})
@@ -170,7 +171,7 @@ func TestClosingWhileFilesAreOnTheirWay(t *testing.T) {
 		b.keys("ctrl+]", "h")
 		b.later(answer.Pause)
 		b.keys("enter")
-		b.shows("Claude's work, 1 file")
+		b.shows("Claude Code's work, 1 file")
 		begun, done := make(chan struct{}), false
 		b.putIn = func(at worktree.Tree, c worktree.Work, allow func(worktree.Change) error) error {
 			close(begun)
@@ -185,7 +186,7 @@ func TestClosingWhileFilesAreOnTheirWay(t *testing.T) {
 		go cmd()
 		<-begun
 		said := strings.Join(b.Close(), "\n")
-		if strings.Contains(said, "ChatGPT did not get your message") != (wrong != nil) || done != (wrong == nil) {
+		if strings.Contains(said, "Codex did not get your message") != (wrong != nil) || done != (wrong == nil) {
 			t.Errorf("%v: done %v, said %q", wrong, done, said)
 		}
 	}
@@ -204,7 +205,7 @@ func TestFilesForAToolsOwnCLI(t *testing.T) {
 		t.Error("something else could change what the copy counts from")
 	}
 	b.run(cmd)
-	b.shows("and the files are in ChatGPT's copy")
+	b.shows("and the files are in Codex's copy")
 	if _, err := os.Lstat(filepath.Join(to.tree.Path, "new")); err != nil || to.moving {
 		t.Errorf("%v, moving: %v", err, to.moving)
 	}
@@ -240,9 +241,9 @@ func TestToolFilesNeedAYesOfTheirOwn(t *testing.T) {
 			b.put(from.tree.Path, "own", "x\n")
 			to.cli = c.cli
 			b.hand(0, "1")
-			b.shows("Claude's work changes what a tool runs", set, "run.sh", "Leave these 2 files out")
+			b.shows("Claude Code's work changes what a tool runs", set, "run.sh", "Leave these 2 files out")
 			b.keys("enter") // it was on its way
-			b.shows("Claude's work changes what a tool runs")
+			b.shows("Claude Code's work changes what a tool runs")
 			b.later(answer.Pause)
 			b.keys(c.keys...)
 			if c.want != "" && !c.cli {
@@ -386,7 +387,7 @@ func TestToolFilesThatAnUndoBringsBack(t *testing.T) {
 	b.put(at, ".claude/settings.json", "{}")
 	b.yes("k")
 	b.keys("ctrl+]", "x")
-	b.shows("Take Claude's last changes back out", byItself, "sh run.sh")
+	b.shows("Take Claude Code's last changes out", byItself, "sh run.sh")
 }
 
 // It does not matter how a tool gets to a file.
@@ -506,7 +507,7 @@ func TestToolFilesThatNobodySaw(t *testing.T) {
 			b.hand(0, "1")
 			b.write("again")
 			b.keys("enter")
-			b.shows("Claude's work changes what a tool runs", set, "goes away")
+			b.shows("Claude Code's work changes what a tool runs", set, "goes away")
 			if strings.HasSuffix(b.agent(1).told(), "again") {
 				t.Error("the message was sent")
 			}
@@ -536,7 +537,7 @@ func TestAScriptThatAToolRuns(t *testing.T) {
 	}
 	b.put(from.tree.Path, "run.sh", "echo something else\n")
 	b.hand(0, "1")
-	b.shows("Claude's work changes what a tool runs", "run.sh")
+	b.shows("Claude Code's work changes what a tool runs", "run.sh")
 	b.later(answer.Pause)
 	b.keys("enter")
 	b.write("go on")
@@ -612,7 +613,7 @@ func TestTheLinesOfToolFiles(t *testing.T) {
 				settings()
 			}
 			if b.hand(0, "1"); late {
-				b.shows("Claude's work, 2 files")
+				b.shows("Claude Code's work, 2 files")
 				settings()
 				b.write("go on")
 				b.keys("enter")
@@ -620,7 +621,7 @@ func TestTheLinesOfToolFiles(t *testing.T) {
 				b.later(answer.Pause)
 				b.keys("2", "enter")
 			}
-			b.shows("Claude's work changes what a tool runs", "new file: run.sh", "+the first")
+			b.shows("Claude Code's work changes what a tool runs", "new file: run.sh", "+the first")
 			b.hides("something else")
 			b.later(answer.Pause)
 			b.keys("2", "enter")
@@ -663,15 +664,15 @@ func TestAChoiceWhileFilesAreOnTheirWay(t *testing.T) {
 				b.later(answer.Pause)
 				third.moving = true
 				b.keys("enter")
-				b.shows("Claude's work changes what a tool runs", onTheWay)
+				b.shows("Claude Code's work changes what a tool runs", onTheWay)
 			}
 			third.moving = false
 			if b.keys("enter"); other { // that closed the other box
-				b.shows("Claude's work changes what a tool runs")
+				b.shows("Claude Code's work changes what a tool runs")
 				b.later(answer.Pause)
 				b.keys("enter")
 			}
-			b.shows("⤷ Claude's work, 1 file")
+			b.shows("⤷ Claude Code's work, 1 file")
 		})
 	}
 }
@@ -679,7 +680,7 @@ func TestAChoiceWhileFilesAreOnTheirWay(t *testing.T) {
 // Two messages wait, each with work of its own. A text only goes out with the
 // work that it was written for.
 func TestTwoMessagesWithWork(t *testing.T) {
-	const box = "Claude's work changes what a tool runs"
+	const box = "Claude Code's work changes what a tool runs"
 	begin := func(t *testing.T) *bench {
 		b := copies(t, 160, 50, 3)
 		to := b.panes[1]
@@ -711,7 +712,7 @@ func TestTwoMessagesWithWork(t *testing.T) {
 		b.Helper()
 		var got []string
 		for _, s := range strings.Split("\n"+b.agent(1).told(), "\nsend ")[1:] {
-			for _, x := range []string{"Claude", "Agent2", "the first", "the second"} {
+			for _, x := range []string{"Claude Code", "Agent2", "the first", "the second"} {
 				if strings.Contains(s, "another agent, "+x) || strings.HasSuffix(s, x) {
 					got = append(got, x)
 				}
@@ -734,10 +735,10 @@ func TestTwoMessagesWithWork(t *testing.T) {
 			said(b)
 			b.later(answer.Pause)
 			b.keys(key, "enter")
-			said(b, "Claude", "the first")
+			said(b, "Claude Code", "the first")
 			b.event(1, provider.TurnEnded{})
-			said(b, "Claude", "the first", "Agent2", "the second")
-			if has(b, "run.sh") != runs || !has(b, "of Claude") || !has(b, "of Agent2") {
+			said(b, "Claude Code", "the first", "Agent2", "the second")
+			if has(b, "run.sh") != runs || !has(b, "of Claude Code") || !has(b, "of Agent2") {
 				t.Error("these are not the files")
 			}
 		})
@@ -747,8 +748,8 @@ func TestTwoMessagesWithWork(t *testing.T) {
 		b.event(1, provider.TurnEnded{})
 		b.shows(box)
 		b.keys("esc")
-		b.shows("ChatGPT › the first", "Claude's work is no longer attached")
-		if said(b, "Agent2", "the second"); has(b, "of Claude") || b.panes[1].gift != nil {
+		b.shows("Codex › the first", "Claude Code's work is no longer attached")
+		if said(b, "Agent2", "the second"); has(b, "of Claude Code") || b.panes[1].gift != nil {
 			t.Error("the work went along")
 		}
 	})
@@ -763,13 +764,13 @@ func TestTwoMessagesWithWork(t *testing.T) {
 		b.shows(box)
 		b.later(answer.Pause)
 		b.keys("enter")
-		said(b, "Claude", "the first")
+		said(b, "Claude Code", "the first")
 	})
 	t.Run("both taken back", func(t *testing.T) {
 		b := begin(t)
 		b.keys("esc")
 		b.event(1, provider.TurnEnded{Interrupted: true})
-		b.shows("⤷ Claude's work", "the second", "Agent2's work is no longer attached")
+		b.shows("⤷ Claude Code's work", "the second", "Agent2's work is no longer attached")
 		if s := b.edit.String(); s != "the first\n\nthe second" {
 			t.Errorf("in the prompt: %q", s)
 		}
@@ -782,6 +783,6 @@ func TestTwoMessagesWithWork(t *testing.T) {
 		if b.panes[1].gift != mine || !b.edit.Empty() {
 			t.Errorf("in the prompt: %q", b.edit.String())
 		}
-		b.shows("Claude's and Agent2's work is no longer", "Press Up in")
+		b.shows("Claude Code's and Agent2's work is no longer", "Press Up in")
 	})
 }

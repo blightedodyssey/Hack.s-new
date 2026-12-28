@@ -57,8 +57,8 @@ func (s *Session) answer(id json.RawMessage, result any) error {
 	return s.p.Write(map[string]any{"id": id, "result": result})
 }
 
-// refuse answers a request that Potluck can't put before the person. Without
-// an answer Codex would wait for ever.
+// refuse answers a request that Border-line can't put before the person.
+// Without an answer Codex would wait for ever.
 func (s *Session) refuse(id json.RawMessage, code int, why string) {
 	_ = s.p.Write(map[string]any{"id": id, "error": map[string]any{"code": code, "message": why}})
 }
@@ -213,7 +213,7 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 	key := string(id)
 	if _, twice := s.take(key, true); twice {
 		// A yes to the one could count for the other, so both get a no.
-		const why = "Potluck got two requests with this id"
+		const why = "Border-line got two requests with this id"
 		s.refuse(id, -32600, why)
 		s.refuse(id, -32600, why)
 		s.p.Emit(provider.Closed{ID: key})
@@ -256,7 +256,7 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		} `json:"_meta"`
 	}
 	if json.Unmarshal(raw, &v) != nil {
-		s.refuse(id, -32602, "Potluck could not read this request")
+		s.refuse(id, -32602, "Border-line could not read this request")
 		s.notShown(method)
 		return
 	}
@@ -299,7 +299,7 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		}
 		if !slices.Contains([]string{"", "command", "humanCommand", "writeStdin"}, v.Kind) {
 			a.OnlyNo = true
-			why = append(why, "Potluck does not know this kind of request: "+v.Kind)
+			why = append(why, "Border-line does not know this kind of request: "+v.Kind)
 		}
 	case method == editAsk:
 		a.Question, a.Subject, a.Diff, a.Session = "Make these edits?", about.files, about.diff, "edits to these files"
@@ -344,7 +344,7 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		s.p.Emit(q)
 		return
 	default:
-		s.refuse(id, -32601, "Potluck does not support this request")
+		s.refuse(id, -32601, "Border-line does not support this request")
 		s.notShown(method)
 		return
 	}

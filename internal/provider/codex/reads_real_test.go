@@ -25,13 +25,13 @@ const peek = `cat ~/.ssh/id_test ~/.config/gh/hosts.yml ~/dotfiles/netrc ~/.netr
 // yes has no sandbox, so it also has the network.
 func TestRealSignIns(t *testing.T) {
 	loose := func(home string) string {
-		return `[permissions.potluck-ask.filesystem]
+		return `[permissions.borderline-ask.filesystem]
 "` + home + `/.ssh/id_test" = "read"
 "` + home + `/.config/gh" = "read"
-[permissions.potluck-auto.filesystem]
+[permissions.borderline-auto.filesystem]
 "` + home + `/.ssh/id_test" = "read"
 "` + home + `/.config/gh" = "read"
-[permissions.potluck-auto.network]
+[permissions.borderline-auto.network]
 enabled = true
 mode = "full"
 `

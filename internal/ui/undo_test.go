@@ -115,7 +115,7 @@ func TestAnswersThatComeLate(t *testing.T) {
 	}
 	late := closed(b.keep)
 	b.yes("x")
-	b.shows("Took Claude's last changes back out")
+	b.shows("Took Claude Code's last changes back out")
 	b.do(late)
 	if b.dialog != nil || b.has("new") || b.news(0) != "A new|A other" {
 		t.Errorf("new: %s", b.news(0))
@@ -135,7 +135,7 @@ func TestAnswersThatComeLate(t *testing.T) {
 	b.agree()
 	b.shows(meanwhile)
 	if end := b.Close(); !slices.ContainsFunc(end, func(s string) bool {
-		return strings.HasPrefix(s, "Claude has 2 changed files that you have not put into your folder: ")
+		return strings.HasPrefix(s, "Claude Code has 2 changed files that you have not put into your folder: ")
 	}) {
 		t.Errorf("%q", end)
 	}
@@ -168,12 +168,12 @@ func TestNothingMovesDuringAFreshCopy(t *testing.T) {
 	b.shows(onTheWay)
 	b.run(making)
 	b.setFocus(b.focused, 0)
-	b.shows("Claude has a fresh copy of your folder.")
+	b.shows("Claude Code has a fresh copy of your folder.")
 	if !b.has("new") || b.moving() || b.news(0) != "" {
 		t.Errorf("moving: %v, new: %s", b.moving(), b.news(0))
 	}
 	b.keys("ctrl+]", "x")
-	b.shows("There is no change of Claude's that Potluck can take back out.")
+	b.shows("There is no change of Claude Code's that Border-line can take back out.")
 	b.keys("esc")
 
 	// The old copy is still in use when there can't be a new one.
@@ -181,7 +181,7 @@ func TestNothingMovesDuringAFreshCopy(t *testing.T) {
 	b.keys("ctrl+]", "u")
 	b.put(p.tree.Path, "more", "x\n")
 	b.agree()
-	b.shows("Nothing was deleted. See Claude's tile.")
+	b.shows("Nothing was deleted. See Claude Code's tile.")
 	if b.moving() || b.news(0) != "A more" {
 		t.Errorf("moving: %v, new: %s", b.moving(), b.news(0))
 	}
@@ -190,23 +190,23 @@ func TestNothingMovesDuringAFreshCopy(t *testing.T) {
 // A yes is for what was shown, and what is shown has to be true.
 func TestUndoSaysWhatItDoes(t *testing.T) {
 	b := copies(t, 160, 40, 2)
-	claude, chatgpt := b.panes[0], b.panes[1]
-	b.put(chatgpt.tree.Path, "new", "x\n")
+	claude, codex := b.panes[0], b.panes[1]
+	b.put(codex.tree.Path, "new", "x\n")
 	b.kept(0, "new")
 	b.kept(1, "too")
 	b.setFocus(b.focused, 0)
 	b.keys("ctrl+]", "x")
-	b.shows("Claude's copy still has them.", "ChatGPT's work has some of these changes too. They count as new there")
+	b.shows("Claude Code's copy still has them.", "Codex's work has some of these changes too. They count as new there")
 	b.agree()
-	b.shows("Took Claude's last changes back out of", "1 file. Its copy stays as it is.")
-	if b.has("new") || !b.has("too") || b.news(0) != "A new" || b.news(1) != "A new" || claude.files != 1 || chatgpt.files != 1 {
-		t.Errorf("new for Claude: %s, for ChatGPT: %s", b.news(0), b.news(1))
+	b.shows("Took Claude Code's last changes back out of", "1 file. Its copy stays as it is.")
+	if b.has("new") || !b.has("too") || b.news(0) != "A new" || b.news(1) != "A new" || claude.files != 1 || codex.files != 1 {
+		t.Errorf("new for Claude Code: %s, for Codex: %s", b.news(0), b.news(1))
 	}
 
 	b.yes("k")
 	b.put(claude.tree.Path, "new", "rewritten\n")
 	b.keys("ctrl+]", "x")
-	b.shows("Claude's copy no longer has new like this, so that", "version will be gone. If you may want it back, commit it first.")
+	b.shows("Claude Code's copy no longer has new like this, so", "that version will be gone. If you may want it back, commit it first.")
 	b.hides("still has them")
 	_ = os.Remove(filepath.Join(b.dir, "new"))
 	b.agree()
@@ -215,31 +215,31 @@ func TestUndoSaysWhatItDoes(t *testing.T) {
 	// Something else moves a copy that would be set back too.
 	b.yes("k")
 	b.setFocus(b.focused, 1)
-	b.put(chatgpt.tree.Path, "new", "rewritten\n")
-	b.put(chatgpt.tree.Path, "more", "x\n")
+	b.put(codex.tree.Path, "new", "rewritten\n")
+	b.put(codex.tree.Path, "more", "x\n")
 	b.yes("k")
 	b.shows("Put 1 file into ")
 	b.setFocus(b.focused, 0)
 	b.keys("ctrl+]", "x")
-	b.shows("ChatGPT's work has some of these changes too.")
-	chatgpt.moving = true
+	b.shows("Codex's work has some of these changes too.")
+	codex.moving = true
 	b.agree()
 	b.shows(onTheWay)
 	if !b.has("new") || claude.moving {
 		t.Error("it was taken out all the same")
 	}
-	chatgpt.moving = false
+	codex.moving = false
 
 	// The agent goes on while the question is open.
 	b.keys("ctrl+]", "x")
-	b.shows("Claude's copy still has them.")
+	b.shows("Claude Code's copy still has them.")
 	b.put(claude.tree.Path, "new", "rewritten again\n")
 	b.agree()
 	if s := claude.log[len(claude.log)-1].Text; !strings.Contains(s, `Nothing was written into your folder: the agent has just changed ["new"] in its copy. Look at it again`) {
 		t.Errorf("%q", s)
 	}
 	if !b.has("new") || b.news(0) != "M new" || b.news(1) != "" {
-		t.Errorf("new for Claude: %s, for ChatGPT: %s", b.news(0), b.news(1))
+		t.Errorf("new for Claude Code: %s, for Codex: %s", b.news(0), b.news(1))
 	}
 }
 
@@ -266,16 +266,16 @@ func TestOnlyOneMoveAtATime(t *testing.T) {
 		}
 		b.run(moving)
 		b.keys("ctrl+]", "x")
-		b.shows("Take Claude's last changes back out")
+		b.shows("Take Claude Code's last changes out")
 	}
 
-	// ChatGPT has not kept anything when Claude's undo is asked for, and so has
-	// no part in it. Then the same file is kept for it too.
+	// Codex has not kept anything when Claude Code's undo is asked for, and so
+	// has no part in it. Then the same file is kept for it too.
 	b := copies(t, 160, 40, 2)
 	b.put(b.panes[1].tree.Path, "new", "x\n")
 	b.kept(0, "new")
 	b.keys("ctrl+]", "x")
-	b.hides("ChatGPT's work")
+	b.hides("Codex's work")
 	asked := b.dialog
 	b.dialog = nil
 	b.kept(1, "too")
@@ -284,7 +284,7 @@ func TestOnlyOneMoveAtATime(t *testing.T) {
 	b.agree()
 	b.shows(meanwhile)
 	if !b.has("new") || b.panes[0].moving {
-		t.Error("the file is gone, and counts as kept for ChatGPT")
+		t.Error("the file is gone, and counts as kept for Codex")
 	}
 }
 
@@ -315,41 +315,41 @@ func TestUndoForACopyWithoutATile(t *testing.T) {
 // be used.
 func TestUndoForACopyThatIsNotUsed(t *testing.T) {
 	b := copies(t, 160, 40, 2)
-	claude, chatgpt := b.panes[0], b.panes[1]
-	b.put(chatgpt.tree.Path, "new", "x\n")
+	claude, codex := b.panes[0], b.panes[1]
+	b.put(codex.tree.Path, "new", "x\n")
 	b.kept(0, "new")
 	b.kept(1, "too")
-	b.do(copiesMsg{panes: []*pane{chatgpt}, had: true, err: errors.New("no")})
-	if chatgpt.state != held || chatgpt.tree != nil {
-		t.Fatalf("%v %v", chatgpt.state, chatgpt.tree)
+	b.do(copiesMsg{panes: []*pane{codex}, had: true, err: errors.New("no")})
+	if codex.state != held || codex.tree != nil {
+		t.Fatalf("%v %v", codex.state, codex.tree)
 	}
 	b.setFocus(b.focused, 0)
 	b.keys("ctrl+]", "x")
-	b.shows("ChatGPT's work has some of these changes too.")
+	b.shows("Codex's work has some of these changes too.")
 	b.later(answer.Pause)
 	moving := b.choose(1)
 	b.setFocus(b.focused, 1)
 	b.keys("enter")
-	if b.shows(onTheWay); chatgpt.state != held {
+	if b.shows(onTheWay); codex.state != held {
 		t.Error("it takes its old copy again while that changes")
 	}
 	b.run(moving)
-	c, err := chatgpt.old.Changes()
-	if err != nil || strings.Join(c.Files, "|") != "A new" || b.has("new") || claude.moving || chatgpt.moving {
+	c, err := codex.old.Changes()
+	if err != nil || strings.Join(c.Files, "|") != "A new" || b.has("new") || claude.moving || codex.moving {
 		t.Errorf("%v count as new, %v", c.Files, err)
 	}
 	// Its tile must not say that this is in the folder already.
 	for _, k := range []string{"k", "x", "u"} {
 		b.keys("ctrl+]", k)
-		b.shows("ChatGPT has not started yet. Press Enter in its tile first.")
+		b.shows("Codex has not started yet. Press Enter in its tile first.")
 	}
-	chatgpt.state = ready
+	codex.state = ready
 	for _, k := range []string{"k", "x", "u"} {
 		b.keys("ctrl+]", k)
-		b.shows("ChatGPT works in your folder itself now. What is only in its earlier copy stays there.")
+		b.shows("Codex works in your folder itself now. What is only in its earlier copy stays there.")
 	}
 	// It can also be about to get a new copy of the folder.
-	chatgpt.state = waiting
+	codex.state = waiting
 	b.setFocus(b.focused, 0)
 	b.keys("ctrl+]", "k")
 	b.shows(onTheWay)
@@ -369,14 +369,14 @@ func TestWhatWentWrongIsOnTheScreen(t *testing.T) {
 			t.Errorf("own CLI: %v, a box: %v", cli, b.dialog != nil)
 		}
 		if cli {
-			b.shows("Claude: Nothing was written.")
+			b.shows("Claude Code: Nothing was written.")
 			b.keys("enter") // for the CLI, before the box came
-			b.shows(tooEarly, "Claude: Nothing was written.")
+			b.shows(tooEarly, "Claude Code: Nothing was written.")
 			b.later(answer.Pause)
 			b.keys("enter")
-			b.hides("Claude: Nothing was written.")
+			b.hides("Claude Code: Nothing was written.")
 		} else {
-			b.shows("Nothing was written. See Claude's tile.")
+			b.shows("Nothing was written. See Claude Code's tile.")
 		}
 	}
 	b.put(p.tree.Path, "new", "theirs\n")
@@ -393,14 +393,14 @@ func TestWhatWentWrongIsOnTheScreen(t *testing.T) {
 	// What git says before there is a question is in the box that waits for it.
 	b.undo(p)
 	b.do(lastMsg{d: b.dialog, p: p, err: os.ErrPermission})
-	b.shows("Take Claude's last changes back out", "The last changes could not be read: permission denied")
+	b.shows("Take Claude Code's last changes out", "The last changes could not be read: permission denied")
 }
 
-// When Potluck was stopped in the middle, the only complete version can be in
-// the copy.
+// When Border-line was stopped in the middle, the only complete version can be
+// in the copy.
 func TestAnUndoThatFailed(t *testing.T) {
-	const cut, never = "Bring them back with git.", "don't give Claude a fresh copy"
-	for cli, says := range map[bool]string{false: "Your folder is not as it was. See Claude's tile.", true: "Claude: Your folder is not as it was."} {
+	const cut, never = "Bring them back with git.", "don't give Claude Code a fresh copy"
+	for cli, says := range map[bool]string{false: "Your folder is not as it was. See Claude Code's tile.", true: "Claude Code: Your folder is not as it was."} {
 		b := window(t, 200, 60, 1)
 		b.panes[0].cli = cli
 		b.do(undoneMsg{p: b.panes[0], err: worktree.Halfway{Err: errors.New("disk gone")}, cut: cut})
@@ -411,8 +411,8 @@ func TestAnUndoThatFailed(t *testing.T) {
 	b := window(t, 200, 60, 1)
 	half := worktree.Halfway{Err: errors.New("disk gone")}
 	for what, m := range map[string]tea.Msg{
-		"Putting Claude's changes into your folder failed. ":       keptMsg{p: b.panes[0], err: half, cut: "It was cut off:\ngit restore"},
-		"Taking Claude's last changes out of your folder failed. ": undoneMsg{p: b.panes[0], err: half, cut: "It was cut off:\ngit restore"},
+		"Putting Claude Code's changes into your folder failed. ":       keptMsg{p: b.panes[0], err: half, cut: "It was cut off:\ngit restore"},
+		"Taking Claude Code's last changes out of your folder failed. ": undoneMsg{p: b.panes[0], err: half, cut: "It was cut off:\ngit restore"},
 	} {
 		want := []string{what + "This went wrong in the middle, so your folder is not as it was before: disk gone", "It was cut off:", "git restore"}
 		if got := b.settle(m); !slices.Equal(got, want) {
@@ -434,7 +434,7 @@ func TestUndoNeedsTheSession(t *testing.T) {
 	b.kept(0, "new")
 	kept := *p.tree
 	stranger := kept // of an agent that this version does not know
-	stranger.Path, stranger.Branch = "/gone", "potluck/x/goose"
+	stranger.Path, stranger.Branch = "/gone", "borderline/x/goose"
 	b.others = []session.Tile{{Provider: "goose", Tree: &stranger}}
 	if err := b.saver.wait(); err != nil {
 		t.Fatal(err)
@@ -465,9 +465,9 @@ func TestClosingSaysWhatDidNotWork(t *testing.T) {
 		key, file, end string
 		counts         bool // as new
 	}{
-		{"x", "mine\n", "Taking Claude's last changes out of your folder failed. Nothing was written, because new changed in your folder since then, in the same place.", false},
-		{"x", "x\n", "Took Claude's last changes back out of ", true},
-		{"k", "mine\n", "Putting Claude's changes into your folder failed. Nothing was written, because new changed in your folder too, in the same place. ", true},
+		{"x", "mine\n", "Taking Claude Code's last changes out of your folder failed. Nothing was written, because new changed in your folder since then, in the same place.", false},
+		{"x", "x\n", "Took Claude Code's last changes back out of ", true},
+		{"k", "mine\n", "Putting Claude Code's changes into your folder failed. Nothing was written, because new changed in your folder too, in the same place. ", true},
 		{"k", "x\n", "Put 1 file into ", false},
 	} {
 		b := copies(t, 120, 40, 1)
@@ -502,7 +502,7 @@ func TestQuestionsInASmallWindow(t *testing.T) {
 		for i := range 40 {
 			b.put(p.tree.Path, "file"+string(rune('a'+i%26))+strings.Repeat("x", i/26), "x\n")
 		}
-		for _, k := range [][2]string{{"k", "Put Claude's changes into ~/project?"}, {"x", "Take Claude's last changes back out of ~/project?"}} {
+		for _, k := range [][2]string{{"k", "Put Claude Code's changes into ~/project?"}, {"x", "Take Claude Code's last changes out of ~/project?"}} {
 			b.keys("ctrl+]", k[0])
 			b.shows("PgUp PgDn  ")
 			words := strings.FieldsFunc(b.screen(), func(r rune) bool { return strings.ContainsRune(" \n│╭╮╰╯─", r) })

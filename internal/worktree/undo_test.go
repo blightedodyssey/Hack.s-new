@@ -177,7 +177,7 @@ func TestUndoFitsOrDoesNothing(t *testing.T) {
 func TestUndoOneAgentsWork(t *testing.T) {
 	root := project(t, "text", nine)
 	start := files(t, root)
-	a, b := create(t, root, "claude"), create(t, root, "chatgpt")
+	a, b := create(t, root, "claude"), create(t, root, "codex")
 	put(t, a.Path, "text", strings.Replace(nine, "1", "one", 1))
 	put(t, b.Path, "text", strings.Replace(nine, "9", "nine", 1))
 	put(t, b.Path, "b", "b\n")
@@ -228,7 +228,7 @@ func TestUndoWhatAnotherAgentDidToo(t *testing.T) {
 			if err := b.Remove(b.Loss()); err != nil {
 				t.Fatal(err)
 			}
-			b = create(t, root, "chatgpt")
+			b = create(t, root, "codex")
 			put(t, b.Path, "text", nineth(fix(nine)))
 			return b
 		}, ""},
@@ -236,7 +236,7 @@ func TestUndoWhatAnotherAgentDidToo(t *testing.T) {
 			if err := b.Remove(b.Loss()); err != nil {
 				t.Fatal(err)
 			}
-			b = create(t, root, "chatgpt")
+			b = create(t, root, "codex")
 			give(t, b, a)
 			return b
 		}, ""},
@@ -247,7 +247,7 @@ func TestUndoWhatAnotherAgentDidToo(t *testing.T) {
 				t.Fatal(err)
 			}
 			_ = os.Remove(filepath.Join(root, "new"))
-			b = create(t, root, "chatgpt")
+			b = create(t, root, "codex")
 			put(t, b.Path, "new", "new\n")
 			return b
 		}, "A new"},
@@ -262,7 +262,7 @@ func TestUndoWhatAnotherAgentDidToo(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			root := project(t, "text", nine)
-			a, b := create(t, root, "claude"), create(t, root, "chatgpt")
+			a, b := create(t, root, "claude"), create(t, root, "codex")
 			put(t, a.Path, "text", fix(nine))
 			put(t, a.Path, "new", "new\n")
 			a = keep(t, a)
@@ -384,7 +384,7 @@ func TestUndoLeavesACommitOfAnotherAgent(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			root := project(t)
-			a, b := create(t, root, "claude"), create(t, root, "chatgpt")
+			a, b := create(t, root, "claude"), create(t, root, "codex")
 			put(t, a.Path, "new", "new\n")
 			for _, n := range []string{"own", "new"} {
 				put(t, b.Path, n, n+"\n")
@@ -421,7 +421,7 @@ func TestUndoLeavesACommitOfAnotherAgent(t *testing.T) {
 			if l := b.Loss(); l.Any() {
 				t.Errorf("%v would be lost after another keep", l)
 			}
-			// Nothing comes back of a copy that Potluck has deleted.
+			// Nothing comes back of a copy that Border-line has deleted.
 			if err := b.Remove(Loss{}); err != nil {
 				t.Fatal(err)
 			}
@@ -438,7 +438,7 @@ func TestUndoLeavesACommitOfAnotherAgent(t *testing.T) {
 func TestUndoLeavesAPartOfACommit(t *testing.T) {
 	middle := strings.Repeat("same\n", 20)
 	root := project(t, "long", "first\n"+middle+"last\n")
-	a, b := create(t, root, "claude"), create(t, root, "chatgpt")
+	a, b := create(t, root, "claude"), create(t, root, "codex")
 	put(t, a.Path, "long", "FIRST\n"+middle+"last\n")
 	put(t, b.Path, "long", "FIRST\n"+middle+"LAST\n")
 	commitAll(t, b.Path)
@@ -463,7 +463,7 @@ func TestUndoLeavesAPartOfACommit(t *testing.T) {
 // has the new name, and the commit has the old one.
 func TestUndoLeavesACommitWithAnotherName(t *testing.T) {
 	root := project(t)
-	a, b := create(t, root, "claude"), create(t, root, "chatgpt")
+	a, b := create(t, root, "claude"), create(t, root, "codex")
 	put(t, a.Path, "final", "work\n")
 	put(t, b.Path, "draft", "work\n")
 	commitAll(t, b.Path)
@@ -488,7 +488,7 @@ func TestUndoLeavesACommitWithAnotherName(t *testing.T) {
 // also if the person has changed something in the same file in between.
 func TestUndoLeavesWhatWasKeptBefore(t *testing.T) {
 	root := project(t)
-	b := create(t, root, "chatgpt")
+	b := create(t, root, "codex")
 	put(t, b.Path, "new", "new\n")
 	put(t, b.Path, "own", "own\n")
 	b = keep(t, b)
@@ -511,7 +511,7 @@ func TestUndoWhatAnotherAgentWentOnWith(t *testing.T) {
 	a := create(t, root, "claude")
 	put(t, a.Path, "text", strings.Replace(nine, "1", "one", 1))
 	a = keep(t, a)
-	b := create(t, root, "chatgpt")
+	b := create(t, root, "codex")
 	put(t, b.Path, "text", strings.Replace(nine, "1", "one, and better", 1))
 	b = keep(t, b)
 	_, err := last(t, a, b).Undo(all)
@@ -528,7 +528,7 @@ func TestUndoWhatAnotherAgentWentOnWith(t *testing.T) {
 // When nothing was written, the other copies count from where they did.
 func TestUndoThatDoesNotFitChangesNoCopy(t *testing.T) {
 	root := project(t, "text", nine)
-	a, b := create(t, root, "claude"), create(t, root, "chatgpt")
+	a, b := create(t, root, "claude"), create(t, root, "codex")
 	edited := strings.Replace(nine, "1", "one", 1)
 	put(t, a.Path, "text", edited)
 	put(t, b.Path, "text", edited)
@@ -596,7 +596,7 @@ func TestUndoWithUnion(t *testing.T) {
 // It can't take a line out of what counts as kept for another agent either.
 func TestUndoWithUnionForAnotherAgent(t *testing.T) {
 	root := project(t, ".gitattributes", "LOG merge=union\n", "LOG", "- old\n")
-	a, b := create(t, root, "claude"), create(t, root, "chatgpt")
+	a, b := create(t, root, "claude"), create(t, root, "codex")
 	put(t, a.Path, "LOG", "- agent\n- old\n")
 	put(t, b.Path, "LOG", "- agent\n- more\n- old\n")
 	a, b = keep(t, a), keep(t, b)
@@ -744,7 +744,7 @@ func TestUndoIntoAFolderThatCannotBeWritten(t *testing.T) {
 func TestUndoThatCannotGoBack(t *testing.T) {
 	root := project(t, "a", "a\n", "z", "z\n")
 	var kept, was []Tree
-	for _, key := range []string{"claude", "chatgpt"} {
+	for _, key := range []string{"claude", "codex"} {
 		tr := create(t, root, key)
 		put(t, tr.Path, "a", "edited\n")
 		put(t, tr.Path, "z", "edited\n")
@@ -775,18 +775,18 @@ func TestUndoThatCannotGoBack(t *testing.T) {
 	}
 }
 
-// Potluck is killed in one of the steps of an undo. The session has the old
+// Border-line is killed in one of the steps of an undo. The session has the old
 // starting point by then, so the work counts as new and stays in the copy, and
 // git has the files of the person as they were.
 func TestUndoKilledInTheMiddle(t *testing.T) {
 	const many = 40
 	name := func(i int) string { return fmt.Sprintf("src/%02d.txt", i) }
-	if s := os.Getenv("POTLUCK_TEST_UNDO"); s != "" {
+	if s := os.Getenv("BORDERLINE_TEST_UNDO"); s != "" {
 		var tr Tree
 		if err := json.Unmarshal([]byte(s), &tr); err != nil {
 			t.Fatal(err)
 		}
-		at, _ := strconv.Atoi(os.Getenv("POTLUCK_TEST_STEP"))
+		at, _ := strconv.Atoi(os.Getenv("BORDERLINE_TEST_STEP"))
 		step = func(n int) {
 			if n == at {
 				_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
@@ -820,7 +820,7 @@ func TestUndoKilledInTheMiddle(t *testing.T) {
 				t.Fatal(err)
 			}
 			cmd := exec.Command(os.Args[0], "-test.run=^TestUndoKilledInTheMiddle$")
-			cmd.Env = append(os.Environ(), "POTLUCK_TEST_UNDO="+string(b), "POTLUCK_TEST_STEP="+strconv.Itoa(at))
+			cmd.Env = append(os.Environ(), "BORDERLINE_TEST_UNDO="+string(b), "BORDERLINE_TEST_STEP="+strconv.Itoa(at))
 			out, err := cmd.CombinedOutput()
 			if s, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); !ok || s.Signal() != syscall.SIGKILL {
 				t.Fatalf("it was not killed: %v\n%s", err, out)
@@ -845,7 +845,7 @@ func TestUndoKilledInTheMiddle(t *testing.T) {
 			if now := changes(t, tr); list(now.Files) != list(shown.Files) || tr.Remove(Loss{}) == nil {
 				t.Errorf("only %v count as new", now.Files)
 			}
-			ref := strings.TrimSpace(run(t, root, "for-each-ref", "--format=%(refname)", "refs/potluck/before-keep"))
+			ref := strings.TrimSpace(run(t, root, "for-each-ref", "--format=%(refname)", "refs/borderline/before-keep"))
 			run(t, root, "restore", "--source="+ref, "--worktree", "--", ".")
 			same(t, "after getting the files back", before, files(t, root))
 		})
@@ -923,13 +923,13 @@ func TestTheLastLook(t *testing.T) {
 	look := func(c Change) error { got = append(got, c.Files...); return no }
 	try := func(what string, do func() error) {
 		t.Helper()
-		before, refs := files(t, root), run(t, root, "for-each-ref", "refs/potluck")
+		before, refs := files(t, root), run(t, root, "for-each-ref", "refs/borderline")
 		got = nil
 		if err := do(); !errors.Is(err, no) || list(got) != "M b" {
 			t.Errorf("%s: %v after a look at %q", what, err, got)
 		}
 		same(t, what, before, files(t, root))
-		if now := run(t, root, "for-each-ref", "refs/potluck"); now != refs {
+		if now := run(t, root, "for-each-ref", "refs/borderline"); now != refs {
 			t.Errorf("%s: it was noted\n%s\n%s", what, refs, now)
 		}
 	}

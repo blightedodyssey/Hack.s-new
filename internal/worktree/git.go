@@ -21,7 +21,7 @@ import (
 // always holds for every git command, whatever the person or the project
 // has set.
 var always = []string{
-	// Programs that a project can name. Potluck only needs git's own work.
+	// Programs that a project can name. Border-line only needs git's own work.
 	// open and copyAt switch off those that have names of their own.
 	"core.fsmonitor=false", "core.hooksPath=/dev/null",
 	// Shortcuts that can hide a changed file.
@@ -44,8 +44,8 @@ var always = []string{
 }
 
 // foreign are variables that point git at another repository or other settings,
-// or change what names and changes mean. Some are set when Potluck is started
-// from a hook.
+// or change what names and changes mean. Some are set when Border-line is
+// started from a hook.
 var foreign = []string{
 	"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_NAMESPACE",
 	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH",
@@ -188,7 +188,7 @@ func (r repo) with(env ...string) repo {
 // set gives git a setting. The option -c would end the name at its first
 // equals sign, and the name of a filter can hold one.
 func (r repo) set(name, value string) repo {
-	env := fmt.Sprintf("POTLUCK_SETTING_%d", len(r.opts))
+	env := fmt.Sprintf("BORDERLINE_SETTING_%d", len(r.opts))
 	r.opts = append(slices.Clone(r.opts), "--config-env="+name+"="+env)
 	return r.with(env + "=" + value)
 }
@@ -324,8 +324,8 @@ func (r repo) commit(tree, msg string, parents ...string) (string, error) {
 		}
 	}
 	out, err := r.with(
-		"GIT_AUTHOR_NAME=Potluck", "GIT_AUTHOR_EMAIL=potluck@localhost",
-		"GIT_COMMITTER_NAME=Potluck", "GIT_COMMITTER_EMAIL=potluck@localhost",
+		"GIT_AUTHOR_NAME=Border-line", "GIT_AUTHOR_EMAIL=borderline@localhost",
+		"GIT_COMMITTER_NAME=Border-line", "GIT_COMMITTER_EMAIL=borderline@localhost",
 	).do("", args...)
 	return strings.TrimSpace(out), err
 }

@@ -98,19 +98,19 @@ func (a *App) windowTitle() string {
 
 func (a *App) drawHeader(c *canvas.Canvas) {
 	t, r := a.theme, a.lay.header
-	bold := canvas.Style{Fg: t.Text, Bold: true}
+	name := canvas.Style{Fg: t.Accent, Bold: true}
 	muted := canvas.Style{Fg: t.Muted}
 	where := a.where()
 	if !a.lay.big {
 		x := r.X + 1
-		x += c.Text(x, r.Y, r.W, theme.ClayPotSmall+" ", canvas.Style{Fg: t.Accent})
-		x += c.Text(x, r.Y, r.W, brand.Title+"  ", bold)
+		x += c.Text(x, r.Y, r.W, theme.BorderPostSmall+" ", canvas.Style{Fg: t.Accent})
+		x += c.Text(x, r.Y, r.W, brand.Title+"  ", name)
 		c.Text(x, r.Y, r.X+r.W-x, canvas.Truncate(where, r.X+r.W-x), muted)
 		return
 	}
 	t.Mascot.Draw(c, r.X+2, r.Y+1, t.Bg, a.blink())
 	x, w := r.X+theme.MascotW+6, r.W-theme.MascotW-6
-	c.Text(x, r.Y+2, w, brand.Title, bold)
+	c.Text(x, r.Y+2, w, brand.Title, name)
 	line := greeting(time.Now()) + "."
 	if where != "" {
 		line += " " + where
@@ -182,8 +182,12 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 		st = canvas.Style{Fg: p.colors.warn, Bold: true}
 	}
 	name := c.Text(title.X, title.Y, title.W, k.Glyph+" "+k.Name, canvas.Style{Fg: k.Accent, Bold: true})
-	if n := canvas.Width(status); name+n+2 <= title.W {
-		c.Text(title.X+title.W-n, title.Y, n, status, st)
+	_, short, _ := strings.Cut(status, " · ") // the first part is only that it is ready
+	for _, s := range []string{status, short} {
+		if n := canvas.Width(s); name+n+2 <= title.W {
+			c.Text(title.X+title.W-n, title.Y, n, s, st)
+			break
+		}
 	}
 	if intro.H > 0 {
 		k.Mascot.Draw(c, intro.X, intro.Y, k.Bg, p.state == working && a.frame%30 == 0)
@@ -726,7 +730,7 @@ func (a *App) reachHint() string {
 		out = append(out, "Goes to "+and(paneNames(to.sent)))
 	}
 	if len(to.paste) > 0 {
-		out = append(out, "Copied for you to paste into "+and(paneNames(to.paste)))
+		out = append(out, "Copied to paste into "+and(paneNames(to.paste)))
 	}
 	if len(to.not) > 0 {
 		out = append(out, "Not to "+and(paneNames(to.not)))

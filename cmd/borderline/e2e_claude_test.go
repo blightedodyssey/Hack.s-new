@@ -8,7 +8,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
 )
 
-// Yes to an edit for the session once let Claude delete files unasked too.
+// Yes to an edit for the session once let Claude Code delete files unasked too.
 func TestClaudeStillAsksAfterYesForTheSession(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(120, 40, "claude")
@@ -24,7 +24,7 @@ func TestClaudeStillAsksAfterYesForTheSession(t *testing.T) {
 	s.quit()
 }
 
-// Claude goes on by itself when a command in the background has ended. The
+// Claude Code goes on by itself when a command in the background has ended. The
 // person has to be able to stop that.
 func TestClaudeWorksByItself(t *testing.T) {
 	w := newWorld(t).project()

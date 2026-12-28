@@ -174,12 +174,12 @@ func TestSequences(t *testing.T) {
 	}
 }
 
-// TestRandom makes up a few of these. With POTLUCK_RANDOM=20m it goes on for as
-// long as that, with other ones each time, and says what it found as short as it
-// can.
+// TestRandom makes up a few of these. With BORDERLINE_RANDOM=20m it goes on for
+// as long as that, with other ones each time, and says what it found as short
+// as it can.
 func TestRandom(t *testing.T) {
 	t.Parallel()
-	long, _ := time.ParseDuration(os.Getenv("POTLUCK_RANDOM"))
+	long, _ := time.ParseDuration(os.Getenv("BORDERLINE_RANDOM"))
 	seed := uint64(1)
 	if long > 0 {
 		seed = uint64(time.Now().UnixNano())

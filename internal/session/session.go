@@ -49,19 +49,19 @@ type Tile struct {
 	Dropped []string `json:"-"`
 }
 
-// Empty reports whether nothing was said in the tile. What Potluck itself
+// Empty reports whether nothing was said in the tile. What Border-line itself
 // notes there does not count.
 func (t Tile) Empty() bool {
 	return t.ID == "" && !t.Used && len(t.Waiting) == 0 && len(t.Dropped) == 0 &&
 		!slices.ContainsFunc(t.Log, func(e Entry) bool { return e.Kind != "notice" && e.Kind != "error" })
 }
 
-// version is the format that this Potluck writes. It goes up with every change
-// to what is saved, worktree.Tree included, also when a field is only added. An
-// older Potluck would lose that field when it saves the session again, and with
-// a higher number it does not open the file. testdata has a session of each
-// version. Files without a number are from before there was one, and read the
-// same.
+// version is the format that this Border-line writes. It goes up with every
+// change to what is saved, worktree.Tree included, also when a field is only
+// added. An older Border-line would lose that field when it saves the session
+// again, and with a higher number it does not open the file. testdata has a
+// session of each version. Files without a number are from before there was
+// one, and read the same.
 const version = 2
 
 // Session is one window of tiles in one folder.
@@ -149,8 +149,8 @@ func (s *Session) Worth() bool {
 var errID = errors.New("that is not a session id")
 
 // Load reads one session. What would start a tool in another way or in another
-// place than Potluck does is left out, because the file can have been edited.
-// Each Tile says what that was.
+// place than Border-line does is left out, because the file can have been
+// edited. Each Tile says what that was.
 func Load(id string) (*Session, error) {
 	if !okID.MatchString(id) {
 		return nil, errID
@@ -165,18 +165,19 @@ func Load(id string) (*Session, error) {
 		return nil, fmt.Errorf("the file is damaged: %w", err)
 	}
 	if v.Version > version {
-		return nil, errors.New("it was saved by a newer version of Potluck. Update Potluck to open it")
+		return nil, errors.New("it was saved by a newer version of Border-line. Update Border-line to open it")
 	}
 	var s Session
 	if err := json.Unmarshal(b, &s); err != nil {
 		return nil, fmt.Errorf("the file is damaged: %w", err)
 	}
-	// What is not read here would be gone with the next save. A Potluck from
-	// another branch can write such a file, with a number that is not newer.
+	// What is not read here would be gone with the next save. A Border-line
+	// from another branch can write such a file, with a number that is not
+	// newer.
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
 	if err := d.Decode(new(Session)); err != nil && v.Version > 0 {
-		return nil, fmt.Errorf("another version of Potluck saved it, with something that this one would lose (%w). Open it with that version", err)
+		return nil, fmt.Errorf("another version of Border-line saved it, with something that this one would lose (%w). Open it with that version", err)
 	}
 	if s.Dir == "" {
 		return nil, errors.New("the file is damaged: it names no folder")
@@ -185,7 +186,7 @@ func Load(id string) (*Session, error) {
 	for i := range s.Tiles {
 		t := &s.Tiles[i]
 		if t.ID != "" && !Resumable(t.ID) {
-			t.Dropped = append(t.Dropped, fmt.Sprintf("The agent may not remember what was said here, because Potluck can't give its tool the conversation id %q.", t.ID))
+			t.Dropped = append(t.Dropped, fmt.Sprintf("The agent may not remember what was said here, because Border-line can't give its tool the conversation id %q.", t.ID))
 			t.ID = ""
 		}
 		if t.Tree == nil {
@@ -218,7 +219,7 @@ func saved() (map[string]time.Time, error) {
 	for _, f := range files {
 		id, ok := strings.CutSuffix(f.Name(), ".json")
 		if !ok || !okID.MatchString(id) {
-			continue // not a file of Potluck
+			continue // not a file of Border-line
 		}
 		if fi, err := f.Info(); err == nil {
 			at[id] = fi.ModTime()
@@ -287,8 +288,8 @@ func top(id string) (dir string, updated time.Time) {
 }
 
 // Others returns the sessions that other windows have open, which can be of
-// another version of Potluck. Which ones are open comes first, because reading
-// every session can take a while.
+// another version of Border-line. Which ones are open comes first, because
+// reading every session can take a while.
 func Others(mine string) []*Session {
 	ids, _ := saved()
 	var out []*Session
@@ -327,7 +328,7 @@ func Latest(dir string) (id string, unsure bool) {
 		}
 	}
 	for _, id := range slices.SortedFunc(maps.Keys(at), func(a, b string) int { return at[b].Compare(at[a]) }) {
-		// What is in a file that this Potluck can't read may be worth it.
+		// What is in a file that this Border-line can't read may be worth it.
 		if s, err := Load(id); err == nil && s.Worth() || err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return id, lost.After(at[id])
 		}

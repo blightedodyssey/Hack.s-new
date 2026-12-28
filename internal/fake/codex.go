@@ -266,7 +266,7 @@ func (t *codexTurn) ask(method string, p obj) obj {
 	select {
 	case raw := <-ch:
 		t.tell("serverRequest/resolved", obj{"requestId": id})
-		a := obj{} // stays empty when Potluck answered with an error
+		a := obj{} // stays empty when Border-line answered with an error
 		_ = json.Unmarshal(raw, &a)
 		return a
 	case <-t.stop:
@@ -431,7 +431,7 @@ func (t *codexTurn) play(p string) (status string, e any) {
 		}
 		t.say("The shell is closed.")
 	case "edit":
-		yes, stopped := t.edit("ChatGPT")
+		yes, stopped := t.edit("Codex")
 		switch {
 		case stopped:
 			return "interrupted", nil
@@ -442,8 +442,8 @@ func (t *codexTurn) play(p string) (status string, e any) {
 		}
 	case "write":
 		// The real tool would ask. Tests use this to get a changed file.
-		_ = os.WriteFile(rest, []byte("made by ChatGPT\n"), 0o644)
-		t.step(obj{"id": "chg-" + t.id, "type": "fileChange", "status": "completed", "changes": []obj{{"path": rest, "kind": obj{"type": "add"}, "diff": "made by ChatGPT\n"}}})
+		_ = os.WriteFile(rest, []byte("made by Codex\n"), 0o644)
+		t.step(obj{"id": "chg-" + t.id, "type": "fileChange", "status": "completed", "changes": []obj{{"path": rest, "kind": obj{"type": "add"}, "diff": "made by Codex\n"}}})
 		t.say("I wrote " + rest + ".")
 	case "tool":
 		values := obj{"title": "Fix the login", "urgent": true}

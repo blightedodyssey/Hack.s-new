@@ -1,5 +1,5 @@
-// Command potluck shows Claude, ChatGPT and Antigravity side by side in one
-// terminal window, each running through its own official tool.
+// Command borderline shows Claude Code, Codex and Antigravity side by side in
+// one terminal window, each running through its own official tool.
 package main
 
 import (
@@ -29,38 +29,44 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
-const usage = `%[3]s shows Claude, ChatGPT and Antigravity side by side.
+const usage = `%[3]s shows Claude Code, Codex and Antigravity side by side.
 
-  %[1]s [folder]              open the tiles in a folder (default: this one)
-                                In a git project each agent gets its own copy
-  %[1]s claude [folder]       open one agent; also chatgpt, antigravity
-                                It works directly in the folder, without a copy
-  %[1]s resume [id] [folder]  open the last session of this folder, or a given
-                                one, with the folder if you moved the project
+  %[1]s [folder]              open the tiles in a folder (default: this
+                                   one). In a git project each agent gets a
+                                   copy of its own
+  %[1]s claude [folder]       open one agent; also codex, antigravity.
+                                   It works directly in the folder, without a
+                                   copy
+  %[1]s resume [id] [folder]  open the last session of this folder, or a
+                                   given one, with the folder if you moved the
+                                   project
   %[1]s sessions              list saved sessions
 
   %[1]s login [agent]         sign in with the agent's own tool
   %[1]s logout <agent>        sign out with the agent's own tool
-  %[1]s status                show what is installed, signed in and set up,
-                                and what to do about the rest
+  %[1]s status                show what is installed, signed in and set
+                                   up, and what to do about the rest
 
   %[1]s skills                list the skills all agents share
   %[1]s skills starter        add those that come with %[3]s
   %[1]s skills add <folder>   share a skill; skills remove <name>
   %[1]s mcp                   list the MCP servers all agents share
   %[1]s mcp add <name> -- <command>, or an https address
-                                share one in this project; mcp add alone names
-                                its options. Also mcp on, off, remove and login,
-                                with its name. add, on and off take --everywhere
+                                   share one in this project; mcp add alone
+                                   names its options. Also mcp on, off, remove
+                                   and login, with its name. add, on and off
+                                   take --everywhere
   %[1]s mcp update            be asked again about Antigravity's settings
 
-  %[1]s clean                 remove copies of projects that are left over,
-                                after asking about each one that holds work
-                                or can't be checked
-  %[1]s setup                 get ready step by step: sign in, add %[3]s to
-                                the Omarchy menu, set a shortcut, make a
-                                settings file. Asks before each step
-  %[1]s setup --undo          take the menu entry and the shortcut out again
+  %[1]s clean                 remove copies of projects that are left
+                                   over, after asking about each one that holds
+                                   work or can't be checked
+  %[1]s setup                 get ready step by step: sign in, add
+                                   %[3]s to the Omarchy menu, set a
+                                   shortcut, make a settings file. Asks before
+                                   each step
+  %[1]s setup --undo          take the menu entry and the shortcut out
+                                   again
   %[1]s version
 
 Settings: %[2]s
@@ -428,7 +434,8 @@ func command(cfg config.Config, ag agents.Agent, args []string) *exec.Cmd {
 	return cmd
 }
 
-// sign runs an agent's own sign-in or sign-out. Potluck takes no part in it.
+// sign runs an agent's own sign-in or sign-out. Border-line takes no part in
+// it.
 func sign(cfg config.Config, what string, args []string) error {
 	var todo []agents.Agent
 	switch {

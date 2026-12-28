@@ -124,7 +124,7 @@ func read(from fs.FS) (*Skill, error) {
 		}
 		switch {
 		case p == "agents/openai.yaml":
-			s.Dropped = append(s.Dropped, p+": it can ask for tools in ChatGPT only")
+			s.Dropped = append(s.Dropped, p+": it can ask for tools in Codex only")
 			return nil
 		case p != "SKILL.md" && strings.EqualFold(d.Name(), "SKILL.md"):
 			return fmt.Errorf("%s would be a second skill inside this one. Add it by itself", p)
@@ -197,7 +197,7 @@ func (s *Skill) sanitize() error {
 	// Without these a skill does something else than its author meant.
 	for _, key := range []string{"disable-model-invocation", "disallowed-tools"} {
 		if v := all[key]; v != nil && v != false {
-			return fmt.Errorf("SKILL.md sets %s, which only Claude keeps to. The other agents would ignore it, so this skill can't be shared", key)
+			return fmt.Errorf("SKILL.md sets %s, which only Claude Code keeps to. The other agents would ignore it, so this skill can't be shared", key)
 		}
 	}
 	for key := range all {
@@ -219,20 +219,20 @@ func (s *Skill) sanitize() error {
 	// For Claude Code the first part ends at the first three dashes, also in the
 	// middle of a line. So all of it is checked, and nothing comes too early.
 	if strings.Contains(string(first), "---") {
-		return errors.New("the first lines of SKILL.md hold --- in a text, and Claude would take what follows for the skill itself. Write it another way")
+		return errors.New("the first lines of SKILL.md hold --- in a text, and Claude Code would take what follows for the skill itself. Write it another way")
 	}
 	whole := "---\n" + string(first) + "---\n" + body
 	for _, text := range []string{whole, emptied(whole)} {
 		if m := injected.FindString(text); m != "" {
-			return fmt.Errorf("SKILL.md holds a command that Claude would run before you see anything of it: %s\nWrite it as a step for the agent instead", textsafe.Reveal(strings.TrimSpace(m)))
+			return fmt.Errorf("SKILL.md holds a command that Claude Code would run before you see anything of it: %s\nWrite it as a step for the agent instead", textsafe.Reveal(strings.TrimSpace(m)))
 		}
 		if m := reads.FindString(text); m != "" {
-			return fmt.Errorf("SKILL.md names a file outside the project in a way that makes Claude read it without asking: %s\nTo only mention it, leave out the @", textsafe.Reveal(strings.TrimSpace(m)))
+			return fmt.Errorf("SKILL.md names a file outside the project in a way that makes Claude Code read it without asking: %s\nTo only mention it, leave out the @", textsafe.Reveal(strings.TrimSpace(m)))
 		}
 	}
 	s.Name, s.Description = h.Name, h.Description
 	if m := filled.FindStringSubmatch(body); m != nil {
-		s.Warnings = append(s.Warnings, "Only Claude fills in "+m[1]+". The other agents see it as it is written.")
+		s.Warnings = append(s.Warnings, "Only Claude Code fills in "+m[1]+". The other agents see it as it is written.")
 	}
 	if strings.Count(text, "\n") > maxLines || len(text) > maxText {
 		s.Warnings = append(s.Warnings, "SKILL.md is long. Antigravity reads only its first part at once, and every use costs all agents that much context.")
@@ -278,9 +278,9 @@ func cutHead(text string) (top, body string, ok bool) {
 func why(key string) string {
 	switch key {
 	case "allowed-tools":
-		return "it would let Claude use tools without asking you"
+		return "it would let Claude Code use tools without asking you"
 	case "hooks":
-		return "it would let Claude run commands without asking you"
+		return "it would let Claude Code run commands without asking you"
 	}
 	return "only one of the agents knows it"
 }
@@ -288,7 +288,7 @@ func why(key string) string {
 //go:embed all:starter
 var starter embed.FS
 
-// Starters are the skills that come with Potluck.
+// Starters are the skills that come with Border-line.
 func Starters() ([]*Skill, error) {
 	dirs, err := starter.ReadDir("starter")
 	if err != nil {

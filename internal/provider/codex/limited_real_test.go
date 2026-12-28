@@ -13,8 +13,8 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
-// Codex goes by what the person said to Potluck, in an agent's copy too, and
-// notes nothing about it in the person's own settings.
+// Codex goes by what the person said to Border-line, in an agent's copy too,
+// and notes nothing about it in the person's own settings.
 func TestRealLimited(t *testing.T) {
 	for _, c := range []struct {
 		mode    provider.Mode

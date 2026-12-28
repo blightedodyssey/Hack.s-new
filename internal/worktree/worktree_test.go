@@ -161,7 +161,7 @@ func TestSparseCheckout(t *testing.T) {
 
 func TestPlannedIsWhatCreateMakes(t *testing.T) {
 	t.Parallel()
-	for _, branch := range []string{"", "potluck"} {
+	for _, branch := range []string{"", "borderline"} {
 		root := project(t)
 		if branch != "" {
 			run(t, root, "branch", branch)
@@ -170,7 +170,7 @@ func TestPlannedIsWhatCreateMakes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// git follows links in the name of the folder, so Potluck has to.
+		// git follows links in the name of the folder, so Border-line has to.
 		data, there := t.TempDir(), filepath.Join(t.TempDir(), "data")
 		if err := os.Symlink(data, there); err != nil {
 			t.Fatal(err)
@@ -193,7 +193,7 @@ func TestPlannedIsWhatCreateMakes(t *testing.T) {
 		if err := tr.Remove(Loss{}); err != nil {
 			t.Error(err)
 		}
-		if out := run(t, root, "for-each-ref", "refs/heads"); strings.Contains(out, session) || branch != "" && !strings.Contains(out, "refs/heads/potluck\n") {
+		if out := run(t, root, "for-each-ref", "refs/heads"); strings.Contains(out, session) || branch != "" && !strings.Contains(out, "refs/heads/borderline\n") {
 			t.Errorf("%s", out)
 		}
 	}
@@ -377,7 +377,7 @@ func TestRenamedHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	var trees []Tree
-	for _, name := range []string{"claude", "chatgpt"} {
+	for _, name := range []string{"claude", "codex"} {
 		tr, err := Create(root, base, data, session, name)
 		if err != nil {
 			t.Fatal(err)
@@ -418,7 +418,7 @@ func TestRenamedHome(t *testing.T) {
 func TestCopiesBehindALink(t *testing.T) {
 	t.Parallel()
 	for _, moved := range []string{"", "worktrees"} {
-		root, data := project(t), filepath.Join(t.TempDir(), "potluck")
+		root, data := project(t), filepath.Join(t.TempDir(), "borderline")
 		base, err := Start(root)
 		if err != nil {
 			t.Fatal(err)
@@ -476,7 +476,7 @@ func TestStrays(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 	var trees []Tree
-	for _, n := range []string{"claude", "chatgpt", "antigravity"} {
+	for _, n := range []string{"claude", "codex", "antigravity"} {
 		tr, err := Create(root, base, data, session, n)
 		if err != nil {
 			t.Fatal(err)
@@ -642,7 +642,7 @@ func TestAtTheSameTime(t *testing.T) {
 	}
 	data := t.TempDir()
 	var wg sync.WaitGroup
-	for _, n := range []string{"claude", "chatgpt", "antigravity"} {
+	for _, n := range []string{"claude", "codex", "antigravity"} {
 		wg.Go(func() {
 			for range 3 {
 				tr, err := Create(root, base, data, session, n)
@@ -656,7 +656,7 @@ func TestAtTheSameTime(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if out := run(t, root, "for-each-ref") + run(t, root, "worktree", "list"); strings.Contains(out, "potluck") {
+	if out := run(t, root, "for-each-ref") + run(t, root, "worktree", "list"); strings.Contains(out, "borderline") {
 		t.Errorf("left behind:\n%s", out)
 	}
 }
@@ -694,8 +694,9 @@ exec '`+git+`' "$@"
 	if err := tr.Remove(Loss{}); err != nil {
 		t.Fatal(err)
 	}
-	// A copy is made twice and removed once, and its branch is deleted. Potluck
-	// looks for the branch in the list then, and before the first time.
+	// A copy is made twice and removed once, and its branch is deleted.
+	// Border-line looks for the branch in the list then, and before the first
+	// time.
 	if log := get(t, bin, "log"); strings.Contains(log, "not held") || strings.Count(log, "looked\n") != 6 {
 		t.Error(log)
 	}
@@ -731,9 +732,9 @@ func TestAgainThatFails(t *testing.T) {
 	}
 }
 
-// Potluck and its git were killed while they made the folder of a copy again,
-// before any file was written. The files come the next time, and don't count as
-// deleted.
+// Border-line and its git were killed while they made the folder of a copy
+// again, before any file was written. The files come the next time, and don't
+// count as deleted.
 func TestAgainAfterACutOff(t *testing.T) {
 	t.Parallel()
 	root := project(t)
@@ -869,7 +870,7 @@ func TestKnown(t *testing.T) {
 	}
 }
 
-// Agents can make copies too, and they land beside those of Potluck.
+// Agents can make copies too, and they land beside those of Border-line.
 func TestStrayOfAnAgent(t *testing.T) {
 	t.Parallel()
 	root := project(t)
