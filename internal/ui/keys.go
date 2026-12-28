@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
@@ -34,7 +35,7 @@ var actions = []action{
 	{"view", "v", "Switch " + this + " between the built-in view and its own CLI", "terminal"},
 	{"stop", "s", "Stop what " + this + " is doing", "cancel interrupt esc"},
 	{"model", "m", "Choose the model of " + this, "change switch"},
-	{"mode", "o", "Let " + this + " ask first, or its provider's reviewer decide", "auto permission approve"},
+	{"mode", "o", "Switch " + this + " between asking first and auto, where it works by itself", "permission approve"},
 	{"handoff", "h", "Hand the work of " + this + " to another", "over give"},
 	{"keep", "k", "Put the changes of " + this + " into your folder", "save apply merge diff"},
 	{"undo", "x", "Take the last changes of " + this + " back out of your folder", "revert"},
@@ -43,11 +44,15 @@ var actions = []action{
 	{"expand", "e", "Show more or less detail in the log", "output"},
 	{"new", "n", "Start a new conversation with " + this, "clear reset"},
 	{"restart", "r", "Restart " + this + ", keeping the conversation", ""},
+	{"tool", "p", "Pick a tool, for a new tile or in place of this one", "open add cli opencode pi hermes"},
+	{"close", "w", "Close this tile, or put it aside for later", "remove exit"},
+	{"trust", "t", "Decide again if this project's own programs may run", "folder security"},
 	{"wider", ">", "Make this tile larger (also right and down)", "resize wider"},
 	{"narrower", "<", "Make this tile smaller (also left and up)", "resize narrower"},
 	{"even", "=", "Make all tiles the same size", "resize"},
-	{"threads", "t", "Show all threads, and go to one", "list board"},
-	{"waiting", "w", "Go to the next one that needs you", "question approve answer"},
+	{"colors", "c", "Follow your Omarchy theme, or not", "colours theme look"},
+	{"threads", "l", "Show all threads, and go to one", "list board"},
+	{"waiting", "g", "Go to the next one that needs you", "question approve answer"},
 	{"halt", "!", "Stop the orchestrator and all threads", "everything cancel"},
 	{"help", "?", "Show all keys", "shortcuts"},
 	{"quit", "q", "Quit", "close exit"},
@@ -91,7 +96,7 @@ func bindings(c config.Config) (map[string]string, error) {
 	}
 	for _, x := range actions {
 		k := x.key
-		if taken(k) && slices.Contains([]string{"actions", "threads", "waiting", "halt"}, x.name) {
+		if taken(k) && slices.Contains([]string{"actions", "threads", "waiting", "halt", "tool", "close", "trust", "colors"}, x.name) {
 			k = "alt+" + k // these came later than the settings of some people
 		}
 		if c.Keys[x.name] != "" {
@@ -213,7 +218,7 @@ func (a *App) goKey(p *pane) string {
 
 // goThere goes to a place in the window. When the keyboard is there already,
 // it goes to the next one that shares the place.
-func (a *App) goThere(p *pane) { a.goTo(a.turnTo(p.slot)) }
+func (a *App) goThere(p *pane) { a.goTo(a.turnTo(a.slot(p))) }
 
 // directly does what a key with Alt stands for.
 func (a *App) directly(name string) tea.Cmd {
@@ -303,10 +308,8 @@ func (a *App) promptKey(p *pane, name string, k tea.KeyPressMsg) tea.Cmd {
 		switch {
 		case a.all:
 			a.setAll(false)
-		case p.state == working:
+		case p.state == working, slices.ContainsFunc(p.queue, func(m message) bool { return m.from == nil }):
 			return a.interrupt(p)
-		case slices.ContainsFunc(p.queue, func(m message) bool { return m.from == nil }):
-			a.unqueue(p)
 		case p.role == worker && p.th.owes():
 			return a.interrupt(p) // it has not begun, or waits for its own threads
 		default:
@@ -349,12 +352,56 @@ func (a *App) promptKey(p *pane, name string, k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 	}
-	before := a.edit.Empty()
+	a.types()
+	before := a.edit.String()
 	a.edit.Key(k)
-	if before && !a.edit.Empty() {
-		a.begun = a.clock()
+	if a.edit.String() != before {
+		a.edited = a.typing
+	}
+	if before == "" && !a.edit.Empty() {
+		a.begins(a.asking())
 	}
 	return nil
+}
+
+// begins notes that text comes into the empty prompt, and what it answers.
+func (a *App) begins(k *ask) {
+	if k != nil && k.question != nil && k.stopped {
+		k = nil // it takes no answer
+	}
+	a.begun, a.replyTo, a.oldText = a.typing, k, false
+}
+
+// Keys can wait while the window is busy, and nothing says when they were
+// pressed. So those that come one right after the other count as from when the
+// first of them came, and those that come right after the window stood still as
+// from before.
+const (
+	oneRun     = 100 * time.Millisecond
+	stoodStill = 4 * tick
+)
+
+// arrives notes whether the window has stood still until now.
+func (a *App) arrives() {
+	now := a.clock()
+	if a.ticking && now.Sub(a.beat) >= stoodStill {
+		a.beat, a.stood = now, now
+		if d := a.dialog; d != nil && !d.from.IsZero() {
+			d.from = now.Add(answer.Pause)
+		}
+	}
+}
+
+// types notes when what comes into the prompt now can have been typed.
+func (a *App) types() {
+	now := a.clock()
+	if now.Sub(a.lastKey) >= oneRun {
+		a.typing = now
+	}
+	if !a.stood.IsZero() && now.Sub(a.stood) < answer.Pause {
+		a.typing = time.Time{}
+	}
+	a.lastKey = now
 }
 
 func (a *App) scroll(p *pane, n int) {
@@ -377,7 +424,7 @@ func (a *App) paste(m tea.PasteMsg) tea.Cmd {
 			d.text.Insert(strings.TrimSpace(m.Content))
 			d.items, d.sel = d.find(d.text.String()), 0
 		} else {
-			d.write(m.Content)
+			d.write(m.Content, a.clock())
 		}
 		return nil
 	}
@@ -390,8 +437,12 @@ func (a *App) paste(m tea.PasteMsg) tea.Cmd {
 		}
 		return nil
 	}
+	a.types()
 	if a.edit.Empty() {
-		a.begun = a.clock()
+		a.begins(a.asking())
+	}
+	if m.Content != "" {
+		a.edited = a.typing
 	}
 	a.edit.Insert(m.Content)
 	a.syncSecret()
@@ -459,7 +510,7 @@ func (a *App) act(act string) tea.Cmd {
 		if act == "previous" {
 			d = len(a.front) - 1
 		}
-		a.goTo(a.front[(p.slot+d)%len(a.front)])
+		a.goTo(a.front[(a.slot(p)+d)%len(a.front)])
 	case "zoom":
 		if a.roomForOne() {
 			a.zoom = false
@@ -498,12 +549,20 @@ func (a *App) act(act string) tea.Cmd {
 		return a.newConversation(p)
 	case "restart":
 		return a.restart(p)
+	case "tool":
+		return a.pickTool()
+	case "close":
+		return a.closeTile(p)
+	case "trust":
+		return a.decideAgain()
 	case "wider", "narrower":
 		a.resize(act == "wider")
 	case "even":
 		for i := range a.share {
 			a.share[i] = 1
 		}
+	case "colors":
+		return a.otherColors()
 	case "threads":
 		a.showThreads()
 	case "waiting":
@@ -522,7 +581,7 @@ func (a *App) resize(more bool) {
 	if len(a.panes) == 1 {
 		return
 	}
-	i := a.pane().slot
+	i := a.slot(a.pane())
 	s := a.share[i]
 	if more {
 		s = min(3, s*1.15)
@@ -570,7 +629,7 @@ func (a *App) showActions() {
 		add(c)
 	}
 	if a.orch != nil {
-		c := choice{label: "Choose who orchestrates, and on which model", value: "lead", words: "swap change switch leads leader gpt opus claude chatgpt"}
+		c := choice{label: "Choose who orchestrates, and on which model", value: "lead", words: "swap change switch leads leader gpt opus claude codex"}
 		if p == a.orch {
 			c.key = a.press("model")
 		}
@@ -606,16 +665,16 @@ func (a *App) showActions() {
 }
 
 func (a *App) help() {
-	t := a.theme
-	key := canvas.Style{Fg: t.Accent, Bold: true}
-	say := canvas.Style{Fg: t.Text}
-	muted := canvas.Style{Fg: t.Muted}
-	line := func(k, what string) canvas.Line {
-		return canvas.Line{{Text: k + strings.Repeat(" ", max(1, 13-canvas.Width(k))), Style: key}, {Text: what, Style: say}}
-	}
 	a.open(&dialog{
 		title: "Keys",
 		body: func(w int) []canvas.Line {
+			t := a.theme
+			key := canvas.Style{Fg: t.Accent, Bold: true}
+			say := canvas.Style{Fg: t.Text}
+			muted := canvas.Style{Fg: t.Muted}
+			line := func(k, what string) canvas.Line {
+				return canvas.Line{{Text: k + strings.Repeat(" ", max(1, 13-canvas.Width(k))), Style: key}, {Text: what, Style: say}}
+			}
 			var out []canvas.Line
 			add := func(l canvas.Line) { out = append(out, wrap(l, w, 13)...) }
 			out = append(out, wrap(canvas.Line{{Text: a.whereLong(), Style: muted}}, w, 0)...)

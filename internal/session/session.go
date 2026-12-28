@@ -3,10 +3,12 @@
 package session
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -35,6 +37,8 @@ type Entry struct {
 // Tile is what is remembered about one tile.
 type Tile struct {
 	Provider string         `json:"provider"`
+	Number   int            `json:"number,omitempty"` // among the tiles with the same tool, from 2 on
+	Aside    bool           `json:"aside,omitempty"`  // the person has put it aside
 	View     string         `json:"view"`
 	ID       string         `json:"id,omitempty"` // the tool's own conversation id
 	Model    string         `json:"model,omitempty"`
@@ -44,7 +48,10 @@ type Tile struct {
 	Waiting  []string       `json:"waiting,omitempty"` // messages that were not sent yet
 	Role     string         `json:"role,omitempty"`    // orchestrator, thread, or empty for an agent with a tile of its own
 	Thread   *Thread        `json:"thread,omitempty"`
-	News     []string       `json:"news,omitempty"` // what harness tells the agent with the next message
+	News     []string       `json:"news,omitempty"` // what Border-line tells the agent with the next message
+
+	// Dropped says what Load has left out and why, for the person.
+	Dropped []string `json:"-"`
 }
 
 // Thread is what is remembered about an agent that another one started.
@@ -69,21 +76,20 @@ func (t Tile) Who() string {
 	return t.Provider
 }
 
-// Empty reports whether nothing was said in the tile. What harness itself
+// Empty reports whether nothing was said in the tile. What Border-line itself
 // notes there does not count.
 func (t Tile) Empty() bool {
-	return t.ID == "" && !t.Used && len(t.Waiting) == 0 && t.Thread == nil &&
+	return t.ID == "" && !t.Used && len(t.Waiting) == 0 && len(t.Dropped) == 0 && t.Thread == nil &&
 		!slices.ContainsFunc(t.Log, func(e Entry) bool { return e.Kind != "notice" && e.Kind != "error" })
 }
 
-// These are the formats that this harness writes. Only a session with an
-// orchestrator or threads gets the second one, so that an older harness still
-// opens all others. Files without a number are from before there was one, and
-// read the same.
-const (
-	version     = 1
-	withThreads = 2
-)
+// version is the format that this Border-line writes. It goes up with every
+// change to what is saved, worktree.Tree included, also when a field is only
+// added. An older Border-line would lose that field when it saves the session
+// again, and with a higher number it does not open the file. testdata has a
+// session of each version. Files without a number are from before there was
+// one, and read the same.
+const version = 4
 
 // Session is one window of tiles in one folder.
 type Session struct {
@@ -93,19 +99,28 @@ type Session struct {
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
 	Title   string    `json:"title,omitempty"`
+	Draft   string    `json:"draft,omitempty"` // what was in the prompt and not sent
 	Tiles   []Tile    `json:"tiles"`
+	// Closed has the highest number of a tile that was closed for good, for each
+	// tool. A new one with that number would find the old conversation.
+	Closed map[string]int `json:"closed,omitempty"`
 }
+
+// maxNumber is more tiles with the same tool than anybody opens in a session.
+const maxNumber = 9999
 
 const maxLog = 400
 
 var (
-	okID = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[a-z2-7]{4}$`)
-	// The tools get their conversation id as an argument, so it must not look
-	// like an option.
+	okID   = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[a-z2-7]{4}$`)
 	okTalk = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
 	// A thread's copy is named after it.
 	okThread = regexp.MustCompile(`^t[1-9][0-9]{0,3}$`)
 )
+
+// Resumable reports whether a tool can get this conversation id back. It is an
+// argument then, so it must not look like an option.
+func Resumable(id string) bool { return okTalk.MatchString(id) }
 
 // New starts a session for a folder.
 func New(dir string) *Session {
@@ -129,9 +144,6 @@ func (s *Session) Save() error {
 		return fmt.Errorf("the name of the folder %q can't be saved. Rename it to open this again later", s.Dir)
 	}
 	s.Version, s.Updated = version, time.Now()
-	if slices.ContainsFunc(s.Tiles, func(t Tile) bool { return t.Role != "" }) {
-		s.Version = withThreads
-	}
 	c := *s
 	c.Tiles = slices.Clone(s.Tiles)
 	for i := range c.Tiles {
@@ -158,6 +170,9 @@ func (s *Session) Delete() error {
 
 // Worth reports whether there is anything in the session to come back to.
 func (s *Session) Worth() bool {
+	if s.Draft != "" {
+		return true
+	}
 	for _, t := range s.Tiles {
 		if t.Tree != nil || !t.Empty() {
 			return true
@@ -169,7 +184,8 @@ func (s *Session) Worth() bool {
 var errID = errors.New("that is not a session id")
 
 // Load reads one session. What would start a tool in another way or in another
-// place than harness does is left out: the file can have been edited.
+// place than Border-line does is left out, because the file can have been
+// edited. Each Tile says what that was.
 func Load(id string) (*Session, error) {
 	if !okID.MatchString(id) {
 		return nil, errID
@@ -180,23 +196,57 @@ func Load(id string) (*Session, error) {
 	}
 	// The number first: a newer format can differ in everything else.
 	var v struct{ Version int }
-	if err := json.Unmarshal(b, &v); err == nil && v.Version > withThreads {
-		return nil, errors.New("it was saved by a newer version of harness. Update harness to open it")
+	if err := json.Unmarshal(b, &v); err != nil {
+		return nil, fmt.Errorf("the file is damaged: %w", err)
+	}
+	if v.Version > version {
+		return nil, errors.New("it was saved by a newer version of Border-line. Update Border-line to open it")
 	}
 	var s Session
 	if err := json.Unmarshal(b, &s); err != nil {
 		return nil, fmt.Errorf("the file is damaged: %w", err)
 	}
+	// What is not read here would be gone with the next save. A Border-line
+	// from another branch can write such a file, with a number that is not
+	// newer.
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if err := d.Decode(new(Session)); err != nil && v.Version > 0 {
+		return nil, fmt.Errorf("another version of Border-line saved it, with something that this one would lose (%w). Open it with that version", err)
+	}
 	if s.Dir == "" {
 		return nil, errors.New("the file is damaged: it names no folder")
 	}
 	s.ID = id
+	maps.DeleteFunc(s.Closed, func(_ string, n int) bool { return n < 1 || n > maxNumber })
+	talks, copies := map[string]bool{}, map[string]bool{}
 	for i := range s.Tiles {
 		t := &s.Tiles[i]
-		if !okTalk.MatchString(t.ID) {
+		if t.Number < 2 || t.Number > maxNumber {
+			t.Number = 0
+		}
+		if t.ID != "" && !Resumable(t.ID) {
+			t.Dropped = append(t.Dropped, fmt.Sprintf("The agent may not remember what was said here, because Border-line can't give its tool the conversation id %q.", t.ID))
 			t.ID = ""
 		}
-		if t.Tree != nil && !t.Tree.Below(config.DataDir()) {
+		if talk := t.Provider + " " + t.ID; t.ID != "" && talks[talk] {
+			t.Dropped = append(t.Dropped, "Its conversation is the one of another tile, so this one begins a new one.")
+			t.ID, t.Used = "", false
+		} else {
+			talks[talk] = true
+		}
+		if t.Tree == nil {
+			continue
+		}
+		at, err := t.Tree.In(config.DataDir())
+		if err == nil && copies[at.Path] {
+			err = errors.New("another tile has it")
+		}
+		if err == nil {
+			t.Tree = &at
+			copies[at.Path] = true
+		} else {
+			t.Dropped = append(t.Dropped, fmt.Sprintf("The copy %s is not used, because %v. Nothing in it was changed.", config.Short(t.Tree.Path), err))
 			t.Tree = nil
 		}
 		if t.Thread != nil && !okThread.MatchString(t.Thread.ID) {
@@ -208,12 +258,13 @@ func Load(id string) (*Session, error) {
 
 // Bad is a session file that can't be read. Its copies can still hold work.
 type Bad struct {
+	ID   string // "" when it is the folder of all sessions
 	Path string
 	Err  error
 }
 
-// saved returns the ids of all saved sessions, the one written last first.
-func saved() ([]string, error) {
+// saved returns the ids of all saved sessions, and when each file was written.
+func saved() (map[string]time.Time, error) {
 	files, err := os.ReadDir(folder())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
@@ -222,68 +273,121 @@ func saved() ([]string, error) {
 	for _, f := range files {
 		id, ok := strings.CutSuffix(f.Name(), ".json")
 		if !ok || !okID.MatchString(id) {
-			continue // not a file of harness
+			continue // not a file of Border-line
 		}
 		if fi, err := f.Info(); err == nil {
 			at[id] = fi.ModTime()
 		}
 	}
-	return slices.SortedFunc(maps.Keys(at), func(a, b string) int { return at[b].Compare(at[a]) }), nil
+	return at, nil
 }
 
 // List returns every session, newest first, and the files it could not read.
 func List() ([]*Session, []Bad) {
 	ids, err := saved()
 	if err != nil {
-		return nil, []Bad{{folder(), err}}
+		return nil, []Bad{{"", folder(), err}}
 	}
 	var out []*Session
 	var bad []Bad
-	for _, id := range ids {
+	for _, id := range slices.Sorted(maps.Keys(ids)) {
 		s, err := Load(id)
 		switch {
 		case err == nil:
 			out = append(out, s)
 		case !errors.Is(err, fs.ErrNotExist): // another window has just deleted it
-			bad = append(bad, Bad{path(id), err})
+			bad = append(bad, Bad{id, path(id), err})
 		}
 	}
 	slices.SortFunc(out, func(a, b *Session) int { return b.Updated.Compare(a.Updated) })
 	return out, bad
 }
 
-// Others returns the sessions that other windows have open. Which ones are
-// open comes first, because reading every session can take a while.
+// glance reads as much of a session as it can, also of one that Load does not
+// open. It is only for looking at. Of a file that was cut off it only finds the
+// folder.
+func glance(id string) *Session {
+	b, _ := os.ReadFile(path(id))
+	s := &Session{}
+	_, cut := errors.AsType[*json.SyntaxError](json.Unmarshal(b, s))
+	if m := ofDir.FindSubmatch(b); cut && m != nil {
+		_ = json.Unmarshal(m[1], &s.Dir)
+	}
+	s.ID = id
+	return s
+}
+
+// ofDir finds the folder in the file of a session. It comes before all text
+// that somebody wrote.
+var ofDir = regexp.MustCompile(`"dir"\s*:\s*("(?:[^"\\]|\\.)*")`)
+
+// ofTime finds the time of the last save, which comes right after that.
+var ofTime = regexp.MustCompile(`"updated"\s*:\s*("[^"\\]*")`)
+
+// top reads the folder and the time of a session from the beginning of its file.
+func top(id string) (dir string, updated time.Time) {
+	f, err := os.Open(path(id))
+	if err != nil {
+		return "", updated
+	}
+	defer f.Close()
+	b, _ := io.ReadAll(io.LimitReader(f, 1<<16)) // no path is longer
+	if m := ofDir.FindSubmatch(b); m != nil {
+		_ = json.Unmarshal(m[1], &dir)
+	}
+	if m := ofTime.FindSubmatch(b); m != nil {
+		_ = json.Unmarshal(m[1], &updated)
+	}
+	return dir, updated
+}
+
+// Others returns the sessions that other windows have open, which can be of
+// another version of Border-line. Which ones are open comes first, because
+// reading every session can take a while.
 func Others(mine string) []*Session {
 	ids, _ := saved()
 	var out []*Session
-	for _, id := range ids {
-		if id == mine {
-			continue
-		}
-		held, err := Lock(id)
-		held.Release()
-		if !errors.Is(err, ErrOpen) {
-			continue
-		}
-		if s, err := Load(id); err == nil {
-			out = append(out, s)
+	for _, id := range slices.Sorted(maps.Keys(ids)) {
+		if id != mine && Open(id) {
+			out = append(out, glance(id))
 		}
 	}
 	return out
 }
 
-// Latest returns the newest session for a folder that has something to come
-// back to, or nil. It reads no more files than it has to, because there can be
-// hundreds of long ones.
-func Latest(dir string) *Session {
-	ids, _ := saved()
-	for _, id := range ids {
-		if s, err := Load(id); err == nil && s.Dir == dir && s.Worth() {
-			return s
+// Latest returns the id of the newest session for a folder that has something
+// to come back to, or "". When Load does not open that one, the person has to
+// know, and not get an older one instead. Like List it goes by the time in the
+// file. The file's own time can be another one, for example after a backup was
+// brought back. It reads no more than it has to, because there can be hundreds of
+// long files. Unsure means that a newer file does not even say its folder.
+func Latest(dir string) (id string, unsure bool) {
+	at, _ := saved()
+	var lost time.Time // the last one of these files
+	for id, wrote := range at {
+		of, updated := top(id)
+		if of == "" || updated.IsZero() { // damaged, or in the words of another program
+			s := glance(id)
+			of, updated = s.Dir, s.Updated
+		}
+		if of == "" && wrote.After(lost) {
+			if _, err := os.Lstat(path(id)); !errors.Is(err, fs.ErrNotExist) { // or another window has just deleted it
+				lost = wrote
+			}
+		}
+		if of != dir {
+			delete(at, id)
+		} else if !updated.IsZero() {
+			at[id] = updated
 		}
 	}
-	return nil
+	for _, id := range slices.SortedFunc(maps.Keys(at), func(a, b string) int { return at[b].Compare(at[a]) }) {
+		// What is in a file that this Border-line can't read may be worth it.
+		if s, err := Load(id); err == nil && s.Worth() || err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return id, lost.After(at[id])
+		}
+	}
+	return "", !lost.IsZero()
 }
 
 // Tidy removes what is left of windows that were killed: files that were only
@@ -300,11 +404,19 @@ func Tidy() {
 			if !ok {
 				continue
 			}
+			gone := func() bool {
+				_, err := os.Lstat(path(id))
+				return errors.Is(err, fs.ErrNotExist)
+			}
+			// Don't lock what is there: it would look open to somebody else.
+			if !gone() {
+				continue
+			}
 			held, err := Lock(id)
 			if err != nil {
-				continue // a window has just been opened
+				continue // a window has it
 			}
-			if _, err := os.Lstat(path(id)); errors.Is(err, fs.ErrNotExist) {
+			if gone() {
 				_ = os.Remove(lockPath(id))
 			}
 			held.Release()
@@ -314,31 +426,90 @@ func Tidy() {
 
 func trustPath() string { return filepath.Join(config.DataDir(), "trusted.json") }
 
-func trusted() map[string]time.Time {
-	var m map[string]time.Time
+// Trust is what the person said about a folder.
+type Trust struct {
+	At time.Time `json:"at"`
+	// Limited is a yes to the agents, but not to what the project's own files
+	// make their tools run.
+	Limited bool `json:"limited,omitempty"`
+	// Files are the files that set up the tools, as the person agreed to them:
+	// for each name the hashes of all that it held. An earlier one still counts,
+	// because branches differ and an agent's copy can be behind.
+	Files map[string][]string `json:"files,omitempty"`
+}
+
+// UnmarshalJSON also takes what was saved before there was more than a time.
+// Nobody saw then what the files do, so none of them is agreed to.
+func (t *Trust) UnmarshalJSON(b []byte) error {
+	type plain Trust
+	if len(b) > 0 && b[0] == '"' {
+		return json.Unmarshal(b, &t.At)
+	}
+	return json.Unmarshal(b, (*plain)(t))
+}
+
+// Agreed reports whether the person has seen a file as it is now.
+func (t Trust) Agreed(name, hash string) bool { return slices.Contains(t.Files[name], hash) }
+
+// Agree adds a file to those the person agreed to. It changes nothing that an
+// earlier copy of this Trust refers to.
+func (t *Trust) Agree(name, hash string) {
+	if t.Agreed(name, hash) {
+		return
+	}
+	t.Files = maps.Clone(t.Files)
+	if t.Files == nil {
+		t.Files = map[string][]string{}
+	}
+	t.Files[name] = append(slices.Clone(t.Files[name]), hash)
+}
+
+func trusted() map[string]Trust {
+	var m map[string]Trust
 	b, err := os.ReadFile(trustPath())
 	if err == nil {
 		err = json.Unmarshal(b, &m)
 	}
 	if err != nil || m == nil { // also when the file holds null
-		return map[string]time.Time{}
+		return map[string]Trust{}
 	}
 	return m
 }
 
-// Trusted reports whether the person said they trust this exact folder.
-func Trusted(dir string) bool {
-	_, ok := trusted()[dir]
-	return ok
+// Trusted returns what the person said about this exact folder, and whether
+// they said yes to it at all.
+func Trusted(dir string) (Trust, bool) {
+	t, ok := trusted()[dir]
+	return t, ok
 }
 
-// Trust remembers that the person trusts a folder.
-func Trust(dir string) error {
-	m := trusted()
-	m[dir] = time.Now()
-	b, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return err
-	}
-	return config.WriteFile(trustPath(), b, 0o600)
+// Remember keeps what the person said about a folder. Files that another window
+// has added meanwhile stay, unless the answer has changed.
+func Remember(dir string, t Trust) error { return remember(dir, t, false) }
+
+// RememberMore keeps the files that the person has agreed to since. If they have
+// said in another window that the project's programs must not run, that stays.
+func RememberMore(dir string, t Trust) error { return remember(dir, t, true) }
+
+func remember(dir string, t Trust, more bool) error {
+	return config.Locked(func() error {
+		m := trusted()
+		was, known := m[dir]
+		if more && known && was.Limited != t.Limited {
+			return nil
+		}
+		if was.Limited == t.Limited {
+			for name, all := range was.Files {
+				for _, hash := range all {
+					t.Agree(name, hash)
+				}
+			}
+		}
+		m[dir] = t
+		b, err := json.MarshalIndent(m, "", "  ")
+		if err != nil {
+			return err
+		}
+		return config.WriteFile(trustPath(), b, 0o600)
+	})
 }

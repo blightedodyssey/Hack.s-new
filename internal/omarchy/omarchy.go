@@ -1,4 +1,4 @@
-// Package omarchy fits harness into the Omarchy desktop: the usage numbers
+// Package omarchy fits Border-line into the Omarchy desktop: the usage numbers
 // Omarchy already collects, a menu entry and a keyboard shortcut.
 package omarchy
 
@@ -137,7 +137,7 @@ func MenuEdit() (*edit.Edit, error) {
 		return nil, nil
 	}
 	entry, _ := json.Marshal(map[string]string{
-		"icon": "\U000F0E05", "label": strings.ToUpper(brand.Title[:1]) + brand.Title[1:], "action": launch,
+		"icon": "\U000F0E05", "label": brand.Title, "action": launch,
 		"description": "Coding agents side by side",
 	})
 	line := fmt.Sprintf("  %q: %s", brand.Name, entry)
@@ -191,7 +191,7 @@ func parseMenu(src string) (map[string]json.RawMessage, error) {
 }
 
 // Shortcuts to try, in order.
-var shortcuts = []string{"SUPER + SHIFT + H", "SUPER + CTRL + H", "SUPER + ALT + H", "SUPER + SHIFT + CTRL + H", "SUPER + SHIFT + ALT + H"}
+var shortcuts = []string{"SUPER + SHIFT + P", "SUPER + CTRL + P", "SUPER + ALT + P", "SUPER + SHIFT + CTRL + P", "SUPER + SHIFT + ALT + P"}
 
 // FreeShortcut returns the first shortcut nothing else uses. taken is the
 // output of `omarchy menu keybindings --print`; own is bindings.lua.
@@ -269,7 +269,7 @@ func BindingEdit(taken string) (*edit.Edit, string, error) {
 	if key == "" {
 		return nil, "", fmt.Errorf("every shortcut I tried is already used")
 	}
-	label := strings.ToUpper(brand.Title[:1]) + brand.Title[1:]
+	label := brand.Title
 	add := fmt.Sprintf("-- %s\no.bind(%q, %q, %q)", mark, key, label, launch)
 	src := strings.TrimRight(string(old), "\n")
 	if src != "" {

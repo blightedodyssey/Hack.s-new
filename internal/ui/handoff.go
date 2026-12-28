@@ -3,10 +3,15 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/blightedodyssey/hack.s/internal/answer"
+	"github.com/blightedodyssey/hack.s/internal/canvas"
+	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
@@ -14,21 +19,26 @@ import (
 // gift is one agent's work on its way to another. Nothing happens to the
 // other agent's copy until the message it goes with is sent.
 type gift struct {
-	from       int
+	from       *pane
 	name       string // of the agent whose work it is
 	label      string // for the prompt and the log
 	coming     bool   // git still collects it
 	ask, reply string // what it was asked, and what it said last
-	change     worktree.Change
+	change     worktree.Work
+	left       []string          // files that the person left out
+	yes        map[string]string // those that set up a tool and may go in, with the version that the person saw
+	sub        string            // where in a copy the tools are started, see startsIn
 }
 
 type giftMsg struct {
 	to     *pane
-	wait   *gift // what the prompt showed until now, or nil for a tool's own screen
+	wait   *gift // what the prompt or a waiting message had until now, or nil for a tool's own screen
 	gift   gift
 	text   string // for a tool's own screen, which the person pastes
 	placed bool
-	tree   *worktree.Tree // the copy they were to go into, as it is now, or nil
+	why    string     // when the files are not in the other agent's copy
+	tools  []toolFile // files among them that need a yes of their own first
+	patch  []byte     // what changes in these
 	err    error
 }
 
@@ -77,32 +87,37 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 	if a.moving() {
 		return nil
 	}
-	g := gift{from: a.index(from), name: from.Name}
+	g := gift{from: from, name: from.Name, sub: from.startsIn()}
 	if !from.cli {
 		g.ask, g.reply = from.lastRequest(), from.lastReply()
 		if from.role == worker {
 			g.ask = from.th.task
 		}
 	}
-	var src, dst *worktree.Tree
+	var src *worktree.Tree
 	if from.tree != nil {
 		t := *from.tree
 		src = &t
 	}
-	if to.cli && to.tree != nil && to.state != waiting && !to.busy() {
-		t := *to.tree
-		dst, to.moving = &t, true
+	// Without a copy it may get one until the files go in. Until then they are
+	// looked at as if they came into the project.
+	into := ""
+	switch {
+	case to.tree != nil:
+		into = to.tree.Path
+	case src != nil:
+		into = src.Root
 	}
-	cli, m, collecting := to.cli, giftMsg{to: to, tree: dst}, "Collecting "+from.Name+"'s work…"
+	m, collecting := giftMsg{to: to}, "Collecting "+from.Name+"'s work…"
 	a.setAll(false)
 	a.setFocus(a.focused, a.index(to))
-	if cli {
+	if to.cli {
 		a.flash(collecting)
 	} else {
 		m.wait = &gift{from: g.from, name: g.name, label: collecting, coming: true}
 		to.gift = m.wait
 	}
-	return a.errands.do(func() tea.Msg {
+	return a.wrap(to, func(place func(giftMsg) giftMsg) tea.Msg {
 		if src != nil {
 			// All of its work, also what was put into the folder already.
 			if g.change, m.err = src.Work(); m.err != nil {
@@ -113,27 +128,190 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 			m.err = errors.New(g.name + " has nothing to hand over yet")
 			return m
 		}
-		g.label = g.name + "'s work"
-		if !g.change.Empty() {
-			g.label += ", " + plural(len(g.change.Files), "file")
-		}
-		if cli {
-			m.placed = g.place(dst)
-			m.text = g.words(m.placed)
-		}
 		m.gift = g
-		return m
+		if m.tools, m.err = toolFiles(g.change.Change, into, g.sub); m.err == nil {
+			m.patch, m.err = linesOf(g.change.Change, m.tools)
+		}
+		if m.err != nil || len(m.tools) > 0 {
+			return m
+		}
+		return place(m)
 	})
 }
 
-// place puts the files into another agent's copy, if all of them fit there.
-func (g *gift) place(to *worktree.Tree) bool {
-	if to == nil || g.change.Empty() {
-		return false
+// wrap runs f while no other files are on their way. f gets what makes work ready
+// to go: for a tool's own screen its files go into the copy now, and for the
+// built-in view with the next message.
+func (a *App) wrap(to *pane, f func(place func(giftMsg) giftMsg) tea.Msg) tea.Cmd {
+	var dst *worktree.Tree
+	if to.cli && to.tree != nil && to.state != waiting && !to.busy() {
+		t := *to.tree
+		dst = &t
 	}
-	now, err := to.Give(g.change)
-	*to = now
-	return err == nil
+	cli := to.cli
+	return a.bring(to, dst, func() tea.Msg {
+		return f(func(m giftMsg) giftMsg {
+			g := &m.gift
+			g.label = g.name + "'s work"
+			if !g.change.Empty() {
+				g.label += ", " + plural(len(g.change.Files), "file")
+			}
+			if cli {
+				m.placed, m.why, m.err = g.place(dst, a.putIn)
+				if u, ok := errors.AsType[unasked](m.err); ok {
+					m.tools, m.patch, m.err = u.files, u.patch, nil
+				} else if m.err == nil {
+					m.text = g.words(m.placed)
+				}
+			}
+			return m
+		})
+	})
+}
+
+// askTools asks about files in handed-over work that set up a tool. The first
+// choice leaves them out.
+func (a *App) askTools(m giftMsg) tea.Cmd {
+	g, to := m.gift, m.to
+	names := toolNames(m.tools)
+	on := func(all bool) tea.Cmd {
+		if all {
+			yes := maps.Clone(g.yes)
+			if yes == nil {
+				yes = map[string]string{}
+			}
+			for _, f := range m.tools {
+				yes[f.name] = f.version
+			}
+			m.gift.yes = yes
+		}
+		m.tools = nil
+		return a.wrap(to, func(place func(giftMsg) giftMsg) tea.Msg {
+			if !all {
+				if m.gift.change, m.err = g.change.Without(names); m.err != nil {
+					return m
+				}
+				m.gift.left = append(slices.Clone(g.left), names...)
+			}
+			return place(m)
+		})
+	}
+	if a.dialog != nil && (to.holds(m.wait) || a.unsettled()) {
+		a.later = append(a.later, m)
+		return nil
+	}
+	if a.dialog != nil { // the person is somewhere else by now
+		a.flash("Some files of " + g.name + "'s work were left out. Hand it over again to see them.")
+		return on(false)
+	}
+	rest := "The files are in " + g.name + "'s copy."
+	if t := g.from.tree; t != nil {
+		rest = "The files are in " + textsafe.Line(config.Short(t.Path)) + "."
+	}
+	items := []choice{
+		{label: "Leave " + these(len(names)) + " out", about: "The rest goes to " + to.Name + "."},
+		{label: "Hand over " + these(len(names)) + " too", about: to.Name + " can run what is named above.", value: "yes", read: true},
+	}
+	if tooLong(m.patch) {
+		items = items[:1]
+		rest = "That is too long to be shown here, so it can't be handed over. " + rest
+	}
+	a.open(&dialog{
+		title: g.name + "'s work changes what a tool runs",
+		body: func(w int) []canvas.Line {
+			out := append(a.para(byItself)(w), nil)
+			out = append(append(out, a.aboutTools(m.tools)(w)...), nil)
+			return append(out, toolRows(m.patch, w, rest, a.colors())...)
+		},
+		items: items,
+		from:  a.clock().Add(answer.Pause),
+		ready: func() bool { return !a.moving() },
+		pick:  func(c choice) tea.Cmd { return on(c.value == "yes") },
+		cancel: func() tea.Cmd {
+			if to.holds(m.wait) {
+				return a.withoutWork(to)
+			}
+			if m.wait != nil && to.gift == m.wait {
+				to.gift = nil
+			}
+			a.flash("Nothing was handed over.")
+			return nil
+		},
+	})
+	return nil
+}
+
+// decided sends the message that waited for a decision about its work.
+func (a *App) decided(p *pane, g *gift) tea.Cmd {
+	m := &p.queue[0]
+	m.shown = strings.TrimSuffix(m.shown, m.gift.label) + g.label
+	m.gift, m.undecided = g, false
+	return a.next(p)
+}
+
+// withoutWork gives that message back to the person instead, without its work.
+// What waits behind it has nothing to do with that and goes on.
+func (a *App) withoutWork(p *pane) tea.Cmd {
+	m := p.queue[0]
+	p.queue = p.queue[1:]
+	p.say(noLonger(m.gift.name + "'s"))
+	a.giveBack(p, m.text, p.gift != nil)
+	a.save()
+	return a.next(p)
+}
+
+func these(n int) string {
+	if n == 1 {
+		return "this file"
+	}
+	return "these " + plural(n, "file")
+}
+
+// place puts the files into another agent's copy. When they are not there
+// afterwards it says why. An error means that only some of them are, so the
+// other agent must not go on.
+func (g *gift) place(to *worktree.Tree, give func(worktree.Tree, worktree.Work, func(worktree.Change) error) error) (placed bool, why string, err error) {
+	switch {
+	case g.change.Empty():
+		return false, "", nil
+	case to == nil:
+		return false, "it has no copy to put them into now", nil
+	}
+	return g.came(give(*to, g.change, func(c worktree.Change) error { return g.asked(c, to.Path) }))
+}
+
+// asked gives an error when files that set up a tool would come into this folder
+// without a yes to just that version of them.
+func (g *gift) asked(c worktree.Change, into string) error {
+	files, err := toolFiles(c, into, g.sub)
+	if err != nil {
+		return err
+	}
+	files = slices.DeleteFunc(files, func(f toolFile) bool { return g.yes[f.name] == f.version })
+	if len(files) > 0 {
+		patch, err := linesOf(c, files)
+		if err != nil {
+			return err
+		}
+		return unasked{files, patch}
+	}
+	return nil
+}
+
+func (g *gift) came(err error) (placed bool, why string, _ error) {
+	if err == nil {
+		return true, "", nil
+	}
+	if _, ok := errors.AsType[unasked](err); ok {
+		return false, "", err
+	}
+	if _, ok := errors.AsType[*worktree.Conflict](err); ok {
+		return false, "they don't fit the files there", nil
+	}
+	if _, ok := errors.AsType[worktree.Halfway](err); ok {
+		return false, "", fmt.Errorf("putting %s's files into its copy went wrong in the middle, so the copy is not as it was before: %w", g.name, err)
+	}
+	return false, "they could not be put into its copy: " + textsafe.Line(err.Error()), nil
 }
 
 // words is what the other agent is told.
@@ -167,6 +345,10 @@ func (g *gift) words(placed bool) string {
 			fmt.Fprintf(&b, "\n%s\n%s\n%s\n", fence(patch), strings.TrimRight(patch, "\n"), fence(patch))
 		}
 	}
+	if len(g.left) > 0 {
+		b.WriteString("\n## Left out by the person, because they set up a tool\n\n")
+		list(g.left)
+	}
 	if left := append(append([]string{}, c.Ignored...), c.Repos...); len(left) > 0 {
 		b.WriteString("\n## Not handed over, because git does not track it\n\n")
 		list(left)
@@ -192,10 +374,19 @@ func limitText(s string, n int) string {
 }
 
 func (a *App) onGift(m giftMsg) tea.Cmd {
-	m.to.given(m.tree)
 	if m.wait != nil {
-		if m.to.gift != m.wait {
+		held := m.to.holds(m.wait)
+		switch {
+		case !held && m.to.gift != m.wait:
 			return nil // the person took it back
+		case m.err == nil && len(m.tools) > 0:
+			return a.askTools(m) // until then it waits where it is
+		case held && m.err == nil:
+			return a.decided(m.to, &m.gift)
+		case held:
+			cmd := a.withoutWork(m.to)
+			a.flash("Nothing was handed over: " + m.err.Error() + ".")
+			return cmd
 		}
 		m.to.gift = nil
 	}
@@ -203,11 +394,17 @@ func (a *App) onGift(m giftMsg) tea.Cmd {
 		a.flash("Nothing was handed over: " + m.err.Error() + ".")
 		return nil
 	}
+	if len(m.tools) > 0 {
+		return a.askTools(m)
+	}
 	if m.text != "" {
 		s := "Copied " + m.gift.label + ". Paste it into " + m.to.Name + " with Ctrl+Shift+V."
 		if m.placed {
 			a.save()
 			s = "Copied " + m.gift.label + ", and the files are in " + m.to.Name + "'s copy. Paste with Ctrl+Shift+V."
+		}
+		if m.why != "" {
+			s += " The files go along as text, because " + m.why + "."
 		}
 		a.flash(s)
 		return tea.Batch(tea.SetClipboard(m.text), a.count(m.to))

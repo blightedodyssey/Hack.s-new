@@ -19,7 +19,7 @@ import (
 )
 
 // Names are the tools the stand-in can play, and a small MCP server.
-var Names = []string{"claude", "codex", "agy", "mcp-server"}
+var Names = []string{"claude", "codex", "agy", "opencode", "pi", "hermes", "mcp-server"}
 
 // Tools returns a folder that holds the stand-ins.
 func Tools(t testing.TB) string {
@@ -36,7 +36,7 @@ func Tools(t testing.TB) string {
 func folder() (string, error) {
 	mod, err := exec.Command("go", "env", "GOMOD").Output()
 	id := sha256.Sum256(bytes.TrimSpace(mod))
-	return filepath.Join(os.TempDir(), fmt.Sprintf("harness-fake-tools-%d-%x", os.Getuid(), id[:6])), err
+	return filepath.Join(os.TempDir(), fmt.Sprintf("borderline-fake-tools-%d-%x", os.Getuid(), id[:6])), err
 }
 
 var tools = sync.OnceValues(func() (string, error) {

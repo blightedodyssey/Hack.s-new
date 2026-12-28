@@ -78,27 +78,27 @@ func TestNotifications(t *testing.T) {
 		needsYou  bool
 		otherwise string
 	}{
-		{events: end(provider.TurnEnded{}), want: "Claude is done: Its turn is over"},
+		{events: end(provider.TurnEnded{}), want: "Claude Code is done: Its turn is over"},
 		{events: end(provider.TurnEnded{Interrupted: true})},
-		{events: end(provider.TurnEnded{Err: secret}), want: "Claude has stopped: There was an error", needsYou: true},
-		{events: used(noon.Add(3 * time.Hour)), want: "Claude has stopped: The 5h limit is used up until 15:00", needsYou: true},
-		{events: used(time.Time{}), want: "Claude has stopped: The 5h limit is used up", needsYou: true},
-		{events: used(noon.Add(-time.Minute)), want: "Claude has stopped: There was an error", needsYou: true}, // it has started again
+		{events: end(provider.TurnEnded{Err: secret}), want: "Claude Code has stopped: There was an error", needsYou: true},
+		{events: used(noon.Add(3 * time.Hour)), want: "Claude Code has stopped: The 5h limit is used up until 15:00", needsYou: true},
+		{events: used(time.Time{}), want: "Claude Code has stopped: The 5h limit is used up", needsYou: true},
+		{events: used(noon.Add(-time.Minute)), want: "Claude Code has stopped: There was an error", needsYou: true}, // it has started again
 		// Coming back when the first of two starts again would be for nothing.
-		{events: limits(provider.Window{Name: "5h", Used: 1, Resets: at(3)}, provider.Window{Name: "7d", Used: 1, Resets: at(72)}), want: "Claude has stopped: The 7d limit is used up until Thu 12:00", needsYou: true},
-		{events: limits(provider.Window{Name: "5h", Used: 1, Resets: at(72)}, provider.Window{Name: "7d", Used: 1, Resets: at(3)}), want: "Claude has stopped: The 5h limit is used up until Thu 12:00", needsYou: true},
-		{events: limits(provider.Window{Name: "5h", Used: 1, Resets: at(3)}, provider.Window{Name: "7d", Used: 1}), want: "Claude has stopped: The 7d limit is used up", needsYou: true},
+		{events: limits(provider.Window{Name: "5h", Used: 1, Resets: at(3)}, provider.Window{Name: "7d", Used: 1, Resets: at(72)}), want: "Claude Code has stopped: The 7d limit is used up until Thu 12:00", needsYou: true},
+		{events: limits(provider.Window{Name: "5h", Used: 1, Resets: at(72)}, provider.Window{Name: "7d", Used: 1, Resets: at(3)}), want: "Claude Code has stopped: The 5h limit is used up until Thu 12:00", needsYou: true},
+		{events: limits(provider.Window{Name: "5h", Used: 1, Resets: at(3)}, provider.Window{Name: "7d", Used: 1}), want: "Claude Code has stopped: The 7d limit is used up", needsYou: true},
 		// A question that outlives the turn still waits, so the agent is not done.
-		{events: open(provider.TurnEnded{}), want: "Claude needs you: It asks for permission", needsYou: true},
-		{events: open(provider.TurnEnded{Err: secret}), want: "Claude needs you: It asks for permission\n7 Claude has stopped: There was an error", needsYou: true},
-		{events: append(open(provider.TurnEnded{})[:2], provider.Closed{ID: "1"}, provider.TurnEnded{Interrupted: true}), want: "Claude needs you: It asks for permission", needsYou: true},
-		{events: []provider.Event{provider.TurnStarted{}, provider.SignedOut{Reason: secret}, provider.TurnEnded{Err: secret}}, want: "Claude needs you: It is signed out", needsYou: true},
-		{events: append(open(provider.TurnEnded{Err: secret}), provider.Closed{ID: "1"}), want: "Claude needs you: It asks for permission\n7 Claude has stopped: There was an error", needsYou: true},
-		{events: append(open(provider.TurnEnded{}), provider.TurnStarted{}, provider.Closed{ID: "1"}), want: "Claude needs you: It asks for permission", needsYou: true},
-		{events: []provider.Event{approval("1", secret)}, want: "Claude needs you: It asks for permission", needsYou: true},
-		{events: []provider.Event{provider.Question{ID: "1", Items: []provider.QuestionItem{{Text: secret}}}}, want: "Claude needs you: It has a question", needsYou: true},
-		{events: []provider.Event{provider.SignedOut{Reason: secret}}, want: "Claude needs you: It is signed out", needsYou: true},
-		{events: []provider.Event{provider.Exited{Err: secret}}, want: "Claude has stopped: Its tool has ended", needsYou: true},
+		{events: open(provider.TurnEnded{}), want: "Claude Code needs you: It asks for permission", needsYou: true},
+		{events: open(provider.TurnEnded{Err: secret}), want: "Claude Code needs you: It asks for permission\n7 Claude Code has stopped: There was an error", needsYou: true},
+		{events: append(open(provider.TurnEnded{})[:2], provider.Closed{ID: "1"}, provider.TurnEnded{Interrupted: true}), want: "Claude Code needs you: It asks for permission", needsYou: true},
+		{events: []provider.Event{provider.TurnStarted{}, provider.SignedOut{Reason: secret}, provider.TurnEnded{Err: secret}}, want: "Claude Code needs you: It is signed out", needsYou: true},
+		{events: append(open(provider.TurnEnded{Err: secret}), provider.Closed{ID: "1"}), want: "Claude Code needs you: It asks for permission\n7 Claude Code has stopped: There was an error", needsYou: true},
+		{events: append(open(provider.TurnEnded{}), provider.TurnStarted{}, provider.Closed{ID: "1"}), want: "Claude Code needs you: It asks for permission", needsYou: true},
+		{events: []provider.Event{approval("1", secret)}, want: "Claude Code needs you: It asks for permission", needsYou: true},
+		{events: []provider.Event{provider.Question{ID: "1", Items: []provider.QuestionItem{{Text: secret}}}}, want: "Claude Code needs you: It has a question", needsYou: true},
+		{events: []provider.Event{provider.SignedOut{Reason: secret}}, want: "Claude Code needs you: It is signed out", needsYou: true},
+		{events: []provider.Event{provider.Exited{Err: secret}}, want: "Claude Code has stopped: Its tool has ended", needsYou: true},
 		{events: []provider.Event{provider.TextDone{ID: "1", Text: secret}, provider.Notice{Text: secret, Bad: true}}},
 	} {
 		for _, setting := range []string{"all", "needs-you", "off"} {
@@ -121,7 +121,7 @@ func TestNotifications(t *testing.T) {
 // An agent that does not start can be in a tile that nobody looks at. A message
 // may wait there.
 func TestNewsOfAnAgentThatDoesNotStart(t *testing.T) {
-	const no = "Claude has stopped: It could not start"
+	const no = "Claude Code has stopped: It could not start"
 	broken := func(b *bench) {
 		if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), b.panes[0].command), []byte("not a program"), 0o755); err != nil {
 			t.Fatal(err)
@@ -134,11 +134,11 @@ func TestNewsOfAnAgentThatDoesNotStart(t *testing.T) {
 	}{
 		"the tool says so":     {func(b *bench, p *pane) { b.event(0, provider.Notice{Text: "no", Bad: true}) }, ended, no},
 		"no connection":        {func(b *bench, p *pane) { b.do(startedMsg{p: p, gen: p.gen, err: errors.New("no")}) }, ended, no},
-		"its own CLI":          {func(b *bench, p *pane) { broken(b); p.cli = true; b.do(restartMsg{p, p.gen}) }, ended, no},
-		"not installed":        {func(b *bench, p *pane) { b.do(restartMsg{p, p.gen}) }, missing, no},
-		"no copy":              {func(b *bench, p *pane) { b.do(copiesMsg{panes: b.panes, err: errors.New("the disk is full")}) }, held, "Claude needs you: It has not started yet"},
-		"no copy again":        {func(b *bench, p *pane) { b.do(copiesMsg{panes: b.panes, about: map[*pane]string{p: "no"}}) }, held, "Claude needs you: It has not started yet"},
-		"no copy in its place": {func(b *bench, p *pane) { p.tree = &worktree.Tree{}; b.do(freshMsg{p: p, err: errors.New("no")}) }, held, "Claude needs you: It has not started yet"},
+		"its own CLI":          {func(b *bench, p *pane) { broken(b); p.cli = true; b.do(restartMsg{p: p, gen: p.gen}) }, ended, no},
+		"not installed":        {func(b *bench, p *pane) { b.do(restartMsg{p: p, gen: p.gen}) }, missing, no},
+		"no copy":              {func(b *bench, p *pane) { b.do(copiesMsg{panes: b.panes, err: errors.New("the disk is full")}) }, held, "Claude Code needs you: It has not started yet"},
+		"no copy again":        {func(b *bench, p *pane) { b.do(copiesMsg{panes: b.panes, about: map[*pane]string{p: "no"}}) }, held, "Claude Code needs you: It has not started yet"},
+		"no copy in its place": {func(b *bench, p *pane) { p.tree = &worktree.Tree{}; b.do(freshMsg{p: p, err: errors.New("no")}) }, held, "Claude Code needs you: It has not started yet"},
 	} {
 		b, news := desk(t)
 		p := b.panes[0]
@@ -155,7 +155,7 @@ func TestNewsOfAnAgentThatDoesNotStart(t *testing.T) {
 func TestNewsOfALateEnd(t *testing.T) {
 	begin, ask, end, gone := provider.TurnStarted{}, approval("1", "ls"), provider.TurnEnded{}, provider.Closed{ID: "1"}
 	renew := provider.Renew{Why: "Only that ends it."}
-	const done = "Claude is done: Its turn is over"
+	const done = "Claude Code is done: Its turn is over"
 	for i, c := range []struct {
 		events []provider.Event
 		want   string
@@ -164,10 +164,10 @@ func TestNewsOfALateEnd(t *testing.T) {
 		{[]provider.Event{begin, ask, renew, end}, done},
 		{[]provider.Event{begin, ask, end, renew}, done},
 		{[]provider.Event{begin, ask, end, gone}, done},
-		{[]provider.Event{begin, ask, approval("2", "ls"), end, gone}, "Claude needs you: It asks for permission"},
+		{[]provider.Event{begin, ask, approval("2", "ls"), end, gone}, "Claude Code needs you: It asks for permission"},
 		{[]provider.Event{begin, ask, end, begin, gone}, ""},
 		{[]provider.Event{begin, ask, gone}, ""},
-		{[]provider.Event{begin, ask, provider.TurnEnded{Err: "no"}, gone}, "Claude has stopped: There was an error"},
+		{[]provider.Event{begin, ask, provider.TurnEnded{Err: "no"}, gone}, "Claude Code has stopped: There was an error"},
 		{[]provider.Event{begin, ask, provider.TurnEnded{Interrupted: true}, gone}, ""},
 	} {
 		b, news := desk(t)
@@ -186,7 +186,7 @@ func TestOneCrashIsToldOnce(t *testing.T) {
 	p := b.panes[0]
 	b.event(0, provider.TurnStarted{})
 	b.do(eventsMsg{p: p, gen: p.gen, sess: p.sess, events: []provider.Event{provider.TurnEnded{Err: "stopped"}, provider.Exited{Err: "stopped"}}})
-	if got := strings.Join(news(), "|"); got != "Claude has stopped: Its tool has ended" {
+	if got := strings.Join(news(), "|"); got != "Claude Code has stopped: Its tool has ended" {
 		t.Errorf("%q", got)
 	}
 }
@@ -222,7 +222,7 @@ func TestNewsOfThreads(t *testing.T) {
 	b.say(o, provider.TurnEnded{})
 	hears("")
 	b.say(t1, provider.TurnStarted{}, approval("1", title))
-	hears("Claude t1 needs you: It asks for permission")
+	hears("Claude Code t1 needs you: It asks for permission")
 	yes(t1, "y")
 	b.say(t1, provider.TurnEnded{})
 	hears("")
@@ -245,13 +245,13 @@ func TestNewsOfThreads(t *testing.T) {
 	has(t, b.told(o), "What went wrong: "+title)
 
 	// But nobody else hears of it after the person said that this is all.
-	b.call(o, "start_threads", one(title, "chatgpt"))
+	b.call(o, "start_threads", one(title, "codex"))
 	t2 := b.pane("t2")
 	b.ready(t2)
 	b.say(o, provider.TurnEnded{})
 	o.rest = finishing
 	b.say(t2, provider.TurnEnded{})
-	hears("ChatGPT t2 is done: Its turn is over")
+	hears("Codex t2 is done: Its turn is over")
 
 	// An empty promise goes back once without the person, but not twice.
 	b.goTo(o)
@@ -295,7 +295,7 @@ func TestAwayAfterASignIn(t *testing.T) {
 		b.do(tea.MouseMotionMsg{}) // the mouse can pass over a window without the focus
 		b.do(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
 		b.event(0, approval("1", "ls"))
-		if got := news()[0]; !strings.HasSuffix(got, "Claude needs you: It asks for permission") {
+		if got := news()[0]; !strings.HasSuffix(got, "Claude Code needs you: It asks for permission") {
 			t.Errorf("%s: %q", name, got)
 		}
 		b.do(back)
@@ -329,7 +329,7 @@ func TestNewsTakesThePlaceOfOldNews(t *testing.T) {
 	b.event(0, approval("1", "ls"))
 	b.event(1, approval("1", "ls"))
 	b.event(0, provider.Question{ID: "2", Items: []provider.QuestionItem{{Text: "Which one?"}}})
-	want := "Claude needs you: It asks for permission|ChatGPT needs you: It asks for permission|7 Claude needs you: It has a question"
+	want := "Claude Code needs you: It asks for permission|Codex needs you: It asks for permission|7 Claude Code needs you: It has a question"
 	if got := strings.Join(news(), "|"); got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
@@ -345,7 +345,7 @@ func TestNewsTakesThePlaceOfOldNews(t *testing.T) {
 		t.Error("two on their way at once can change places")
 	}
 	b.run(first)
-	if got := strings.Join(news(), "|"); got != "7 ChatGPT 1: a|7 ChatGPT 3: c" {
+	if got := strings.Join(news(), "|"); got != "7 Codex 1: a|7 Codex 3: c" {
 		t.Errorf("%q", got)
 	}
 	// Someone who has come back does not need it any more.
@@ -354,7 +354,7 @@ func TestNewsTakesThePlaceOfOldNews(t *testing.T) {
 	b.do(tea.FocusMsg{})
 	b.do(tea.BlurMsg{})
 	b.run(first)
-	if got := strings.Join(news(), "|"); got != "7 ChatGPT 4: d" || p.news != nil || p.telling {
+	if got := strings.Join(news(), "|"); got != "7 Codex 4: d" || p.news != nil || p.telling {
 		t.Errorf("%q, %+v", got, p.news)
 	}
 }
@@ -403,13 +403,13 @@ func TestToolsThatReport(t *testing.T) {
 		news   string
 	}{
 		{term.Status{State: term.Working, Turn: true}, "working", ""},
-		{blocked("permission", true), "needs you", "Claude needs you: It asks for permission"},
-		{blocked("question", true), "needs you", "7 Claude needs you: It has a question"},
-		{blocked("auth", true), "needs you", "7 Claude needs you: It needs you to sign in"},
-		{blocked("", true), "needs you", "7 Claude needs you: It waits for you"},
+		{blocked("permission", true), "needs you", "Claude Code needs you: It asks for permission"},
+		{blocked("question", true), "needs you", "7 Claude Code needs you: It has a question"},
+		{blocked("auth", true), "needs you", "7 Claude Code needs you: It needs you to sign in"},
+		{blocked("", true), "needs you", "7 Claude Code needs you: It waits for you"},
 		{blocked("", false), "needs you", ""}, // nothing new for the person
-		{term.Status{State: term.Done}, "ready", "7 Claude is done: Its turn is over"},
-		{term.Status{State: term.Failed}, "had an error", "7 Claude has stopped: There was an error"},
+		{term.Status{State: term.Done}, "ready", "7 Claude Code is done: Its turn is over"},
+		{term.Status{State: term.Failed}, "had an error", "7 Claude Code has stopped: There was an error"},
 		{term.Status{State: term.Idle}, "ready", ""},
 		{term.Status{}, "its own CLI", ""},
 	} {
@@ -428,7 +428,7 @@ func TestToolsThatReport(t *testing.T) {
 	b.do(usageMsg{"claude": omarchy.Usage{At: b.time.Add(-7 * time.Hour), Windows: []provider.Window{{Name: "5h", Used: 1}}}})
 	b.run(b.reported(p, term.Status{State: term.Failed}))
 	b.run(b.sendNews())
-	if got := news()[0]; got != "7 Claude has stopped: There was an error" {
+	if got := news()[0]; got != "7 Claude Code has stopped: There was an error" {
 		t.Errorf("with an old limit: %q", got)
 	}
 
@@ -437,7 +437,7 @@ func TestToolsThatReport(t *testing.T) {
 	b.reported(p, term.Status{State: term.Working, Turn: true})
 	b.keys("ctrl+]")
 	b.write("n")
-	if b.flashText != "Claude is still working. Stop it first with its own key, usually Esc." || !p.cli {
+	if b.flashText != "Claude Code is still working. Stop it first with its own key, usually Esc." || !p.cli {
 		t.Errorf("a new conversation while it works: %q", b.flashText)
 	}
 	for _, kind := range []string{"permission", "question", "auth"} {
@@ -445,7 +445,7 @@ func TestToolsThatReport(t *testing.T) {
 		for _, key := range []string{"n", "v", "h"} {
 			b.keys("ctrl+]")
 			b.write(key)
-			if b.flashText != "Claude waits for your answer. Answer it first." || !p.cli || p.state != ready || b.dialog != nil {
+			if b.flashText != "Claude Code waits for your answer. Answer it first." || !p.cli || p.state != ready || b.dialog != nil {
 				t.Errorf("%s, %s: %q, %v", kind, key, b.flashText, p.state)
 			}
 			b.flashText = ""

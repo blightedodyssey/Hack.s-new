@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"bytes"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"maps"
@@ -19,14 +20,14 @@ import (
 // again runs one test in a new process that is started in a special way, and
 // tells whether this is that process.
 func again(t *testing.T, how func(cmd *exec.Cmd)) bool {
-	if os.Getenv("HARNESS_TEST_AGAIN") == t.Name() {
+	if os.Getenv("BORDERLINE_TEST_AGAIN") == t.Name() {
 		return true
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
-	cmd.Env = append(os.Environ(), "HARNESS_TEST_AGAIN="+t.Name())
+	cmd.Env = append(os.Environ(), "BORDERLINE_TEST_AGAIN="+t.Name())
 	how(cmd)
 	out, err := cmd.CombinedOutput()
-	if errors.Is(err, syscall.EPERM) || errors.Is(err, exec.ErrNotFound) {
+	if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.ENOSYS) || errors.Is(err, exec.ErrNotFound) {
 		testkit.Skip(t, "this system does not allow it: %v", err)
 	}
 	if bytes.Contains(out, []byte("--- SKIP: "+t.Name())) {
@@ -36,6 +37,25 @@ func again(t *testing.T, how func(cmd *exec.Cmd)) bool {
 		t.Errorf("%v\n%s", err, out)
 	}
 	return false
+}
+
+// ownDisks is again for a process that can add disks. Only it and what it
+// starts can see them.
+func ownDisks(t *testing.T) bool {
+	return again(t, func(cmd *exec.Cmd) {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNS | syscall.CLONE_NEWUSER,
+			UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
+			GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}}}
+	})
+}
+
+// mount puts a small disk in a folder, for as long as the test runs.
+func mount(t *testing.T, dir string) {
+	t.Helper()
+	if err := syscall.Mount("tmpfs", dir, "tmpfs", 0, "size=7m"); err != nil {
+		testkit.Skip(t, "this system does not allow a small disk: %v", err)
+	}
+	t.Cleanup(func() { _ = syscall.Unmount(dir, 0) })
 }
 
 // asOwner runs a test so that permissions count, also when root runs it.
@@ -321,20 +341,11 @@ func TestPutIntoAFolderThatCannotBeWritten(t *testing.T) {
 // the person's files are not even touched.
 func TestPutOnAFullDisk(t *testing.T) {
 	t.Parallel()
-	// A small disk that only this process and what it starts can see.
-	small := func(cmd *exec.Cmd) {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNS | syscall.CLONE_NEWUSER,
-			UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
-			GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}}}
-	}
-	if !again(t, small) {
+	if !ownDisks(t) {
 		return
 	}
 	disk := t.TempDir()
-	if err := syscall.Mount("tmpfs", disk, "tmpfs", 0, "size=7m"); err != nil {
-		testkit.Skip(t, "this system does not allow a small disk: %v", err)
-	}
-	defer syscall.Unmount(disk, 0)
+	mount(t, disk)
 	from := project(t, "thesis.txt", "1\n2\n3\n4\n5\n", "b.txt", "b\n")
 	root := filepath.Join(disk, "app")
 	run(t, disk, "clone", "-q", from, root)
@@ -342,12 +353,7 @@ func TestPutOnAFullDisk(t *testing.T) {
 	// Random, so git can't make it small. Enough for git to store it once,
 	// and not enough for the file as well.
 	big := make([]byte, 4<<20)
-	f, err := os.Open("/dev/urandom")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = f.Read(big)
-	f.Close()
+	_, _ = rand.Read(big)
 	put(t, tr.Path, "a.bin", string(big))
 	put(t, tr.Path, "thesis.txt", "one\n2\n3\n4\n5\n")
 	put(t, tr.Path, "b.txt", "B\n")
@@ -366,21 +372,21 @@ func TestPutOnAFullDisk(t *testing.T) {
 func cutOff(t *testing.T, dir string, tr Tree, at int) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestPutKilledInTheMiddle$")
-	cmd.Env = append(os.Environ(), "HARNESS_TEST_PUT="+dir, "HARNESS_TEST_ROOT="+tr.Root, "HARNESS_TEST_COPY="+tr.Path, "HARNESS_TEST_BASE="+tr.Base, "HARNESS_TEST_STEP="+strconv.Itoa(at))
+	cmd.Env = append(os.Environ(), "BORDERLINE_TEST_PUT="+dir, "BORDERLINE_TEST_ROOT="+tr.Root, "BORDERLINE_TEST_COPY="+tr.Path, "BORDERLINE_TEST_BASE="+tr.Base, "BORDERLINE_TEST_STEP="+strconv.Itoa(at))
 	out, err := cmd.CombinedOutput()
 	if s, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); !ok || s.Signal() != syscall.SIGKILL {
 		t.Fatalf("it was not killed: %v\n%s", err, out)
 	}
 }
 
-// harness is killed in one of the steps. Nothing of the person is lost: each
-// file is the old one or the new one, and git has all the old ones.
+// Border-line is killed in one of the steps. Nothing of the person is lost:
+// each file is the old one or the new one, and git has all the old ones.
 func TestPutKilledInTheMiddle(t *testing.T) {
 	const many, gone = 300, 30 // of these files, the first ones are deleted
 	name := func(i int) string { return fmt.Sprintf("src/%d/%03d.txt", i%20, i) }
-	if dir := os.Getenv("HARNESS_TEST_PUT"); dir != "" {
-		tr := Tree{Root: os.Getenv("HARNESS_TEST_ROOT"), Path: os.Getenv("HARNESS_TEST_COPY"), Base: os.Getenv("HARNESS_TEST_BASE")}
-		at, _ := strconv.Atoi(os.Getenv("HARNESS_TEST_STEP"))
+	if dir := os.Getenv("BORDERLINE_TEST_PUT"); dir != "" {
+		tr := Tree{Root: os.Getenv("BORDERLINE_TEST_ROOT"), Path: os.Getenv("BORDERLINE_TEST_COPY"), Base: os.Getenv("BORDERLINE_TEST_BASE")}
+		at, _ := strconv.Atoi(os.Getenv("BORDERLINE_TEST_STEP"))
 		step = func(n int) {
 			if n == at {
 				_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
@@ -434,7 +440,7 @@ func TestPutKilledInTheMiddle(t *testing.T) {
 				t.Error("the project's git state changed")
 			}
 			// What the documentation says gets everything back.
-			ref := strings.TrimSpace(run(t, root, "for-each-ref", "--format=%(refname)", "refs/harness/before-keep"))
+			ref := strings.TrimSpace(run(t, root, "for-each-ref", "--format=%(refname)", "refs/borderline/before-keep"))
 			run(t, root, "restore", "--source="+ref, "--worktree", "--", ".")
 			same(t, "after getting the files back", before, files(t, root))
 			// And the change can still be kept.
@@ -601,7 +607,7 @@ func TestPutWhatGitDoesNotSee(t *testing.T) {
 		root, tr := start(t)
 		put(t, root, "a.nb", "code 1\n"+result+"code 2\n")
 		before := files(t, root)
-		_, err := tr.Keep(changes(t, tr))
+		_, err := tr.Keep(changes(t, tr), all)
 		if err == nil || err.Error() != `a.nb holds more than git sees, because the filter "strip" of the project leaves something out. That would be lost` {
 			t.Errorf("%v", err)
 		}
@@ -614,7 +620,7 @@ func TestPutWhatGitDoesNotSee(t *testing.T) {
 		kept := keep(t, tr)
 		put(t, root, "new.nb", code+result+"more\n")
 		before := files(t, root)
-		if _, err := last(t, kept).Undo(); err == nil || !strings.Contains(err.Error(), "new.nb holds more than git sees") {
+		if _, err := last(t, kept).Undo(all); err == nil || !strings.Contains(err.Error(), "new.nb holds more than git sees") {
 			t.Errorf("%v", err)
 		}
 		same(t, "the project", before, files(t, root))

@@ -50,47 +50,128 @@ func TestCutOffKeep(t *testing.T) {
 	clean(t, now)
 }
 
-// While a keep runs, nothing is said about it, and harness does not end in
+// While a keep runs, nothing is said about it, and Border-line does not end in
 // the middle of it.
 func TestRunningKeep(t *testing.T) {
-	root := project(t)
-	tr := create(t, root, "claude")
-	put(t, tr.Path, "new.txt", "new\n")
+	main := project(t)
+	roots := []string{main, second(t, main)}
 	defer func() { step = func(int) {} }()
 	steps := 0
 	step = func(int) {
 		steps++
-		if cut, err := CutOffs(root); len(cut) != 0 || err != nil {
-			t.Errorf("%+v %v", cut, err)
+		for _, root := range roots {
+			if cut, err := CutOffs(root); len(cut) != 0 || err != nil {
+				t.Errorf("%+v %v", cut, err)
+			}
 		}
 		if writing.TryLock() {
-			t.Error("harness could end now")
+			t.Error("Border-line could end now")
 		}
 	}
-	keep(t, tr)
-	if steps == 0 {
-		t.Error("no step was seen")
+	for i, root := range roots {
+		steps = 0
+		tr := create(t, root, []string{"claude", "codex"}[i])
+		put(t, tr.Path, "new.txt", "new\n")
+		keep(t, tr)
+		if steps == 0 {
+			t.Error("no step was seen")
+		}
 	}
 	if !writing.TryLock() {
-		t.Error("harness can't end after the keep")
+		t.Error("Border-line can't end after the keep")
 	}
 	writing.Unlock()
+}
+
+// begin prepares a keep. Then kill does what the system does when Border-line
+// is killed.
+func begin(t *testing.T, root string) (s *swap, kill func()) {
+	t.Helper()
+	r, err := open(root)
+	if err == nil {
+		s, err = r.newSwap(nil)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, func() { s.free(); _ = s.top.Close() }
 }
 
 // Before the first file changes there is nothing to get back, only a folder
 // to clean up.
 func TestCutOffBeforeTheFirstFile(t *testing.T) {
 	t.Parallel()
-	root := project(t)
-	put(t, root, ".git/"+stagePrefix+"1/new/a.txt", "x\n")
-	c := half(t, root)
-	if c.Ref != "" || c.Dir != root {
-		t.Errorf("%+v", c)
+	main := project(t)
+	for _, root := range []string{main, second(t, main)} {
+		_, kill := begin(t, root)
+		if cut, err := CutOffs(root); len(cut) != 0 || err != nil {
+			t.Errorf("it still runs: %+v %v", cut, err)
+		}
+		kill()
+		c := half(t, root)
+		if c.Ref != "" || c.Dir != root {
+			t.Errorf("%+v", c)
+		}
+		if err := c.Remove(); err != nil {
+			t.Error(err)
+		}
+		clean(t, root)
 	}
-	if err := c.Remove(); err != nil {
-		t.Error(err)
+}
+
+// The project is a second folder of a repository, and nobody can write to the
+// folder above it.
+func TestCutOffInASecondFolder(t *testing.T) {
+	t.Parallel()
+	asOwner(t, func(t *testing.T) {
+		main := project(t)
+		root := second(t, main)
+		tr := create(t, root, "claude")
+		put(t, tr.Path, "a.txt", "theirs\n")
+		put(t, tr.Path, "b.txt", "theirs\n")
+		_ = os.Chmod(filepath.Dir(root), 0o555)
+		defer os.Chmod(filepath.Dir(root), 0o755)
+		cutOff(t, root, tr, 1)
+		for _, from := range []string{main, root} {
+			if c := half(t, from); c.Dir != root || c.Ref == "" || !isDir(c.stage) {
+				t.Errorf("from %s: %+v", from, c)
+			}
+		}
+		if err := half(t, main).Remove(); err != nil {
+			t.Error(err)
+		}
+		keep(t, tr)
+		if get(t, root, "a.txt") != "theirs\n" || get(t, root, "b.txt") != "theirs\n" {
+			t.Error("the change did not arrive")
+		}
+		clean(t, root)
+	})
+}
+
+// When git's own folder is on another disk, the files are prepared beside the
+// project. What a keep into another project has left there is not ours.
+func TestCutOffOnAnotherDisk(t *testing.T) {
+	t.Parallel()
+	if !ownDisks(t) {
+		return
 	}
-	clean(t, root)
+	disk := t.TempDir()
+	mount(t, disk)
+	root := filepath.Join(disk, "second")
+	run(t, project(t), "worktree", "add", "-q", "--detach", root)
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "a.txt", "theirs\n")
+	keep(t, tr)
+	if get(t, root, "a.txt") != "theirs\n" {
+		t.Error("the change did not arrive")
+	}
+	s, kill := begin(t, root)
+	kill()
+	theirs := stagePrefix + "1/old/a.txt"
+	put(t, disk, theirs, "of another project\n")
+	if err := half(t, root).Remove(); err != nil || isDir(filepath.Join(disk, s.stage)) || !exists(disk, theirs) {
+		t.Errorf("%v, the folder beside the project holds %v", err, files(t, disk))
+	}
 }
 
 // A hand-off writes into another copy. When it is cut off, that copy counts as
@@ -98,7 +179,7 @@ func TestCutOffBeforeTheFirstFile(t *testing.T) {
 func TestCutOffHandOff(t *testing.T) {
 	t.Parallel()
 	root := project(t, "b.txt", "b\n")
-	from, to := create(t, root, "claude"), create(t, root, "chatgpt")
+	from, to := create(t, root, "claude"), create(t, root, "codex")
 	put(t, from.Path, "new.txt", "new\n")
 	put(t, from.Path, "b.txt", "B\n")
 	cutOff(t, to.Path, from, 1)

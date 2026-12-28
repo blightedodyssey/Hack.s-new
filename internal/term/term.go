@@ -2,7 +2,7 @@
 // terminal multiplexer does: the tool gets its own pseudo-terminal, and what
 // it draws is kept in an emulated screen that the tile copies from.
 //
-// Hard rule: harness never types into a tool. The only bytes that reach it
+// Hard rule: Border-line never types into a tool. The only bytes that reach it
 // are the person's own keys, pastes and mouse actions, and the standard
 // replies a terminal gives when a program asks it a question (such as "where
 // is the cursor"). The input methods take Bubble Tea's own message types, not
@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/cvt"
@@ -29,6 +30,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/procs"
+	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
 const (
@@ -59,14 +61,13 @@ type Options struct {
 
 // Frame is one finished picture of the tool's screen.
 type Frame struct {
-	W, H         int
-	Cells        []uv.Cell
-	CurX, CurY   int
-	CursorShown  bool
-	CursorShape  tea.CursorShape
-	CursorBlink  bool
-	Scrolled     int // lines scrolled up into history
-	HistoryLines int
+	W, H        int
+	Cells       []uv.Cell
+	CurX, CurY  int
+	CursorShown bool
+	CursorShape tea.CursorShape
+	CursorBlink bool
+	Scrolled    int // lines scrolled up into history
 }
 
 // Tile is a running tool.
@@ -79,14 +80,13 @@ type Tile struct {
 
 	// screen guards the emulated screen while it is written or copied.
 	screen sync.Mutex
+	fg, bg color.Color // the default ones it has, also guarded by screen
 
 	mu       sync.Mutex // never held while waiting for screen
 	frame    Frame
 	scroll   int
 	sizeW    int
 	sizeH    int
-	title    string
-	exitErr  error
 	exitCode int
 
 	// Set from emulator callbacks, which run while its lock is held.
@@ -111,7 +111,11 @@ type inputQueue struct {
 	closed bool
 }
 
-const maxQueued = 8 << 20
+const (
+	maxQueued = 8 << 20
+	maxPiece  = 128
+	maxAsked  = 8 << 10 // bytes; setting all 256 colors takes 6 KB
+)
 
 func newInputQueue() *inputQueue {
 	q := &inputQueue{}
@@ -156,20 +160,12 @@ func Start(o Options) (*Tile, error) {
 	}
 	t.emu = cvt.NewSafeEmulator(o.W, o.H)
 	t.emu.SetScrollbackSize(scrollbackLines)
-	t.emu.SetDefaultForegroundColor(o.Fg)
-	t.emu.SetDefaultBackgroundColor(o.Bg)
-	t.emu.SetForegroundColor(o.Fg)
-	t.emu.SetBackgroundColor(o.Bg)
-	for i, c := range o.ANSI {
-		if c != nil {
-			t.emu.SetIndexedColor(i, c)
-		}
-	}
+	t.paint()
 	noPictures(t.emu.Emulator)
+	shortWork(t.emu.Emulator)
 	t.emu.RegisterOscHandler(7501, t.reports.hear)
 	t.emu.SetCallbacks(cvt.Callbacks{
 		Bell:        func() { t.bell.Store(true) },
-		Title:       func(s string) { t.setTitle(s) },
 		EnableMode:  func(m ansi.Mode) { t.mode(m, true) },
 		DisableMode: func(m ansi.Mode) { t.mode(m, false) },
 	})
@@ -198,15 +194,46 @@ func noPictures(e *cvt.Emulator) {
 	e.RegisterCsiHandler(ansi.Command('?', 0, 'S'), func(ansi.Params) bool { return true })
 }
 
+// The window waits for the screen while a code is carried out, and pieces are
+// only cut between codes. So no single code may take long.
+func shortWork(e *cvt.Emulator) {
+	// Eight bytes can ask for the last character 65535 times. What is more than
+	// a screen full only scrolls by.
+	e.RegisterCsiHandler('b', func(p ansi.Params) bool {
+		if full := e.Width() * e.Height(); len(p) > 0 && p[0].Param(1) > full {
+			p[0] = ansi.Param(full)
+		}
+		return false // the library does the rest
+	})
+	// Four bytes can ask to copy the whole screen onto itself, the slowest code
+	// of all. The tile doesn't say that it can copy an area, so no tool counts
+	// on it.
+	e.RegisterCsiHandler(ansi.Command(0, '$', 'v'), func(ansi.Params) bool { return true })
+	// One code can hold a million questions about colors or abilities.
+	for _, osc := range []int{4, 10, 11, 12, 104, 110, 111, 112} {
+		e.RegisterOscHandler(osc, func(b []byte) bool { return len(b) > maxAsked })
+	}
+	e.RegisterDcsHandler(ansi.Command(0, '+', 'q'), func(_ ansi.Params, b []byte) bool { return len(b) > maxAsked })
+}
+
+// piece is how much of b is written at once. The window waits for the screen
+// meanwhile, and a few bytes can be a lot of work, so each code is a piece of
+// its own. Long text is cut as well, but never inside a character.
+func piece(b []byte) int {
+	for i := 0; i < len(b); {
+		r, n := utf8.DecodeRune(b[i:])
+		// A byte that is no text can be a code as well: 0x9b is ESC [.
+		if i > 0 && (r == 0x1b || r == utf8.RuneError && n == 1 || i >= maxPiece && r < utf8.RuneSelf) {
+			return i
+		}
+		i += n
+	}
+	return len(b)
+}
+
 // The answer to "what are you" with and without sixel pictures (4). It is
 // changed on its way out, because tools rely on the order of the answers.
 var withPictures, withoutPictures = []byte("\x1b[?62;1;4;"), []byte("\x1b[?62;1;")
-
-func (t *Tile) setTitle(s string) {
-	t.mu.Lock()
-	t.title = s
-	t.mu.Unlock()
-}
 
 func (t *Tile) mode(m ansi.Mode, on bool) {
 	d, ok := m.(ansi.DECMode)
@@ -271,11 +298,21 @@ func (t *Tile) pumpOutput() {
 			if t.opts.TapOut != nil {
 				t.opts.TapOut(buf[:n])
 			}
-			t.screen.Lock()
-			_, _ = t.emu.Write(buf[:n])
-			t.screen.Unlock()
-			t.poke()
 		}
+		b := buf[:n]
+		if err != nil {
+			// A tool that ended in the middle of a picture will not finish it.
+			// Without this the old one stays, and hides the tool's last words.
+			b = append(b, "\x1b[?2026l"...)
+		}
+		for len(b) > 0 {
+			i := piece(b)
+			t.screen.Lock()
+			_, _ = t.emu.Write(b[:i])
+			t.screen.Unlock()
+			b = b[i:]
+		}
+		t.poke()
 		if err != nil {
 			return // EIO when the tool has closed its side
 		}
@@ -286,14 +323,13 @@ func (t *Tile) pumpOutput() {
 // would when a terminal window closes. A program that is not found can keep
 // the pseudo-terminal open, so its end is only waited for briefly.
 func (t *Tile) wait() {
-	err := t.cmd.Wait()
+	_ = t.cmd.Wait() // ExitCode says how it ended
 	t.tool.Stop(syscall.SIGHUP, nil, 0)
 	select {
 	case <-t.outDone:
 	case <-time.After(300 * time.Millisecond):
 	}
 	t.mu.Lock()
-	t.exitErr = err
 	t.exitCode = t.cmd.ProcessState.ExitCode()
 	t.mu.Unlock()
 	t.snapshot() // so the last words are there when the end is noticed
@@ -308,11 +344,17 @@ func (t *Tile) poke() {
 }
 
 func (t *Tile) pumpFrames() {
+	var late <-chan time.Time
 	for {
 		select {
 		case <-t.done:
 			t.opts.Changed()
 			return
+		case <-late:
+			late = nil
+			t.snapshot()
+			t.opts.Changed()
+			continue
 		case <-t.dirty:
 		}
 		start := time.Now()
@@ -331,6 +373,13 @@ func (t *Tile) pumpFrames() {
 		}
 		t.snapshot()
 		t.opts.Changed()
+		// The emulator keeps the old picture until the tool has finished the new
+		// one, but not for longer than this. A tool that stopped halfway says
+		// nothing more, so look once again by then.
+		late = nil
+		if t.syncing.Load() {
+			late = time.After(cvt.SyncTimeout)
+		}
 	}
 }
 
@@ -349,7 +398,7 @@ func (t *Tile) snapshot() {
 		hist = emu.ScrollbackLen()
 	}
 	scroll = min(scroll, hist)
-	f := Frame{W: w, H: h, Cells: make([]uv.Cell, w*h), Scrolled: scroll, HistoryLines: hist}
+	f := Frame{W: w, H: h, Cells: make([]uv.Cell, w*h), Scrolled: scroll}
 	for y := 0; y < h; y++ {
 		src := hist - scroll + y // row counted from the oldest line kept
 		for x := 0; x < w; {
@@ -372,6 +421,7 @@ func (t *Tile) snapshot() {
 			if x+cell.Width > w {
 				cell.Content, cell.Width = " ", 1
 			}
+			cell.Content = fit(cell.Content, cell.Width)
 			f.Cells[y*w+x] = cell
 			x += cell.Width
 		}
@@ -396,6 +446,18 @@ func (t *Tile) snapshot() {
 	}
 	t.frame = f
 	t.mu.Unlock()
+}
+
+// fit makes the character in a cell as wide as the cell. The emulator, like the
+// tool, counts an emoji or a joined letter as one. Most terminals, and the
+// window, add up its parts, so it would move everything to its right. Where the
+// parts don't fit, the character is shown as cut off.
+func fit(s string, w int) string {
+	if canvas.Width(s) == w {
+		return s
+	}
+	s = canvas.Truncate(textsafe.Clean(s), w)
+	return s + strings.Repeat(" ", w-canvas.Width(s))
 }
 
 // color gives a cell the pane's own colors: its defaults, and its version of
@@ -468,6 +530,41 @@ func (t *Tile) Resize(w, h int) {
 	t.screen.Unlock()
 	_ = pty.Setsize(t.pty, &pty.Winsize{Cols: uint16(w), Rows: uint16(h)})
 	t.poke()
+}
+
+// paint tells the emulated screen which colors it has, so a tool that asks for
+// them gets the right answer.
+func (t *Tile) paint() {
+	emu := t.emu.Emulator
+	// A tool that goes back to the default color has it as a color of its own
+	// from then on, so what looks like the default has to change as well.
+	fg, bg := emu.ForegroundColor() == t.fg, emu.BackgroundColor() == t.bg
+	t.fg, t.bg = t.opts.Fg, t.opts.Bg
+	emu.SetDefaultForegroundColor(t.fg)
+	emu.SetDefaultBackgroundColor(t.bg)
+	if fg {
+		emu.SetForegroundColor(nil)
+	}
+	if bg {
+		emu.SetBackgroundColor(nil)
+	}
+	for i, c := range t.opts.ANSI {
+		if c != nil {
+			emu.SetIndexedColor(i, c)
+		}
+	}
+}
+
+// SetColors changes the colors while the tool runs. What it drew with the
+// terminal's own colors changes at once. What it drew with colors of its own
+// stays. A tool that asked the terminal to say so hears when the background
+// goes from dark to light or back.
+func (t *Tile) SetColors(fg, bg color.Color, ansi [16]color.Color) {
+	t.screen.Lock()
+	t.opts.Fg, t.opts.Bg, t.opts.ANSI = fg, bg, ansi
+	t.paint()
+	t.screen.Unlock()
+	t.snapshot()
 }
 
 // Key passes on a key the person pressed while this tile had the focus.
@@ -617,13 +714,6 @@ func (t *Tile) Focus(on bool) {
 
 // TakeBell reports whether the tool rang the bell since the last call.
 func (t *Tile) TakeBell() bool { return t.bell.Swap(false) }
-
-// Title is the window title the tool set.
-func (t *Tile) Title() string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.title
-}
 
 // Exited reports whether the tool has ended.
 func (t *Tile) Exited() bool {

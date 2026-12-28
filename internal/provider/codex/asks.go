@@ -16,21 +16,33 @@ import (
 // on working, so there is no request that waits for the answer.
 const asyncAsk = "async question"
 
+// editAsk is the method of a question about an edit. It only names the step.
+const editAsk = "item/fileChange/requestApproval"
+
 // pending is something the person was asked and has not answered yet.
 type pending struct {
 	id     json.RawMessage
 	method string
-	step   string // of a use of harness's own tools
+	step   string // of a use of Border-line's own tools
 	perms  json.RawMessage
 	items  []provider.QuestionItem // of an async question
 	noAll  bool                    // "for this session" is not a valid answer
 	onlyNo bool
+	about  step // what a question about an edit has shown
+	itemID string
+	// The person has stopped Codex since then.
+	stopped bool
 }
 
-func (s *Session) take(id string) (pending, bool) {
+// take returns a question that gets its answer. After a stop that can only be a
+// no. The question stays until Codex takes it back.
+func (s *Session) take(id string, no bool) (pending, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, ok := s.pending[id]
+	if p.stopped && !no {
+		return p, false
+	}
 	delete(s.pending, id)
 	return p, ok
 }
@@ -38,6 +50,7 @@ func (s *Session) take(id string) (pending, bool) {
 func (s *Session) keep(id string, p pending) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	p.stopped = p.stopped || s.halting
 	s.pending[id] = p
 }
 
@@ -45,16 +58,19 @@ func (s *Session) answer(id json.RawMessage, result any) error {
 	return s.p.Write(map[string]any{"id": id, "result": result})
 }
 
-// refuse answers a request that harness can't put before the person. Without
-// an answer Codex would wait for ever.
-func (s *Session) refuse(id json.RawMessage, code int, method, why string) {
+// refuse answers a request that Border-line can't put before the person.
+// Without an answer Codex would wait for ever.
+func (s *Session) refuse(id json.RawMessage, code int, why string) {
 	_ = s.p.Write(map[string]any{"id": id, "error": map[string]any{"code": code, "message": why}})
-	s.p.Emit(provider.Notice{Text: provider.NotShown("Codex", method)})
+}
+
+func (s *Session) notShown(what string) {
+	s.p.Emit(provider.Notice{Text: provider.NotShown("Codex", what)})
 }
 
 // Approve answers an approval.
 func (s *Session) Approve(id string, d provider.Decision) error {
-	p, ok := s.take(id)
+	p, ok := s.take(id, d == provider.Deny)
 	if !ok {
 		return provider.ErrStale
 	}
@@ -89,7 +105,7 @@ func (s *Session) Approve(id string, d provider.Decision) error {
 
 // Reply answers questions by their id.
 func (s *Session) Reply(id string, answers map[string][]string) error {
-	p, ok := s.take(id)
+	p, ok := s.take(id, false)
 	if !ok {
 		return provider.ErrStale
 	}
@@ -139,21 +155,32 @@ func (s *Session) replyLater(items []provider.QuestionItem, answers map[string][
 	})
 }
 
-// told are the parts of an approval that are shown, or that say nothing about
-// what a yes would do.
-var told = []string{
-	"threadId", "turnId", "itemId", "approvalId", "startedAtMs", "kind", "command", "commandActions", "cwd", "reason",
-	"grantRoot", "permissions", "networkApprovalContext", "availableDecisions", "proposedExecpolicyAmendment",
-	"proposedNetworkPolicyAmendments", "serverName", "message", "mode", "requestedSchema", "_meta",
-}
+// told are the parts of an approval that are shown in words, or that say
+// nothing about what a yes would do. toldTool are those of an external tool.
+var (
+	told = []string{
+		"threadId", "turnId", "itemId", "approvalId", "startedAtMs", "kind", "command", "commandActions", "cwd", "reason",
+		"grantRoot", "permissions", "networkApprovalContext", "availableDecisions", "proposedExecpolicyAmendment",
+		"proposedNetworkPolicyAmendments", "serverName", "message",
+	}
+	toldTool = []string{"codex_approval_kind", "persist", "tool_name", "tool_description", "tool_params"}
+)
+
+// usual are values that say nothing either.
+var usual = map[string]string{"environmentId": `"local"`, "mode": `"form"`, "requestedSchema": `{"type":"object","properties":{}}`}
 
 // untold lists the other parts as they came.
-func untold(raw json.RawMessage) []string {
+func untold(raw json.RawMessage, told []string) []string {
 	var all map[string]json.RawMessage
 	_ = json.Unmarshal(raw, &all)
 	var out []string
 	for k, v := range all {
-		if !slices.Contains(told, k) && string(v) != "null" && !(k == "environmentId" && string(v) == `"local"`) {
+		switch {
+		case slices.Contains(told, k), string(v) == "null", string(v) == usual[k]:
+		case k == "tool_params_display" && repeats(v, all["tool_params"]):
+		case k == "_meta":
+			out = append(out, untold(v, toldTool)...)
+		default:
 			out = append(out, k+": "+string(v))
 		}
 	}
@@ -161,9 +188,39 @@ func untold(raw json.RawMessage) []string {
 	return out
 }
 
+// repeats reports whether a list for the screen only says again what a tool
+// would be called with.
+func repeats(display, params json.RawMessage) bool {
+	var list []struct {
+		Name  string          `json:"name"`
+		Value json.RawMessage `json:"value"`
+	}
+	var all map[string]json.RawMessage
+	_ = json.Unmarshal(params, &all)
+	if json.Unmarshal(display, &list) != nil {
+		return false
+	}
+	for _, x := range list {
+		if string(x.Value) != string(all[x.Name]) {
+			return false
+		}
+	}
+	return true
+}
+
 // request is everything Codex asks for. Each approval shows all that Codex
 // told about what a yes would do.
 func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage) {
+	key := string(id)
+	if _, twice := s.take(key, true); twice {
+		// A yes to the one could count for the other, so both get a no.
+		const why = "Border-line got two requests with this id"
+		s.refuse(id, -32600, why)
+		s.refuse(id, -32600, why)
+		s.p.Emit(provider.Closed{ID: key})
+		s.notShown("two requests with one id")
+		return
+	}
 	var v struct {
 		ThreadID string          `json:"threadId"`
 		ItemID   string          `json:"itemId"`
@@ -200,10 +257,10 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		} `json:"_meta"`
 	}
 	if json.Unmarshal(raw, &v) != nil {
-		s.refuse(id, -32602, method, "harness could not read this request")
+		s.refuse(id, -32602, "Border-line could not read this request")
+		s.notShown(method)
 		return
 	}
-	key := string(id)
 	if method == ownCall && s.use(id, raw) || s.o.Brief != "" && s.decline(id, method) {
 		return
 	}
@@ -217,7 +274,7 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 	s.mu.Unlock()
 
 	a := provider.Approval{ID: key}
-	why := append([]string{v.Reason}, untold(raw)...)
+	why := append([]string{v.Reason, v.Meta.About}, untold(raw, told)...)
 	switch {
 	case method == "item/commandExecution/requestApproval":
 		a.Question, a.Subject, a.Session = "Run this command?", v.Command, "this same command"
@@ -242,9 +299,9 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		}
 		if !slices.Contains([]string{"", "command", "humanCommand", "writeStdin"}, v.Kind) {
 			a.OnlyNo = true
-			why = append(why, "harness does not know this kind of request: "+v.Kind)
+			why = append(why, "Border-line does not know this kind of request: "+v.Kind)
 		}
-	case method == "item/fileChange/requestApproval":
+	case method == editAsk:
 		a.Question, a.Subject, a.Diff, a.Session = "Make these edits?", about.files, about.diff, "edits to these files"
 		if about.files == "" {
 			a.Subject, a.OnlyNo = "(Codex did not say which files)", true
@@ -267,7 +324,6 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		if v.Message != fmt.Sprintf("Allow the %s MCP server to run tool %q?", v.Server, v.Meta.Tool) {
 			why = append(why, v.Message)
 		}
-		why = append(why, v.Meta.About)
 		if strings.Contains(string(v.Meta.Persist), `"session"`) { // a word or a list
 			a.Session = "this tool, with any values"
 		}
@@ -288,7 +344,8 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		s.p.Emit(q)
 		return
 	default:
-		s.refuse(id, -32601, method, "harness does not support this request")
+		s.refuse(id, -32601, "Border-line does not support this request")
+		s.notShown(method)
 		return
 	}
 	if helper {
@@ -298,7 +355,7 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		a.Session = ""
 	}
 	a.Reason = strings.Join(slices.DeleteFunc(why, func(l string) bool { return l == "" }), "\n")
-	s.keep(key, pending{id: id, method: method, perms: v.Perms, noAll: a.Session == "", onlyNo: a.OnlyNo})
+	s.keep(key, pending{id: id, method: method, perms: v.Perms, noAll: a.Session == "", onlyNo: a.OnlyNo, about: about, itemID: v.ItemID})
 	s.p.Emit(a)
 }
 

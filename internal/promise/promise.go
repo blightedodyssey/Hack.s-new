@@ -106,7 +106,7 @@ var (
 	alsoDo = regexp.MustCompile(`(?:,|;| and| then)+ (?:then |will |i'll )*(?:report|tell|let|come|get back|update|summari[sz]e|send|review|check|compare|bring|share|wait|collect|merge|look|show)\b`)
 	negate = regexp.MustCompile(`\b(?:no|not|none|nothing|never|neither|without|zero|before|if|once|when|until|unless)\b|n't\b`)
 
-	// It asks if it may begin. harness does that itself, with a card.
+	// It asks if it may begin. Border-line does that itself, with a card.
 	begins = regexp.MustCompile(`\bstart(?:\?| (?:now|them|it|this|these|those|both|all|the|an?|` + some + `|when|right away|immediately|on|work|working)\b)|\b(?:launch|begin|proceed|go ahead|kick (?:\w+ )?off|spin (?:\w+ )?up|hand (?:\w+ )?(?:out|over|off)|get (?:started|going))\b`)
 	allow  = regexp.MustCompile(`\b(?:shall|should|may|can|could) (?:i|we)\b|\b(?:want|like|ready|ok|okay|good|happy|fine|when|now)\b`)
 	choice = regexp.MustCompile(`\b(?:which|what|where|who|how|why)\b`)

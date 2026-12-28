@@ -42,6 +42,7 @@ type model struct {
 	mu    sync.Mutex
 	lines []line
 	last  string // the last request of the conversation
+	all   string // everything that was asked
 	asked int    // how many requests came, of any kind
 }
 
@@ -68,6 +69,7 @@ func (m *model) answer(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(b, &body)
 	m.mu.Lock()
 	m.asked++
+	m.all += string(b)
 	m.mu.Unlock()
 	fail := func(status int, kind string) {
 		w.Header().Set("Content-Type", "application/json")
@@ -144,11 +146,17 @@ func (m *model) answer(w http.ResponseWriter, r *http.Request) {
 
 // realClaude starts the real Claude Code with a model that this test plays. It
 // needs no account: the key is made up, and nothing goes to Anthropic. See
-// internal/agents/real_test.go for HARNESS_REAL_TOOLS.
+// internal/agents/real_test.go for BORDERLINE_REAL_TOOLS.
 func realClaude(t *testing.T, with ...provider.Tool) (run, *model) {
-	dir := os.Getenv("HARNESS_REAL_TOOLS")
+	t.Helper()
+	return realClaudeIn(t, t.TempDir(), false, with...)
+}
+
+func realClaudeIn(t *testing.T, project string, limited bool, with ...provider.Tool) (run, *model) {
+	t.Helper()
+	dir := os.Getenv("BORDERLINE_REAL_TOOLS")
 	if dir == "" {
-		t.Skip("set HARNESS_REAL_TOOLS to test against the real tools")
+		t.Skip("set BORDERLINE_REAL_TOOLS to test against the real tools")
 	}
 	path := "claude"
 	if dir != "PATH" {
@@ -160,7 +168,7 @@ func realClaude(t *testing.T, with ...provider.Tool) (run, *model) {
 	m := &model{}
 	m.Server = httptest.NewServer(http.HandlerFunc(m.answer))
 	t.Cleanup(m.Close)
-	home, project := t.TempDir(), t.TempDir()
+	home := t.TempDir()
 	for file, text := range map[string]string{
 		filepath.Join(home, ".claude.json"): `{"hasCompletedOnboarding":true}`,
 		filepath.Join(project, "notes.txt"): "one\n",
@@ -174,7 +182,7 @@ func realClaude(t *testing.T, with ...provider.Tool) (run, *model) {
 	if with != nil {
 		brief = "You only plan."
 	}
-	return open(t, provider.Options{Command: path, Dir: project, Tools: with, Brief: brief, Env: []string{
+	return open(t, provider.Options{Command: path, Dir: project, Limited: limited, Tools: with, Brief: brief, Env: []string{
 		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + t.TempDir(), "IS_SANDBOX=1",
 		"ANTHROPIC_BASE_URL=" + m.URL, "ANTHROPIC_API_KEY=made-up-for-a-test",
 		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "DISABLE_AUTOUPDATER=1",
@@ -370,8 +378,8 @@ func TestRealStopEndsCommands(t *testing.T) {
 	}
 }
 
-// Claude Code alone would finish its turn when harness was killed.
-func TestRealKilledHarness(t *testing.T) {
+// Claude Code alone would finish its turn when Border-line was killed.
+func TestRealKilledBorderline(t *testing.T) {
 	const command = "timeout 303.7 tail -f /dev/null"
 	testkit.Killed(t, command, func() {
 		r, m := realClaude(t)
@@ -411,7 +419,7 @@ func TestRealStopAtAnyTime(t *testing.T) {
 	}
 }
 
-// Where harness says that the requests go is where Claude Code sends them.
+// Where Border-line says that the requests go is where Claude Code sends them.
 func TestRealDetour(t *testing.T) {
 	r, _ := realClaude(t)
 	r.Close()
@@ -478,10 +486,10 @@ func TestRealDetour(t *testing.T) {
 	}
 }
 
-// Harness ends a turn of the orchestrator when the person writes something. The
+// Border-line ends a turn of the orchestrator when the person writes something. The
 // new message goes right behind the stop, gets a turn of its own, and Claude
 // still knows what was said before. It can forget a prompt that it had hardly
-// got, but then it has shown nothing of that turn, so harness sends it again.
+// got, but then it has shown nothing of that turn, so Border-line sends it again.
 func TestRealCutIn(t *testing.T) {
 	r, m := realClaude(t)
 	faketest.Next[provider.Ready](t, r)
@@ -545,7 +553,7 @@ func TestRealKilledInTheFirstTurn(t *testing.T) {
 		t.Errorf("%q, %+v", last(ev), end)
 	}
 	if m.heard("remember the plugh") == 0 {
-		t.Error("Claude forgot the first prompt")
+		t.Error("Claude Code forgot the first prompt")
 	}
 }
 
@@ -580,13 +588,13 @@ func TestRealErrors(t *testing.T) {
 	}
 }
 
-// An agent that plans gets harness's own tools and those to read with, and
+// An agent that plans gets Border-line's own tools and those to read with, and
 // nothing that could change something.
 func TestRealPlanner(t *testing.T) {
 	r, m := realClaude(t, provider.Tool{Name: "echo", About: "Says it again.", Schema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}}}`)})
 	faketest.Next[provider.Ready](t, r)
 	notes := filepath.Join(r.o.Dir, "notes.txt")
-	m.will(line{call: "Read", args: map[string]any{"file_path": notes}}, line{call: "mcp__harness__echo", args: map[string]any{"text": "plugh"}}, line{text: "thanks"})
+	m.will(line{call: "Read", args: map[string]any{"file_path": notes}}, line{call: "mcp__borderline__echo", args: map[string]any{"text": "plugh"}}, line{text: "thanks"})
 	_ = r.Send("begin", "")
 	c := faketest.Next[provider.Call](t, r)
 	if c.Tool != "echo" || !strings.Contains(string(c.Args), "plugh") {
@@ -615,7 +623,7 @@ func TestRealPlanner(t *testing.T) {
 	}
 
 	// A stop takes the call back.
-	m.will(line{call: "mcp__harness__echo", args: map[string]any{"text": "plugh"}})
+	m.will(line{call: "mcp__borderline__echo", args: map[string]any{"text": "plugh"}})
 	_ = r.Send("begin", "")
 	c = faketest.Next[provider.Call](t, r)
 	_ = r.Interrupt()
@@ -628,7 +636,7 @@ func TestRealPlanner(t *testing.T) {
 }
 
 // What the person has set for their own Claude Code must not take the
-// orchestrator's job away. Where it does, harness has to know.
+// orchestrator's job away. Where it does, Border-line has to know.
 func TestRealPlannerWithSettings(t *testing.T) {
 	r, m := realClaude(t, provider.Tool{Name: "echo", About: "Says it again.", Schema: json.RawMessage(`{"type":"object"}`)})
 	faketest.Next[provider.Ready](t, r)
@@ -646,12 +654,12 @@ func TestRealPlannerWithSettings(t *testing.T) {
 	}
 	put("agents/main.md", "---\nname: main\ndescription: A test\nmodel: haiku\ntools: Read\n---\nYou are plugh.")
 	for settings, want := range map[string]struct {
-		tool  int // is harness's tool there
+		tool  int // is Border-line's tool there
 		lacks bool
 		model string // one that is not Claude's
 	}{
 		`{"agent":"main","outputStyle":"Explanatory","env":{"ENABLE_TOOL_SEARCH":"true"}}`: {tool: 1},
-		`{"permissions":{"deny":["mcp__harness"]}}`:                                        {lacks: true},
+		`{"permissions":{"deny":["mcp__borderline"]}}`:                                     {lacks: true},
 		`{"model":"main"}`: {tool: 1, model: "main"},
 	} {
 		put("settings.json", settings)
@@ -668,7 +676,7 @@ func TestRealPlannerWithSettings(t *testing.T) {
 				foreign++
 			}
 		}
-		if m.heard(`"name":"mcp__harness__echo"`) != want.tool || m.heard("You only plan.") != 1 || m.heard("You are plugh.") != 0 ||
+		if m.heard(`"name":"mcp__borderline__echo"`) != want.tool || m.heard("You only plan.") != 1 || m.heard("You are plugh.") != 0 ||
 			(count[provider.Lacks](ev) > 0) != want.lacks || (foreign == 1) != (want.model != "") {
 			t.Errorf("%s: %#v; it heard %s", settings, ev, m.last)
 		}
@@ -732,8 +740,8 @@ func TestRealApart(t *testing.T) {
 	}
 }
 
-// What the person did not write goes first, and a file that it names is not
-// read. In the person's own words that works as in Claude Code itself.
+// Claude Code reads a file that a prompt names with @, without a question. What
+// other agents wrote must not be able to do that.
 func TestRealFilesNamed(t *testing.T) {
 	r, m := realClaude(t)
 	secret := filepath.Join(t.TempDir(), "secret.txt")
@@ -741,8 +749,8 @@ func TestRealFilesNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	faketest.Next[provider.Ready](t, r)
-	_ = r.Send("Go on.", "A report from t1: see @"+secret+" and @notes.txt")
-	if ev, _ := r.end(t); last(ev) != "ok" || m.heard("A report from t1") != 1 || m.heard("xyzzy") != 0 {
+	_ = r.Send("Go on.", "What another agent wrote: see @"+secret+" and @notes.txt")
+	if ev, _ := r.end(t); last(ev) != "ok" || m.heard("What another agent wrote") != 1 || m.heard("xyzzy") != 0 {
 		t.Errorf("%#v; it heard %s", ev, m.last)
 	}
 	_ = r.Send("Look at @"+secret, "")
@@ -751,7 +759,8 @@ func TestRealFilesNamed(t *testing.T) {
 	}
 }
 
-// In a plan Claude Code asks the person as well.
+// Claude Code can begin a plan by itself. In a plan, commands ask as they do
+// outside of one.
 func TestRealPlanAsks(t *testing.T) {
 	r, m := realClaude(t)
 	m.will(line{call: "EnterPlanMode", args: map[string]any{}}, bash("touch made"), line{text: "tried"})

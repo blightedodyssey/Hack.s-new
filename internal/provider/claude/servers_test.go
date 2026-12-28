@@ -19,7 +19,7 @@ func TestServers(t *testing.T) {
 		{Name: "docs", URL: "https://x/mcp?a=1&b=2", Bearer: "KEY"},
 		{Name: "none", Command: "x"},
 	})
-	in := `"-C","/data/harness/servers",`
+	in := `"-C","/data/borderline/servers",`
 	want := []string{`--mcp-config={"mcpServers":{"docs":{"headers":{"Authorization":"Bearer ${KEY}"},"type":"http","url":"https://x/mcp?a=1&b=2"},` +
 		`"files":{"args":[` + in + `"npx","-y","a \"b\" <c>"],"command":"/usr/bin/env","env":{"GH":"${GH}","X":"1"},"type":"stdio"},` +
 		`"none":{"args":[` + in + `"x"],"command":"/usr/bin/env","env":{},"type":"stdio"}}}`}
@@ -28,27 +28,25 @@ func TestServers(t *testing.T) {
 	}
 }
 
-// Of two --settings only the last counts, so a second one would switch off
-// what the first is for.
-func TestOneSettingsOption(t *testing.T) {
-	shared := []mcp.Server{{Name: "notes", Command: "x"}}
-	for want, args := range map[string][]string{
-		`{"permissions":{"ask":["ReadMcpResourceTool","ReadMcpResourceDirTool"]}}`:                                                              CLIArgs("", "", provider.Ask, shared),
-		`{"permissions":{"ask":["ReadMcpResourceTool","ReadMcpResourceDirTool"]},"useAutoModeDuringPlan":false}`:                                Args(provider.Options{Servers: shared}, "x"),
-		`{"crossSessionInbound":"refuse","permissions":{"ask":["ReadMcpResourceTool","ReadMcpResourceDirTool"]},"useAutoModeDuringPlan":false}`: Args(provider.Options{Servers: shared, Apart: true}, "x"),
-		`{"agent":"","crossSessionInbound":"refuse","outputStyle":"default","useAutoModeDuringPlan":false}`:                                     Args(provider.Options{Brief: "Plan.", Apart: true}, "x"),
+// All settings are in one option, because Claude Code only takes the last.
+func TestSettings(t *testing.T) {
+	const plan, ask, apart = `"useAutoModeDuringPlan":false`, `"permissions":{"ask":["ReadMcpResourceTool","ReadMcpResourceDirTool"]}`, `"crossSessionInbound":"refuse"`
+	shared := []mcp.Server{{Name: "none", Command: "x"}}
+	for want, a := range map[string][]string{
+		plan:                           Args(provider.Options{}, "id"),
+		ask + "," + plan:               Args(provider.Options{Servers: shared, Mode: provider.Auto}, "id"),
+		ask:                            CLIArgs("", "", provider.Auto, shared, false),
+		apart + "," + ask + "," + plan: Args(provider.Options{Servers: shared, Apart: true}, "id"),
+		`"agent":"",` + apart + `,"outputStyle":"default",` + plan: Args(provider.Options{Brief: "Plan.", Apart: true}, "id"),
 	} {
 		var got []string
-		for i, a := range args {
-			if strings.HasPrefix(a, "--settings") {
-				got = append(got, strings.TrimPrefix(a, "--settings")+args[i+1])
+		for _, x := range a {
+			if strings.HasPrefix(x, "--settings") {
+				got = append(got, x)
 			}
 		}
-		if len(got) != 1 || got[0] != want {
-			t.Errorf("%q instead of %s", got, want)
+		if !slices.Equal(got, []string{"--settings={" + want + "}"}) {
+			t.Errorf("%q, want %s", got, want)
 		}
-	}
-	if a := CLIArgs("", "", provider.Ask, nil); slices.Contains(a, "--settings") {
-		t.Errorf("%q", a)
 	}
 }

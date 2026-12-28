@@ -13,14 +13,14 @@ import (
 )
 
 // detours are where Claude Code sends its requests with the settings in some
-// files. TestDetour asks harness, and TestRealDetour the real tool.
+// files. TestDetour asks Border-line, and TestRealDetour the real tool.
 var detours = map[string]struct {
 	files map[string]string // which address is in there: a, b, "" or "official"
 	shell string            // the same for the environment
 	dir   string            // where the agent works, and "project" by default
 	home  string            // the folder for its settings, if not ~/.claude
 	want  string            // the address that counts, or "" for Anthropic
-	from  string            // where harness says it is
+	from  string            // where Border-line says it is
 }{
 	"nothing at all":        {},
 	"the environment":       {shell: "a", want: "a", from: "your environment"},

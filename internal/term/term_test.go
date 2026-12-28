@@ -7,9 +7,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -74,6 +76,106 @@ func TestAnswers(t *testing.T) {
 	waitFor(t, "the answers", func() bool { return strings.HasSuffix(tp.String(), "c") })
 	if got := tp.String(); got != "\x1b[?2026;2$y\x1b[1;1R\x1b[?62;1;22;28c" {
 		t.Errorf("%q", got)
+	}
+}
+
+// Eight bytes can ask for 65535 characters, and the window waits meanwhile.
+func TestRepeatsFillTheScreenAtMost(t *testing.T) {
+	tl, _ := start(t, `printf 'ab\033[3b\r\n'; printf 'x\033[65535b\r\nready'; read end`, 40, 10)
+	waitFor(t, "ready", func() bool { return strings.Contains(screen(tl), "ready") })
+	if lines := tl.emu.ScrollbackLen(); lines > 10 {
+		t.Errorf("one code filled %d lines more than there are on the screen", lines)
+	}
+	tl.ScrollBy(10)
+	if got := screen(tl); !strings.HasPrefix(got, "abbbb\n"+strings.Repeat("x", 40)) {
+		t.Errorf("the first lines are\n%s", got)
+	}
+}
+
+// Four bytes can ask to copy the whole screen onto itself, and one code can hold
+// a million questions.
+func TestSlowCodesAreRefused(t *testing.T) {
+	tl, tp := start(t, `stty raw -echo; printf 'one\r\ntwo\033[1;1;1;3;1;3;1$v'
+		many() { printf "$1"; for i in {1..5000}; do printf "$2"; done; printf "$3"; }
+		many '\033]4' ';1;?' '\a'; many '\033]10' ';?' '\a'; many '\033P+q' '544e;' '\033\\'
+		printf '\033[6n'; cat >/dev/null`, 40, 5)
+	waitFor(t, "the answer", func() bool { return strings.HasSuffix(tp.String(), "R") })
+	if got := tp.String(); got != "\x1b[2;4R" {
+		t.Errorf("the tool got %d bytes, such as %.80q", len(got), got)
+	}
+	waitFor(t, "two", func() bool { return strings.Contains(screen(tl), "two") })
+	if got := screen(tl); !strings.HasPrefix(got, "one\ntwo\n\n") {
+		t.Errorf("an area was copied:\n%s", got)
+	}
+}
+
+// The window waits while a piece is written.
+func TestPieces(t *testing.T) {
+	long, e := strings.Repeat("x", maxPiece), "e\u0301"
+	for _, want := range [][]string{
+		{"text"},
+		{"a", "\x1b[$v", "\x1b[$vb", "\x1b]0;title", "\x1b\\"},
+		{"a", "\x9b2J", "\x9b2Jb"},
+		{"\r\n\t" + e + "👩‍👧 ça va"},
+		{long, long, "x"},
+		{long[1:] + e + "👩‍👧", "y"},
+	} {
+		var got []string
+		for b := []byte(strings.Join(want, "")); len(b) > 0; {
+			i := piece(b)
+			got = append(got, string(b[:i]))
+			b = b[i:]
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
+// The window must get its turn between two codes, however many the tool sends
+// at once.
+func TestTheWindowIsLetIn(t *testing.T) {
+	var reads, came, in atomic.Int64 // reads so far, and in which the window came and got in
+	cmd := exec.Command("bash", "--noprofile", "--norc", "-c", `read start; while :; do printf '\033]7777\a%.0s' {1..400}; done`)
+	tl, err := Start(Options{Cmd: cmd, W: 40, H: 5, Changed: func() {}, TapOut: func([]byte) { reads.Add(1) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tl.Close(200 * time.Millisecond) })
+	met := make(chan struct{})
+	tl.emu.RegisterOscHandler(7777, func([]byte) bool {
+		if r := reads.Load(); came.Swap(r) != r {
+			go func() {
+				tl.altScreen()
+				in.Store(r)
+			}()
+		} else if in.Load() == r {
+			select {
+			case <-met:
+			default:
+				close(met)
+			}
+		}
+		time.Sleep(time.Millisecond) // a slow code
+		return true
+	})
+	tl.Key(tea.KeyPressMsg{Code: tea.KeyEnter})
+	select {
+	case <-met:
+	case <-time.After(20 * time.Second):
+		t.Error("the window only got its turn after everything that was read")
+	}
+}
+
+// A tool can stop in the middle of a picture. What it had written until then is
+// shown a little later, and at once when the tool ends.
+func TestHalfAPicture(t *testing.T) {
+	tl, _ := start(t, `printf 'before\r\n\033[?2026hthe question'; read answer; printf '\033[?2026l\033[?2026h\r\nthe reason'; exit 3`, 40, 5)
+	waitFor(t, "the question", func() bool { return strings.Contains(screen(tl), "the question") })
+	tl.Key(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, "the end", tl.Exited)
+	if got := screen(tl); !strings.Contains(got, "the reason") {
+		t.Errorf("the last words are missing:\n%s", got)
 	}
 }
 
@@ -278,6 +380,59 @@ func TestPaneColorsAndResize(t *testing.T) {
 	}
 	tl.Resize(61, 17)
 	waitFor(t, "the new size", func() bool { return strings.Contains(screen(tl), "17 61") })
+}
+
+// The desktop's theme can change while a tool runs, and after it has ended.
+func TestNewColors(t *testing.T) {
+	day := theme.Warm().Panes["antigravity"]
+	day.Text, day.Bg, day.ANSI[4] = theme.Hex("#202020"), theme.Hex("#fafafa"), theme.Hex("#0030c0")
+	check := func(tl *Tile) {
+		t.Helper()
+		tl.SetColors(day.Text, day.Bg, day.ANSI)
+		f := tl.Frame()
+		if f.Cells[0].Style.Fg != day.ANSI[4] || f.Cells[0].Style.Bg != day.Bg || f.Cells[6].Style.Fg != day.Text {
+			t.Errorf("cells keep the old colors: %v %v", f.Cells[0].Style, f.Cells[6].Style)
+		}
+		if red := f.Cells[12].Style.Fg; red != theme.Hex("#ff0000") {
+			t.Errorf("the tool's own red became %v", red)
+		}
+	}
+	const words = `stty raw -echo; printf '\033[34mblue\033[0m plain \033[38;2;255;0;0mred\033[0m'; `
+
+	tl, tp := start(t, words+`read -rn1; printf '\033]11;?\007'; sleep 5`, 40, 10)
+	waitFor(t, "text", func() bool { return strings.Contains(screen(tl), "red") })
+	check(tl)
+	if got := tp.String(); got != "" {
+		t.Errorf("a tool that didn't ask was sent %q", got)
+	}
+	tl.Key(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	waitFor(t, "the new background", func() bool { return strings.Contains(tp.String(), "11;rgb:fafa/fafa/fafa") })
+
+	tl, tp = start(t, `printf '\033[?2031h'; `+words+`sleep 5`, 40, 10)
+	waitFor(t, "text", func() bool { return strings.Contains(screen(tl), "red") })
+	check(tl)
+	waitFor(t, "word of the change", func() bool { return strings.HasSuffix(tp.String(), "\x1b[?997;2n") })
+
+	tl, _ = start(t, words, 40, 10)
+	waitFor(t, "the end", func() bool { return tl.Exited() })
+	check(tl)
+
+	// Many tools go back to the default colors, which is no color of their own.
+	tl, tp = start(t, `printf '\033[?2031h\033]110\007\033]111\007'; `+words+`read -rd x; printf '\033]10;?\007\033]11;?\007'; sleep 5`, 40, 10)
+	waitFor(t, "text", func() bool { return strings.Contains(screen(tl), "red") })
+	check(tl)
+	waitFor(t, "word of the change", func() bool { return strings.HasSuffix(tp.String(), "\x1b[?997;2n") })
+	tl.Key(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	waitFor(t, "the new colors", func() bool {
+		return strings.Contains(tp.String(), "10;rgb:2020/2020/2020") && strings.Contains(tp.String(), "11;rgb:fafa/fafa/fafa")
+	})
+
+	// A background that a tool has chosen stays.
+	tl, tp = start(t, `printf '\033]11;#123456\007'; `+words+`read -rn1; printf '\033]11;?\007'; sleep 5`, 40, 10)
+	waitFor(t, "text", func() bool { return strings.Contains(screen(tl), "red") })
+	tl.SetColors(day.Text, day.Bg, day.ANSI)
+	tl.Key(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	waitFor(t, "its own background", func() bool { return strings.Contains(tp.String(), "11;rgb:1212/3434/5656") })
 }
 
 func TestScrollback(t *testing.T) {

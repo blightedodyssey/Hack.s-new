@@ -1,5 +1,5 @@
 #!/bin/sh
-# Makes a small git project to try harness on:
+# Makes a small git project to try Border-line on:
 #
 #	tools/practice/new.sh ~/.agentop/practice
 #

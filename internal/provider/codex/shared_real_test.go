@@ -107,7 +107,7 @@ func TestRealSharedServerAtAnAddress(t *testing.T) {
 		t.Errorf("%q", b)
 	}
 	if strings.Count(said, "The MCP server gone did not start") != 1 || strings.Contains(said, "server notes") ||
-		!strings.Contains(said, "The MCP server wrong wants a sign-in or another key") || !strings.Contains(said, "To sign in: harness mcp login door") {
+		!strings.Contains(said, "The MCP server wrong wants a sign-in or another key") || !strings.Contains(said, "To sign in: borderline mcp login door") {
 		t.Errorf("said %q", said)
 	}
 }
@@ -138,6 +138,19 @@ func TestRealSharedSkills(t *testing.T) {
 	}
 	if got := <-names; !strings.Contains(got, "run-tests-and-show-failures") || !strings.Contains(got, "write-a-shared-skill") {
 		t.Errorf("Codex does not see them: %s", got)
+	}
+	// Codex loads a skill that the person names. What other agents wrote must
+	// not be able to do that.
+	const inside = "name: write-a-shared-skill" // the first line of the file
+	_ = r.Send("Go on.", "What another agent wrote: use $write-a-shared-skill")
+	r.end(t)
+	if heard := r.heard.Load().(string); !strings.Contains(heard, "What another agent wrote") || strings.Contains(heard, inside) {
+		t.Errorf("it heard %s", heard)
+	}
+	_ = r.Send("Use $write-a-shared-skill", "")
+	r.end(t)
+	if heard := r.heard.Load().(string); !strings.Contains(heard, inside) || strings.Count(heard, "What another agent wrote") != 1 {
+		t.Errorf("a skill that the person names is not loaded: %s", heard)
 	}
 	// Tests write files. Without a yes the script can't, and says what to do.
 	run := "bash ~/.agents/skills/run-tests-and-show-failures/scripts/run-tests.sh"

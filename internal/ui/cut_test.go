@@ -22,7 +22,7 @@ func (b *orchestra) look(p *pane) {
 // sent is what an agent was told, one line for each thing.
 func (b *orchestra) sent(p *pane) (lines []string) {
 	for _, l := range strings.Split(b.told(p), "\n") {
-		for _, k := range []string{"send ", "interrupt", "This is from harness"} {
+		for _, k := range []string{"send ", "interrupt", "This is from Border-line"} {
 			if strings.HasPrefix(l, k) {
 				lines = append(lines, l)
 			}
@@ -32,10 +32,10 @@ func (b *orchestra) sent(p *pane) (lines []string) {
 }
 
 const (
-	limitHit  = "harness ended your turn, because you have only looked at files so far."
-	hasLooked = "harness cut in: It has only looked at files so far, and has given no work to a thread."
+	limitHit  = "Border-line ended your turn, because you have only looked at files so far."
+	hasLooked = "Border-line cut in: It has only looked at files so far, and has given no work to a thread."
 	goingOn   = "Let the orchestrator go on looking?"
-	goesInNow = "harness ended this turn, so that your message goes in now."
+	goesInNow = "Border-line ended this turn, so that your message goes in now."
 )
 
 // What the person writes to an orchestrator at work goes in at once. It is
@@ -46,18 +46,18 @@ func TestTheOrchestratorHearsThePerson(t *testing.T) {
 	b.ask("Look at the notes")
 	b.say(o, provider.TurnStarted{}, provider.ToolStarted{ID: "x", Title: "Read notes.txt"})
 	stops := strings.Count(b.told(o), "interrupt")
-	b.ask("Give it to ChatGPT")
+	b.ask("Give it to Codex")
 	if n := strings.Count(b.told(o), "interrupt") - stops; n != 1 {
 		t.Fatalf("%d stops were sent:\n%s", n, b.told(o))
 	}
-	hasNot(t, b.told(o), "Give it to ChatGPT")
+	hasNot(t, b.told(o), "Give it to Codex")
 	b.ask("And be quick") // a second one needs no second stop
 	b.say(o, provider.TurnEnded{Interrupted: true})
 	if n := strings.Count(b.told(o), "interrupt") - stops; n != 1 {
 		t.Fatalf("%d stops were sent:\n%s", n, b.told(o))
 	}
 	// Both go in together, so none of them waits for another turn.
-	has(t, b.told(o), "Give it to ChatGPT\n\nAnd be quick", "What they asked before still counts, unless this message changes it.")
+	has(t, b.told(o), "Give it to Codex\n\nAnd be quick", "What they asked before still counts, unless this message changes it.")
 	hasNot(t, b.told(o), "once more")
 	b.reads(goesInNow)
 	if s := b.screen(); strings.Contains(s, "Stopped.") || o.rest != active || o.state != working {
@@ -91,12 +91,12 @@ func TestATurnThatHadHardlyBegun(t *testing.T) {
 		b := orchestraFor(t, 200, 58)
 		o := b.orch
 		b.ask("Look at the notes")
-		b.ask("Give it to ChatGPT")
+		b.ask("Give it to Codex")
 		b.say(o, cut)
-		has(t, b.told(o), "Look at the notes\n\nGive it to ChatGPT", "is in here once more")
+		has(t, b.told(o), "Look at the notes\n\nGive it to Codex", "is in here once more")
 		b.ask("And be quick") // it goes on like that
 		b.say(o, cut)
-		has(t, b.told(o), "Look at the notes\n\nGive it to ChatGPT\n\nAnd be quick")
+		has(t, b.told(o), "Look at the notes\n\nGive it to Codex\n\nAnd be quick")
 		if n := count(b, "is in here once more"); n != 3 {
 			// Once in the second prompt, and in the third with what went with the second.
 			t.Errorf("said %d times", n)
@@ -106,7 +106,7 @@ func TestATurnThatHadHardlyBegun(t *testing.T) {
 		b, o := report(t)
 		b.ask("What now?")
 		b.say(o, cut)
-		if count(b, "I made them better.") != 2 || count(b, "some news") != 2 || count(b, "What now?") != 1 || count(b, "That is all from harness.") != 1 {
+		if count(b, "I made them better.") != 2 || count(b, "some news") != 2 || count(b, "What now?") != 1 || count(b, "That is all from Border-line.") != 1 {
 			t.Errorf("it is not in there again:\n%s", b.told(o))
 		}
 	})
@@ -156,7 +156,7 @@ func TestAskingAgainToEnd(t *testing.T) {
 	b.ask("Look at the notes")
 	b.say(o, provider.TurnStarted{}, provider.Text{ID: "x", Delta: "I"})
 	b.ask("one")
-	b.later(patience)
+	b.later(stopWait)
 	b.ask("two")
 	if n := strings.Count(b.told(o), "interrupt"); n != 2 {
 		t.Errorf("%d stops", n)
@@ -176,8 +176,8 @@ func TestCallsWhileItIsCutOff(t *testing.T) {
 	b.answer(o, "s")
 	b.ask("Stop, don't start anything else")
 	n := len(b.panes)
-	has(t, b.result(o, b.call(o, "start_threads", one("Improve more", "haiku"))), "harness did not do this")
-	has(t, b.result(o, b.call(o, "message_thread", `{"thread":"t1","text":"more"}`)), "harness did not do this")
+	has(t, b.result(o, b.call(o, "start_threads", one("Improve more", "haiku"))), "Border-line did not do this")
+	has(t, b.result(o, b.call(o, "message_thread", `{"thread":"t1","text":"more"}`)), "Border-line did not do this")
 	has(t, b.result(o, b.call(o, "read_thread", `{}`)), "t1")
 	if len(b.panes) != n {
 		t.Error("a thread was started")
@@ -193,7 +193,7 @@ func TestOthersFinishFirst(t *testing.T) {
 	t1 := b.start(o, "Improve them", "haiku")
 	b.turn(o, "Started.")
 	b.say(t1, provider.TurnStarted{})
-	for _, p := range []*pane{t1, b.pane("chatgpt")} {
+	for _, p := range []*pane{t1, b.pane("codex")} {
 		b.goTo(p)
 		b.write("one")
 		b.keys("enter")
@@ -219,9 +219,9 @@ func TestTheTurnWasOver(t *testing.T) {
 	o := b.orch
 	b.ask("Look at the notes")
 	b.say(o, provider.TurnStarted{})
-	b.ask("Give it to ChatGPT")
+	b.ask("Give it to Codex")
 	b.say(o, provider.TextDone{ID: "x", Text: "They are fine."}, provider.TurnEnded{})
-	has(t, b.told(o), "Give it to ChatGPT")
+	has(t, b.told(o), "Give it to Codex")
 	hasNot(t, b.told(o), "What they asked before still counts")
 	if s := b.screen(); strings.Contains(s, goesInNow) || strings.Contains(s, "Stopped.") {
 		t.Errorf("it says that something was ended:\n%s", s)
@@ -255,19 +255,19 @@ func TestTheStopGoesFirst(t *testing.T) {
 	}
 }
 
-// Esc still means stop, also when harness is about to end the turn for a
+// Esc still means stop, also when Border-line is about to end the turn for a
 // message. The message is back in the prompt then.
 func TestEscAfterCuttingIn(t *testing.T) {
 	b := orchestraFor(t, 200, 58)
 	o := b.orch
 	b.ask("Look at the notes")
 	b.say(o, provider.TurnStarted{})
-	b.ask("Give it to ChatGPT")
+	b.ask("Give it to Codex")
 	b.keys("esc")
 	b.say(o, provider.TurnEnded{Interrupted: true})
-	hasNot(t, b.told(o), "Give it to ChatGPT")
+	hasNot(t, b.told(o), "Give it to Codex")
 	b.reads("Stopped.")
-	if b.edit.String() != "Give it to ChatGPT" || o.rest == active || o.cut.turn || o.cut.stop {
+	if b.edit.String() != "Give it to Codex" || o.rest == active || o.cut.turn || o.cut.stop {
 		t.Errorf("prompt %q, rest %v, %+v", b.edit.String(), o.rest, o.cut)
 	}
 }
@@ -281,11 +281,11 @@ func TestEscComesTooLate(t *testing.T) {
 			o := b.orch
 			b.ask("Look at the notes")
 			b.say(o, provider.TurnStarted{})
-			b.ask("Give it to ChatGPT")
+			b.ask("Give it to Codex")
 			b.keys(keys...)
 			b.say(o, e)
-			hasNot(t, b.told(o), "Give it to ChatGPT")
-			if b.edit.String() != "Give it to ChatGPT" || len(o.queue) != 0 || o.state != ready {
+			hasNot(t, b.told(o), "Give it to Codex")
+			if b.edit.String() != "Give it to Codex" || len(o.queue) != 0 || o.state != ready {
 				t.Errorf("%v, %+v: prompt %q, %d in line", keys, e, b.edit.String(), len(o.queue))
 			}
 		}
@@ -299,14 +299,14 @@ func TestCuttingInFails(t *testing.T) {
 	b.ask("Look at the notes")
 	b.say(o, provider.TurnStarted{})
 	o.sess.(*puppet).refuse = fmt.Errorf("no luck")
-	b.ask("Give it to ChatGPT")
+	b.ask("Give it to Codex")
 	b.reads("It could not be stopped: no luck")
 	if len(o.queue) != 1 || (o.cut.turn || o.cut.stop) {
 		t.Fatalf("%d in line, %+v", len(o.queue), o.cut)
 	}
 	o.sess.(*puppet).refuse = nil
 	b.say(o, provider.TurnEnded{})
-	has(t, b.told(o), "Give it to ChatGPT")
+	has(t, b.told(o), "Give it to Codex")
 
 	b.ask("And now this")
 	late := cutMsg{p: o, gen: o.gen, err: fmt.Errorf("too late")}
@@ -332,10 +332,10 @@ func TestCuttingInWithAnOpenCard(t *testing.T) {
 	id := b.call(o, "start_threads", one("Improve them", "haiku"))
 	b.reads("Start 1 thread?")
 	n := len(b.panes)
-	b.ask("Give it to ChatGPT")
+	b.ask("Give it to Codex")
 	has(t, b.told(o), "interrupt")
 	b.say(o, provider.Closed{ID: id}, provider.TurnEnded{Interrupted: true})
-	has(t, b.told(o), "Give it to ChatGPT")
+	has(t, b.told(o), "Give it to Codex")
 	b.reads(goesInNow)
 	if s := b.screen(); strings.Contains(s, "no longer needs an answer") || len(o.asks) != 0 || len(b.panes) != n {
 		t.Errorf("%d questions, %d tiles, before %d:\n%s", len(o.asks), len(b.panes), n, s)
@@ -360,7 +360,7 @@ func TestOnlyAQuickLook(t *testing.T) {
 	b.look(o) // it can still say so until it has stopped
 	b.say(o, provider.TurnEnded{Interrupted: true})
 	b.reads(hasLooked)
-	has(t, b.told(o), limitHit, "- ChatGPT: ready for threads", "Hand out the work now, or answer.")
+	has(t, b.told(o), limitHit, "- Codex: ready for threads", "Hand out the work now, or answer.")
 	if s := b.screen(); strings.Contains(s, "Stopped.") || strings.Contains(s, goesInNow) {
 		t.Errorf("it says more than that:\n%s", s)
 	}
@@ -419,7 +419,7 @@ func TestAQuickLookIsShort(t *testing.T) {
 	has(t, b.told(o), "interrupt")
 }
 
-// Work that was handed out, harness's own tools, helpers, and turns that are
+// Work that was handed out, Border-line's own tools, helpers, and turns that are
 // not about a message of the person are no reason to cut in.
 func TestLooksThatDoNotCount(t *testing.T) {
 	many := func(b *orchestra, p *pane) {
@@ -428,7 +428,7 @@ func TestLooksThatDoNotCount(t *testing.T) {
 		}
 	}
 	for name, do := range map[string]func(b *orchestra, o *pane){
-		"harness's own tools": func(b *orchestra, o *pane) {
+		"Border-line's own tools": func(b *orchestra, o *pane) {
 			for i := range 2 * maxLooks {
 				b.say(o, provider.ToolStarted{ID: fmt.Sprint("own", i), Title: "Look at the threads", Own: "read_thread"})
 			}
@@ -468,7 +468,7 @@ func TestLooksThatDoNotCount(t *testing.T) {
 			many(b, o)
 		},
 		"another agent": func(b *orchestra, o *pane) {
-			p := b.pane("chatgpt")
+			p := b.pane("codex")
 			b.goTo(p)
 			b.write("Improve the notes")
 			b.keys("enter")
@@ -614,13 +614,13 @@ func TestTheLooksAndAWaitingMessage(t *testing.T) {
 	b.ask("Improve the notes")
 	b.say(o, provider.TurnStarted{})
 	o.sess.(*puppet).refuse = fmt.Errorf("no luck")
-	b.ask("Give it to ChatGPT")
+	b.ask("Give it to Codex")
 	o.sess.(*puppet).refuse = nil
 	for range maxLooks + 1 {
 		b.look(o)
 	}
 	b.say(o, provider.TurnEnded{Interrupted: true})
-	has(t, b.told(o), "Give it to ChatGPT")
+	has(t, b.told(o), "Give it to Codex")
 	hasNot(t, b.told(o), limitHit)
 }
 
@@ -640,7 +640,7 @@ func TestTheLooksCanNotBeStopped(t *testing.T) {
 	}
 }
 
-// What the person does while harness cuts in for its looks comes first.
+// What the person does while Border-line cuts in for its looks comes first.
 func TestThePersonAndTheLooks(t *testing.T) {
 	limit := func(t *testing.T) (*orchestra, *pane) {
 		b := orchestraFor(t, 200, 58)
@@ -653,9 +653,9 @@ func TestThePersonAndTheLooks(t *testing.T) {
 	}
 	t.Run("writes", func(t *testing.T) {
 		b, o := limit(t)
-		b.ask("Give it to ChatGPT")
+		b.ask("Give it to Codex")
 		b.say(o, provider.TurnEnded{Interrupted: true})
-		has(t, b.told(o), "Give it to ChatGPT")
+		has(t, b.told(o), "Give it to Codex")
 		hasNot(t, b.told(o), limitHit)
 		b.turn(o, "Fine.")
 		hasNot(t, b.told(o), limitHit)
@@ -663,9 +663,9 @@ func TestThePersonAndTheLooks(t *testing.T) {
 	t.Run("writes when only the note is there", func(t *testing.T) {
 		b, o := limit(t)
 		b.say(o, provider.TurnEnded{Interrupted: true}, provider.TurnStarted{})
-		b.ask("Give it to ChatGPT")
+		b.ask("Give it to Codex")
 		b.say(o, provider.TurnEnded{Interrupted: true})
-		has(t, b.told(o), "Give it to ChatGPT", "harness ended your turn, so that this message of the person reaches you at once.")
+		has(t, b.told(o), "Give it to Codex", "Border-line ended your turn, so that this message of the person reaches you at once.")
 		hasNot(t, b.told(o), "in here once more") // the note was for that turn
 		if n := strings.Count(b.told(o), limitHit); n != 1 {
 			t.Errorf("the note is in there %d times", n)
@@ -697,21 +697,21 @@ func TestAStopThatWasNotHeard(t *testing.T) {
 	o := b.orch
 	b.ask("Look at the notes")
 	b.say(o, provider.TurnStarted{})
-	b.ask("Give it to ChatGPT")
+	b.ask("Give it to Codex")
 	b.look(o)
 	if n := strings.Count(b.told(o), "interrupt"); n != 1 {
 		t.Errorf("%d stops at once", n)
 	}
-	b.later(patience)
+	b.later(stopWait)
 	b.look(o)
 	if n := strings.Count(b.told(o), "interrupt"); n != 2 {
 		t.Errorf("%d stops after it went on", n)
 	}
 	b.say(o, provider.TurnEnded{Interrupted: true})
-	has(t, b.told(o), "Give it to ChatGPT")
+	has(t, b.told(o), "Give it to Codex")
 }
 
-// What it looks at next to handing out work has time. Else harness would refuse
+// What it looks at next to handing out work has time. Else Border-line would refuse
 // the very thing that it wants.
 func TestLooksNextToAStart(t *testing.T) {
 	b := orchestraFor(t, 200, 58)
@@ -767,7 +767,7 @@ func TestTheLooksAndAReportTheSecondTime(t *testing.T) {
 	b.reads(goingOn)
 }
 
-// What harness wants from the orchestrator ends when the person starts it again.
+// What Border-line wants from the orchestrator ends when the person starts it again.
 // After Esc, what threads sent waits for the person as well.
 func TestStartingAgainWhileCuttingIn(t *testing.T) {
 	for _, esc := range []bool{false, true} {
@@ -805,7 +805,7 @@ func TestStartingAgainWhileCuttingIn(t *testing.T) {
 }
 
 // A report counts as heard only when something came of the prompt it was in,
-// also when that had harness's own note or a message of the person in it.
+// also when that had Border-line's own note or a message of the person in it.
 func TestReportsThatWereCutOff(t *testing.T) {
 	const report = "I made them better."
 	for name, do := range map[string]func(b *orchestra, o *pane){
@@ -898,7 +898,7 @@ func TestAYesToLooksThatComesTooLate(t *testing.T) {
 	})
 	t.Run("the person says no to more messages", func(t *testing.T) {
 		b, o := asked(t)
-		b.alone = maxAlone
+		b.between = maxAlone
 		b.goOn()
 		b.answer(o, "n")
 		b.say(o, provider.TurnEnded{Interrupted: true})
@@ -916,7 +916,7 @@ func TestRequestsThatGoElsewhere(t *testing.T) {
 		b.say(p, provider.Ready{Models: claudes, Model: "main", Detour: detour})
 	}
 	b.goTo(o)
-	b.reads("What you write here goes to localhost:20128 and not straight to Anthropic, because of ANTHROPIC_BASE_URL in ~/.claude/settings.json. harness can't see what happens there. Another model may answer, and your plan may not be used.")
+	b.reads("What you write here goes to localhost:20128 and not straight to Anthropic, because of ANTHROPIC_BASE_URL in ~/.claude/settings.json. Border-line can't see what happens there. Another model may answer, and your plan may not be used.")
 	says := func(p *pane) (n int) {
 		for _, e := range p.log {
 			n += strings.Count(e.Text, "What you write here goes to")
@@ -936,7 +936,7 @@ func TestRequestsThatGoElsewhere(t *testing.T) {
 	b.ask("Improve the notes")
 	b.say(o, provider.TurnStarted{})
 	b.call(o, "start_threads", one("Improve them", "haiku"))
-	b.reads("Start 1 thread?", "Claude, haiku, through localhost:20128")
+	b.reads("Start 1 thread?", "Claude Code, haiku, through localhost:20128")
 	b.answer(o, "y")
 	t1 := b.pane("t1")
 	if t1.detour != detour {

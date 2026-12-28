@@ -29,7 +29,8 @@ var (
 	ErrNoCommit = errors.New("this git project has no commit yet")
 )
 
-// Tree is one agent's copy.
+// Tree is one agent's copy. It is part of the file of a session, so a change to
+// its fields is a new version of that file, see package session.
 type Tree struct {
 	Root   string `json:"root"` // the person's own project
 	Path   string `json:"path"` // the copy
@@ -38,9 +39,6 @@ type Tree struct {
 	// First is the commit the copy began from. Sessions saved by the first
 	// versions don't have it.
 	First string `json:"first,omitempty"`
-	// Given is Base with the work of other agents that was put into the copy
-	// since then. See Give.
-	Given string `json:"given,omitempty"`
 }
 
 // Root returns the top folder of the git project dir is in. The error is
@@ -120,9 +118,9 @@ func Start(root string) (string, error) {
 }
 
 // prefixes are what the branches of the copies begin with. The second one is
-// for projects that have a branch called "harness", because git can't have
-// both that and "harness/...".
-var prefixes = []string{"harness", "harness-copy"}
+// for projects that have a branch called "borderline", because git can't have
+// both that and "borderline/...".
+var prefixes = []string{"borderline", "borderline-copy"}
 
 // Planned returns the copy that Create would make. A session that is saved
 // with it first can find the copy again, whatever happens while it is made.
@@ -153,13 +151,24 @@ func (t Tree) InPlaceOf(old Tree) Tree {
 
 var commitID = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
-// Below reports whether this can be a copy that harness made in its data
-// folder. What a session file says decides where an agent works, and git gets
-// the commits as arguments, so they must not look like options.
-func (t Tree) Below(data string) bool {
-	return t.made() && real(t.top()) == filepath.Join(real(data), "worktrees") &&
-		commitID.MatchString(t.Base) && (t.First == "" || commitID.MatchString(t.First)) &&
-		(t.Given == "" || commitID.MatchString(t.Given))
+// In returns the copy in Border-line's data folder, or why it can't be one that
+// Border-line made there. What a session file says decides where an agent
+// works, and git gets the commits as arguments, so they must not look like
+// options. When the data folder has another place than before, for example
+// because the home folder was renamed, the copy is in the new one.
+func (t Tree) In(data string) (Tree, error) {
+	if !t.made() || !commitID.MatchString(t.Base) || t.First != "" && !commitID.MatchString(t.First) {
+		return t, errors.New("Border-line does not make such copies")
+	}
+	at := filepath.Join(real(data), copyName(t.Path))
+	switch {
+	case samePlace(t.Path, at): // under the name that the agent knows
+	case isDir(t.Path) && !isDir(at):
+		return t, errors.New("it is outside of Border-line's own folder")
+	default:
+		t.Path = at
+	}
+	return t, nil
 }
 
 // slug names the folder that holds all copies of one project.
@@ -186,13 +195,32 @@ func real(p string) string {
 	return p
 }
 
-// Create makes a copy of the project for one agent, from a commit that Start
-// returned. When it fails, it leaves nothing behind.
-func Create(root, base, data, session, name string) (Tree, error) {
-	return Planned(root, base, data, session, name).Create()
+// samePlace reports whether two paths lead to one place, where nothing has to be.
+// A person who needs room can move Border-line's folder and leave a link, and
+// git only knows where that leads. The last name counts as it is, because an
+// agent can put a link in the place of its copy.
+func samePlace(a, b string) bool {
+	return filepath.Base(a) == filepath.Base(b) && real(filepath.Dir(a)) == real(filepath.Dir(b))
 }
 
-// Create makes a planned copy.
+// sameCopy is samePlace for a path that git has stored. That can be the one
+// from before Border-line's data folder got another place.
+func sameCopy(stored, now string) bool {
+	return samePlace(stored, now) || !isDir(stored) && copyName(stored) != "" && copyName(stored) == copyName(now)
+}
+
+// copyName returns the part of a copy's path that Planned gives it in the data
+// folder, or "" when the path is not such a one.
+func copyName(p string) string {
+	parts := strings.Split(p, "/")
+	n := len(parts)
+	if n < 5 || filepath.Clean(p) != p || !filepath.IsAbs(p) || parts[n-4] != "worktrees" {
+		return ""
+	}
+	return filepath.Join(parts[n-4:]...)
+}
+
+// Create makes a planned copy. When it fails, it leaves nothing behind.
 func (t Tree) Create() (Tree, error) {
 	if both := t.Root + t.Path; !utf8.ValidString(both) || strings.Contains(both, "\n") {
 		return Tree{}, fmt.Errorf("the name of a folder in %q can't be saved, so there can't be a copy of it. Rename it to use copies", both)
@@ -213,25 +241,34 @@ func (t Tree) Create() (Tree, error) {
 		release := hold(t.top(), syscall.LOCK_SH)
 		err = os.MkdirAll(filepath.Dir(t.Path), 0o700)
 		if err == nil {
-			err = r.add(t.Path, t.Base, "-b", t.Branch)
+			var c repo
+			if c, err = r.add(t.Path, t.Base, "-b", t.Branch); err == nil {
+				err = c.fill()
+			}
+			if err == nil {
+				err = c.finish()
+			}
 		}
 		release()
 	}
 	if err == nil {
 		// Without this, git could clean up the commit after the agent has
 		// rewritten its branch.
-		_, err = r.do("", "update-ref", t.ref(), t.Base)
+		var had string
+		if had, err = r.note(t.Base, ""); err == nil {
+			err = r.update(refs{t.ref(): t.Base, t.hadRef(): had})
+		}
 	}
 	if err != nil {
 		_ = t.discard()
-		return Tree{}, fmt.Errorf("git could not make a copy for this agent: %w", err)
+		return Tree{}, err
 	}
 	return t, nil
 }
 
-// add has git add a copy at dir to its list, and writes the files of start, a
-// commit or a branch.
-func (r repo) add(dir, start string, options ...string) error {
+// add has git add a copy at dir to its list, for start, a commit or a branch.
+// It has no files yet, and does not count until finish.
+func (r repo) add(dir, start string, options ...string) (repo, error) {
 	// git goes on with a reflog that is there, whatever the person has set.
 	// Some of the agent's commits are only in that.
 	args := append([]string{"-c", "core.logAllRefUpdates=true", "worktree", "add", "--quiet", "--no-checkout", "--lock", "--reason=" + unfinished}, options...)
@@ -239,14 +276,9 @@ func (r repo) add(dir, start string, options ...string) error {
 	_, err := r.do("", append(args, dir, start)...)
 	release()
 	if err != nil {
-		return err
+		return repo{}, err
 	}
-	// This can take long, and other copies can be made meanwhile.
-	c, err := r.copyAt(dir)
-	if err != nil {
-		return err
-	}
-	return c.fill()
+	return r.copyAt(dir)
 }
 
 // list waits until nobody else reads or changes git's list of the copies. git
@@ -257,20 +289,28 @@ func (r repo) add(dir, start string, options ...string) error {
 func (r repo) list() (release func()) { return hold(r.common, syscall.LOCK_EX) }
 
 // fill writes the files of a copy that git has locked as unfinished: what is
-// staged, or for a new copy the last commit. Then the copy counts.
+// staged, or for a new copy the last commit. This can take long, and other
+// copies can be made meanwhile.
 func (r repo) fill() error {
 	// Nobody works in it yet. So this is from a git that was killed here before,
 	// and the next one would give up because of it.
 	_ = os.Remove(filepath.Join(r.gitDir, "index.lock"))
 	args := []string{"checkout-index", "--all", "--force", "--index"}
-	if _, err := os.Stat(filepath.Join(r.gitDir, "index")); errors.Is(err, fs.ErrNotExist) {
+	if !r.hasIndex() {
 		args = []string{"reset", "--hard", "--quiet", "--no-recurse-submodules"}
 	}
-	if _, err := r.do("", args...); err != nil {
-		return err
-	}
-	return os.Remove(filepath.Join(r.gitDir, "locked"))
+	_, err := r.do("", args...)
+	return err
 }
+
+// hasIndex reports whether git knows any file of a copy yet.
+func (r repo) hasIndex() bool {
+	_, err := os.Stat(filepath.Join(r.gitDir, "index"))
+	return !errors.Is(err, fs.ErrNotExist)
+}
+
+// finish makes a copy count.
+func (r repo) finish() error { return os.Remove(filepath.Join(r.gitDir, "locked")) }
 
 // top is the folder that all copies are in, by project and then by session.
 func (t Tree) top() string { return filepath.Dir(filepath.Dir(filepath.Dir(t.Path))) }
@@ -278,7 +318,7 @@ func (t Tree) top() string { return filepath.Dir(filepath.Dir(filepath.Dir(t.Pat
 // hold keeps the folders in top as they are while copies are made there
 // (LOCK_SH), or waits until none is being made (LOCK_EX). Otherwise removing
 // one copy could take away the empty folder that the next one is about to go
-// into, also when that is another harness. On a disk without locks, making
+// into, also when that is another Border-line. On a disk without locks, making
 // the copy fails and says so. A keep holds its own folder, see CutOff.
 func hold(top string, how int) (release func()) {
 	d, err := os.Open(top)
@@ -292,13 +332,6 @@ func hold(top string, how int) (release func()) {
 	}
 }
 
-// ref protects Base, and through its parents First, from git's clean-up. It
-// must not end like the branch, or git takes one for the other.
-func (t Tree) ref() string {
-	_, name, _ := strings.Cut(t.Branch, "/")
-	return "refs/harness/base/" + name
-}
-
 // open finds the copy in the project it was made from.
 func (t Tree) open() (repo, error) {
 	r, err := open(t.Root)
@@ -306,7 +339,7 @@ func (t Tree) open() (repo, error) {
 		return r, err
 	}
 	if !isDir(t.Path) {
-		return r, fmt.Errorf("the folder of this copy is gone: %s. What was committed in it is still on %s. To make the copy again from there, close harness and open this session again", config.Short(t.Path), t.branchIn())
+		return r, fmt.Errorf("the folder of this copy is gone: %s. What was committed in it is still on %s. To make the copy again from there, close Border-line and open this session again", config.Short(t.Path), t.branchIn())
 	}
 	return r.copyAt(t.Path)
 }
@@ -333,7 +366,8 @@ func (t Tree) Known() error {
 }
 
 // Again makes the folder of a copy again, after somebody deleted it. All that
-// the agent committed or staged is in it.
+// the agent committed or staged is in it. Until it is through, the copy counts as
+// one without a folder.
 func (t Tree) Again() error {
 	r, err := open(t.Root)
 	if err != nil {
@@ -342,19 +376,61 @@ func (t Tree) Again() error {
 	defer hold(t.top(), syscall.LOCK_SH)()
 	c, err := r.copyAt(t.Path)
 	if err != nil { // git has tidied up, and only the branch is left
-		return r.add(t.Path, t.Branch)
+		if c, err = r.add(t.Path, t.Branch); err != nil {
+			return err
+		}
+	} else {
+		// Until it is finished it does not count, as when git makes one.
+		if err := os.WriteFile(filepath.Join(c.gitDir, "locked"), []byte(unfinished), 0o600); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(t.Path, 0o700); err != nil {
+			return err
+		}
+		if err := c.connect(); err != nil {
+			return err
+		}
 	}
-	// Until it is finished it does not count, as when git makes one.
-	if err := os.WriteFile(filepath.Join(c.gitDir, "locked"), []byte(unfinished), 0o600); err != nil {
+	if err := c.fill(); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(t.Path, 0o700); err != nil {
+	if err := t.countAgain(r, c); err != nil {
 		return err
 	}
-	if err := c.connect(); err != nil {
+	return c.finish()
+}
+
+// madeAgain is the message of a starting point after that.
+const madeAgain = "The copy was made again"
+
+// countAgain finds the starting point for a copy that git has just written again.
+// What was kept or came from another agent, and was never committed, is not in the
+// copy any more. It must not look as if the agent had taken it out.
+func (t Tree) countAgain(r, c repo) error {
+	noting.Lock()
+	defer noting.Unlock()
+	t, err := t.counts(r)
+	if err != nil {
 		return err
 	}
-	return c.fill()
+	s, err := c.snapshot(t.Base)
+	if err != nil {
+		return err
+	}
+	had, err := r.note(s.tree, "")
+	if err != nil {
+		return err
+	}
+	if t.First != "" {
+		files, err := r.follow(t.First, []string{s.tree}, "", t.Base, "")
+		if err != nil {
+			return err
+		}
+		if t.Base, err = r.counting(files, madeAgain, t.Base); err != nil {
+			return err
+		}
+	}
+	return r.update(refs{t.ref(): t.Base, t.hadRef(): had})
 }
 
 // connect writes the file in a copy that leads to its project. Writing it
@@ -364,9 +440,23 @@ func (r repo) connect() error {
 }
 
 // Exists reports whether the copy is there. One that git was still making
-// when it was stopped is not.
+// when it was stopped is not, also when it had only made the empty folder and
+// maybe not even noted that.
 func (t Tree) Exists() bool {
-	return isDir(t.Path) && lockedBy(gitFile(t.Path)) != unfinished
+	if !isDir(t.Path) {
+		return false
+	}
+	own := gitFile(t.Path)
+	if own == "" {
+		if r, err := open(t.Root); err == nil {
+			c, err := r.copyAt(t.Path)
+			if errors.Is(err, ErrUnknown) && !holds(t.Path) {
+				return false
+			}
+			own = c.gitDir
+		}
+	}
+	return lockedBy(own) != unfinished
 }
 
 // Left reports whether anything of the copy is there.
@@ -386,7 +476,7 @@ func Left(trees []Tree) []Tree {
 		have, asked := refs[t.Root]
 		if !asked {
 			if r, err := open(t.Root); err == nil {
-				out, _ := r.ask("for-each-ref", "--format=%(refname)", "refs/harness/base", "refs/heads/"+prefixes[0], "refs/heads/"+prefixes[1])
+				out, _ := r.ask("for-each-ref", "--format=%(refname)", "refs/borderline/base", "refs/heads/"+prefixes[0], "refs/heads/"+prefixes[1])
 				have = strings.Split(out, "\n")
 			}
 			refs[t.Root] = have
@@ -448,12 +538,13 @@ func Strays(data, session string, known []Tree) []Tree {
 	dirs, _ := fs.Glob(os.DirFS(top), "*/"+session+"/*")
 	var out []Tree
 	for _, d := range dirs {
-		if !isDir(filepath.Join(top, d)) || strings.HasPrefix(filepath.Base(d), stagePrefix) {
+		name := filepath.Base(d)
+		if !isDir(filepath.Join(top, d)) || strings.HasPrefix(name, stagePrefix) || strings.HasPrefix(name, rubbishPrefix) {
 			continue
 		}
 		d = strings.TrimSuffix(d, asideEnd)
 		path := filepath.Join(top, d)
-		if !slices.ContainsFunc(slices.Concat(known, out), func(t Tree) bool { return t.Path == path }) {
+		if !slices.ContainsFunc(slices.Concat(known, out), func(t Tree) bool { return samePlace(t.Path, path) }) {
 			project, name, _ := strings.Cut(d, "/")
 			out = append(out, stray(top, project, name))
 		}
@@ -474,12 +565,12 @@ func stray(top, project, name string) Tree {
 	if err == nil {
 		_, err = r.copyAt(t.Path)
 	}
-	if err != nil || within(root, []string{top}) { // no project is in there, but an agent can write there
+	if err != nil || within(real(root), []string{real(top)}) { // no project is in there, but an agent can write there
 		return t
 	}
 	t.Root = root
 	t.Base, _ = r.resolve(t.ref())
-	t.Given, _ = r.resolve(t.givenRef())
+	t.First = r.first(t.Base)
 	for _, p := range prefixes {
 		if tip, _ := r.resolve("refs/heads/" + p + "/" + name); tip != "" {
 			t.Branch = p + "/" + name
@@ -504,9 +595,8 @@ func projectOf(copy, project string) string {
 		roots = append(roots, seenFrom(common, strings.TrimSuffix(at, "\n")))
 	}
 	// The project can itself be a second folder of a repository.
-	list, _ := os.ReadDir(filepath.Join(common, "worktrees"))
-	for _, e := range list {
-		roots = append(roots, linked(filepath.Join(common, "worktrees", e.Name())))
+	for _, own := range (repo{common: common}).others() {
+		roots = append(roots, linked(own))
 	}
 	for _, r := range roots {
 		if slug(r) == project {

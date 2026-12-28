@@ -12,7 +12,7 @@ import (
 
 // promised sees to it that the orchestrator does what it announces. A turn that
 // starts nothing and only says so leaves the person waiting for nothing. So
-// harness sends such an answer back, where the person can see it. Once is
+// Border-line sends such an answer back, where the person can see it. Once is
 // enough: after that, again is true and the person decides.
 func (a *App) promised(p *pane, again bool) tea.Cmd {
 	if p.asleep() || len(p.asks) > 0 || len(p.queue) > 0 {
@@ -30,7 +30,7 @@ func (a *App) promised(p *pane, again bool) tea.Cmd {
 	}
 	switch {
 	case kind != promise.None && again:
-		on := "After a no, harness leaves it at that. " + a.press("model") + " shows the model it runs on. Another one may do better."
+		on := "After a no, Border-line leaves it at that. " + a.press("model") + " shows the model it runs on. Another one may do better."
 		a.asked(p, &ask{id: lastTurnID, about: "send the orchestrator back", approval: &provider.Approval{
 			Question: "Send the orchestrator back once more?",
 			Subject:  "It announced work again, but started no thread.", Reason: on,
@@ -38,7 +38,7 @@ func (a *App) promised(p *pane, again bool) tea.Cmd {
 			if d == provider.Deny {
 				return nil
 			}
-			a.alone = 0
+			a.between = 0
 			return a.sendBack(p)
 		}})
 	case kind != promise.None:
@@ -49,17 +49,17 @@ func (a *App) promised(p *pane, again bool) tea.Cmd {
 	return nil
 }
 
-// lastTurnID marks what harness itself asks about the orchestrator's last turn.
+// lastTurnID marks what Border-line itself asks about the orchestrator's last turn.
 const lastTurnID = "last turn"
 
-// moveOn takes back what harness wanted to do about an earlier turn, because
+// moveOn takes back what Border-line wanted to do about an earlier turn, because
 // there is something newer.
 func (p *pane) moveOn() {
 	p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool { return k.id == lastTurnID })
 	p.queue = slices.DeleteFunc(p.queue, func(m message) bool { return m.back })
 }
 
-// leaveIt says no to questions that harness itself asks, because the person did
+// leaveIt says no to questions that Border-line itself asks, because the person did
 // something that means no. It reports whether there was one.
 func (a *App) leaveIt(p *pane, ids ...string) (tea.Cmd, bool) {
 	var cmds []tea.Cmd
@@ -74,9 +74,9 @@ func (a *App) leaveIt(p *pane, ids ...string) (tea.Cmd, bool) {
 func (a *App) sendBack(p *pane) tea.Cmd {
 	return a.pass(p, message{
 		from: p, back: true,
-		shown: "harness sent this back:\nThe answer above announces work, but no thread was started.",
-		note:  a.reminder() + "\n\nYour last answer announces work, but you started no thread, and nothing goes on by itself when your turn is over. If the person only wants a plan or told you to wait, say so in one line and start nothing. Otherwise do now what you announced. Don't ask whether to start: harness asks the person where that is needed.",
-		text:  "This is from harness, not from the person. Do now what you announced, or say in one line why not.",
+		shown: "Border-line sent this back:\nThe answer above announces work, but no thread was started.",
+		note:  a.reminder() + "\n\nYour last answer announces work, but you started no thread, and nothing goes on by itself when your turn is over. If the person only wants a plan or told you to wait, say so in one line and start nothing. Otherwise do now what you announced. Don't ask whether to start: Border-line asks the person where that is needed.",
+		text:  "This is from Border-line, not from the person. Do now what you announced, or say in one line why not.",
 	})
 }
 

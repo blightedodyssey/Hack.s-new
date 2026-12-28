@@ -1,10 +1,16 @@
 package session
 
 import (
+	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -48,15 +54,126 @@ func TestSaveAndLoad(t *testing.T) {
 	if err := unused.Save(); err != nil {
 		t.Fatal(err)
 	}
-	if l := Latest("/home/me/app"); l == nil || l.ID != n.ID {
+	if l, _ := Latest("/home/me/app"); l != n.ID {
 		t.Errorf("%+v", l)
 	}
-	if Latest("/elsewhere") != nil {
+	// Nobody gets an older one without a word when the newest can't be opened.
+	time.Sleep(5 * time.Millisecond)
+	const newer = "20990101-000000-aaaa"
+	if err := os.WriteFile(path(newer), fmt.Appendf(nil, `{"version": %d, "new": 1, "dir": "/home/me/app", "tiles": [{"provider": "codex", "used": true}]}`, version+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := Latest("/home/me/app"); l != newer {
+		t.Error(l)
+	}
+	time.Sleep(5 * time.Millisecond)
+	const cut = "20990101-000000-bbbb"
+	if err := os.WriteFile(path(cut), []byte(`{"version":2,"id":"x","dir":"/home/me/a \"b\"","tiles":[{"prov`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := Latest(`/home/me/a "b"`); l != cut {
+		t.Error(l)
+	}
+	if l, _ := Latest("/home/me/app"); l != newer {
+		t.Error(l)
+	}
+	if l, _ := Latest("/elsewhere"); l != "" {
 		t.Error("found a session for another folder")
 	}
 	for _, bad := range []string{"../../etc/passwd", "", "20261227-120000-abcd/../x"} {
 		if _, err := Load(bad); err == nil {
 			t.Errorf("%q was accepted", bad)
+		}
+	}
+}
+
+// A session that was saved by an earlier Border-line opens with all it holds.
+// The files stay as they are when the format changes, and the new version gets
+// one. They say borderline where they once had the old name of the program.
+// Nothing looks for sessions under that.
+func TestVersions(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	const id, root = "20261227-120000-abcd", "/home/me/code/my-app"
+	at := func(minute int) time.Time { return time.Date(2026, 12, 27, 12, minute, 0, 0, time.UTC) }
+	copies := filepath.Join(config.DataDir(), "worktrees", "my-app-1d936584", id)
+	base, first := strings.Repeat("a1", 20), strings.Repeat("b2", 20)
+	want := Session{
+		Version: 1, ID: id, Dir: root, Created: at(0), Updated: at(30), Title: "Add a greeting",
+		Tiles: []Tile{{
+			Provider: "claude", View: "built-in", ID: "0a1b2c3d-0000-4000-8000-0123456789ab", Model: "opus",
+			Tree: &worktree.Tree{Root: root, Path: copies + "/claude", Branch: "borderline/" + id + "/claude", Base: base, First: first},
+			Log: []Entry{
+				{Kind: "you", Text: "Add a greeting", At: at(1)},
+				{Kind: "text", Text: "I add it to main.go.", At: at(2)},
+				{Kind: "tool", Text: "Edit main.go", Output: "Done", Diff: "+hello", State: "ok", Nested: true, At: at(3)},
+				{Kind: "error", Text: "The tool ended.", At: at(4)},
+			},
+			Waiting: []string{"Now test it", "And commit"},
+		}, {
+			Provider: "codex", View: "cli", Used: true,
+			Tree: &worktree.Tree{Root: root, Path: copies + "/codex", Branch: "borderline-copy/" + id + "/codex", Base: base},
+		}},
+	}
+	two := want
+	two.Version, two.Draft = 2, "Say it in\n\tDanish"
+	three := two
+	three.Version, three.Closed = 3, map[string]int{"claude": 3}
+	three.Tiles = append(slices.Clone(two.Tiles), Tile{Provider: "codex", View: "cli", Number: 2, Aside: true})
+	four := three
+	four.Version = 4
+	four.Tiles = append(slices.Clone(three.Tiles), Tile{
+		Provider: "claude", View: "built-in", Role: "orchestrator", News: []string{"The window was closed."},
+	}, Tile{
+		Provider: "codex", View: "built-in", Role: "thread",
+		Thread: &Thread{ID: "t1", Title: "Find the bug", Task: "Look for it.", By: "orchestrator", From: "claude", Depth: 1, Begun: true, Owes: true, Stopped: true},
+	})
+	all := []Session{want, two, three, four}
+	if len(all) != version {
+		t.Fatalf("version %d has no session here", version)
+	}
+	for _, want := range all {
+		b, err := os.ReadFile(fmt.Sprintf("testdata/version%d.json", want.Version))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := config.WriteFile(path(id), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := Load(id); err != nil || !reflect.DeepEqual(got, &want) {
+			t.Errorf("version %d: %v\n%+v\nwant\n%+v", want.Version, err, got, want)
+		}
+		if want.Version != version {
+			continue
+		}
+		used := map[string]bool{}
+		fields(reflect.ValueOf(want), used)
+		for _, kind := range []any{Session{}, Tile{}, Thread{}, Entry{}, worktree.Tree{}} {
+			for _, f := range reflect.VisibleFields(reflect.TypeOf(kind)) {
+				if name := fmt.Sprintf("%T.%s", kind, f.Name); f.Tag.Get("json") != "-" && !used[name] {
+					t.Errorf("%s is new. It needs another version, and a session of that here", name)
+				}
+			}
+		}
+	}
+}
+
+// fields notes which fields of the structs in v hold something.
+func fields(v reflect.Value, used map[string]bool) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			fields(v.Elem(), used)
+		}
+	case reflect.Slice:
+		for i := range v.Len() {
+			fields(v.Index(i), used)
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if f := v.Field(i); !f.IsZero() {
+				used[v.Type().String()+"."+v.Type().Field(i).Name] = true
+				fields(f, used)
+			}
 		}
 	}
 }
@@ -81,13 +198,26 @@ func TestTidy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Release()
-	for _, f := range []string{filepath.Join(config.DataDir(), ".tmp-1"), filepath.Join(folder(), ".tmp-2"), filepath.Join(folder(), ".tmp-new")} {
+	for _, f := range []string{filepath.Join(config.DataDir(), config.Unfinished+"1"), filepath.Join(folder(), config.Unfinished+"2"), filepath.Join(folder(), config.Unfinished+"new"),
+		filepath.Join(config.DataDir(), ".tmp-other"), filepath.Join(config.DataDir(), "auth.lock")} {
 		if err := os.WriteFile(f, []byte("half"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if old := time.Now().Add(-2 * time.Hour); !strings.HasSuffix(f, "new") {
 			_ = os.Chtimes(f, old, old)
 		}
+	}
+	// It does not even lock the ones that are there. Another window could take
+	// that for a window that has them, and this waits for somebody who looks.
+	defer func(d time.Duration) { aMoment = d }(aMoment)
+	aMoment = time.Hour
+	looks, err := os.Open(lockPath(kept.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer looks.Close()
+	if err := syscall.Flock(int(looks.Fd()), syscall.LOCK_SH); err != nil {
+		t.Fatal(err)
 	}
 	Tidy()
 	var left []string
@@ -97,7 +227,8 @@ func TestTidy(t *testing.T) {
 			left = append(left, f.Name())
 		}
 	}
-	want := []string{"sessions", ".tmp-new", kept.ID + ".json", kept.ID + ".lock", open.ID + ".lock"}
+	// The last two are of another program that is called Border-line too.
+	want := []string{"sessions", config.Unfinished + "new", ".tmp-other", "auth.lock", kept.ID + ".json", kept.ID + ".lock", open.ID + ".lock"}
 	slices.Sort(want)
 	slices.Sort(left)
 	if !slices.Equal(left, want) {
@@ -116,7 +247,7 @@ func TestFilesThatCannotBeRead(t *testing.T) {
 	if err := good.Save(); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(path(good.ID)); !strings.HasPrefix(string(b), `{"version":1,`) {
+	if b, _ := os.ReadFile(path(good.ID)); !strings.HasPrefix(string(b), fmt.Sprintf(`{"version":%d,`, version)) {
 		t.Errorf("%s", b)
 	}
 	put := func(name, text string) {
@@ -125,16 +256,20 @@ func TestFilesThatCannotBeRead(t *testing.T) {
 		}
 	}
 	put("20250101-000000-aaaa.json", `{"dir": "/old", "tiles": [{"provider": "claude", "mode": "ask"}]}`) // before there was a number
-	put("20250101-000000-bbbb.json", `{"version": 3, "dir": {"path": "/new"}, "tiles": "others"}`)
+	put("20250101-000000-bbbb.json", fmt.Sprintf(`{"version": %d, "dir": {"path": "/new"}, "tiles": "others"}`, version+1))
 	put("20250101-000000-cccc.json", `{"dir": "/cut", "tiles": [{`)
 	put("20250101-000000-dddd.json", `null`)
 	put("20250101-000000-eeee.json", `{"dir": 5}`)
+	put("20250101-000000-ffff.json", `{"version": 2, "dir": "/x", "tiles": [{"provider": "claude", "later": "x"}]}`)
+	put("20250101-000000-gggg.json", `{"version": 2, "dir": "/x", "tiles": [{"provider": "claude", "tree": {"other": "x"}}]}`)
+	put("20250101-000000-hhhh.json", `{"dir": "/x"} {"dir": "/y"}`)
 	put("notes.json", `{}`)
 	list, bad := List()
 	if len(list) != 2 || list[0].ID != good.ID || list[1].Dir != "/old" {
 		t.Errorf("%+v", list)
 	}
-	want := map[string]string{"bbbb": "newer version of harness", "cccc": "damaged", "dddd": "names no folder", "eeee": "damaged"}
+	want := map[string]string{"bbbb": "newer version of Border-line", "cccc": "damaged", "dddd": "names no folder", "eeee": "damaged",
+		"ffff": `something that this one would lose (json: unknown field "later")`, "gggg": `unknown field "other"`, "hhhh": "damaged"}
 	for _, b := range bad {
 		id := strings.TrimSuffix(filepath.Base(b.Path), ".json")
 		if w := want[id[len(id)-4:]]; w == "" || !strings.Contains(b.Err.Error(), w) {
@@ -154,6 +289,7 @@ func TestFilesThatCannotBeRead(t *testing.T) {
 }
 
 // Sessions decide with which conversation and in which folder a tool starts.
+// What is left out is said.
 func TestEditedSessions(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	id := strings.Repeat("a1", 20)
@@ -161,23 +297,29 @@ func TestEditedSessions(t *testing.T) {
 	old := good // from before there was a First
 	old.First = ""
 	change := func(f func(tr *worktree.Tree)) worktree.Tree { tr := good; f(&tr); return tr }
-	for name, c := range map[string]struct {
-		tree worktree.Tree
-		want bool
-	}{
-		"as made":        {good, true},
-		"of a first one": {old, true},
-		"another folder": {change(func(tr *worktree.Tree) { tr.Path = "/home/me/private" }), false},
-		"another place":  {change(func(tr *worktree.Tree) { tr.Path = "/tmp" + strings.TrimPrefix(tr.Path, config.DataDir()) }), false},
+	below := func(dir string) worktree.Tree {
+		return change(func(tr *worktree.Tree) { tr.Path = dir + strings.TrimPrefix(tr.Path, config.DataDir()) })
+	}
+	outside := below(t.TempDir())
+	if err := os.MkdirAll(outside.Path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	no := worktree.Tree{}
+	for name, c := range map[string]struct{ tree, want worktree.Tree }{
+		"as made":              {good, good},
+		"of a first one":       {old, old},
+		"another folder":       {change(func(tr *worktree.Tree) { tr.Path = "/home/me/private" }), no},
+		"where the data was":   {below("/home/old/data"), good},
+		"still in that folder": {outside, no},
 		"a way out": {change(func(tr *worktree.Tree) {
 			tr.Path = config.DataDir() + "/worktrees/../../../x/worktrees/app/20261227-120000-abcd/claude"
-		}), false},
-		"another branch":   {change(func(tr *worktree.Tree) { tr.Branch = "main" }), false},
-		"an option":        {change(func(tr *worktree.Tree) { tr.Base = "--output=/home/me/.bashrc" }), false},
-		"an option before": {change(func(tr *worktree.Tree) { tr.First = "--output=/home/me/.bashrc" }), false},
+		}), no},
+		"another branch":   {change(func(tr *worktree.Tree) { tr.Branch = "main" }), no},
+		"an option":        {change(func(tr *worktree.Tree) { tr.Base = "--output=/home/me/.bashrc" }), no},
+		"an option before": {change(func(tr *worktree.Tree) { tr.First = "--output=/home/me/.bashrc" }), no},
 	} {
 		s := New("/home/me/app")
-		s.Tiles = []Tile{{Provider: "claude", ID: "abc", Tree: &c.tree}}
+		s.Tiles = []Tile{{Provider: "claude", Tree: &c.tree}}
 		if err := s.Save(); err != nil {
 			t.Fatal(err)
 		}
@@ -185,8 +327,12 @@ func TestEditedSessions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if tr := got.Tiles[0].Tree; (tr != nil) != c.want || c.want && *tr != c.tree {
+		tr, said := got.Tiles[0].Tree, strings.Join(got.Tiles[0].Dropped, "|")
+		if (tr != nil) != (c.want != no) || tr != nil && *tr != c.want {
 			t.Errorf("%s: %+v", name, tr)
+		}
+		if lost := strings.HasPrefix(said, "The copy "+c.tree.Path+" is not used, because "); lost != (tr == nil) || !got.Worth() {
+			t.Errorf("%s: %q", name, said)
 		}
 	}
 	for talk, want := range map[string]bool{
@@ -198,29 +344,227 @@ func TestEditedSessions(t *testing.T) {
 		if err := s.Save(); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := Load(s.ID); err != nil || (got.Tiles[0].ID == talk) != want || !want && got.Tiles[0].ID != "" || !got.Tiles[0].Used {
+		if got, err := Load(s.ID); err != nil || (got.Tiles[0].ID == talk) != want || !want && got.Tiles[0].ID != "" || !got.Tiles[0].Used || (len(got.Tiles[0].Dropped) == 0) != want {
 			t.Errorf("%q: %+v %v", talk, got, err)
 		}
 	}
 }
 
-func TestTrust(t *testing.T) {
+// Two tiles never share a conversation or a copy, and a number is one that Border-line
+// can have given.
+func TestTheSameTwice(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	if Trusted("/a") {
-		t.Error("trusted before asking")
+	plan := func(tag string) *worktree.Tree {
+		tr := worktree.Planned("/home/me/app", strings.Repeat("a1", 20), config.DataDir(), "20261227-120000-abcd", tag)
+		return &tr
 	}
-	if err := Trust("/a"); err != nil {
+	s := New("/home/me/app")
+	s.Closed = map[string]int{"claude": 7, "codex": -1, "pi": 1 << 40}
+	s.Tiles = []Tile{
+		{Provider: "claude", ID: "one", Tree: plan("claude")},
+		{Provider: "claude", ID: "one", Used: true, Tree: plan("claude"), Number: 1 << 62},
+		{Provider: "codex", ID: "one", Tree: plan("codex"), Number: -5}, // another tool's
+		{Provider: "codex", ID: "two", Tree: plan("codex"), Number: 2},
+		{Provider: "codex", Used: true, Number: 3},
+		{Provider: "codex", Used: true, Number: 4},
+	}
+	if err := s.Save(); err != nil {
 		t.Fatal(err)
 	}
-	if !Trusted("/a") || Trusted("/a/b") || Trusted("/") {
+	got, err := Load(s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var is []string
+	for _, x := range got.Tiles {
+		is = append(is, fmt.Sprintln(x.Number, x.ID, x.Used, x.Tree != nil, len(x.Dropped)))
+	}
+	want := []string{"0 one false true 0\n", "0  false false 2\n", "0 one false true 0\n", "2 two false false 1\n", "3  true false 0\n", "4  true false 0\n"}
+	if !slices.Equal(is, want) || !maps.Equal(got.Closed, map[string]int{"claude": 7}) {
+		t.Errorf("%q %v", is, got.Closed)
+	}
+}
+
+// Another program can give a file another time, for example when it brings back a
+// backup.
+func TestLatestGoesByTheSession(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	var ids []string
+	for i := range 3 {
+		s := New("/home/me/app")
+		s.Draft = strings.Repeat("a long text ", 1000)
+		if err := s.Save(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path(s.ID), time.Time{}, time.Now().Add(-time.Duration(i)*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, s.ID)
+		time.Sleep(time.Millisecond)
+	}
+	is := func(want string, sure bool) {
+		t.Helper()
+		if l, unsure := Latest("/home/me/app"); l != want || unsure == sure {
+			t.Errorf("the last one is %s, and resume opens %s, unsure: %v", want, l, unsure)
+		}
+		if list, _ := List(); len(list) == 0 || list[0].ID != want {
+			t.Errorf("the last one is not the first in the list: %+v", list)
+		}
+	}
+	is(ids[2], true)
+	// Another program can also write the same in other words.
+	write := func(id, text string) {
+		t.Helper()
+		if err := os.WriteFile(path(id), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Now().Add(time.Hour).Format(time.RFC3339)
+	for i, form := range []string{`{"version" : 2, "dir" : %[1]q, "updated" : %[2]q, "draft" : "x"}`, `{"Draft":"x","Updated":%[2]q,"DIR":%[1]q,"Version":2}`} {
+		write(ids[i], fmt.Sprintf(form, "/home/me/app", at))
+		is(ids[i], true)
+		write(ids[i], fmt.Sprintf(form, "/home/me/app", "2020-01-01T00:00:00Z"))
+	}
+	// Nobody can tell the folder of these. The person has to know that they are there.
+	const newest = "20990101-000000-aaaa"
+	for _, damaged := range []string{"", "null", strings.Repeat("\x00", 5000)} {
+		write(newest, damaged)
+		is(ids[2], false)
+	}
+	for _, id := range ids {
+		if err := os.Remove(path(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if l, unsure := Latest("/home/me/app"); l != "" || !unsure {
+		t.Errorf("only that one is left: %q, unsure: %v", l, unsure)
+	}
+}
+
+// A newer Border-line can write its sessions in another way. What is in them
+// can't be told here, so one is not passed over without a word.
+func TestLatestIsOfANewerBorderline(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	old := New("/home/me/app")
+	old.Draft = "words"
+	if err := old.Save(); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(time.Hour).Format(time.RFC3339)
+	for _, rest := range []string{`"tiles":{"claude":{}}`, `"panes":[{"log":["words"]}]`} {
+		if err := os.WriteFile(path("20990101-000000-aaaa"), fmt.Appendf(nil, `{"version":%d,"dir":"/home/me/app","updated":%q,%s}`, version+1, at, rest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if l, unsure := Latest("/home/me/app"); l != "20990101-000000-aaaa" || unsure {
+			t.Errorf("with %s it is %s, unsure: %v", rest, l, unsure)
+		}
+	}
+}
+
+func TestTop(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	if err := New("/home/me/app").Save(); err != nil { // makes the folder
+		t.Fatal(err)
+	}
+	const id, at = "20260102-150405-aaaa", "2026-01-02T15:04:05Z"
+	for _, text := range []string{`{"dir":"/a \"b\"","updated":"` + at + `"`, "{\n  \"dir\" :\t\"/a \\u0022b\\u0022\",\n  \"updated\" : \"" + at + `"`} {
+		if err := os.WriteFile(path(id), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if dir, updated := top(id); dir != `/a "b"` || updated.Format(time.RFC3339) != at {
+			t.Errorf("of %s it reads %q and %v", text, dir, updated)
+		}
+	}
+}
+
+// Two windows can ask at the same moment.
+func TestTrustAtOnce(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	var wg sync.WaitGroup
+	// Another window has read the list, and has not written it yet.
+	err := config.Locked(func() error {
+		wg.Go(func() {
+			if err := Remember("/here", Trust{}); err != nil {
+				t.Error(err)
+			}
+		})
+		time.Sleep(100 * time.Millisecond)
+		return os.WriteFile(trustPath(), []byte(`{"/there":"2026-01-02T15:04:05Z"}`), 0o600)
+	})
+	wg.Wait()
+	if err != nil || !yes("/here") || !yes("/there") {
+		t.Errorf("one of the two is lost: %v %v", trusted(), err)
+	}
+	if err := os.Remove(trustPath()); err != nil {
+		t.Fatal(err)
+	}
+	const windows, times = 16, 4
+	for i := range windows {
+		wg.Go(func() {
+			for n := range times {
+				if err := Remember(fmt.Sprint("/", i, "/", n), Trust{}); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if n := len(trusted()); n != windows*times {
+		t.Errorf("%d of %d are left", n, windows*times)
+	}
+}
+
+func yes(dir string) bool { _, ok := Trusted(dir); return ok }
+
+// A yes covers the files as the person saw them, and what two windows agreed to.
+func TestTrustCoversFiles(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	if err := config.WriteFile(trustPath(), []byte(`{"/a":"2026-01-02T15:04:05Z"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old, ok := Trusted("/a")
+	if !ok || old.At.Year() != 2026 || old.Limited || old.Agreed("x", "1") {
+		t.Errorf("an answer from before is read as %+v, %v", old, ok)
+	}
+	one, two := old, old
+	one.Agree("x", "1")
+	two.Agree("x", "2")
+	two.Agree("x", "2")
+	if err := errors.Join(Remember("/a", one), Remember("/a", two)); err != nil {
+		t.Fatal(err)
+	}
+	now, _ := Trusted("/a")
+	if !now.Agreed("x", "1") || !now.Agreed("x", "2") || now.Agreed("x", "3") || now.Agreed("y", "1") || len(now.Files["x"]) != 2 {
+		t.Errorf("%+v", now)
+	}
+	if one.Agreed("x", "2") || old.Files != nil {
+		t.Error("an earlier copy changed too")
+	}
+	if err := Remember("/a", Trust{Limited: true}); err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := Trusted("/a"); !now.Limited || len(now.Files) != 0 {
+		t.Errorf("after the other answer: %+v", now)
+	}
+}
+
+func TestTrust(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	if yes("/a") {
+		t.Error("trusted before asking")
+	}
+	if err := Remember("/a", Trust{}); err != nil {
+		t.Fatal(err)
+	}
+	if !yes("/a") || yes("/a/b") || yes("/") {
 		t.Error("trust must cover exactly the folder that was asked about")
 	}
 	for _, text := range []string{"garbage", "null", "", `{"/a": 5}`} {
 		_ = os.WriteFile(trustPath(), []byte(text), 0o600)
-		if Trusted("/a") {
+		if yes("/a") {
 			t.Errorf("a file with %q must not grant trust", text)
 		}
-		if err := Trust("/b"); err != nil || !Trusted("/b") {
+		if err := Remember("/b", Trust{}); err != nil || !yes("/b") {
 			t.Errorf("a file with %q is in the way: %v", text, err)
 		}
 	}

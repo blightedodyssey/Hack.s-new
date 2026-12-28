@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -104,7 +105,7 @@ func TestFilesOfACopyThatIsGone(t *testing.T) {
 
 // When its files can't be read, Enter tries that again and does not begin
 // without them.
-func TestFilesThatCantBeRead(t *testing.T) {
+func TestFilesOfAThreadThatCantBeRead(t *testing.T) {
 	b, o, _, _, t2 := both(t)
 	put(t, filepath.Join(t2.tree.Path, "new.txt"), "hello\n")
 	b.turn(t2, "Wrote it.")
@@ -131,8 +132,8 @@ func TestFilesThatCantBeRead(t *testing.T) {
 	}
 }
 
-// What the person threw out of the work they had put into their folder does
-// not come back with a thread that goes on from it.
+// A thread goes on from all that another one did, also from what the person has
+// deleted in their folder since. It doesn't come back there without being named.
 func TestWhatThePersonThrewOut(t *testing.T) {
 	b, o, _, _, t2 := both(t)
 	put(t, filepath.Join(t2.tree.Path, "good.txt"), "good\n")
@@ -150,9 +151,14 @@ func TestWhatThePersonThrewOut(t *testing.T) {
 	for i, n := range names {
 		names[i] = filepath.Base(n)
 	}
-	if got := len(names); got != 3 || names[0] != "good.txt" || names[1] != "later.txt" {
-		t.Errorf("%q", names)
+	if got := strings.Join(names, " "); got != "bad.txt good.txt later.txt notes.txt" {
+		t.Errorf("%q", got)
 	}
+	b.turn(t3, "It is fine.")
+	b.goTo(t3)
+	b.keys("ctrl+]", "k")
+	b.shows("bad.txt", "later.txt")
+	b.hides("good.txt")
 }
 
 // One thread corrects another, and the person takes the work of both.
@@ -208,8 +214,8 @@ func TestThePersonGoesFirst(t *testing.T) {
 
 // Settings from before there were threads go on working.
 func TestKeysThatCameLater(t *testing.T) {
-	for name, want := range map[string]string{"stop": "halt", "zoom": "threads", "keep": "waiting", "all": "actions"} {
-		key := map[string]string{"halt": "!", "threads": "t", "waiting": "w", "actions": "space"}[want]
+	for name, want := range map[string]string{"stop": "halt", "zoom": "threads", "keep": "waiting", "all": "actions", "undo": "tool", "copy": "close", "fresh": "trust", "restart": "colors"} {
+		key := map[string]string{"halt": "!", "threads": "l", "waiting": "g", "actions": "space", "tool": "p", "close": "w", "trust": "t", "colors": "c"}[want]
 		c := config.Config{}
 		c.Keys = map[string]string{name: key}
 		keys, err := bindings(c)

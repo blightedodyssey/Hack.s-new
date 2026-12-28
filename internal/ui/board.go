@@ -30,12 +30,17 @@ func (a *App) bringForward() {
 		}
 		return 0
 	}
-	for _, p := range a.panes {
-		if matters(p) > matters(a.front[p.slot]) {
-			a.front[p.slot] = p
+	for i, p := range a.front { // a thread can have got another place
+		if a.slot(p) != i || !slices.Contains(a.panes, p) {
+			a.front[i] = a.panes[i]
 		}
 	}
-	a.front[a.pane().slot] = a.pane()
+	for _, p := range a.panes {
+		if at := a.slot(p); matters(p) > matters(a.front[at]) {
+			a.front[at] = p
+		}
+	}
+	a.front[a.slot(a.pane())] = a.pane()
 }
 
 // goTo moves the keyboard to a tile.
@@ -46,13 +51,13 @@ func (a *App) goTo(p *pane) {
 
 // in lists the tiles that share a place.
 func (a *App) in(slot int) []*pane {
-	return slices.DeleteFunc(slices.Clone(a.panes), func(p *pane) bool { return p.slot != slot })
+	return slices.DeleteFunc(slices.Clone(a.panes), func(p *pane) bool { return a.slot(p) != slot })
 }
 
 // turnTo is the tile that the number of a place goes to: the one that shows,
 // and when the keyboard is there already, the next one.
 func (a *App) turnTo(slot int) *pane {
-	if a.pane().slot != slot {
+	if a.slot(a.pane()) != slot {
 		return a.front[slot]
 	}
 	all := a.in(slot)
@@ -119,7 +124,7 @@ func (a *App) tree() (out []*pane) {
 			}
 		}
 	}
-	for _, p := range a.panes {
+	for _, p := range a.everyone() {
 		if p.role != worker {
 			under(p)
 		}
@@ -147,7 +152,7 @@ func (a *App) parts(p *pane) parts {
 	if in.body.H <= 4 {
 		return in
 	}
-	if all := a.in(p.slot); len(all) > 1 {
+	if all := a.in(a.slot(p)); len(all) > 1 {
 		in.links = a.tabs(p, all, canvas.Rect{X: in.title.X, Y: in.title.Y + 1, W: in.title.W, H: 1})
 		if in.intro.H > 0 {
 			in.intro.Y++
@@ -369,7 +374,7 @@ func (a *App) tally() (string, bool) {
 			}
 		}
 	}
-	unseen := paneNames(a.unseen())
+	unseen := paneNames(a.unknown())
 	switch {
 	case len(need) > 0:
 		s := " needs you"
@@ -391,10 +396,10 @@ func (a *App) tally() (string, bool) {
 	return "", false
 }
 
-// unseen are the tiles where harness can't know if something would be cut off:
+// unknown are the tiles where Border-line can't know if something would be cut off:
 // the tool's own CLI, once the person used it since it started, unless the tool
 // says how it is doing.
-func (a *App) unseen() []*pane {
+func (a *App) unknown() []*pane {
 	return slices.DeleteFunc(slices.Clone(a.panes), func(p *pane) bool {
 		return !p.cli || !p.used || p.lastKey.IsZero() || p.tile == nil || p.state == ended || p.report.State != "" || p.unfinished() != ""
 	})

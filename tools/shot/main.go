@@ -1,7 +1,7 @@
 // Command shot runs a program in a test terminal, follows a small script and
 // saves pictures of the screen as SVG files. It is a developer tool.
 //
-//	shot -w 200 -h 50 -- 'wait:Claude' 'press:ctrl+]' 'press:z' 'shot:a.svg' -- harness ~/code/my-app
+//	shot -w 200 -h 50 -- 'wait:Claude Code' 'press:ctrl+]' 'press:z' 'shot:a.svg' -- borderline ~/code/my-app
 package main
 
 import (

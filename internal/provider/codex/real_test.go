@@ -3,6 +3,7 @@ package codex
 import (
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,7 @@ import (
 
 // These tests run the real Codex through the adapter, with a model that says
 // what the test wants. They need no account, and no prompt leaves this
-// computer. See internal/agents/real_test.go for HARNESS_REAL_TOOLS.
+// computer. See internal/agents/real_test.go for BORDERLINE_REAL_TOOLS.
 
 // shell is the model running a command. Outside means that it asks to leave
 // Codex's sandbox for it.
@@ -27,6 +28,20 @@ func shell(command string, outside bool) say {
 	}
 	return say{Tool: "exec_command", Args: a}
 }
+
+// mcpServer is an MCP server with one tool.
+const mcpServer = `#!/bin/bash
+while IFS= read -r l; do
+	id=$(sed -n 's/.*"id":\([0-9]*\).*/\1/p' <<<"$l")
+	case "$l" in
+	*'"method":"initialize"'*) r='{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"demo","version":"1"}}' ;;
+	*'"tools/list"'*) r='{"tools":[{"name":"create","title":"Create it","description":"Creates a ticket","inputSchema":{"type":"object","properties":{"title":{"type":"string"}}},"annotations":{"destructiveHint":true}}]}' ;;
+	*'"tools/call"'*) r='{"content":[{"type":"text","text":"made"}]}' ;;
+	*) r='{}' ;;
+	esac
+	[ -z "$id" ] || echo '{"jsonrpc":"2.0","id":'"$id"',"result":'"$r"'}'
+done
+`
 
 func patch(lines ...string) say {
 	return say{Tool: "apply_patch", Raw: "*** Begin Patch\n" + strings.Join(lines, "\n") + "\n*** End Patch"}
@@ -53,6 +68,17 @@ func (r run) does(t *testing.T, d provider.Decision, steps ...say) (asked []prov
 	return asked, done
 }
 
+// goal gives Codex a goal, so it starts turns by itself. From 0.180 on, the
+// model has to look for the tool that does this.
+func (r run) goal(t *testing.T, what string) {
+	t.Helper()
+	refused := make(chan string, 1)
+	_ = r.call("thread/goal/set", map[string]any{"threadId": r.thread, "objective": what, "origin": "user", "status": "active"}, func(_ json.RawMessage, e string) { refused <- e })
+	if e := <-refused; e != "" {
+		t.Fatal(e)
+	}
+}
+
 func (r run) file(name string) string {
 	b, err := os.ReadFile(filepath.Join(r.dir, name))
 	if err != nil {
@@ -61,7 +87,7 @@ func (r run) file(name string) string {
 	return string(b)
 }
 
-func TestRealKilledHarness(t *testing.T) {
+func TestRealKilledBorderline(t *testing.T) {
 	testkit.Killed(t, "sleep 303.8", func() {
 		r := real(t, provider.Options{Mode: provider.Auto})
 		faketest.Next[provider.Ready](t, r)
@@ -176,6 +202,21 @@ func TestRealPolicies(t *testing.T) {
 		}
 	})
 
+	t.Run("asks about an external tool with all it knows", func(t *testing.T) {
+		server := filepath.Join(t.TempDir(), "server")
+		if err := os.WriteFile(server, []byte(mcpServer), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		r := real(t, provider.Options{Mode: provider.Ask}, "[mcp_servers.demo]", fmt.Sprintf("command = %q", server))
+		faketest.Next[provider.Ready](t, r)
+		asked, done := r.does(t, provider.Allow, say{Tool: "create", In: "mcp__demo", Args: map[string]any{"title": "x"}})
+		want := provider.Approval{ID: "0", Question: "Use this tool?", Subject: "demo: create\n{\n  \"title\": \"x\"\n}",
+			Reason: "Creates a ticket\ntool_annotations: {\"destructiveHint\":true}\ntool_title: \"Create it\"", Session: "this tool, with any values"}
+		if len(asked) != 1 || asked[0] != want || len(done) != 1 || done[0].Output != "made" {
+			t.Errorf("%+v %+v", asked, done)
+		}
+	})
+
 	t.Run("a stop ends the command once Codex starts again", func(t *testing.T) {
 		const command = "sleep 301.7"
 		r := start(t, provider.Options{Mode: provider.Auto})
@@ -219,18 +260,58 @@ func TestRealPolicies(t *testing.T) {
 	t.Run("goes on by itself until it is stopped", func(t *testing.T) {
 		r := start(t, provider.Options{Mode: provider.Ask})
 		r.does(t, provider.Deny, say{Text: "One.", Wait: 200})
-		// From 0.180 on, the model has to look for the tool that sets a goal.
-		thread, refused := r.ID(), make(chan string, 1)
-		_ = r.call("thread/goal/set", map[string]any{"threadId": thread, "objective": "Count", "origin": "user", "status": "active"}, func(_ json.RawMessage, e string) { refused <- e })
-		if e := <-refused; e != "" {
-			t.Fatal(e)
-		}
+		r.goal(t, "Count")
 		faketest.Next[provider.TurnStarted](t, r)
 		_ = r.Interrupt()
 		faketest.Until(t, r, "a stopped turn", func(e provider.Event) bool {
 			end, ok := e.(provider.TurnEnded)
 			return ok && end.Interrupted // some may end before the stop arrives
 		})
+	})
+
+	t.Run("asks about a message that meets a turn in auto", func(t *testing.T) {
+		r := start(t, provider.Options{Mode: provider.Auto})
+		r.does(t, provider.Deny, say{Text: "One."})
+		_ = r.SetMode(provider.Ask)
+		// Until the message is on its way, nothing that Codex says is heard.
+		sent := make(chan bool)
+		_ = r.call("thread/goal/set", map[string]any{"threadId": r.thread, "objective": plan(shell("touch began", false), say{Text: "Two.", Wait: 3000}), "origin": "user", "status": "active"},
+			func(json.RawMessage, string) { <-sent })
+		for limit := time.Now().Add(10 * time.Second); r.file("began") != "" && time.Now().Before(limit); time.Sleep(5 * time.Millisecond) {
+		}
+		message := plan(patch("*** Add File: made", "+x"))
+		_ = r.Send(message, "")
+		close(sent)
+		faketest.Until(t, r, "question", func(e provider.Event) bool {
+			switch e := e.(type) {
+			case provider.Renew: // the command was still running, so the person was told to send it again
+				_ = r.Send(message, "")
+			case provider.Approval:
+				_ = r.Approve(e.ID, provider.Deny)
+				return true
+			}
+			return false
+		})
+		if r.file("made") != "(none)" {
+			t.Error("the file was made without a yes")
+		}
+	})
+
+	t.Run("the person's own settings don't open the sandbox", func(t *testing.T) {
+		site := httptest.NewServer(nil)
+		defer site.Close()
+		out := t.TempDir()
+		// The last two only make it stricter. This test itself runs in /tmp.
+		r := real(t, provider.Options{Mode: provider.Auto}, "[sandbox_workspace_write]", "network_access = true",
+			fmt.Sprintf("writable_roots = [%q]", out), "exclude_slash_tmp = true", "exclude_tmpdir_env_var = true")
+		faketest.Next[provider.Ready](t, r)
+		// Codex starts this turn by itself, so no prompt has told it the rules.
+		r.goal(t, plan(shell("echo x > made; echo x > "+out+"/made; (: > /dev/tcp/"+strings.Replace(site.Listener.Addr().String(), ":", "/", 1)+") && echo x > online; true", false)))
+		faketest.Next[provider.ToolDone](t, r)
+		_, err := os.Stat(filepath.Join(out, "made"))
+		if r.file("made") != "x\n" || err == nil || r.file("online") != "(none)" {
+			t.Errorf("in the folder: %q, outside: %v, network: %q", r.file("made"), err, r.file("online"))
+		}
 	})
 
 	t.Run("asks and goes on", func(t *testing.T) {
@@ -289,7 +370,7 @@ func TestRealPolicies(t *testing.T) {
 	})
 }
 
-// Harness ends a turn of the orchestrator when the person writes something. The
+// Border-line ends a turn of the orchestrator when the person writes something. The
 // new message goes right behind the stop, gets a turn of its own, and Codex
 // still knows what was said before.
 func TestRealCutIn(t *testing.T) {
@@ -309,7 +390,7 @@ func TestRealCutIn(t *testing.T) {
 	}
 }
 
-// An agent that plans gets harness's own tools, can look around, and can't
+// An agent that plans gets Border-line's own tools, can look around, and can't
 // change anything. The person is not even asked.
 func TestRealPlanner(t *testing.T) {
 	home := t.TempDir()
@@ -343,7 +424,7 @@ func TestRealPlanner(t *testing.T) {
 		t.Fatal(err)
 	}
 	faketest.Next[provider.Ready](t, r)
-	echo := say{Tool: "echo", In: "harness", Args: map[string]any{"text": "plugh"}}
+	echo := say{Tool: "echo", In: "borderline", Args: map[string]any{"text": "plugh"}}
 	_ = r.Send(plan(echo, say{Text: "thanks"}), "")
 	c := faketest.Next[provider.Call](t, r)
 	if c.Tool != "echo" || !strings.Contains(string(c.Args), "plugh") {

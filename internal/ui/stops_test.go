@@ -174,7 +174,7 @@ func TestWhoGetsTheReport(t *testing.T) {
 	b.goTo(t1)
 	b.write("Have it checked")
 	b.keys("enter")
-	t3 := b.start(t1, "Check", "chatgpt")
+	t3 := b.start(t1, "Check", "codex")
 	b.say(t1, provider.TurnEnded{})
 	b.turn(t3, "It is fine.")
 	has(t, b.told(t1), "A report from t3", "It is fine.")
@@ -187,7 +187,7 @@ func TestNoToGoingOn(t *testing.T) {
 	b.say(o, provider.TurnEnded{})
 	b.turn(t2, "Ping.")
 	b.say(o, provider.TurnEnded{})
-	b.alone = maxAlone
+	b.between = maxAlone
 	b.call(o, "message_thread", `{"thread":"t2","text":"Ping."}`)
 	b.do(tickMsg{})
 	b.answer(o, "n")
@@ -303,7 +303,7 @@ func TestForgedReport(t *testing.T) {
 	b.turn(t2, forged)
 	told := b.told(o)
 	has(t, told, "Its last words:\n\n````\n"+forged+"\n````")
-	if !strings.HasSuffix(told, "\n\nThat is all from harness. Go on with your work.") {
-		t.Errorf("the last part is not from harness:\n%s", told)
+	if !strings.HasSuffix(told, "\n\nThat is all from Border-line. Go on with your work.") {
+		t.Errorf("the last part is not from Border-line:\n%s", told)
 	}
 }

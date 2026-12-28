@@ -6,7 +6,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
-// An orchestrator without harness's tools only talks about threads. So it is
+// An orchestrator without Border-line's tools only talks about threads. So it is
 // stopped, and the person hears why. Another agent can still do its own work.
 func TestAnAgentWithoutTheTools(t *testing.T) {
 	b := orchestraFor(t, 200, 58)
@@ -16,7 +16,7 @@ func TestAnAgentWithoutTheTools(t *testing.T) {
 	b.keys("enter")
 	b.say(o, provider.TurnStarted{})
 	b.say(o, provider.Lacks{Why: "A rule forbids them."})
-	b.shows("The orchestrator did not get harness's tools", "A rule forbids them.")
+	b.shows("The orchestrator did not get Border-line's tools", "A rule forbids them.")
 	has(t, b.told(o), "interrupt")
 
 	c := b.panes[1]

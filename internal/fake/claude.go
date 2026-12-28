@@ -43,7 +43,7 @@ type claude struct {
 	tasks  []task // what goes on in the background
 	own    bool   // the program that started it offers tools of its own
 	rpcs   int
-	offers []any // harness's own tools
+	offers []any // Border-line's own tools
 }
 
 // task is a command or a helper in the background, and how to end it.
@@ -57,7 +57,7 @@ type task struct {
 type prompt struct {
 	ids  []string // of the person's messages
 	text string
-	own  bool // Claude started the turn by itself
+	own  bool // Claude Code started the turn by itself
 }
 
 var claudeModels = []obj{
@@ -123,6 +123,17 @@ func (c *claude) run(args []string) int {
 	return <-c.quit
 }
 
+// promptIn is the text of a prompt, which can be a list of parts.
+func promptIn(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var parts []any
+	_ = json.Unmarshal(raw, &parts)
+	return together(parts)
+}
+
 func (c *claude) line(raw json.RawMessage) {
 	var m struct {
 		Type     string `json:"type"`
@@ -153,21 +164,6 @@ func (c *claude) line(raw json.RawMessage) {
 			ch <- m.Response.Response
 		}
 	}
-}
-
-// promptIn is the text of a prompt, which can be a list of parts.
-func promptIn(raw json.RawMessage) string {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
-	}
-	var parts []struct{ Text string }
-	_ = json.Unmarshal(raw, &parts)
-	var out []string
-	for _, p := range parts {
-		out = append(out, p.Text)
-	}
-	return strings.Join(out, "\n\n")
 }
 
 func (c *claude) add(p prompt) {
@@ -239,7 +235,7 @@ func (c *claude) control(id string, r obj) {
 		}})
 	case "get_context_usage":
 		if r["detail"] != "summary" {
-			refuse("the full count costs dozens of requests, and harness must not ask for it", obj{})
+			refuse("the full count costs dozens of requests, and Border-line must not ask for it", obj{})
 			return
 		}
 		if c.full < 0 {
@@ -433,7 +429,7 @@ func (c *claude) rpc(on context.Context, method string, params obj) (result obj,
 	c.mu.Unlock()
 	msg := func(m obj) obj {
 		m["jsonrpc"] = "2.0"
-		return obj{"subtype": "mcp_message", "server_name": "harness", "message": m}
+		return obj{"subtype": "mcp_message", "server_name": "borderline", "message": m}
 	}
 	_, ch := c.wants(msg(obj{"id": n, "method": method, "params": params}))
 	select {
@@ -455,7 +451,7 @@ func (c *claude) rpc(on context.Context, method string, params obj) (result obj,
 	}
 }
 
-// connect asks harness for its tools. Like the real tool it does so right
+// connect asks Border-line for its tools. Like the real tool it does so right
 // after it has answered to "initialize", and not before.
 func (c *claude) connect() {
 	hello, _ := c.rpc(context.Background(), "initialize", obj{"protocolVersion": "2025-11-25", "capabilities": obj{}})
@@ -467,14 +463,14 @@ func (c *claude) connect() {
 	}
 }
 
-// harness uses one of the tools that harness offers.
-func (c *claude) harness(name, args string) (said string, stopped bool) {
+// borderline uses one of the tools that Border-line offers.
+func (c *claude) borderline(name, args string) (said string, stopped bool) {
 	in := obj{}
 	if json.Unmarshal([]byte(args), &in) != nil || !c.own {
 		return "there are no such tools", false
 	}
-	id := c.tool("", "mcp__harness__"+name, in)
-	a := c.ask(c.turnOn, "mcp__harness__"+name, in, obj{"tool_use_id": id, "mcp_server": obj{"name": "harness", "source": "sdk"}})
+	id := c.tool("", "mcp__borderline__"+name, in)
+	a := c.ask(c.turnOn, "mcp__borderline__"+name, in, obj{"tool_use_id": id, "mcp_server": obj{"name": "borderline", "source": "sdk"}})
 	if a == nil {
 		c.done(id, "Interrupted", true)
 		return "", true
@@ -523,12 +519,13 @@ func (c *claude) wants(r obj) (string, chan json.RawMessage) {
 
 // may reports whether a rule or the mode allows something without a question.
 // Changes to files in the folder are all that acceptEdits allows. With rm and
-// touch those are more than the edits its name promises.
+// touch those are more than the edits its name promises. In auto Claude Code's
+// own reviewer says yes.
 func (c *claude) may(tool, what, file string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	inside := strings.HasPrefix(file, c.dir+"/")
-	return slices.Contains(c.allowed, tool+" "+what) || c.mode == "acceptEdits" && inside ||
+	return c.mode == "auto" || slices.Contains(c.allowed, tool+" "+what) || c.mode == "acceptEdits" && inside ||
 		tool == "Edit" && inside && slices.Contains(c.allowed, "Edit /"+c.dir+"/**")
 }
 
@@ -550,7 +547,7 @@ func (c *claude) writes(cmd string) string {
 
 // command runs a command, or rather says so. It returns false when the person
 // stopped it.
-func (c *claude) command(until context.Context, helper, cmd string) (ran, ok bool) {
+func (c *claude) command(until context.Context, helper, cmd string) (yes, ok bool) {
 	in := obj{"command": cmd, "description": "Run it"}
 	id := c.tool(helper, "Bash", in)
 	file := c.writes(cmd)
@@ -576,6 +573,7 @@ func (c *claude) command(until context.Context, helper, cmd string) (ran, ok boo
 			return false, true
 		}
 	}
+	ran(cmd)
 	c.done(id, "ran: "+cmd+"\nok", false)
 	return true, true
 }
@@ -647,7 +645,7 @@ func (c *claude) turn(p prompt) int {
 	tools := []string{"Read"}
 	for _, t := range c.offers {
 		if t, ok := t.(map[string]any); ok && first != "lose" {
-			tools = append(tools, "mcp__harness__"+fmt.Sprint(t["name"]))
+			tools = append(tools, "mcp__borderline__"+fmt.Sprint(t["name"]))
 		}
 	}
 	init := obj{"cwd": c.dir, "model": c.model, "permissionMode": c.mode, "tools": tools}
@@ -677,7 +675,7 @@ func (c *claude) turn(p prompt) int {
 		c.send(obj{"type": "control_cancel_request", "request_id": id})
 		c.say("Never mind.")
 	case "edit":
-		old, new := edited("Claude")
+		old, new := edited("Claude Code")
 		in := obj{"file_path": c.abs("notes.txt"), "old_string": old, "new_string": new, "replace_all": false}
 		id := c.tool("", "Edit", in)
 		if !c.may("Edit", "", c.abs("notes.txt")) {
@@ -695,14 +693,14 @@ func (c *claude) turn(p prompt) int {
 		c.done(id, "The file was updated.", false)
 		c.say("I added a line to `notes.txt`.")
 	case "write":
-		id := c.tool("", "Write", obj{"file_path": c.abs(rest), "content": "made by Claude\n"})
-		_ = os.WriteFile(rest, []byte("made by Claude\n"), 0o644)
+		id := c.tool("", "Write", obj{"file_path": c.abs(rest), "content": "made by Claude Code\n"})
+		_ = os.WriteFile(rest, []byte("made by Claude Code\n"), 0o644)
 		c.done(id, "Written", false)
 		c.say("I wrote " + rest + ".")
 	case "question":
 		a := c.ask(c.turnOn, "AskUserQuestion", obj{"questions": []obj{
 			{"question": "Which color should it be?", "header": "Color", "options": []obj{
-				{"label": "Clay", "description": "Warm and calm", "preview": "+------+\n| clay |\n+------+"}, {"label": "Mint", "description": "Fresh"}}},
+				{"label": "Sand", "description": "Warm and calm", "preview": "+------+\n| sand |\n+------+"}, {"label": "Mint", "description": "Fresh"}}},
 			{"question": "Which parts?", "header": "Parts", "multiSelect": true, "options": []obj{
 				{"label": "Header"}, {"label": "Footer"}, {"label": "Border"}}},
 		}}, nil)
@@ -718,11 +716,11 @@ func (c *claude) turn(p prompt) int {
 		c.say("I'll start a thread now.")
 	case "call":
 		name, args, _ := strings.Cut(rest, " ")
-		said, stopped := c.harness(name, args)
+		said, stopped := c.borderline(name, args)
 		if stopped {
 			return c.stopped()
 		}
-		c.say("harness said: " + said)
+		c.say("Border-line said: " + said)
 	case "slow":
 		c.say("Working on it.")
 		<-c.turnOn.Done()

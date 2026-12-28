@@ -21,7 +21,7 @@ import (
 // always holds for every git command, whatever the person or the project
 // has set.
 var always = []string{
-	// Programs that a project can name. harness only needs git's own work.
+	// Programs that a project can name. Border-line only needs git's own work.
 	// open and copyAt switch off those that have names of their own.
 	"core.fsmonitor=false", "core.hooksPath=/dev/null",
 	// Shortcuts that can hide a changed file.
@@ -37,19 +37,21 @@ var always = []string{
 	// Older versions of git do this whatever the setting says.
 	"merge.renames=true", "merge.directoryRenames=false", "merge.renormalize=false",
 	"core.quotePath=false", "diff.suppressBlankEmpty=false",
+	"i18n.commitEncoding=UTF-8", "i18n.logOutputEncoding=UTF-8",
 	// What is stored here is the only other copy of somebody's work, so it
 	// must survive a power cut.
 	"core.fsync=committed,reference", "core.fsyncMethod=batch",
 }
 
-// foreign are variables that point git at another repository or change what
-// names and changes mean. Some are set when harness is started from a hook.
+// foreign are variables that point git at another repository or other settings,
+// or change what names and changes mean. Some are set when Border-line is
+// started from a hook.
 var foreign = []string{
 	"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_NAMESPACE",
 	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH",
 	"GIT_GRAFT_FILE", "GIT_SHALLOW_FILE", "GIT_REPLACE_REF_BASE", "GIT_ATTR_SOURCE",
 	"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
-	"GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS",
+	"GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS", "GIT_CONFIG",
 }
 
 // failure is a git command that ended with an error, in git's own words.
@@ -69,8 +71,9 @@ func code(err error) int {
 }
 
 // git runs one git command and returns what it printed, and which folders it
-// left out because it can't read them. It gets a process group of its own, so
-// Ctrl+C in the terminal does not stop it half way.
+// left out because it can't read them. It gets a session of its own. So Ctrl+C
+// in the terminal does not stop it half way, and nothing that it starts can ask
+// something on the terminal, in the middle of the window.
 func git(ctx context.Context, dir string, env []string, stdin string, args ...string) (printed string, unread []string, err error) {
 	var all []string
 	for _, s := range always {
@@ -84,7 +87,7 @@ func git(ctx context.Context, dir string, env []string, stdin string, args ...st
 	})
 	cmd.Env = append(cmd.Env, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	cmd.Env = append(cmd.Env, env...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
@@ -150,8 +153,10 @@ type repo struct {
 	gitDir string // git's own folder for it
 	common string // the same for a project; a copy shares the project's
 	copy   bool   // an agent's copy, not a folder of the person
-	env    []string
-	opts   []string // for git, before the command
+	// filtered says that filters are off here which the agent's own git uses.
+	filtered bool
+	env      []string
+	opts     []string // for git, before the command
 }
 
 // ask runs a command that only reads.
@@ -183,7 +188,7 @@ func (r repo) with(env ...string) repo {
 // set gives git a setting. The option -c would end the name at its first
 // equals sign, and the name of a filter can hold one.
 func (r repo) set(name, value string) repo {
-	env := fmt.Sprintf("HARNESS_SETTING_%d", len(r.opts))
+	env := fmt.Sprintf("BORDERLINE_SETTING_%d", len(r.opts))
 	r.opts = append(slices.Clone(r.opts), "--config-env="+name+"="+env)
 	return r.with(env + "=" + value)
 }
@@ -215,6 +220,7 @@ func (r repo) without(pattern string) (repo, error) {
 	for name := range found {
 		if !strings.HasPrefix(name, "filter.lfs.") {
 			r = r.set(name, "")
+			r.filtered = r.filtered || strings.HasPrefix(name, "filter.")
 		}
 	}
 	return r, err
@@ -249,17 +255,36 @@ var ErrUnknown = errors.New("git does not know this copy any more")
 // too, because they can start a program that is in the project, and here that
 // is the agent's version of it.
 func (r repo) copyAt(dir string) (repo, error) {
-	list, _ := os.ReadDir(filepath.Join(r.common, "worktrees"))
-	for _, e := range list {
-		own := filepath.Join(r.common, "worktrees", e.Name())
-		if linked(own) == dir {
-			// Asked from the project, because the folder of the copy can be gone.
-			c, err := repo{dir: r.dir, gitDir: own, common: r.common, copy: true}.with("GIT_DIR=" + own).without(hooks + "|" + filters)
-			c.dir = dir
-			return c.with("GIT_WORK_TREE=" + dir), err
+	for _, own := range r.others() {
+		at := linked(own)
+		if !sameCopy(at, dir) {
+			continue
 		}
+		if !samePlace(at, dir) {
+			// The data folder has another place. After a while git forgets a copy
+			// that is not where it looks for it.
+			if err := config.WriteFile(filepath.Join(own, "gitdir"), []byte(filepath.Join(dir, ".git")+"\n"), 0o644); err != nil {
+				return repo{}, err
+			}
+		}
+		// Asked from the project, because the folder of the copy can be gone.
+		c, err := repo{dir: r.dir, gitDir: own, common: r.common, copy: true}.with("GIT_DIR=" + own).without(hooks + "|" + filters)
+		c.dir = dir
+		// Projects from Windows have this off. Then git does not see it when
+		// an agent makes a file a program.
+		return c.set("core.fileMode", "true").with("GIT_WORK_TREE=" + dir), err
 	}
 	return repo{}, ErrUnknown
+}
+
+// others returns git's own folders for the copies in its list, and for other
+// folders of the repository that the person has made.
+func (r repo) others() (own []string) {
+	list, _ := os.ReadDir(filepath.Join(r.common, "worktrees"))
+	for _, e := range list {
+		own = append(own, filepath.Join(r.common, "worktrees", e.Name()))
+	}
+	return own
 }
 
 // linked returns the folder that an entry in git's list of copies is for.
@@ -289,17 +314,18 @@ func (r repo) resolve(name string) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
-// commit stores a tree as a commit that is on no branch.
+// commit stores a tree, or the files of another commit, as a commit that is on
+// no branch.
 func (r repo) commit(tree, msg string, parents ...string) (string, error) {
-	args := []string{"commit-tree", tree, "-m", msg}
+	args := []string{"commit-tree", tree + "^{tree}", "-m", msg}
 	for i, p := range parents {
 		if p != "" && !slices.Contains(parents[:i], p) {
 			args = append(args, "-p", p)
 		}
 	}
 	out, err := r.with(
-		"GIT_AUTHOR_NAME=harness", "GIT_AUTHOR_EMAIL=harness@localhost",
-		"GIT_COMMITTER_NAME=harness", "GIT_COMMITTER_EMAIL=harness@localhost",
+		"GIT_AUTHOR_NAME=Border-line", "GIT_AUTHOR_EMAIL=borderline@localhost",
+		"GIT_COMMITTER_NAME=Border-line", "GIT_COMMITTER_EMAIL=borderline@localhost",
 	).do("", args...)
 	return strings.TrimSpace(out), err
 }
@@ -317,9 +343,13 @@ type delta struct {
 // it takes the new one out.
 func (d delta) entry() string { return d.old + " " + d.oldID + "\t" + d.path + "\x00" }
 
+// after is the same for the new file.
+func (d delta) after() string { return d.new + " " + d.newID + "\t" + d.path + "\x00" }
+
 const (
 	absent  = "000000"
 	program = "100755"
+	link    = "120000"
 	ownRepo = "160000" // a link to a repository of its own, such as a submodule
 )
 

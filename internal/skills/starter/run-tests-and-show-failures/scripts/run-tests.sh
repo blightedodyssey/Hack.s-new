@@ -104,8 +104,8 @@ fi
 others=${others:+"Not run: tests that belong to ${others#, }. Run them by themselves."}
 
 tmp=${TMPDIR:-/tmp}
-find "$tmp" -maxdepth 1 -type f -user "$(id -u)" -name 'harness-tests.*' -mmin +1440 -delete 2>/dev/null
-if ! log=$(mktemp "$tmp/harness-tests.XXXXXXXX" 2>/dev/null); then
+find "$tmp" -maxdepth 1 -type f -user "$(id -u)" -name 'borderline-tests.*' -mmin +1440 -delete 2>/dev/null
+if ! log=$(mktemp "$tmp/borderline-tests.XXXXXXXX" 2>/dev/null); then
 	echo "Not run: nothing can be written to $tmp, and tests need that. Ask the person to let this same command write files."
 	exit 2
 fi

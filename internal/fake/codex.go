@@ -30,6 +30,7 @@ type codex struct {
 	tools   []any                        // of the program that started it
 	later   string                       // what it promised to do
 	tokens  int                          // in the conversation
+	added   []any                        // to the conversation, since the last prompt
 }
 
 const (
@@ -129,19 +130,33 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 		ok(obj{"thread": obj{"id": thread, "preview": "", "cwd": p["cwd"]}, "model": cmp.Or(model, "gpt-5.6-codex"), "modelProvider": cmp.Or(os.Getenv("FAKE_PROVIDER"), "openai"), "approvalPolicy": p["approvalPolicy"], "approvalsReviewer": p["approvalsReviewer"]})
 		c.send(obj{"method": "thread/started", "params": obj{"thread": obj{"id": thread}}})
 	case "turn/start":
-		if running != nil { // the prompt joins the turn that runs
-			running.said <- promptOf(p)
-			ok(obj{"turn": obj{"id": running.id, "status": "inProgress"}})
-			return
-		}
 		box, _ := p["sandboxPolicy"].(obj)
 		if why := c.follow(p, box["type"], "readOnly workspaceWrite"); why != "" {
 			no(why)
 			return
 		}
+		in, _ := p["input"].([]any)
+		p["input"], c.added = append(c.added, in...), nil
+		if running != nil { // the prompt joins the turn that runs, which keeps its rules
+			running.said <- promptOf(p)
+			ok(obj{"turn": obj{"id": running.id, "status": "inProgress"}})
+			return
+		}
 		t := c.begin(thread)
 		ok(obj{"turn": obj{"id": t.id, "items": []obj{}, "status": "inProgress", "error": nil}})
 		go t.run(promptOf(p), t.play)
+	case "thread/inject_items":
+		items, _ := p["items"].([]any)
+		if len(items) == 0 {
+			no("items must not be empty")
+			return
+		}
+		for _, i := range items {
+			i, _ := i.(obj)
+			content, _ := i["content"].([]any)
+			c.added = append(c.added, content...)
+		}
+		ok(obj{})
 	case "turn/steer":
 		if why := running.not(p["expectedTurnId"], "steer"); why != "" {
 			no(why)
@@ -186,12 +201,7 @@ func (c *codex) follow(p obj, box any, boxes string) string {
 // promptOf is the text of a prompt.
 func promptOf(p obj) string {
 	in, _ := p["input"].([]any)
-	var out []string
-	for _, x := range in {
-		text, _ := x.(obj)["text"].(string)
-		out = append(out, text)
-	}
-	return strings.Join(out, "\n\n")
+	return together(in)
 }
 
 // codexTurn is one turn, of the conversation or of a helper.
@@ -266,7 +276,7 @@ func (t *codexTurn) ask(method string, p obj) obj {
 	select {
 	case raw := <-ch:
 		t.tell("serverRequest/resolved", obj{"requestId": id})
-		a := obj{} // stays empty when harness answered with an error
+		a := obj{} // stays empty when Border-line answered with an error
 		_ = json.Unmarshal(raw, &a)
 		return a
 	case <-t.stop:
@@ -409,6 +419,7 @@ func (t *codexTurn) play(p string) (status string, e any) {
 			t.say("Okay, I did not run it.")
 			break
 		}
+		ran(rest)
 		t.tell("item/commandExecution/outputDelta", obj{"itemId": i["id"], "delta": "ran: " + rest + "\n"})
 		i["status"], i["aggregatedOutput"], i["exitCode"] = "completed", "ran: "+rest+"\nok\n", 0
 		t.item("completed", i)
@@ -436,7 +447,7 @@ func (t *codexTurn) play(p string) (status string, e any) {
 		}
 		t.say("The shell is closed.")
 	case "edit":
-		yes, stopped := t.edit("ChatGPT")
+		yes, stopped := t.edit("Codex")
 		switch {
 		case stopped:
 			return "interrupted", nil
@@ -447,8 +458,8 @@ func (t *codexTurn) play(p string) (status string, e any) {
 		}
 	case "write":
 		// The real tool would ask. Tests use this to get a changed file.
-		_ = os.WriteFile(rest, []byte("made by ChatGPT\n"), 0o644)
-		t.step(obj{"id": "chg-" + t.id, "type": "fileChange", "status": "completed", "changes": []obj{{"path": rest, "kind": obj{"type": "add"}, "diff": "made by ChatGPT\n"}}})
+		_ = os.WriteFile(rest, []byte("made by Codex\n"), 0o644)
+		t.step(obj{"id": "chg-" + t.id, "type": "fileChange", "status": "completed", "changes": []obj{{"path": rest, "kind": obj{"type": "add"}, "diff": "made by Codex\n"}}})
 		t.say("I wrote " + rest + ".")
 	case "tool":
 		values := obj{"title": "Fix the login", "urgent": true}
@@ -505,12 +516,12 @@ func (t *codexTurn) play(p string) (status string, e any) {
 		name, args, _ := strings.Cut(rest, " ")
 		in := obj{}
 		if json.Unmarshal([]byte(args), &in) != nil || !slices.ContainsFunc(t.tools, func(x any) bool { return x.(obj)["name"] == name }) {
-			t.say("harness said: there are no such tools")
+			t.say("Border-line said: there are no such tools")
 			break
 		}
-		i := obj{"id": "call-" + t.id, "type": "dynamicToolCall", "namespace": "harness", "tool": name, "arguments": in, "status": "inProgress", "contentItems": nil, "success": nil}
+		i := obj{"id": "call-" + t.id, "type": "dynamicToolCall", "namespace": "borderline", "tool": name, "arguments": in, "status": "inProgress", "contentItems": nil, "success": nil}
 		t.item("started", i)
-		a := t.ask("item/tool/call", obj{"callId": i["id"], "namespace": "harness", "tool": name, "arguments": in})
+		a := t.ask("item/tool/call", obj{"callId": i["id"], "namespace": "borderline", "tool": name, "arguments": in})
 		if a == nil {
 			i["status"], i["success"], i["contentItems"] = "failed", false, []obj{}
 			t.item("completed", i)
@@ -526,7 +537,7 @@ func (t *codexTurn) play(p string) (status string, e any) {
 		for _, x := range a["contentItems"].([]any) {
 			said += fmt.Sprint(x.(obj)["text"])
 		}
-		t.say("harness said: " + said)
+		t.say("Border-line said: " + said)
 	case "slow":
 		return t.onAndOn(p)
 	case "serve", "build", "sudden":
@@ -559,6 +570,8 @@ func (t *codexTurn) play(p string) (status string, e any) {
 		t.say("I still know what matters.")
 	case "evil":
 		t.say(evil)
+	case "flood":
+		t.say(strings.Repeat("word ", 3000))
 	case "crash":
 		t.say("Oh no.")
 		fmt.Fprintln(os.Stderr, "fatal: the stand-in crashed on purpose")

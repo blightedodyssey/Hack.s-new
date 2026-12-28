@@ -38,7 +38,14 @@ func (a *App) render() tea.View {
 	switch {
 	case a.w == 0:
 	case a.lay.small:
-		c.Text(1, 0, a.w-2, "Make this window larger", canvas.Style{Fg: t.Accent, Bold: true})
+		say := canvas.Line{{Text: "Make this window larger. Until then, keys, pastes and clicks do nothing, but Ctrl+C twice quits.", Style: canvas.Style{Fg: t.Accent, Bold: true}}}
+		rows := wrap(say, a.w-2, 0)
+		if a.flashText != "" { // what the next Ctrl+C would do comes first
+			rows = append(wrap(canvas.Line{{Text: a.flashText, Style: canvas.Style{Fg: t.Warn}}}, a.w-2, 0), rows...)
+		}
+		for y, l := range rows {
+			c.Line(1, y, a.w-2, l)
+		}
 	default:
 		a.drawHeader(c)
 		for _, p := range a.panes {
@@ -91,13 +98,13 @@ func (a *App) windowTitle() string {
 
 func (a *App) drawHeader(c *canvas.Canvas) {
 	t, r := a.theme, a.lay.header
-	bold := canvas.Style{Fg: t.Text, Bold: true}
+	name := canvas.Style{Fg: t.Accent, Bold: true}
 	muted := canvas.Style{Fg: t.Muted}
 	where := a.where()
 	if !a.lay.big {
 		x := r.X + 1
-		x += c.Text(x, r.Y, r.W, theme.ClayPotSmall+" ", canvas.Style{Fg: t.Accent})
-		x += c.Text(x, r.Y, r.W, brand.Title+"  ", bold)
+		x += c.Text(x, r.Y, r.W, theme.BorderPostSmall+" ", canvas.Style{Fg: t.Accent})
+		x += c.Text(x, r.Y, r.W, brand.Title+"  ", name)
 		end := r.X + r.W
 		if a.orch != nil {
 			s, loud := a.tally()
@@ -115,7 +122,7 @@ func (a *App) drawHeader(c *canvas.Canvas) {
 	}
 	t.Mascot.Draw(c, r.X+2, r.Y+1, t.Bg, a.blink())
 	x, w := r.X+theme.MascotW+6, r.W-theme.MascotW-6
-	c.Text(x, r.Y+2, w, brand.Title, bold)
+	c.Text(x, r.Y+2, w, brand.Title, name)
 	line := greeting(time.Now()) + "."
 	if where != "" {
 		line += " " + where
@@ -196,14 +203,20 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 	if loud {
 		st = canvas.Style{Fg: p.colors.warn, Bold: true}
 	}
-	name, n := k.Glyph+" "+k.Name, canvas.Width(status)
+	name := k.Glyph + " " + k.Name
 	if p.role == worker { // the title of a thread can be long, and what it does matters more
-		name = canvas.Truncate(name, max(12, title.W-n-2))
+		name = canvas.Truncate(name, max(12, title.W-canvas.Width(status)-2))
 	}
 	odd := canvas.Style{Fg: p.colors.warn}
-	if w := c.Text(title.X, title.Y, title.W, name, canvas.Style{Fg: k.Accent, Bold: true}); w+n+2 <= title.W {
-		c.Text(title.X+title.W-n, title.Y, n, status, st)
-		if at := a.goKey(a.in(p.slot)[0]); at != "" && w+n+10 <= title.W && len(a.panes) > 1 {
+	w := c.Text(title.X, title.Y, title.W, name, canvas.Style{Fg: k.Accent, Bold: true})
+	_, short, _ := strings.Cut(status, " · ") // the first part is only that it is ready
+	for _, s := range []string{status, short} {
+		n := canvas.Width(s)
+		if w+n+2 > title.W {
+			continue
+		}
+		c.Text(title.X+title.W-n, title.Y, n, s, st)
+		if at := a.goKey(a.in(a.slot(p))[0]); at != "" && w+n+10 <= title.W && len(a.panes) > 1 {
 			w += 2 + c.Text(title.X+w+2, title.Y, 5, "Alt+"+at, muted)
 		}
 		free, strange := title.W-w-n-4, p.odd() != "" && p.usable()
@@ -214,6 +227,7 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 			}
 			c.Text(title.X+w+2, title.Y, free, canvas.Truncate(a.subtitle(p), free), st)
 		}
+		break
 	}
 	for _, x := range in.links {
 		c.Line(x.r.X, x.r.Y, x.r.W, x.l)
@@ -448,8 +462,11 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 		}
 	case waiting:
 		head, text = "Making a copy of the project", "Each agent gets its own, so they can't overwrite each other."
+		if p.decides.open() {
+			head, text = "The settings of its tools have changed", "Answer the question about that first."
+		}
 	case held:
-		head, enter = "Not started yet", "Enter starts it anyway"
+		head, enter = "Not started yet", "Enter tries again and asks first"
 	case starting:
 		if time.Since(p.since) < 15*time.Second {
 			return nil
@@ -517,6 +534,14 @@ func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 	default:
 		own := canvas.Line{{Text: "its own CLI", Style: muted}}
 		short := own
+		if p.Asks != "" {
+			st := muted
+			if p.Unasked {
+				st = auto
+			}
+			short = canvas.Line{{Text: p.Asks, Style: st}}
+			own = append(own, canvas.Span{Text: " · ", Style: muted}, short[0])
+		}
 		if p.mode == provider.Auto && p.Start != nil {
 			// What the person changed in there since, nobody here knows.
 			short = canvas.Line{{Text: "started in auto", Style: auto}}
@@ -530,6 +555,9 @@ func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 				slices.Concat(own, dot, canvas.Line{{Text: plural(p.files, "file") + " to keep", Style: canvas.Style{Fg: p.look.Text}}}))
 		}
 		views = append(views, own, short)
+	}
+	if a.trust.Limited {
+		views = slices.Insert(views, 0, slices.Concat(views[0], canvas.Line{{Text: " · without the project's programs", Style: muted}}))
 	}
 	view, use := views[len(views)-1], canvas.Line(nil)
 fit:
@@ -688,6 +716,9 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 		}
 	case k != nil && k.question != nil:
 		label, hint = "Answer", "A number from above, or your own words"
+		if len(k.now().Options) == 0 {
+			hint = "Type your answer here"
+		}
 	case k != nil:
 		hint = "y or n and Enter, or a message for later"
 	case !p.usable() && p.state != idle:
@@ -705,7 +736,7 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 	w := r.W - 4 - n
 	y := r.Y + 1
 	if p.gift != nil && !a.all {
-		c.Text(x+n, y, w, canvas.Truncate("⤷ "+p.gift.label+"  (Backspace removes it)", w), canvas.Style{Fg: a.panes[p.gift.from].look.Accent})
+		c.Text(x+n, y, w, canvas.Truncate("⤷ "+p.gift.label+"  (Backspace removes it)", w), canvas.Style{Fg: cmp.Or(p.gift.from, p).look.Accent})
 		y++
 	}
 	rows, cx, cy := a.edit.Rows(w)
@@ -811,6 +842,7 @@ func (a *App) leaderKeys() (items [][2]string) {
 	add(p.Start != nil && !p.cli && p.role == member, a.keyFor("view"), "its own CLI")
 	add(p.Start != nil && p.cli, a.keyFor("view"), "built-in view")
 	add(many && p.role != planner, a.keyFor("handoff"), "hand over")
+	add(true, a.keyFor("tool"), "open a tool")
 	add(p.tree != nil, a.keyFor("keep"), "keep changes")
 	add(!p.cli, a.keyFor("model"), "model")
 	add(!p.cli && p.role == member, a.keyFor("mode"), "ask or auto")
@@ -828,7 +860,7 @@ func (a *App) reachHint() string {
 		out = append(out, "Goes to "+and(paneNames(to.sent)))
 	}
 	if len(to.paste) > 0 {
-		out = append(out, "Copied for you to paste into "+and(paneNames(to.paste)))
+		out = append(out, "Copied to paste into "+and(paneNames(to.paste)))
 	}
 	if len(to.not) > 0 {
 		out = append(out, "Not to "+and(paneNames(to.not)))
@@ -850,7 +882,7 @@ func (a *App) strip() []stripEntry {
 		x := a.lay.strip.X
 		first := 0
 		if a.orch != nil {
-			first = a.orch.slot
+			first = a.slot(a.orch)
 		}
 		for n := range a.front {
 			i := (first + n) % len(a.front)

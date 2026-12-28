@@ -12,7 +12,7 @@ import (
 
 func TestEveryAgentIsComplete(t *testing.T) {
 	seen := map[string]bool{}
-	for _, a := range All {
+	for _, a := range Every() {
 		if a.Key == "" || a.Name == "" || a.Command == "" || a.Missing == "" || a.Args == nil {
 			t.Errorf("%q misses something: %+v", a.Key, a)
 		}
@@ -24,10 +24,10 @@ func TestEveryAgentIsComplete(t *testing.T) {
 		}
 		seen[a.Key], seen[a.Command] = true, true
 		if a.Start != nil && (a.Login == nil || a.Status == nil) {
-			t.Errorf("%s has a built-in view, so harness must be able to open its sign-in and check it", a.Name)
+			t.Errorf("%s has a built-in view, so Border-line must be able to open its sign-in and check it", a.Name)
 		}
 		if a.Start != nil && len(a.APIKeys) == 0 {
-			t.Errorf("%s has a built-in view and no APIKeys, so harness can't keep it from billing an API account", a.Name)
+			t.Errorf("%s has a built-in view and no APIKeys, so Border-line can't keep it from billing an API account", a.Name)
 		}
 		if _, ok := theme.Warm().Panes[a.Key]; !ok {
 			t.Errorf("%s has no look of its own in internal/theme", a.Name)
@@ -42,7 +42,7 @@ func TestAntigravityIsNeverDriven(t *testing.T) {
 		t.Fatal("Antigravity is gone")
 	}
 	if a.Start != nil || a.Login != nil || a.Logout != nil || a.Status != nil || a.NewID != nil {
-		t.Error("harness can run Antigravity by itself")
+		t.Error("Border-line can run Antigravity by itself")
 	}
 	for _, used := range []bool{false, true} {
 		for _, m := range []provider.Mode{"", provider.Ask, provider.Auto} {
@@ -119,7 +119,7 @@ func TestNamesOfOthers(t *testing.T) {
 	type names struct{ command, usage, gone string }
 	for key, want := range map[string]names{
 		"claude":      {"claude", "claude", "No conversation found"},
-		"chatgpt":     {"codex", "codex", "No saved session found"},
+		"codex":       {"codex", "codex", "No saved session found"},
 		"antigravity": {"agy", "agy", ""},
 	} {
 		if a, _ := Find(key); a.Command != want.command || a.Usage != want.usage || a.Gone != want.gone {
@@ -138,12 +138,34 @@ func TestSharedServersInTheOwnCLI(t *testing.T) {
 	}
 }
 
+// A tool that finds these believes that one of its own sessions started it.
+func TestATileIsNoSession(t *testing.T) {
+	for _, a := range All {
+		for _, k := range a.Inside {
+			t.Setenv(k, "1")
+		}
+	}
+	t.Setenv("CLAUDECODE", "1") // the best known one
+	env, removed := Env(false)
+	for _, a := range All {
+		for _, k := range append(a.Inside, "CLAUDECODE") {
+			if slices.Contains(env, k+"=1") || slices.Contains(removed, k) {
+				t.Errorf("the tools get %s, or the person is told about it like about a key", k)
+			}
+		}
+	}
+}
+
 func TestNobodyIsBilledBySurprise(t *testing.T) {
 	keys := []string{
 		"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
 		"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+		"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_MANTLE",
+		"ANTHROPIC_PROFILE", "ANTHROPIC_CONFIG_DIR", "ANTHROPIC_FEDERATION_RULE_ID",
 		"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN",
-		"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI",
+		"OPENAI_FEDERATION_RULE_ID", "OPENAI_IDENTITY_TOKEN_FILE", "OPENAI_IDENTITY_TOKEN_SOURCE",
+		"OPENAI_SPIFFE_AUDIENCE", "OPENAI_SPIFFE_ID",
+		"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "AGY_ADC_AUTH",
 	}
 	for _, k := range keys {
 		t.Setenv(k, "secret-value")

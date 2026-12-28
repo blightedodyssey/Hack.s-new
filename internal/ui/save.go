@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"cmp"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +15,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/session"
+	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
@@ -117,40 +120,13 @@ func (a *App) snapshot() *session.Session {
 	x := *a.sess
 	x.Tiles = nil
 	title := ""
-	for _, p := range a.panes {
+	for i, p := range a.everyone() {
 		_ = a.keepID(p)
-		t := session.Tile{Provider: p.Key, View: "built-in", ID: p.id, Model: p.want, Used: p.used, Role: string(p.role), News: p.unheard()}
-		if p.cli {
-			t.View = "cli"
-		}
-		if p.newID && !p.used {
-			t.ID = ""
-		}
-		if at := p.tree; at != nil || p.old != nil {
-			if at == nil {
-				at = p.old
-			}
-			tr := *at
-			t.Tree = &tr
-		}
-		for _, e := range p.log {
-			t.Log = append(t.Log, e.Entry)
+		t := p.saved()
+		t.Aside = i >= len(a.panes)
+		for _, e := range t.Log {
 			if title == "" && e.Kind == "you" {
 				title, _, _ = strings.Cut(e.Text, "\n")
-			}
-		}
-		for _, m := range p.queue {
-			switch {
-			case m.from == nil:
-				t.Waiting = append(t.Waiting, m.text)
-			case !m.task && !m.back && m.others != "":
-				t.News = append(t.News, m.others)
-			}
-		}
-		if th := p.th; th != nil {
-			t.Thread = &session.Thread{ID: th.id, Title: th.title, Task: th.task, By: th.by.tag(), Depth: th.depth, Begun: th.begun, Owes: th.owes(), Stopped: p.rest == stopped}
-			if th.from != nil {
-				t.Thread.From = th.from.tag()
 			}
 		}
 		x.Tiles = append(x.Tiles, t)
@@ -159,6 +135,11 @@ func (a *App) snapshot() *session.Session {
 		x.Tiles = append(x.Tiles, a.ledTiles()...)
 	}
 	x.Tiles = append(x.Tiles, a.others...)
+	x.Closed = maps.Clone(a.closed)
+	x.Draft = ""
+	if !a.edit.secret {
+		x.Draft = a.edit.String()
+	}
 	if len(title) > 120 {
 		title = strings.ToValidUTF8(title[:120], "") + "…"
 	}
@@ -166,11 +147,50 @@ func (a *App) snapshot() *session.Session {
 	return &x
 }
 
+// saved is the tile as the session has it.
+func (p *pane) saved() session.Tile {
+	t := session.Tile{Provider: p.Key, View: "built-in", ID: p.id, Model: p.want, Used: p.used, Role: string(p.role), News: p.unheard()}
+	if p.number > 1 {
+		t.Number = p.number
+	}
+	if p.cli {
+		t.View = "cli"
+	}
+	if p.newID && !p.used {
+		t.ID = ""
+	}
+	if at := cmp.Or(p.tree, p.old); at != nil {
+		tr := *at
+		t.Tree = &tr
+	}
+	for _, e := range p.log {
+		t.Log = append(t.Log, e.Entry)
+	}
+	t.Waiting = append(t.Waiting, p.unsent...)
+	for _, m := range p.queue {
+		switch {
+		case m.from == nil:
+			t.Waiting = append(t.Waiting, m.text)
+		case !m.task && !m.back && m.others != "":
+			t.News = append(t.News, m.others)
+		}
+	}
+	if th := p.th; th != nil {
+		t.Thread = &session.Thread{ID: th.id, Title: th.title, Task: th.task, By: th.by.tag(), Depth: th.depth, Begun: th.begun, Owes: th.owes(), Stopped: p.rest == stopped}
+		if th.from != nil {
+			t.Thread.From = th.from.tag()
+		}
+	}
+	return t
+}
+
 // Close ends every agent, saves the session and removes copies that hold
 // nothing. It returns what the person should know, and must be called after
 // the window has closed, however that happened.
 func (a *App) Close() []string {
 	defer func() { a.held.Release() }()
+	a.refuse() // the messages that wait for the answer go back to the person
+	a.hush()
 	// First of all, in case the rest is interrupted.
 	a.save()
 	for _, p := range a.panes {
@@ -191,8 +211,9 @@ func (a *App) Close() []string {
 	procs.EndSession(x.ID)
 
 	var wg sync.WaitGroup
-	left := make([]string, len(a.panes))
-	for i, p := range a.panes {
+	all := a.everyone()
+	left := make([]string, len(all))
+	for i, p := range all {
 		if p.tree == nil && p.old != nil && p.old.Left() {
 			p.tree = p.old // it was not used, but may hold work
 		}
@@ -203,7 +224,7 @@ func (a *App) Close() []string {
 	wg.Wait()
 	said = append(said, slices.DeleteFunc(left, func(s string) bool { return s == "" })...)
 
-	unused := len(a.others) == 0
+	unused := len(a.others) == 0 && x.Draft == ""
 	var known []worktree.Tree
 	for _, t := range x.Tiles {
 		unused = unused && t.Empty()
@@ -214,11 +235,13 @@ func (a *App) Close() []string {
 	for _, t := range worktree.Strays(config.DataDir(), x.ID, known) {
 		said = append(said, "An agent made a folder itself, beside the copies: "+t.Where())
 	}
+	rubbish := worktree.Rubbish(config.DataDir(), x.ID)
 	if unused && len(said) == 0 {
 		_ = a.saver.wait()
 		_ = x.Delete()
-		return nil
+		return rubbish
 	}
+	said = append(said, rubbish...)
 	a.saver.put(x)
 	if err := a.saver.wait(); err != nil {
 		return append(said, "The session could not be saved: "+err.Error())
@@ -232,6 +255,15 @@ func (a *App) Abandon() {
 	if a.sess != nil {
 		procs.KillSession(a.sess.ID)
 	}
+}
+
+// agreedLate is agree while the window closes.
+func (a *App) agreedLate(dir string, list []toolfiles.File) []string {
+	if len(list) == 0 {
+		return nil
+	}
+	a.takeIn(dir, list, nil)
+	return a.settle(a.remember(session.RememberMore)())
 }
 
 // settle takes in the result of an errand after the window has closed. It
@@ -257,6 +289,7 @@ func (a *App) settle(m tea.Msg) []string {
 		}
 		m.p.tree = &m.kept.Tree
 		m.p.say(a.kept(m))
+		return a.agreedLate(a.dir, m.agreed)
 	case undoneMsg:
 		set(m.spots, m.done.Trees, false)
 		if m.err != nil {
@@ -266,15 +299,33 @@ func (a *App) settle(m tea.Msg) []string {
 		m.p.say(m.said())
 	case freshMsg:
 		m.p.tree = &m.at.tree
-	case giftMsg:
-		m.to.given(m.tree)
-	case placedMsg:
-		m.note.p.given(m.tree)
-		if m.note.text != "" {
-			m.note.p.say(m.note.text)
+	case closedMsg:
+		m.p.moving = false
+		if m.err == nil {
+			a.forget(m.p)
+		} else if !m.quiet {
+			return []string{m.said()}
 		}
+	case placedMsg:
+		m.p.moving = false
+		return a.settle(m.then)
+	case agreedMsg:
+		return append(a.agreedLate(m.dir, m.list), a.settle(m.then)...)
+	case changedMsg:
+		a.takeBack(notGivenMsg{p: m.p, now: m.now, m: m.m})
+	case notGivenMsg:
+		a.onNotGiven(m)
+		if m.err != nil {
+			return []string{m.said()}
+		}
+	case flashMsg:
+		return []string{string(m)}
 	case noteMsg:
-		m.p.say(m.text)
+		if m.bad {
+			m.p.fail(m.text)
+		} else {
+			m.p.say(m.text)
+		}
 	}
 	return nil
 }

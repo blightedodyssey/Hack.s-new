@@ -8,16 +8,21 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 )
 
 // Choices are what the person chose in a window, for the windows after it.
 // They have a file of their own, because the settings file belongs to the
-// person: harness never writes to that. What was chosen last counts, so
+// person: Border-line never writes to that. What was chosen last counts, so
 // choices win over the settings.
 type Choices struct {
-	Orchestrator string `json:"orchestrator,omitempty"`
+	Theme string `json:"theme,omitempty"` // as in Config
+	// Tiles are the tools of the window in which tiles were opened or closed
+	// last. The same one can be there twice.
+	Tiles        []string `json:"tiles,omitempty"`
+	Orchestrator string   `json:"orchestrator,omitempty"`
 	// Models and LeadModels are for each agent by its key, as an agent with a
 	// tile of its own and as the orchestrator.
 	Models     map[string]string `json:"models,omitempty"`
@@ -43,10 +48,19 @@ func choices() (Choices, error) {
 }
 
 // Choose changes the choices. A file that can't be read is replaced, because
-// it holds nothing else.
+// it holds nothing else. What a newer version of Border-line has written there
+// stays.
 func Choose(change func(*Choices)) error {
 	return Locked(func() error {
-		c, _ := choices()
+		c, err := choices()
+		all := map[string]any{}
+		if b, e := os.ReadFile(ChoicesPath()); err == nil && e == nil {
+			_ = json.Unmarshal(b, &all)
+		}
+		for f := range reflect.TypeFor[Choices]().Fields() {
+			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			delete(all, name)
+		}
 		if c.Models == nil {
 			c.Models = map[string]string{}
 		}
@@ -57,7 +71,13 @@ func Choose(change func(*Choices)) error {
 		none := func(_, model string) bool { return model == "" } // then the settings count
 		maps.DeleteFunc(c.Models, none)
 		maps.DeleteFunc(c.LeadModels, none)
-		b, err := json.MarshalIndent(c, "", "  ")
+		b, err := json.Marshal(c)
+		if err == nil {
+			err = json.Unmarshal(b, &all)
+		}
+		if err == nil {
+			b, err = json.MarshalIndent(all, "", "  ")
+		}
 		if err != nil {
 			return err
 		}
@@ -68,10 +88,14 @@ func Choose(change func(*Choices)) error {
 // Chosen puts the choices over the settings. What does not fit the agents of
 // this version is left out, so nothing in that file can keep a window from
 // opening.
-func (c Config) Chosen(rules []Rule) Config {
+func (c Config) Chosen(rules []Rule) (Config, error) {
 	was, err := choices()
-	if err != nil {
-		c.Notices = append(c.Notices, err.Error())
+	if themes[was.Theme] {
+		c.Theme = was.Theme
+	}
+	known := slices.DeleteFunc(was.Tiles, func(key string) bool { _, ok := c.Tools[key]; return !ok })
+	if len(known) > 0 {
+		c.Tiles = known
 	}
 	c.Tools, c.LeadModels = maps.Clone(c.Tools), map[string]string{}
 	for _, r := range rules {
@@ -91,7 +115,7 @@ func (c Config) Chosen(rules []Rule) Config {
 			c.Tools[r.Key] = t
 		}
 	}
-	return c
+	return c, err
 }
 
 // isModel reports whether a tool can get this as the name of a model. It goes

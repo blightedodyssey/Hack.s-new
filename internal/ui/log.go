@@ -72,25 +72,25 @@ func (e *entry) layout(p *pane, w int) []canvas.Line {
 	muted := canvas.Style{Fg: pal.muted}
 	switch e.Kind {
 	case "you":
-		lead("›", canvas.Style{Fg: pal.accent, Bold: true}, plainRows(e.Text, w-2, muted))
+		lead("›", canvas.Style{Fg: pal.accent, Bold: true}, plainRows(textsafe.Typed(e.Text), w-2, muted))
 	case "from":
 		who, what, _ := strings.Cut(e.Text, "\n")
 		lead("⤷", canvas.Style{Fg: pal.accent, Bold: true}, append(plainRows(who, w-2, muted), markdown(what, w-2, pal)...))
 	case "text":
 		lead("●", canvas.Style{Fg: pal.accent}, markdown(e.Text, w-2, pal))
 	case "tool":
-		mark := canvas.Style{Fg: pal.accent}
+		sign, mark := "●", canvas.Style{Fg: pal.accent}
 		switch e.State {
 		case "failed":
-			mark.Fg = pal.bad
+			sign, mark.Fg = "✕", pal.bad
 		case "running":
-			mark.Fg = pal.warn
+			sign, mark.Fg = "○", pal.warn
 		}
-		title := wrap(canvas.Line{{Text: textsafe.Line(e.Text), Style: canvas.Style{Fg: pal.text}}}, w-2, 2)
+		title := wrap(canvas.Line{{Text: textsafe.RevealLine(e.Text), Style: canvas.Style{Fg: pal.text}}}, w-2, 2)
 		if !p.long && len(title) > 2 {
 			title = append(title[:2:2], canvas.Line{{Text: "  …", Style: muted}})
 		}
-		lead("●", mark, title)
+		lead(sign, mark, title)
 		if e.Diff != "" {
 			n := shortDiff
 			if p.long {

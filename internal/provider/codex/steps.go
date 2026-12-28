@@ -4,8 +4,8 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -44,7 +44,7 @@ type item struct {
 			Text string `json:"text"`
 		} `json:"content"`
 	} `json:"result"`
-	Said []struct { // the same for harness's own tools
+	Said []struct { // the same for Border-line's own tools
 		Text string `json:"text"`
 	} `json:"contentItems"`
 	Error struct {
@@ -144,6 +144,8 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 	case "turn/completed":
 		s.mu.Lock()
 		delete(s.turns, v.ThreadID)
+		// A stop can end a step without a word. Only commands go on.
+		maps.DeleteFunc(s.steps, func(_ string, st step) bool { return st.turn == v.Turn.ID && st.command == "" })
 		s.mu.Unlock()
 		if nested { // this conversation's own turn goes on without it
 			s.tell()
@@ -157,7 +159,9 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 				s.p.Emit(provider.SignedOut{Reason: "OpenAI did not accept the sign-in."})
 			}
 		}
-		s.finish(v.Turn.Status == "interrupted", e)
+		if interrupted := v.Turn.Status == "interrupted"; !s.resend(interrupted) {
+			s.finish(interrupted, e)
+		}
 	case "item/started":
 		s.remember(v.Item, v.TurnID)
 		s.tell()
@@ -186,7 +190,7 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 		s.completed(v.Item, v.TurnID, nested)
 		s.tell()
 	case "serverRequest/resolved":
-		if _, ok := s.take(string(v.RequestID)); ok {
+		if _, ok := s.take(string(v.RequestID), true); ok {
 			s.p.Emit(provider.Closed{ID: string(v.RequestID)})
 		}
 	case "account/rateLimits/updated":
@@ -236,7 +240,7 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 	case "turn/plan/updated":
 		var b strings.Builder
 		for _, p := range v.Plan {
-			mark := map[string]string{"completed": "✓", "inProgress": "✶"}[p.Status]
+			mark := map[string]string{"completed": "✓", "inProgress": "▸"}[p.Status]
 			if mark == "" {
 				mark = "○"
 			}
@@ -311,7 +315,20 @@ func (s *Session) remember(it item, turn string) {
 	}
 	s.mu.Lock()
 	s.steps[it.ID] = st
+	var old []string
+	for id, p := range s.pending {
+		if p.method == editAsk && p.itemID == it.ID && (p.about.files != st.files || p.about.diff != st.diff) {
+			old = append(old, id)
+		}
+	}
 	s.mu.Unlock()
+	for _, id := range old {
+		// The person is looking at another change than a yes would make.
+		if s.Approve(id, provider.Deny) == nil {
+			s.p.Emit(provider.Closed{ID: id})
+			s.p.Emit(provider.Notice{Text: "Codex changed an edit while it asked about it, so it was told no."})
+		}
+	}
 }
 
 func (s *Session) completed(it item, turn string, nested bool) {
@@ -450,7 +467,7 @@ func changes(dir string, cs []fileChange, ahead bool) (files, diff string) {
 			ds = append(ds, "@@ "+name)
 		}
 		if ahead && fresh != "" {
-			old, remark := replaced(dir, fresh)
+			old, remark := provider.Replaced(dir, fresh)
 			if remark != "" {
 				fs = append(fs, remark)
 			}
@@ -496,25 +513,6 @@ func marked(mark, text string) []string {
 		lines = append(lines, `\ No newline at end of file`)
 	}
 	return lines
-}
-
-// replaced reads the file that a new one would take the place of, if there is
-// one. Codex calls that a new file and doesn't mention the old one.
-func replaced(dir, file string) (old, remark string) {
-	if !filepath.IsAbs(file) {
-		file = filepath.Join(dir, file)
-	}
-	fi, err := os.Stat(file)
-	if err != nil {
-		return "", ""
-	}
-	remark = "There is already a file with this name. It would be replaced."
-	if fi.Mode().IsRegular() && fi.Size() < 1<<20 {
-		if b, err := os.ReadFile(file); err == nil {
-			return string(b), remark
-		}
-	}
-	return "", remark + " What is in it now can't be shown."
 }
 
 func (s *Session) limits(raw json.RawMessage) {

@@ -11,7 +11,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
-// cutting is where harness is with ending a turn of the orchestrator early, so that
+// cutting is where Border-line is with ending a turn of the orchestrator early, so that
 // what waits for it goes in at once.
 type cutting struct {
 	turn bool // the turn has to end for that, and not because the person stopped it
@@ -19,8 +19,8 @@ type cutting struct {
 	at   time.Time
 }
 
-// patience is how long a tool gets to end a turn before harness asks it again.
-const patience = 5 * time.Second
+// stopWait is how long a tool gets to end a turn before Border-line asks it again.
+const stopWait = 5 * time.Second
 
 type cutMsg struct {
 	p   *pane
@@ -33,12 +33,17 @@ type cutMsg struct {
 // other agent finishes what it is at.
 func (a *App) cutIn(p *pane) tea.Cmd {
 	if p.role != planner || p.state != working || p.sess == nil || !p.stopAt.IsZero() ||
-		p.cut.stop || p.cut.turn && a.clock().Sub(p.cut.at) < patience {
+		p.cut.stop || p.cut.turn && a.clock().Sub(p.cut.at) < stopWait {
 		return nil
 	}
 	p.cut = cutting{turn: true, stop: true, at: a.clock()}
-	s, gen := p.sess, p.gen
-	return func() tea.Msg { return cutMsg{p, gen, s.Interrupt()} }
+	s, gen, now := p.sess, p.gen, p.giving
+	return func() tea.Msg {
+		if now != nil {
+			<-now.ended // a stop that comes first would end nothing
+		}
+		return cutMsg{p, gen, s.Interrupt()}
+	}
 }
 
 // wasCut goes on once the tool has the stop. What is sent earlier could
@@ -57,7 +62,7 @@ func (a *App) wasCut(m cutMsg) tea.Cmd {
 	return a.next(p) // when the turn is over already
 }
 
-// resend puts what the turn that harness ended was about in front of the next
+// resend puts what the turn that Border-line ended was about in front of the next
 // message, and reports whether there was something. Claude Code forgets a prompt
 // that is stopped before it has taken it in, and does not always say so.
 func (p *pane) resend() bool {
@@ -76,7 +81,7 @@ func (p *pane) resend() bool {
 }
 
 // An orchestrator that reads the whole project before it hands out any of the
-// work does the threads' job, and the person waits. So harness lets it look at
+// work does the threads' job, and the person waits. So Border-line lets it look at
 // a few things for a while, and then cuts in.
 const (
 	maxLooks   = 8
@@ -85,7 +90,7 @@ const (
 
 // looks counts what the orchestrator looks at after a message of the person.
 type looks struct {
-	on    bool // harness counts in this turn
+	on    bool // Border-line counts in this turn
 	again bool // it was told already, or its answer was sent back
 	n     int
 	since time.Time // the first one
@@ -115,11 +120,11 @@ func (a *App) looksAt(p *pane) tea.Cmd {
 	if !l.again || len(p.queue) > 0 {
 		p.queue = append(p.queue, message{
 			from: p, back: true, looked: true,
-			shown: "harness cut in:\nIt has only looked at files so far, and has given no work to a thread.",
-			note: a.reminder() + "\n\nharness ended your turn, because you have only looked at files so far. The person waits, and each look uses up your conversation. " +
+			shown: "Border-line cut in:\nIt has only looked at files so far, and has given no work to a thread.",
+			note: a.reminder() + "\n\nBorder-line ended your turn, because you have only looked at files so far. The person waits, and each look uses up your conversation. " +
 				"If they want something done, call start_threads now with what you know. The threads can read the project themselves, so tell them what to find out. " +
 				"If they asked you something, answer now from what you have seen, and say what you did not look at. If they only want a plan or told you to wait, say so in one line and start nothing. If you don't know what they want, ask them in one line.",
-			text: "This is from harness, not from the person. Hand out the work now, or answer.",
+			text: "This is from Border-line, not from the person. Hand out the work now, or answer.",
 		})
 		return a.cutIn(p)
 	}
@@ -131,12 +136,12 @@ func (a *App) looksAt(p *pane) tea.Cmd {
 		if d == provider.Deny {
 			return nil
 		}
-		a.alone = 0
+		a.between = 0
 		return a.pass(p, message{
 			from: p, back: true, looked: true, free: true,
 			shown: "Go on looking.",
 			note:  a.reminder(),
-			text:  "This is from harness: the person lets you go on looking. Do that, and then hand out the work or answer.",
+			text:  "This is from Border-line: the person lets you go on looking. Do that, and then hand out the work or answer.",
 		})
 	}})
 	return a.cutIn(p)

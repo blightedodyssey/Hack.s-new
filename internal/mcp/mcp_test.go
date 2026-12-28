@@ -47,6 +47,7 @@ func TestSaveAndLoad(t *testing.T) {
 	for text, why := range map[string]string{
 		`{"servers":{"a":{"comand":"x"}}}`:                         "unknown field",
 		`{"servers":{"a":{"command":"x"}}} {}`:                     "after its end",
+		"null":                                                     "there is no list in it",
 		`{"servers":{"A b":{"command":"x"}}}`:                      "small letters",
 		`{"servers":{"a":{"command":"x","projects":["../here"]}}}`: "is not a full path",
 		``: "EOF",
@@ -148,7 +149,7 @@ func TestCheck(t *testing.T) {
 			t.Errorf("want %q, got %v", why, err)
 		}
 	}
-	for _, name := range append(taken, "harness", "", "a.b", "a b", "-a", "a-", "A", "a_b", strings.Repeat("a", 32), "a\n") {
+	for _, name := range append(taken, "borderline", "", "a.b", "a b", "-a", "a-", "A", "a_b", strings.Repeat("a", 32), "a\n") {
 		if (Server{Name: name, Command: "x"}).Check() == nil {
 			t.Errorf("%q is taken as a name", name)
 		}

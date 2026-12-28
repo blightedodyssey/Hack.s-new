@@ -16,18 +16,18 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/theme"
 )
 
-// The keys with Alt that harness takes are free everywhere else. The lists are
+// The keys with Alt that Border-line takes are free everywhere else. The lists are
 // from Omarchy 4.6.3 (Hyprland, tmux, Herdr), and from the documentation and the
 // source of the tools on 2026-12-28.
 func TestDirectKeys(t *testing.T) {
 	taken := map[string]string{
-		"Omarchy":         "tab space esc enter up down left right 1 2 3 4 5 6 7 8 9",
-		"the prompt":      "b f left right backspace enter",
-		"Claude Code":     "p o t w y b f d up down",
-		"Codex":           "r , . b f d up down left right enter backspace delete",
-		"Antigravity":     "j s x v [ ] enter", // and m, which it gets
-		"harness itself":  "0",
-		"another of ours": "",
+		"Omarchy":            "tab space esc enter up down left right 1 2 3 4 5 6 7 8 9",
+		"the prompt":         "b f left right backspace enter",
+		"Claude Code":        "p o t w y b f d up down",
+		"Codex":              "r , . b f d up down left right enter backspace delete",
+		"Antigravity":        "j s x v [ ] enter", // and m, which it gets
+		"Border-line itself": "0",
+		"another of ours":    "",
 	}
 	ours := []string{}
 	for k, act := range direct {
@@ -56,16 +56,16 @@ func TestAltGoesThere(t *testing.T) {
 	b := orchestraFor(t, 200, 58)
 	o := b.orch
 	t1 := b.start(o, "Notes", "sonnet")
-	b.shows("t1 Notes  Alt+C", "ChatGPT  Alt+G", "Antigravity  Alt+A", "Orchestrator  Alt+0", "Alt +   K all actions   Q quit")
+	b.shows("t1 Notes  Alt+C", "Codex  Alt+G", "Antigravity  Alt+A", "Orchestrator  Alt+0", "Alt +   K all actions   Q quit")
 	at := func(want *pane, keys ...string) {
 		t.Helper()
 		if b.keys(keys...); b.App.pane() != want {
 			t.Fatalf("%v goes to %s and not to %s", keys, b.App.pane().Name, want.Name)
 		}
 	}
-	at(b.pane("chatgpt"), "alt+g")
+	at(b.pane("codex"), "alt+g")
 	at(b.pane("antigravity"), "alt+a")
-	b.App.front[t1.slot] = t1
+	b.App.front[b.App.slot(t1)] = t1
 	at(t1, "alt+c")
 	at(b.pane("claude"), "alt+c")
 	at(o, "alt+0")
@@ -86,9 +86,9 @@ func TestAltGoesThere(t *testing.T) {
 	b.keys("esc", "alt+0", "alt+m")
 	b.shows("Who leads, and on which model?")
 	b.keys("esc", "alt+g", "alt+m")
-	b.shows("Model for ChatGPT")
+	b.shows("Model for Codex")
 	b.keys("esc", "alt+q")
-	b.shows("Quit now?", "Claude t1 waits for your answer.")
+	b.shows("Quit now?", "Claude Code t1 waits for your answer.")
 	if s := b.told(o) + b.edit.String(); strings.Contains(s, "send") {
 		t.Errorf("a key was typed somewhere: %q", s)
 	}
@@ -99,7 +99,7 @@ func TestTheListOfActions(t *testing.T) {
 	b := orchestraFor(t, 200, 58)
 	b.goTo(b.pane("claude"))
 	b.keys("alt+k")
-	b.shows("What do you want to do?", "Go to the next one that needs you", "Alt+N", "Go to ChatGPT", "Alt+G", "Stop what Claude is doing", "Ctrl+] s", "Put the changes of Claude into your folder")
+	b.shows("What do you want to do?", "Go to the next one that needs you", "Alt+N", "Go to Codex", "Alt+G", "Stop what Claude Code is doing", "Ctrl+] s", "Put the changes of Claude Code into your folder")
 	find := func(text, first string) {
 		t.Helper()
 		for !b.dialog.text.Empty() {
@@ -111,16 +111,16 @@ func TestTheListOfActions(t *testing.T) {
 		}
 	}
 	find("swap", "Choose who orchestrates")
-	find("save", "Put the changes of Claude")
-	find("stop", "Stop what Claude is doing") // and only then what stops all
+	find("save", "Put the changes of Claude Code")
+	find("stop", "Stop what Claude Code is doing") // and only then what stops all
 	find("stop all", "Stop the orchestrator and all threads")
 	find("model", "Choose who orchestrates")
 	b.keys("enter")
 	b.shows("Who leads, and on which model?")
 	b.keys("esc", "alt+k")
-	find("chatgpt", "Go to ChatGPT")
+	find("codex", "Go to Codex")
 	b.keys("enter")
-	if b.App.pane().Key != "chatgpt" {
+	if b.App.pane().Key != "codex" {
 		t.Errorf("it goes to %s", b.App.pane().Name)
 	}
 	b.keys("alt+k", "alt+0") // the keys that the list shows work in it
@@ -201,7 +201,7 @@ func TestSafeToClose(t *testing.T) {
 	b.shows("1 not done, don't close yet")
 	b.goTo(o)
 	b.keys("alt+q")
-	b.shows("Quit now?", "Claude t1 is still working.")
+	b.shows("Quit now?", "Claude Code t1 is still working.")
 	b.keys("esc")
 	b.say(t1, provider.TextDone{ID: "1", Text: "Done."}, provider.TurnEnded{})
 	b.shows("1 not done, don't close yet") // the orchestrator reads the report
@@ -220,8 +220,8 @@ func TestSafeToClose(t *testing.T) {
 	b.shows("t5 “More” has not reported back.")
 }
 
-// harness only says that it's safe when it knows. A tool's own CLI can work, or
-// wait for a yes, without a word to harness.
+// Border-line only says that it's safe when it knows. A tool's own CLI can work, or
+// wait for a yes, without a word to Border-line.
 func TestNotSafeToClose(t *testing.T) {
 	const safe = "safe to close"
 	begin := func() *orchestra {
@@ -249,14 +249,14 @@ func TestNotSafeToClose(t *testing.T) {
 	b.shows(safe) // only in an earlier window
 	c.lastKey = time.Now()
 	b.do(tickMsg{})
-	b.shows("look at Claude before you close")
+	b.shows("look at Claude Code before you close")
 	if !quits(b) {
 		t.Error("quitting asks each time")
 	}
-	b.pane("chatgpt").state = working
+	b.pane("codex").state = working
 	b.askQuit()
-	b.shows("ChatGPT is still working.", "harness can't see if Claude is done in its own CLI.")
-	b.dialog, b.pane("chatgpt").state = nil, ready
+	b.shows("Codex is still working.", "Border-line can't see if Claude Code is done in its own CLI.")
+	b.dialog, b.pane("codex").state = nil, ready
 	for state, want := range map[string]string{term.Done: safe, term.Working: "1 not done, don't close yet"} {
 		c.report = term.Status{State: state, Turn: state == term.Working}
 		b.do(tickMsg{})

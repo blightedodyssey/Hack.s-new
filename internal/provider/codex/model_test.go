@@ -1,6 +1,8 @@
 package codex
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -63,13 +66,19 @@ func model(w http.ResponseWriter, r *http.Request) {
 				Text   string `json:"text"`
 				Hidden string `json:"encrypted_content"` // how a helper gets its task
 			} `json:"content"`
+			Output any `json:"output"`
 		}
 		_ = json.Unmarshal(in, &x)
 		if strings.HasSuffix(x.Type, "_output") {
 			at++
 		}
+		goal, _ := x.Output.(string) // Codex gives a goal as if the model had asked for it
+		texts := []string{goal}
 		for _, c := range x.Content {
-			if m := planned.FindStringSubmatch(c.Text + c.Hidden); m != nil {
+			texts = append(texts, c.Text+c.Hidden)
+		}
+		for _, text := range texts {
+			if m := planned.FindStringSubmatch(text); m != nil {
 				var p []say
 				if json.Unmarshal([]byte(m[1]), &p) == nil {
 					steps, at = p, 0
@@ -120,18 +129,19 @@ func model(w http.ResponseWriter, r *http.Request) {
 }
 
 // real starts the installed Codex with a home of its own, the model above
-// and nothing from this computer's own settings or accounts.
-func real(t *testing.T, o provider.Options) run {
+// and nothing from this computer's own settings or accounts. settings are more
+// lines for its config.
+func real(t *testing.T, o provider.Options, settings ...string) run {
 	t.Helper()
-	return realIn(t, t.TempDir(), o)
+	return realIn(t, t.TempDir(), o, settings...)
 }
 
 // realIn does it in a home folder that can have settings of the person.
-func realIn(t *testing.T, home string, o provider.Options) run {
+func realIn(t *testing.T, home string, o provider.Options, settings ...string) run {
 	t.Helper()
-	tools := os.Getenv("HARNESS_REAL_TOOLS")
+	tools := os.Getenv("BORDERLINE_REAL_TOOLS")
 	if tools == "" {
-		t.Skip("set HARNESS_REAL_TOOLS to test against the real tools")
+		t.Skip("set BORDERLINE_REAL_TOOLS to test against the real tools")
 	}
 	o.Command = "codex"
 	if tools != "PATH" {
@@ -140,7 +150,15 @@ func realIn(t *testing.T, home string, o provider.Options) run {
 	if _, err := exec.LookPath(o.Command); err != nil {
 		t.Skip("codex is not installed")
 	}
-	srv := httptest.NewServer(http.HandlerFunc(model))
+	r := run{dir: cmp.Or(o.Dir, t.TempDir()), heard: &atomic.Value{}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodPost {
+			b, _ := io.ReadAll(req.Body)
+			r.heard.Store(string(b))
+			req.Body = io.NopCloser(bytes.NewReader(b))
+		}
+		model(w, req)
+	}))
 	t.Cleanup(srv.Close)
 	theirs, _ := os.ReadFile(filepath.Join(home, "theirs.toml"))
 	config := `model = "gpt-5.5"
@@ -155,11 +173,10 @@ stream_max_retries = 1
 enabled = false
 [features]
 plugins = false
-` + string(theirs)
+` + string(theirs) + strings.Join(settings, "\n")
 	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r := run{dir: t.TempDir()}
 	o.Dir = r.dir
 	o.Env = append([]string{"HOME=" + home, "CODEX_HOME=" + home, "PATH=" + os.Getenv("PATH"), "TMPDIR=" + t.TempDir(), "LANG=C.UTF-8"}, o.Env...)
 	s, err := Start(o)

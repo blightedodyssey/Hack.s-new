@@ -9,7 +9,7 @@ import (
 
 const announced = "I'll start two threads now."
 
-// ask lets the person write to the orchestrator, and reports how often harness
+// ask lets the person write to the orchestrator, and reports how often Border-line
 // has sent its answer back since.
 func (b *orchestra) ask(text string) (back func() int) {
 	b.Helper()
@@ -30,8 +30,8 @@ func TestAnEmptyPromise(t *testing.T) {
 	if back() != 1 || o.state != working {
 		t.Fatalf("sent back %d times:\n%s", back(), b.told(o))
 	}
-	b.reads("harness sent this back:", "The answer above announces work, but no thread was started.")
-	has(t, b.told(o), "Your last answer announces work", "- ChatGPT: ready for threads", "This is from harness, not from the person.")
+	b.reads("Border-line sent this back:", "The answer above announces work, but no thread was started.")
+	has(t, b.told(o), "Your last answer announces work", "- Codex: ready for threads", "This is from Border-line, not from the person.")
 	b.turn(o, "Yes! "+announced)
 	b.reads("Send the orchestrator back once more?", "It announced work again, but started no thread.", "Alt+M shows the model")
 	if back() != 1 || o.state != ready {
@@ -55,7 +55,7 @@ func TestAnEmptyPromise(t *testing.T) {
 	b.turn(o, "You only wanted a plan, so I started nothing.")
 	b.reads("No thread was started.")
 	if len(o.asks) != 0 || o.state != ready {
-		t.Error("harness asked although it explained itself")
+		t.Error("Border-line asked although it explained itself")
 	}
 }
 
@@ -77,7 +77,7 @@ func TestAPromiseThatIsKept(t *testing.T) {
 		t.Fatal("it was sent back for what it does later")
 	}
 	b.turn(t1, "Done.")
-	b.turn(o, "t1 is done. I'll have ChatGPT review it.")
+	b.turn(o, "t1 is done. I'll have Codex review it.")
 	if back() != 1 {
 		t.Fatal("an empty promise after a report went unnoticed")
 	}
@@ -115,7 +115,7 @@ func TestAPromiseThatIsKept(t *testing.T) {
 	}
 }
 
-// Where the person has the next word, harness keeps out of it.
+// Where the person has the next word, Border-line keeps out of it.
 func TestNotSentBack(t *testing.T) {
 	b := orchestraFor(t, 200, 58)
 	o := b.orch
@@ -151,7 +151,7 @@ func TestNotSentBack(t *testing.T) {
 	}
 }
 
-// Once there is something newer, harness leaves the earlier answer alone.
+// Once there is something newer, Border-line leaves the earlier answer alone.
 func TestAnOlderAnswer(t *testing.T) {
 	twice := func(b *orchestra) {
 		b.turn(b.orch, announced)
@@ -236,7 +236,7 @@ func TestAnOlderAnswer(t *testing.T) {
 			b.turn(b.orch, "Started.")
 			b.ask("And the docs?")
 			b.turn(b.orch, announced)
-			b.alone = maxAlone
+			b.between = maxAlone
 			b.turn(t1, "Done.")
 			b.turn(b.orch, announced)
 			b.reads("Let the agents go on by themselves?")
@@ -253,7 +253,7 @@ func TestAnOlderAnswer(t *testing.T) {
 			b.turn(b.orch, "I started t1 for this, and it worked.")
 		}, 0},
 		"the limit": {func(b *orchestra) {
-			b.alone = maxAlone
+			b.between = maxAlone
 			b.turn(b.orch, announced)
 			writes(b, "Something else")
 			b.turn(b.orch, "Fine.")
@@ -361,7 +361,7 @@ func (b *orchestra) turnEnds(p *pane, e provider.TurnEnded) {
 // A question whether to start only delays the card that asks the same. But
 // when no card would come, it is the only question there is.
 func TestAskingWhetherToStart(t *testing.T) {
-	const ask = "Thread 1: the notes, on Haiku\nThread 2: the docs, on ChatGPT\n\nStart when?"
+	const ask = "Thread 1: the notes, on Haiku\nThread 2: the docs, on Codex\n\nStart when?"
 	b := orchestraFor(t, 200, 58)
 	back := b.ask("Improve the notes")
 	b.turn(b.orch, ask)
@@ -373,7 +373,7 @@ func TestAskingWhetherToStart(t *testing.T) {
 	back = b.ask("Improve the notes")
 	b.turn(b.orch, ask)
 	if back() != 0 {
-		t.Error("harness answered a question that is the person's")
+		t.Error("Border-line answered a question that is the person's")
 	}
 }
 
@@ -383,7 +383,7 @@ func TestSendingBackHasTheSameLimit(t *testing.T) {
 	b := orchestraFor(t, 200, 58)
 	o := b.orch
 	back := b.ask("Improve the notes")
-	b.alone = maxAlone
+	b.between = maxAlone
 	b.turn(o, announced)
 	b.reads("Let the agents go on by themselves?")
 	if back() != 0 {

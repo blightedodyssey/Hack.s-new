@@ -25,7 +25,7 @@ func touch(t *testing.T, dir string) {
 
 // The settings of a project can name a program that is itself in the project.
 // In a copy that is the agent's version, and it must never run: not when
-// harness looks at the copy, and not on the way into the person's folder.
+// Border-line looks at the copy, and not on the way into the person's folder.
 func TestProgramsOfTheAgentDoNotRun(t *testing.T) {
 	t.Parallel()
 	root := project(t, "tools/run.sh", "cat\n", "z.up", "one\ntwo\n",
@@ -42,7 +42,7 @@ func TestProgramsOfTheAgentDoNotRun(t *testing.T) {
 		run(t, root, "config", kv[0], kv[1])
 	}
 	put(t, root, "a.eq", "one\n")
-	tr, other := create(t, root, "claude"), create(t, root, "chatgpt")
+	tr, other := create(t, root, "claude"), create(t, root, "codex")
 	mark := filepath.Join(t.TempDir(), "ran")
 	bad := "echo \"$PWD\" >> '" + mark + "'; cat\n"
 	put(t, tr.Path, "tools/run.sh", bad)
@@ -73,6 +73,21 @@ func TestProgramsOfTheAgentDoNotRun(t *testing.T) {
 		if get(t, to, "z.up") != "one\n2\n" || get(t, to, "tools/run.sh") != bad {
 			t.Errorf("the change did not arrive in %s", to)
 		}
+	}
+	// Making the copy again when nothing but its branch is left.
+	commitAll(t, tr.Path)
+	_ = os.RemoveAll(tr.Path)
+	run(t, root, "worktree", "prune")
+	_ = os.Remove(mark) // the agent's own git runs it
+	if err := tr.Again(); err != nil {
+		t.Fatal(err)
+	}
+	touch(t, tr.Path)
+	if now := changes(t, tr); list(now.Files) != list(c.Files) {
+		t.Errorf("made again, the copy has %v, not %v", now.Files, c.Files)
+	}
+	if ran := get(t, "/", mark); ran != "" {
+		t.Errorf("while the copy was made again, the agent's program ran in %s", ran)
 	}
 }
 
@@ -161,11 +176,36 @@ func TestKeepAgainWithAFilter(t *testing.T) {
 	}
 }
 
+// The agent's own git uses the filters. One can leave out a part of a file, and
+// after git add only the file itself has that.
+func TestWhatAFilterLeavesOutIsWork(t *testing.T) {
+	t.Parallel()
+	root := project(t, "a.nb", "code\n", ".gitattributes", "*.nb filter=strip\n")
+	run(t, root, "config", "filter.strip.clean", "sed /^OUTPUT/d")
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "a.nb", "code\nOUTPUT hours of computing\n")
+	// git reads a file again that was only just written. And 0 is what a file
+	// has from an archive without times.
+	for _, sec := range []int64{0, 1, 1e9} {
+		at := time.Unix(sec, 0)
+		if err := os.Chtimes(filepath.Join(tr.Path, "a.nb"), at, at); err != nil {
+			t.Fatal(err)
+		}
+		run(t, tr.Path, "add", "-A")
+		if w, err := tr.Waiting(); err != nil || list(w) != "M a.nb" {
+			t.Errorf("%d: %v, %v", sec, w, err)
+		}
+		if l := tr.Loss(); list(l.Files) != "M a.nb" {
+			t.Errorf("%d: %v", sec, l)
+		}
+	}
+}
+
 // git-lfs stays on. Both ways of starting it that it sets up itself work, and
 // a copy has the real files.
 func TestLargeFiles(t *testing.T) {
 	bin := t.TempDir()
-	put(t, bin, "git-lfs", "#!/bin/sh\nHARNESS_TEST_LFS='"+t.TempDir()+"' exec '"+os.Args[0]+"' \"$@\"\n")
+	put(t, bin, "git-lfs", "#!/bin/sh\nBORDERLINE_TEST_LFS='"+t.TempDir()+"' exec '"+os.Args[0]+"' \"$@\"\n")
 	_ = os.Chmod(filepath.Join(bin, "git-lfs"), 0o755)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	for _, long := range []bool{false, true} {

@@ -9,11 +9,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
 func TestMain(m *testing.M) {
-	if store := os.Getenv("HARNESS_TEST_LFS"); store != "" {
+	if store := os.Getenv("BORDERLINE_TEST_LFS"); store != "" {
 		lfs(store, os.Args[1:])
 		return
 	}
@@ -21,6 +22,7 @@ func TestMain(m *testing.M) {
 	os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	os.Unsetenv("GIT_CONFIG_COUNT")
+	syscall.Umask(0o022)
 	tmp, err := os.MkdirTemp("", "worktree-test-*")
 	if err != nil {
 		panic(err)
@@ -86,6 +88,15 @@ func project(t *testing.T, files ...string) string {
 	return dir
 }
 
+// second makes another folder for a project, with a .git that is a file.
+func second(t *testing.T, root string) string {
+	t.Helper()
+	above, _ := filepath.EvalSymlinks(t.TempDir())
+	dir := filepath.Join(above, "second")
+	run(t, root, "worktree", "add", "-q", "--detach", dir)
+	return dir
+}
+
 func commitAll(t *testing.T, dir string) {
 	t.Helper()
 	run(t, dir, "add", "-A")
@@ -93,6 +104,14 @@ func commitAll(t *testing.T, dir string) {
 }
 
 const session = "20261227-120000-abcd"
+
+// all lets a whole change go into a copy.
+func all(Change) error { return nil }
+
+// Create makes a copy of the project for one agent.
+func Create(root, base, data, session, name string) (Tree, error) {
+	return Planned(root, base, data, session, name).Create()
+}
 
 func create(t *testing.T, root, name string) Tree {
 	t.Helper()
@@ -128,7 +147,7 @@ func keep(t *testing.T, tr Tree) Tree {
 
 func keepThis(t *testing.T, tr Tree, c Change) Tree {
 	t.Helper()
-	k, err := tr.Keep(c)
+	k, err := tr.Keep(c, all)
 	if err != nil || k.After != nil {
 		t.Fatal(err, k.After)
 	}
@@ -201,10 +220,10 @@ func state(t *testing.T, dir string) string {
 // clean makes sure that no keep left anything behind.
 func clean(t *testing.T, root string) {
 	t.Helper()
-	if out := run(t, root, "for-each-ref", "refs/harness/before-keep"); out != "" {
+	if out := run(t, root, "for-each-ref", "refs/borderline/before-keep"); out != "" {
 		t.Errorf("left behind: %s", out)
 	}
-	for _, dir := range []string{filepath.Join(root, ".git"), filepath.Dir(root)} {
+	for _, dir := range []string{strings.TrimSpace(run(t, root, "rev-parse", "--absolute-git-dir")), filepath.Dir(root)} {
 		if left, _ := filepath.Glob(filepath.Join(dir, stagePrefix+"*")); len(left) > 0 {
 			t.Errorf("left behind: %v", left)
 		}

@@ -77,7 +77,7 @@ func orchestraWith(t *testing.T, w, h int, s *session.Session, dir string, tiles
 	b.bench = &bench{T: t, App: a, time: time.Now()}
 	a.clock = func() time.Time { return b.time }
 	a.after = func(time.Duration, func() tea.Msg) tea.Cmd { return nil }
-	if err := session.Trust(dir); err != nil {
+	if err := session.Remember(dir, session.Trust{}); err != nil {
 		t.Fatal(err)
 	}
 	b.do(tea.WindowSizeMsg{Width: w, Height: h})
@@ -161,7 +161,7 @@ func (b *orchestra) say(p *pane, events ...provider.Event) {
 func (b *orchestra) ready(p *pane) {
 	b.Helper()
 	models := claudes
-	if p.Key == "chatgpt" {
+	if p.Key == "codex" {
 		models = gpts
 	}
 	b.say(p, provider.Ready{Models: models, Model: p.want})
@@ -185,7 +185,7 @@ func (b *orchestra) told(p *pane) string {
 	return p.sess.(*puppet).told()
 }
 
-// call uses a tool of harness and returns the answer so far.
+// call uses a tool of Border-line and returns the answer so far.
 func (b *orchestra) call(p *pane, tool, args string) (id string) {
 	b.Helper()
 	b.calls++
@@ -271,10 +271,10 @@ func TestThreadsFromStartToReport(t *testing.T) {
 	b.goTo(o)
 	b.write("Improve the notes")
 	b.keys("enter")
-	has(t, b.told(o), "send From harness", "- ChatGPT: ready for threads, with the model \"chatgpt\"", "- Antigravity: no threads", "call the tool start_threads", "\n\nImprove the notes")
+	has(t, b.told(o), "send From Border-line", "- Codex: ready for threads, with the model \"codex\"", "- Antigravity: no threads", "call the tool start_threads", "\n\nImprove the notes")
 	b.say(o, provider.TurnStarted{})
-	id := b.call(o, "start_threads", `{"threads":[{"title":"Write more notes","task":"Add a line to notes.txt.","model":"sonnet"},{"title":"Check the spelling","task":"Look for mistakes. `+strings.Repeat("Read every sentence. ", 9)+`","model":"chatgpt"}]}`)
-	b.shows("Start 2 threads?", "1. Write more notes", "Claude, sonnet", "Add a line to notes.txt.", "2. Check the spelling", "ChatGPT, its default model", "   Look for mistakes.")
+	id := b.call(o, "start_threads", `{"threads":[{"title":"Write more notes","task":"Add a line to notes.txt.","model":"sonnet"},{"title":"Check the spelling","task":"Look for mistakes. `+strings.Repeat("Read every sentence. ", 9)+`","model":"codex"}]}`)
+	b.shows("Start 2 threads?", "1. Write more notes", "Claude Code, sonnet", "Add a line to notes.txt.", "2. Check the spelling", "Codex, its default model", "   Look for mistakes.")
 	card := textOf(o.asks[0].laid.body)
 	if n := strings.Count(card, "sentence."); n != 9 || regexp.MustCompile(`(?m)^ {0,2}(Read|every|sentence)`).MatchString(card) {
 		t.Errorf("a long task goes on under itself, in whole words:\n%s", card)
@@ -283,7 +283,7 @@ func TestThreadsFromStartToReport(t *testing.T) {
 		t.Fatal("threads began before the person said yes")
 	}
 	b.answer(o, "y")
-	has(t, b.result(o, id), "true", "t1 “Write more notes” on sonnet", "t2 “Check the spelling” on ChatGPT", "End your turn")
+	has(t, b.result(o, id), "true", "t1 “Write more notes” on sonnet", "t2 “Check the spelling” on Codex", "End your turn")
 	t1, t2 := b.pane("t1"), b.pane("t2")
 	for _, x := range []*pane{t1, t2} {
 		opts := b.opts[x.sess.(*puppet)]
@@ -344,7 +344,7 @@ func TestTheStartQuestion(t *testing.T) {
 	// Not when a plan is nearly used up.
 	b.say(b.pane("claude"), provider.Limits{Windows: []provider.Window{{Name: "5h", Used: 0.93}}})
 	b.call(o, "start_threads", one("Even more", "haiku"))
-	b.shows("Claude has used 93% of its 5h limit.")
+	b.shows("Claude Code has used 93% of its 5h limit.")
 	if len(b.workers()) != 2 {
 		t.Fatal("it was not asked about")
 	}
@@ -354,9 +354,9 @@ func TestTheStartQuestion(t *testing.T) {
 		t.Error("the question stayed")
 	}
 	// The yes was only for the orchestrator.
-	b.call(b.pane("chatgpt"), "start_threads", one("From ChatGPT", "sonnet"))
-	if len(b.workers()) != 2 || len(b.pane("chatgpt").asks) != 1 {
-		t.Error("ChatGPT started one without a question")
+	b.call(b.pane("codex"), "start_threads", one("From Codex", "sonnet"))
+	if len(b.workers()) != 2 || len(b.pane("codex").asks) != 1 {
+		t.Error("Codex started one without a question")
 	}
 }
 
@@ -373,7 +373,7 @@ func TestWrongCalls(t *testing.T) {
 		{"start_threads", `[]`, "could not read"},
 		{"start_threads", `{"threads":[{"title":"a","model":"haiku"}]}`, "no task"},
 		{"start_threads", `{"threads":[{"task":"a","model":"haiku"}]}`, "no title"},
-		{"start_threads", one("a", "haiku-2"), `no model called "haiku-2". There are claude, claude-opus-9, sonnet, haiku, chatgpt, gpt-9.1`},
+		{"start_threads", one("a", "haiku-2"), `no model called "haiku-2". There are claude, claude-opus-9, sonnet, haiku, codex, gpt-9.1`},
 		{"start_threads", one("a", ""), "no model called"},
 		{"start_threads", one("a", "gpt"), "could be gpt-9.1 or gpt-9.1-mini"},
 		{"start_threads", one("a", "antigravity"), "never types into its CLI"},
@@ -394,16 +394,16 @@ func TestWrongCalls(t *testing.T) {
 		t.Error("something was started")
 	}
 	for name, want := range map[string]string{
-		"claude": "claude ", "Sonnet": "claude sonnet", "claude-sonnet-9": "claude sonnet", "Claude Sonnet": "claude sonnet", "opus": "claude claude-opus-9",
-		"chatgpt": "chatgpt ", "codex": "chatgpt ", "GPT 9.1": "chatgpt gpt-9.1", "gpt-9.1-mini": "chatgpt gpt-9.1-mini", "mini": "chatgpt gpt-9.1-mini", "claude default": "claude ",
+		"claude": "claude ", "Sonnet": "claude sonnet", "claude-sonnet-9": "claude sonnet", "Claude Sonnet": "claude sonnet", "Claude Code Sonnet": "claude sonnet", "Claude Code": "claude ", "opus": "claude claude-opus-9",
+		"codex": "codex ", "GPT 9.1": "codex gpt-9.1", "gpt-9.1-mini": "codex gpt-9.1-mini", "mini": "codex gpt-9.1-mini", "claude default": "claude ",
 	} {
 		p, model, why := b.whoCan(name)
 		if p == nil || p.Key+" "+model != want {
 			t.Errorf("%q: %v %q %s", name, p, model, why)
 		}
 	}
-	b.pane("chatgpt").state = signedOut
-	if _, _, why := b.whoCan("chatgpt"); !strings.Contains(why, "signed out") {
+	b.pane("codex").state = signedOut
+	if _, _, why := b.whoCan("codex"); !strings.Contains(why, "signed out") {
 		t.Error(why)
 	}
 	// A model can be unknown only because its tool has not told of it.
@@ -418,7 +418,7 @@ func TestWrongCalls(t *testing.T) {
 	}
 	b.orch.models, c.models, c.state = known, known, ready
 	id := b.call(o, "read_thread", `{}`)
-	has(t, b.result(o, id), "no threads yet", "- claude: claude-opus-9 (The best one), sonnet", "- chatgpt: gpt-9.1", "- Antigravity: not for threads", "3 threads work at the same time")
+	has(t, b.result(o, id), "no threads yet", "- claude: claude-opus-9 (The best one), sonnet", "- codex: gpt-9.1", "- Antigravity: not for threads", "3 threads work at the same time")
 }
 
 // Only three work at a time, twelve is the end, and a thread of a thread
@@ -496,8 +496,8 @@ func TestGoOn(t *testing.T) {
 			b.say(o, provider.TurnEnded{})
 		}
 	}
-	if b.alone != maxAlone || len(o.asks) != 1 {
-		t.Fatalf("%d messages without the person", b.alone)
+	if b.between != maxAlone || len(o.asks) != 1 {
+		t.Fatalf("%d messages without the person", b.between)
 	}
 	b.goTo(o)
 	b.shows("Let the agents go on by themselves?", "30 messages")
@@ -515,8 +515,8 @@ func TestGoOn(t *testing.T) {
 	b.write("What now?")
 	b.keys("enter")
 	has(t, b.told(o)[len(b.told(o))-600:], "What happened since your last message", "What now?")
-	if b.alone != 0 {
-		t.Error(b.alone)
+	if b.between != 0 {
+		t.Error(b.between)
 	}
 }
 
@@ -652,10 +652,10 @@ func TestFilesFrom(t *testing.T) {
 	o := b.orch
 	t1 := b.start(o, "Write", "haiku")
 	put(t, filepath.Join(t1.tree.Path, "new.txt"), "hello\n")
-	id := b.call(o, "start_threads", `{"threads":[{"title":"Review","task":"Look at it.","model":"chatgpt","files_from":"t1"}]}`)
+	id := b.call(o, "start_threads", `{"threads":[{"title":"Review","task":"Look at it.","model":"codex","files_from":"t1"}]}`)
 	has(t, b.result(o, id), "t1 “Write” is not done yet")
 	b.turn(t1, "Wrote new.txt.")
-	b.call(o, "start_threads", `{"threads":[{"title":"Review","task":"Look at it.","model":"chatgpt","files_from":"t1"}]}`)
+	b.call(o, "start_threads", `{"threads":[{"title":"Review","task":"Look at it.","model":"codex","files_from":"t1"}]}`)
 	b.shows("Begins with the files of t1")
 	b.answer(o, "y")
 	t2 := b.pane("t2")
@@ -685,7 +685,7 @@ func TestThreadsAreRemembered(t *testing.T) {
 	put(t, filepath.Join(t1.tree.Path, "new.txt"), "hello\n")
 	b.say(o, provider.TurnStarted{})
 	b.turn(t1, "Wrote it.") // the orchestrator is busy and does not get this report any more
-	has(t, strings.Join(b.App.Close(), "\n"), "Claude t1 has 1 changed file")
+	has(t, strings.Join(b.App.Close(), "\n"), "Claude Code t1 has 1 changed file")
 	s, err := session.Load(b.sess.ID)
 	if err != nil {
 		t.Fatal(err)

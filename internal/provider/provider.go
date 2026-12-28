@@ -55,7 +55,9 @@ type Session interface {
 	SetModel(model string) error
 	SetMode(m Mode) error
 	// ID is what the tool needs to resume this conversation, or "" while
-	// there is nothing to resume.
+	// there is nothing to resume. It holds only letters, digits, - and _, and
+	// does not begin with -, because the tool can get it as an argument. A
+	// saved session drops any other, see session.Resumable.
 	ID() string
 	Close()
 }
@@ -68,7 +70,6 @@ type (
 	Ready struct {
 		Models []Model
 		Model  string
-		Plan   string // such as "Max" or "Plus", if the tool says
 		Detour Detour
 	}
 	// SignedOut means the person has to sign in first.
@@ -99,7 +100,7 @@ type (
 		ID, Title string
 		Diff      string // unified-style lines, for file changes
 		Nested    bool   // done by a helper agent
-		Own       string // which of harness's own tools it uses, if it does
+		Own       string // which of Border-line's own tools it uses, if it does
 	}
 	// ToolOutput adds to a step's output.
 	ToolOutput struct{ ID, Delta string }
@@ -122,12 +123,13 @@ type (
 		// do. Then only no is offered.
 		OnlyNo bool
 	}
-	// Question asks the person to choose or to type an answer.
+	// Question asks the person to choose or to type an answer. One without
+	// items gets an empty answer at once.
 	Question struct {
 		ID    string
 		Items []QuestionItem
 	}
-	// Call is the agent using one of harness's own tools. It waits for
+	// Call is the agent using one of Border-line's own tools. It waits for
 	// Session.Result, or until Closed takes it back.
 	Call struct {
 		ID, Tool string
@@ -253,7 +255,8 @@ var ErrStale = errors.New("this question was already answered or withdrawn")
 var ErrSignedOut = errors.New("signed out")
 
 // NoForm is what to say when an MCP server wanted something from the person
-// that harness has no place for: values in a form, or a visit to an address.
+// that Border-line has no place for: values in a form, or a visit to an
+// address.
 func NoForm(server, message, url string) string {
 	what := "asked for details in a form"
 	if url != "" {
@@ -262,13 +265,13 @@ func NoForm(server, message, url string) string {
 	if message != "" {
 		message = " It said: " + message
 	}
-	return "The MCP server " + server + " " + what + "." + message + "\nharness can't do that, so it said no. Switch this tile to its own CLI for it."
+	return "The MCP server " + server + " " + what + "." + message + "\nBorder-line can't do that, so it said no. Switch this tile to its own CLI for it."
 }
 
-// NotShown is what to say when a tool asked for something that harness does
+// NotShown is what to say when a tool asked for something that Border-line does
 // not know.
 func NotShown(tool, what string) string {
-	return tool + " asked for something that harness can't show (" + what + "), so it was told no. Switch this tile to its own CLI for that."
+	return tool + " asked for something that Border-line can't show (" + what + "), so it was told no. Switch this tile to its own CLI for that."
 }
 
 // Options start a session.
@@ -285,7 +288,10 @@ type Options struct {
 	// Servers are the shared MCP servers that are on in this project. The
 	// tool runs them and asks before it uses them.
 	Servers []mcp.Server
-	// Tools are harness's own, for the agent to use besides those it has.
+	// Limited keeps the tool from everything that the project's own files set
+	// up. Otherwise the person has seen it and agreed to it.
+	Limited bool
+	// Tools are Border-line's own, for the agent to use besides those it has.
 	Tools []Tool
 	// Brief is for an agent that only plans. It takes the place of the tool's
 	// own instructions. Such an agent can read files and use Tools. The
@@ -301,7 +307,7 @@ type Options struct {
 	Alone bool
 }
 
-// Tool is something harness does for an agent.
+// Tool is something Border-line does for an agent.
 type Tool struct {
 	Name, About string
 	Schema      json.RawMessage // of the input, as JSON Schema
@@ -321,12 +327,11 @@ func Titled(tools []Tool, name string, args json.RawMessage) string {
 	return ""
 }
 
-// outer describes the terminal harness itself runs in, or an agent it was
-// started from. Neither is true for a tool inside a tile.
+// outer describes the terminal Border-line itself runs in. A tile is another
+// one.
 func outer(k string) bool {
 	switch k {
-	case "TMUX", "TMUX_PANE", "STY", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "WINDOWID", "COLUMNS", "LINES",
-		"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SSE_PORT", "OSC7577_TOKEN":
+	case "TMUX", "TMUX_PANE", "STY", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "WINDOWID", "COLUMNS", "LINES", "OSC7577_TOKEN":
 		return true
 	}
 	for _, p := range []string{"ALACRITTY_", "KITTY_", "GHOSTTY_", "WEZTERM_", "VTE_"} {
@@ -338,15 +343,15 @@ func outer(k string) bool {
 }
 
 // EnvWithout is the environment for an official tool, without the variables
-// named in keys. removed lists those of them that were set, by name only. Use
-// agents.Env, which knows the keys of every agent.
-func EnvWithout(keys []string) (env, removed []string) {
+// named in keys and in others. removed lists the keys that were set, by name
+// only. Use agents.Env, which knows the variables of every agent.
+func EnvWithout(keys, others []string) (env, removed []string) {
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		switch {
 		case slices.Contains(keys, k):
 			removed = append(removed, k)
-		case outer(k), k == "TERM", k == "COLORTERM":
+		case slices.Contains(others, k), outer(k), k == "TERM", k == "COLORTERM":
 		default:
 			env = append(env, kv)
 		}

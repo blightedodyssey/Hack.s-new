@@ -45,7 +45,7 @@ func (r run) read(t *testing.T, name string) string {
 }
 
 // got waits until the stand-in was sent something. It writes that down a
-// moment after harness sent it.
+// moment after Border-line sent it.
 func (r run) got(t *testing.T, text string) {
 	t.Helper()
 	for limit := time.Now().Add(10 * time.Second); !strings.Contains(r.read(t, "claude.in"), text); time.Sleep(5 * time.Millisecond) {
@@ -76,7 +76,7 @@ func last(events []provider.Event) string {
 
 func TestTurn(t *testing.T) {
 	r := open(t, provider.Options{Model: "opus"})
-	if rd := faketest.Next[provider.Ready](t, r); len(rd.Models) != 3 || rd.Plan != "Claude Max" {
+	if rd := faketest.Next[provider.Ready](t, r); len(rd.Models) != 3 {
 		t.Fatalf("ready: %+v", rd)
 	}
 	l := faketest.Next[provider.Limits](t, r)
@@ -118,7 +118,7 @@ func TestQuestion(t *testing.T) {
 	r := open(t, provider.Options{})
 	_ = r.Send("question", "")
 	q := faketest.Next[provider.Question](t, r)
-	if len(q.Items) != 2 || !q.Items[1].Many || q.Items[0].Options[0] != (provider.Option{Label: "Clay", About: "Warm and calm", Preview: "+------+\n| clay |\n+------+"}) {
+	if len(q.Items) != 2 || !q.Items[1].Many || q.Items[0].Options[0] != (provider.Option{Label: "Sand", About: "Warm and calm", Preview: "+------+\n| sand |\n+------+"}) {
 		t.Fatalf("%+v", q)
 	}
 	_ = r.Reply(q.ID, map[string][]string{q.Items[0].ID: {"Mint"}, q.Items[1].ID: {"Header", "Border"}})
@@ -197,8 +197,9 @@ func TestModeThatChangedByItself(t *testing.T) {
 	// the mode that the person chose is not forgotten.
 	r = open(t, provider.Options{})
 	faketest.Next[provider.Limits](t, r) // two requests so far
-	_ = r.Send(status+`"acceptEdits"}`+"\n"+`{"type":"control_response","response":{"subtype":"error","request_id":"harness-3","error":"no"}}`+
+	_ = r.Send(status+`"acceptEdits"}`+"\n"+`{"type":"control_response","response":{"subtype":"error","request_id":"borderline-3","error":"no"}}`+
 		"\n"+`{"type":"system","subtype":"status","permissionMode":"acceptEdits"}`, "")
+
 	ev = until(r, "acceptEdits")
 	if got := modes(ev); !slices.Equal(got, []provider.ModeChanged{{Mode: provider.Auto}, {Mode: provider.Auto, Refused: "no"}, {Mode: provider.Ask}}) {
 		t.Errorf("refused: %+v", got)
@@ -211,17 +212,26 @@ func TestModeThatChangedByItself(t *testing.T) {
 		t.Errorf("planning: %#v", ev)
 	}
 
-	// Asking first is never undone, that would allow more.
-	r = open(t, provider.Options{Mode: provider.Auto})
-	faketest.Next[provider.ModeChanged](t, r)
-	_ = r.Send(status+`"default"}`, "")
-	ev = until(r, "asks first again")
-	if got := modes(ev); !slices.Equal(got, []provider.ModeChanged{{Mode: provider.Ask}}) {
-		t.Errorf("left auto: %+v", got)
+	// Its newer name for the mode that asks is no change either.
+	r = open(t, provider.Options{})
+	_ = r.Send(status+`"manual"}`, "")
+	if ev, _ = r.end(t); len(modes(ev)) != 0 || count[provider.Notice](ev) != 0 {
+		t.Errorf("the same mode with its other name: %#v", ev)
 	}
-	r.end(t)
-	if n := strings.Count(r.read(t, "claude.in"), "set_permission_mode"); n != 1 {
-		t.Errorf("the mode was set %d times", n)
+
+	// Asking first is never undone, that would allow more.
+	for _, name := range []string{"default", "manual"} {
+		r = open(t, provider.Options{Mode: provider.Auto})
+		faketest.Next[provider.ModeChanged](t, r)
+		_ = r.Send(status+`"`+name+`"}`, "")
+		ev = until(r, "asks first again")
+		if got := modes(ev); !slices.Equal(got, []provider.ModeChanged{{Mode: provider.Ask}}) {
+			t.Errorf("left auto for %s: %+v", name, got)
+		}
+		r.end(t)
+		if n := strings.Count(r.read(t, "claude.in"), "set_permission_mode"); n != 1 {
+			t.Errorf("%s: the mode was set %d times", name, n)
+		}
 	}
 }
 
@@ -303,8 +313,8 @@ func TestOddMessages(t *testing.T) {
 	r.got(t, "does not support this request")
 }
 
-// harness has no place for what an MCP server wants from the person, and says
-// so to both.
+// Border-line has no place for what an MCP server wants from the person, and
+// says so to both.
 func TestForms(t *testing.T) {
 	r := open(t, provider.Options{})
 	for prompt, notice := range map[string]string{
@@ -356,10 +366,10 @@ func drained(s provider.Session) chan struct{} {
 }
 
 func TestCLIArgs(t *testing.T) {
-	if a := strings.Join(CLIArgs("abc", "opus", provider.Ask, nil), " "); a != "--permission-mode default --model opus --resume abc" {
+	if a := strings.Join(CLIArgs("abc", "opus", provider.Ask, nil, true), " "); a != `--permission-mode default --model opus --settings={"useAutoModeDuringPlan":false} --setting-sources=user --resume abc` {
 		t.Error(a)
 	}
-	if a := strings.Join(CLIArgs("", "", provider.Auto, nil), " "); a != "--permission-mode auto" {
+	if a := strings.Join(CLIArgs("", "", provider.Auto, nil, false), " "); a != "--permission-mode auto" {
 		t.Error(a)
 	}
 }
@@ -367,9 +377,9 @@ func TestCLIArgs(t *testing.T) {
 // See TestRealApart and TestRealPlanAsks for what these do.
 func TestApart(t *testing.T) {
 	for want, o := range map[string]provider.Options{
-		`--settings {"useAutoModeDuringPlan":false} --session-id x`:                                                                         {},
-		`--settings {"crossSessionInbound":"refuse","useAutoModeDuringPlan":false} --session-id x`:                                          {Apart: true},
-		`--settings {"crossSessionInbound":"refuse","useAutoModeDuringPlan":false} --disallowedTools SendMessage,ListAgents --session-id x`: {Apart: true, Alone: true},
+		`--settings={"useAutoModeDuringPlan":false} --session-id x`:                                                                         {},
+		`--settings={"crossSessionInbound":"refuse","useAutoModeDuringPlan":false} --session-id x`:                                          {Apart: true},
+		`--settings={"crossSessionInbound":"refuse","useAutoModeDuringPlan":false} --disallowedTools SendMessage,ListAgents --session-id x`: {Apart: true, Alone: true},
 	} {
 		if a := strings.Join(Args(o, "x"), " "); !strings.HasSuffix(a, "--permission-mode default "+want) {
 			t.Errorf("%q for %+v", a, o)
@@ -391,8 +401,8 @@ func TestServersThatDidNotStart(t *testing.T) {
 		}
 	}
 	want := []string{
-		"The MCP server far needs a sign-in, in Claude's own CLI with /mcp, so Claude goes on without it.",
-		"The MCP server gone did not start, so Claude goes on without it.",
+		"The MCP server far needs a sign-in, in Claude Code's own CLI with /mcp, so Claude Code goes on without it.",
+		"The MCP server gone did not start, so Claude Code goes on without it.",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("%q", got)

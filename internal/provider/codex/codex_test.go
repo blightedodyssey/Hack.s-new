@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
@@ -15,6 +16,7 @@ import (
 type run struct {
 	*Session
 	dir, log string
+	heard    *atomic.Value // the last request to the model, with real
 }
 
 func open(t *testing.T, o provider.Options, env ...string) run {
@@ -98,7 +100,7 @@ func TestTurn(t *testing.T) {
 		}
 		return false
 	})
-	if len(ready.Models) != 2 || ready.Plan != "plus" || ready.Model != "gpt-5.6-codex" {
+	if len(ready.Models) != 2 || ready.Model != "gpt-5.6-codex" {
 		t.Fatalf("%+v", ready)
 	}
 	if len(limits.Windows) != 2 || limits.Windows[0].Name != "5h" || limits.Windows[0].Used != 0.31 || limits.Windows[1].Name != "7d" {
@@ -179,12 +181,12 @@ func TestFileChange(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(r.dir, "notes.txt"), []byte("one\n"), 0o644)
 	_ = r.Send("edit", "")
 	a := faketest.Next[provider.Approval](t, r)
-	if a.Subject != "notes.txt" || !strings.Contains(a.Diff, "+A line from ChatGPT") {
+	if a.Subject != "notes.txt" || !strings.Contains(a.Diff, "+A line from Codex") {
 		t.Fatalf("%+v", a)
 	}
 	_ = r.Approve(a.ID, provider.Allow)
 	r.end(t)
-	if b, _ := os.ReadFile(filepath.Join(r.dir, "notes.txt")); string(b) != "one\nA line from ChatGPT\n" {
+	if b, _ := os.ReadFile(filepath.Join(r.dir, "notes.txt")); string(b) != "one\nA line from Codex\n" {
 		t.Errorf("%q", b)
 	}
 	_ = r.Send("edit", "")
@@ -341,7 +343,7 @@ func TestLeftRunning(t *testing.T) {
 		t.Error("the server was ended although nobody asked for that")
 	}
 	_ = r.Interrupt()
-	if n := faketest.Next[provider.Renew](t, r); !strings.Contains(n.Why, "only that ends the commands") {
+	if n := faketest.Next[provider.Renew](t, r); !strings.Contains(n.Why, "to end the commands") {
 		t.Errorf("%+v", n)
 	}
 
@@ -533,13 +535,36 @@ func TestPermissionsNeverHides(t *testing.T) {
 }
 
 func TestCLIArgs(t *testing.T) {
-	want := `resume --ask-for-approval on-request --sandbox read-only -c approvals_reviewer="user" --model m abc`
-	if a := strings.Join(CLIArgs("abc", "m", provider.Ask, nil), " "); a != want {
+	want := `resume --ask-for-approval on-request --sandbox read-only -c approvals_reviewer="user" --model m -c projects={"/a \"b\""={trust_level="untrusted"}} abc`
+	if a := strings.Join(CLIArgs("abc", "m", provider.Ask, nil, `/a "b"`, true), " "); a != want {
 		t.Error(a)
 	}
-	want = `--ask-for-approval on-request --sandbox workspace-write -c approvals_reviewer="auto_review"`
-	if a := strings.Join(CLIArgs("", "", provider.Auto, nil), " "); a != want {
+	want = `--ask-for-approval on-request --sandbox workspace-write -c approvals_reviewer="auto_review" -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[] -c projects={"/a"={trust_level="trusted"}}`
+	if a := strings.Join(CLIArgs("", "", provider.Auto, nil, "/a", false), " "); a != want {
 		t.Error(a)
+	}
+}
+
+// Codex also goes by what the person said about the folders above, and about the
+// repository that a copy belongs to.
+func TestTrustAbove(t *testing.T) {
+	root := t.TempDir()
+	for name, text := range map[string]string{"main/.git/HEAD": "", "copy/.git": "gitdir: " + root + "/main/.git/worktrees/copy\n", "copy/a/b/x": ""} {
+		file := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := trust(filepath.Join(root, "copy", "a", "b"), true)[1]
+	want := "projects={"
+	for i, name := range []string{"copy/a/b", "copy/a", "copy", "main"} {
+		want += strings.Repeat(",", min(i, 1)) + `"` + root + "/" + name + `"={trust_level="untrusted"}`
+	}
+	if want += "}"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
 
@@ -588,8 +613,8 @@ func TestPlanner(t *testing.T) {
 		}
 	}
 	c, _ := json.Marshal(start.Params["config"])
-	want := `{"default_permissions":"harness","features":{"apps":false,"plugins":false},"include_permissions_instructions":false,` +
-		`"mcp_servers":{"tickets":{"enabled":false}},"permissions":{"harness":{"extends":":read-only","filesystem":{"~/.codex/auth.json":"deny"}}}}`
+	want := `{"default_permissions":"borderline","features":{"apps":false,"plugins":false},"include_permissions_instructions":false,` +
+		`"mcp_servers":{"tickets":{"enabled":false}},"permissions":{"borderline":{"extends":":read-only","filesystem":{"~/.codex/auth.json":"deny"}}}}`
 	if string(c) != want || start.Params["baseInstructions"] != "You only plan." {
 		t.Errorf("%s", c)
 	}

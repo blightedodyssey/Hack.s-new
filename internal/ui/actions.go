@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
@@ -27,17 +28,31 @@ func isDir(p string) bool {
 // submit sends what is in the prompt.
 func (a *App) submit() tea.Cmd {
 	text := strings.TrimSpace(a.edit.String())
-	if a.all {
-		return a.submitAll(text)
-	}
 	p := a.pane()
 	if k := a.asking(); k != nil {
 		if cmd, ok := a.answerWith(p, k, text); ok {
 			return cmd
 		}
 	}
-	if !p.usable() {
+	if !a.all && !p.usable() {
 		return a.wakeUp(p) // and what is in the prompt stays there
+	}
+	if a.strayAnswer(text) {
+		a.replyTo = nil
+		a.flash("This was typed as an answer. Press Enter again to send it as a message.")
+		return nil
+	}
+	if a.oldText && text != "" {
+		a.oldText = false
+		to := p.Name
+		if a.all {
+			to = "all"
+		}
+		a.flash("This was in the prompt when the window closed. Press Enter again to send it to " + to + ".")
+		return nil
+	}
+	if a.all {
+		return a.submitAll(text)
 	}
 	if text == "" && p.gift == nil {
 		return nil
@@ -54,6 +69,9 @@ func (a *App) submit() tea.Cmd {
 
 // give sends a message, or lets it wait when the agent is not ready.
 func (a *App) give(p *pane, m message) tea.Cmd {
+	if m.from == nil {
+		p.unsent = nil // the person has gone on
+	}
 	if m.gift != nil {
 		p.gift = nil
 		if m.shown == "" {
@@ -74,8 +92,8 @@ func (a *App) give(p *pane, m message) tea.Cmd {
 }
 
 // submitAll sends to every built-in view. A tool's own CLI never gets
-// anything from harness, so for those the text goes to the clipboard and the
-// person pastes it.
+// anything from Border-line, so for those the text goes to the clipboard and
+// the person pastes it.
 func (a *App) submitAll(text string) tea.Cmd {
 	if text == "" {
 		return nil
@@ -161,11 +179,15 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 			return left
 		}
 	}
+	if p.state != working && len(p.queue) > 0 {
+		a.unqueue(p) // it would begin with that in a moment
+		return left
+	}
 	if p.sess == nil {
 		a.flash(p.Name + " is not running.")
 		return nil
 	}
-	// It is told to stop whatever harness believes it is doing.
+	// It is told to stop whatever Border-line believes it is doing.
 	switch {
 	case p.state == working:
 		if p.stopAt.IsZero() {
@@ -179,17 +201,56 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 	return tea.Batch(left, a.sendStop(p))
 }
 
+// refusedMsg says that a tool could not even be told something. One that has
+// been stopped since then says nothing about the one that runs now.
+type refusedMsg struct {
+	p    *pane
+	gen  int
+	what string // could not be done
+	err  error
+}
+
+const (
+	noMode  = "The mode did not change: "
+	noModel = "The model did not change: "
+)
+
+func refusal(p *pane, what string, do func() error) tea.Cmd {
+	gen := p.gen
+	return func() tea.Msg {
+		if err := do(); err != nil {
+			return refusedMsg{p, gen, what, err}
+		}
+		return nil
+	}
+}
+
+func (a *App) onRefused(m refusedMsg) tea.Cmd {
+	p := m.p
+	switch {
+	case m.gen != p.gen:
+	case m.what == noModel:
+		return a.refused(p, "", m.err.Error())
+	default:
+		if m.what == noMode {
+			p.chosen = ""
+		}
+		p.fail(m.what + m.err.Error())
+	}
+	return nil
+}
+
 // inTheWay reports whether something would be cut off if the tool ended now,
 // and says what.
 func (a *App) inTheWay(p *pane) bool {
 	if p.unfinished() == "" {
 		return false
 	}
-	with := a.press("stop")
+	first := "Stop it first: " + a.press("stop") + "."
 	if p.cli {
-		with = "its own key, usually Esc"
+		first = "Stop it first with its own key, usually Esc."
 	}
-	a.flash(p.inTheMiddle("Stop it first with " + with + "."))
+	a.flash(p.inTheMiddle(first))
 	return true
 }
 
@@ -199,7 +260,7 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 	case held:
 		// Files may be on their way into the folder that would be copied, and an
 		// undo can be changing what the old copy counts from.
-		if slices.ContainsFunc(a.panes, func(x *pane) bool { return x.moving }) {
+		if a.halfway() {
 			a.flash(onTheWay)
 			return nil
 		}
@@ -211,7 +272,7 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		}
 		return a.planCopies(p)
 	case missing, ended:
-		if p.tile != nil {
+		if p.tile != nil || p.sess != nil { // it can say that it can't work, and still run
 			return a.again(p)
 		}
 		return a.start(p)
@@ -220,7 +281,10 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 			return nil
 		}
 		cmd := exec.Command(p.command, p.Login...)
-		cmd.Dir, cmd.Env = p.dir, a.env
+		// The browser that a sign-in opens is the person's. And the project's
+		// own settings have no say in it.
+		home, _ := os.UserHomeDir()
+		cmd.Dir, cmd.Env = cmp.Or(home, p.dir), procs.Unmarked(a.env)
 		stop := a.stop(p)
 		gen := p.gen
 		// While the tool has the terminal, and when that is over, nobody says
@@ -229,7 +293,7 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		away := func() tea.Msg { return awayMsg{} }
 		return tea.Sequence(stop, away, tea.ExecProcess(cmd, func(err error) tea.Msg {
 			// Whatever happened, starting it again shows the real state.
-			return restartMsg{p, gen}
+			return restartMsg{p: p, gen: gen}
 		}))
 	}
 	return nil
@@ -240,7 +304,7 @@ func (a *App) again(p *pane) tea.Cmd {
 	stop := a.stop(p)
 	gen := p.gen
 	p.loading()
-	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p, gen} })
+	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p: p, gen: gen} })
 }
 
 // keepID notes the conversation, so the next start opens it again. It
@@ -282,18 +346,18 @@ func (a *App) newConversation(p *pane) tea.Cmd {
 	gen := p.gen
 	p.id, p.newID, p.latest, p.used, p.gift = "", false, false, false, nil
 	p.loading()
-	a.forget(p)
+	a.startOver(p)
 	a.save()
-	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p, gen} })
+	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p: p, gen: gen} })
 }
 
 func (a *App) switchView(p *pane) tea.Cmd {
 	if p.role != member {
-		a.flash("This only works in the built-in view, because harness has to see when it is done.")
+		a.flash("This only works in the built-in view, because Border-line has to see when it is done.")
 		return nil
 	}
 	if p.Start == nil {
-		a.flash(p.Name + " only runs in its own CLI. harness never drives it.")
+		a.flash(p.Name + " only runs in its own CLI. Border-line never drives it.")
 		return nil
 	}
 	if p.state == waiting || p.state == held {
@@ -315,17 +379,16 @@ func (a *App) switchView(p *pane) tea.Cmd {
 			p.say("Back in the built-in view. Anything you said in " + p.Name + "'s own CLI is remembered, but not shown here.")
 		}
 	}
+	if p.gift != nil {
+		// Backspace, which takes it back, goes to the tool there.
+		a.flash(p.gift.name + "'s work is no longer waiting here. Hand it over again to copy it for this CLI.")
+		p.gift = nil
+	}
 	stop := a.stop(p)
 	gen := p.gen
 	p.cli = !p.cli
 	p.loading()
-	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p, gen} })
-}
-
-// modeMsg says that a tool could not even be told about another mode.
-type modeMsg struct {
-	p   *pane
-	err error
+	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p: p, gen: gen} })
 }
 
 // nextMode is the mode the person chose last. A tool can take it on later
@@ -354,12 +417,7 @@ func (a *App) switchMode(p *pane) tea.Cmd {
 	set := func(m provider.Mode) tea.Cmd {
 		s := p.sess
 		p.chosen = m
-		return func() tea.Msg {
-			if err := s.SetMode(m); err != nil {
-				return modeMsg{p, err}
-			}
-			return nil
-		}
+		return refusal(p, noMode, func() error { return s.SetMode(m) })
 	}
 	if p.nextMode() == provider.Auto {
 		return set(provider.Ask)
@@ -379,13 +437,6 @@ func (a *App) switchMode(p *pane) tea.Cmd {
 	return nil
 }
 
-// modelMsg says that asking for another model failed.
-type modelMsg struct {
-	p   *pane
-	gen int
-	err error
-}
-
 // refused goes back to the model from before, so neither the screen nor the
 // next start claims one that is not in use.
 func (a *App) refused(p *pane, model, why string) tea.Cmd {
@@ -393,8 +444,8 @@ func (a *App) refused(p *pane, model, why string) tea.Cmd {
 	if model != "" {
 		p.model = model
 	}
-	p.fail("The model did not change: " + textsafe.Line(why))
-	return a.remember(p)
+	p.fail(noModel + textsafe.Line(why))
+	return a.keepChoice(p)
 }
 
 const nowIn = "  (now)"
@@ -458,7 +509,7 @@ func (a *App) pickModel(p *pane) {
 // the model it is on, so Enter changes nothing.
 func (a *App) picked(p *pane, c choice, model string) tea.Cmd {
 	if strings.HasSuffix(c.label, nowIn) && model == p.want && (p.state == ready || p.state == working) {
-		return a.remember(p)
+		return a.keepChoice(p)
 	}
 	return a.setModel(p, model)
 }
@@ -469,17 +520,12 @@ func (a *App) picked(p *pane, c choice, model string) tea.Cmd {
 func (a *App) setModel(p *pane, model string) tea.Cmd {
 	p.wanted, p.had = p.want, p.model
 	p.want, p.model = model, model
-	keep := a.remember(p)
-	switch s, gen := p.sess, p.gen; {
+	keep := a.keepChoice(p)
+	switch s := p.sess; {
 	case p.state == starting, p.state == ended, p.state == missing:
 		return tea.Batch(keep, a.again(p))
 	case s != nil:
-		return tea.Batch(keep, func() tea.Msg {
-			if err := s.SetModel(model); err != nil {
-				return modelMsg{p, gen, err}
-			}
-			return nil
-		})
+		return tea.Batch(keep, refusal(p, noModel, func() error { return s.SetModel(model) }))
 	}
 	return keep
 }
@@ -495,8 +541,8 @@ func (a *App) askQuit() tea.Cmd {
 	}
 	// By itself this is no reason to ask. It would come at every end, and then
 	// nobody reads it when it matters. The first row says it all the time.
-	for _, p := range a.unseen() {
-		open = append(open, "harness can't see if "+p.Name+" is done in its own CLI. Look there first.")
+	for _, p := range a.unknown() {
+		open = append(open, "Border-line can't see if "+p.Name+" is done in its own CLI. Look there first.")
 	}
 	a.open(&dialog{
 		title: "Quit now?",
@@ -512,7 +558,25 @@ func (a *App) askQuit() tea.Cmd {
 	return nil
 }
 
-// foldersMsg brings the projects harness knows of.
+// quitSmall is all that Ctrl+C does in a window that is too small. There is no
+// room for the question of askQuit, so what would be cut off is said before the
+// second press.
+func (a *App) quitSmall() tea.Cmd {
+	if time.Since(a.ctrlC) < 2*time.Second {
+		return tea.Quit
+	}
+	a.ctrlC = time.Now()
+	say := []string{"Press Ctrl+C again to quit."}
+	for _, p := range a.panes {
+		if s := p.unfinished(); s != "" {
+			say = append(say, s)
+		}
+	}
+	a.flash(strings.Join(say, " "))
+	return nil
+}
+
+// foldersMsg brings the projects Border-line knows of.
 type foldersMsg struct {
 	d     *dialog
 	known []choice

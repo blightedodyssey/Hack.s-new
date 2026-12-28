@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -18,19 +19,19 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/theme"
 )
 
-// These tests ask the real tools whether they still take what harness gives
+// These tests ask the real tools whether they still take what Border-line gives
 // them. They need no account and send no prompt. Run them after an update:
 //
-//	HARNESS_REAL_TOOLS=path go test -count=1 ./internal/agents
+//	BORDERLINE_REAL_TOOLS=path go test -count=1 ./internal/agents
 //
 // The path is a folder with the real tools, or "PATH" to use the installed
 // ones. Without -count=1, Go repeats an old result, because it does not notice
 // that a tool has changed.
 func realTool(t *testing.T, name string) (path string) {
 	t.Helper()
-	dir := os.Getenv("HARNESS_REAL_TOOLS")
+	dir := os.Getenv("BORDERLINE_REAL_TOOLS")
 	if dir == "" {
-		t.Skip("set HARNESS_REAL_TOOLS to test against the real tools")
+		t.Skip("set BORDERLINE_REAL_TOOLS to test against the real tools")
 	}
 	path = filepath.Join(dir, name)
 	if dir == "PATH" {
@@ -42,15 +43,16 @@ func realTool(t *testing.T, name string) (path string) {
 	return path
 }
 
-// newHome is an empty home folder and the environment for it. No key and no
-// sign-in of the person gets into it, and no setting of the tools either,
-// because those change what the tools do.
+// newHome is an empty home folder and the environment for it. Nothing else of
+// the person's surroundings gets in: no key, no sign-in and no setting of a
+// tool, whatever its name is.
 func newHome(t *testing.T) (home string, env []string) {
 	home = t.TempDir()
-	env, _ = Env(false)
-	given, theirs := os.Environ(), regexp.MustCompile(`^(CLAUDE|ANTHROPIC|CODEX|OPENAI)`)
-	env = slices.DeleteFunc(env, func(kv string) bool { return theirs.MatchString(kv) && slices.Contains(given, kv) })
-	return home, append(env, "HOME="+home, "CODEX_HOME="+home, "CLAUDE_CONFIG_DIR="+home)
+	env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "TMPDIR=" + os.TempDir(), "LANG=C.UTF-8", "TERM=xterm-256color"}
+	for _, a := range All {
+		env = append(env, a.Env...)
+	}
+	return home, env
 }
 
 // real runs a tool until it ends and returns what it said.
@@ -65,6 +67,17 @@ func real(t *testing.T, name string) func(args ...string) (string, error) {
 	}
 }
 
+// The tests with the real tools must never reach an account.
+func TestNewHomeIsEmpty(t *testing.T) {
+	t.Setenv("ANOTHER_TOOLS_KEY", "secret-value")
+	t.Setenv("XDG_CONFIG_HOME", "/home/person/.config")
+	if _, env := newHome(t); slices.ContainsFunc(env, func(kv string) bool {
+		return strings.HasPrefix(kv, "ANOTHER") || strings.HasPrefix(kv, "XDG_")
+	}) {
+		t.Errorf("the tools would get %q", env)
+	}
+}
+
 func TestRealToolsTakeOurOptions(t *testing.T) {
 	shared := []mcp.Server{
 		{Name: "files", Command: "x", Args: []string{"-y", `a "b"`}, Env: map[string]string{"A": "1"}, Pass: []string{"B"}},
@@ -72,7 +85,7 @@ func TestRealToolsTakeOurOptions(t *testing.T) {
 	}
 	for _, a := range All {
 		if a.Start == nil {
-			continue // harness must not run this one by itself, not even here
+			continue // Border-line must not run this one by itself, not even here
 		}
 		t.Run(a.Key, func(t *testing.T) {
 			run := real(t, a.Command)
@@ -92,7 +105,7 @@ func TestRealToolsTakeOurOptions(t *testing.T) {
 				check(args)
 			}
 			check(a.Has("files"))
-			// harness takes a failure for "there is none".
+			// Border-line takes a failure for "there is none".
 			if out, err := run(a.Has("files")...); err == nil {
 				t.Errorf("%s says it has a server that is not there: %s", a.Command, out)
 			}
@@ -112,6 +125,71 @@ func TestRealToolsTakeOurOptions(t *testing.T) {
 			t.Errorf("%v\n%.400s", err, out)
 		}
 	})
+}
+
+// Claude Code learns new ways to a cloud account, and nobody tells Border-line. So
+// this takes the names of all such switches from the program itself, and sets
+// each one that Border-line lets through. None may change where the answers come
+// from. The switches are all it finds: a new kind of key has another name.
+func TestRealCloudAccounts(t *testing.T) {
+	path, err := exec.LookPath(realTool(t, "claude"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const start = "CLAUDE_CODE_USE_"
+	names := map[string]bool{}
+	for _, found := range regexp.MustCompile(start+`[A-Z0-9_]+`).FindAll(program, -1) {
+		// Some stand there without a space between them.
+		for _, name := range strings.Split(string(found), "CLAUDE_") {
+			if name = "CLAUDE_" + name; len(name) > len(start) && strings.HasPrefix(name, start) {
+				names[name] = true
+			}
+		}
+	}
+	home, clean := newHome(t)
+	from := func(more ...string) string {
+		cmd := exec.Command(path, "auth", "status")
+		cmd.Dir, cmd.Env = home, append(slices.Clip(clean), more...)
+		out, _ := cmd.Output() // it fails when signed out, and says the same
+		var v struct{ APIProvider string }
+		if err := json.Unmarshal(out, &v); err != nil || v.APIProvider == "" {
+			t.Fatalf("with %q it does not say where the answers come from: %.400s", more, out)
+		}
+		return v.APIProvider
+	}
+	// Make sure this test can fail at all.
+	const known = "CLAUDE_CODE_USE_BEDROCK"
+	plan := from()
+	if !names[known] || from(known+"=1") == plan {
+		t.Fatalf("%s is not in %s or changes nothing, so this test proves nothing", known, path)
+	}
+	for name := range names {
+		t.Setenv(name, "1")
+	}
+	a, _ := Find("claude")
+	for _, name := range a.APIKeys {
+		if strings.HasPrefix(name, start) && !names[name] {
+			t.Errorf("%s is not in the program, so this may not find new ones either", name)
+		}
+	}
+	env, _ := Env(false)
+	asked := 0
+	for name := range names {
+		if !slices.Contains(env, name+"=1") {
+			continue
+		}
+		asked++
+		if got := from(name + "=1"); got != plan {
+			t.Errorf("%s gets through, and the answers come from %s", name, got)
+		}
+	}
+	if asked == 0 {
+		t.Error("it was asked about no variable at all")
+	}
 }
 
 // The built-in view of Codex. Signed out it only gets as far as saying so.
@@ -140,7 +218,7 @@ func TestRealCodexStarts(t *testing.T) {
 	}
 }
 
-// When a conversation is gone, harness starts a new one. It knows this only
+// When a conversation is gone, Border-line starts a new one. It knows this only
 // from the words of the tool.
 func TestRealToolsSayAConversationIsGone(t *testing.T) {
 	const nobody = "3f1c1a52-5c1e-4a53-9a43-5e0f4a3a0c11"
@@ -161,10 +239,14 @@ func TestRealToolsSayAConversationIsGone(t *testing.T) {
 			// is reachable, and none is asked.
 			for name, text := range map[string]string{
 				".claude.json": fmt.Sprintf(`{"hasCompletedOnboarding":true,"theme":"dark","projects":{%q:{"hasTrustDialogAccepted":true}}}`, dir),
-				"config.toml": fmt.Sprintf("model = \"m\"\nmodel_provider = \"none\"\n[projects.%q]\ntrust_level = \"trusted\"\n"+
+				".codex/config.toml": fmt.Sprintf("model = \"m\"\nmodel_provider = \"none\"\n[projects.%q]\ntrust_level = \"trusted\"\n"+
 					"[model_providers.none]\nname = \"none\"\nbase_url = \"http://127.0.0.1:9/v1\"\nwire_api = \"responses\"\n", dir),
 			} {
-				if err := os.WriteFile(filepath.Join(home, name), []byte(text), 0o600); err != nil {
+				file := filepath.Join(home, name)
+				if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}

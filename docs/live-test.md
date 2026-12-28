@@ -1,77 +1,107 @@
 # Your own audit and live test
 
-This is for trying harness on your laptop, with your own accounts, and for looking at the code.
+This is for trying Border-line on your laptop, with your own accounts, and for looking at the code.
 
 It starts with what is known to be missing or weak. Then come installing, a test for each feature, and how to remove everything again.
 
 ## Known problems
 
-(filled in after the audit)
+**Never tried so far**
+
+- Any real account. Every test uses stand-ins, or the real Claude Code and Codex with a small model inside the test.
+- The real Antigravity CLI. Its tile has only been tried with a stand-in and with other programs that fill the screen.
+- Your laptop, Omarchy and Alacritty: the size of the text, the menu entry, the shortcut and the drag to copy.
+- Codex's own CLI with a conversation from the built-in view. It needs a signed-in account.
+- A power cut while Border-line writes. A program that is killed at that moment was tried.
+
+**Work that can get lost or stay behind**
+
+- The folders `build`, `out`, `dist`, `target` and `.cache` in a copy are deleted with it without a question when git ignores them and the project has no files of its own in them, other than `.gitkeep` and `.gitignore`. The other ignored files are asked about.
+- Nothing mentions what an agent put into `git stash`. It is in your own `git stash list`.
+- Commits that an agent replaced itself, by amending or with a rebase, are not noticed when its copy is deleted.
+- What an agent puts into a submodule is named, but stays in the copy.
+- Saved sessions in which something was said or written are only removed when you delete their files.
+
+**Weak spots**
+
+- When Border-line itself was killed, it finds what an agent had started by a mark in the program's environment. A few servers hide theirs, such as Redis and nginx. These go on running then, and also when a tile closes.
+- The built-in view has no place for a password. A command that asks for one, such as `sudo` or `ssh`, fails at once. The agent hears why.
+- Another Claude Code session on your computer can write to the one in a tile, and so begin a turn there. That is a feature of Claude Code, and Border-line leaves it on.
+- When you paste another agent's work into Claude Code's own CLI, it takes a name after an `@` in that text as a file to read. Codex's own CLI takes a name after a `$` as a skill to load. The built-in views do neither.
+- Codex can't end a command that it left running. To end one, Border-line starts Codex again with the same conversation.
+- There is one tile for each agent. Two Claude Code tiles in one window are not possible.
+- Border-line depends on the way the official tools talk to it. An update of one of them can break its tile. `BORDERLINE_REAL_TOOLS`, below, shows that without an account.
 
 ## Install
 
-In the folder where you keep the project, such as `~/.agentop/harness`:
+If `~/.local/bin/borderline`, `~/.config/borderline` or `~/.local/share/borderline` is there before you install this one for the first time, stop here. It is from another program with this name, and they would get in each other's way.
+
+In the folder where you keep the project, such as `~/.agentop/borderline`:
 
 ```
-git clone https://github.com/blightedodyssey/hack.s ~/.agentop/harness
-cd ~/.agentop/harness
+git clone https://github.com/blightedodyssey/Hack.s-new ~/.agentop/borderline
+cd ~/.agentop/borderline
 go test ./...
-go build -o ~/.local/bin/harness ./cmd/harness
-harness status
+go build -o ~/.local/bin/borderline ./cmd/borderline
+borderline status
 ```
 
 - `go test` needs no account. It uses stand-ins and takes a few minutes.
-- `harness status` shows what it finds, and what to do about what is missing.
-- `HARNESS_REAL_TOOLS=PATH go test -count=1 ./internal/agents ./internal/provider/...` tries your installed Claude Code and Codex with a small model inside the test. It uses no account.
+- `borderline status` shows what it finds, and what to do about what is missing.
+- `BORDERLINE_REAL_TOOLS=PATH go test -count=1 ./internal/agents ./internal/provider/...` tries your installed Claude Code and Codex with a small model inside the test. It uses no account.
 
-Leave `harness setup` for the end, because it asks to change two of your Omarchy files. Nothing else does that.
+Leave `borderline setup` for the end, because it asks to change two of your Omarchy files. Nothing else does that.
 
 ## Try it
 
-Use a small project you could lose, with git and something not committed in it. Start with `harness` in that folder.
+Use a small project you could lose, with git and something not committed in it. Start with `borderline` in that folder.
 
 `Alt+K` lists everything you can do. `Ctrl+]` is the key before many others: press it, let go, then press the next key.
 
 | Try | What should happen |
 |---|---|
-| Open it for the first time | It asks if you trust the folder. `2`, then Enter, says yes. Enter alone closes it |
-| Open it full screen | Three tiles side by side. No text cut off, colors as in the mockup |
+| Open it for the first time | It asks if you trust the folder. `2`, then Enter, says yes. Enter alone closes it. If the project has hooks, servers or helpers for a tool, they are listed there. `3` starts the agents without them |
+| Open it full screen | Three tiles side by side. No text cut off, and each tile in colors of its own |
 | Make the window half as wide, then small | Tiles stack, then show one at a time. Nothing overlaps |
 | A tile says "signed out": press Enter in it | The official tool's own sign-in opens. Afterwards the tile says "ready" |
 | Antigravity's tile | Google's own screen. Sign in there yourself |
-| Ask Claude and ChatGPT to change a file | A box asks first and shows the change. `y`, `n` or `s`, then Enter, answers |
+| Ask Claude Code and Codex to change a file | A box asks first and shows the change. `y`, `n` or `s`, then Enter, answers |
 | Ask for something with a long command or a big change | A yes is refused until you have scrolled through all of it |
 | Type a message while a box is open, and press Enter | The message waits for the agent. Nothing is approved |
-| `s` on an edit by Claude, then ask it to delete a file | The next edit goes through. Deleting asks again |
-| Ask Claude to run `sleep 20` in the background and to write a long text | The text goes on while it sleeps, and the tile shows that it works again afterwards. Esc stops it |
-| `Ctrl+]` `o` while ChatGPT works in auto | It says that the turn goes on in auto. The next one asks first |
+| `s` on an edit by Claude Code, then ask it to delete a file | The next edit goes through. Deleting asks again |
+| Ask Claude Code to run `sleep 20` in the background and to write a long text | The text goes on while it sleeps, and the tile shows that it works again afterwards. Esc stops it |
+| `Ctrl+]` `o` while Codex works in auto | It says that the turn goes on in auto. The next one asks first |
 | Esc while one works | It stops, and says so |
-| Ask ChatGPT to run `sleep 300`, and press Esc while it runs | It says that ChatGPT was started again. `pgrep -a sleep` finds nothing, and the conversation goes on |
+| Ask Codex to run `sleep 300`, and press Esc while it runs | It says that Codex was started again. `pgrep -a sleep` finds nothing, and the conversation goes on |
 | Ask each to start a small web server in the background | The tile says "1 still running" and names it. `Ctrl+]` `s` ends it. `Ctrl+]` `q` before that names it and asks |
-| `Alt+E`, a question, Enter | Claude and ChatGPT get it. It is copied for Antigravity, and nothing appears there until you paste |
-| `Ctrl+]` `v` on Claude, then again | Its own CLI with the same conversation, then back. The first time, Claude Code asks itself if you trust the folder. No is marked first, so go to Yes with the arrow before Enter |
-| `Ctrl+]` `v` on ChatGPT, then again | The same, also with a question about trust the first time. This has never been tried with a signed-in account |
+| `Alt+E`, a question, Enter | Claude Code and Codex get it. It is copied for Antigravity, and nothing appears there until you paste |
+| `Ctrl+]` `v` on Claude Code, then again | Its own CLI with the same conversation, then back. The first time, that asks if you trust the folder. No is marked first, so go to Yes with the arrow before Enter |
+| `Ctrl+]` `v` on Codex, then again | The same, also with a question about trust the first time. This has never been tried with a signed-in account |
+| `Ctrl+]` `p`, choose OpenCode, Pi or Hermes, then "In a new tile" | Its own CLI in a new tile, in the folder of its own copy. At the bottom it says if it asks. This was tried with the real tools and a made-up model, never with a signed-in account |
+| `Ctrl+]` `p`, and a second Claude Code | A tile called "Claude Code 2" with a conversation of its own. An answer in one does not show in the other |
+| `Ctrl+]` `w`, "Put it aside", then `Ctrl+]` `p` | The tile goes, and comes back with the same conversation |
+| `Ctrl+]` `w` on a tile with changes | It says what "Close it for good" would delete |
 | `Ctrl+]` `h` | Choose who gets one agent's work. It goes there with your next message |
 | `Ctrl+]` `k` | Shows an agent's changes. `2`, then Enter, puts them into your folder, not committed |
 | `Ctrl+]` `x` after that | Shows what it takes out again. `2`, then Enter, does it. What you changed elsewhere stays |
 | Change the same line yourself, then `Ctrl+]` `k` | Nothing is written. It says which file, where the agent's version is, and how to go on |
 | `Ctrl+]` `u` | The agent gets a fresh copy, after a question if that deletes work |
-| `harness clean` and `harness resume` in a second window | Both leave the open session alone |
-| `Alt+Q`, then `harness resume` | The same conversations are back |
-| `Alt+M`, then close and open harness | Choose a model. It is still the one in the next window |
+| `borderline clean` and `borderline resume` in a second window | Both leave the open session alone |
+| `Alt+Q`, then `borderline resume` | The same conversations are back. A half-written message is in the prompt again |
+| `Alt+M`, then close and open Border-line | Choose a model. It is still the one in the next window |
 | Every key with Alt from docs/settings.md, on your desktop | It does what it says there, and nothing else happens. If something does, note which key |
 | `Ctrl+]` `o` | Switch between asking first and auto |
-| `harness skills starter`, then ask each agent to run the project's tests | You see all of each skill before you say yes. The agents use the script, and show only what failed. With Antigravity this was never tried |
-| Add a line to `~/.agents/skills/write-a-shared-skill/SKILL.md`, then open harness | Before any agent starts, it says that the skill was changed, names both ways out and asks |
-| `harness mcp add` with a server you know, then ask Claude and ChatGPT to use it | Both ask before each use. In another project the server is off |
-| `harness mcp on NAME --everywhere` | It shows the change to Antigravity's settings and asks. Afterwards Antigravity has the server. This was never tried with the real tool |
-| Go to another window while an agent works | A notification says that it is done, needs you or has stopped. A click on it goes back to harness |
+| `borderline skills starter`, then ask each agent to run the project's tests | You see all of each skill before you say yes. The agents use the script, and show only what failed. With Antigravity this was never tried |
+| Add a line to `~/.agents/skills/write-a-shared-skill/SKILL.md`, then open Border-line | Before any agent starts, it says that the skill was changed, names both ways out and asks |
+| `borderline mcp add` with a server you know, then ask Claude Code and Codex to use it | Both ask before each use. In another project the server is off |
+| `borderline mcp on NAME --everywhere` | It shows the change to Antigravity's settings and asks. Afterwards Antigravity has the server. This was never tried with the real tool |
+| Go to another window while an agent works | A notification says that it is done, needs you or has stopped. A click on it goes back to Border-line |
 | Give Antigravity some work in its tile | The top of the tile says "working", "needs you" when it asks something, and "ready" at the end. This has never been tried with the real Antigravity |
 | Limits at the bottom of each tile | How much of your plan you have used, the same numbers as in Omarchy's panel |
-| `context` at the bottom of a tile after an answer, then `Ctrl+]` `v`, one more answer, and `/context` for Claude or `/status` for ChatGPT | About the same number in its own CLI. ChatGPT says how much is left instead |
+| `context` at the bottom of a tile after an answer, then `Ctrl+]` `v`, one more answer, and `/context` for Claude Code or `/status` for Codex | About the same number in its own CLI. Codex says how much is left instead |
 | Drag over text in a tile, wheel, click | Copies, scrolls, moves the focus |
-| `harness setup`, and a second time | It asks only for what is missing. The menu entry and the shortcut open harness. The second time it asks nothing |
-| Leave three agents working and look at `btop` | harness itself should need little: here it was 24 MB and 0% when idle |
+| `borderline setup`, and a second time | It asks only for what is missing. The menu entry and the shortcut open Border-line. The second time it asks nothing |
+| Leave three agents working and look at `btop` | Border-line itself should need little: here it was about 35 MB and 0% when idle |
 
 Please note for each problem: what you pressed, what you saw, and the size of the window. A screenshot helps most.
 
@@ -82,17 +112,23 @@ Start with [architecture.md](architecture.md). The parts where a mistake would h
 | Question | Where |
 |---|---|
 | Can something be approved by accident or unseen? | `internal/answer`, `internal/ui/ask.go` |
-| Can harness type into a tool's own CLI? | `internal/term/term.go`, `internal/ui/keys.go`, `internal/term/guard_test.go` |
-| Can work be lost? | `keep.go`, `undo.go`, `put.go`, `loss.go` and `snapshot.go` in `internal/worktree`, `internal/session/lock.go`, `internal/ui/save.go`, `internal/ui/errands.go`, `cmd/harness/house.go` |
+| Can Border-line type into a tool's own CLI? | `internal/term/term.go`, `internal/ui/keys.go`, `internal/term/guard_test.go` |
+| Can work be lost? | All of `internal/worktree`, above all `put.go`, `keep.go`, `had.go`, `undo.go` and `loss.go`, `internal/session/lock.go`, `internal/ui/save.go`, `internal/ui/errands.go`, `cmd/borderline/house.go` |
 | What do the tools get told about asking first? | `internal/provider/claude`, `internal/provider/codex` |
 | Can a shared skill or MCP server do something unasked? | `internal/skills/skills.go`, `internal/mcp/mcp.go`, `servers.go` in both adapters |
 | What is changed in Antigravity's settings? | `internal/provider/antigravity`, `internal/edit` |
 
 ## Remove it again
 
-1. `harness clean` removes the agents' copies. It asks before it deletes work you have not put into your folder.
-2. If you ran `harness setup`: run `harness setup --undo`. It shows what it takes out of your two Omarchy files. Backups of them are next to them, with `harness-backup` in the name.
-3. `harness skills` and `harness mcp` list what is shared. Take out each with `harness skills remove NAME` and `harness mcp remove NAME`, and say yes to the change of Antigravity's settings. A backup of those is next to them. Do this before the next step, because afterwards nothing knows any more what harness added.
-4. Delete `~/.local/bin/harness`, `~/.config/harness` and `~/.local/share/harness`.
+1. `borderline clean` removes the agents' copies. It asks before it deletes work you have not put into your folder. **If you say no to one, stop here.** The other steps would delete that work, or the way back to it.
+2. If you ran `borderline setup`: run `borderline setup --undo`. It shows what it takes out of your two Omarchy files. Backups of them are next to them, with `borderline-backup` in the name.
+3. `borderline skills` and `borderline mcp` list what is shared. Take out each with `borderline skills remove NAME` and `borderline mcp remove NAME`, and say yes to the change of Antigravity's settings. A backup of those is next to them. Do this before the next step, because afterwards nothing knows any more what Border-line added.
+4. Run `rmdir ~/.local/share/borderline/worktrees`. If it says that the folder is not empty, a copy is still there: go back to the first step.
+5. Delete what is left of Border-line, and nothing else. Another program with this name can keep its own things in the same folders, also its sign-ins. [settings.md](settings.md) says what each of these is:
+   - `~/.local/bin/borderline`
+   - in `~/.config/borderline`: `config.toml` and `mcp.json`
+   - in `~/.local/share/borderline`: `sessions`, `servers`, `removed-skills`, `to-read`, `skills.json`, `choices.json`, `antigravity-servers.json` and `trusted.json`
+   - these two folders, if they are empty then
+   - the folder with the source, such as `~/.agentop/borderline`
 
 Your sign-ins belong to the official tools and stay as they are.

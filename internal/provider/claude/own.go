@@ -9,13 +9,13 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
-// server is how Claude Code knows harness's own tools. To it they are an MCP
+// server is how Claude Code knows Border-line's own tools. To it they are an MCP
 // server that lives in the program it was started from, so all of it goes
 // over the connection that is there already.
-const server = "harness"
+const server = "borderline"
 
-// own reports whether a permission request is about one of harness's own
-// tools. Claude Code asks about those too, but harness decides itself what
+// own reports whether a permission request is about one of Border-line's own
+// tools. Claude Code asks about those too, but Border-line decides itself what
 // each of them needs the person for. The source says that no other server
 // goes by the same name.
 func (s *Session) own(r permission) bool {
@@ -31,7 +31,7 @@ func (s *Session) own(r permission) bool {
 	return false
 }
 
-// serve answers a message to the MCP server that harness is.
+// serve answers a message to the MCP server that Border-line is.
 func (s *Session) serve(id string, raw json.RawMessage) {
 	var r struct {
 		Server  string `json:"server_name"`
@@ -80,7 +80,7 @@ func (s *Session) serve(id string, raw json.RawMessage) {
 		s.mu.Unlock()
 		s.p.Emit(provider.Call{ID: id, Tool: m.Params.Name, Args: m.Params.Args})
 	default:
-		_ = s.rpc(id, m.ID, "error", map[string]any{"code": -32601, "message": "harness does not know " + m.Method})
+		_ = s.rpc(id, m.ID, "error", map[string]any{"code": -32601, "message": "Border-line does not know " + m.Method})
 	}
 }
 
@@ -112,7 +112,7 @@ func (s *Session) called(id string) (json.RawMessage, bool) {
 	return call, ok
 }
 
-// Result answers a use of one of harness's own tools.
+// Result answers a use of one of Border-line's own tools.
 func (s *Session) Result(id, text string, ok bool) error {
 	call, waits := s.called(id)
 	if !waits {

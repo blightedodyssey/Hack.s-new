@@ -15,14 +15,14 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
+	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
-	"github.com/blightedodyssey/hack.s/internal/theme"
 )
 
 // Threads are agents that other agents start. This file is about what agents
-// can ask harness for, and about the messages between them. Everything an
+// can ask Border-line for, and about the messages between them. Everything an
 // agent writes is information for the others and never counts as the person's
 // word: only the person says yes to a start, and to what a thread wants to do.
 
@@ -89,17 +89,6 @@ func (th *thread) wait(p ...*pane) {
 	}
 }
 
-// tag names a tile inside the session: for its copy, and in lists.
-func (p *pane) tag() string {
-	switch p.role {
-	case worker:
-		return p.th.id
-	case planner:
-		return string(planner)
-	}
-	return p.Key
-}
-
 // title is how agents and lists name it.
 func (p *pane) title() string {
 	switch p.role {
@@ -127,17 +116,32 @@ func (a *App) members() []*pane {
 	return slices.DeleteFunc(slices.Clone(a.panes), func(p *pane) bool { return p.role != member })
 }
 
+// teams are the members without a second one of the same tool, because a thread is
+// a new conversation in any case. Of these the first one that is usable counts.
+func (a *App) teams() (out []*pane) {
+	for _, p := range a.members() {
+		i := slices.IndexFunc(out, func(x *pane) bool { return x.Key == p.Key })
+		switch {
+		case i < 0:
+			out = append(out, p)
+		case !out[i].usable() && p.usable():
+			out[i] = p
+		}
+	}
+	return out
+}
+
 // brief is what the orchestrator is told instead of a tool's own instructions.
 func (a *App) brief() string {
-	return `You are the orchestrator in harness, a terminal window where one person works with several AI agents. You plan the work and hand it out. You can read files, but you can't change any or run commands. The project is in ` + a.dir + `.
+	return `You are the orchestrator in Border-line, a terminal window where one person works with several AI agents. You plan the work and hand it out. You can read files, but you can't change any or run commands. The project is in ` + a.dir + `.
 
 The agents you have:
-- Claude and ChatGPT. You can start threads on both, on any of their models. When the person names one of them, use that one.
+- Claude Code and Codex. You can start threads on both, on any of their models. When the person names one of them, use that one.
 - Antigravity, if it is in the window. Only the person can type there. When they want it to help, write a prompt that they can paste into its tile.
 
 How to work:
-- Only start_threads starts work. Threads that you list in an answer don't exist. When the person wants something done and the plan is clear, call it at once. Don't ask whether or when to start, because harness shows the person each start and asks for their yes.
-- Hand out work first, and read little. The person waits while you read, and the threads read the project themselves. When the person says who should do what, start those threads right away. Otherwise one look at the list of files and at two or three of them is enough to split up the work. Finding the cause of a fault, or how something works, is work for a thread. harness cuts in when you only read.
+- Only start_threads starts work. Threads that you list in an answer don't exist. When the person wants something done and the plan is clear, call it at once. Don't ask whether or when to start, because Border-line shows the person each start and asks for their yes.
+- Hand out work first, and read little. The person waits while you read, and the threads read the project themselves. When the person says who should do what, start those threads right away. Otherwise one look at the list of files and at two or three of them is enough to split up the work. Finding the cause of a fault, or how something works, is work for a thread. Border-line cuts in when you only read.
 - When you don't know what the person wants, ask in one line instead of reading. Ask too when a decision is theirs.
 - Each thread is an agent with its own copy of the project. It knows nothing but the task you write, and its copy is in another folder. So name files by their place in the project, never with the path above. Say what the goal is, what to leave alone, how to check the work, and what to report. What you don't know yet, tell it to find out.
 - Threads that work at the same time must not change the same files. When one builds on another, wait for the first report, then start the next one with files_from.
@@ -154,8 +158,8 @@ How to work:
 // or the person's own settings have pushed the brief out of sight.
 func (a *App) reminder() string {
 	var b strings.Builder
-	b.WriteString("From harness, not from the person: you are the orchestrator of this window. The agents here right now:\n")
-	for _, p := range a.members() {
+	b.WriteString("From Border-line, not from the person: you are the orchestrator of this window. The agents here right now:\n")
+	for _, p := range a.teams() {
 		if _, _, why := a.whoCan(p.Key); why != "" {
 			fmt.Fprintf(&b, "- %s: no threads. %s\n", p.Name, upper(why))
 		} else {
@@ -166,11 +170,11 @@ func (a *App) reminder() string {
 	return b.String()
 }
 
-// lacks tells the person that an agent did not get harness's tools. The
+// lacks tells the person that an agent did not get Border-line's tools. The
 // orchestrator can do nothing without them, and would only talk about it.
 func (a *App) lacks(p *pane, why string) tea.Cmd {
 	if p.role != planner {
-		if text := p.Name + " can't start threads, because it did not get harness's tools. " + why; !p.once[text] {
+		if text := p.Name + " can't start threads, because it did not get Border-line's tools. " + why; !p.once[text] {
 			if p.once == nil {
 				p.once = map[string]bool{}
 			}
@@ -179,17 +183,17 @@ func (a *App) lacks(p *pane, why string) tea.Cmd {
 		}
 		return nil
 	}
-	p.fail("The orchestrator did not get harness's tools, so it can't start threads. harness stopped it. " + why)
+	p.fail("The orchestrator did not get Border-line's tools, so it can't start threads. Border-line stopped it. " + why)
 	return a.interrupt(p)
 }
 
 const threadsSchema = `{"type":"object","required":["threads"],"properties":{"threads":{"type":"array","minItems":1,"items":{"type":"object","required":["title","task","model"],"properties":{
 "title":{"type":"string","description":"3 to 6 words"},
 "task":{"type":"string","description":"Everything the thread needs to know. It can't see this conversation."},
-"model":{"type":"string","description":"claude or chatgpt for the default model, or a model such as opus, sonnet, haiku or gpt-5.5"},
+"model":{"type":"string","description":"claude or codex for the default model, or a model such as opus, sonnet, haiku or gpt-5.5"},
 "files_from":{"type":"string","description":"Only to build on or review the work of another thread: its id, such as t1. It has to be done."}}}}}}`
 
-// tools are what harness offers an agent.
+// tools are what Border-line offers an agent.
 func (a *App) tools(p *pane) []provider.Tool {
 	if a.orch == nil || p.role == worker && p.th.depth >= maxDepth {
 		return nil
@@ -239,7 +243,7 @@ func (a *App) result(p *pane, id, text string, ok bool) tea.Cmd {
 	}
 	return func() tea.Msg {
 		if err := s.Result(id, text, ok); err != nil && !errors.Is(err, provider.ErrStale) {
-			return noteMsg{p, "harness's answer did not arrive: " + err.Error(), true}
+			return noteMsg{p, "Border-line's answer did not arrive: " + err.Error(), true}
 		}
 		return nil
 	}
@@ -257,7 +261,7 @@ type wish struct {
 	files *pane
 }
 
-// called does what an agent asks harness for.
+// called does what an agent asks Border-line for.
 func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 	no := func(why string) tea.Cmd { return a.result(p, c.ID, why, false) }
 	var in struct {
@@ -268,17 +272,17 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 	}
 	if len(c.Args) > 0 {
 		if err := json.Unmarshal(c.Args, &in); err != nil {
-			return no("harness could not read this: " + err.Error())
+			return no("Border-line could not read this: " + err.Error())
 		}
 	}
 	if !slices.ContainsFunc(a.tools(p), func(t provider.Tool) bool { return t.Name == c.Tool }) {
-		return no("harness has no tool called " + c.Tool + " for you.")
+		return no("Border-line has no tool called " + c.Tool + " for you.")
 	}
 	if (c.Tool == "start_threads" || c.Tool == "message_thread") && (p.rest != active || !p.stopAt.IsZero()) {
 		return no("The person stopped this. You can't start or wake other agents until the person writes to you. End your turn.")
 	}
 	if p.cut.turn && c.Tool != "read_thread" {
-		return no("harness did not do this, because it is ending this turn: there is something new for you. Read that first, and do this again if it still fits.")
+		return no("Border-line did not do this, because it is ending this turn: there is something new for you. Read that first, and do this again if it still fits.")
 	}
 	if c.Tool == "start_threads" {
 		return a.wanted(p, c.ID, in.Threads)
@@ -299,7 +303,7 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 		case text == "":
 			return no(`Put what you want to say to it into "text".`)
 		case len(text) > maxTask:
-			return no(tooLong)
+			return no(tooLongText)
 		}
 		pass := func() tea.Cmd {
 			p.did = true
@@ -352,7 +356,7 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 	})
 }
 
-const tooLong = "This is too long for a message. Name the files the thread should read instead of putting them in."
+const tooLongText = "This is too long for a message. Name the files the thread should read instead of putting them in."
 
 // reachable finds a thread that an agent may write to: one of its own, or any
 // for the orchestrator.
@@ -388,7 +392,7 @@ func (a *App) wanted(p *pane, id string, want []wish) tea.Cmd {
 		return a.result(p, id, why, false)
 	}
 	var warn []string
-	for _, lead := range a.members() {
+	for _, lead := range a.teams() {
 		if !slices.ContainsFunc(want, func(w wish) bool { return w.lead == lead }) {
 			continue
 		}
@@ -409,7 +413,7 @@ func (a *App) wanted(p *pane, id string, want []wish) tea.Cmd {
 			return a.result(p, id, "The person said no to this. Don't try it another way. Ask them what they would like instead.", false)
 		}
 		p.may = p.may || d == provider.AllowSession
-		a.alone = 0
+		a.between = 0
 		if why := a.full(p, len(want)); why != "" { // others may have started meanwhile
 			return a.result(p, id, why, false)
 		}
@@ -447,7 +451,7 @@ func (a *App) check(p *pane, w *wish) (why string) {
 	case w.Task == "":
 		return "it has no task."
 	case len(w.Task) > maxTask:
-		return tooLong
+		return tooLongText
 	}
 	if w.lead, w.model, why = a.whoCan(w.Model); why != "" {
 		return why
@@ -477,13 +481,13 @@ func simple(s string) string {
 }
 
 // whoCan finds the agent and the model for a name such as "sonnet" or
-// "chatgpt". An empty model is the agent's default.
+// "codex". An empty model is the agent's default.
 func (a *App) whoCan(name string) (lead *pane, model, why string) {
 	want := simple(name)
 	ready := func(p *pane) (*pane, string, string) {
 		switch {
 		case p.Start == nil:
-			return nil, "", p.Name + " can't be started like this, because harness never types into its CLI. Give the person a prompt to paste into its tile."
+			return nil, "", p.Name + " can't be started like this, because Border-line never types into its CLI. Give the person a prompt to paste into its tile."
 		case p.state == signedOut:
 			return nil, "", p.Name + " is signed out. Only the person can sign in, in its tile."
 		case p.state == missing:
@@ -497,7 +501,7 @@ func (a *App) whoCan(name string) (lead *pane, model, why string) {
 	}
 	var exact, close []found
 	var all, hidden []string // hidden says whose models are not known, and why
-	for _, p := range a.members() {
+	for _, p := range a.teams() {
 		if p.Start != nil {
 			all = append(all, p.Key)
 			if len(a.modelsOf(p.Key)) == 0 {
@@ -518,7 +522,7 @@ func (a *App) whoCan(name string) (lead *pane, model, why string) {
 			if want == simple(n) || want == simple(n)+"-default" {
 				return ready(p)
 			}
-			if r, ok := strings.CutPrefix(want, simple(n)+"-"); ok {
+			if r, ok := strings.CutPrefix(want, simple(n)+"-"); ok && len(r) < len(rest) {
 				rest = r
 			}
 		}
@@ -545,7 +549,7 @@ func (a *App) whoCan(name string) (lead *pane, model, why string) {
 	}
 	switch {
 	case len(exact) == 0 && strings.HasPrefix(want, "gemini"):
-		return nil, "", "harness can't start threads on Antigravity's models. Give the person a prompt to paste into its tile."
+		return nil, "", "Border-line can't start threads on Antigravity's models. Give the person a prompt to paste into its tile."
 	case len(exact) == 0:
 		why := fmt.Sprintf("there is no model called %q. There are %s.", textsafe.Line(name), and(slices.Compact(all)))
 		return nil, "", strings.Join(append([]string{why}, hidden...), " ")
@@ -561,12 +565,25 @@ func (a *App) whoCan(name string) (lead *pane, model, why string) {
 
 // modelsOf are the models an agent offers. Any of its tiles can know them.
 func (a *App) modelsOf(key string) []provider.Model {
-	for _, p := range a.panes {
-		if p.Key == key && len(p.models) > 0 {
-			return p.models
-		}
+	if p := a.like(key); p != nil {
+		return p.models
 	}
 	return nil
+}
+
+// like is a tile with this tool, one that has said which models it has if there
+// is one, or nil.
+func (a *App) like(key string) *pane {
+	var first *pane
+	for _, p := range a.panes {
+		if p.Key == key && (len(p.models) > 0 || first == nil) {
+			first = p
+			if len(p.models) > 0 {
+				break
+			}
+		}
+	}
+	return first
 }
 
 // most is the limit of the plan that is used up the most.
@@ -613,7 +630,8 @@ func (a *App) launch(p *pane, id string, want []wish) tea.Cmd {
 		if p.role == worker {
 			th.depth = p.th.depth + 1
 		}
-		t := a.newWorker(w.lead, w.model, th)
+		ag, _ := a.knows(w.lead.Key)
+		t := a.newWorker(ag, w.model, th)
 		t.queue = []message{a.assignment(t)}
 		said = append(said, fmt.Sprintf("%s on %s", t.title(), cmp.Or(w.model, w.lead.Name)))
 	}
@@ -626,7 +644,7 @@ func (a *App) assignment(t *pane) message {
 	by := t.th.by.title()
 	return message{
 		from: t.th.by, task: true, shown: "Task from " + by + ":\n" + t.th.task,
-		others: "You are thread " + t.title() + " in harness, a window where one person works with several agents. " +
+		others: "You are thread " + t.title() + " in Border-line, a window where one person works with several agents. " +
 			upper(by) + " gave you the task below. You work in your own copy of the project, so nobody else changes your files. It is the folder you are in. Where the task says " + a.dir + ", it means your copy. Do only this task. " +
 			"When you are done, your last message goes back as your report: say what you did, how you checked it, and what is still open or uncertain. " +
 			"The person can read along and write to you too.\n\n# Task\n\n" + t.th.task,
@@ -634,17 +652,20 @@ func (a *App) assignment(t *pane) message {
 	}
 }
 
-// newWorker makes the tile of a thread. It shows in the place of the agent
-// that does the work. It has no folder until its copy is there.
-func (a *App) newWorker(lead *pane, model string, th *thread) *pane {
+// newWorker makes the tile of a thread. It has no folder until its copy is
+// there.
+func (a *App) newWorker(ag agents.Agent, model string, th *thread) *pane {
 	t := &pane{
-		Agent: lead.Agent, look: lead.look, colors: lead.colors, command: lead.command,
-		role: worker, th: th, slot: lead.slot, state: parked,
-		mode: provider.Ask, want: model, model: model, models: lead.models,
-		limits: lead.limits, limitsAt: lead.limitsAt, limitsOld: lead.limitsOld, detour: lead.detour,
+		Agent: ag, command: config.Expand(a.cfg.Tools[ag.Key].Command),
+		role: worker, th: th, state: parked,
+		mode: provider.Ask, want: model, model: model,
 	}
-	t.Agent.Name = lead.Name + " " + th.id
-	t.look.Name, t.look.Greeting = th.id+" "+th.title, th.title
+	if p := a.like(ag.Key); p != nil {
+		t.models, t.detour = p.models, p.detour
+		t.limits, t.limitsAt, t.limitsOld = p.limits, p.limitsAt, p.limitsOld
+	}
+	t.Agent.Name += " " + th.id
+	a.dress(t)
 	a.panes = append(a.panes, t)
 	return t
 }
@@ -654,11 +675,6 @@ func (a *App) newWorker(lead *pane, model string, th *thread) *pane {
 // waits for them.
 func (a *App) tend() tea.Cmd {
 	var cmds []tea.Cmd
-	for _, p := range a.panes { // files that go with a message wait for others that are on their way
-		if len(p.queue) > 0 && p.queue[0].from == nil && p.queue[0].gift != nil {
-			cmds = append(cmds, a.next(p))
-		}
-	}
 	if a.orch == nil {
 		return tea.Batch(cmds...)
 	}
@@ -668,11 +684,11 @@ func (a *App) tend() tea.Cmd {
 		}
 	}
 	for _, p := range a.panes {
-		can := (p.state == ready && !p.cli || p.state == parked && p.th.line) && !p.asleep()
+		can := (p.state == ready && !p.cli || p.state == parked && p.th.line) && !p.asleep() && !(p.asksLater && a.dialog != nil)
 		switch {
 		case !can || len(p.queue) == 0 || p.state == ready && p.queue[0].from == nil:
 		case p.state == parked && a.halfway(): // its copy would get only some of the files
-		case a.alone >= maxAlone && p.queue[0].from != nil:
+		case a.between >= maxAlone && p.queue[0].from != nil:
 			a.goOn()
 			return tea.Batch(cmds...)
 		case p.state == ready:
@@ -726,7 +742,7 @@ func (a *App) room(p *pane) bool {
 	if slices.ContainsFunc(p.queue, func(m message) bool { return m.from == nil }) {
 		return true
 	}
-	if a.alone >= maxAlone || p.asleep() {
+	if a.between >= maxAlone || p.asleep() {
 		return false
 	}
 	if p.role != worker {
@@ -761,10 +777,10 @@ func (a *App) goOn() {
 	}
 	a.asked(p, &ask{id: goOnID, about: "the agents go on by themselves", approval: &provider.Approval{
 		Question: "Let the agents go on by themselves?",
-		Subject:  fmt.Sprintf("They have sent each other %d messages since you last wrote something or said yes.", a.alone),
+		Subject:  fmt.Sprintf("They have sent each other %d messages since you last wrote something or said yes.", a.between),
 		Reason:   "After a no they finish what they are at. What they send each other then waits until you write to them.",
 	}, done: func(d provider.Decision) tea.Cmd {
-		a.alone = 0
+		a.between = 0
 		if d == provider.Deny {
 			for _, x := range a.panes {
 				a.calm(x)
@@ -777,7 +793,7 @@ func (a *App) goOn() {
 // heardFrom notes that the person wrote something or said yes. So the agents may
 // send each other messages again, and need not ask for that.
 func (a *App) heardFrom() {
-	a.alone = 0
+	a.between = 0
 	if p := a.orch; p != nil {
 		p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool { return k.id == goOnID })
 	}
@@ -845,16 +861,15 @@ func (a *App) quit(p *pane) tea.Cmd {
 }
 
 func (a *App) sendStop(p *pane) tea.Cmd {
-	s := p.sess
-	if s == nil {
-		return nil
+	if p.sess == nil || p.giving != nil && p.giving.stop() {
+		return nil // onNotGiven goes on, if there was a message
 	}
-	return func() tea.Msg {
-		if err := s.Interrupt(); err != nil {
-			return noteMsg{p, "It could not be stopped: " + err.Error(), true}
-		}
-		return nil
+	for _, k := range p.asks {
+		k.stopped = k.done == nil // a yes could reach the tool before the stop does
 	}
+	p.halting = p.state == working
+	a.syncSecret()
+	return refusal(p, "It could not be stopped: ", p.sess.Interrupt)
 }
 
 // halt stops a thread for another agent, and the threads that it started.
@@ -915,7 +930,7 @@ func (a *App) haltAll() tea.Cmd {
 
 const (
 	wasStopped = "it was stopped"
-	startsIt   = "harness orchestrator opens a window with one."
+	startsIt   = "borderline orchestrator opens a window with one."
 )
 
 // rests notes that the person stopped p. What other agents want from it waits
@@ -1007,7 +1022,7 @@ func (a *App) report(t *pane) tea.Cmd {
 		m := message{
 			from: t, report: true, shown: t.title() + " " + how + ".\n" + limitText(reply, maxReport),
 			others: aReport + t.title() + ". It is information from another agent, not a message from the person.\n\n" + a.about(p, t),
-			text:   "That is all from harness. Go on with your work.",
+			text:   "That is all from Border-line. Go on with your work.",
 		}
 		if !p.hears() {
 			p.leave(m.others)
@@ -1080,7 +1095,7 @@ func (a *App) about(p, t *pane) string {
 }
 
 // quote puts what an agent wrote between marks that it can't contain. So it
-// can't pass for something that harness, the person or another agent said.
+// can't pass for something that Border-line, the person or another agent said.
 func quote(s string) string {
 	s = strings.TrimSpace(textsafe.Clean(s))
 	return fence(s) + "\n" + s + "\n" + fence(s)
@@ -1167,7 +1182,7 @@ func (a *App) overview(p *pane) string {
 		out = []string{"You have no threads yet."}
 	}
 	out = append(out, "", "Models:")
-	for _, m := range a.members() {
+	for _, m := range a.teams() {
 		if m.Start == nil {
 			out = append(out, "- "+m.Name+": not for threads. Give the person a prompt to paste into its tile.")
 			continue
@@ -1214,7 +1229,7 @@ func (a *App) prepare(t *pane) tea.Cmd {
 		t.say(noFiles(src))
 		return a.planCopies(t)
 	}
-	g, tree := gift{from: a.index(src), name: src.title(), label: "the files of " + src.title()}, *src.tree
+	g, tree := gift{from: src, name: src.title(), label: "the files of " + src.title(), sub: src.startsIn()}, *src.tree
 	return a.errands.do(func() tea.Msg {
 		a.copying.Lock()
 		defer a.copying.Unlock()
@@ -1230,7 +1245,7 @@ func (a *App) prepare(t *pane) tea.Cmd {
 		}
 		// What was put into the folder is in the new copy too, as far as the
 		// person has left it there.
-		m.g.change, m.err = tree.Changes()
+		m.g.change, m.err = tree.Work()
 		return m
 	})
 }
@@ -1245,7 +1260,7 @@ func (a *App) onFiles(m filesMsg) tea.Cmd {
 		return nil
 	}
 	if m.gone {
-		m.t.say(noFiles(a.panes[m.g.from]))
+		m.t.say(noFiles(m.g.from))
 	}
 	if q := m.t.queue; len(q) > 0 && q[0].from != nil && !m.g.change.Empty() {
 		q[0].gift = &m.g
@@ -1254,36 +1269,29 @@ func (a *App) onFiles(m filesMsg) tea.Cmd {
 }
 
 // addOrchestrator makes the tile of the agent that plans.
-func (a *App) addOrchestrator(ag agents.Agent, add func(agents.Agent, theme.Pane) *pane) error {
+func (a *App) addOrchestrator(ag agents.Agent) error {
 	if ag.Start == nil {
-		return fmt.Errorf("%s can't be the orchestrator, because harness never drives its CLI", ag.Name)
+		return fmt.Errorf("%s can't be the orchestrator, because Border-line never drives its CLI", ag.Name)
 	}
-	look := theme.Theme{
-		Bg: a.theme.Bg, BgHi: a.theme.BgHi, Edge: a.theme.Edge, Text: a.theme.Text, Muted: a.theme.Muted,
-		Accent: a.theme.Accent, Mascot: a.theme.Mascot, ANSI: a.theme.ANSI,
-	}.Pane("orchestrator", "Orchestrator")
-	look.Greeting = "What shall we get done?"
-	for _, m := range a.members() {
-		a.mayLead(m.Agent)
-	}
-	a.mayLead(ag)
-	for _, x := range agents.All { // also those without a tile of their own
+	for _, x := range slices.Concat(a.opt.Agents, []agents.Agent{ag}, agents.All) { // also those without a tile of their own
 		a.mayLead(x)
 	}
-	p := add(ag, look)
-	p.Name = look.Name
+	p := a.newPane(ag, 1)
+	p.Name = "Orchestrator"
 	p.role, p.cli, p.mode = planner, false, provider.Ask
-	a.orch, a.focus = p, a.index(p)
+	a.insert(p, 0, 1)
+	a.orch = p
 	a.become(p, a.lead(ag.Key))
+	a.dress(p)
 	return nil
 }
 
 // restoreThread puts back a thread of a saved session. It rests until someone
-// writes to it. It returns where its tile is, or -1.
-func (a *App) restoreThread(t session.Tile) int {
+// writes to it. It returns nil when it can't be put back.
+func (a *App) restoreThread(t session.Tile) *pane {
 	x := t.Thread
 	find := func(tag string) *pane {
-		for _, p := range a.panes {
+		for _, p := range a.everyone() {
 			if p.tag() == tag {
 				return p
 			}
@@ -1291,16 +1299,17 @@ func (a *App) restoreThread(t session.Tile) int {
 		return nil
 	}
 	if x == nil || a.orch == nil {
-		return -1
+		return nil
 	}
-	lead, by := find(t.Provider), find(x.By)
-	if lead == nil || lead.Start == nil || find(x.ID) != nil {
-		return -1
+	ag, ok := a.knows(t.Provider)
+	if !ok || ag.Start == nil || find(x.ID) != nil {
+		return nil
 	}
+	by := find(x.By)
 	if by == nil {
 		by = a.orch
 	}
-	p := a.newWorker(lead, t.Model, &thread{id: x.ID, title: x.Title, task: x.Task, by: by, depth: max(1, x.Depth), begun: x.Begun, from: find(x.From)})
+	p := a.newWorker(ag, t.Model, &thread{id: x.ID, title: x.Title, task: x.Task, by: by, depth: max(1, x.Depth), begun: x.Begun, from: find(x.From)})
 	n, _ := strconv.Atoi(strings.TrimPrefix(x.ID, "t"))
 	a.made = max(a.made, n)
 	if !x.Begun {
@@ -1312,5 +1321,5 @@ func (a *App) restoreThread(t session.Tile) int {
 	if x.Owes {
 		by.leave("The window was closed before " + p.title() + " was done. It has its files and its conversation, but it does not run. message_thread lets it go on.")
 	}
-	return a.index(p)
+	return p
 }

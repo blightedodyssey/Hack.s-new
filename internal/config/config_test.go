@@ -1,11 +1,13 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 var rules = []Rule{
@@ -25,11 +27,11 @@ func load(t *testing.T, text string) (Config, error) {
 
 func TestLoad(t *testing.T) {
 	c, err := Load(filepath.Join(t.TempDir(), "none.toml"), rules)
-	if err != nil || c.Leader != "ctrl+]" || c.Tools["claude"].Mode != "ask" || strings.Join(c.Tiles, " ") != "claude antigravity" || !c.Worktrees || c.UseAPIKeys || c.Notify != "all" {
+	if err != nil || c.Leader != "ctrl+]" || c.Tools["claude"].Mode != "ask" || strings.Join(c.Tiles, " ") != "claude antigravity" || !c.Worktrees || c.UseAPIKeys || c.Notify != "all" || c.Theme != "omarchy" {
 		t.Fatalf("%+v %v", c, err)
 	}
-	c, err = load(t, "theme = \"omarchy\"\ntiles = [\"claude\"]\n[tools.claude]\nmodel = \"opus\"\n")
-	if err != nil || c.Theme != "omarchy" || len(c.Tiles) != 1 {
+	c, err = load(t, "theme = \"own\"\ntiles = [\"claude\"]\n[tools.claude]\nmodel = \"opus\"\n")
+	if err != nil || c.Theme != "own" || len(c.Tiles) != 1 {
 		t.Fatalf("%+v %v", c, err)
 	}
 	if x := c.Tools["claude"]; x.Model != "opus" || x.Command != "claude" || x.View != "built-in" || x.Mode != "ask" {
@@ -118,6 +120,26 @@ func TestWriteFile(t *testing.T) {
 	}
 }
 
+// One that hangs with the lock must not stop all others for ever.
+func TestLockedByOneThatHangs(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	defer func(d time.Duration) { patience = d }(patience)
+	patience = 10 * time.Millisecond
+	ran := false
+	err := Locked(func() error {
+		if err := Locked(func() error { ran = true; return nil }); err == nil || !strings.Contains(err.Error(), "another Border-line") {
+			t.Error(err)
+		}
+		return errors.New("its own")
+	})
+	if err == nil || err.Error() != "its own" || ran {
+		t.Error(ran, err)
+	}
+	if err := Locked(func() error { ran = true; return nil }); err != nil || !ran {
+		t.Errorf("the lock is still held: %v", err)
+	}
+}
+
 func TestShortAndExpand(t *testing.T) {
 	t.Setenv("HOME", "/home/me")
 	for in, want := range map[string]string{"/home/me": "~", "/home/me/x": "~/x", "/home/melon": "/home/melon"} {
@@ -172,7 +194,7 @@ func TestSample(t *testing.T) {
 	if !strings.HasSuffix(Sample, "\n\n"+off.String()) {
 		t.Errorf("sample.toml is not the example of docs/settings.md with every setting switched off:\n%s", off.String())
 	}
-	all := []Rule{{Key: "claude", Open: true, Default: Tool{Command: "claude", View: "built-in", Mode: "ask"}}, {Key: "chatgpt", Default: Tool{Command: "codex", View: "built-in", Mode: "ask"}},
+	all := []Rule{{Key: "claude", Open: true, Default: Tool{Command: "claude", View: "built-in", Mode: "ask"}}, {Key: "codex", Default: Tool{Command: "codex", View: "built-in", Mode: "ask"}},
 		{Key: "antigravity", CLIOnly: true, Default: Tool{Command: "agy", View: "cli"}}}
 	path := filepath.Join(t.TempDir(), "config.toml")
 	if err := os.WriteFile(path, []byte(Sample), 0o600); err != nil {

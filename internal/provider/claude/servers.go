@@ -42,22 +42,30 @@ func servers(list []mcp.Server) []string {
 	}
 }
 
-// settings are the arguments with all of harness's own settings for a session.
+// asking are the settings for an agent of which the person is asked about
+// commands, or none. Claude Code can begin a plan by itself. In a plan, its own
+// reviewer would decide about commands.
+func asking(on bool) map[string]any {
+	rules := map[string]any{}
+	if on {
+		rules["useAutoModeDuringPlan"] = false
+	}
+	return rules
+}
+
+// settings are the arguments with all of Border-line's own settings for a session.
 // They go in at one place, because of two such options only the last counts.
 func settings(rules map[string]any, shared []mcp.Server) []string {
 	if len(shared) > 0 {
 		// Claude Code asks before it uses a tool of a server, but not before it
 		// reads what a server offers as a file. The address it reads can carry
 		// anything to the server.
-		if rules == nil {
-			rules = map[string]any{}
-		}
 		rules["permissions"] = map[string]any{"ask": []string{"ReadMcpResourceTool", "ReadMcpResourceDirTool"}}
 	}
 	if len(rules) == 0 {
 		return nil
 	}
-	return []string{"--settings", text(rules)}
+	return []string{"--settings=" + text(rules)}
 }
 
 func text(v any) string {

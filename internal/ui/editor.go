@@ -12,7 +12,9 @@ import (
 )
 
 // editor is the prompt: several lines, a cursor and a history. The text is
-// kept as the characters a person sees, so the cursor never lands inside one.
+// kept as it was written, because that is what the agent gets, and only made
+// safe when it is drawn. It is split into the characters a person sees, so the
+// cursor never lands inside one.
 type editor struct {
 	text    []string // one visible character each
 	cur     int
@@ -20,6 +22,15 @@ type editor struct {
 	at      int // place in history; len(history) is the new prompt
 	draft   string
 	secret  bool
+	laid    *laidText // the last result of Rows, until the text changes
+}
+
+// laidText is a text laid out for one width and one place of the cursor.
+type laidText struct {
+	w, cur int
+	secret bool
+	text   []string
+	cx, cy int
 }
 
 func (e *editor) String() string { return strings.Join(e.text, "") }
@@ -37,17 +48,26 @@ func chars(s string) []string {
 }
 
 func (e *editor) Set(s string) {
-	e.text = chars(s)
+	e.text, e.laid = chars(s), nil
 	e.cur = len(e.text)
 }
 
 func (e *editor) Clear() { e.Set(""); e.at = len(e.history); e.draft = "" }
 
 // Insert adds typed or pasted text at the cursor.
-func (e *editor) Insert(s string) {
-	g := chars(textsafe.Clean(s))
-	e.text = append(e.text[:e.cur:e.cur], append(g, e.text[e.cur:]...)...)
-	e.cur += len(g)
+func (e *editor) Insert(s string) { e.replace(e.cur, e.cur, textsafe.Input(s)) }
+
+// replace puts s in the place of the characters from a to b, and the cursor
+// behind it. It can become one with the character before it, such as an accent
+// that is typed after its letter, and change where those after it begin.
+func (e *editor) replace(a, b int, s string) {
+	from := max(0, a-1)
+	s = strings.Join(e.text[from:a], "") + s
+	e.text = append(e.text[:from:from], chars(s+strings.Join(e.text[b:], ""))...)
+	e.cur, e.laid = from, nil
+	for n := 0; n < len(s); e.cur++ {
+		n += len(e.text[e.cur])
+	}
 }
 
 // Remember adds a sent prompt to the history.
@@ -98,11 +118,6 @@ func (e *editor) wordRight() int {
 	return i
 }
 
-func (e *editor) cutRange(a, b int) {
-	e.text = append(e.text[:a:a], e.text[b:]...)
-	e.cur = a
-}
-
 // Key handles a key press and reports whether it used it.
 func (e *editor) Key(k tea.KeyPressMsg) bool {
 	switch keyName(k) {
@@ -120,19 +135,19 @@ func (e *editor) Key(k tea.KeyPressMsg) bool {
 		e.cur = e.lineEnd()
 	case "backspace", "ctrl+h", "shift+backspace":
 		if e.cur > 0 {
-			e.cutRange(e.cur-1, e.cur)
+			e.replace(e.cur-1, e.cur, "")
 		}
 	case "delete", "ctrl+d":
 		if e.cur < len(e.text) {
-			e.cutRange(e.cur, e.cur+1)
+			e.replace(e.cur, e.cur+1, "")
 		}
 	case "ctrl+w", "alt+backspace", "ctrl+backspace":
-		e.cutRange(e.wordLeft(), e.cur)
+		e.replace(e.wordLeft(), e.cur, "")
 	case "ctrl+u":
-		e.cutRange(e.lineStart(), e.cur)
+		e.replace(e.lineStart(), e.cur, "")
 	case "ctrl+k":
 		c := e.cur
-		e.cutRange(c, e.lineEnd())
+		e.replace(c, e.lineEnd(), "")
 	case "shift+enter", "alt+enter", "ctrl+j", "ctrl+enter":
 		e.Insert("\n")
 	case "up", "ctrl+p":
@@ -179,33 +194,49 @@ func (e *editor) vertical(d int) bool {
 	return true
 }
 
-// Rows lays the text out in rows of w cells and gives the cursor's place.
-func (e *editor) Rows(w int) (rows []string, cx, cy int) {
-	w = max(2, w)
+// Rows lays the text out in rows of w cells and gives the cursor's place. It is
+// called several times for each key and for every picture of the spinner, and a
+// long paste takes a while.
+func (e *editor) Rows(w int) (text []string, cx, cy int) {
+	if l := e.laid; l == nil || l.w != w || l.cur != e.cur || l.secret != e.secret {
+		e.laid = &laidText{w: w, cur: e.cur, secret: e.secret}
+		e.laid.text, e.laid.cx, e.laid.cy = e.layOut(max(2, w))
+	}
+	return e.laid.text, e.laid.cx, e.laid.cy
+}
+
+func (e *editor) layOut(w int) (rows []string, cx, cy int) {
 	row, used := "", 0
+	next := func() {
+		rows = append(rows, row)
+		row, used = "", 0
+	}
 	for i := 0; i <= len(e.text); i++ {
 		g := ""
 		if i < len(e.text) {
-			g = e.text[i]
+			g = textsafe.Typed(e.text[i])
 			if e.secret && g != "\n" {
 				g = "•"
 			}
 		}
-		gw := canvas.Width(g)
-		if g != "\n" && used+max(1, gw) > w {
-			rows = append(rows, row)
-			row, used = "", 0
+		if g != "\n" && used > 0 && used+max(1, canvas.Width(g)) > w {
+			next()
 		}
 		if i == e.cur {
 			cx, cy = used, len(rows)
 		}
 		if g == "\n" {
-			rows = append(rows, row)
-			row, used = "", 0
+			next()
 			continue
 		}
-		row += g
-		used += gw
+		for _, r := range g { // one that is written out can be wider than a row
+			rw := canvas.Width(string(r))
+			if used+rw > w {
+				next()
+			}
+			row += string(r)
+			used += rw
+		}
 	}
 	return append(rows, row), cx, cy
 }

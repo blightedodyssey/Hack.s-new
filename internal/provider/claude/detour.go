@@ -27,7 +27,7 @@ type place struct{ file, name string }
 // Detour finds out if Claude Code would send its requests somewhere else than
 // to Anthropic. It does not say so itself, so this looks where it does, and in
 // the same order. TestRealDetour holds it to that. The same files can hold
-// keys, so harness takes nothing but the address from them.
+// keys, so Border-line takes nothing but the address from them.
 func Detour(dir string, env []string) provider.Detour {
 	home, config, shell := "", "", ""
 	for _, v := range env {

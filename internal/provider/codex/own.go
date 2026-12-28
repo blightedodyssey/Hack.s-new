@@ -7,14 +7,14 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
-// ownCall is the method with which Codex uses one of harness's own tools.
+// ownCall is the method with which Codex uses one of Border-line's own tools.
 const ownCall = "item/tool/call"
 
 // ownSpace is the group of names they are in, so that none can clash with a
 // tool of Codex or of an MCP server.
-const ownSpace = "harness"
+const ownSpace = "borderline"
 
-// ownTools words harness's own tools for Codex.
+// ownTools words Border-line's own tools for Codex.
 func ownTools(tools []provider.Tool) map[string]any {
 	var list []any
 	for _, t := range tools {
@@ -23,7 +23,7 @@ func ownTools(tools []provider.Tool) map[string]any {
 	return map[string]any{"type": "namespace", "name": ownSpace, "description": "Start and follow threads of other agents.", "tools": list}
 }
 
-// use passes a use of one of harness's own tools on. It reports false when it
+// use passes a use of one of Border-line's own tools on. It reports false when it
 // is about some other tool.
 func (s *Session) use(id, raw json.RawMessage) bool {
 	var v struct {
@@ -58,7 +58,7 @@ func (s *Session) unused(step string) {
 	}
 }
 
-// Result answers a use of one of harness's own tools.
+// Result answers a use of one of Border-line's own tools.
 func (s *Session) Result(id, text string, ok bool) error {
 	s.mu.Lock()
 	p := s.pending[id]
@@ -73,7 +73,7 @@ func (s *Session) Result(id, text string, ok bool) error {
 }
 
 // bare works out the settings of a conversation in which Codex only plans:
-// none of the person's MCP servers, apps and plugins, because harness can't
+// none of the person's MCP servers, apps and plugins, because Border-line can't
 // tell what those change.
 func bare(v settings) map[string]any {
 	servers := map[string]any{}
@@ -86,8 +86,8 @@ func bare(v settings) map[string]any {
 		// The sandbox that only reads, and that can't read one file. As long as
 		// something is forbidden, Codex also runs a command in it that a saved
 		// rule of the person allows. Otherwise it would run that outside.
-		"default_permissions": "harness",
-		"permissions": map[string]any{"harness": map[string]any{
+		"default_permissions": "borderline",
+		"permissions": map[string]any{"borderline": map[string]any{
 			"extends": ":read-only", "filesystem": map[string]any{"~/.codex/auth.json": "deny"},
 		}},
 	}

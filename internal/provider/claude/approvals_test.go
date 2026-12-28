@@ -39,7 +39,7 @@ func TestApproval(t *testing.T) {
 		t.Error("a rule would have been saved for good")
 	}
 	if n := strings.Count(in, "The person said no to this. Do not try it another way."); n != 1 {
-		t.Errorf("Claude heard %d times that a no is not about the way", n)
+		t.Errorf("Claude Code heard %d times that a no is not about the way", n)
 	}
 	if n := strings.Count(in, `"destination":"session"`); n != 1 {
 		t.Errorf("%d session rules sent, want 1", n)
@@ -114,7 +114,7 @@ func (r run) sentNoMode(t *testing.T) {
 	t.Helper()
 	for _, no := range []string{"setMode", "acceptEdits", "addDirectories", "localSettings"} {
 		if strings.Contains(r.read(t, "claude.in"), no) {
-			t.Errorf("harness sent %s", no)
+			t.Errorf("Border-line sent %s", no)
 		}
 	}
 }
@@ -212,7 +212,14 @@ func TestApprovalShowsEverything(t *testing.T) {
 	if err := os.Symlink(out, filepath.Join(dir, "link")); err != nil {
 		t.Fatal(err)
 	}
+	for _, file := range []string{filepath.Join(dir, "old.txt"), filepath.Join(out, "old.txt")} {
+		if err := os.WriteFile(file, []byte("was here\nstays\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	const elsewhere = "This is outside this agent's folder."
+	const old = "There is already a file with this name. It would be replaced."
+	const cell = "What is in this cell now is not shown here."
 	linked := "This is a link to " + out + "/x, outside this agent's folder."
 	for _, c := range []struct {
 		name, tool, input string
@@ -248,13 +255,17 @@ func TestApprovalShowsEverything(t *testing.T) {
 			want: provider.Approval{Question: "Write this file?", Subject: "b\nmode: 0777", Diff: "+one\n+two"}},
 		{name: "an empty file", tool: "Write", input: `{"file_path":"b","content":""}`,
 			want: provider.Approval{Question: "Write this file?", Subject: "b\ncontent: \"\""}},
+		{name: "a file in the place of an old one", tool: "Write", input: `{"file_path":"` + dir + `/old.txt","content":"new\nstays\n"}`,
+			want: provider.Approval{Question: "Write this file?", Subject: "old.txt", Diff: "-was here\n+new\n stays", Reason: old}},
+		{name: "emptying an old file elsewhere", tool: "Write", input: `{"file_path":"` + out + `/old.txt","content":""}`,
+			want: provider.Approval{Question: "Write this file?", Subject: out + "/old.txt", Diff: "-was here\n-stays", Reason: elsewhere + "\n" + old}},
 
 		{name: "a cell", tool: "NotebookEdit", input: `{"notebook_path":"` + dir + `/x.ipynb","cell_id":"c7","cell_type":"code","edit_mode":"insert","new_source":"a = 1"}`,
 			want: provider.Approval{Question: "Change this notebook?", Subject: "x.ipynb\ncell_id: c7\ncell_type: code\nedit_mode: insert", Diff: "+a = 1"}},
 		{name: "emptying a cell", tool: "NotebookEdit", input: `{"notebook_path":"x.ipynb","cell_id":"c7","new_source":""}`,
-			want: provider.Approval{Question: "Change this notebook?", Subject: "x.ipynb\ncell_id: c7\nnew_source: \"\""}},
+			want: provider.Approval{Question: "Change this notebook?", Subject: "x.ipynb\ncell_id: c7\nnew_source: \"\"", Reason: cell}},
 		{name: "deleting a cell", tool: "NotebookEdit", input: `{"notebook_path":"/etc/x.ipynb","cell_id":"c7","edit_mode":"delete","new_source":""}`,
-			want: provider.Approval{Question: "Delete a cell of this notebook?", Subject: "/etc/x.ipynb\ncell_id: c7\nedit_mode: delete", Reason: elsewhere}},
+			want: provider.Approval{Question: "Delete a cell of this notebook?", Subject: "/etc/x.ipynb\ncell_id: c7\nedit_mode: delete", Reason: elsewhere + "\n" + cell}},
 
 		{name: "reading", tool: "Read", input: `{"file_path":"/etc/x","offset":5}`,
 			want: provider.Approval{Question: "Read this?", Subject: "/etc/x\noffset: 5", Reason: elsewhere}},
@@ -269,7 +280,7 @@ func TestApprovalShowsEverything(t *testing.T) {
 		{name: "a plan", tool: "ExitPlanMode", input: `{"plan":"1. Do it"}`,
 			want: provider.Approval{Question: "Go ahead with this plan?", Subject: "1. Do it"}},
 		{name: "no plan", tool: "ExitPlanMode", input: `{}`,
-			want: provider.Approval{Question: "Go ahead with this plan?", Subject: "Claude did not write the plan down."}},
+			want: provider.Approval{Question: "Go ahead with this plan?", Subject: "Claude Code did not write the plan down."}},
 
 		{name: "another tool", tool: "mcp__db__drop", input: `{"table":"a<b","sure":false,"none":null,"row":12345678901234567890}`,
 			want: provider.Approval{Question: "Use db: drop?", Subject: "none: null\nrow: 12345678901234567890\nsure: false\ntable: a<b"}},
@@ -301,6 +312,28 @@ func TestFilesInAnApproval(t *testing.T) {
 	}
 	if a := r.asked(t, "edit", provider.Deny); a.Subject != "notes.txt" || a.Reason != "" {
 		t.Errorf("%+v", a)
+	}
+}
+
+// A yes to the one that is on the screen could count for the other.
+func TestTwoRequestsWithOneID(t *testing.T) {
+	r := open(t, provider.Options{})
+	_ = r.Send("run ls", "")
+	a := faketest.Next[provider.Approval](t, r)
+	r.message(json.RawMessage(`{"type":"control_request","request_id":"` + a.ID + `","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm x"}}}`))
+	if c := faketest.Next[provider.Closed](t, r); c.ID != a.ID {
+		t.Errorf("%+v", c)
+	}
+	if n := faketest.Next[provider.Notice](t, r); n.Text != provider.NotShown("Claude Code", "two requests with one id") {
+		t.Errorf("%+v", n)
+	}
+	r.end(t)
+	if err := r.Approve(a.ID, provider.Allow); err != provider.ErrStale {
+		t.Error(err)
+	}
+	r.unasked(t, "hello") // so all before it has arrived
+	if n := strings.Count(r.read(t, "claude.in"), `"error":"Border-line got two requests with this id","request_id":"`+a.ID+`"`); n != 2 {
+		t.Errorf("%d of 2 were refused", n)
 	}
 }
 

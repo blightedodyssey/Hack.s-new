@@ -21,9 +21,9 @@ func TestServers(t *testing.T) {
 		{Name: "none", Command: "x"},
 	})
 	want := []string{
-		"-c", `mcp_servers.my-files={command="npx",args=["-y","a \"b\" \\ <c> 'd' {e} = ü #"],cwd="/data/harness/servers",env={A="1",X="a \"b\" \\ <c> 'd' {e} = ü #"},env_vars=["GH"],default_tools_approval_mode="prompt"}`,
+		"-c", `mcp_servers.my-files={command="npx",args=["-y","a \"b\" \\ <c> 'd' {e} = ü #"],cwd="/data/borderline/servers",env={A="1",X="a \"b\" \\ <c> 'd' {e} = ü #"},env_vars=["GH"],default_tools_approval_mode="prompt"}`,
 		"-c", `mcp_servers.docs={url="https://x/mcp?a=1&b=2",bearer_token_env_var="KEY",default_tools_approval_mode="prompt"}`,
-		"-c", `mcp_servers.none={command="x",args=[],cwd="/data/harness/servers",default_tools_approval_mode="prompt"}`,
+		"-c", `mcp_servers.none={command="x",args=[],cwd="/data/borderline/servers",default_tools_approval_mode="prompt"}`,
 	}
 	if !slices.Equal(a, want) {
 		t.Errorf("%q", a)
@@ -57,7 +57,7 @@ func TestServersThatDidNotStart(t *testing.T) {
 	want := []provider.Event{
 		provider.Notice{Text: "The MCP server gone did not start, so Codex goes on without it. No such file", Once: true},
 		provider.Notice{Text: "The MCP server far did not start, so Codex goes on without it.", Once: true},
-		provider.Notice{Text: "The MCP server docs needs a sign-in, so Codex goes on without it. To sign in: harness mcp login docs", Once: true},
+		provider.Notice{Text: "The MCP server docs needs a sign-in, so Codex goes on without it. To sign in: borderline mcp login docs", Once: true},
 		provider.Notice{Text: "The MCP server mine needs a sign-in, so Codex goes on without it. To sign in: codex mcp login mine", Once: true},
 		provider.Notice{Text: "The MCP server keyed wants a sign-in or another key, so Codex goes on without it.", Once: true},
 	}

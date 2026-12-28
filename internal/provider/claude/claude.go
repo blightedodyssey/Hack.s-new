@@ -3,7 +3,7 @@
 // the permission checks; this only shows its messages and passes answers on.
 //
 // claude.go holds the conversation, turns.go what counts as working,
-// approvals.go and describe.go the questions, own.go the tools that harness
+// approvals.go and describe.go the questions, own.go the tools that Border-line
 // itself offers, and limits.go the usage.
 package claude
 
@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/mcp"
@@ -27,8 +28,9 @@ type Session struct {
 	closing chan struct{} // closed when the session ends
 	close   sync.Once
 	checked chan struct{} // closed when "claude auth status" has gone
-	listed  chan struct{} // closed when Claude Code knows harness's own tools
+	listed  chan struct{} // closed when Claude Code knows Border-line's own tools
 	once    sync.Once
+	later   func(func()) // runs something in a moment
 
 	mu        sync.Mutex
 	id        string
@@ -43,7 +45,8 @@ type Session struct {
 	cloud     bool     // another company runs the models, see Cloud
 	seq       int
 	pending   map[string]pending
-	calls     map[string]json.RawMessage // uses of harness's own tools, with their ids for Claude Code
+	calls     map[string]json.RawMessage // uses of Border-line's own tools, with their ids for Claude Code
+	halting   atomic.Bool                // the turn that was told to stop still runs
 	control   map[string]func(reply)
 	windows   map[string]provider.Window
 
@@ -54,11 +57,11 @@ type Session struct {
 	text    string // id of the message being written
 	texts   int
 	said    string            // the last message of this turn
-	waits   string            // what Claude waits for, as last shown
+	waits   string            // what Claude Code waits for, as last shown
 	failure string            // what Claude Code said about a failed request
 	servers map[string]string // how each MCP server is
 	counts  bool              // this version can say how full the conversation is
-	heard   bool              // Claude has answered since the tool was started
+	heard   bool              // Claude Code has answered since the tool was started
 }
 
 // NewID makes a conversation id (a version 4 UUID).
@@ -78,16 +81,13 @@ func Args(o provider.Options, id string) []string {
 		"--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--permission-prompt-tool", "stdio", "--permission-mode", "default",
 	}
-	// Claude can begin a plan by itself, and in a plan Claude Code would let
-	// its own reviewer decide about commands, also when the person is to be
-	// asked.
-	rules := map[string]any{"useAutoModeDuringPlan": false}
+	rules := asking(true) // the mode can change while it runs, and these settings can't
 	if o.Brief != "" || o.Apart {
 		rules["crossSessionInbound"] = "refuse"
 	}
 	if o.Brief != "" {
 		// The person's settings can make every session one of their own agents.
-		// That would take the brief, harness's tools and the model away.
+		// That would take the brief, Border-line's tools and the model away.
 		rules["agent"], rules["outputStyle"] = "", "default"
 	}
 	a = append(a, settings(rules, o.Servers)...)
@@ -95,22 +95,34 @@ func Args(o provider.Options, id string) []string {
 		a = append(a, "--disallowedTools", "SendMessage,ListAgents")
 	}
 	if o.Brief != "" {
-		// Nothing but the tools that read, and harness's own. No MCP servers
-		// either, because harness can't tell what those change.
+		// Nothing but the tools that read, and Border-line's own. No MCP servers
+		// either, because Border-line can't tell what those change.
 		a = append(a, "--tools", "Read,Glob,Grep", "--strict-mcp-config", "--disable-slash-commands", "--system-prompt", o.Brief)
 	}
 	if o.Model != "" {
 		a = append(a, "--model", o.Model)
 	}
 	a = append(a, servers(o.Servers)...)
+	a = append(a, limits(o.Limited)...)
 	if o.Resume != "" {
 		return append(a, "--resume", o.Resume)
 	}
 	return append(a, "--session-id", id)
 }
 
+// limits leaves out all that belongs to the project: its settings with their
+// hooks and addresses, its servers, also those of the folders above, its skills
+// and helpers. Its CLAUDE.md is left out with them. Claude Code has no option
+// that lets only that in.
+func limits(on bool) []string {
+	if !on {
+		return nil
+	}
+	return []string{"--setting-sources=user"}
+}
+
 // CLIArgs are the arguments for Claude Code's own screen.
-func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server) []string {
+func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server, limited bool) []string {
 	a := []string{"--permission-mode", "default"}
 	if m == provider.Auto {
 		a[1] = "auto"
@@ -118,8 +130,9 @@ func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server) []strin
 	if model != "" {
 		a = append(a, "--model", model)
 	}
-	a = append(a, settings(nil, shared)...)
+	a = append(a, settings(asking(m != provider.Auto), shared)...)
 	a = append(a, servers(shared)...)
+	a = append(a, limits(limited)...)
 	if resume != "" {
 		a = append(a, "--resume", resume)
 	}
@@ -134,6 +147,7 @@ func Start(o provider.Options) (*Session, error) {
 		mode: provider.Ask, chosen: provider.Ask,
 		pending: map[string]pending{}, calls: map[string]json.RawMessage{}, control: map[string]func(reply){}, windows: map[string]provider.Window{}, servers: map[string]string{},
 		closing: make(chan struct{}), checked: make(chan struct{}), listed: make(chan struct{}),
+		later: func(f func()) { time.AfterFunc(2*time.Second, f) },
 	}
 	if s.id == "" {
 		s.id = NewID()
@@ -162,6 +176,7 @@ func Start(o provider.Options) (*Session, error) {
 // initialize opens the connection. When Claude Code has already ended, the
 // event Exited says why, so a failed write is not reported here.
 func (s *Session) initialize() {
+	open := make(chan struct{})
 	hello := map[string]any{"subtype": "initialize"}
 	if len(s.o.Tools) > 0 {
 		hello["sdkMcpServers"] = []string{server}
@@ -180,13 +195,12 @@ func (s *Session) initialize() {
 				Description string `json:"description"`
 			} `json:"models"`
 			Account struct {
-				SubscriptionType string `json:"subscriptionType"`
-				Provider         string `json:"apiProvider"`
+				Provider string `json:"apiProvider"`
 			} `json:"account"`
 		}
 		_ = json.Unmarshal(r.Response, &v)
 		s.counts = v.Version != ""
-		ev := provider.Ready{Model: s.o.Model, Plan: v.Account.SubscriptionType, Detour: Detour(s.o.Dir, s.o.Env)}
+		ev := provider.Ready{Model: s.o.Model, Detour: Detour(s.o.Dir, s.o.Env)}
 		if d := Cloud(v.Account.Provider); d.To != "" {
 			ev.Detour = d
 			s.mu.Lock()
@@ -201,8 +215,10 @@ func (s *Session) initialize() {
 			}
 			ev.Models = append(ev.Models, provider.Model{ID: m.Value, Full: m.Resolved, Name: m.DisplayName, About: m.Description, Default: m.Value == "default"})
 		}
-		// The first prompt can go out at once, and Claude has to have
-		// harness's own tools by then.
+		// The answer can come before the mode below was sent. A prompt that is
+		// sent at once would then still go by the old one.
+		<-open
+		// It could also go out before Claude has Border-line's own tools.
 		if len(s.o.Tools) > 0 {
 			go func() {
 				select {
@@ -227,6 +243,7 @@ func (s *Session) initialize() {
 		s.first, s.open = "", m == ""
 		s.mu.Unlock()
 		if m == "" {
+			close(open)
 			return
 		}
 		_ = s.setMode(m, "")
@@ -253,7 +270,7 @@ func (s *Session) Close() {
 	<-s.checked
 }
 
-// reply answers a request that harness made.
+// reply answers a request that Border-line made.
 type reply struct {
 	Subtype   string          `json:"subtype"`
 	RequestID string          `json:"request_id"`
@@ -265,7 +282,7 @@ type reply struct {
 func (s *Session) ask(req map[string]any, then func(reply)) error {
 	s.mu.Lock()
 	s.seq++
-	id := fmt.Sprintf("harness-%d", s.seq)
+	id := fmt.Sprintf("borderline-%d", s.seq)
 	s.control[id] = then
 	s.mu.Unlock()
 	return s.p.Write(map[string]any{"type": "control_request", "request_id": id, "request": req})
@@ -326,8 +343,9 @@ func (s *Session) usesModel(m string) bool {
 // modes are Claude Code's own names.
 var modes = map[provider.Mode]string{provider.Ask: "default", provider.Auto: "auto"}
 
-// SetMode changes how much Claude may do without asking. Before the connection
-// is open it replaces the mode to begin with, so the last choice counts.
+// SetMode changes how much Claude Code may do without asking. Before the
+// connection is open it replaces the mode to begin with, so the last choice
+// counts.
 func (s *Session) SetMode(m provider.Mode) error {
 	s.mu.Lock()
 	if !s.open {
@@ -364,6 +382,9 @@ func (s *Session) setMode(m provider.Mode, tell string) error {
 // confirmed the tile shows auto, because it must never look stricter than
 // Claude Code is.
 func (s *Session) checkMode(name string) {
+	if name == "manual" {
+		name = modes[provider.Ask] // its newer name for the same mode
+	}
 	if name == "" || name == "plan" {
 		return // a plan changes nothing, and ends in the mode it began in
 	}
@@ -444,7 +465,7 @@ func (s *Session) message(raw json.RawMessage) {
 	case "control_request":
 		s.request(m.RequestID, m.Request)
 	case "control_cancel_request":
-		_, asked := s.take(m.RequestID)
+		_, asked := s.take(m.RequestID, true)
 		if _, called := s.called(m.RequestID); asked || called {
 			s.p.Emit(provider.Closed{ID: m.RequestID})
 		}
@@ -486,28 +507,28 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 		if !s.knows(v.Model) {
 			s.p.Emit(provider.Notice{Once: true, Text: "The model that answers here is “" + v.Model + "”, which is not one of Claude's own. " +
 				"Your settings for Claude Code may name it (model or ANTHROPIC_MODEL). " +
-				"Such a model may not do what harness tells it, or not get harness's tools."})
+				"Such a model may not do what Border-line tells it, or not get Border-line's tools."})
 		}
 		s.equipped(v.Tools)
 		for _, m := range v.Servers { // said again with every turn
-			why := map[string]string{"failed": "did not start", "needs-auth": "needs a sign-in, in Claude's own CLI with /mcp"}[m.Status]
-			if why != "" && m.Name != server && s.servers[m.Name] != m.Status { // equipped looks after harness's own
-				s.p.Emit(provider.Notice{Text: "The MCP server " + m.Name + " " + why + ", so Claude goes on without it.", Once: true})
+			why := map[string]string{"failed": "did not start", "needs-auth": "needs a sign-in, in Claude Code's own CLI with /mcp"}[m.Status]
+			if why != "" && m.Name != server && s.servers[m.Name] != m.Status { // equipped looks after Border-line's own
+				s.p.Emit(provider.Notice{Text: "The MCP server " + m.Name + " " + why + ", so Claude Code goes on without it.", Once: true})
 			}
 			s.servers[m.Name] = m.Status
 		}
 	case "status":
 		s.checkMode(v.Mode)
 		if v.Status == "compacting" {
-			s.status("Claude is shortening the conversation to make room")
+			s.status("Claude Code is shortening the conversation to make room")
 		} else {
 			s.status("")
 		}
 		if v.Compact != "" {
-			s.p.Emit(provider.Notice{Text: "Claude could not shorten the conversation: " + v.Compact, Bad: true})
+			s.p.Emit(provider.Notice{Text: "Claude Code could not shorten the conversation: " + v.Compact, Bad: true})
 		}
 	case "compact_boundary":
-		s.p.Emit(provider.Notice{Text: "Claude shortened the earlier conversation to make room."})
+		s.p.Emit(provider.Notice{Text: "Claude Code shortened the earlier conversation to make room."})
 		s.askContext()
 	case "api_retry":
 		s.status(retry(raw))
@@ -544,7 +565,7 @@ func (s *Session) knows(model string) bool {
 
 func claudes(model string) bool { return strings.Contains(strings.ToLower(model), "claude") }
 
-// status shows what Claude waits for. Any sign of work clears it.
+// status shows what Claude Code waits for. Any sign of work clears it.
 func (s *Session) status(text string) {
 	if text != s.waits {
 		s.waits = text
@@ -625,7 +646,7 @@ func (s *Session) assistant(raw json.RawMessage, nested bool, fail string) {
 		return
 	}
 	if fail != "" && !nested {
-		// Not Claude's words but why a request failed. The end of the turn
+		// Not Claude Code's words but why a request failed. The end of the turn
 		// says it too.
 		s.failure = ""
 		for _, b := range m.Content {
@@ -667,7 +688,7 @@ func (s *Session) assistant(raw json.RawMessage, nested bool, fail string) {
 }
 
 // results shows what steps have led to. What Claude Code says about a step
-// that goes on in the background is a note for Claude, not for the person.
+// that goes on in the background is a note for Claude Code, not for the person.
 func (s *Session) results(raw json.RawMessage, goesOn bool) {
 	var m struct {
 		Content json.RawMessage `json:"content"`
