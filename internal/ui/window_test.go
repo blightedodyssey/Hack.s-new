@@ -926,7 +926,7 @@ func TestHandOver(t *testing.T) {
 	b.run(done)
 	b.shows("ChatGPT › ⤷ Claude's work  (Backspace")
 	b.keys("enter")
-	if got := b.agent(1).told(); !strings.HasPrefix(got, "send review this\n\nThis is work handed over") || !strings.Contains(got, "I made it") {
+	if got := b.agent(1).told(); !strings.HasPrefix(got, "send This is work handed over") || !strings.HasSuffix(got, "I made it\n\nreview this") {
 		t.Errorf("ChatGPT was told %q", got)
 	}
 

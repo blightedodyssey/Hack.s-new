@@ -40,6 +40,10 @@ func models(w http.ResponseWriter, r *http.Request) {
 		if s == "" || strings.HasPrefix(s, "<") || strings.HasPrefix(s, "# Environment") {
 			return // the tool added this by itself
 		}
+		switch s {
+		case "Begin with this task.", "Go on with your task as this message says.", "That is all from harness. Go on with your work.":
+			return // harness ends with this what others wrote, so the task stands before it
+		}
 		heard, tool, args = s, "", ""
 		if m := asked.FindStringSubmatch(s); m != nil {
 			tool, args = m[1], m[2]
