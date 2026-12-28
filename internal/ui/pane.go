@@ -856,11 +856,15 @@ func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 	if m.placed {
 		p.say(m.m.gift.name + "'s files are in " + p.Name + "'s copy already.")
 	}
-	return a.takeBack(m)
+	a.takeBack(m)
+	if ok && p.gift != nil && p.gift == m.m.gift {
+		return tea.Batch(a.count(p), a.askTools(giftMsg{to: p, wait: p.gift, gift: *p.gift, tools: ask.files}))
+	}
+	return a.count(p)
 }
 
 // takeBack puts such a message back into the prompt.
-func (a *App) takeBack(m notGivenMsg) tea.Cmd {
+func (a *App) takeBack(m notGivenMsg) {
 	p := m.p
 	p.queue = append([]message{m.m}, p.queue...)
 	a.unqueue(p)
@@ -871,10 +875,6 @@ func (a *App) takeBack(m notGivenMsg) tea.Cmd {
 		}
 	}
 	a.save()
-	if ok && p.gift != nil && p.gift == m.m.gift {
-		return tea.Batch(a.count(p), a.askTools(giftMsg{to: p, wait: p.gift, gift: *p.gift, tools: ask.files}))
-	}
-	return a.count(p)
 }
 
 // noSession reports whether the tool said the conversation does not exist.

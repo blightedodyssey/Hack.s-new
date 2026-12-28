@@ -2,6 +2,7 @@ package codex
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -139,7 +140,7 @@ func real(t *testing.T, o provider.Options, settings ...string) run {
 	if _, err := exec.LookPath(o.Command); err != nil {
 		t.Skip("codex is not installed")
 	}
-	r := run{dir: t.TempDir(), heard: &atomic.Value{}}
+	r := run{dir: cmp.Or(o.Dir, t.TempDir()), heard: &atomic.Value{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method == http.MethodPost {
 			b, _ := io.ReadAll(req.Body)

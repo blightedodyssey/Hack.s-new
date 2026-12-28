@@ -113,7 +113,7 @@ func (a *App) whatRuns(list []toolfiles.File, err error) func(w int) []canvas.Li
 		if len(says) == 0 {
 			says = []string{"a tool runs this"}
 		}
-		show = append(show, toolFile{f.Name, says})
+		show = append(show, toolFile{name: f.Name, says: says})
 	}
 	var parts []func(w int) []canvas.Line
 	if len(show) > 0 {
