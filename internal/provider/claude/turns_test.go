@@ -1,6 +1,8 @@
 package claude
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -215,6 +217,53 @@ func TestPromptThatNoResultNames(t *testing.T) {
 		t.Errorf("%+v after %#v", end, ev)
 	}
 	r.alone(t)
+}
+
+// scripted is a Claude Code that reads a line into $l and does what the cases
+// say. $id is the number of the request in it.
+func scripted(t *testing.T, cases string) run {
+	t.Helper()
+	tool := filepath.Join(t.TempDir(), "claude")
+	script := "#!/bin/sh\n[ \"$1\" = auth ] && exit\nwhile read -r l; do id=${l#*potluck-}; id=${id%%\\\"*}\ncase $l in\n" + cases + "\nesac; done\n"
+	if err := os.WriteFile(tool, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return open(t, provider.Options{Command: tool})
+}
+
+const begins = `echo '{"type":"system","subtype":"init","session_id":"x"}'`
+
+// When the end of a turn is what got lost, a stop still ends the work on it.
+func TestEndThatGotLost(t *testing.T) {
+	r := scripted(t, `*'"type":"user"'*) `+begins+`
+		echo 'a hook {"a": {"type":"result","subtype":"success"}' ;;
+	*'"interrupt"'*) echo '{"type":"control_response","response":{"subtype":"success","request_id":"potluck-'$id'","response":{}}}' ;;`)
+	r.later = func(f func()) { f() }
+	_ = r.Send("hello", "")
+	faketest.Next[provider.Notice](t, r)
+	_ = r.Interrupt()
+	if _, end := r.end(t); end != (provider.TurnEnded{Interrupted: true}) {
+		t.Errorf("%+v", end)
+	}
+}
+
+// The answer to a stop can come after the next prompt was sent.
+func TestPromptAfterAStop(t *testing.T) {
+	r := scripted(t, `*'"interrupt"'*) stop=$id; echo '{"type":"result","subtype":"success"}' ;;
+	*'"type":"user"'*'"first"'*) `+begins+` ;;
+	*'"type":"user"'*) echo '{"type":"control_response","response":{"subtype":"success","request_id":"potluck-'$stop'","response":{}}}' ;;`)
+	moment := make(chan func(), 1)
+	r.later = func(f func()) { moment <- f }
+	_ = r.Send("first", "")
+	_ = r.Interrupt()
+	r.end(t)
+	_ = r.Send("second", "")
+	(<-moment)()
+	r.work.mu.Lock()
+	defer r.work.mu.Unlock()
+	if !r.work.busy() {
+		t.Error("the stop took the next prompt along")
+	}
 }
 
 // Claude may have begun something that Potluck does not know about yet.

@@ -337,8 +337,10 @@ func TestCheckIsKilled(t *testing.T) {
 	w.program(filepath.Join(w.home, "slow-claude"), `echo here >> "$FAKE_LOG/asked"
 exec sleep 600`)
 	w.config("[tools.claude]\ncommand = \"~/slow-claude\"\n")
-	for i, first := range []string{"", "trap '' HUP; "} { // the second as nohup does it
-		cmd := exec.Command("sh", "-c", first+`exec "$0" status`, w.binary)
+	for i, how := range []string{ // the second as nohup does it
+		`exec "$0" status`, `trap '' HUP; exec "$0" status`, `exec "$0" mcp add docs -- z`,
+	} {
+		cmd := exec.Command("sh", "-c", how, w.binary)
 		cmd.Dir, cmd.Env = w.app, w.env
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)

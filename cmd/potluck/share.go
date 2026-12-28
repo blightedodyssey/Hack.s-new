@@ -796,6 +796,9 @@ func addServer(cfg config.Config, in *bufio.Reader, out io.Writer, list mcp.List
 		if errors.Is(err, errSlow) {
 			return fmt.Errorf("%s did not say in time whether it already has a server %s, so nothing was added", ag.Name, s.Name)
 		}
+		if err != nil && !errors.Is(err, errNo) {
+			return fmt.Errorf("%s could not say whether it already has a server %s, so nothing was added: %w", ag.Name, s.Name, err)
+		}
 		if err == nil {
 			return fmt.Errorf("%s already has a server %s in its own settings. Choose another name, or take that one out with: %s mcp remove %s", ag.Name, s.Name, ag.Command, s.Name)
 		}

@@ -669,6 +669,11 @@ func TestTheirOwnServers(t *testing.T) {
 	if out, err := tell(t, "y\n", "mcp", "add", "x", "--", "z"); err == nil || !strings.Contains(err.Error(), "did not say") {
 		t.Errorf("no answer is taken for a no: %s %v", out, err)
 	}
+	write(t, filepath.Join(home, "bin/claude"), "#!/bin/sh\nkill -9 $$\n")
+	patience = 30 * time.Second
+	if out, err := tell(t, "y\n", "mcp", "add", "x", "--", "z"); err == nil || !strings.Contains(err.Error(), "could not say") {
+		t.Errorf("a crash is taken for a no: %s %v", out, err)
+	}
 }
 
 // A server runs in a folder of its own, so its command has to say where things

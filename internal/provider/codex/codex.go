@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -233,12 +234,15 @@ func (s *Session) open(models []provider.Model, resume string) {
 			e = "it did not name one"
 		}
 		if e != "" {
-			if resume != "" {
-				s.p.Emit(provider.Notice{Text: "Codex could not open the earlier conversation, so this is a new one. It said: " + e})
+			switch {
+			case resume == "":
+				s.p.Emit(provider.Notice{Text: "Codex could not start a conversation: " + e, Bad: true})
+			case strings.Contains(e, "no rollout found"):
+				s.p.Emit(provider.Notice{Text: "Codex no longer has the earlier conversation " + resume + ", so this is a new one."})
 				s.open(models, "")
-				return
+			default: // it can work the next time, and with a new one the id would be lost
+				s.p.Emit(provider.Notice{Text: "Codex could not open the earlier conversation " + resume + ": " + e, Bad: true})
 			}
-			s.p.Emit(provider.Notice{Text: "Codex could not start a conversation: " + e, Bad: true})
 			return
 		}
 		s.mu.Lock()
@@ -459,11 +463,37 @@ func (s *Session) stop(thread, turn string) error {
 			s.mu.Lock()
 			runs := s.turns[thread] == turn
 			s.mu.Unlock()
-			if runs {
+			switch {
+			case !runs:
+			case strings.Contains(e, "no active turn"):
+				s.over(thread, turn, true, "") // the news got lost
+			default:
 				s.p.Emit(provider.Notice{Text: "Codex did not stop: " + e, Bad: true})
 			}
 		})
 	})
+}
+
+// over notes that a turn has ended.
+func (s *Session) over(thread, turn string, interrupted bool, e string) {
+	s.mu.Lock()
+	if now := s.turns[thread]; now != "" && turn != "" && now != turn {
+		s.mu.Unlock()
+		return // this is about an earlier one
+	}
+	delete(s.turns, thread)
+	// A stop can end a step without a word. Only commands go on.
+	maps.DeleteFunc(s.steps, func(_ string, st step) bool { return st.turn == turn && st.command == "" })
+	mine := thread == s.thread
+	s.mu.Unlock()
+	if !mine { // this conversation's own turn goes on without it
+		s.tell()
+		s.renew()
+		return
+	}
+	if !s.resend(interrupted) {
+		s.finish(interrupted, e)
+	}
 }
 
 // Interrupt stops everything Codex works on, helpers too, and takes back what

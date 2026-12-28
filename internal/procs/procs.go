@@ -110,7 +110,7 @@ func EndSession(id string) bool {
 
 // KillSession is EndSession without asking first.
 func KillSession(id string) {
-	if id != "" {
+	if id != "" && os.Getenv(session) != id {
 		(&Tool{&exec.Cmd{}, []byte(session + "=" + id)}).wait(giveUp, syscall.SIGKILL)
 	}
 }

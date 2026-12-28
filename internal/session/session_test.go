@@ -393,6 +393,35 @@ func TestLatestGoesByTheSession(t *testing.T) {
 	}
 }
 
+// Another window can delete a session after Latest has seen its name. That one is
+// not lost.
+func TestLatestWhileOthersDelete(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	s := New("/home/me/app")
+	s.Draft = "words"
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	const id = "20990101-000000-aaaa"
+	if err := syscall.Mkfifo(path(id), 0o600); err != nil { // whoever reads it waits for the other end
+		t.Fatal(err)
+	}
+	go func() {
+		f, err := os.OpenFile(path(id), os.O_WRONLY, 0)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer f.Close()
+		if err := os.Remove(path(id)); err != nil {
+			t.Error(err)
+		}
+	}()
+	if l, unsure := Latest("/home/me/app"); l != s.ID || unsure {
+		t.Errorf("it is %q, unsure: %v", l, unsure)
+	}
+}
+
 // A newer Potluck can write its sessions in another way. What is in them can't
 // be told here, so one is not passed over without a word.
 func TestLatestIsOfANewerPotluck(t *testing.T) {

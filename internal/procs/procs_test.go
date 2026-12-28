@@ -215,6 +215,9 @@ func TestSession(t *testing.T) {
 	if EndSession(id) || !running(mine) {
 		t.Error("it would have ended itself")
 	}
+	if KillSession(id); !running(mine) {
+		t.Error("it would have killed itself")
+	}
 }
 
 // A killed Potluck can't end anything, so the system has to.

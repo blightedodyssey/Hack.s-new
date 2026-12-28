@@ -19,6 +19,7 @@ type work struct {
 	// the window takes no events while it waits for that.
 	mu      sync.Mutex
 	running bool
+	turns   int      // how many have begun
 	prompts []string // ids of the prompts that no turn has answered yet
 }
 
@@ -72,6 +73,7 @@ func (s *Session) Send(text, others string) error {
 func (s *Session) Interrupt() error {
 	s.work.mu.Lock()
 	busy := s.work.busy()
+	turn, left := s.work.turns, slices.Clone(s.work.prompts)
 	s.work.mu.Unlock()
 	for _, id := range s.tasks.stop(busy) {
 		s.endTask(id)
@@ -86,22 +88,21 @@ func (s *Session) Interrupt() error {
 		}
 		_ = json.Unmarshal(r.Response, &v)
 		// No result will come for these. A turn that runs still sends one.
-		var left []string
-		s.change(func(w *work) {
-			w.forget(v.Cancelled)
-			left = slices.Clone(w.prompts)
-		}, provider.TurnEnded{Interrupted: true})
-		// A result could have left out one of the others. Without this, the tile
-		// would work on it for ever.
+		s.change(func(w *work) { w.forget(v.Cancelled) }, provider.TurnEnded{Interrupted: true})
+		// A result could have left out one of the others, or got lost itself.
+		// Without this, the tile would work on it for ever.
 		s.later(func() {
-			s.change(func(w *work) { w.forget(left) }, provider.TurnEnded{Interrupted: true})
+			s.change(func(w *work) {
+				w.forget(left)
+				w.running = w.running && (w.turns != turn || !s.p.Lost())
+			}, provider.TurnEnded{Interrupted: true})
 		})
 	})
 }
 
 func (s *Session) began() {
 	s.tasks.turn()
-	s.change(func(w *work) { w.running = true }, provider.TurnEnded{})
+	s.change(func(w *work) { w.running, w.turns = true, w.turns+1 }, provider.TurnEnded{})
 }
 
 // result ends a turn. It names the prompts that the turn answered. A turn that

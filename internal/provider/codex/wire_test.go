@@ -568,8 +568,27 @@ func TestRefusedStop(t *testing.T) {
 	w.stopping = false
 	refused("2")
 	w.expect(provider.TurnStarted{})
-	checks[1]()
-	w.expect(provider.Notice{Text: "Codex did not stop: no active turn to interrupt", Bad: true})
+	checks[1]() // the news of the end got lost
+	w.expect(provider.TurnEnded{Interrupted: true})
+
+	w.stopping = false
+	w.hear(`{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t3"}}}`)
+	_ = w.Interrupt()
+	w.hear(`{"id":3,"error":{"message":"too busy"}}`)
+	checks[2]()
+	w.expect(provider.TurnStarted{}, provider.Notice{Text: "Codex did not stop: too busy", Bad: true})
+}
+
+// The end of an earlier turn says nothing about the one that runs. A stop still
+// has to reach that.
+func TestEndOfAnEarlierTurn(t *testing.T) {
+	w := wire(t, provider.Ask)
+	w.hear(`{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t1"}}}
+		{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t2"}}}
+		{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t1","status":"completed"}}}`)
+	w.expect(provider.TurnStarted{})
+	_ = w.Interrupt()
+	w.expectSent(`{"id":1,"method":"turn/interrupt","params":{"threadId":"me","turnId":"t2"}}`)
 }
 
 // Neither a stop nor the end of a turn ends the commands that it began. The
@@ -848,6 +867,23 @@ func TestNoConversation(t *testing.T) {
 		t.Error("a prompt went nowhere without an error")
 	}
 	w.expect(provider.TurnStarted{}, provider.TurnEnded{Err: "Codex is not ready yet"})
+}
+
+// Only a conversation that is gone makes way for a new one. The id of any other
+// would be lost with that.
+func TestEarlierConversationDoesNotOpen(t *testing.T) {
+	w := wire(t, provider.Ask)
+	w.open(nil, "old")
+	w.sent()
+	w.hear(`{"id":1,"error":{"message":"database is locked"}}`)
+	w.expect(provider.Notice{Text: "Codex could not open the earlier conversation old: database is locked", Bad: true})
+	w.open(nil, "old")
+	w.sent()
+	w.hear(`{"id":2,"error":{"message":"no rollout found for thread id old"}}`)
+	w.expect(provider.Notice{Text: "Codex no longer has the earlier conversation old, so this is a new one."})
+	if got := w.sent(); !strings.Contains(got, `"thread/start"`) {
+		t.Error(got)
+	}
 }
 
 func TestAPIKeyIsNamed(t *testing.T) {
