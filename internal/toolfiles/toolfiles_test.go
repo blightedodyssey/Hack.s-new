@@ -3,6 +3,7 @@ package toolfiles
 import (
 	"cmp"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -161,6 +162,31 @@ func TestSkill(t *testing.T) {
 	}
 }
 
+// Claude Code opens a skill's file by its name, so it needs no list of the folder.
+func TestSkillsThatCantBeListed(t *testing.T) {
+	dir := t.TempDir()
+	put(t, filepath.Join(dir, ".claude/commands/a.md"), "Say hello.")
+	put(t, filepath.Join(dir, ".claude/skills/a/SKILL.md"), "!`touch x`")
+	put(t, filepath.Join(dir, "in/.claude/skills/a/SKILL.md"), "!`touch y`")
+	put(t, filepath.Join(dir, "shut/x"), "")
+	_ = os.Mkdir(filepath.Join(dir, ".claude/skills/b"), 0o700)
+	for name, mode := range map[string]fs.FileMode{".claude/skills/a": 0o311, ".claude/skills/b": 0o311, "in": 0o311, "shut": 0} {
+		at := filepath.Join(dir, name)
+		if err := os.Chmod(at, mode); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(at, 0o700) })
+	}
+	want := []string{`".claude/skills/a/SKILL.md" runs when it is used: touch x`, `".claude/commands/a.md" is a text`, `"in/.claude/skills/a/SKILL.md" runs when it is used: touch y`,
+		`".claude/skills/b", ".claude/skills/a", "in" can't be read, so it could also be meant.`}
+	if os.Geteuid() == 0 { // who can list them all
+		want = want[:3]
+	}
+	if got := SkillsOf(dir, "").Says("a"); !slices.EqualFunc(got, want, strings.HasPrefix) {
+		t.Errorf("%q", got)
+	}
+}
+
 // Claude Code can go by what it has read before.
 func TestASkillThatChanged(t *testing.T) {
 	const (
@@ -208,6 +234,16 @@ func TestASkillThatChanged(t *testing.T) {
 			[]string{"rm app/lib/now", "ln bad app/lib/now", "rm app/lib/now", "ln good app/lib/now"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
 		"another folder for a moment, on the way": {map[string]string{"app/.claude/skills/a": "-> ../../lib/x/a", "app/lib/x/a/SKILL.md": now, "app/lib/y/a/SKILL.md": old},
 			[]string{"mv app/lib/x app/lib/z", "mv app/lib/y app/lib/x", "mv app/lib/x app/lib/y", "mv app/lib/z app/lib/x"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"another link for a moment, in the top folder": {map[string]string{"app/.claude/skills/a": "-> ../../now", "app/now": "-> good", "app/good/SKILL.md": now, "app/bad/SKILL.md": old},
+			[]string{"rm app/now", "ln bad app/now", "rm app/now", "ln good app/now"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"another folder for a moment, in the top folder": {map[string]string{"app/.claude/skills/a": "-> ../../x", "app/x/SKILL.md": now, "app/y/SKILL.md": old},
+			[]string{"mv app/x app/z", "mv app/y app/x", "mv app/x app/y", "mv app/z app/x"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"another file for a moment, in the top folder": {map[string]string{"app/.claude/skills/a/SKILL.md": "-> ../../../now", "app/now": "-> good.md", "app/good.md": now, "app/bad.md": old},
+			[]string{"rm app/now", "ln bad.md app/now", "rm app/now", "ln good.md app/now"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"all of it from somewhere else for a moment": {map[string]string{"app/.claude": "-> lib/now", "app/lib/now": "-> good", "app/lib/good/skills/a/SKILL.md": now, "app/lib/bad/skills/a/SKILL.md": old},
+			[]string{"rm app/lib/now", "ln bad app/lib/now", "rm app/lib/now", "ln good app/lib/now"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"all commands from somewhere else for a moment": {map[string]string{"app/.claude": "-> lib/now", "app/lib/now": "-> good", "app/lib/good/commands/a.md": now, "app/lib/bad/commands/a.md": old},
+			[]string{"rm app/lib/now", "ln bad app/lib/now", "rm app/lib/now", "ln good app/lib/now"}, []string{`".claude/commands/a.md"` + text, some}},
 		"another file for a moment": {map[string]string{"app/.claude/skills/a/SKILL.md": "-> ../../../lib/now", "app/lib/now": "-> good.md", "app/lib/good.md": now, "app/lib/bad.md": old},
 			[]string{"rm app/lib/now", "ln bad.md app/lib/now", "rm app/lib/now", "ln good.md app/lib/now"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
 		"other commands for a moment": {map[string]string{file: now, "app/.claude/commands": "-> ../lib/now", "app/lib/now": "-> good", "app/lib/good/b.md": now, "app/lib/bad/a.md": old},

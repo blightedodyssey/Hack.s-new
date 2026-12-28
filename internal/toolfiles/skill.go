@@ -30,8 +30,10 @@ const (
 // one time.
 type Skills struct {
 	dir, own string
+	real     string // dir without links
 	files    []skill
-	// folders are those of the project in which files can come and go.
+	// folders are those of the project in which files can come and go, and the links
+	// on the way to one.
 	folders map[string]stamp
 	short   bool // there are more
 }
@@ -161,7 +163,9 @@ func (s Skills) says(l looking, names []string) (lines []string) {
 	if n := len(unread); n > 0 {
 		var ats []string
 		for _, f := range unread {
-			ats = append(ats, s.called(f.at))
+			if at := s.called(f.at); !slices.Contains(ats, at) {
+				ats = append(ats, at)
+			}
 		}
 		lines = append(lines, some(ats, 3, ", ")+" can't be read, so it could also be meant.")
 	}
@@ -227,6 +231,9 @@ func (l *looking) skills(dir, own string) Skills {
 	}
 	if dir != "" {
 		s.dir = filepath.Clean(dir)
+		if s.real, _ = filepath.EvalSymlinks(s.dir); s.real == "" {
+			s.real = s.dir
+		}
 		_, main := repository(s.dir)
 		for at := s.dir; ; at = filepath.Dir(at) {
 			add(at)
@@ -263,52 +270,60 @@ func (l *looking) claude(s *Skills, at, below string) {
 		}
 		s.files = append(s.files, skill{at: file, person: person, names: names, stamp: stampOf(fi)})
 	}
-	folder := func(at string) (fs.FileInfo, []fs.DirEntry) {
-		fi, err := os.Stat(at)
-		if err != nil || !fi.IsDir() {
-			return nil, nil
+	folder := func(at string) (fi fs.FileInfo, in []fs.DirEntry, err error) {
+		if fi, err = os.Stat(at); err != nil || !fi.IsDir() {
+			return nil, nil, err
 		}
-		in, _ := os.ReadDir(at)
-		return fi, in
+		in, err = os.ReadDir(at)
+		return fi, in, err
 	}
 	note := func(at string, fi fs.FileInfo) {
 		if fi != nil && !person {
 			s.folders[at] = stampOf(fi)
 		}
 	}
-	// way notes the folders that lead from a folder to one in it, when there is a
-	// link between them. An agent can change what the link leads to for a moment, and
-	// neither the link nor the file shows it later.
-	way := func(from, to string) string {
-		if person {
-			return ""
-		}
-		return s.way(from, to)
-	}
 	linked := func(at string) bool {
 		fi, err := os.Lstat(at)
 		return err == nil && fi.Mode()&fs.ModeSymlink != 0
 	}
+	isLink := linked(at)
+	from, err := filepath.EvalSymlinks(filepath.Dir(at))
+	if err != nil {
+		from = filepath.Dir(at)
+	}
+	// way is Skills.way for something in this folder.
+	way := func(to string) string {
+		if person {
+			return ""
+		}
+		return s.way(from, filepath.Join(filepath.Base(at), to))
+	}
 
-	link := linked(filepath.Join(at, "skills"))
-	fi, in := folder(filepath.Join(at, "skills"))
+	link := isLink || linked(filepath.Join(at, "skills"))
+	fi, in, _ := folder(filepath.Join(at, "skills"))
 	note(filepath.Join(at, "skills"), fi)
 	for _, e := range in {
 		if !l.goesOn() {
 			return
 		}
 		one := filepath.Join(at, "skills", e.Name())
-		fi, files := folder(one)
+		fi, files, err := folder(one)
 		before := len(s.files)
 		real := one
 		if link || e.Type()&fs.ModeSymlink != 0 {
-			real = way(at, filepath.Join("skills", e.Name()))
+			real = way(filepath.Join("skills", e.Name()))
+		}
+		if fi != nil && err != nil && enters(one) { // Claude Code opens the file by its name
+			take(filepath.Join(one, "SKILL.md"), e.Name())
+			if len(s.files) == before {
+				s.files = append(s.files, skill{at: one, person: person, names: []string{e.Name()}, known: true, broken: true})
+			}
 		}
 		for _, f := range files {
 			if strings.EqualFold(f.Name(), "SKILL.md") {
 				take(filepath.Join(one, f.Name()), e.Name())
-				if f.Type()&fs.ModeSymlink != 0 {
-					way(real, f.Name())
+				if f.Type()&fs.ModeSymlink != 0 && !person {
+					s.way(real, f.Name())
 				}
 			}
 		}
@@ -321,13 +336,13 @@ func (l *looking) claude(s *Skills, at, below string) {
 	var commands func(in string, link bool, above []fs.FileInfo)
 	commands = func(in string, link bool, above []fs.FileInfo) {
 		here := filepath.Join(at, "commands", in)
-		fi, list := folder(here)
+		fi, list, _ := folder(here)
 		if fi == nil || slices.ContainsFunc(above, func(a fs.FileInfo) bool { return os.SameFile(a, fi) }) {
 			return // the last is a link that goes round
 		}
 		note(here, fi)
 		if link = link || linked(here); link {
-			way(at, filepath.Join("commands", in))
+			way(filepath.Join("commands", in))
 		}
 		above = append(slices.Clone(above), fi)
 		for _, e := range list {
@@ -351,26 +366,28 @@ func (l *looking) claude(s *Skills, at, below string) {
 			}
 			take(filepath.Join(here, e.Name()), strings.ReplaceAll(filepath.ToSlash(is), "/", ":"))
 			if e.Type()&fs.ModeSymlink != 0 {
-				way(at, filepath.Join("commands", name))
+				way(filepath.Join("commands", name))
 				commands(name, link, above) // it can also lead to a folder
 			}
 		}
 	}
-	commands("", false, nil)
+	commands("", isLink, nil)
 }
 
-// way notes each folder that a link on the way leads through, and returns where the
-// way ends. The end itself is not noted, because a skill can write into its own
-// folder, and neither are the folders above the project.
-func (s *Skills) way(from, to string) string {
-	at, err := filepath.EvalSymlinks(from)
-	if err != nil {
-		return from
-	}
-	project, err := filepath.EvalSymlinks(s.dir)
-	if err != nil {
-		project = s.dir
-	}
+// enters reports whether files in a folder can be opened.
+func enters(dir string) bool {
+	const run = 1
+	return syscall.Access(dir, run) == nil
+}
+
+// way notes each link on the way to a file or folder and each folder that they lead
+// through, and returns where the way ends. An agent can lead it somewhere else for a
+// moment, and the file shows nothing of that later.
+//
+// The end is not noted, because a skill can write into its own folder. The project's
+// folder and those above it are not noted either, because much else happens in them.
+// So then what lies in one of them is, also when it is the end.
+func (s *Skills) way(at, to string) string {
 	steps, links := strings.Split(to, "/"), 0
 	for len(steps) > 0 {
 		step := steps[0]
@@ -392,18 +409,25 @@ func (s *Skills) way(from, to string) string {
 			if links++; err != nil || links > 40 {
 				return next
 			}
+			s.folders["link "+next] = stampOf(fi)
 			if filepath.IsAbs(leads) {
 				at = "/"
 			}
 			steps = append(strings.Split(leads, "/"), steps...)
 			continue
 		}
-		at = next
-		if in, err := filepath.Rel(at, project); links > 0 && len(steps) > 0 && (err != nil || !filepath.IsLocal(in)) {
-			s.folders[at] = stampOf(fi)
+		if links > 0 && !s.above(next) && (len(steps) > 0 || s.above(at)) {
+			s.folders[next] = stampOf(fi)
 		}
+		at = next
 	}
 	return at
+}
+
+// above reports whether a folder is that of the project, or one that it is in.
+func (s *Skills) above(dir string) bool {
+	in, err := filepath.Rel(dir, s.real)
+	return err == nil && filepath.IsLocal(in)
 }
 
 // below looks for more .claude folders in the project. Claude Code takes one as soon
@@ -414,6 +438,11 @@ func (l *looking) below(s *Skills) {
 		case !l.goesOn():
 			return fs.SkipAll
 		case err != nil:
+			if d != nil && d.IsDir() && enters(at) { // so it can have files that Claude Code finds
+				in, _ := filepath.Rel(s.dir, at)
+				l.claude(s, filepath.Join(at, ".claude"), filepath.ToSlash(in))
+				s.files = append(s.files, skill{at: at, known: true, broken: true})
+			}
 			return nil
 		case d.IsDir() && (d.Name() == ".git" || at == s.own):
 			return fs.SkipDir
