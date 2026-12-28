@@ -75,22 +75,39 @@ func strongest(on []color.Color) color.Color {
 	return white
 }
 
-// distance is how different two colors look, about 0 to 1. It is measured in
-// Oklab, where equal steps look equal.
-func distance(a, b color.Color) float64 {
-	lab := func(c color.Color) [3]float64 {
-		v := linear(c)
-		l := math.Cbrt(0.4122214708*v[0] + 0.5363325363*v[1] + 0.0514459929*v[2])
-		m := math.Cbrt(0.2119034982*v[0] + 0.6806995451*v[1] + 0.1073969566*v[2])
-		s := math.Cbrt(0.0883024619*v[0] + 0.2817188376*v[1] + 0.6299787005*v[2])
-		return [3]float64{
-			0.2104542553*l + 0.7936177850*m - 0.0040720468*s,
-			1.9779984951*l - 2.4285922050*m + 0.4505937099*s,
-			0.0259040371*l + 0.7827717662*m - 0.8086757660*s,
-		}
+// oklab is a color as lightness, green to red, and blue to yellow. In it, equal
+// steps look equal.
+func oklab(c color.Color) [3]float64 {
+	v := linear(c)
+	l := math.Cbrt(0.4122214708*v[0] + 0.5363325363*v[1] + 0.0514459929*v[2])
+	m := math.Cbrt(0.2119034982*v[0] + 0.6806995451*v[1] + 0.1073969566*v[2])
+	s := math.Cbrt(0.0883024619*v[0] + 0.2817188376*v[1] + 0.6299787005*v[2])
+	return [3]float64{
+		0.2104542553*l + 0.7936177850*m - 0.0040720468*s,
+		1.9779984951*l - 2.4285922050*m + 0.4505937099*s,
+		0.0259040371*l + 0.7827717662*m - 0.8086757660*s,
 	}
-	x, y := lab(a), lab(b)
-	return math.Sqrt((x[0]-y[0])*(x[0]-y[0]) + (x[1]-y[1])*(x[1]-y[1]) + (x[2]-y[2])*(x[2]-y[2]))
+}
+
+// distance is how different two colors look, about 0 to 1.
+func distance(a, b color.Color) float64 {
+	x, y := oklab(a), oklab(b)
+	return math.Hypot(math.Hypot(x[0]-y[0], x[1]-y[1]), x[2]-y[2])
+}
+
+// meaning is c if it is the same sort of color as ours, and else ours. Red,
+// yellow and green say what is wrong, what needs care and what is fine, and no
+// theme may change that, such as one that has a blue for its red.
+func meaning(c, ours color.Color) color.Color {
+	if c == nil {
+		return ours
+	}
+	x, y := oklab(c), oklab(ours)
+	turn := math.Abs(math.Atan2(x[2], x[1]) - math.Atan2(y[2], y[1]))
+	if gray := math.Hypot(x[1], x[2]) < 0.04; gray || min(turn, 2*math.Pi-turn) > 40*math.Pi/180 {
+		return ours
+	}
+	return c
 }
 
 // nearest is the distance from c to the closest of these colors.

@@ -196,8 +196,11 @@ func Omarchy(path string) (Theme, bool) {
 	t.BgHi, t.Text = all[2], clear(fg)
 	t.Edge, t.Muted = clearer(Mix(bg, t.Text, 0.28), visible, all), clear(Mix(bg, t.Text, 0.68))
 	t.Accent = clear(cmp.Or(get("accent"), named("blue"), t.Accent))
-	red, yellow := cmp.Or(named("red"), t.Bad), cmp.Or(named("yellow"), t.Warn)
-	t.Bad, t.Good, t.Warn = clear(red), clear(cmp.Or(named("green"), t.Good)), clear(yellow)
+	red, yellow := meaning(named("red"), t.Bad), meaning(named("yellow"), t.Warn)
+	if distance(red, yellow) < similar {
+		red, yellow = t.Bad, t.Warn
+	}
+	t.Bad, t.Good, t.Warn = clear(red), clear(meaning(named("green"), t.Good)), clear(yellow)
 	for i := range t.ANSI {
 		t.ANSI[i] = cmp.Or(get(number(i), names[i]), t.ANSI[i])
 	}

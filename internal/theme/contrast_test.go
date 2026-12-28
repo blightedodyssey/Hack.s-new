@@ -95,6 +95,30 @@ func TestAgentsLookDifferent(t *testing.T) {
 	}
 }
 
+// A theme never changes what red, yellow and green mean.
+func TestWarningsKeepTheirMeaning(t *testing.T) {
+	ours := Warm()
+	for name, p := range palettes {
+		th := themeOf(t, p)
+		if name == "middle gray" { // only near black can be read on it
+			continue
+		}
+		for what, c := range map[string][2]color.Color{"red": {th.Bad, ours.Bad}, "yellow": {th.Warn, ours.Warn}, "green": {th.Good, ours.Good}} {
+			if meaning(c[0], c[1]) == c[1] && c[0] != c[1] {
+				t.Errorf("%s: its %s is %v", name, what, c[0])
+			}
+		}
+		if d := distance(th.Bad, th.Warn); d < similar {
+			t.Errorf("%s: an error looks like a warning (%.3f)", name, d)
+		}
+	}
+	// A theme that swapped them.
+	th := themeOf(t, "1b1d2a c3c9e0 80a4f0 80a4f0 f07a8c b090e4 80a4f0 b090e4 52a6b4")
+	if th.Bad != ours.Bad || th.Warn != ours.Warn || th.Good != ours.Good {
+		t.Errorf("%v %v %v", th.Bad, th.Warn, th.Good)
+	}
+}
+
 // The same theme always gives the same colors.
 func TestAccentsStay(t *testing.T) {
 	first := themeOf(t, palettes["gray"])
