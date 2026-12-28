@@ -311,6 +311,82 @@ func TestGiveToALaterCopy(t *testing.T) {
 	}
 }
 
+// An agent that did nothing has nothing to offer, whatever the other one does with
+// its work after a hand-over, or without one.
+func TestGiveToAnAgentThatDoesNothing(t *testing.T) {
+	t.Parallel()
+	runs := func(t *testing.T, a Tree, mode os.FileMode) {
+		if err := os.Chmod(filepath.Join(a.Path, "new"), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, work := range map[string]func(t *testing.T, a, b *Tree){
+		"an empty new file": func(t *testing.T, a, b *Tree) {
+			put(t, a.Path, "new", "")
+			*a = keep(t, *a)
+		},
+		"a new file that can be run later": func(t *testing.T, a, b *Tree) {
+			put(t, a.Path, "new", "one\n")
+			give(t, *b, *a)
+			runs(t, *a, 0o755)
+			*a = keep(t, *a)
+		},
+		"it can no longer be run, and then an undo": func(t *testing.T, a, b *Tree) {
+			put(t, a.Path, "new", "one\n")
+			runs(t, *a, 0o755)
+			*a = keep(t, *a)
+			runs(t, *a, 0o644)
+			give(t, *b, *a)
+			*a = undoOf(t, keep(t, *a), *b)[0]
+		},
+		"back to an older line": func(t *testing.T, a, b *Tree) {
+			line(t, a.Path, "x", "3", "one")
+			give(t, *b, *a)
+			line(t, a.Path, "x", "one", "two")
+			give(t, *b, *a)
+			*a = keep(t, *a)
+			line(t, a.Path, "x", "two", "one")
+			*a = keep(t, *a)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := project(t, "x", toNine)
+			a, b := create(t, root, "a"), create(t, root, "b")
+			work(t, &a, &b)
+			if c := changes(t, b); len(c.Files) > 0 {
+				t.Errorf("it offers %q\n%s", c.Files, c.Patch)
+			}
+			before := files(t, root)
+			keep(t, b)
+			same(t, "its keep changed the project", before, files(t, root))
+		})
+	}
+}
+
+// What makes a file one that can be run is work too. The other agent left it out.
+func TestGiveAFileThatCanBeRun(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	a, b := create(t, root, "a"), create(t, root, "b")
+	put(t, b.Path, "new", "one\n")
+	if err := os.Chmod(filepath.Join(b.Path, "new"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	give(t, a, b)
+	if err := os.Chmod(filepath.Join(a.Path, "new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	keep(t, a)
+	if c := changes(t, b); len(c.Files) != 1 || !b.Loss().Any() {
+		t.Errorf("it offers only %q", c.Files)
+	}
+	keep(t, b)
+	if fi, err := os.Stat(filepath.Join(root, "new")); err != nil || fi.Mode()&0o111 == 0 {
+		t.Errorf("it can't be run in the project: %v, %v", fi, err)
+	}
+}
+
 // Both agents go on with a new file after it was handed over. Both versions don't
 // fit into the project, but the second agent can put them together.
 func TestGiveIsTheWayOut(t *testing.T) {
