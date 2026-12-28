@@ -164,6 +164,7 @@ func (a *App) Close() []string {
 	a.refuse() // the messages that wait for the answer go back to the person
 	// First of all, in case the rest is interrupted.
 	a.save()
+	a.bar.close()
 	for _, p := range a.panes {
 		a.stop(p)
 	}

@@ -505,8 +505,8 @@ func (s *swap) oldFile(p string) string { return path.Join(s.stage, "old", p) }
 
 // unseen refuses to replace a file that holds more than git sees. A filter of
 // the project can leave things out, such as the results in a notebook, and
-// then git has no copy of them and does not know that they are new. The
-// filter of git-lfs leaves nothing out.
+// then git has no copy of them and does not know that they are new. git-lfs
+// leaves nothing out.
 func (s *swap) unseen(r repo, tree string) error {
 	var there []string
 	for _, d := range s.ds {
@@ -522,10 +522,22 @@ func (s *swap) unseen(r repo, tree string) error {
 	if err != nil {
 		return err
 	}
-	var filtered, filters []string
+	nothing := []string{"unspecified", "unset", "set"}
+	if strings.Contains(out, "\x00lfs\x00") {
+		set, err := r.settings(filters)
+		if err != nil {
+			return err
+		}
+		if is, err := r.isLFS(set); err != nil {
+			return err
+		} else if is {
+			nothing = append(nothing, "lfs")
+		}
+	}
+	var filtered, by []string
 	for f := strings.Split(out, "\x00"); len(f) > 3; f = f[3:] {
-		if !slices.Contains([]string{"unspecified", "unset", "set", "lfs"}, f[2]) {
-			filtered, filters = append(filtered, f[0]), append(filters, f[2])
+		if !slices.Contains(nothing, f[2]) {
+			filtered, by = append(filtered, f[0]), append(by, f[2])
 		}
 	}
 	if len(filtered) == 0 {
@@ -549,7 +561,7 @@ func (s *swap) unseen(r repo, tree string) error {
 			return because(p, err)
 		}
 		if even.Replace(string(there)) != even.Replace(string(seen)) {
-			return fmt.Errorf("%s holds more than git sees, because the filter %q of the project leaves something out. That would be lost", p, filters[i])
+			return fmt.Errorf("%s holds more than git sees, because the filter %q of the project leaves something out. That would be lost", p, by[i])
 		}
 	}
 	return s.top.RemoveAll(known)

@@ -292,7 +292,8 @@ func (r repo) edited(tree, entries string) (string, error) {
 	if _, err := r.do(entries, "update-index", "-z", "--replace", "--index-info"); err != nil {
 		return "", err
 	}
-	out, err := r.do("", "write-tree")
+	// A project can lack files that are not in its folder, see lacks.
+	out, err := r.do("", "write-tree", "--missing-ok")
 	return strings.TrimSpace(out), err
 }
 

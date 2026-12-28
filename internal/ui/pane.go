@@ -97,6 +97,7 @@ type pane struct {
 	behind   []provider.Task // what the tool goes on with although no turn runs
 	renew    string          // why the tool has to start again when its turn is over
 	once     map[string]bool // notices that come with every start, and were shown
+	over     ending          // how the last turn ended, until the next one, see offer
 
 	context   *provider.Context // how full the conversation is, once the tool said so
 	limits    []provider.Window
@@ -168,7 +169,7 @@ type (
 func (a *App) start(p *pane) tea.Cmd {
 	p.gen++
 	p.cutOff()
-	p.why, p.bell, p.listening, p.login, p.choosing = "", false, false, false, time.Time{}
+	p.why, p.over, p.bell, p.listening, p.login, p.choosing = "", ending{}, false, false, false, time.Time{}
 	p.logStart = len(p.log)
 	p.mode, p.chosen = p.nextMode(), "" // a new process begins with it
 	if _, err := exec.LookPath(p.command); err != nil {
@@ -325,7 +326,7 @@ func waitEvents(p *pane, gen int, s provider.Session) tea.Cmd {
 // counts, also while it is still closing.
 func (p *pane) loading() {
 	p.state, p.since, p.note = starting, time.Now(), ""
-	p.context, p.report = nil, term.Status{}
+	p.context, p.report, p.over = nil, term.Status{}, ending{}
 }
 
 // cutOff puts down in the log what was going on when the tool ended.
@@ -409,8 +410,8 @@ func (a *App) onStarted(m startedMsg) tea.Cmd {
 
 // notStarted notes that a tool is of no use as it came up.
 func (a *App) notStarted(p *pane, why string) {
-	p.state, p.why = ended, why
-	a.tell(p, true, "has stopped", "It could not start")
+	p.state, p.why, p.over = ended, why, ending{why: notUp}
+	a.tell(p, true, "has stopped", notUp)
 }
 
 func (a *App) onEvents(m eventsMsg) tea.Cmd {
@@ -587,7 +588,7 @@ func (p *pane) begin() {
 		p.since = time.Now()
 		p.word = (p.word + 1 + int(p.since.UnixNano()/1e6)%7) % len(words)
 	}
-	p.state, p.stopAt, p.late = working, time.Time{}, false
+	p.state, p.stopAt, p.late, p.over = working, time.Time{}, false, ending{}
 }
 
 // busy reports whether the agent seems to be in the middle of something. For
@@ -666,6 +667,9 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 		a.unqueue(p) // the turn was over before the stop arrived
 	}
 	a.save()
+	if p.over = (ending{}); !e.Interrupted {
+		p.over = a.howEnded(p, e.Err != "")
+	}
 	if p.state != ready {
 		return a.count(p)
 	}
@@ -903,7 +907,8 @@ func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 		p.say("Your message waits, because " + m.m.gift.name + "'s work has files that set up a tool. You decide about these first.")
 	} else if m.err != nil {
 		p.fail(m.said())
-		a.tell(p, true, "needs you", "It did not get your message")
+		p.over = ending{why: notGot}
+		a.tell(p, true, "needs you", notGot)
 	} else {
 		p.say("Stopped before " + p.Name + " got this.")
 	}
@@ -986,7 +991,7 @@ func (a *App) onTile(m tileMsg) tea.Cmd {
 	}
 	if p.tile.Exited() {
 		code := p.tile.ExitCode()
-		p.state, p.report = ended, term.Status{}
+		p.state, p.report, p.bell = ended, term.Status{}, false
 		a.tell(p, true, "has stopped", "Its tool has ended")
 		if code != 0 {
 			p.why = "It ended with code " + strconv.Itoa(code) + "."
