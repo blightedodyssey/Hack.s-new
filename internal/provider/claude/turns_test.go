@@ -20,7 +20,7 @@ func count[E provider.Event](events []provider.Event) (n int) {
 	return n
 }
 
-// said waits until Claude has said something, whole or in parts.
+// said waits until Claude Code has said something, whole or in parts.
 func (r run) said(t *testing.T, text string) []provider.Event {
 	t.Helper()
 	all := ""
@@ -62,7 +62,7 @@ func TestWorkInTheBackground(t *testing.T) {
 		t.Errorf("still in the background: %+v", got)
 	}
 	if count[provider.TurnStarted](ev) != 1 {
-		t.Errorf("the turn that Claude started by itself has %d beginnings", count[provider.TurnStarted](ev))
+		t.Errorf("the turn that Claude Code started by itself has %d beginnings", count[provider.TurnStarted](ev))
 	}
 	if last(ev) != "The background work is fine." || end != (provider.TurnEnded{}) {
 		t.Errorf("%q, %+v", last(ev), end)
@@ -255,7 +255,8 @@ func TestNoYesToWhatComesAfterAStop(t *testing.T) {
 	}
 }
 
-// Claude may have begun something that Potluck does not know about yet.
+// Claude Code may have begun something that Border-line does not know about
+// yet.
 func TestStopIsAlwaysSent(t *testing.T) {
 	r := open(t, provider.Options{})
 	if err := r.Interrupt(); err != nil {
@@ -307,7 +308,7 @@ func TestHelpersWordsAreNotTheReply(t *testing.T) {
 		return ok
 	})
 	if !nested {
-		t.Error("the helper's step looks like one of Claude's own")
+		t.Error("the helper's step looks like one of Claude Code's own")
 	}
 	if n := count[provider.TextDone](ev) + count[provider.Text](ev); n != 0 {
 		t.Errorf("the helper's words were shown as the reply: %#v", ev)
@@ -342,13 +343,13 @@ func TestWaitingIsShown(t *testing.T) {
 
 	_ = r.Send("/compact", "")
 	ev, end = r.end(t)
-	want = []string{"Claude is shortening the conversation to make room", ""}
+	want = []string{"Claude Code is shortening the conversation to make room", ""}
 	if got := statuses(ev); !slices.Equal(got, want) || count[provider.Notice](ev) != 1 || end != (provider.TurnEnded{}) {
 		t.Errorf("shortening: %q, %d notices, %+v", got, count[provider.Notice](ev), end)
 	}
 
 	_ = r.Send(`raw {"type":"system","subtype":"status","status":null,"compact_error":"No room"}`, "")
-	if n := faketest.Next[provider.Notice](t, r); n != (provider.Notice{Text: "Claude could not shorten the conversation: No room", Bad: true}) {
+	if n := faketest.Next[provider.Notice](t, r); n != (provider.Notice{Text: "Claude Code could not shorten the conversation: No room", Bad: true}) {
 		t.Errorf("%+v", n)
 	}
 	r.end(t)

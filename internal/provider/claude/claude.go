@@ -50,11 +50,11 @@ type Session struct {
 	text    string // id of the message being written
 	texts   int
 	said    string            // the last message of this turn
-	waits   string            // what Claude waits for, as last shown
+	waits   string            // what Claude Code waits for, as last shown
 	failure string            // what Claude Code said about a failed request
 	servers map[string]string // how each MCP server is
 	counts  bool              // this version can say how full the conversation is
-	heard   bool              // Claude has answered since the tool was started
+	heard   bool              // Claude Code has answered since the tool was started
 }
 
 // NewID makes a conversation id (a version 4 UUID).
@@ -212,7 +212,7 @@ func (s *Session) Close() {
 	<-s.checked
 }
 
-// reply answers a request that Potluck made.
+// reply answers a request that Border-line made.
 type reply struct {
 	Subtype   string          `json:"subtype"`
 	RequestID string          `json:"request_id"`
@@ -224,7 +224,7 @@ type reply struct {
 func (s *Session) ask(req map[string]any, then func(reply)) error {
 	s.mu.Lock()
 	s.seq++
-	id := fmt.Sprintf("potluck-%d", s.seq)
+	id := fmt.Sprintf("borderline-%d", s.seq)
 	s.control[id] = then
 	s.mu.Unlock()
 	return s.p.Write(map[string]any{"type": "control_request", "request_id": id, "request": req})
@@ -285,8 +285,9 @@ func (s *Session) usesModel(m string) bool {
 // modes are Claude Code's own names.
 var modes = map[provider.Mode]string{provider.Ask: "default", provider.Auto: "auto"}
 
-// SetMode changes how much Claude may do without asking. Before the connection
-// is open it replaces the mode to begin with, so the last choice counts.
+// SetMode changes how much Claude Code may do without asking. Before the
+// connection is open it replaces the mode to begin with, so the last choice
+// counts.
 func (s *Session) SetMode(m provider.Mode) error {
 	s.mu.Lock()
 	if !s.open {
@@ -441,24 +442,24 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 		s.checkMode(v.Mode)
 		s.began()
 		for _, m := range v.Servers { // said again with every turn
-			why := map[string]string{"failed": "did not start", "needs-auth": "needs a sign-in, in Claude's own CLI with /mcp"}[m.Status]
+			why := map[string]string{"failed": "did not start", "needs-auth": "needs a sign-in, in Claude Code's own CLI with /mcp"}[m.Status]
 			if why != "" && s.servers[m.Name] != m.Status {
-				s.p.Emit(provider.Notice{Text: "The MCP server " + m.Name + " " + why + ", so Claude goes on without it.", Once: true})
+				s.p.Emit(provider.Notice{Text: "The MCP server " + m.Name + " " + why + ", so Claude Code goes on without it.", Once: true})
 			}
 			s.servers[m.Name] = m.Status
 		}
 	case "status":
 		s.checkMode(v.Mode)
 		if v.Status == "compacting" {
-			s.status("Claude is shortening the conversation to make room")
+			s.status("Claude Code is shortening the conversation to make room")
 		} else {
 			s.status("")
 		}
 		if v.Compact != "" {
-			s.p.Emit(provider.Notice{Text: "Claude could not shorten the conversation: " + v.Compact, Bad: true})
+			s.p.Emit(provider.Notice{Text: "Claude Code could not shorten the conversation: " + v.Compact, Bad: true})
 		}
 	case "compact_boundary":
-		s.p.Emit(provider.Notice{Text: "Claude shortened the earlier conversation to make room."})
+		s.p.Emit(provider.Notice{Text: "Claude Code shortened the earlier conversation to make room."})
 		s.askContext()
 	case "api_retry":
 		s.status(retry(raw))
@@ -471,7 +472,7 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 	}
 }
 
-// status shows what Claude waits for. Any sign of work clears it.
+// status shows what Claude Code waits for. Any sign of work clears it.
 func (s *Session) status(text string) {
 	if text != s.waits {
 		s.waits = text
@@ -552,7 +553,7 @@ func (s *Session) assistant(raw json.RawMessage, nested bool, fail string) {
 		return
 	}
 	if fail != "" && !nested {
-		// Not Claude's words but why a request failed. The end of the turn
+		// Not Claude Code's words but why a request failed. The end of the turn
 		// says it too.
 		s.failure = ""
 		for _, b := range m.Content {
@@ -588,7 +589,7 @@ func (s *Session) assistant(raw json.RawMessage, nested bool, fail string) {
 }
 
 // results shows what steps have led to. What Claude Code says about a step
-// that goes on in the background is a note for Claude, not for the person.
+// that goes on in the background is a note for Claude Code, not for the person.
 func (s *Session) results(raw json.RawMessage, goesOn bool) {
 	var m struct {
 		Content json.RawMessage `json:"content"`

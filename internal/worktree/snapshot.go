@@ -119,11 +119,11 @@ func (r repo) changed(from, like string) ([]string, error) {
 	return slices.SortedFunc(maps.Values(names), func(a, b string) int { return strings.Compare(a[2:], b[2:]) }), nil
 }
 
-const stagingPrefix = "potluck-index-"
+const stagingPrefix = "borderline-index-"
 
 // staging makes git work on a copy of the staging area.
 func (r repo) staging() (repo, func(), error) {
-	// A Potluck that was killed could not take away its own.
+	// A Border-line that was killed could not take away its own.
 	old, _ := filepath.Glob(filepath.Join(os.TempDir(), stagingPrefix+"*"))
 	for _, dir := range old {
 		if fi, err := os.Lstat(dir); err == nil && fi.IsDir() && time.Since(fi.ModTime()) > 24*time.Hour {

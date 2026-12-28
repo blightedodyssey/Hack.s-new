@@ -44,7 +44,7 @@ func (h Halfway) Error() string { return h.Err.Error() }
 // one of them can't, those before it go back.
 //
 // While that happens, the files as they were are also a commit under
-// refs/potluck/before-keep/. If the computer stops in the middle, this gets
+// refs/borderline/before-keep/. If the computer stops in the middle, this gets
 // them back: git restore --source=<that ref> --worktree -- .
 //
 // The error is a *Conflict when the change does not fit, and Halfway when the
@@ -224,7 +224,7 @@ func (r repo) asKept(files string, c Change) (string, error) {
 	if len(differ) == 0 {
 		return files, nil
 	}
-	tmp, err := os.MkdirTemp("", "potluck-kept-*")
+	tmp, err := os.MkdirTemp("", "borderline-kept-*")
 	if err != nil {
 		return "", err
 	}
@@ -264,10 +264,10 @@ func (r repo) write(dir, tree string, files []string) error {
 	}
 	for name, run := range programs {
 		if run != "" {
-			r = r.set(name, `export GIT_WORK_TREE="$POTLUCK_PROJECT"; cd "$GIT_WORK_TREE" && `+run)
+			r = r.set(name, `export GIT_WORK_TREE="$BORDERLINE_PROJECT"; cd "$GIT_WORK_TREE" && `+run)
 		}
 	}
-	r = r.with("GIT_INDEX_FILE="+filepath.Join(dir, ".git"), "GIT_WORK_TREE="+dir, "POTLUCK_PROJECT="+r.dir)
+	r = r.with("GIT_INDEX_FILE="+filepath.Join(dir, ".git"), "GIT_WORK_TREE="+dir, "BORDERLINE_PROJECT="+r.dir)
 	r.dir = dir
 	if _, err := r.do("", "read-tree", tree); err != nil {
 		return err
@@ -413,7 +413,7 @@ func parents(p string) func(func(string) bool) {
 	}
 }
 
-const stagePrefix = ".potluck-keep-"
+const stagePrefix = ".borderline-keep-"
 
 // swap puts prepared files into a folder. All names are below top, which the
 // system does not let it leave, whatever links there are.
@@ -431,8 +431,8 @@ type swap struct {
 
 // stages returns where the folder for the files goes. It must be on the same
 // disk as they are. So it is in git's own folder for the project, or beside the
-// project when git's is on another disk. A copy has it beside it, in Potluck's
-// own folder.
+// project when git's is on another disk. A copy has it beside it, in
+// Border-line's own folder.
 func (r repo) stages() string {
 	if r.copy || !sameDisk(r.dir, r.gitDir) {
 		return filepath.Dir(r.dir)
@@ -696,7 +696,7 @@ func (s *swap) done(undo func() error) {
 	step(len(s.undo))
 }
 
-// step is told the number of each step. The tests stop Potluck in one.
+// step is told the number of each step. The tests stop Border-line in one.
 var step = func(int) {}
 
 // same makes sure that nothing happened to a file since it was looked at.
@@ -762,8 +762,9 @@ func (s *swap) move(p string) error {
 	return nil
 }
 
-// restore puts back what was in the place of a file. Only a file that Potluck
-// wrote gives way. What the person has saved over it since then stays.
+// restore puts back what was in the place of a file. Only a file that
+// Border-line wrote gives way. What the person has saved over it since then
+// stays.
 func (s *swap) restore(p string) error {
 	was, put := s.was[p], s.put[p]
 	now, err := s.top.Lstat(s.at(p))

@@ -181,12 +181,12 @@ func TestFileChange(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(r.dir, "notes.txt"), []byte("one\n"), 0o644)
 	_ = r.Send("edit", "")
 	a := faketest.Next[provider.Approval](t, r)
-	if a.Subject != "notes.txt" || !strings.Contains(a.Diff, "+A line from ChatGPT") {
+	if a.Subject != "notes.txt" || !strings.Contains(a.Diff, "+A line from Codex") {
 		t.Fatalf("%+v", a)
 	}
 	_ = r.Approve(a.ID, provider.Allow)
 	r.end(t)
-	if b, _ := os.ReadFile(filepath.Join(r.dir, "notes.txt")); string(b) != "one\nA line from ChatGPT\n" {
+	if b, _ := os.ReadFile(filepath.Join(r.dir, "notes.txt")); string(b) != "one\nA line from Codex\n" {
 		t.Errorf("%q", b)
 	}
 	_ = r.Send("edit", "")

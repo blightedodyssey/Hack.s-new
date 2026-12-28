@@ -14,7 +14,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if store := os.Getenv("POTLUCK_TEST_LFS"); store != "" {
+	if store := os.Getenv("BORDERLINE_TEST_LFS"); store != "" {
 		lfs(store, os.Args[1:])
 		return
 	}
@@ -220,7 +220,7 @@ func state(t *testing.T, dir string) string {
 // clean makes sure that no keep left anything behind.
 func clean(t *testing.T, root string) {
 	t.Helper()
-	if out := run(t, root, "for-each-ref", "refs/potluck/before-keep"); out != "" {
+	if out := run(t, root, "for-each-ref", "refs/borderline/before-keep"); out != "" {
 		t.Errorf("left behind: %s", out)
 	}
 	for _, dir := range []string{strings.TrimSpace(run(t, root, "rev-parse", "--absolute-git-dir")), filepath.Dir(root)} {

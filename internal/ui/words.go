@@ -6,14 +6,16 @@ import (
 	"time"
 )
 
-// What an agent is doing while it works, for fun.
+// What an agent is doing while it works, for fun: a walk along a border.
 var words = []string{
-	"Pondering", "Tinkering", "Whittling", "Untangling", "Sketching", "Kneading", "Rummaging", "Stitching",
-	"Polishing", "Doodling", "Brewing", "Puzzling", "Sanding edges", "Mixing clay", "Chasing threads", "Sorting pebbles",
-	"Warming up the kiln", "Reading tea leaves", "Lining up ducks", "Following breadcrumbs",
+	"Walking the fence", "Reading the signposts", "Folding the map", "Crossing the bridge", "Stacking stones",
+	"Lighting a lantern", "Opening the gate", "Marking the trail", "Following the river", "Counting steps",
+	"Painting a stripe", "Climbing the stile", "Packing a lunch", "Tying a bootlace", "Skirting the meadow",
+	"Looking over the hill", "Checking the compass", "Ringing the gate bell", "Sharpening a pencil", "Drawing the line",
 }
 
-var spin = []string{"·", "✢", "✶", "✻", "✶", "✢"}
+// spin turns like a border that is being drawn.
+var spin = []string{"┤", "┘", "┴", "└", "├", "┌", "┬", "┐"}
 
 func plural(n int, one string) string {
 	if n == 1 {

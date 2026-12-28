@@ -27,7 +27,7 @@ const (
 	yesAll     = "yes"
 	yesLimited = "limited"
 
-	withoutPrograms = "Without its programs, Claude and ChatGPT also don't read its CLAUDE.md and AGENTS.md."
+	withoutPrograms = "Without its programs, Claude Code and Codex also don't read its CLAUDE.md and AGENTS.md."
 )
 
 // newFiles looks for those in a folder that the person has not agreed to as they

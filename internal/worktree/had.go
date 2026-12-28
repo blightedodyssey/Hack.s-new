@@ -25,14 +25,14 @@ import (
 
 // The refs of a copy.
 //
-//	refs/potluck/base/SESSION/NAME  its starting point, and through that First
-//	refs/potluck/had/SESSION/NAME   what it had, the newest first
+//	refs/borderline/base/SESSION/NAME  its starting point, and through that First
+//	refs/borderline/had/SESSION/NAME   what it had, the newest first
 //
 // git's ref decides where a copy counts from, and not the session file. A keep of
 // one copy can move all of them on, and the refs change together.
 const (
-	baseRefs = "refs/potluck/base/"
-	hadRefs  = "refs/potluck/had/"
+	baseRefs = "refs/borderline/base/"
+	hadRefs  = "refs/borderline/had/"
 )
 
 // name is that of the session and that of the agent.

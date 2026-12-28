@@ -168,7 +168,8 @@ func TestStrayWithWorkOfAnotherAgent(t *testing.T) {
 	}
 }
 
-// olderKeep notes a keep as Potluck did before it kept track of what a copy had.
+// olderKeep notes a keep as Border-line did before it kept track of what a copy
+// had.
 func olderKeep(t *testing.T, tr Tree, c Change) Tree {
 	t.Helper()
 	r, err := open(tr.Root)

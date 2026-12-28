@@ -206,7 +206,7 @@ func (a *App) onChanges(m changesMsg) {
 	items = append(items, all)
 	if tooLong(m.first) && len(tools) > 0 {
 		items = items[:len(items)-1]
-		stays = append(stays, "What sets up a tool is too long to be shown here, so Potluck can't put it there. Copy it yourself after you have read it.")
+		stays = append(stays, "What sets up a tool is too long to be shown here, so Border-line can't put it there. Copy it yourself after you have read it.")
 	}
 	patch := m.change.Patch
 	if len(m.tools) > 0 {

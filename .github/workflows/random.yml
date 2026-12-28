@@ -23,4 +23,4 @@ jobs:
             .github/workflows/test.yml
       - run: go test -v -count=1 -timeout 35m -run TestRandom ./internal/worktree
         env:
-          POTLUCK_RANDOM: 25m
+          BORDERLINE_RANDOM: 25m

@@ -114,7 +114,7 @@ func TestRealSharedServerAtAnAddress(t *testing.T) {
 	}
 }
 
-// itsHome makes the home folder of a session the one that Potluck shares
+// itsHome makes the home folder of a session the one that Border-line shares
 // skills in.
 func itsHome(t *testing.T, o provider.Options) {
 	for _, kv := range o.Env {
@@ -154,19 +154,19 @@ func TestRealSharedSkills(t *testing.T) {
 	}
 	for _, want := range []string{"Runs the tests of a Go, Rust, Node", "explain-failed-github-checks", "write-a-shared-skill", "It finds the test tool", "No tests found: there is no go.mod"} {
 		if m.heard(want) == 0 {
-			t.Errorf("Claude was never told %q", want)
+			t.Errorf("Claude Code was never told %q", want)
 		}
 	}
 }
 
-// uses are the ways to use a skill: Claude does it by itself, or the person
-// types its name. Claude Code then fills in what comes after the name, or
-// nothing.
+// uses are the ways to use a skill: Claude Code does it by itself, or the
+// person types its name. Claude Code then fills in what comes after the name,
+// or nothing.
 var uses = []string{"", "/NAME", "/NAME x"}
 
-// probes makes a skill for Claude out of each form, uses them all, and tells
-// which would be refused when shared. NUM becomes a number of its own in each,
-// from 700 on.
+// probes makes a skill for Claude Code out of each form, uses them all, and
+// tells which would be refused when shared. NUM becomes a number of its own in
+// each, from 700 on.
 func probes(t *testing.T, o provider.Options, m *model, forms []string, how string) (refused []bool) {
 	t.Helper()
 	var lines []line
