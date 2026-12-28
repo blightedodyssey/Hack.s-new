@@ -95,7 +95,7 @@ Use a small project you could lose, with git and something not committed in it. 
 | `context` at the bottom of a tile after an answer, then `Ctrl+]` `v`, one more answer, and `/context` for Claude Code or `/status` for Codex | About the same number in its own CLI. Codex says how much is left instead |
 | Drag over text in a tile, wheel, click | Copies, scrolls, moves the focus |
 | `borderline setup`, and a second time | It asks only for what is missing. The menu entry and the shortcut open Border-line. The second time it asks nothing |
-| Leave three agents working and look at `btop` | Border-line itself should need little: here it was 24 MB and 0% when idle |
+| Leave three agents working and look at `btop` | Border-line itself should need little: here it was about 35 MB and 0% when idle |
 
 Please note for each problem: what you pressed, what you saw, and the size of the window. A screenshot helps most.
 
@@ -114,13 +114,15 @@ Start with [architecture.md](architecture.md). The parts where a mistake would h
 
 ## Remove it again
 
-1. `borderline clean` removes the agents' copies. It asks before it deletes work you have not put into your folder.
+1. `borderline clean` removes the agents' copies. It asks before it deletes work you have not put into your folder. **If you say no to one, stop here.** The other steps would delete that work, or the way back to it.
 2. If you ran `borderline setup`: run `borderline setup --undo`. It shows what it takes out of your two Omarchy files. Backups of them are next to them, with `borderline-backup` in the name.
 3. `borderline skills` and `borderline mcp` list what is shared. Take out each with `borderline skills remove NAME` and `borderline mcp remove NAME`, and say yes to the change of Antigravity's settings. A backup of those is next to them. Do this before the next step, because afterwards nothing knows any more what Border-line added.
-4. Delete what is left of Border-line, and nothing else. Another program with this name can keep its own things in the same folders, also its sign-ins. [settings.md](settings.md) says what each of these is:
+4. Run `rmdir ~/.local/share/borderline/worktrees`. If it says that the folder is not empty, a copy is still there: go back to the first step.
+5. Delete what is left of Border-line, and nothing else. Another program with this name can keep its own things in the same folders, also its sign-ins. [settings.md](settings.md) says what each of these is:
    - `~/.local/bin/borderline`
    - in `~/.config/borderline`: `config.toml` and `mcp.json`
-   - in `~/.local/share/borderline`: `sessions`, `worktrees`, `servers`, `removed-skills`, `to-read`, `skills.json`, `choices.json`, `antigravity-servers.json` and `trusted.json`
+   - in `~/.local/share/borderline`: `sessions`, `servers`, `removed-skills`, `to-read`, `skills.json`, `choices.json`, `antigravity-servers.json` and `trusted.json`
    - these two folders, if they are empty then
+   - the folder with the source, such as `~/.agentop/borderline`
 
 Your sign-ins belong to the official tools and stay as they are.

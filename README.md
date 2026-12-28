@@ -32,6 +32,8 @@ The command is `borderline`.
 If you already have another program called `borderline`, with files at `~/.local/bin/borderline`, `~/.config/borderline` or `~/.local/share/borderline`, don't install this one next to it. They would get in each other's way.
 
 ```
+git clone https://github.com/blightedodyssey/Hack.s-new ~/.agentop/borderline
+cd ~/.agentop/borderline
 go build -o ~/.local/bin/borderline ./cmd/borderline
 borderline setup
 ```
