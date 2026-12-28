@@ -20,8 +20,8 @@ internal/canvas             drawing on a grid of cells
 internal/session            saved sessions and trusted folders
 internal/worktree           a git copy of the project for each agent
 internal/answer             what counts as an answer, and when a yes counts
-internal/config             settings, folders, safe writing of files
 internal/toolfiles          which files of a project set up the tools, and what they say
+internal/config             settings, folders, safe writing of files
 internal/procs              ends a tool and everything it started
 internal/textsafe           makes text from agents safe to show
 internal/brand              the program's name and version
