@@ -631,7 +631,7 @@ func TestStillRuns(t *testing.T) {
 
 	b = window(t, 120, 44, 3) // three tiles side by side
 	b.event(0, provider.Behind{Tasks: []provider.Task{{What: "npm run dev"}}})
-	b.shows("Claude Code      1 still running", "Still runs npm run dev")
+	b.shows("Claude Code      1 still running", "Still runs np… · Ctrl+] s stops it")
 }
 
 // A stop can come when the turn is just over, and then the tool doesn't call it
