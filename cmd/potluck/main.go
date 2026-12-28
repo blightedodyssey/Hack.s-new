@@ -401,10 +401,8 @@ func sessions() error {
 	list, bad := session.List()
 	for _, s := range list {
 		row := "%s  %s  %s  %s\n"
-		if held, err := session.Lock(s.ID); errors.Is(err, session.ErrOpen) {
+		if session.Open(s.ID) {
 			row = "%s  %s  %s  %s  (open)\n"
-		} else {
-			held.Release()
 		}
 		say(os.Stdout, row, s.ID, s.Updated.Format("2 Jan 15:04"), config.Short(s.Dir), s.Title)
 	}

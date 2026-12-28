@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 )
 
 // ErrOpen means that another window has the session.
@@ -25,7 +26,7 @@ func Lock(id string) (*Held, error) {
 	if err := os.MkdirAll(folder(), 0o700); err != nil {
 		return nil, err
 	}
-	for {
+	for try := 1; ; try++ {
 		f, err := os.OpenFile(lockPath(id), os.O_RDWR|os.O_CREATE, 0o600)
 		if err != nil {
 			return nil, err
@@ -39,6 +40,9 @@ func Lock(id string) (*Held, error) {
 		case err == nil:
 			// Another window deleted the session, and this file with it, after
 			// it was opened here. Its lock is worth nothing.
+		case errors.Is(err, syscall.EWOULDBLOCK) && try < 10:
+			// Somebody may only be looking, see Open. That takes no time.
+			time.Sleep(20 * time.Millisecond)
 		case errors.Is(err, syscall.EWOULDBLOCK):
 			return nil, ErrOpen
 		case !errors.Is(err, syscall.EINTR):
@@ -58,7 +62,8 @@ func current(f *os.File, id string) bool {
 }
 
 // Open reports whether a window has the session open. It only looks: it does
-// not make the file, and two that look at once are not in each other's way.
+// not make the file, and two that look at once are not in each other's way. Who
+// wants to take the session just then tries again.
 func Open(id string) bool {
 	f, err := os.Open(lockPath(id))
 	if err != nil {

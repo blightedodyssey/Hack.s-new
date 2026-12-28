@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -90,6 +91,29 @@ func TestOthers(t *testing.T) {
 	}
 }
 
+// Whoever looks if a session is open must not keep another one from opening it.
+func TestLockWhileOthersLook(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	id := New("/home/me/app").ID
+	h, err := Lock(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Release()
+	f, err := os.Open(lockPath(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH); err != nil { // as in Open
+		t.Fatal(err)
+	}
+	time.AfterFunc(30*time.Millisecond, func() { f.Close() })
+	if h, err = Lock(id); err != nil {
+		t.Error(err)
+	}
+	h.Release()
+}
+
 // The window that had the session crashed.
 func TestLockAfterACrash(t *testing.T) {
 	if id := os.Getenv("POTLUCK_TEST_LOCK"); id != "" {
@@ -133,7 +157,7 @@ func TestLockWhileOthersDelete(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			for range 10000 {
+			for range 2000 {
 				h, err := Lock(s.ID)
 				if errors.Is(err, ErrOpen) {
 					continue

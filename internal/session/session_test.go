@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -320,6 +321,45 @@ func TestEditedSessions(t *testing.T) {
 		if got, err := Load(s.ID); err != nil || (got.Tiles[0].ID == talk) != want || !want && got.Tiles[0].ID != "" || !got.Tiles[0].Used || (len(got.Tiles[0].Dropped) == 0) != want {
 			t.Errorf("%q: %+v %v", talk, got, err)
 		}
+	}
+}
+
+// Another program can give a file another time, for example when it brings back a
+// backup.
+func TestLatestGoesByTheSession(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	var ids []string
+	for i := range 3 {
+		s := New("/home/me/app")
+		s.Draft = strings.Repeat("a long text ", 1000)
+		if err := s.Save(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path(s.ID), time.Time{}, time.Now().Add(-time.Duration(i)*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, s.ID)
+		time.Sleep(time.Millisecond)
+	}
+	if list, _ := List(); len(list) != 3 || list[0].ID != ids[2] || Latest("/home/me/app") != ids[2] {
+		t.Errorf("the last one is %s, and resume opens %s", ids[2], Latest("/home/me/app"))
+	}
+}
+
+// Two windows can ask at the same moment.
+func TestTrustAtOnce(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	var wg sync.WaitGroup
+	for i := range 16 {
+		wg.Go(func() {
+			if err := Trust(fmt.Sprint("/", i)); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if n := len(trusted()); n != 16 {
+		t.Errorf("%d of 16 are left", n)
 	}
 }
 

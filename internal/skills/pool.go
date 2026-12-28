@@ -91,7 +91,11 @@ func load() (manifest, error) {
 		return nil, err
 	}
 	m := manifest{}
-	if err := json.Unmarshal(b, &m); err != nil {
+	err = json.Unmarshal(b, &m)
+	if err == nil && m == nil { // the file says null
+		err = errors.New("there is no list in it")
+	}
+	if err != nil {
 		return nil, fmt.Errorf("the list of shared skills can't be read: %s: %w", config.Short(manifestPath()), err)
 	}
 	return m, nil
