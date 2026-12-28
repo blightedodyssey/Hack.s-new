@@ -645,7 +645,7 @@ func TestKeepAndHandOff(t *testing.T) {
 	s.gone("1 file not in your folder yet")
 	s.leader("2")
 	s.leader("k")
-	s.wait("What ChatGPT changed is already in your folder.")
+	s.wait("ChatGPT has nothing new for your folder.")
 	s.Press("esc")
 	s.leader("x") // so there is nothing of it to take out
 	s.wait("There is no change of ChatGPT's that Potluck can take back out.")

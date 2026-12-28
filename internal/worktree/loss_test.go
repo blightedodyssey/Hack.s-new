@@ -381,11 +381,14 @@ func TestNotSureIsALoss(t *testing.T) {
 	t.Parallel()
 	root := project(t)
 	for name, spoil := range map[string]func(*Tree){
-		"no such commit": func(tr *Tree) { tr.Base = strings.Repeat("0", 40) },
-		"no commit":      func(tr *Tree) { tr.Base = "" },
-		"not a copy":     func(tr *Tree) { run(t, root, "worktree", "remove", tr.Path); put(t, tr.Path, "x", "x") },
-		"no project":     func(tr *Tree) { tr.Root = t.TempDir() },
-		"broken index":   func(tr *Tree) { put(t, root, ".git/worktrees/claude/index", "garbage") },
+		"no such commit": func(tr *Tree) {
+			run(t, root, "update-ref", "-d", tr.ref()) // or that one is right
+			tr.Base = strings.Repeat("0", 40)
+		},
+		"no commit":    func(tr *Tree) { tr.Base = "" },
+		"not a copy":   func(tr *Tree) { run(t, root, "worktree", "remove", tr.Path); put(t, tr.Path, "x", "x") },
+		"no project":   func(tr *Tree) { tr.Root = t.TempDir() },
+		"broken index": func(tr *Tree) { put(t, root, ".git/worktrees/claude/index", "garbage") },
 	} {
 		tr := create(t, root, "claude")
 		real := tr

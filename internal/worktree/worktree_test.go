@@ -497,10 +497,8 @@ func TestStrays(t *testing.T) {
 	if got[0].Path != forged || got[0].Root != "" || !got[0].Loss().Any() {
 		t.Errorf("a folder that can't be trusted: %+v", got[0])
 	}
-	want := trees[1]
-	want.First = ""
-	if got[1] != want {
-		t.Errorf("%+v, want %+v", got[1], want)
+	if got[1] != trees[1] {
+		t.Errorf("%+v, want %+v", got[1], trees[1])
 	}
 	if l := got[1].Loss(); list(l.Files) != "A lost.txt" || l.Commits != 0 || l.Err != nil {
 		t.Errorf("%+v", l)

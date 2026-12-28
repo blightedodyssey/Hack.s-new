@@ -76,6 +76,9 @@ func (t Tree) Give(w Work) error {
 	if err := c.list(r); err != nil {
 		return err
 	}
+	if c.like, err = t.like(r, c.From); err != nil {
+		return err
+	}
 	done, err := deliver(t.Path, c)
 	if err != nil {
 		return err

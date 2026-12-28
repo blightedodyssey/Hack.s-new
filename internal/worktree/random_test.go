@@ -59,6 +59,30 @@ var sequences = map[string]string{
 		a give b
 		b line x 1 b2
 		b keep`,
+	"an undo after the folder was made again": `
+		a line x 1 a1
+		a keep
+		a line x 5 a2
+		a keep
+		a line x 9 a3
+		a keep
+		a gone
+		a undo
+		a undo
+		a undo`,
+	"taken out by a third one": `
+		a line x 5 a1
+		a new n a2
+		a give b
+		a give c
+		a keep
+		b line x 5
+		b del n
+		b keep
+		a line x 1 a3
+		a keep
+		c line x 9 c4
+		c keep`,
 }
 
 func TestSequences(t *testing.T) {
@@ -66,7 +90,7 @@ func TestSequences(t *testing.T) {
 	for name, moves := range sequences {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			if wrong, at := play(t, strings.Split(strings.TrimSpace(moves), "\n"), 2); wrong != "" {
+			if wrong, at := play(t, strings.Split(strings.TrimSpace(moves), "\n"), 3); wrong != "" {
 				t.Errorf("after move %d: %s", at+1, wrong)
 			}
 		})

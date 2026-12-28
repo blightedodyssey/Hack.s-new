@@ -146,12 +146,18 @@ func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
 		if err != nil {
 			return nil, err
 		}
-		from, tree := now.Base, now.Base
+		from, tree, again := now.Base, now.Base, false
 		if i == 0 {
 			// The keep before this one is the last then. What counted before it still
 			// does, and what counted since then only if it is there.
 			from = l.keep.before
-			if tree, err = r.shared(from, []string{now.Base}, []string{after}, ""); err != nil {
+			if again, err = r.madeAgain(l.keep.id, now.Base); err != nil {
+				return nil, err
+			}
+			if tree = from; again {
+				tree = t.First
+			}
+			if tree, err = r.shared(tree, []string{now.Base}, []string{after}, ""); err != nil {
 				return nil, err
 			}
 		}
@@ -174,6 +180,9 @@ func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
 		if len(left) > 0 {
 			about = leaves
 		}
+		if again { // and the undo after this one has to know that too
+			about += "\n\n" + madeAgain
+		}
 		if from, err = r.counting(tree, about, from); err != nil {
 			return nil, err
 		}
@@ -184,6 +193,13 @@ func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
 		steps = append(steps, Step{t, now, i == 0 || len(left) > 0})
 	}
 	return steps, nil
+}
+
+// madeAgain reports whether the folder was made again between two starting points.
+// Then the copy may no longer have what it kept before the first of them.
+func (r repo) madeAgain(from, to string) (bool, error) {
+	out, err := r.ask("log", "-1", "--first-parent", "--fixed-strings", "--grep="+madeAgain, "--no-show-signature", "--format=%H", from+".."+to, "--")
+	return out != "", err
 }
 
 // newer returns those of the files that are not in the copy as they were in a

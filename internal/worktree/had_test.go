@@ -332,3 +332,95 @@ func TestGiveIsTheWayOut(t *testing.T) {
 		t.Errorf("%v would be lost", l)
 	}
 }
+
+// A file without lines that several agents work on.
+func TestGiveWithoutLines(t *testing.T) {
+	t.Parallel()
+	for name, was := range map[string]string{"new": "", "old": "\x00old"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := project(t)
+			if was != "" {
+				root = project(t, "pic", was)
+			}
+			a, b, c := create(t, root, "a"), create(t, root, "b"), create(t, root, "c")
+			put(t, a.Path, "pic", "\x00one")
+			give(t, b, a)
+			put(t, b.Path, "pic", "\x00two, by b")
+			give(t, c, b)
+			keep(t, a)
+			for _, tr := range []Tree{b, c} {
+				want := "M pic"
+				if was == "" && tr == c { // which never had the first one
+					want = "A pic"
+				}
+				if w, err := tr.Waiting(); err != nil || list(w) != want {
+					t.Errorf("%s: waiting: %v %v", tr.Branch, w, err)
+				}
+				if err := tr.Remove(Loss{}); !isLoss(err) {
+					t.Errorf("%s: deleted without a question: %v", tr.Branch, err)
+				}
+			}
+			b = keep(t, b)
+			if w, err := c.Waiting(); err != nil || len(w) > 0 || get(t, root, "pic") != "\x00two, by b" {
+				t.Errorf("waiting: %v %v", w, err)
+			}
+		})
+	}
+}
+
+// A file that git ignores comes from one agent, and then something else from
+// another one.
+func TestGiveAnIgnoredFileAndMore(t *testing.T) {
+	t.Parallel()
+	root := project(t, "x", toNine)
+	a, b, c := create(t, root, "a"), create(t, root, "b"), create(t, root, "c")
+	put(t, a.Path, "build/x", "by a\n")
+	run(t, a.Path, "add", "-f", "build/x")
+	give(t, b, a)
+	put(t, b.Path, "build/x", "by a\nand b\n")
+	line(t, c.Path, "x", "1", "one")
+	give(t, b, c)
+	if w, err := b.Waiting(); err != nil || list(w) != "A build/x|M x" {
+		t.Errorf("waiting: %v %v", w, err)
+	}
+	put(t, a.Path, "build/x", "by a\n") // the same again, and nothing is in the way
+	give(t, b, a)
+	b = keep(t, b)
+	if get(t, root, "build/x") != "by a\nand b\n" {
+		t.Errorf("%q", get(t, root, "build/x"))
+	}
+}
+
+// What one agent has taken out of the project, and the person has seen that, does
+// not come back with the next work of the others who still have it.
+func TestOutForAll(t *testing.T) {
+	t.Parallel()
+	root := project(t, "x", toNine)
+	a, b, c := create(t, root, "a"), create(t, root, "b"), create(t, root, "c")
+	line(t, a.Path, "x", "5", "MISTAKE")
+	put(t, a.Path, "junk", "junk\n")
+	give(t, b, a)
+	give(t, c, a)
+	a = keep(t, a)
+	line(t, b.Path, "x", "MISTAKE", "5")
+	if err := os.Remove(filepath.Join(b.Path, "junk")); err != nil {
+		t.Fatal(err)
+	}
+	b = keep(t, b)
+	for _, tr := range []Tree{a, c} {
+		put(t, tr.Path, "own "+filepath.Base(tr.Path), "own\n")
+		if w, err := tr.Waiting(); err != nil || list(w) != "A own "+filepath.Base(tr.Path) {
+			t.Errorf("waiting: %v %v", w, err)
+		}
+		keep(t, tr)
+	}
+	if get(t, root, "x") != toNine || exists(root, "junk") {
+		t.Errorf("it came back: %q", get(t, root, "x"))
+	}
+	// With that undone it is in the project again, for all.
+	undo(t, b, a, c)
+	if w, err := c.Waiting(); err != nil || len(w) > 0 || !exists(root, "junk") {
+		t.Errorf("waiting: %v %v", w, err)
+	}
+}

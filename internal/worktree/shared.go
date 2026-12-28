@@ -26,6 +26,10 @@ func filesOf(all []moment) (trees []string) {
 //
 // So a line that it adds is always one that both sides have. What only one side
 // knows never gets in, and is still a change afterwards.
+//
+// Mine are in the order of time. What they have only from before they first had
+// that of these files is no change of theirs: a copy that began without a line,
+// and got it later, has not taken it out.
 func (r repo) shared(files string, mine, theirs []string, not string) (string, error) {
 	b, err := r.versions(files, theirs)
 	if err != nil || len(b) == 0 {
@@ -124,8 +128,13 @@ func (r repo) sharedIn(mine, theirs, not []delta) (delta, error) {
 	}
 	same := mine[0]
 	same.new, same.newID = same.old, same.oldID
+	since := slices.IndexFunc(mine, func(x delta) bool { return x.version() == same.version() })
+	lines := slices.IndexFunc(mine, know.lined)
 	for i, d := range slices.Backward(mine) {
-		if (i == len(mine)-1 || !lined(d)) && d.version() != same.version() && in(theirs, d) && !in(not, d) {
+		if i <= since || i < len(mine)-1 && (know.lined(d) || i < lines) {
+			continue
+		}
+		if in(theirs, d) && !in(not, d) {
 			return d, know.err
 		}
 	}
@@ -133,9 +142,10 @@ func (r repo) sharedIn(mine, theirs, not []delta) (delta, error) {
 		return slices.ContainsFunc(all, func(x delta) bool { t, ok := know.edits(x)[at]; return ok && t == text })
 	}
 	fix := edits{}
-	for _, d := range mine {
+	for i, d := range mine {
 		for at, text := range know.edits(d) {
-			if knows(theirs, at, text) && !knows(not, at, text) {
+			since := slices.IndexFunc(mine, func(x delta) bool { _, other := know.edits(x)[at]; return know.lined(x) && !other })
+			if i > since && knows(theirs, at, text) && !knows(not, at, text) {
 				fix[at] = text
 			}
 		}
@@ -282,7 +292,7 @@ func (r *reader) within(d, x delta) bool {
 	if d.version() == x.version() {
 		return true
 	}
-	if more := x.from(d); d.old == absent && lined(more) {
+	if more := x.from(d); d.old == absent && r.lined(more) {
 		for at := range r.edits(more) {
 			if !strings.HasSuffix(at, "+") {
 				return false
@@ -291,6 +301,11 @@ func (r *reader) within(d, x delta) bool {
 		return r.err == nil
 	}
 	return false
+}
+
+// lined reports whether a change can be told line by line.
+func (r *reader) lined(d delta) bool {
+	return lined(d) && (d.oldID == d.newID || len(r.edits(d)) > 0)
 }
 
 func (r *reader) edits(d delta) edits {

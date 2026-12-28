@@ -112,16 +112,25 @@ func TestGiveAndTakeBack(t *testing.T) {
 		if w, _ := b.Waiting(); len(w) > 0 {
 			t.Errorf("waiting: %v", w)
 		}
-		// The first one's work is in it, as far as the second one left it there.
-		if w, _ := a.Waiting(); len(w) > 0 {
+		// What the second one took out was never in the folder. Only the first one
+		// still has it, so that is still offered.
+		if w, _ := a.Waiting(); list(w) != "M code.txt|A junk.txt" {
 			t.Errorf("waiting: %v", w)
 		}
 		if l := a.Loss(); list(l.Files) != "M code.txt|A junk.txt" {
 			t.Errorf("nobody has these versions but the first one, and yet: %v", l.Files)
 		}
 		keep(t, a)
-		if w, _ := b.Waiting(); get(t, root, "code.txt") != last || exists(root, "junk.txt") || len(w) > 0 {
-			t.Errorf("waiting: %v, junk.txt %v, code.txt %q", w, exists(root, "junk.txt"), get(t, root, "code.txt"))
+		if get(t, root, "code.txt") != "1\nMISTAKE\n3\n4\n5\ngood\n7\n8\n9\nmore\n" || !exists(root, "junk.txt") {
+			t.Errorf("junk.txt %v, code.txt %q", exists(root, "junk.txt"), get(t, root, "code.txt"))
+		}
+		// And now it is a change of the second one to take it out.
+		if w, _ := b.Waiting(); list(w) != "M code.txt|D junk.txt" {
+			t.Errorf("waiting: %v", w)
+		}
+		keep(t, b)
+		if get(t, root, "code.txt") != last || exists(root, "junk.txt") {
+			t.Errorf("junk.txt %v, code.txt %q", exists(root, "junk.txt"), get(t, root, "code.txt"))
 		}
 	})
 	t.Run("a version of the person", func(t *testing.T) {
@@ -271,11 +280,7 @@ func TestGiveAndTakeBack(t *testing.T) {
 		if l := b.Loss(); l.Any() {
 			t.Errorf("would be lost: %v", l)
 		}
-		u, err := last(t, a, b).Undo()
-		if err != nil || len(u.Trees) != 2 {
-			t.Fatal(u, err)
-		}
-		a, b = u.Trees[0], u.Trees[1]
+		a = undo(t, a, b)
 		if w, _ := b.Waiting(); len(w) > 0 {
 			t.Errorf("nothing is new for the folder, and yet: %v", w)
 		}
@@ -600,11 +605,7 @@ func TestGiveAmongOthers(t *testing.T) {
 		drop(t, b.Path, "junk")
 		a = keep(t, a)
 		b = keep(t, b)
-		u, err := last(t, a, b).Undo()
-		if err != nil || len(u.Trees) != 2 {
-			t.Fatal(u, err)
-		}
-		a, b = u.Trees[0], u.Trees[1]
+		a = undo(t, a, b)
 		keep(t, a)
 		if get(t, root, "x") != text("A", "6", "B") || !exists(root, "junk") {
 			t.Fatalf("%q", get(t, root, "x"))
@@ -835,14 +836,8 @@ func TestGiveAmongOthers(t *testing.T) {
 		drop(t, b.Path, "junk")
 		a = keep(t, a)
 		b = keep(t, b)
-		u, err := last(t, b, a).Undo()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(u.Trees) != 2 {
-			t.Fatalf("%v", u.Trees)
-		}
-		if err := u.Trees[1].Remove(Loss{}); err != nil || !exists(root, "junk") {
+		undo(t, b, a)
+		if err := a.Remove(Loss{}); err != nil || !exists(root, "junk") {
 			t.Errorf("it is in the folder again, and %v would be lost", err)
 		}
 	})

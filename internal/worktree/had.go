@@ -196,21 +196,46 @@ func (r repo) counting(files, about, base string) (string, error) {
 }
 
 // like returns the files that a snapshot has to look at even if git ignores them:
-// those of the starting point, and those that came with the work of other agents.
-func (t Tree) like(r repo) (string, error) {
+// those of the starting point, those that ever came with the work of other agents,
+// and those of more.
+func (t Tree) like(r repo, more ...string) (string, error) {
 	id, err := r.resolve(t.hadRef())
-	if err != nil || id == "" {
+	if err != nil {
 		return t.Base, err
 	}
-	ds, err := r.diff(t.Base, id)
-	more := ""
-	for _, d := range ds {
-		if d.old == absent {
-			more += d.after()
+	var came []delta
+	if id != "" {
+		came, err = raw(r.ask("log", "-z", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=all",
+			"--diff-filter=A", "--first-parent", "--no-show-signature", "--format=", id, "--"))
+	}
+	for _, tree := range more {
+		if err != nil {
+			break
+		}
+		var ds []delta
+		ds, err = r.diff(t.Base, tree)
+		came = append(came, ds...)
+	}
+	if err != nil {
+		return t.Base, err
+	}
+	have, err := r.ask("ls-tree", "-r", "-z", "--name-only", t.Base)
+	if err != nil {
+		return t.Base, err
+	}
+	known := map[string]bool{}
+	for f := range strings.SplitSeq(have, "\x00") {
+		known[f] = true
+	}
+	add := ""
+	for _, d := range came {
+		if d.old == absent && !known[d.path] {
+			known[d.path] = true
+			add += d.after()
 		}
 	}
-	if err != nil || more == "" {
-		return t.Base, err
+	if add == "" {
+		return t.Base, nil
 	}
-	return r.edited(t.Base, more)
+	return r.edited(t.Base, add)
 }

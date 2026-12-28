@@ -31,6 +31,7 @@ type Change struct {
 	ends   []string // the copy's last commits at that moment
 	deltas []delta  // Files, as git has them
 	back   bool     // it takes out what an earlier change put there
+	like   string   // for a folder it goes into, see snapshot. Without one, From is
 }
 
 // Empty reports whether no file changed.

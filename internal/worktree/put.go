@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -99,7 +100,7 @@ func fit(dir string, c Change) (f fitted, err error) {
 		}
 	}
 	f = fitted{repo: r, change: c}
-	if f.before, err = r.snapshot(c.From); err != nil {
+	if f.before, err = r.snapshot(f.like()); err != nil {
 		return f, err
 	}
 	if c.Empty() {
@@ -140,6 +141,8 @@ func fit(dir string, c Change) (f fitted, err error) {
 	return f, nil
 }
 
+func (f fitted) like() string { return cmp.Or(f.change.like, f.change.From) }
+
 // write puts it there. With an error, w says nothing.
 func (f fitted) write() (w written, err error) {
 	w = written{len(f.deltas), f.was, f.now}
@@ -159,7 +162,7 @@ func (f fitted) write() (w written, err error) {
 		return w, err
 	}
 	// Preparing can take a while, and the person can save a file meanwhile.
-	after, err := r.snapshot(f.change.From)
+	after, err := r.snapshot(f.like())
 	if err != nil {
 		return w, err
 	}
