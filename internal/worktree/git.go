@@ -25,7 +25,7 @@ var always = []string{
 	// open and copyAt switch off those that have names of their own.
 	"core.fsmonitor=false", "core.hooksPath=/dev/null",
 	// Shortcuts that can hide a changed file.
-	"core.trustctime=true", "core.checkStat=default",
+	"core.trustctime=true", "core.checkStat=default", "core.ignoreStat=false",
 	// git sets these for a project that was made on a Mac or on Windows. Then
 	// readme.md hides README.md, and a link becomes a file with its target.
 	"core.ignoreCase=false", "core.symlinks=true",
