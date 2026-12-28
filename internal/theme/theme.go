@@ -240,10 +240,13 @@ func omarchy(text string) (Theme, bool) {
 	for i := range t.ANSI {
 		t.ANSI[i] = cmp.Or(get(number(i), names[i]), t.ANSI[i])
 	}
-	orange := clear(cmp.Or(get("orange"), Mix(red, yellow, 0.5))) // it has no number
 
 	// Red and yellow already mean something, so no agent gets them.
 	taken := []color.Color{t.Bad, t.Warn}
+	orange := clear(get("orange")) // it has no number
+	if orange == nil || nearest(orange, taken) < similar {
+		orange = clear(Mix(t.Bad, t.Warn, 0.5))
+	}
 	var free []color.Color
 	for _, n := range []string{"magenta", "cyan", "blue", "green", "bright_magenta", "bright_cyan", "bright_blue", "bright_green"} {
 		if c := clear(named(n)); c != nil {

@@ -119,6 +119,14 @@ func TestWarningsKeepTheirMeaning(t *testing.T) {
 	}
 }
 
+// Claude stays orange where the theme's red had to become lighter.
+func TestOrangeStays(t *testing.T) {
+	th := themeOf(t, "10160f b9c4a8 8fb573 b06a4c 8fb573 c2b463 6d9a86 a08c6e 7fae9b")
+	if c := th.Panes["claude"].Accent; meaning(c, Hex("#d08040")) != c || nearest(c, []color.Color{th.Bad, th.Warn}) < similar {
+		t.Errorf("Claude has %v", c)
+	}
+}
+
 // The same theme always gives the same colors.
 func TestAccentsStay(t *testing.T) {
 	first := themeOf(t, palettes["gray"])
