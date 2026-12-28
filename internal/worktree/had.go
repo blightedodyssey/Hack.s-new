@@ -88,19 +88,22 @@ func (t Tree) had(r repo) ([]moment, error) {
 	if id == "" { // a session of the first versions
 		return []moment{{files: cmp.Or(t.First, t.Base)}}, nil
 	}
-	out, err := r.ask("log", "--first-parent", "--reverse", "--no-show-signature", "--format=%H %s", id, "--")
+	out, err := r.ask("log", "--first-parent", "--reverse", "--no-show-signature", "-z", "--format=%H %B", id, "--")
 	if err != nil {
 		return nil, err
 	}
 	var all []moment
-	for l := range strings.Lines(out) {
-		id, about, _ := strings.Cut(strings.TrimSpace(l), " ")
-		about, given := strings.CutSuffix(about, wasGiven)
-		at, err := strconv.ParseInt(strings.TrimPrefix(about, hadSaid), 10, 64)
+	for about := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
+		id, about, _ := strings.Cut(strings.TrimSpace(about), " ")
+		at, given, _ := strings.Cut(strings.TrimPrefix(about, hadSaid), "\n\n"+wasGiven)
+		m := moment{files: id}
+		if m.at, err = strconv.ParseInt(at, 10, 64); err == nil && given != "" {
+			m.given, err = strconv.ParseInt(given, 10, 64)
+		}
 		if err != nil {
 			return nil, err
 		}
-		all = append(all, moment{id, at, given})
+		all = append(all, m)
 	}
 	return all, nil
 }
@@ -109,9 +112,9 @@ func (t Tree) had(r repo) ([]moment, error) {
 // a commit itself has only seconds.
 const hadSaid = "What a copy had at "
 
-// wasGiven comes after that when these files are what a hand-over made of those of
-// the moment before.
-const wasGiven = ", after a hand-over"
+// wasGiven comes below that when these files are what a hand-over made of those of
+// the moment before. It is followed by the time when the other copy had that.
+const wasGiven = "After a hand-over from "
 
 // has makes a note of the files that the copy has now, for its ref.
 func (t Tree) has(r repo, list ...moment) (string, error) {
@@ -125,13 +128,13 @@ func (t Tree) has(r repo, list ...moment) (string, error) {
 	return r.note(id, list...)
 }
 
-// note adds such moments, which are now, to those before.
+// note adds such moments to those before. One without a time is now.
 func (r repo) note(before string, list ...moment) (id string, err error) {
 	id = before
 	for _, m := range list {
-		about := hadSaid + strconv.FormatInt(time.Now().UnixNano(), 10)
-		if m.given {
-			about += wasGiven
+		about := hadSaid + strconv.FormatInt(cmp.Or(m.at, time.Now().UnixNano()), 10)
+		if m.given > 0 {
+			about += "\n\n" + wasGiven + strconv.FormatInt(m.given, 10)
 		}
 		if id, err = r.commit(m.files, about, id); err != nil {
 			return "", err

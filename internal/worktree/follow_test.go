@@ -49,8 +49,11 @@ func TestFollow(t *testing.T) {
 	}
 	const cases, moments = 400, 3
 	for _, alike := range []bool{false, true} {
-		for _, kind := range []string{"any change", "a hand-over", "a keep", "an undo"} {
-			t.Run(fmt.Sprint(kind, alike), func(t *testing.T) {
+		for i, kind := range []string{"any change", "a keep", "an undo", "any change", "a keep", "an undo", "any change", "a keep", "an undo"} {
+			// A hand-over led to the second of the moments, or to the third.
+			given := make([]bool, moments)
+			given[i/3] = i >= 3
+			t.Run(fmt.Sprint(kind, given, alike), func(t *testing.T) {
 				rnd := rand.New(rand.NewPCG(7, uint64(len(kind))))
 				like := func(f made) made {
 					f = slices.Clone(f)
@@ -85,11 +88,7 @@ func TestFollow(t *testing.T) {
 					ids = append(ids, treeOf(t, r, files, alike))
 				}
 				was, now, first := ids[moments+1], ids[moments+2], ids[moments+3]
-				given := make([]bool, moments)
 				switch kind {
-				case "a hand-over":
-					given[1] = true
-					fallthrough
 				case "any change":
 					was, first = "", ""
 				case "a keep":
@@ -97,7 +96,9 @@ func TestFollow(t *testing.T) {
 				}
 				list := momentsOf(ids[1 : 1+moments]...)
 				for i := range list {
-					list[i].given = given[i]
+					if given[i] {
+						list[i].given = 1
+					}
 				}
 				got, err := r.follow(ids[0], list, was, now, first)
 				if err != nil {
@@ -253,15 +254,16 @@ func byLines(base made, had []made, was, now, first made, kind string, given []b
 		}
 		for i := begin; i < end; i++ {
 			_, did := at(i, from)
-			did = did && !(now[i] && handedOut(had, given, func(f made) bool { return f[i] }))
-			ever := first[i] == now[i] || slices.ContainsFunc(had, func(f made) bool { return f[i] == now[i] })
+			asNow := func(f made) bool { return f[i] == now[i] }
+			back := handedOut(had, given, asNow)
+			ever := (asNow(first) || slices.ContainsFunc(had, asNow)) && !(now[i] && back)
 			switch {
 			case !changed(i):
 			case undo:
 				if ever {
 					want[i] = now[i]
 				}
-			case did:
+			case did && !back:
 				want[i] = now[i]
 			}
 		}
@@ -276,9 +278,11 @@ func whole(base made, had []made, was, now, first made, kind string, given []boo
 	switch since := slices.IndexFunc(had, same(base)) + 1; {
 	case same(now)(base), !anyTime(kind) && same(now)(was):
 		return base
-	case slices.ContainsFunc(had[since:], same(now)) && !(slices.Contains(now, true) && handedOut(had, given, same(now))):
+	case slices.ContainsFunc(had[since:], same(now)) && !handedOut(had, given, same(now)):
 		return now
 	case kind != "an undo":
+		return base
+	case !slices.Contains(base, true) && handedOut(had, given, same(now)):
 		return base
 	case same(now)(first), slices.ContainsFunc(had, same(now)):
 		return now
@@ -289,7 +293,7 @@ func whole(base made, had []made, was, now, first made, kind string, given []boo
 }
 
 // anyTime reports whether it does not matter what the project had before.
-func anyTime(kind string) bool { return kind == "any change" || kind == "a hand-over" }
+func anyTime(kind string) bool { return kind == "any change" }
 
 // handedOut reports whether the copy had something last right before a hand-over.
 func handedOut(had []made, given []bool, has func(made) bool) bool {
