@@ -157,6 +157,7 @@ func (a *App) Close() []string {
 	defer func() { a.held.Release() }()
 	// First of all, in case the rest is interrupted.
 	a.save()
+	a.bar.close()
 	for _, p := range a.panes {
 		a.stop(p)
 	}

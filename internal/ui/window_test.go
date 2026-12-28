@@ -80,7 +80,7 @@ type bench struct {
 func window(t *testing.T, w, h, n int) *bench {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
-	for _, k := range []string{"XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"} {
+	for _, k := range []string{"XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("PATH", t.TempDir()) // no test starts a real tool

@@ -83,19 +83,23 @@ func (a *App) tellEnd(p *pane, failed bool) {
 		a.tell(p, false, "is done", "Its turn is over")
 		return
 	}
-	// Of two limits that are used up, the one that lasts longer counts.
+	a.tell(p, true, "has stopped", a.whyFailed(p))
+}
+
+// whyFailed says why a turn ended with an error. Of two limits that are used
+// up, the one that lasts longer counts.
+func (a *App) whyFailed(p *pane) string {
 	why, last, now := "There was an error", time.Time{}, a.clock()
 	for _, w := range p.limits {
 		switch {
 		case w.Used < 1, w.Resets.IsZero() && p.oldLimits(now):
 		case w.Resets.IsZero(): // nobody knows how long it lasts
-			a.tell(p, true, "has stopped", "The "+w.Name+" limit is used up")
-			return
+			return "The " + w.Name + " limit is used up"
 		case w.Resets.After(now) && w.Resets.After(last):
 			why, last = "The "+w.Name+" limit is used up until "+clockTime(w.Resets, now), w.Resets
 		}
 	}
-	a.tell(p, true, "has stopped", why)
+	return why
 }
 
 // tellLate says that an agent is done, if only a question held that back.
@@ -104,6 +108,19 @@ func (a *App) tellLate(p *pane) {
 		p.late = false
 		a.tellEnd(p, false)
 	}
+}
+
+// whyBlocked is the reason for what a tool's own screen says it waits for.
+func whyBlocked(kind string) string {
+	switch kind {
+	case "permission":
+		return "It asks for permission"
+	case "question":
+		return "It has a question"
+	case "auth":
+		return "It needs you to sign in"
+	}
+	return "It waits for you"
 }
 
 // reported takes in what a tool's own screen says about itself.
@@ -115,11 +132,7 @@ func (a *App) reported(p *pane, s term.Status) tea.Cmd {
 	}
 	switch s.State {
 	case term.Blocked:
-		why := map[string]string{"permission": "It asks for permission", "question": "It has a question", "auth": "It needs you to sign in"}[s.Kind]
-		if why == "" {
-			why = "It waits for you"
-		}
-		a.tell(p, true, "needs you", why)
+		a.tell(p, true, "needs you", whyBlocked(s.Kind))
 	case term.Failed, term.Done:
 		a.tellEnd(p, s.State == term.Failed)
 		return a.count(p)

@@ -92,6 +92,7 @@ type pane struct {
 	behind   []provider.Task // what the tool goes on with although no turn runs
 	renew    string          // why the tool has to start again when its turn is over
 	once     map[string]bool // notices that come with every start, and were shown
+	over     string          // how the last turn ended, until the next one, see offer
 
 	context   *provider.Context // how full the conversation is, once the tool said so
 	limits    []provider.Window
@@ -317,7 +318,7 @@ func waitEvents(p *pane, gen int, s provider.Session) tea.Cmd {
 // counts, also while it is still closing.
 func (p *pane) loading() {
 	p.state, p.since, p.note = starting, time.Now(), ""
-	p.context, p.report = nil, term.Status{}
+	p.context, p.report, p.over = nil, term.Status{}, ""
 }
 
 // cutOff puts down in the log what was going on when the tool ended.
@@ -578,7 +579,7 @@ func (p *pane) begin() {
 		p.since = time.Now()
 		p.word = (p.word + 1 + int(p.since.UnixNano()/1e6)%7) % len(words)
 	}
-	p.state, p.stopAt, p.late = working, time.Time{}, false
+	p.state, p.stopAt, p.late, p.over = working, time.Time{}, false, ""
 }
 
 // busy reports whether the agent seems to be in the middle of something. For
@@ -655,6 +656,7 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 		a.unqueue(p) // the turn was over before the stop arrived
 	}
 	a.save()
+	p.over = a.howEnded(p, e)
 	if p.state != ready {
 		return a.count(p)
 	}

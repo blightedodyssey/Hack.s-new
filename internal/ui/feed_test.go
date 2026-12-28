@@ -1,0 +1,166 @@
+package ui
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/term"
+)
+
+// barOf is what the desktop's bar gets to read.
+func barOf(b *bench) func() string {
+	b.Helper()
+	dir, err := os.MkdirTemp("", "bar") // the path to a socket has to be short
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Setenv("XDG_RUNTIME_DIR", dir)
+	b.Cleanup(func() { b.bar.close(); _ = os.RemoveAll(dir) })
+	b.do(nil)
+	return func() string {
+		b.Helper()
+		all, _ := filepath.Glob(filepath.Join(dir, "aether", "sources", "*.sock"))
+		if len(all) != 1 {
+			b.Fatalf("there is not one socket, but %v", all)
+		}
+		c, err := net.Dial("unix", all[0])
+		if err != nil {
+			b.Fatal(err)
+		}
+		defer c.Close()
+		_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+		for _, kind := range []string{"hello", "get_snapshot"} {
+			fmt.Fprintf(c, `{"protocol":"aether.ipc.v1","kind":%q}`+"\n", kind)
+		}
+		r := bufio.NewScanner(c)
+		if !r.Scan() || !r.Scan() {
+			b.Fatal("no answer:", r.Err())
+		}
+		var s struct {
+			Items []struct {
+				ID       string
+				Project  string `json:"project_id"`
+				Agent    string `json:"agent_name"`
+				State    string
+				Summary  string
+				Approval bool `json:"trusted_structured_approval"`
+			}
+		}
+		if err := json.Unmarshal(r.Bytes(), &s); err != nil {
+			b.Fatal(err)
+		}
+		var out []string
+		for _, i := range s.Items {
+			t := strings.TrimSpace(i.Agent + " " + i.State + " " + i.Summary)
+			if i.Approval {
+				t += " (approval)"
+			}
+			if i.Project != "project" || i.ID == "" {
+				t += " " + i.Project + i.ID
+			}
+			out = append(out, t)
+		}
+		return strings.Join(out, "\n")
+	}
+}
+
+func TestBarShowsTheTiles(t *testing.T) {
+	b := window(t, 160, 40, 2)
+	now := barOf(b)
+	is := func(want string) {
+		t.Helper()
+		if got := now(); got != want {
+			t.Fatalf("the bar reads\n%s\nand not\n%s", got, want)
+		}
+	}
+	claude, other := b.panes[0].Name, b.panes[1].Name
+	is(claude + " idle\n" + other + " idle")
+
+	b.write("secret words")
+	b.keys("enter")
+	is(claude + " working\n" + other + " idle")
+	b.event(0, approval("1", "rm -rf secret"))
+	is(claude + " blocked It asks for permission (approval)\n" + other + " idle")
+	b.event(0, provider.Closed{ID: "1"})
+	b.event(0, provider.Question{ID: "2", Items: []provider.QuestionItem{{ID: "q", Text: "Which secret?"}}})
+	is(claude + " blocked It has a question\n" + other + " idle")
+	b.event(0, provider.Closed{ID: "2"})
+	is(claude + " working\n" + other + " idle")
+	b.event(0, provider.TurnEnded{})
+	is(claude + " done Its turn is over\n" + other + " idle")
+
+	b.write("again")
+	b.keys("enter")
+	is(claude + " working\n" + other + " idle")
+	b.event(0, provider.TurnEnded{Interrupted: true})
+	is(claude + " idle\n" + other + " idle")
+	b.write("again")
+	b.keys("enter")
+	b.event(0, provider.TurnEnded{Err: "secret"})
+	is(claude + " done There was an error\n" + other + " idle")
+	b.event(0, provider.Limits{Windows: []provider.Window{{Name: "5-hour", Used: 1, Resets: b.time.Add(time.Hour)}}})
+	b.write("again")
+	b.keys("enter")
+	b.event(0, provider.TurnEnded{Err: "secret"})
+	if got := now(); !strings.Contains(got, "done The 5-hour limit is used up until ") {
+		t.Fatal(got)
+	}
+
+	p := b.panes[1]
+	for _, x := range []struct {
+		do   func()
+		want string
+	}{
+		{func() { p.state = starting }, " idle It is starting"},
+		{func() { p.state = signedOut }, " idle Signed out"},
+		{func() { p.state = ended }, " idle It has stopped"},
+		{func() { p.state = held }, " blocked It waits for you"},
+		{func() { p.state, p.cli = ready, true }, " unknown Its own CLI does not say what it does"},
+		{func() { p.bell = true }, " blocked It waits for you"},
+		{func() { p.bell, p.report = false, term.Status{State: term.Working} }, " working"},
+		{func() { p.report = term.Status{State: term.Blocked, Kind: "permission"} }, " blocked It asks for permission"}, // but no approval
+		{func() { p.report = term.Status{State: term.Done} }, " done Its turn is over"},
+		{func() { p.report = term.Status{State: term.Failed} }, " done There was an error"},
+		{func() { p.report = term.Status{State: term.Idle} }, " idle"},
+	} {
+		x.do()
+		b.do(nil)
+		if _, got, _ := strings.Cut(now(), "\n"); got != other+x.want {
+			t.Fatalf("got %q, want %q", got, other+x.want)
+		}
+	}
+	p.state = missing
+	b.do(nil)
+	if got := now(); strings.Contains(got, "\n") {
+		t.Fatal("there is a card for an agent that is not installed:\n" + got)
+	}
+}
+
+// Before the person trusts a folder, nothing is said about it, and without a
+// desktop there is no socket and no complaint.
+func TestBarHasNothing(t *testing.T) {
+	b := window(t, 160, 40, 2)
+	b.do(nil)
+	if b.bar.feed != nil || b.flashText != "" {
+		t.Fatal("there is no desktop here, but", b.flashText)
+	}
+	b = window(t, 160, 40, 2)
+	for _, p := range b.panes {
+		p.state = idle
+	}
+	b.bar = bar{}
+	dir := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	b.do(nil)
+	if left, _ := os.ReadDir(dir); len(left) > 0 || b.bar.tried {
+		t.Fatal("the window made", left)
+	}
+}

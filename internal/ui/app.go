@@ -89,6 +89,7 @@ type App struct {
 	looked  bool // see lookAgain
 	errands *errands
 	ending  sync.WaitGroup // tools that were told to end
+	bar     bar            // what the desktop's bar can read, see offer
 }
 
 type (
@@ -435,6 +436,7 @@ func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	a.syncSecret()
 	a.relayout()
+	a.offer()
 	a.dirty = true
 	return a, tea.Batch(cmd, news, a.tickIfNeeded())
 }

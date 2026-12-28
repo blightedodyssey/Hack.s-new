@@ -10,6 +10,7 @@ internal/provider/claude    Claude Code: JSON lines on stdin and stdout
 internal/provider/codex     Codex: `codex app-server`, JSON-RPC
 internal/provider/antigravity  one settings file of Antigravity, and nothing else
 internal/omarchy            usage records, menu entry, shortcut, notifications
+internal/feed               what the tiles do, for the AETHER panel in the desktop's bar
 internal/provider           events and requests every adapter shares
 internal/mcp                the list of shared MCP servers
 internal/skills             the folder of shared skills
@@ -50,6 +51,14 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - `giving` is a message whose files are still being put into the agent's copy. A stop that comes first wins, and the message goes back to the prompt.
 - Every start of a tool raises `pane.gen`. Messages carry it, so whatever a stopped tool still says is ignored.
 - Events are collected for 25 ms before a redraw. A clock only ticks while something moves, and the usage records are read once a minute, so an idle window uses next to no CPU.
+
+## The desktop's bar
+
+- The AETHER panel (the project Eggentic) can show what each tile does. Every window has a socket for that in `$XDG_RUNTIME_DIR/aether/sources`, and AETHER's service finds it by itself. There is nothing to set up, and without AETHER nobody reads it.
+- It can only be read. `feed` has no way to reach a tile, so nothing that a reader sends can answer an agent, start one or type anything. That stays so: a click in the bar that does something needs another door, and a decision of the person first.
+- A card has the project, the agent, its state and Potluck's own words for the reason, as in a notification. What an agent wrote or wants to do is never in it. `doing` in `internal/ui/feed.go` has the list.
+- Only a question that an adapter passed on counts as an agent that asks for permission (`trusted_structured_approval`). A tool's own CLI can say that it waits for permission too, but so can any command that prints in it. Those are only blocked.
+- A socket gets its name when it already answers, and loses it before the window hangs up. So a reader that is cut off looks for the name: when it is gone, or nobody answers, the window has closed.
 
 ## Starting and ending tools
 
