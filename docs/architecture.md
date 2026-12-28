@@ -65,6 +65,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 ## The copies
 
 - A copy starts from the project as it is, with uncommitted edits. `worktree.Start` writes those into a commit that no branch points to.
+- git has no lock for its list of copies. A command that goes through the list fails when another one is just adding or removing an entry. So such a command runs while `repo.list` holds the project's `.git` folder, also between two harnesses. The files of a copy are written after that, because it can take long.
 - `Changes` is everything since the last keep, `Work` everything since the copy was made. Both store the files in git. `Waiting` only counts what `Changes` would bring, stores nothing, and is what the window asks after every turn.
 - `Put` merges a change with the person's files as they are now, prepares every new file in a folder beside them, and moves them into place by renaming. It writes all or nothing.
 - `CutOffs` finds a `Put` or `Undo` that was stopped in the middle, by what it left: the commit with the files as they were, and its folder. A running one holds a lock on that folder. The window says it at the start, before the next keep and after a refused one, and `clean` offers to remove it.
