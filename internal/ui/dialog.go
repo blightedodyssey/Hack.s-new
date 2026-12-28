@@ -3,18 +3,33 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
+	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
-// dialog is a box over the tiles with something to choose.
+// dialog is a box over the tiles with something to choose. Like an approval it
+// is answered with Enter only, because it can open while the person is typing.
+// So the first choice is always one that does no harm.
 type dialog struct {
 	title string
 	body  func(w int) []canvas.Line
 	items []choice
-	sel   int
+	sel   int // the marked one, which Enter chooses
+	was   int // the one before a number marked another
+	// typed is set once something was typed into a dialog without find. Only a
+	// single number marks a choice. Everything else is a sentence, and then
+	// Enter was meant for the prompt.
+	typed, sentence bool
+	// late is for a dialog about something git has to look at first. It opens
+	// without choices, so that what is typed meanwhile clearly belongs to it.
+	// They count from a moment after they came.
+	late bool
+	from time.Time // zero until then
 	// pick runs after the dialog has closed, with the chosen item.
 	pick func(c choice) tea.Cmd
 	// cancel runs instead when it is closed with Esc. A dialog without one
@@ -42,12 +57,73 @@ func (a *App) open(d *dialog) {
 	if d.find != nil {
 		d.items = d.find("")
 	}
-	a.dialog, a.leader = d, false
+	a.dialog, a.leader, a.flashText = d, false, ""
+}
+
+// look opens a dialog about an agent's copy, while git looks at it.
+func (a *App) look(p *pane, title string) *dialog {
+	d := &dialog{title: title, body: a.para("Looking at " + p.Name + "'s copy…"), late: true}
+	a.open(d)
+	return d
+}
+
+// found shows in such a dialog what git said, with something to choose or
+// without. When the person has closed it meanwhile, nothing happens.
+func (a *App) found(d *dialog, say dialog) {
+	d.body, d.items, d.pick, d.from = say.body, say.items, say.pick, a.clock().Add(answer.Pause)
+}
+
+// write takes what is typed or pasted into a dialog without find.
+func (d *dialog) write(s string) {
+	if i := answer.Pick(s, len(d.items), false); i != nil && !d.typed {
+		d.typed, d.was, d.sel = true, d.sel, i[0]
+		return
+	}
+	d.erase()
+	d.typed, d.sentence = true, true
+}
+
+// erase forgets what was typed, and what it marked.
+func (d *dialog) erase() {
+	if d.typed && !d.sentence {
+		d.sel = d.was
+	}
+	d.typed, d.sentence = false, false
+}
+
+// move marks another choice, or scrolls when there is none.
+func (d *dialog) move(by int) {
+	d.typed, d.sentence = false, false
+	if n := len(d.items); n > 0 {
+		d.sel = (d.sel + n + by) % n
+	} else {
+		d.scroll += by
+	}
+}
+
+// keys are what the line at the bottom of the window says about the dialog.
+func (d *dialog) keys() (keys [][2]string) {
+	if len(d.items) > 0 {
+		keys = append(keys, [2]string{"Enter", "chooses"})
+	}
+	keys = append(keys, [2]string{"Esc", "closes"})
+	switch {
+	case len(d.items) < 2:
+	case d.find != nil:
+		keys = append(keys, [2]string{"Up, Down", "mark another"})
+	default:
+		keys = append(keys, [2]string{"Up, Down", "or a number mark another"})
+	}
+	return keys
 }
 
 func (a *App) choose(i int) tea.Cmd {
 	d := a.dialog
 	if i < 0 || i >= len(d.items) {
+		return nil
+	}
+	if a.clock().Before(d.from) {
+		a.flash(tooEarly)
 		return nil
 	}
 	a.dialog = nil
@@ -60,6 +136,9 @@ func (a *App) choose(i int) tea.Cmd {
 func (a *App) dialogKey(k tea.KeyPressMsg) tea.Cmd {
 	d := a.dialog
 	page := max(1, d.bodyH-1)
+	if k.Text == "" {
+		a.flashText = "" // the keys are shown again, but not while the person types on
+	}
 	switch key := keyName(k); key {
 	case "esc", "ctrl+c":
 		a.dialog = nil
@@ -67,40 +146,41 @@ func (a *App) dialogKey(k tea.KeyPressMsg) tea.Cmd {
 			return d.cancel()
 		}
 	case "up", "shift+tab", "ctrl+p":
-		if len(d.items) == 0 {
-			d.scroll--
-		} else {
-			d.sel = (d.sel + len(d.items) - 1) % len(d.items)
-		}
+		d.move(-1)
 	case "down", "tab", "ctrl+n":
-		if len(d.items) == 0 {
-			d.scroll++
-		} else {
-			d.sel = (d.sel + 1) % len(d.items)
-		}
+		d.move(1)
 	case "pgdown":
 		d.scroll += page
 	case "pgup":
 		d.scroll -= page
 	case "enter":
-		if len(d.items) == 0 && d.find == nil {
-			a.dialog = nil
-			return nil
+		switch {
+		case d.sentence && d.cancel != nil:
+			a.flash("A question is open. Press an arrow to choose.")
+		case d.sentence:
+			a.flash("A question is open. Press Esc to go back to your text.")
+		case len(d.items) == 0 && d.find == nil:
+			if !d.late || !d.from.IsZero() {
+				a.dialog = nil
+			}
+		default:
+			return a.choose(d.sel)
 		}
-		return a.choose(d.sel)
 	default:
-		if d.find != nil {
+		switch {
+		case d.find != nil:
 			before := d.text.String()
 			if d.text.Key(k) && d.text.String() != before {
 				d.items, d.sel, d.top = d.find(d.text.String()), 0, 0
 			}
-			return nil
-		}
-		if len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
-			return a.choose(int(key[0] - '1'))
-		}
-		if len(d.items) == 0 && (key == "q" || key == "?") {
-			a.dialog = nil
+		case key == "backspace":
+			d.erase()
+		case len(d.items) == 0 && !d.late:
+			if key == "q" || key == "?" {
+				a.dialog = nil
+			}
+		case k.Text != "":
+			d.write(k.Text)
 		}
 	}
 	return nil
@@ -218,11 +298,12 @@ func withBase(l canvas.Line, base canvas.Style) canvas.Line {
 }
 
 // para is plain text for a dialog, wrapped, with empty lines kept.
-func para(st canvas.Style, text ...string) func(w int) []canvas.Line {
+func (a *App) para(text ...string) func(w int) []canvas.Line {
+	st := canvas.Style{Fg: a.theme.Muted}
 	return func(w int) []canvas.Line {
 		var out []canvas.Line
 		for _, t := range text {
-			for _, l := range strings.Split(t, "\n") {
+			for _, l := range strings.Split(textsafe.Clean(t), "\n") {
 				out = append(out, wrap(canvas.Line{{Text: l, Style: st}}, w, 0)...)
 			}
 		}

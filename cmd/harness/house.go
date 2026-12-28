@@ -7,18 +7,20 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
+	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
 func yes(in *bufio.Reader, out io.Writer, question string) bool {
-	fmt.Fprintf(out, "%s [y/N] ", question)
+	say(out, "%s [y/N] ", question)
 	line, _ := in.ReadString('\n')
 	switch strings.ToLower(strings.TrimSpace(line)) {
 	case "y", "yes":
@@ -34,26 +36,42 @@ func clean(stdin io.Reader, out io.Writer) error {
 	found := 0
 	list, bad := session.List()
 	for _, b := range bad {
-		fmt.Fprintf(out, "Can't be read: %s\n  %v\n", config.Short(b.Path), b.Err)
+		found++
+		say(out, "Can't be read: %s\n  %v\n", config.Short(b.Path), b.Err)
 	}
-	var known []worktree.Tree
+	var copies []worktree.Tree
+	var roots []string
+	if dir, err := os.Getwd(); err == nil {
+		if root, err := worktree.Root(dir); err == nil {
+			roots = append(roots, root)
+		}
+	}
 	for _, s := range list {
 		for _, t := range s.Tiles {
 			if t.Tree != nil {
-				known = append(known, *t.Tree)
+				copies = append(copies, *t.Tree)
+				roots = append(roots, t.Tree.Root)
 			}
 		}
+	}
+	slices.Sort(roots)
+	for _, root := range slices.Compact(roots) {
+		found += forget(in, out, root)
 	}
 	for _, s := range list {
 		held, err := session.Lock(s.ID)
 		if err != nil {
-			fmt.Fprintf(out, "Left alone: the session %s in %s\n  %v\n", s.ID, config.Short(s.Dir), err)
+			say(out, "Left alone: the session %s in %s\n  %v\n", s.ID, config.Short(s.Dir), err)
 			found++
 			continue
 		}
 		// It may have changed while a window still had it.
 		if now, err := session.Load(s.ID); err == nil {
 			s = now
+		}
+		if procs.EndSession(s.ID) {
+			found++
+			say(out, "Ended what an agent had left running: the session %s in %s\n", s.ID, config.Short(s.Dir))
 		}
 		empty := true
 		for _, t := range s.Tiles {
@@ -62,7 +80,10 @@ func clean(stdin io.Reader, out io.Writer) error {
 				continue
 			}
 			found++
-			about := fmt.Sprintf("%s, from %s, in %s", t.Provider, s.Updated.Format("2 Jan 15:04"), config.Short(s.Dir))
+			about := block(textsafe.Line(fmt.Sprintf("%s, from %s, in %s", t.Provider, s.Updated.Format("2 Jan 15:04"), config.Short(s.Dir))))
+			if t.Tree.Known() != nil {
+				about += block("\n  " + ifMoved(s))
+			}
 			if !tidy(in, out, *t.Tree, about) {
 				empty = false
 			}
@@ -72,82 +93,117 @@ func clean(stdin io.Reader, out io.Writer) error {
 		}
 		held.Release()
 	}
-	for _, t := range worktree.Strays(config.DataDir(), known) {
+	for _, t := range worktree.Strays(config.DataDir(), "*", copies) {
 		found++
 		// Its folder is named after the session. A window that was opened a
 		// moment ago is not in the list above.
 		held, err := session.Lock(filepath.Base(filepath.Dir(t.Path)))
 		if err != nil {
-			fmt.Fprintf(out, "Left alone: %s\n  %v\n", config.Short(t.Path), err)
+			say(out, "Left alone: %s\n  %v\n", config.Short(t.Path), err)
 			continue
 		}
-		tidy(in, out, t, "A copy that belongs to no saved session: "+config.Short(t.Path))
+		tidy(in, out, t, "A folder beside the copies that belongs to no saved session")
 		held.Release()
 	}
+	session.Tidy()
 	if found == 0 {
-		fmt.Fprintln(out, "Nothing is left over.")
+		say(out, "Nothing is left over.\n")
 	}
 	return nil
 }
 
+// forget removes what is left of keeps and hand-offs that were cut off, after
+// a question when some files may be half changed. It returns how many there were.
+func forget(in *bufio.Reader, out io.Writer, root string) int {
+	cut, _ := worktree.CutOffs(root) // what is wrong with git is said with the copies
+	for _, c := range cut {
+		if c.Ref != "" {
+			say(out, "\n%v\n", c)
+			if !yes(in, out, "Delete the files as they were for good, because everything is right again?") {
+				continue
+			}
+		}
+		if err := c.Remove(); err != nil {
+			say(out, "Left alone: %v\n", err)
+			continue
+		}
+		say(out, "Removed what was left of putting changes into %s\n", config.Short(c.Dir))
+	}
+	return len(cut)
+}
+
 // tidy removes one copy, after a question if it holds work. It reports
 // whether the copy is gone.
-func tidy(in *bufio.Reader, out io.Writer, t worktree.Tree, about string) bool {
-	where := config.Short(t.Path)
-	err := t.Remove(false)
+func tidy(in *bufio.Reader, out io.Writer, t worktree.Tree, about block) bool {
+	where := t.Where()
+	err := t.Remove(worktree.Loss{})
 	if err == nil {
-		fmt.Fprintf(out, "Removed, it held nothing new: %s\n", where)
+		say(out, "Removed, it held nothing new: %s\n", where)
 		return true
 	}
 	var l *worktree.Loss
-	if !errors.As(err, &l) || l.Err != nil {
-		fmt.Fprintf(out, "Left alone, because it can't be checked or removed: %s\n  %v\n", where, err)
+	if !errors.As(err, &l) {
+		say(out, "Left alone, because it can't be removed: %s\n  %v\n", where, err)
 		return false
 	}
-	fmt.Fprintf(out, "\n%s\n  %s\n", about, where)
-	list := func(files []string, what string) {
+	say(out, "\n%s\n  %s\n", about, where)
+	list := func(files []string, row string) {
 		for n, f := range files {
 			if n == 20 {
-				fmt.Fprintf(out, "  and %d more\n", len(files)-n)
+				say(out, "  and %d more\n", len(files)-n)
 				break
 			}
-			fmt.Fprintf(out, "  %s%s\n", textsafe.Line(f), what)
+			say(out, row, f)
 		}
 	}
-	list(l.Files, "")
-	list(l.Ignored, "  (git ignores it)")
-	list(l.Repos, "  (a git repository of its own)")
+	missing := t.Missing(l.Files)
+	list(missing, "  %s\n")
+	if n := len(l.Files) - len(missing); n > 0 {
+		say(out, "  changed files that are already in your folder: %d\n", n)
+	}
+	list(l.Ignored, "  %s  (git ignores it)\n")
+	list(l.Repos, "  %s  (a git repository of its own)\n")
+	list(l.Unread, "  %s  (can't be read)\n")
 	if l.Commits > 0 {
-		fmt.Fprintf(out, "  commits: %d\n", l.Commits)
+		say(out, "  commits: %d\n", l.Commits)
 	}
-	if !yes(in, out, "Delete this work for good?") {
+	question := "Delete this work for good?"
+	if l.Err != nil {
+		say(out, "  harness can't tell all that is in it: %v\n", l.Err)
+		question = "Delete it anyway, for good?"
+	}
+	if !yes(in, out, question) {
 		return false
 	}
-	if err := t.Remove(true); err != nil {
-		fmt.Fprintf(out, "Left alone: %v\n", err)
-		return false
+	switch err = t.Remove(*l); {
+	case err == nil:
+		return true
+	case errors.As(err, &l):
+		say(out, "Left alone, because it changed after you were asked. To look again: %s clean\n", brand.Name)
+	default:
+		say(out, "Left alone: %v\n", err)
 	}
-	return true
+	return false
 }
 
 // edit shows a change to one of the person's files, and makes it after a yes.
 func edit(in *bufio.Reader, out io.Writer, what string, e *omarchy.Edit) error {
 	if e.Removed != "" {
-		fmt.Fprintf(out, "This takes out of %s:\n\n%s\n\n", config.Short(e.Path), e.Removed)
+		say(out, "This takes out of %s:\n\n%s\n\n", config.Short(e.Path), block(e.Removed))
 	} else {
-		fmt.Fprintf(out, "This adds to %s:\n\n%s\n\n", config.Short(e.Path), e.Added)
+		say(out, "This adds to %s:\n\n%s\n\n", config.Short(e.Path), block(e.Added))
 	}
 	if !yes(in, out, what) {
-		fmt.Fprintln(out, "Not changed.")
+		say(out, "Not changed.\n")
 		return nil
 	}
 	backup, err := e.Apply()
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "Done.")
+	say(out, "Done.\n")
 	if backup != "" {
-		fmt.Fprintf(out, "The file as it was: %s\n", config.Short(backup))
+		say(out, "The file as it was: %s\n", config.Short(backup))
 	}
 	return nil
 }
@@ -162,7 +218,7 @@ func undoSetup(stdin io.Reader, out io.Writer) error {
 		}
 	}
 	if len(edits) == 0 && problem == nil {
-		fmt.Fprintln(out, "There is nothing of "+brand.Name+" in your Omarchy files.")
+		say(out, "There is nothing of %s in your Omarchy files.\n", brand.Name)
 	}
 	return problem
 }
@@ -177,21 +233,21 @@ func setup(stdin io.Reader, out io.Writer) error {
 	if exe, err := os.Executable(); err == nil {
 		dir := filepath.Dir(exe)
 		if !strings.Contains(":"+os.Getenv("PATH")+":", ":"+dir+":") {
-			fmt.Fprintf(out, "Note: %s is not in your PATH, so the menu can't start %s yet.\n\n", config.Short(dir), brand.Name)
+			say(out, "Note: %s is not in your PATH, so the menu can't start %s yet.\n\n", config.Short(dir), brand.Name)
 		}
 	}
 	menu, err := omarchy.MenuEdit()
 	switch {
 	case err != nil:
-		fmt.Fprintln(out, err)
+		say(out, "%v\n", err)
 	case menu == nil:
-		fmt.Fprintln(out, "The Omarchy menu already has an entry.")
+		say(out, "The Omarchy menu already has an entry.\n")
 	default:
 		if err := edit(in, out, "Add the menu entry?", menu); err != nil {
 			return err
 		}
 	}
-	fmt.Fprintln(out)
+	say(out, "\n")
 	taken, err := omarchy.Keybindings()
 	if err != nil {
 		return fmt.Errorf("Omarchy did not list its shortcuts, so no shortcut was added: %w", err)
@@ -201,7 +257,7 @@ func setup(stdin io.Reader, out io.Writer) error {
 	case err != nil:
 		return err
 	case bind == nil:
-		fmt.Fprintf(out, "There is already a shortcut: %s\n", key)
+		say(out, "There is already a shortcut: %s\n", key)
 	default:
 		return edit(in, out, "Add the shortcut "+key+"?", bind)
 	}

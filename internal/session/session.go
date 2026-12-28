@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -43,9 +44,11 @@ type Tile struct {
 	Waiting  []string       `json:"waiting,omitempty"` // messages that were not sent yet
 }
 
-// Empty reports whether nothing was said in the tile.
+// Empty reports whether nothing was said in the tile. What harness itself
+// notes there does not count.
 func (t Tile) Empty() bool {
-	return t.ID == "" && !t.Used && len(t.Log) == 0 && len(t.Waiting) == 0
+	return t.ID == "" && !t.Used && len(t.Waiting) == 0 &&
+		!slices.ContainsFunc(t.Log, func(e Entry) bool { return e.Kind != "notice" && e.Kind != "error" })
 }
 
 // version is the format that this harness writes. Files without a number are
@@ -65,7 +68,12 @@ type Session struct {
 
 const maxLog = 400
 
-var okID = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[a-z2-7]{4}$`)
+var (
+	okID = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[a-z2-7]{4}$`)
+	// The tools get their conversation id as an argument, so it must not look
+	// like an option.
+	okTalk = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
+)
 
 // New starts a session for a folder.
 func New(dir string) *Session {
@@ -125,7 +133,8 @@ func (s *Session) Worth() bool {
 
 var errID = errors.New("that is not a session id")
 
-// Load reads one session.
+// Load reads one session. What would start a tool in another way or in another
+// place than harness does is left out: the file can have been edited.
 func Load(id string) (*Session, error) {
 	if !okID.MatchString(id) {
 		return nil, errID
@@ -147,6 +156,15 @@ func Load(id string) (*Session, error) {
 		return nil, errors.New("the file is damaged: it names no folder")
 	}
 	s.ID = id
+	for i := range s.Tiles {
+		t := &s.Tiles[i]
+		if !okTalk.MatchString(t.ID) {
+			t.ID = ""
+		}
+		if t.Tree != nil && !t.Tree.Below(config.DataDir()) {
+			t.Tree = nil
+		}
+	}
 	return &s, nil
 }
 
@@ -156,19 +174,34 @@ type Bad struct {
 	Err  error
 }
 
-// List returns every session, newest first, and the files it could not read.
-func List() ([]*Session, []Bad) {
+// saved returns the ids of all saved sessions, the one written last first.
+func saved() ([]string, error) {
 	files, err := os.ReadDir(folder())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, []Bad{{folder(), err}}
+		return nil, err
 	}
-	var out []*Session
-	var bad []Bad
+	at := map[string]time.Time{}
 	for _, f := range files {
 		id, ok := strings.CutSuffix(f.Name(), ".json")
 		if !ok || !okID.MatchString(id) {
 			continue // not a file of harness
 		}
+		if fi, err := f.Info(); err == nil {
+			at[id] = fi.ModTime()
+		}
+	}
+	return slices.SortedFunc(maps.Keys(at), func(a, b string) int { return at[b].Compare(at[a]) }), nil
+}
+
+// List returns every session, newest first, and the files it could not read.
+func List() ([]*Session, []Bad) {
+	ids, err := saved()
+	if err != nil {
+		return nil, []Bad{{folder(), err}}
+	}
+	var out []*Session
+	var bad []Bad
+	for _, id := range ids {
 		s, err := Load(id)
 		switch {
 		case err == nil:
@@ -181,15 +214,64 @@ func List() ([]*Session, []Bad) {
 	return out, bad
 }
 
-// Latest returns the newest session for a folder, or nil.
+// Others returns the sessions that other windows have open. Which ones are
+// open comes first, because reading every session can take a while.
+func Others(mine string) []*Session {
+	ids, _ := saved()
+	var out []*Session
+	for _, id := range ids {
+		if id == mine {
+			continue
+		}
+		held, err := Lock(id)
+		held.Release()
+		if !errors.Is(err, ErrOpen) {
+			continue
+		}
+		if s, err := Load(id); err == nil {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// Latest returns the newest session for a folder that has something to come
+// back to, or nil. It reads no more files than it has to, because there can be
+// hundreds of long ones.
 func Latest(dir string) *Session {
-	list, _ := List()
-	for _, s := range list {
-		if s.Dir == dir {
+	ids, _ := saved()
+	for _, id := range ids {
+		if s, err := Load(id); err == nil && s.Dir == dir && s.Worth() {
 			return s
 		}
 	}
 	return nil
+}
+
+// Tidy removes what is left of windows that were killed: files that were only
+// half written, and locks without a session.
+func Tidy() {
+	for _, dir := range []string{config.DataDir(), folder()} {
+		files, _ := os.ReadDir(dir)
+		for _, f := range files {
+			fi, err := f.Info()
+			if err == nil && strings.HasPrefix(f.Name(), config.Unfinished) && time.Since(fi.ModTime()) > time.Hour {
+				_ = os.Remove(filepath.Join(dir, f.Name()))
+			}
+			id, ok := strings.CutSuffix(f.Name(), ".lock")
+			if !ok {
+				continue
+			}
+			held, err := Lock(id)
+			if err != nil {
+				continue // a window has just been opened
+			}
+			if _, err := os.Lstat(path(id)); errors.Is(err, fs.ErrNotExist) {
+				_ = os.Remove(lockPath(id))
+			}
+			held.Release()
+		}
+	}
 }
 
 func trustPath() string { return filepath.Join(config.DataDir(), "trusted.json") }

@@ -1,6 +1,8 @@
 package worktree
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -9,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
 // Loss is what would be gone for good if a copy were deleted.
@@ -17,12 +21,30 @@ type Loss struct {
 	Commits int      // that no other branch holds
 	Repos   []string // folders that are git repositories of their own
 	Ignored []string // files and folders that git ignores
+	Unread  []string // folders that can't be read
 	Err     error    // set when not all of this could be found out
+
+	// each names every single thing among these together with what is in it,
+	// so that a later look can tell what is new.
+	each map[string]bool
 }
 
 // Any reports whether something would be lost. Not knowing counts as a yes.
 func (l Loss) Any() bool {
-	return len(l.Files) > 0 || l.Commits > 0 || len(l.Repos) > 0 || len(l.Ignored) > 0 || l.Err != nil
+	return len(l.Files) > 0 || l.Commits > 0 || len(l.Repos) > 0 || len(l.Ignored) > 0 || len(l.Unread) > 0 || l.Err != nil
+}
+
+// more reports whether anything would be lost that is not in shown.
+func (l Loss) more(shown Loss) bool {
+	if l.Err != nil && shown.Err == nil {
+		return true
+	}
+	for x := range l.each {
+		if !shown.each[x] {
+			return true
+		}
+	}
+	return false
 }
 
 // Error says what would be lost, such as "3 changed files, 1 commit and .env".
@@ -39,7 +61,7 @@ func (l Loss) Error() string {
 	names := func(list []string, about, more string) {
 		const most = 3
 		for _, n := range list[:min(most, len(list))] {
-			parts = append(parts, n+about)
+			parts = append(parts, textsafe.Line(n)+about)
 		}
 		count(max(0, len(list)-most), more)
 	}
@@ -47,8 +69,9 @@ func (l Loss) Error() string {
 	count(l.Commits, "commit")
 	names(l.Repos, " (a git repository of its own)", "more such folder")
 	names(l.Ignored, "", "more ignored file")
+	names(l.Unread, " (can't be read)", "more such folder")
 	if l.Err != nil {
-		parts = append(parts, "something that could not be checked: "+l.Err.Error())
+		parts = append(parts, "something that could not be checked: "+textsafe.Line(l.Err.Error()))
 	}
 	if len(parts) == 0 {
 		return "nothing"
@@ -62,11 +85,20 @@ func (l Loss) Error() string {
 
 // Loss finds out what would be lost if the copy went away now.
 func (t Tree) Loss() Loss {
+	if !isDir(t.Path) && isDir(t.aside()) {
+		return Loss{} // the decision fell before its removal began
+	}
+	if t.Root == "" {
+		return Loss{Err: errors.New("harness does not know which project it belongs to")}
+	}
 	r, err := open(t.Root)
 	if err != nil {
 		return Loss{Err: err}
 	}
-	var l Loss
+	if t.Base == "" {
+		return Loss{Err: errors.New("an agent made this folder, not harness, so there is nothing to compare it with")}
+	}
+	l := Loss{each: map[string]bool{}}
 	c, err := r.copyAt(t.Path)
 	known := err == nil
 	switch {
@@ -75,8 +107,14 @@ func (t Tree) Loss() Loss {
 	case known && isDir(t.Path):
 		var change Change
 		change, l.Err = t.compare(c, t.Base)
-		l.Files, l.Repos, l.Ignored = change.Files, change.Repos, change.Ignored
-	case isDir(t.Path):
+		l.Files, l.Repos, l.Ignored, l.Unread = change.Files, change.Repos, change.Ignored, change.Unread
+		for _, d := range change.deltas {
+			l.each[d.new+" "+d.newID+" "+d.path] = true
+		}
+		for _, p := range slices.Concat(l.Repos, l.Ignored, l.Unread) {
+			t.look(p, l.each)
+		}
+	case isDir(t.Path) || !known && err != ErrUnknown:
 		return Loss{Err: err}
 	}
 	if !known {
@@ -85,80 +123,120 @@ func (t Tree) Loss() Loss {
 	// The copy's folder can be gone, and the folders above it.
 	c = c.with("GIT_WORK_TREE=" + t.Root)
 	c.dir = t.Root
-	if l.Commits, err = t.commits(c, known); l.Err == nil {
+	commits, err := t.commits(c, known)
+	if l.Err == nil {
 		l.Err = err
+	}
+	l.Commits = len(commits)
+	for _, id := range commits {
+		l.each[id] = true
+	}
+	if cut, err := t.cutOffs(r); err != nil || len(cut) > 0 {
+		l.Err = cmp.Or(l.Err, err, errors.New("putting another agent's work into it was cut off, so files can be missing"))
 	}
 	return l
 }
 
-// commits counts the commits that would go away with the copy: on its branch,
-// where it is now, and where it was before it switched to something else.
-func (t Tree) commits(r repo, known bool) (int, error) {
+// cutOffs returns what is left of hand-offs to this copy.
+func (t Tree) cutOffs(project repo) ([]CutOff, error) {
+	all, err := project.cutOffs()
+	return slices.DeleteFunc(all, func(c CutOff) bool { return c.Dir != t.Path }), err
+}
+
+// look notes every file in a folder of the copy, or a single one. git does not
+// have what is in them, and reading them can take long. But the time that the
+// system notes for a change can't be set back.
+func (t Tree) look(name string, each map[string]bool) {
+	_ = filepath.WalkDir(filepath.Join(t.Path, name), func(p string, _ fs.DirEntry, err error) error {
+		about := p
+		if fi, _ := os.Lstat(p); fi != nil && !fi.IsDir() {
+			st := fi.Sys().(*syscall.Stat_t)
+			about = fmt.Sprint(p, " ", st.Ino, st.Size, st.Ctim)
+		}
+		if err != nil {
+			about = err.Error()
+		}
+		each[about] = true
+		return nil
+	})
+}
+
+// commits lists the commits that would go away with the copy.
+func (t Tree) commits(r repo, known bool) ([]string, error) {
+	ends, err := t.ends(r, known)
+	if err != nil || len(ends) == 0 {
+		return nil, err
+	}
+	return r.only(ends, []string{t.Base})
+}
+
+// ends returns the last commits of the copy: on its branch, where it is now,
+// and where it was before it went somewhere else.
+func (t Tree) ends(r repo, known bool) ([]string, error) {
 	branch, err := r.resolve("refs/heads/" + t.Branch)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	ends := []string{branch}
 	if known {
 		head, err := r.resolve("HEAD")
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		left, err := r.leftBehind()
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		ends = append(append(ends, head), left...)
 	}
-	ends = slices.DeleteFunc(ends, func(id string) bool { return id == "" })
-	if len(ends) == 0 {
-		return 0, nil
-	}
-	args := append([]string{"rev-list", "--count"}, ends...)
-	args = append(args, "--not", t.Base)
+	return slices.DeleteFunc(ends, func(id string) bool { return id == "" }), nil
+}
+
+// only lists the commits that lead to these ends. It leaves out those that
+// lead to the held ones too, or that are on a branch that stays.
+func (r repo) only(ends, held []string) ([]string, error) {
+	args := append([]string{"rev-list"}, ends...)
+	args = append(append(args, "--not"), held...)
 	// The branches of other copies can go away at the same moment.
 	for _, p := range prefixes {
 		args = append(args, "--exclude="+p+"/*")
 	}
 	args = append(args, "--branches", "--tags", "--remotes")
 	out, err := r.ask(args...)
-	if err != nil {
-		return 0, err
-	}
-	return strconv.Atoi(strings.TrimSpace(out))
+	return strings.Fields(out), err
 }
 
 // leftBehind returns the commits the copy was on before it switched to
-// another branch or commit. Those on no branch are only in this list. What
-// the agent itself replaced, by amending or a rebase, does not count.
+// another branch or commit, or was reset. Those on no branch are only in this
+// list. What the agent itself replaced, by amending or a rebase, does not
+// count.
 func (r repo) leftBehind() ([]string, error) {
-	// The newest comes first, so the line after a switch is where it was before.
+	// The newest comes first, so the line after a move is where it was before.
 	out, err := r.ask("log", "--walk-reflogs", "--no-show-signature", "--format=%H %gs", "HEAD", "--")
 	if err != nil {
 		return nil, err
 	}
 	var ids []string
-	switched := false
+	moved := false
 	for l := range strings.Lines(out) {
 		id, what, _ := strings.Cut(l, " ")
-		if switched {
+		if moved {
 			ids = append(ids, id)
 		}
-		switched = strings.HasPrefix(what, "checkout:")
+		moved = strings.HasPrefix(what, "checkout:") || strings.HasPrefix(what, "reset:")
 	}
 	return ids, nil
 }
 
-// Remove deletes the copy and its branch. Unless force is set it refuses when
-// anything would be lost, and the error is the *Loss.
-func (t Tree) Remove(force bool) error {
+// Remove deletes the copy and its branch, if that loses nothing but what the
+// person was shown and said yes to. An empty Loss stands for nothing at all.
+// When there is more now, the error is the *Loss.
+func (t Tree) Remove(shown Loss) error {
 	if !t.made() {
 		return fmt.Errorf("%s with the branch %q is not a copy that harness made, so it stays", t.Path, t.Branch)
 	}
-	if !force {
-		if l := t.Loss(); l.Any() {
-			return &l
-		}
+	if l := t.Loss(); l.more(shown) {
+		return &l
 	}
 	return t.discard()
 }
@@ -176,20 +254,33 @@ func (t Tree) made() bool {
 
 // discard deletes the copy without another question.
 func (t Tree) discard() error {
-	r, err := open(t.Root)
-	if err != nil && isDir(t.Root) {
-		return err
-	}
-	if err != nil {
-		// The project is gone, and its branches with it.
+	if !isProject(t.Root) {
+		// It is gone, and its branches with it.
+		if err := t.setAside(); err != nil {
+			return err
+		}
 		return t.removeFolder()
+	}
+	r, err := open(t.Root)
+	if err != nil {
+		return err
 	}
 	c, err := r.copyAt(t.Path)
 	known := err == nil
+	if !known && err != ErrUnknown {
+		return err
+	}
 	if why := lockedBy(c.gitDir); known && why != "" && why != unfinished {
 		return fmt.Errorf("the copy at %s was locked with git worktree lock: %s", t.Path, why)
 	}
-	if err := t.removeFolder(); err != nil {
+	if err := t.setAside(); err != nil {
+		return err
+	}
+	cut, err := t.cutOffs(r)
+	for _, c := range cut {
+		err = cmp.Or(err, c.Remove())
+	}
+	if err != nil {
 		return err
 	}
 	if known {
@@ -204,30 +295,54 @@ func (t Tree) discard() error {
 		return err
 	}
 	where, err := r.ask("for-each-ref", "--format=%(worktreepath)", "refs/heads/"+t.Branch)
-	if err != nil || where != "\n" {
-		// There is no such branch, or the person has it open somewhere.
+	if err != nil {
 		return err
 	}
-	_, err = r.do("", "branch", "-D", t.Branch)
-	return err
+	if where == "\n" { // or there is no such branch, or the person has it open somewhere
+		if _, err := r.do("", "branch", "-D", t.Branch); err != nil {
+			return err
+		}
+	}
+	return t.removeFolder()
 }
 
-// removeFolder deletes the copy's files, also when a tool has made some
+// aside is the name of the copy's folder while it is deleted.
+func (t Tree) aside() string { return t.Path + asideEnd }
+
+const asideEnd = ".being-deleted"
+
+// setAside takes the name from the copy's folder before its first file goes.
+// Deleting can take a while, and harness can be stopped in the middle. What is
+// left then must not count as a copy in which the agent deleted files.
+func (t Tree) setAside() error {
+	if !isDir(t.Path) {
+		return nil
+	}
+	_ = os.RemoveAll(t.aside()) // from an earlier time
+	return os.Rename(t.Path, t.aside())
+}
+
+// removeFolder deletes what was set aside, also when a tool has made some
 // folders read-only.
 func (t Tree) removeFolder() error {
-	err := os.RemoveAll(t.Path)
+	err := os.RemoveAll(t.aside())
 	if err != nil {
-		_ = filepath.WalkDir(t.Path, func(p string, d fs.DirEntry, _ error) error {
+		_ = filepath.WalkDir(t.aside(), func(p string, d fs.DirEntry, _ error) error {
 			if d != nil && d.IsDir() {
 				_ = os.Chmod(p, 0o700)
 			}
 			return nil
 		})
-		err = os.RemoveAll(t.Path)
+		err = os.RemoveAll(t.aside())
 	}
-	// The folders of the session and the project, when they are empty.
+	// The folders of the session and the project, when no copy is in them. A
+	// hand-off that was cut off can have left its own folder there.
 	defer hold(t.top(), syscall.LOCK_EX)()
-	_ = os.Remove(filepath.Dir(t.Path))
-	_ = os.Remove(filepath.Dir(filepath.Dir(t.Path)))
+	session := filepath.Dir(t.Path)
+	stages, _ := filepath.Glob(filepath.Join(session, stagePrefix+"*"))
+	if all, _ := os.ReadDir(session); len(all) == len(stages) {
+		_ = os.RemoveAll(session)
+	}
+	_ = os.Remove(filepath.Dir(session))
 	return err
 }

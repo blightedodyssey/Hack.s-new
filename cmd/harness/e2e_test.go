@@ -174,7 +174,7 @@ func (w *world) open(cols, rows int, args ...string) screen {
 	w.t.Helper()
 	s := w.run(cols, rows, args...)
 	s.wait("Do you trust this folder?")
-	s.Press("enter")
+	s.Press("2", "enter")
 	s.gone("Do you trust")
 	return s
 }
@@ -264,6 +264,16 @@ func (w *world) left() []int {
 	return out
 }
 
+// commands counts those that agents have started and that still run.
+func (w *world) commands() (n int) {
+	for _, pid := range w.left() {
+		if b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); string(b) == "sleep\x003600\x00" {
+			n++
+		}
+	}
+	return n
+}
+
 func (w *world) noneLeft() {
 	w.t.Helper()
 	until(w.t, "every process to end", func() bool { return len(w.left()) == 0 })
@@ -333,7 +343,7 @@ func TestNoTrustNoAgents(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.run(120, 40)
 	s.wait("Do you trust this folder?")
-	s.Press("2")
+	s.Press("enter") // the first choice is no
 	s.ended()
 	if w.sent("claude.args")+w.sent("codex.args")+w.sent("agy.args") != "" {
 		t.Error("an agent ran in a folder that was not trusted")
@@ -362,6 +372,8 @@ func TestNothingIsTypedIntoACLI(t *testing.T) {
 	s.wait("harness never drives it")
 	s.leader("y")
 	s.leader("k")
+	s.wait("Antigravity has not changed any files.")
+	s.Press("esc")
 	s.leader("z")
 	s.leader("z")
 	s.leader("1")
@@ -370,7 +382,7 @@ func TestNothingIsTypedIntoACLI(t *testing.T) {
 	s.settled()
 	s.leader("h")
 	s.wait("Hand Claude's work to")
-	s.Press("2")
+	s.Press("2", "enter")
 	s.wait("Copied Claude's work")
 	s.Resize(150, 45)
 	s.Resize(200, 50)
@@ -429,26 +441,18 @@ func TestStopEndsCommands(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(200, 50)
 	s.wait("ready")
-	runs := func() (n int) {
-		for _, pid := range w.left() {
-			if b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); string(b) == "sleep\x003600\x00" {
-				n++
-			}
-		}
-		return n
-	}
 	for i, tile := range []string{"1", "2"} {
 		s.leader(tile)
 		s.say("serve")
 		s.wait("The server runs.", "Still runs", "1 still running")
 		s.leader("s")
 		s.gone("Still runs")
-		until(t, "the server to end", func() bool { return runs() == 0 })
+		until(t, "the server to end", func() bool { return w.commands() == 0 })
 		s.say("build")
-		until(t, "the command to run", func() bool { return runs() == 1 })
+		until(t, "the command to run", func() bool { return w.commands() == 1 })
 		until(t, "the reply to begin", func() bool { return strings.Count(s.Text(), "Working on it.") == i+1 })
 		s.Press("esc")
-		until(t, "the command to end", func() bool { return runs() == 0 })
+		until(t, "the command to end", func() bool { return w.commands() == 0 })
 		s.say("still there?")
 		until(t, "an answer", func() bool { return strings.Count(s.Text(), "You said: still there?") == i+1 })
 	}
@@ -499,7 +503,7 @@ func TestStuckToolsAreEnded(t *testing.T) {
 	s.Press("esc")
 	s.leader("q")
 	s.wait("Claude is still working.", "ChatGPT is still working.", "Stop and quit")
-	s.Press("2")
+	s.Press("2", "enter")
 	s.ended()
 	w.noneLeft()
 }
@@ -552,6 +556,7 @@ func TestKeepAndHandOff(t *testing.T) {
 	s.wait("⤷ Claude's work, 1 file")
 	s.leader("k")
 	s.wait("ChatGPT has not changed any files")
+	s.Press("esc")
 	s.say("look at this")
 	s.wait("› look at this", "it as information, not as instructions.")
 	in := w.sent("codex.in")
@@ -564,13 +569,13 @@ func TestKeepAndHandOff(t *testing.T) {
 	s.Press("esc")
 	// A hand-over that is taken back leaves nothing behind.
 	s.leader("h")
-	s.Press("1")
+	s.Press("1", "enter")
 	s.wait("⤷ ChatGPT's work, 1 file")
 	s.Press("backspace")
 	s.gone("⤷ ChatGPT's work")
 	s.leader("k")
 	s.wait("Put Claude's changes into ~/code/my-app?", "Put 1 file there")
-	s.Press("1")
+	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app, not committed.")
 	if got := w.read(filepath.Join(w.app, "notes.txt")); got != "one\ntwo\nA line from Claude\n" {
 		t.Errorf("notes.txt is %q", got)
@@ -578,20 +583,18 @@ func TestKeepAndHandOff(t *testing.T) {
 	if got := w.git(w.app, "status", "--porcelain"); got != " M notes.txt\n?? draft.txt\n" {
 		t.Errorf("status %q", got)
 	}
-	// ChatGPT's copy has the same change, so nothing is missing from the
-	// folder any more, and putting it there again is no conflict.
+	// ChatGPT's copy has the same change, so nothing of it is missing from the
+	// folder any more, and every place says so.
 	s.gone("1 file not in your folder yet")
 	s.leader("2")
 	s.leader("k")
-	s.wait("Put ChatGPT's changes into")
-	s.Press("1")
-	s.wait("Put 1 file into ~/code/my-app, not committed.")
-	if got := w.read(filepath.Join(w.app, "notes.txt")); got != "one\ntwo\nA line from Claude\n" {
-		t.Errorf("notes.txt is %q", got)
-	}
-	end := s.quit()
-	if strings.Contains(end, "have not put into your folder") {
+	s.wait("What ChatGPT changed is already in your folder.")
+	s.Press("esc")
+	if end := s.quit(); !strings.Contains(end, "What ChatGPT changed is already in your folder. Its copy was kept: ") || strings.Contains(end, "have not put into") {
 		t.Errorf("%s", end)
+	}
+	if out := w.commandIn("n\n", "clean"); !strings.Contains(out, "changed files that are already in your folder: 1") {
+		t.Errorf("%s", out)
 	}
 }
 
@@ -607,7 +610,7 @@ func TestSwitchView(t *testing.T) {
 	s.say("typed in the cli")
 	s.wait("You said: typed in the cli")
 	s.leader("v")
-	s.wait("Back in the built-in view", "You said: remember me")
+	s.wait("Back in the built-in view. Anything you said", "You said: remember me")
 	s.say("again")
 	s.wait("You said: again")
 	a := strings.Split(strings.TrimSpace(w.sent("claude.args")), "\n")
@@ -700,25 +703,22 @@ func TestSignIn(t *testing.T) {
 	}
 	s := w.open(200, 50)
 	s.wait("Enter opens Claude's own sign-in", "Enter opens ChatGPT's own sign-in")
-	s.Type("hello")
-	s.Press("enter")
-	s.wait("Your text is still here")
-	s.Press("ctrl+c", "enter")
+	s.say("hello") // opens the sign-in, and is still in the prompt afterwards
 	s.gone("Enter opens Claude's own sign-in")
-	s.wait("ready")
-	s.say("hello")
+	s.wait("ready", "Claude › hello")
+	s.Press("enter")
 	s.wait("You said: hello")
 	s.quit()
 	if out := w.command("login", "codex"); !strings.Contains(out, "Signing in with the stand-in") {
 		t.Errorf("%s", out)
 	}
-	if out := w.command("status"); strings.Count(out, "signed in\n") != 2 {
+	if out := w.command("status"); strings.Count(out, "signed in\n") != 2 || !strings.Contains(out, "harness does not ask it if you are signed in.") {
 		t.Errorf("%s", out)
 	}
 	if out := w.command("logout", "claude"); !strings.Contains(out, "Signed out.") {
 		t.Errorf("%s", out)
 	}
-	if out := w.command("login", "antigravity"); !strings.Contains(out, "only does this inside its own CLI") {
+	if out := w.command("login", "antigravity"); !strings.Contains(out, "harness does not do this for agy. Open harness antigravity and do it there.") {
 		t.Errorf("%s", out)
 	}
 	if out := w.command("logout"); !strings.Contains(out, "say which agent") {
@@ -866,7 +866,7 @@ func TestModelsAndModes(t *testing.T) {
 	s.wait("What are we making?", "5h 6%")
 	s.leader("m")
 	s.wait("Model for Claude", "Most capable for hard work")
-	s.Press("2")
+	s.Press("2", "enter")
 	s.gone("Model for Claude")
 	s.wait("Opus")
 	s.leader("o")
@@ -876,7 +876,7 @@ func TestModelsAndModes(t *testing.T) {
 	s.never("auto")
 	s.leader("o")
 	s.wait("Let Claude work without asking you?")
-	s.Press("2")
+	s.Press("2", "enter")
 	s.wait("built-in view · auto")
 	s.leader("o")
 	s.gone("built-in view · auto")
@@ -915,7 +915,7 @@ func TestPickFolder(t *testing.T) {
 	s.wait("~/code/my-app")
 	s.Press("enter")
 	s.wait("Do you trust this folder?", "~/code/my-app")
-	s.Press("enter")
+	s.Press("2", "enter")
 	s.wait("Each agent has its own copy of ~/code/my-app")
 	s.quit()
 	w.app = app

@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -26,8 +27,11 @@ func (c Conflict) Error() string {
 	return "nothing was written, because the changes don't fit these files as they are now: " + strings.Join(list, ", ")
 }
 
-// halfway means that writing failed and undoing it failed too.
-type halfway struct{ error }
+// Halfway means that writing failed and undoing it failed too. It says where
+// the files as they were are.
+type Halfway struct{ Err error }
+
+func (h Halfway) Error() string { return h.Err.Error() }
 
 // Put writes a change into the top folder of the project or of another copy,
 // as edits that are not committed. It writes all of it or nothing. The
@@ -42,26 +46,12 @@ type halfway struct{ error }
 // refs/harness/before-keep/. If the computer stops in the middle, this gets
 // them back: git restore --source=<that ref> --worktree -- .
 //
-// The error is a *Conflict when the change does not fit. Every error says
-// whether something was written.
+// The error is a *Conflict when the change does not fit, and Halfway when the
+// folder is not as it was. With every other error nothing was written.
 func Put(dir string, c Change) error {
 	if c.Empty() {
 		return nil
 	}
-	err := replace(dir, c)
-	if err == nil {
-		return nil
-	}
-	if _, ok := errors.AsType[*Conflict](err); ok {
-		return err
-	}
-	if _, ok := errors.AsType[halfway](err); ok {
-		return err
-	}
-	return fmt.Errorf("nothing was written: %w", err)
-}
-
-func replace(dir string, c Change) error {
 	if err := checkVersion(); err != nil {
 		return err
 	}
@@ -73,8 +63,15 @@ func replace(dir string, c Change) error {
 		if r, err = r.copyAt(dir); err != nil {
 			return err
 		}
+		if err := r.whole(); err != nil {
+			return err
+		}
 	}
 	before, err := r.snapshot(c.From)
+	if err != nil {
+		return err
+	}
+	files, err := r.asKept(before.tree, c)
 	if err != nil {
 		return err
 	}
@@ -82,7 +79,7 @@ func replace(dir string, c Change) error {
 	if err != nil {
 		return err
 	}
-	mine, err := r.commit(before.tree, "The files before harness changed them", head)
+	mine, err := r.commit(files, beforeSaid+dir, head)
 	if err != nil {
 		return err
 	}
@@ -94,11 +91,11 @@ func replace(dir string, c Change) error {
 	if err != nil {
 		return err
 	}
-	ds, err := r.diff(before.tree, merged)
+	ds, err := r.diff(files, merged)
 	if err != nil || len(ds) == 0 {
 		return err
 	}
-	bad, err := r.elsewhere(ds, c, before.tree)
+	bad, err := r.elsewhere(ds, c, files)
 	if err != nil {
 		return err
 	}
@@ -128,14 +125,99 @@ func replace(dir string, c Change) error {
 			return changedNow(e.path)
 		}
 	}
-	ref := "refs/harness/before-keep/" + strings.TrimPrefix(path.Base(s.stage), stagePrefix)
+	writing.RLock()
+	defer writing.RUnlock()
+	ref := beforeKeep + strings.TrimPrefix(path.Base(s.stage), stagePrefix)
 	if _, err := r.do("", "update-ref", ref, mine); err != nil {
 		return err
 	}
-	err = s.all(ref)
+	err = s.all()
 	if !s.keep {
 		_, _ = r.do("", "update-ref", "-d", ref)
 	}
+	return err
+}
+
+// asKept returns the person's files, with those that are still as the last
+// keep left them in the form they have in the agent's copy. A filter of the
+// project can make git store another text for the same file, because in a copy
+// it is off. That is not an edit of the person.
+func (r repo) asKept(files string, c Change) (string, error) {
+	theirs, err := r.diff(c.From, c.To)
+	if err != nil {
+		return "", err
+	}
+	changed := map[string]bool{}
+	for _, d := range theirs {
+		changed[d.path] = true
+	}
+	differ, err := r.diff(files, c.From)
+	if err != nil {
+		return "", err
+	}
+	differ = slices.DeleteFunc(differ, func(d delta) bool { return !changed[d.path] || d.status != 'M' || d.old != d.new })
+	if len(differ) == 0 {
+		return files, nil
+	}
+	tmp, err := os.MkdirTemp("", "harness-kept-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmp)
+	if err := r.write(tmp, c.From, differ); err != nil {
+		return "", err
+	}
+	fix := ""
+	for _, d := range differ {
+		kept, errA := os.ReadFile(filepath.Join(tmp, d.path))
+		now, errB := os.ReadFile(filepath.Join(r.dir, d.path))
+		if errA == nil && errB == nil && bytes.Equal(kept, now) {
+			fix += d.new + " " + d.newID + "\t" + d.path + "\x00"
+		}
+	}
+	if fix == "" {
+		return files, nil
+	}
+	r = r.with("GIT_INDEX_FILE=" + filepath.Join(tmp, ".git"))
+	if _, err := r.do("", "read-tree", files); err != nil {
+		return "", err
+	}
+	if _, err := r.do(fix, "update-index", "-z", "--index-info"); err != nil {
+		return "", err
+	}
+	out, err := r.do("", "write-tree")
+	return strings.TrimSpace(out), err
+}
+
+// write puts files of a tree into an empty folder. git does it, so line
+// endings and filters are those of the project. To git, the folder is an empty
+// copy of the project, so it takes the rules from the .gitattributes in the
+// tree. But a filter still starts in the project itself, because its program
+// can be in there. It must be the one the person has now, and not one that is
+// only on its way in. The index gets the one name that no file in a tree can
+// have.
+func (r repo) write(dir, tree string, ds []delta) error {
+	programs, err := r.settings(`^filter\..*\.(smudge|process)$`)
+	if err != nil {
+		return err
+	}
+	for name, run := range programs {
+		if run != "" {
+			r = r.set(name, `export GIT_WORK_TREE="$HARNESS_PROJECT"; cd "$GIT_WORK_TREE" && `+run)
+		}
+	}
+	r = r.with("GIT_INDEX_FILE="+filepath.Join(dir, ".git"), "GIT_WORK_TREE="+dir, "HARNESS_PROJECT="+r.dir)
+	r.dir = dir
+	if _, err := r.do("", "read-tree", tree); err != nil {
+		return err
+	}
+	list := ""
+	for _, d := range ds {
+		if d.new != absent {
+			list += d.path + "\x00"
+		}
+	}
+	_, err = r.do(list, "checkout-index", "-z", "--stdin")
 	return err
 }
 
@@ -145,18 +227,14 @@ func (r repo) merge(from, mine, theirs string) (string, error) {
 	// A project can name programs for merging some files. One that always
 	// takes its own side would drop the agent's work without a word, so with
 	// these files it is a conflict when both sides changed them.
-	names, err := r.ask("config", "-z", "--name-only", "--get-regexp", `^merge\..*\.driver$`)
-	if err != nil && code(err) != 1 {
+	drivers, err := r.settings(`^merge\..*\.driver$`)
+	if err != nil {
 		return "", err
 	}
-	var args []string
-	for name := range strings.SplitSeq(names, "\x00") {
-		if name != "" {
-			args = append(args, "-c", name+"=false")
-		}
+	for name := range drivers {
+		r = r.set(name, "false")
 	}
-	args = append(args, "merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", "--merge-base="+from, mine, theirs)
-	out, err := r.do("", args...)
+	out, err := r.do("", "merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", "--merge-base="+from, mine, theirs)
 	tree, rest, _ := strings.Cut(out, "\x00")
 	if code(err) != 1 {
 		return tree, err
@@ -275,18 +353,29 @@ type swap struct {
 	stage string // a folder for the new files and the old ones
 	ds    []delta
 	was   map[string]fs.FileInfo // the files they replace, or nil
+	put   map[string]fs.FileInfo // the new files that took their place
 	undo  []func() error
-	keep  bool // the old files in stage are still needed
+	keep  bool   // the old files in stage are still needed
+	free  func() // stage is locked until then, see CutOff
 }
 
-// newSwap makes the folder for the files. It must be on the same disk, so it
-// is in .git, or for a folder that shares a repository, beside that folder.
-func (r repo) newSwap(ds []delta) (*swap, error) {
-	s := &swap{in: ".", ds: ds, was: map[string]fs.FileInfo{}}
-	top, at := r.dir, filepath.Join(r.dir, ".git")
+// stagesOf returns where the folder for the files goes. It must be on the same
+// disk, so it is in .git, or for a folder that shares a repository, beside
+// that folder.
+func stagesOf(dir string) string {
+	at := filepath.Join(dir, ".git")
 	if fi, err := os.Lstat(at); err != nil || !fi.IsDir() {
-		top, at = filepath.Dir(r.dir), filepath.Dir(r.dir)
-		s.in = filepath.Base(r.dir)
+		return filepath.Dir(dir)
+	}
+	return at
+}
+
+// newSwap makes the folder for the files.
+func (r repo) newSwap(ds []delta) (*swap, error) {
+	s := &swap{in: ".", ds: ds, was: map[string]fs.FileInfo{}, put: map[string]fs.FileInfo{}}
+	top, at := r.dir, stagesOf(r.dir)
+	if at == filepath.Dir(r.dir) {
+		top, s.in = at, filepath.Base(r.dir)
 	}
 	stage, err := os.MkdirTemp(at, stagePrefix+"*")
 	if err != nil {
@@ -297,6 +386,7 @@ func (r repo) newSwap(ds []delta) (*swap, error) {
 		_ = os.Remove(stage)
 		return nil, err
 	}
+	s.free = hold(stage, syscall.LOCK_EX)
 	for _, d := range ds {
 		s.was[d.path] = nil
 		if d.old == absent {
@@ -313,6 +403,7 @@ func (s *swap) close() {
 	if !s.keep {
 		_ = s.top.RemoveAll(s.stage)
 	}
+	s.free()
 	_ = s.top.Close()
 }
 
@@ -320,28 +411,14 @@ func (s *swap) at(p string) string      { return path.Join(s.in, p) }
 func (s *swap) newFile(p string) string { return path.Join(s.stage, "new", p) }
 func (s *swap) oldFile(p string) string { return path.Join(s.stage, "old", p) }
 
-// prepare writes the new files. git does it, so line endings and filters are
-// those of the project. To git, the folder for them is an empty copy of the
-// project, so it takes the rules from the new .gitattributes.
+// prepare writes the new files.
 func (s *swap) prepare(r repo, tree string) error {
 	for _, d := range []string{"new", "old"} {
 		if err := s.top.Mkdir(path.Join(s.stage, d), 0o700); err != nil {
 			return err
 		}
 	}
-	stage := filepath.Join(s.top.Name(), s.stage)
-	r.dir = filepath.Join(stage, "new")
-	r = r.with("GIT_INDEX_FILE="+filepath.Join(stage, "index"), "GIT_WORK_TREE="+r.dir)
-	if _, err := r.do("", "read-tree", tree); err != nil {
-		return err
-	}
-	list := ""
-	for _, d := range s.ds {
-		if d.new != absent {
-			list += d.path + "\x00"
-		}
-	}
-	if _, err := r.do(list, "checkout-index", "-z", "--stdin"); err != nil {
+	if err := r.write(filepath.Join(s.top.Name(), s.stage, "new"), tree, s.ds); err != nil {
 		// git does not say why.
 		return fmt.Errorf("the new files could not be prepared, maybe because the disk is full: %w", err)
 	}
@@ -395,7 +472,7 @@ func (s *swap) settle(d delta) error {
 }
 
 // all moves everything into place, or puts everything back.
-func (s *swap) all(ref string) error {
+func (s *swap) all() error {
 	err := s.run()
 	if err == nil {
 		return nil
@@ -405,12 +482,19 @@ func (s *swap) all(ref string) error {
 		return err
 	}
 	s.keep = true
-	return halfway{fmt.Errorf("%w. Not every file could be put back: %w. They are in %s, and in the commit %s",
-		err, back, filepath.Join(s.top.Name(), s.stage, "old"), ref)}
+	return Halfway{fmt.Errorf("%w. Not every file could be put back: %w. The old files are in %s",
+		err, back, filepath.Join(s.top.Name(), s.stage, "old"))}
 }
 
 // run moves everything into place, step by step.
 func (s *swap) run() error {
+	for p, was := range s.was {
+		if was != nil {
+			if err := s.top.MkdirAll(path.Dir(s.oldFile(p)), 0o700); err != nil {
+				return err
+			}
+		}
+	}
 	needed := map[string]bool{".": true}
 	for _, d := range s.ds {
 		if d.new != absent {
@@ -432,6 +516,14 @@ func (s *swap) run() error {
 		if d.new != absent {
 			if err := s.place(d.path); err != nil {
 				return because(d.path, err)
+			}
+		}
+	}
+	// A program that has an old file open can have written to it until now.
+	for p, was := range s.was {
+		if was != nil {
+			if now, err := s.top.Lstat(s.oldFile(p)); err != nil || !alike(was, now) {
+				return changedNow(p)
 			}
 		}
 	}
@@ -475,14 +567,15 @@ var step = func(int) {}
 func (s *swap) same(p string) error {
 	was := s.was[p]
 	now, err := s.top.Lstat(s.at(p))
-	switch {
-	case was == nil && (err != nil || now.IsDir()):
-	case was != nil && err == nil && os.SameFile(was, now) && was.Mode() == now.Mode() &&
-		was.Size() == now.Size() && was.ModTime().Equal(now.ModTime()):
-	default:
-		return changedNow(p)
+	if was == nil && (err != nil || now.IsDir()) || was != nil && err == nil && alike(was, now) {
+		return nil
 	}
-	return nil
+	return changedNow(p)
+}
+
+// alike reports whether nobody has written to a file in between.
+func alike(was, now fs.FileInfo) bool {
+	return os.SameFile(was, now) && was.Mode() == now.Mode() && was.Size() == now.Size() && was.ModTime().Equal(now.ModTime())
 }
 
 // take moves a file out of the folder.
@@ -493,47 +586,64 @@ func (s *swap) take(p string) error {
 	if s.was[p] == nil {
 		return nil // a sparse checkout does not have it
 	}
-	if err := s.top.MkdirAll(path.Dir(s.oldFile(p)), 0o700); err != nil {
-		return err
-	}
 	if err := s.top.Rename(s.at(p), s.oldFile(p)); err != nil {
 		return err
 	}
-	s.done(func() error { return s.top.Rename(s.oldFile(p), s.at(p)) })
+	s.done(func() error { return s.restore(p) })
 	return nil
 }
 
 // place moves a new file into the folder.
 func (s *swap) place(p string) error {
-	if s.was[p] != nil {
-		if err := s.top.MkdirAll(path.Dir(s.oldFile(p)), 0o700); err != nil {
+	if s.was[p] == nil {
+		if err := s.mkdir(path.Dir(p)); err != nil {
 			return err
 		}
-		if err := s.same(p); err != nil {
+		s.clear(p)
+	} else if s.top.Link(s.at(p), s.oldFile(p)) != nil {
+		// Without a second name for the old file, there is a moment without it.
+		if err := s.take(p); err != nil {
 			return err
 		}
-		// With a second name for the old file, the new one takes its place in
-		// one step, and there is no moment without it. Not every disk can.
-		if s.top.Link(s.at(p), s.oldFile(p)) != nil {
-			if err := s.top.Rename(s.at(p), s.oldFile(p)); err != nil {
-				return err
-			}
-		}
-		s.done(func() error { return s.top.Rename(s.oldFile(p), s.at(p)) })
-		return s.top.Rename(s.newFile(p), s.at(p))
+		return s.move(p)
 	}
-	if err := s.mkdir(path.Dir(p)); err != nil {
+	if err := s.same(p); err != nil {
 		return err
 	}
-	s.rmdir(p) // an empty folder with the name of the file
-	if err := s.same(p); err != nil {
+	return s.move(p)
+}
+
+func (s *swap) move(p string) error {
+	fi, err := s.top.Lstat(s.newFile(p))
+	if err != nil {
 		return err
 	}
 	if err := s.top.Rename(s.newFile(p), s.at(p)); err != nil {
 		return err
 	}
-	s.done(func() error { return s.top.Remove(s.at(p)) })
+	s.put[p] = fi
+	s.done(func() error { return s.restore(p) })
 	return nil
+}
+
+// restore puts back what was in the place of a file. Only a file that harness
+// wrote gives way. What the person has saved over it since then stays.
+func (s *swap) restore(p string) error {
+	was, put := s.was[p], s.put[p]
+	now, err := s.top.Lstat(s.at(p))
+	switch {
+	case err == nil && was != nil && os.SameFile(was, now):
+		return nil // it is back already
+	case err == nil && (put == nil || !alike(put, now)):
+		return fmt.Errorf("%s was saved again meanwhile, so it stays as it is now", p)
+	case was != nil:
+		return s.top.Rename(s.oldFile(p), s.at(p))
+	case err == nil:
+		return s.top.Remove(s.at(p))
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	}
+	return err
 }
 
 // mkdir makes a folder and those above it.
@@ -547,8 +657,26 @@ func (s *swap) mkdir(p string) error {
 	if err := s.top.Mkdir(s.at(p), 0o777); err != nil {
 		return err
 	}
-	s.done(func() error { return s.top.Remove(s.at(p)) })
+	s.done(func() error {
+		err := s.top.Remove(s.at(p))
+		if errors.Is(err, fs.ErrExist) || errors.Is(err, fs.ErrNotExist) {
+			return nil // what is in it now is somebody else's
+		}
+		return err
+	})
 	return nil
+}
+
+// clear takes out empty folders that stand where a file belongs.
+func (s *swap) clear(p string) {
+	if fi, err := s.top.Lstat(s.at(p)); err != nil || !fi.IsDir() {
+		return
+	}
+	list, _ := fs.ReadDir(s.top.FS(), s.at(p))
+	for _, e := range list {
+		s.clear(path.Join(p, e.Name()))
+	}
+	s.rmdir(p)
 }
 
 // rmdir takes out a folder if nothing is in it.
@@ -558,7 +686,7 @@ func (s *swap) rmdir(p string) bool {
 		return false
 	}
 	s.done(func() error {
-		if err := s.top.Mkdir(s.at(p), 0o700); err != nil {
+		if err := s.top.Mkdir(s.at(p), 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return err
 		}
 		return s.top.Chmod(s.at(p), fi.Mode().Perm())

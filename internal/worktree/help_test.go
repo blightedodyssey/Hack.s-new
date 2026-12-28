@@ -13,6 +13,10 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if store := os.Getenv("HARNESS_TEST_LFS"); store != "" {
+		lfs(store, os.Args[1:])
+		return
+	}
 	// The settings of the person who runs the tests must not matter.
 	os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -108,6 +112,10 @@ func changes(t *testing.T, tr Tree) Change {
 	c, err := tr.Changes()
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The two ways to find out what is new must agree.
+	if now, err := tr.Waiting(); err != nil || !slices.Equal(now, tr.Missing(c.Files)) {
+		t.Errorf("waiting are %q, %v, and missing %q", now, err, tr.Missing(c.Files))
 	}
 	return c
 }

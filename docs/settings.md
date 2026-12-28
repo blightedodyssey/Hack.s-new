@@ -29,7 +29,7 @@ command = "agy"         # this one only has its own CLI, so it has no view, mode
 zoom = "f"              # any name from the table below
 ```
 
-A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The leader needs Ctrl or Alt, or has to be a function key, because plain keys belong to the text you type. Names that no terminal can send, and two actions on one key, stop harness with a message too.
+A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The leader needs Ctrl or Alt, or has to be a function key, because plain keys belong to the text you type. A name that no terminal can send, two actions on one key, or an action on the leader key stops harness with a message too.
 
 ## Modes
 
@@ -79,6 +79,14 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 | Up, Down | Earlier messages |
 | PgUp, PgDn | Scroll the tile, or a long question |
 | Esc | Stop the agent. When it isn't working: take back a message that waits |
+| Ctrl+C | Empty the prompt. When it is empty: stop the agent. When it isn't working: press twice to quit |
+
+In a tool's own CLI, all keys but the leader go to the tool, also Ctrl+C.
+
+## What a tile shows
+
+- `5h 6% · 7d 5%` at the bottom means that you have used 6% of your plan's limit for 5 hours, and 5% of the one for 7 days. From 75% the number has another color. A number that was read a while ago is shown with its age.
+- A tool's own CLI can ask if you trust the folder, although you told harness already. harness does not answer for you. In Claude Code, No is marked first and closes it, so go to Yes with the arrow before you press Enter.
 
 A stop also ends the commands that the agent began in this turn. ChatGPT can't end them by itself, so harness then starts it again with the same conversation. A server from an earlier turn goes on. The tile names it, and the leader and `s` end it.
 
@@ -97,15 +105,21 @@ An answer is typed into the prompt and sent with Enter, so no single key can app
 - An answer that comes within a moment of the question appearing does not count, because it was probably meant for something else. The same text counts when you press Enter again.
 - Anything else you write is a message for the agent, and waits until it is done.
 
+harness has questions of its own, such as whether to put changes into your folder. They open in a box over the tiles.
+
+- Up, Down or a number marks a choice. Enter takes the marked one, and so does a click on it. Esc closes the box.
+- Where a yes would write, delete or allow something, the first choice is the no.
+- If a box opens while you are typing a sentence, the sentence chooses nothing, and Enter tells you that the box is open. What was in the prompt before is still there.
+
 ## Files
 
 | Where | What |
 |---|---|
 | `~/.config/harness/config.toml` | Settings |
-| `~/.local/share/harness/sessions` | Saved sessions, readable only by you. They hold your conversations |
+| `~/.local/share/harness/sessions` | Saved sessions, readable only by you. They hold your conversations. To forget one, run `harness clean` for its copies, and then delete its file. `harness sessions` shows its name. The official tools keep their own records of the same conversations |
 | `~/.local/share/harness/worktrees` | The agents' copies of your projects |
 | `~/.local/share/harness/sessions/ID.lock` | Shows that a window has the session open. It is empty |
 | `~/.local/share/harness/trusted.json` | Folders you said you trust |
 | Branches `harness/…` in your repository | One for each copy. If you have a branch called `harness`, they are `harness-copy/…` |
 | `refs/harness/base/…` in your repository | Protects the starting point of each copy. `harness clean` removes it with the copy |
-| `refs/harness/before-keep/…` in your repository | Your files as they were, only while changes are put into your folder |
+| `refs/harness/before-keep/…` in your repository | Your files as they were, only while changes are put into your folder. When that was cut off they stay, until you delete them with `harness clean` |

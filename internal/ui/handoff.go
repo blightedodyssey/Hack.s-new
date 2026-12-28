@@ -17,12 +17,14 @@ type gift struct {
 	from       int
 	name       string // of the agent whose work it is
 	label      string // for the prompt and the log
+	coming     bool   // git still collects it
 	ask, reply string // what it was asked, and what it said last
 	change     worktree.Change
 }
 
 type giftMsg struct {
 	to     *pane
+	wait   *gift // what the prompt showed until now, or nil for a tool's own screen
 	gift   gift
 	text   string // for a tool's own screen, which the person pastes
 	placed bool
@@ -34,6 +36,9 @@ const maxGift = 40 << 10 // of diff text
 func (a *App) handOff(p *pane) tea.Cmd {
 	if len(a.panes) == 1 {
 		a.flash("There is no other agent to hand this to.")
+		return nil
+	}
+	if a.tooEarly(p) {
 		return nil
 	}
 	if p.busy() {
@@ -61,6 +66,8 @@ func (a *App) handOff(p *pane) tea.Cmd {
 	return nil
 }
 
+// wrapUp collects an agent's work for another one. The person goes there right
+// away, because what they type next is for that one.
 func (a *App) wrapUp(from, to *pane) tea.Cmd {
 	g := gift{from: a.index(from), name: from.Name}
 	if !from.cli {
@@ -71,13 +78,20 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 		t := *from.tree
 		src = &t
 	}
-	if to.cli && to.tree != nil && !to.busy() {
+	if to.cli && to.tree != nil && to.state != waiting && !to.busy() {
 		t := *to.tree
 		dst = &t
 	}
-	cli := to.cli
+	cli, m, collecting := to.cli, giftMsg{to: to}, "Collecting "+from.Name+"'s work…"
+	a.setAll(false)
+	a.setFocus(a.focused, a.index(to))
+	if cli {
+		a.flash(collecting)
+	} else {
+		m.wait = &gift{from: g.from, name: g.name, label: collecting, coming: true}
+		to.gift = m.wait
+	}
 	return a.errands.do(func() tea.Msg {
-		m := giftMsg{to: to}
 		if src != nil {
 			// All of its work, also what was put into the folder already.
 			if g.change, m.err = src.Work(); m.err != nil {
@@ -162,12 +176,16 @@ func limitText(s string, n int) string {
 }
 
 func (a *App) onGift(m giftMsg) tea.Cmd {
+	if m.wait != nil {
+		if m.to.gift != m.wait {
+			return nil // the person took it back
+		}
+		m.to.gift = nil
+	}
 	if m.err != nil {
 		a.flash("Nothing was handed over: " + m.err.Error() + ".")
 		return nil
 	}
-	a.setAll(false)
-	a.setFocus(a.focused, a.index(m.to))
 	if m.text != "" {
 		s := "Copied " + m.gift.label + ". Paste it into " + m.to.Name + " with Ctrl+Shift+V."
 		if m.placed {

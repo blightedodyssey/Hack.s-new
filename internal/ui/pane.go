@@ -50,6 +50,7 @@ type pane struct {
 	dir    string
 	tree   *worktree.Tree // the copy it works in, or nil when it works in the person's folder
 	old    *worktree.Tree // a copy the session remembers but that can't be used now
+	failed bool           // the tile says that its copy could not be made
 
 	files                int  // in the copy that are not in the person's folder yet
 	counting, countAgain bool // see count

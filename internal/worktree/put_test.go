@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,6 +49,7 @@ func asOwner(t *testing.T, test func(t *testing.T)) {
 }
 
 func TestPutFitsOrDoesNothing(t *testing.T) {
+	t.Parallel()
 	text := "1\n2\n3\n4\n5\n6\n7\n8\n9\n"
 	for _, c := range []struct {
 		name   string
@@ -68,7 +70,10 @@ func TestPutFitsOrDoesNothing(t *testing.T) {
 		{"has it, but ignored", func(t *testing.T, root string) { put(t, root, ".env", "MINE=1\n") }, ".env"},
 		{"has a folder there", func(t *testing.T, root string) { put(t, root, "dir/new/x", "mine\n") }, "dir/new"},
 		{"has an ignored folder there", func(t *testing.T, root string) { put(t, root, "dir/new/build/x", "mine\n") }, "dir/new"},
-		{"has an empty folder there", func(t *testing.T, root string) { _ = os.MkdirAll(filepath.Join(root, "dir/new"), 0o755) }, ""},
+		{"has empty folders there", func(t *testing.T, root string) {
+			_ = os.MkdirAll(filepath.Join(root, "dir/new/a/b"), 0o755)
+			_ = os.MkdirAll(filepath.Join(root, "dir/new/c"), 0o755)
+		}, ""},
 		{"has a file for the folder", func(t *testing.T, root string) { put(t, root, "dir", "mine\n") }, "dir"},
 		{"has an ignored link for the folder", func(t *testing.T, root string) {
 			put(t, root, ".git/info/exclude", "dir\n")
@@ -126,6 +131,7 @@ func describe(t *testing.T, dir string) map[string]string {
 
 // A program that watches the project must never see it without a file.
 func TestPutLeavesNoGap(t *testing.T) {
+	t.Parallel()
 	var names, pairs []string
 	for i := range 300 {
 		names = append(names, fmt.Sprintf("f%d", i))
@@ -163,6 +169,7 @@ func TestPutLeavesNoGap(t *testing.T) {
 
 // The agent renames a file that the person edits.
 func TestPutFollowsTheAgentsNewName(t *testing.T) {
+	t.Parallel()
 	root := project(t, "old", "1\n2\n3\n4\n5\n6\n7\n8\n9\n")
 	tr := create(t, root, "claude")
 	_ = os.Remove(filepath.Join(tr.Path, "old"))
@@ -177,6 +184,7 @@ func TestPutFollowsTheAgentsNewName(t *testing.T) {
 // The person renames a folder, and the agent makes a file in it. The file must
 // be where it was shown.
 func TestPutStaysInTheOldFolder(t *testing.T) {
+	t.Parallel()
 	root := project(t, "lib/a", "1\n2\n3\n", "lib/b", "4\n5\n6\n")
 	tr := create(t, root, "claude")
 	put(t, tr.Path, "lib/new", "new\n")
@@ -192,6 +200,7 @@ func TestPutStaysInTheOldFolder(t *testing.T) {
 // The text around a change appears more than once, and the person has moved
 // it. The change must land where it belongs.
 func TestPutFindsTheRightPlace(t *testing.T) {
+	t.Parallel()
 	servers := func(first int, port map[int]string) string {
 		s := ""
 		for i := first; i <= 6; i++ {
@@ -212,6 +221,7 @@ func TestPutFindsTheRightPlace(t *testing.T) {
 // Some projects tell git to always take their own side for a file. Then the
 // agent's change must not be dropped without a word.
 func TestPutWithAMergeDriver(t *testing.T) {
+	t.Parallel()
 	root := project(t, "lock", "1\n2\n3\n", ".gitattributes", "lock merge=ours\n")
 	run(t, root, "config", "merge.ours.driver", "true")
 	tr := create(t, root, "claude")
@@ -228,12 +238,13 @@ func TestPutNeedsANewGit(t *testing.T) {
 	put(t, tr.Path, "x", "x")
 	c := changes(t, tr)
 	oldGit(t)
-	if err := Put(root, c); err == nil || err.Error() != "nothing was written: the copies need git 2.40 or newer, and this is 2.39" || exists(root, "x") {
+	if err := Put(root, c); err == nil || err.Error() != "the copies need git 2.40 or newer, and this is 2.39" || exists(root, "x") {
 		t.Errorf("%v", err)
 	}
 }
 
 func TestPutKeepsPermissions(t *testing.T) {
+	t.Parallel()
 	root := project(t, "secret", "x\n", "readonly", "x\n", "script", "x\n", "tool", "x\n", "private/old", "x\n")
 	modes := map[string]os.FileMode{"secret": 0o600, "readonly": 0o444, "script": 0o640, "tool": 0o750, "private": 0o700}
 	run(t, root, "update-index", "--chmod=+x", "tool")
@@ -263,6 +274,7 @@ func TestPutKeepsPermissions(t *testing.T) {
 // A folder that can't be written, as docker and sudo leave behind, is found
 // out half way. Everything must go back.
 func TestPutIntoAFolderThatCannotBeWritten(t *testing.T) {
+	t.Parallel()
 	asOwner(t, func(t *testing.T) {
 		root := project(t, "gone/deep/x", "x\n", "locked/b", "b\n", "locked/z", "z\n", "text", "1\n2\n3\n", "z", "z\n")
 		tr := create(t, root, "claude")
@@ -277,6 +289,7 @@ func TestPutIntoAFolderThatCannotBeWritten(t *testing.T) {
 		put(t, root, "text", "1\n2\n3\nmy own hours of work\n")
 		locked := filepath.Join(root, "locked")
 		_ = os.Chmod(filepath.Join(root, "gone/deep"), 0o700)
+		_ = os.MkdirAll(filepath.Join(root, "gone/empty/folder"), 0o711)
 		before, was := files(t, root), state(t, root)
 		// Once so that a deletion fails, once so that a new file does.
 		for _, only := range []string{"", "locked/z"} {
@@ -287,7 +300,7 @@ func TestPutIntoAFolderThatCannotBeWritten(t *testing.T) {
 			_ = os.Chmod(locked, 0o555)
 			err := Put(root, c)
 			_ = os.Chmod(locked, 0o755)
-			if err == nil || !strings.HasPrefix(err.Error(), "nothing was written: locked/") || !strings.HasSuffix(err.Error(), " could not be replaced: permission denied") {
+			if err == nil || !strings.HasPrefix(err.Error(), "locked/") || !strings.HasSuffix(err.Error(), " could not be replaced: permission denied") {
 				t.Errorf("%v", err)
 			}
 			same(t, "the project", before, files(t, root))
@@ -307,6 +320,7 @@ func TestPutIntoAFolderThatCannotBeWritten(t *testing.T) {
 // The disk is full. The new files are written before anything is replaced, so
 // the person's files are not even touched.
 func TestPutOnAFullDisk(t *testing.T) {
+	t.Parallel()
 	// A small disk that only this process and what it starts can see.
 	small := func(cmd *exec.Cmd) {
 		cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNS | syscall.CLONE_NEWUSER,
@@ -340,11 +354,23 @@ func TestPutOnAFullDisk(t *testing.T) {
 	c := changes(t, tr)
 	put(t, root, "thesis.txt", "1\n2\n3\n4\n5\nmy own line\n")
 	before := files(t, root)
-	if err := Put(root, c); err == nil || !strings.HasPrefix(err.Error(), "nothing was written: the new files could not be prepared, maybe because the disk is full: ") {
+	if err := Put(root, c); err == nil || !strings.HasPrefix(err.Error(), "the new files could not be prepared, maybe because the disk is full: ") {
 		t.Errorf("%v", err)
 	}
 	same(t, "the project", before, files(t, root))
 	clean(t, root)
+}
+
+// cutOff puts a copy's changes into a folder and is killed in one of the steps.
+// The other process is TestPutKilledInTheMiddle.
+func cutOff(t *testing.T, dir string, tr Tree, at int) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestPutKilledInTheMiddle$")
+	cmd.Env = append(os.Environ(), "HARNESS_TEST_PUT="+dir, "HARNESS_TEST_ROOT="+tr.Root, "HARNESS_TEST_COPY="+tr.Path, "HARNESS_TEST_BASE="+tr.Base, "HARNESS_TEST_STEP="+strconv.Itoa(at))
+	out, err := cmd.CombinedOutput()
+	if s, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); !ok || s.Signal() != syscall.SIGKILL {
+		t.Fatalf("it was not killed: %v\n%s", err, out)
+	}
 }
 
 // harness is killed in one of the steps. Nothing of the person is lost: each
@@ -353,7 +379,7 @@ func TestPutKilledInTheMiddle(t *testing.T) {
 	const many, gone = 300, 30 // of these files, the first ones are deleted
 	name := func(i int) string { return fmt.Sprintf("src/%d/%03d.txt", i%20, i) }
 	if dir := os.Getenv("HARNESS_TEST_PUT"); dir != "" {
-		tr := Tree{Root: dir, Path: os.Getenv("HARNESS_TEST_COPY"), Base: os.Getenv("HARNESS_TEST_BASE")}
+		tr := Tree{Root: os.Getenv("HARNESS_TEST_ROOT"), Path: os.Getenv("HARNESS_TEST_COPY"), Base: os.Getenv("HARNESS_TEST_BASE")}
 		at, _ := strconv.Atoi(os.Getenv("HARNESS_TEST_STEP"))
 		step = func(n int) {
 			if n == at {
@@ -381,12 +407,7 @@ func TestPutKilledInTheMiddle(t *testing.T) {
 			}
 			before, was := files(t, root), state(t, root)
 
-			cmd := exec.Command(os.Args[0], "-test.run=^TestPutKilledInTheMiddle$")
-			cmd.Env = append(os.Environ(), "HARNESS_TEST_PUT="+root, "HARNESS_TEST_COPY="+tr.Path, "HARNESS_TEST_BASE="+tr.Base, "HARNESS_TEST_STEP="+strconv.Itoa(at))
-			out, err := cmd.CombinedOutput()
-			if s, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); !ok || s.Signal() != syscall.SIGKILL {
-				t.Fatalf("it was not killed: %v\n%s", err, out)
-			}
+			cutOff(t, root, tr, at)
 
 			now := files(t, root)
 			taken, replaced := 0, 0
@@ -406,9 +427,7 @@ func TestPutKilledInTheMiddle(t *testing.T) {
 					t.Errorf("%s is %q", n, now[n])
 				}
 			}
-			// The last step was not finished: there the old file has a second
-			// name, and the new one has not taken its place yet.
-			if taken != min(at, gone) || replaced != max(at-gone-1, 0) {
+			if taken != min(at, gone) || replaced != max(at-gone, 0) {
 				t.Errorf("%d files were taken out and %d replaced", taken, replaced)
 			}
 			if state(t, root) != was {
@@ -430,6 +449,7 @@ func TestPutKilledInTheMiddle(t *testing.T) {
 // The person saves a file while git reads the files, or while it writes the
 // new ones. A filter is a way to do something at just that moment.
 func TestPutWhileThePersonWorks(t *testing.T) {
+	t.Parallel()
 	for _, moment := range []string{"clean", "smudge"} {
 		root := project(t, "x.up", "a\nb\n")
 		run(t, root, "config", "filter.save.clean", "cat")
@@ -442,7 +462,7 @@ func TestPutWhileThePersonWorks(t *testing.T) {
 		put(t, root, "x.up", "mine\na\nb\n") // so git reads it again, after a.txt
 		once := filepath.Join(t.TempDir(), "once")
 		run(t, root, "config", "filter.save."+moment, "test -e "+once+" || echo saved just now > '"+filepath.Join(root, "a.txt")+"'; touch "+once+"; cat")
-		if err := Put(root, c); err == nil || err.Error() != "nothing was written: a.txt changed at this moment. Try again" {
+		if err := Put(root, c); err == nil || err.Error() != "a.txt changed at this moment. Try again" {
 			t.Errorf("%s: %v", moment, err)
 		}
 		if get(t, root, "a.txt") != "saved just now\n" || get(t, root, "x.up") != "mine\na\nb\n" {
@@ -452,9 +472,83 @@ func TestPutWhileThePersonWorks(t *testing.T) {
 	}
 }
 
+// The person saves a file at the very moment in which it is replaced. What they
+// saved stays, whatever becomes of the keep.
+func TestPutWhileThePersonSaves(t *testing.T) {
+	defer func() { step = func(int) {} }()
+	// The steps are: b.txt goes, a.txt, the folder dir, dir/new and z.txt come.
+	for _, c := range []struct {
+		name string
+		at   int
+		do   func(t *testing.T, root string, open map[string]*os.File)
+		err  string
+		want map[string]string
+	}{
+		{"in the old file that is still open", 5, func(t *testing.T, root string, open map[string]*os.File) {
+			_, _ = open["a.txt"].WriteString("and more\n")
+		}, "a.txt changed at this moment. Try again", map[string]string{"a.txt": "a\nand more\n"}},
+		{"in a file that was deleted", 5, func(t *testing.T, root string, open map[string]*os.File) {
+			_, _ = open["b.txt"].WriteString("and more\n")
+		}, "b.txt changed at this moment. Try again", map[string]string{"b.txt": "b\nand more\n"}},
+		{"over the new files", 4, func(t *testing.T, root string, open map[string]*os.File) {
+			for _, n := range []string{"a.txt", "b.txt", "dir/new", "z.txt"} {
+				put(t, root, n, "saved just now\n")
+			}
+		}, "dir/new was saved again meanwhile, so it stays as it is now", map[string]string{
+			"a.txt": "saved just now\n", "b.txt": "saved just now\n", "dir/new": "saved just now\n", "z.txt": "saved just now\n"}},
+		{"a file of their own in a new folder", 4, func(t *testing.T, root string, open map[string]*os.File) {
+			put(t, root, "dir/mine", "mine\n")
+			put(t, root, "z.txt", "saved just now\n")
+		}, "z.txt changed at this moment. Try again", map[string]string{"dir/mine": "mine\n", "z.txt": "saved just now\n"}},
+		{"nothing, but throws a new file away", 4, func(t *testing.T, root string, open map[string]*os.File) {
+			_ = os.RemoveAll(filepath.Join(root, "dir"))
+			put(t, root, "z.txt", "saved just now\n")
+		}, "z.txt changed at this moment. Try again", map[string]string{"z.txt": "saved just now\n"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := project(t, "a.txt", "a\n", "b.txt", "b\n", "z.txt", "z\n")
+			tr := create(t, root, "claude")
+			for _, n := range []string{"a.txt", "dir/new", "z.txt"} {
+				put(t, tr.Path, n, "theirs\n")
+			}
+			_ = os.Remove(filepath.Join(tr.Path, "b.txt"))
+			ch := changes(t, tr)
+			want := map[string]string{"a.txt": "a\n", "b.txt": "b\n", "z.txt": "z\n", "dir/new": "", "dir/mine": ""}
+			maps.Copy(want, c.want)
+			open := map[string]*os.File{}
+			for _, n := range []string{"a.txt", "b.txt"} {
+				f, err := os.OpenFile(filepath.Join(root, n), os.O_WRONLY|os.O_APPEND, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer f.Close()
+				open[n] = f
+			}
+			step = func(n int) {
+				if n == c.at {
+					c.do(t, root, open)
+				}
+			}
+			err := Put(root, ch)
+			if err == nil || !strings.Contains(err.Error(), c.err) {
+				t.Errorf("%v", err)
+			}
+			for n, text := range want {
+				if got := get(t, root, n); got != text {
+					t.Errorf("%s is %q, want %q", n, got, text)
+				}
+			}
+			if _, ok := err.(Halfway); !ok {
+				clean(t, root)
+			}
+		})
+	}
+}
+
 // When not even going back works, the old files stay and the person hears
 // where they are.
 func TestPutThatCannotGoBack(t *testing.T) {
+	t.Parallel()
 	root := project(t, "b.txt", "b\n")
 	r, err := open(root)
 	if err != nil {
@@ -470,10 +564,10 @@ func TestPutThatCannotGoBack(t *testing.T) {
 	}
 	put(t, root, "b.txt", "saved just now\n")
 	s.done(func() error { return errors.New("the disk is gone") })
-	err = s.all("refs/harness/before-keep/x")
+	err = s.all()
 	old := filepath.Join(root, ".git", filepath.Base(s.stage), "old")
 	s.close()
-	if _, ok := err.(halfway); !ok || !strings.Contains(err.Error(), "b.txt changed at this moment") || !strings.Contains(err.Error(), "the disk is gone. They are in "+old+", and in the commit refs/harness/before-keep/x") {
+	if _, ok := err.(Halfway); !ok || !strings.Contains(err.Error(), "b.txt changed at this moment") || !strings.Contains(err.Error(), "the disk is gone. The old files are in "+old) {
 		t.Errorf("%v", err)
 	}
 	if !isDir(old) || get(t, root, "a.txt") != "one\ntwo\nthree\n" || get(t, root, "b.txt") != "saved just now\n" {

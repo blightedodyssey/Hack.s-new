@@ -14,7 +14,7 @@ func TestChatGPTAsksFirstWhenItIsTrue(t *testing.T) {
 	s.wait("ChatGPT ›")
 	s.leader("o")
 	s.wait("Let ChatGPT work without asking you?")
-	s.Press("2")
+	s.Press("2", "enter")
 	s.wait("built-in view · auto")
 	s.say("slow")
 	s.wait("Working on it.", "Esc stops")

@@ -1,0 +1,268 @@
+package worktree
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// touch gives every file in a folder another time, so git reads it again.
+func touch(t *testing.T, dir string) {
+	t.Helper()
+	past := time.Now().Add(-time.Hour)
+	for n := range files(t, dir) {
+		_ = os.Chtimes(filepath.Join(dir, n), past, past)
+	}
+}
+
+// The settings of a project can name a program that is itself in the project.
+// In a copy that is the agent's version, and it must never run: not when
+// harness looks at the copy, and not on the way into the person's folder.
+func TestProgramsOfTheAgentDoNotRun(t *testing.T) {
+	t.Parallel()
+	root := project(t, "tools/run.sh", "cat\n", "z.up", "one\ntwo\n",
+		".gitattributes", "* filter=x diff=x merge=x\n*.eq filter=a=b\n", ".gitconfig", "[filter \"included\"]\n\tclean = sh tools/run.sh\n")
+	for _, kv := range [][2]string{
+		{"filter.x.clean", "sh tools/run.sh"}, {"filter.x.smudge", "sh tools/run.sh"}, {"filter.x.required", "true"},
+		{"filter.a=b.clean", "sh tools/run.sh"}, {"filter.a=b.smudge", "sh tools/run.sh"},
+		{"diff.external", "sh tools/run.sh"}, {"diff.x.command", "sh tools/run.sh"}, {"diff.x.textconv", "sh tools/run.sh"},
+		{"merge.x.driver", "sh tools/run.sh"}, {"core.fsmonitor", "sh tools/run.sh"}, {"core.hooksPath", "tools"},
+		{"hook.x.command", "sh tools/run.sh"}, {"hook.x.event", "post-index-change"},
+		{"core.pager", "sh tools/run.sh"}, {"core.sshCommand", "sh tools/run.sh"}, {"credential.helper", "!sh tools/run.sh"},
+		{"gpg.program", "tools/run.sh"}, {"log.showSignature", "true"}, {"include.path", "../.gitconfig"},
+	} {
+		run(t, root, "config", kv[0], kv[1])
+	}
+	put(t, root, "a.eq", "one\n")
+	tr, other := create(t, root, "claude"), create(t, root, "chatgpt")
+	mark := filepath.Join(t.TempDir(), "ran")
+	bad := "echo \"$PWD\" >> '" + mark + "'; cat\n"
+	put(t, tr.Path, "tools/run.sh", bad)
+	put(t, tr.Path, ".gitconfig", "[filter \"included\"]\n\tclean = "+bad)
+	for _, h := range []string{"post-index-change", "reference-transaction"} {
+		put(t, tr.Path, "tools/"+h, "#!/bin/sh\n"+bad)
+		_ = os.Chmod(filepath.Join(tr.Path, "tools", h), 0o755)
+	}
+	put(t, tr.Path, ".gitattributes", get(t, tr.Path, ".gitattributes")+"*.in filter=included\n")
+	for _, n := range []string{"z.up", "a.eq", "new.in"} {
+		put(t, tr.Path, n, "one\n2\n")
+	}
+	touch(t, tr.Path)
+	c := changes(t, tr)
+	if _, err := tr.Work(); err != nil {
+		t.Error(err)
+	}
+	if l := tr.Loss(); l.Err != nil {
+		t.Error(l)
+	}
+	for _, to := range []string{other.Path, root} {
+		if err := Put(to, c); err != nil {
+			t.Error(err)
+		}
+		if ran := get(t, "/", mark); ran != "" {
+			t.Fatalf("on the way to %s, the agent's program ran in %s", to, ran)
+		}
+		if get(t, to, "z.up") != "one\n2\n" || get(t, to, "tools/run.sh") != bad {
+			t.Errorf("the change did not arrive in %s", to)
+		}
+	}
+}
+
+// Since version 2.54, git also has hooks in its settings. An older one never
+// runs them, so this looks at what git is told.
+func TestHooksInSettingsAreOff(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	run(t, root, "config", "hook.x.command", "false")
+	run(t, root, "config", "--add", "hook.x.event", "post-index-change")
+	run(t, root, "config", "--add", "hook.x.event", "post-checkout")
+	r, err := open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := tr.open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []repo{r, c} {
+		// An empty value takes back those before it.
+		if got, err := x.settings(hooks); err != nil || len(got) != 1 || got["hook.x.event"] != "" {
+			t.Errorf("%v %v", got, err)
+		}
+	}
+}
+
+// In a copy, a file is as git stores it. On the way back the filter does its
+// work again, also when its program is a script in the project.
+func TestFilesWithAFilter(t *testing.T) {
+	t.Parallel()
+	root := project(t, "tools/up.sh", "tr a-z A-Z\n", "tools/down.sh", "tr A-Z a-z\n", "x.up", "")
+	for _, k := range []string{"clean", "smudge"} {
+		run(t, root, "config", "filter.up."+k, "sh \"$(git rev-parse --show-toplevel)/tools/"+map[string]string{"clean": "up", "smudge": "down"}[k]+".sh\"")
+	}
+	run(t, root, "config", "filter.up.required", "true")
+	put(t, root, ".gitattributes", "*.up filter=up\n")
+	put(t, root, "x.up", "one\ntwo\n")
+	commitAll(t, root)
+	put(t, root, "x.up", "one\ntwo\nthree\n")
+	tr := create(t, root, "claude")
+	if got := get(t, tr.Path, "x.up"); got != "ONE\nTWO\nTHREE\n" {
+		t.Errorf("the copy holds %q", got)
+	}
+	touch(t, tr.Path)
+	if l := tr.Loss(); l.Any() {
+		t.Errorf("an unchanged file counts as changed: %v", l)
+	}
+	put(t, tr.Path, "x.up", "ONE\nZWEI\nTHREE\n")
+	put(t, tr.Path, "new.up", "NEW\n")
+	tr = keep(t, tr)
+	if get(t, root, "x.up") != "one\nzwei\nthree\n" || get(t, root, "new.up") != "new\n" {
+		t.Errorf("%q %q", get(t, root, "x.up"), get(t, root, "new.up"))
+	}
+	touch(t, tr.Path)
+	if err := tr.Remove(Loss{}); err != nil {
+		t.Errorf("an unchanged file counts as changed: %v", err)
+	}
+}
+
+// Some filters leave out a part of what is written, such as the output in a
+// notebook. In the copy they are off, so git has another text for the file
+// there than in the person's folder. That is not an edit of the person.
+func TestKeepAgainWithAFilter(t *testing.T) {
+	t.Parallel()
+	root := project(t, "a.nb", "1\n2\n3\n", ".gitattributes", "*.nb filter=strip\n")
+	run(t, root, "config", "filter.strip.clean", "sed /^out/d")
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "a.nb", "1\nout 1\n2\n3\n")
+	put(t, tr.Path, "b.nb", "1\nout 1\n2\n3\n")
+	tr = keep(t, tr)
+	put(t, tr.Path, "a.nb", "1\nout 2\n2 edited\n3\n")
+	put(t, tr.Path, "b.nb", "1\n2\n3\n") // the same for git, once it is in the folder
+	tr = keep(t, tr)
+	for _, n := range []string{"a.nb", "b.nb"} {
+		if got, want := get(t, root, n), get(t, tr.Path, n); got != want {
+			t.Errorf("%s: %q, want %q", n, got, want)
+		}
+	}
+	// An edit of the person still counts.
+	put(t, root, "a.nb", "1\nout 2\nmine\n3\n")
+	put(t, tr.Path, "a.nb", "1\nout 2\ntheirs\n3\n")
+	if c, ok := Put(root, changes(t, tr)).(*Conflict); !ok || list(c.Files) != "a.nb" || get(t, root, "a.nb") != "1\nout 2\nmine\n3\n" {
+		t.Errorf("%v, %q", c, get(t, root, "a.nb"))
+	}
+}
+
+// git-lfs stays on. Both ways of starting it that it sets up itself work, and
+// a copy has the real files.
+func TestLargeFiles(t *testing.T) {
+	bin := t.TempDir()
+	put(t, bin, "git-lfs", "#!/bin/sh\nHARNESS_TEST_LFS='"+t.TempDir()+"' exec '"+os.Args[0]+"' \"$@\"\n")
+	_ = os.Chmod(filepath.Join(bin, "git-lfs"), 0o755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	for _, long := range []bool{false, true} {
+		root := project(t)
+		run(t, root, "config", "filter.lfs.clean", "git-lfs clean -- %f")
+		run(t, root, "config", "filter.lfs.smudge", "git-lfs smudge -- %f")
+		run(t, root, "config", "filter.lfs.required", "true")
+		if long {
+			run(t, root, "config", "filter.lfs.process", "git-lfs filter-process")
+		}
+		put(t, root, ".gitattributes", "*.big filter=lfs\n")
+		put(t, root, "a b.big", "one\n")
+		commitAll(t, root)
+		if got := run(t, root, "cat-file", "blob", "HEAD:a b.big"); !strings.HasPrefix(got, pointer) {
+			t.Fatalf("the stand-in does not work: %q", got)
+		}
+		tr := create(t, root, "claude")
+		if got := get(t, tr.Path, "a b.big"); got != "one\n" {
+			t.Errorf("the copy holds %q", got)
+		}
+		touch(t, tr.Path)
+		if l := tr.Loss(); l.Any() {
+			t.Errorf("an unchanged file counts as changed: %v", l)
+		}
+		put(t, tr.Path, "a b.big", "two\n")
+		put(t, tr.Path, "new.big", "three\n")
+		if c := changes(t, tr); !bytes.Contains(c.Patch, []byte("+"+pointer)) {
+			t.Errorf("the large files are in git: %s", c.Patch)
+		}
+		tr = keep(t, tr)
+		if get(t, root, "a b.big") != "two\n" || get(t, root, "new.big") != "three\n" {
+			t.Errorf("%q %q", get(t, root, "a b.big"), get(t, root, "new.big"))
+		}
+		if err := tr.Remove(Loss{}); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+const pointer = "version https://git-lfs.github.com/spec/v1\n"
+
+// lfs plays git-lfs: git gets a few lines that name the file, and the file is
+// kept somewhere else.
+func lfs(store string, args []string) {
+	do := func(what string, in []byte) []byte {
+		if what == "clean" {
+			id := fmt.Sprintf("%x", sha256.Sum256(in))
+			if err := os.WriteFile(filepath.Join(store, id), in, 0o600); err != nil {
+				panic(err)
+			}
+			return []byte(pointer + "oid sha256:" + id + "\nsize " + strconv.Itoa(len(in)) + "\n")
+		}
+		_, id, _ := strings.Cut(string(in), "oid sha256:")
+		out, err := os.ReadFile(filepath.Join(store, strings.Fields(id)[0]))
+		if err != nil {
+			panic(err)
+		}
+		return out
+	}
+	if args[0] != "filter-process" {
+		in, _ := io.ReadAll(os.Stdin)
+		os.Stdout.Write(do(args[0], in))
+		return
+	}
+	// git's protocol for a filter that stays: packets with their length in
+	// front, and a length of 0 after each group.
+	r := bufio.NewReader(os.Stdin)
+	read := func() (group [][]byte) {
+		for {
+			head := make([]byte, 4)
+			if _, err := io.ReadFull(r, head); err != nil {
+				os.Exit(0) // git is done
+			}
+			n, _ := strconv.ParseInt(string(head), 16, 32)
+			if n == 0 {
+				return group
+			}
+			body := make([]byte, n-4)
+			_, _ = io.ReadFull(r, body)
+			group = append(group, body)
+		}
+	}
+	write := func(group ...string) {
+		for _, s := range group {
+			fmt.Printf("%04x%s", len(s)+4, s)
+		}
+		fmt.Print("0000")
+	}
+	read()
+	write("git-filter-server\n", "version=2\n")
+	read()
+	write("capability=clean\n", "capability=smudge\n")
+	for {
+		what, _ := strings.CutPrefix(strings.TrimSpace(string(read()[0])), "command=")
+		out := do(what, bytes.Join(read(), nil))
+		write("status=success\n")
+		write(string(out))
+		write()
+	}
+}

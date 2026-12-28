@@ -85,6 +85,40 @@ func TestLoginGoesOn(t *testing.T) {
 	}
 }
 
+// Names of files and folders can hold codes for the terminal. An agent can
+// choose them, and they are also printed when no window is open.
+func TestHostileNames(t *testing.T) {
+	w := newWorld(t)
+	w.app = filepath.Join(w.home, "code", "my\x1b]0;owned\a-app")
+	w.project()
+	w.put(filepath.Join(w.app, ".gitignore"), "*.x\n")
+	s := w.open(200, 50)
+	s.wait("ready", "Each agent has its own copy of ~/code/my-app")
+	w.put(filepath.Join(w.copyOf("chatgpt"), "\x1b]52;c;ZXZpbA==\a\x1b]0;owned\a\u202ename.x"), "work\n")
+	s.quit()
+	out := w.output()
+	if !strings.Contains(out, "ChatGPT has name.x that you have not put into your folder: ~/") {
+		t.Errorf("%q", out[strings.LastIndex(out, "Saving"):])
+	}
+	out += w.command("sessions") + w.commandIn("n\n", "clean")
+	id := strings.Fields(w.command("sessions"))[0]
+	if err := os.Rename(w.app, filepath.Join(w.home, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	w.app = w.home
+	out += w.command("resume", id) + w.command("no\x1b]0;owned\a")
+	for _, want := range []string{"  ~/code/my-app  ", "  name.x  (git ignores it)\n", "is gone: " + w.home + "/code/my-app\n", "no is not a folder"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%q was not printed", want)
+		}
+	}
+	for _, bad := range []string{"\x1b]52;", "\x1b]0;owned", "\u202e"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("%q reached the terminal", bad)
+		}
+	}
+}
+
 // A session from a newer version can have an agent this one does not know.
 // It is said, and its part of the session is kept.
 func TestUnknownAgentIsKept(t *testing.T) {

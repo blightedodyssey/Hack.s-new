@@ -31,13 +31,15 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 1. **Never type into a tool's own CLI.** Only `ui` hands keys, pastes and mouse events to `term`, and only ones that came from the person's terminal. `internal/term/guard_test.go` lists every place in the program that can do this, and fails when there is a new one, until a person has looked at it. The tests of `internal/term` and `cmd/harness` compare the bytes that arrive, also after a tile was closed.
 2. **Never touch tokens.** Sign-in is a command of the official tool, run in the person's terminal. Nothing opens the tools' own config or credential files.
 3. **Show what would run.** An approval shows the whole command or change, with hidden characters made visible (`textsafe.Reveal`). A yes needs Enter and only counts when all of it was on screen: `internal/answer` decides that, without knowing about the window. Anything an adapter does not understand is shown as it came, or refused, never approved.
-4. **Text from an agent is hostile.** It goes through `textsafe.Clean` before it is drawn, and through `Reveal` when it is something to approve.
+4. **Text from an agent is hostile.** It goes through `textsafe.Clean` before it is drawn, and through `Reveal` when it is something to approve. What is printed without a window goes through `say` in `cmd/harness`, which cleans it. That holds for names of files and folders too.
 5. **Say the mode every time.** The defaults of the tools change. Both tools have started to approve things by themselves in some versions.
 6. **Never lose work.** A copy that holds anything new is not deleted without a yes. "Keep" writes all files or none.
+7. **A question can open while the person types.** So no single key, and no sentence, answers one: only Enter does, on what is marked, and the first choice does no harm. A box that needs git opens at once and gets its choices later. They count from a moment after they came. What ends in the background never moves the keyboard to another tile.
 
 ## The window
 
-- One goroutine owns all state in `ui` (Bubble Tea's). Starting and ending tools, git, and everything said to a tool run in commands and report back with a message. Sessions are saved in the background.
+- One goroutine owns all state in `ui` (Bubble Tea's). Starting and ending tools, git, and everything said to a tool run in commands and report back with a message. Sessions are saved in the background, less often the longer that takes.
+- What uses git goes through `errands`. Quitting waits for those, because git leaves files behind when it is stopped.
 - Small files are read right there: the trusted folders, and the saved sessions and project folders for "Which project?".
 - Every start of a tool raises `pane.gen`. Messages carry it, so whatever a stopped tool still says is ignored.
 - Events are collected for 25 ms before a redraw. A clock only ticks while something moves, and the usage records are read once a minute, so an idle window uses next to no CPU.
@@ -47,6 +49,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - `procs.Mark` gives a tool an id in its environment. What the tool starts inherits it, also in the background, with `nohup` or in a session of its own.
 - When a tile closes or its tool ends, everything with that id ends too. So a server that an agent started does not outlive its tile.
 - A browser is the exception. When none was running, a sign-in makes the tool start one, and from then on it is the person's. One that a program drives, such as a headless one, ends like the rest.
+- When harness is killed, Linux tells each tool that its terminal has closed (`Pdeathsig`). That goes by the thread that started the tool, so one thread starts all of them and never ends. What the tools had started hears nothing. It carries the id of the session too, and `procs.EndSession` ends it when that session is opened again, or with `harness clean`.
 - Nothing is ended by its number alone, because the number of an ended program can go to a new one.
 - A program that was started with an empty environment has no id. Codex starts its MCP servers like that. They end when Codex closes their input. One that ignores this is only left running if Codex itself was killed.
 - Codex and Claude Code can both hand their work to a service that all their windows share. Its processes would carry the id of the tile that happened to start it, and end with that tile. So Codex's own CLI is started with `--no-daemon`, and Claude Code with `CLAUDE_CODE_DISABLE_AGENT_VIEW=1`.
@@ -57,12 +60,19 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 ## The copies
 
 - A copy starts from the project as it is, with uncommitted edits. `worktree.Start` writes those into a commit that no branch points to.
-- `Changes` is everything since the last keep, `Work` everything since the copy was made.
+- `Changes` is everything since the last keep, `Work` everything since the copy was made. Both store the files in git. `Waiting` only counts what `Changes` would bring, stores nothing, and is what the window asks after every turn.
 - `Put` merges a change with the person's files as they are now, prepares every new file in a folder beside them, and moves them into place by renaming. It writes all or nothing.
-- After a keep, the copy's new starting point is stored under `refs/harness/base/`, so the next keep only brings what is new.
-- `Loss` says what deleting a copy would lose: files, commits, ignored files and repositories. When it can't tell, that counts as a loss.
-- git runs with hooks and `core.fsmonitor` off, because a project can use those to run programs, and never looks into repositories inside the project. Filters of the project itself stay on, because git-lfs needs them.
+- `CutOffs` finds a `Put` that was stopped in the middle, by what it left: the commit with the files as they were, and its folder. A running one holds a lock on that folder. The window says it at the start, before the next keep and after a refused one, and `clean` offers to remove it.
+- After a keep, the copy's new starting point is stored under `refs/harness/base/`, so the next keep only brings what is new. The agent's commits belong to it, unless there is a file in them that did not come back in any version. Those still count.
+- `Loss` says what deleting a copy would lose: files, commits, ignored files and repositories. When it can't tell, that counts as a loss, and `clean` says what it can't tell and asks. `Remove` is given the `Loss` that the person was shown, and deletes nothing when there is more by then.
+- Half a copy is never read as work, because the files it lacks would look deleted. git marks a copy that it is still making. One that is being deleted gets another name before its first file goes, and the next start or `harness clean` finishes that.
+- When only the folder of a copy is gone, `Again` makes it again with what the agent had committed or staged.
+- git runs with hooks and `core.fsmonitor` off, because a project can use those to run programs, and never looks into repositories inside the project.
+- A git filter can run a script that is in the project, and in a copy that is the agent's version of it. So filters are off in everything harness does with a copy, and its files are as git stores them. Only git-lfs stays on. The agent's own git commands still use the filters.
+- In the person's folder the filters are on. `Put` starts them in that folder, so they run the scripts that are there, and not the ones on their way in.
+- What a saved session says is checked when it is loaded. A conversation id that looks like an option is dropped, and so is a copy that is not in harness's own folder or not on one of its branches.
 - `session.Lock` keeps a second window from opening the same session, and `clean` from touching it.
+- When an agent starts directly in the person's folder, the session is saved at once. So a second window can find it with `session.Others` and warn. Each window looks at the start and once more before the first message.
 
 ## The own-CLI tiles
 

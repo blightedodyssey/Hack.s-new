@@ -4,17 +4,20 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // snapshot is the files of a folder at one moment.
 type snapshot struct {
 	tree    string   // git's id for them
 	nested  []string // folders left out, because each is a git repository of its own
+	unread  []string // folders left out, because they can't be read
 	ignored []string // what git ignores and is not in the tree, for copies only
 }
 
@@ -24,21 +27,16 @@ type snapshot struct {
 // the same, or are part of like: a commit the folder came from.
 func (r repo) snapshot(like string) (snapshot, error) {
 	var s snapshot
-	tmp, err := os.MkdirTemp("", "harness-index-*")
+	r, done, err := r.staging()
 	if err != nil {
 		return s, err
 	}
-	defer os.RemoveAll(tmp)
-	index := filepath.Join(tmp, "index")
-	if err := copyIndex(filepath.Join(r.gitDir, "index"), index); err != nil {
-		return s, err
-	}
-	r = r.with("GIT_INDEX_FILE=" + index)
+	defer done()
 	files, err := r.align(like)
 	if err != nil {
 		return s, err
 	}
-	if s.nested, err = r.nested(files); err != nil {
+	if s.nested, s.unread, _, err = r.nested(files); err != nil {
 		return s, err
 	}
 	// git would start programs that a nested repository names in its
@@ -56,9 +54,67 @@ func (r repo) snapshot(like string) (snapshot, error) {
 	}
 	s.tree = strings.TrimSpace(out)
 	if r.copy {
-		s.ignored, err = r.ignored(s.nested)
+		err = r.ignored(&s)
 	}
 	return s, err
+}
+
+// changed names the files that differ from a commit, as Change does. It stores
+// nothing in the project. After every turn somebody asks for it, and git would
+// keep each version of each file for weeks.
+func (r repo) changed(from string) ([]string, error) {
+	r, done, err := r.staging()
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	files, err := r.align(from)
+	if err != nil {
+		return nil, err
+	}
+	nested, unread, others, err := r.nested(files)
+	if err != nil {
+		return nil, err
+	}
+	// Otherwise a file with a new date and nothing else counts as changed.
+	if _, err := r.do("", "update-index", "-q", "--unmerged", "--refresh"); err != nil {
+		return nil, err
+	}
+	ds, err := raw(r.ask("diff-index", "-z", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=all", from))
+	for _, p := range others {
+		ds = append(ds, delta{status: 'A', path: p})
+	}
+	names := map[string]string{}
+	for _, d := range ds {
+		if !within(d.path, nested) && !within(d.path, unread) && d.status != 'U' { // which has a second line, as M
+			names[d.path] = string(d.status) + " " + d.path
+		}
+	}
+	return slices.SortedFunc(maps.Values(names), func(a, b string) int { return strings.Compare(a[2:], b[2:]) }), err
+}
+
+const stagingPrefix = "harness-index-"
+
+// staging makes git work on a copy of the staging area.
+func (r repo) staging() (repo, func(), error) {
+	// A harness that was killed could not take away its own.
+	old, _ := filepath.Glob(filepath.Join(os.TempDir(), stagingPrefix+"*"))
+	for _, dir := range old {
+		if fi, err := os.Lstat(dir); err == nil && fi.IsDir() && time.Since(fi.ModTime()) > 24*time.Hour {
+			_ = os.RemoveAll(dir)
+		}
+	}
+	tmp, err := os.MkdirTemp("", stagingPrefix+"*")
+	if err != nil {
+		return r, nil, err
+	}
+	done := func() { _ = os.RemoveAll(tmp) }
+	index := filepath.Join(tmp, "index")
+	if err := copyIndex(filepath.Join(r.gitDir, "index"), index); err != nil {
+		done()
+		return r, nil, err
+	}
+	return r.with("GIT_INDEX_FILE=" + index), done, nil
 }
 
 func copyIndex(from, to string) error {
@@ -166,27 +222,34 @@ func (r repo) tracked() ([]entry, error) {
 }
 
 // nested finds the folders below the top that are repositories of their own,
-// without asking git about them. Nothing is reported inside another one.
-func (r repo) nested(files []entry) ([]string, error) {
-	out, err := r.ask("ls-files", "-o", "--exclude-standard", "-z")
+// without asking git about them. Nothing is reported inside another one. It
+// also returns the folders that can't be read, and the files that are new.
+func (r repo) nested(files []entry) (found, unread, others []string, err error) {
+	out, unread, err := r.look("ls-files", "-o", "--exclude-standard", "-z")
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	var found []string
 	dirs := map[string]bool{".": true}
 	// visit looks at each folder above a file once. To git, a folder with
 	// tracked files stays part of the project when it gets a .git. In a copy
-	// that .git is the agent's doing and may hold work.
+	// that .git is the agent's doing and may hold work. And git takes tracked
+	// files for unchanged when it may not look at them.
 	visit := func(p string) {
-		for d := path.Dir(p); r.copy && !dirs[d]; d = path.Dir(d) {
+		for d := path.Dir(p); !dirs[d]; d = path.Dir(d) {
 			dirs[d] = true
-			if _, err := os.Lstat(filepath.Join(r.dir, d, ".git")); err == nil {
+			_, err := os.Lstat(filepath.Join(r.dir, d, ".git"))
+			if err == nil && r.copy {
 				found = append(found, d)
+			}
+			if errors.Is(err, fs.ErrPermission) {
+				unread = append(unread, d)
 			}
 		}
 	}
 	for _, f := range files {
-		if f.mode == ownRepo && isDir(filepath.Join(r.dir, f.path)) {
+		// Also when nothing is there: a program that the agent left running
+		// can put a repository there before git looks.
+		if f.mode == ownRepo {
 			found = append(found, f.path)
 		}
 		visit(f.path)
@@ -195,17 +258,23 @@ func (r repo) nested(files []entry) ([]string, error) {
 		// git names a folder only when it does not look inside.
 		if d, ok := strings.CutSuffix(p, "/"); ok {
 			found = append(found, d)
+		} else if p != "" {
+			others = append(others, p)
 		}
 		visit(p)
 	}
-	slices.Sort(found)
-	var top []string
-	for _, f := range found {
-		if !within(f, top) {
-			top = append(top, f)
+	return outermost(found), outermost(unread), others, nil
+}
+
+// outermost leaves out the folders that are in another one.
+func outermost(dirs []string) (top []string) {
+	slices.Sort(dirs)
+	for _, d := range dirs {
+		if !within(d, top) {
+			top = append(top, d)
 		}
 	}
-	return top, nil
+	return top
 }
 
 // within reports whether p is one of the folders, or in one of them.
@@ -218,6 +287,9 @@ func within(p string, dirs []string) bool {
 func holds(dir string) bool {
 	any := false
 	_ = filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+		if p == dir && errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		rel, _ := filepath.Rel(dir, p)
 		inGit := rel == ".git" || strings.HasPrefix(rel, ".git/")
 		if err != nil || !e.IsDir() && (!inGit || strings.HasPrefix(rel, ".git/objects/")) {
@@ -229,20 +301,21 @@ func holds(dir string) bool {
 	return any
 }
 
-// ignored lists files and folders that git ignores and that are not in the
+// ignored adds the files and folders that git ignores and that are not in the
 // index. A folder that is ignored as a whole ends with a slash.
-func (r repo) ignored(nested []string) ([]string, error) {
-	out, err := r.ask("ls-files", "-o", "-i", "--exclude-standard", "--directory", "--no-empty-directory", "-z")
-	if err != nil {
-		return nil, err
-	}
-	var list []string
+func (r repo) ignored(s *snapshot) error {
+	out, unread, err := r.look("ls-files", "-o", "-i", "--exclude-standard", "--directory", "--no-empty-directory", "-z")
 	for p := range strings.SplitSeq(out, "\x00") {
-		if p != "" && !within(strings.TrimSuffix(p, "/"), nested) && !rebuildable(p) {
-			list = append(list, p)
+		if p != "" && !within(strings.TrimSuffix(p, "/"), s.nested) && !rebuildable(p) {
+			s.ignored = append(s.ignored, p)
 		}
 	}
-	return list, nil
+	for _, p := range unread {
+		if !within(p, s.unread) && !rebuildable(p+"/") {
+			s.unread = append(s.unread, p)
+		}
+	}
+	return err
 }
 
 // rebuildable reports whether a path is something tools make again by

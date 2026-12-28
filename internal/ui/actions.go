@@ -10,7 +10,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
@@ -36,15 +35,14 @@ func (a *App) submit() tea.Cmd {
 			return cmd
 		}
 	}
-	if text == "" && p.gift == nil {
-		if p.usable() {
-			return nil
-		}
-		return a.wakeUp(p)
-	}
 	if !p.usable() {
-		s, _ := p.status()
-		a.flash(p.Name + " can't take a message: " + s + ". Your text is still here.")
+		return a.wakeUp(p) // and what is in the prompt stays there
+	}
+	if text == "" && p.gift == nil {
+		return nil
+	}
+	if p.gift != nil && p.gift.coming {
+		a.flash(p.gift.name + "'s work is still being collected. Press Enter again in a moment.")
 		return nil
 	}
 	a.edit.Remember(text)
@@ -65,9 +63,9 @@ func (a *App) give(p *pane, m message) tea.Cmd {
 	if p.state != ready || p.sess == nil || len(p.queue) > 0 {
 		p.queue = append(p.queue, m)
 		p.scroll = 0
-		return nil
+		return a.lookAgain(p)
 	}
-	return a.send(p, m)
+	return tea.Sequence(a.lookAgain(p), a.send(p, m))
 }
 
 // submitAll sends to every built-in view. A tool's own CLI never gets
@@ -176,7 +174,12 @@ func (a *App) inTheWay(p *pane) bool {
 // wakeUp does what the card in a tile that is not running offers.
 func (a *App) wakeUp(p *pane) tea.Cmd {
 	switch p.state {
-	case held, missing, ended:
+	case held:
+		// What was in the way of a copy can be gone by now.
+		p.state = waiting
+		p.tree, p.old = p.old, nil
+		return a.planCopies(p)
+	case missing, ended:
 		if p.tile != nil {
 			return a.again(p)
 		}
@@ -271,7 +274,7 @@ func (a *App) switchView(p *pane) tea.Cmd {
 		p.newID = false
 		p.latest = p.id == "" && p.used
 		if p.used {
-			p.say("Back in the built-in view. " + p.Name + " remembers what was said in its own CLI, but it is not shown here.")
+			p.say("Back in the built-in view. Anything you said in " + p.Name + "'s own CLI is remembered, but not shown here.")
 		}
 	}
 	stop := a.stop(p)
@@ -317,7 +320,7 @@ func (a *App) switchMode(p *pane) tea.Cmd {
 	}
 	a.open(&dialog{
 		title: "Let " + p.Name + " work without asking you?",
-		body: para(canvas.Style{Fg: a.theme.Muted}, p.AutoMeans, "",
+		body: a.para(p.AutoMeans, "",
 			"It is faster, and it can let something through that you would have refused. It lasts until you switch back or close this window."),
 		items: []choice{{label: "Keep asking me"}, {label: "Turn on auto for " + p.Name, value: "auto"}},
 		pick: func(c choice) tea.Cmd {
@@ -395,7 +398,7 @@ func (a *App) askQuit() tea.Cmd {
 	}
 	a.open(&dialog{
 		title: "Quit now?",
-		body:  para(canvas.Style{Fg: a.theme.Muted}, open...),
+		body:  a.para(open...),
 		items: []choice{{label: "Stay"}, {label: "Stop and quit", about: "The conversation and the changes so far are kept", value: "quit"}},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "quit" {
@@ -469,8 +472,9 @@ func (a *App) pickFolder() tea.Cmd {
 	d.pick = func(c choice) tea.Cmd {
 		dir, err := filepath.EvalSymlinks(c.value)
 		if err != nil {
+			again := a.pickFolder()
 			a.flash(err.Error())
-			return a.pickFolder()
+			return again
 		}
 		a.dir = dir
 		return a.enter()

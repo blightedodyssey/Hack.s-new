@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bufio"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
 // These tests are about the agents' copies and the person's folder: no work
@@ -99,7 +102,7 @@ func TestKeepTakesWhatWasShown(t *testing.T) {
 	s.leader("k")
 	s.wait("Put Claude's changes into ~/code/my-app?", "A first.txt")
 	w.put(filepath.Join(w.copyOf("claude"), "second.txt"), "late\n")
-	s.Press("1")
+	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app, not committed.", "1 file not in your folder yet")
 	if w.read(filepath.Join(w.app, "first.txt")) == "" || w.exists(filepath.Join(w.app, "second.txt")) {
 		t.Fatal("the folder does not hold exactly what was shown")
@@ -126,7 +129,7 @@ func TestKeepConflict(t *testing.T) {
 	w.put(filepath.Join(w.app, "notes.txt"), mine)
 	s.leader("k")
 	s.wait("Put 1 file there")
-	s.Press("1")
+	s.answer("2")
 	s.wait("Nothing was written, because notes.txt changed in your folder too")
 	s.wait("Two ways to go on", "still in its copy", "~/.local/share/harness/worktrees/my-app-")
 	w.is("notes.txt", mine)
@@ -136,14 +139,14 @@ func TestKeepConflict(t *testing.T) {
 	// A fresh copy says what goes with the old one, and only then does it.
 	s.leader("u")
 	s.wait("Start Claude from your folder as it is now?", "This would be deleted for good")
-	s.Press("enter")
+	s.answer("")
 	s.gone("Start Claude from")
 	if got := w.read(filepath.Join(w.copyOf("claude"), "notes.txt")); got != after {
 		t.Fatalf("the copy is %q", got)
 	}
 	s.leader("u")
 	s.wait("Delete that and make a fresh copy")
-	s.Press("2")
+	s.answer("2")
 	s.wait("Claude has a fresh copy of your folder.")
 	if got := w.read(filepath.Join(w.copyOf("claude"), "notes.txt")); got != mine {
 		t.Fatalf("the copy is %q", got)
@@ -154,7 +157,7 @@ func TestKeepConflict(t *testing.T) {
 	s.settled()
 	s.leader("k")
 	s.wait("Put 1 file there")
-	s.Press("1")
+	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app")
 	w.is("notes.txt", mine+"A line from Claude\n")
 	s.quit()
@@ -170,7 +173,7 @@ func TestHandOffAfterKeep(t *testing.T) {
 	s.settled()
 	s.leader("k")
 	s.wait("Put 1 file there")
-	s.Press("1")
+	s.answer("2")
 	s.wait("Put 1 file into")
 	s.leader("h")
 	s.wait("Hand Claude's work to")
@@ -198,6 +201,7 @@ func TestIgnoredFilesAreNamed(t *testing.T) {
 	s.leader("z")
 	s.leader("k")
 	s.wait("git ignores .env, so that stays in the copy.")
+	s.Press("esc")
 	if end := s.quit(); !strings.Contains(end, "Claude has ") {
 		t.Errorf("%s", end)
 	}
@@ -245,7 +249,7 @@ func TestSubfolder(t *testing.T) {
 	s.settled()
 	s.leader("k")
 	s.wait("A part/here.txt", "Put 1 file there")
-	s.Press("1")
+	s.answer("2")
 	s.wait("Put 1 file into")
 	if w.read(filepath.Join(sub, "here.txt")) == "" {
 		t.Error("the file is not in the subfolder")
@@ -262,6 +266,17 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 		s := w.open(200, 50)
 		s.wait("Claude works directly in ~/code/my-app", "This git project has no commit yet", "waiting for you")
 		s.never("This is not a git project")
+		// What the tile promises is there after the first commit.
+		w.git(w.app, "commit", "-q", "--allow-empty", "-m", "first")
+		s.leader("2")
+		s.Press("enter")
+		s.wait("Claude works directly in ~/code/my-app, the others in copies of it")
+		s.settled()
+		s.say("write b.txt")
+		s.wait("I wrote b.txt", "1 file not in your folder yet")
+		if w.read(filepath.Join(w.app, "b.txt")) != "" || w.read(filepath.Join(w.copyOf("chatgpt"), "b.txt")) == "" {
+			t.Error("ChatGPT worked in the person's folder")
+		}
 		s.quit()
 	})
 	t.Run("ignored folder", func(t *testing.T) {
@@ -322,25 +337,31 @@ func TestResumeWithoutCopies(t *testing.T) {
 	s.quit()
 }
 
+// wrapGit runs a line of shell before every git command.
+func (w *world) wrapGit(line string) {
+	w.t.Helper()
+	dir := filepath.Join(w.home, "wrapped")
+	w.put(filepath.Join(dir, "git"), "#!/bin/sh\n"+line+"\nPATH=${PATH#*:} exec git \"$@\"\n")
+	if err := os.Chmod(filepath.Join(dir, "git"), 0o755); err != nil {
+		w.t.Fatal(err)
+	}
+	for i, e := range w.env {
+		if strings.HasPrefix(e, "PATH=") {
+			w.env[i] = "PATH=" + dir + ":" + e[5:]
+		}
+	}
+}
+
 // Everything that is made for a session is found again by clean, also when
 // the window went away in the middle.
 func TestQuitWhileCopiesAreMade(t *testing.T) {
 	w := newWorld(t).project()
-	slow := filepath.Join(w.home, "slow")
-	w.put(filepath.Join(slow, "git"), "#!/bin/sh\ncase \"$*\" in *'worktree add'*) sleep 0.4;; esac\nPATH=${PATH#*:} exec git \"$@\"\n")
-	if err := os.Chmod(filepath.Join(slow, "git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for i, e := range w.env {
-		if strings.HasPrefix(e, "PATH=") {
-			w.env[i] = "PATH=" + slow + ":" + e[5:]
-		}
-	}
+	w.wrapGit("case \"$*\" in *'worktree add'*) sleep 0.4;; esac")
 	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
 		s := w.run(200, 50, ".")
 		s.Wait(time.Second, "Do you trust this folder?")
 		if strings.Contains(s.Text(), "Do you trust") {
-			s.Press("enter")
+			s.Press("2", "enter")
 		}
 		until(t, "the first copy", func() bool { return len(w.copies()) > 0 })
 		_ = s.cmd.Process.Signal(sig)
@@ -379,6 +400,35 @@ func TestCleanFindsBranches(t *testing.T) {
 	}
 }
 
+// onRead is a person who does something before they answer.
+type onRead func()
+
+func (do onRead) Read(b []byte) (int, error) { do(); return copy(b, "y\n"), nil }
+
+// A yes is for what the list showed, and not for what came in since.
+func TestCleanDeletesWhatWasShown(t *testing.T) {
+	w := newWorld(t).project()
+	base, err := worktree.Start(w.app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy, err := worktree.Create(w.app, base, w.home, "20261227-120000-abcd", "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	late := filepath.Join(copy.Path, "late.txt")
+	w.put(filepath.Join(copy.Path, "first.txt"), "work\n")
+	var out strings.Builder
+	in := bufio.NewReader(onRead(func() { w.put(late, "late\n") }))
+	if tidy(in, &out, copy, "about") || w.read(late) != "late\n" || !strings.Contains(out.String(), "Left alone, because it changed after you were asked.") {
+		t.Errorf("%s", out.String())
+	}
+	out.Reset()
+	if !tidy(in, &out, copy, "about") || w.exists(copy.Path) || !strings.Contains(out.String(), "A late.txt") {
+		t.Errorf("%s", out.String())
+	}
+}
+
 // Nobody else touches a session while its window is open.
 func TestOpenSessionIsLeftAlone(t *testing.T) {
 	w := newWorld(t).project()
@@ -407,6 +457,26 @@ func TestOpenSessionIsLeftAlone(t *testing.T) {
 	}
 }
 
+// Two windows with one agent each share the folder. Each of them says so.
+func TestTwoWindowsInOneFolder(t *testing.T) {
+	const warning = "Another window also has an agent working directly in this folder."
+	w := newWorld(t).project()
+	first := w.open(200, 50, "antigravity", ".")
+	first.wait("Antigravity CLI (stand-in)")
+	until(t, "the session of an unused window", func() bool { return strings.Contains(w.command("sessions"), "(open)") })
+	second := w.run(200, 50, "claude", ".")
+	second.wait("ready", warning)
+	first.never(warning)
+	first.say("hello")
+	first.wait("You said: hello", warning)
+	second.quit()
+	// Nothing was said there, so there is nothing to come back to.
+	if out := w.command("sessions"); strings.Count(out, "\n") != 1 {
+		t.Errorf("%s", out)
+	}
+	first.quit()
+}
+
 // Closing takes a moment. Ctrl+C or a closed terminal in that time does not
 // lose what was said.
 func TestInterruptedClosing(t *testing.T) {
@@ -419,7 +489,7 @@ func TestInterruptedClosing(t *testing.T) {
 	s.wait("I am stuck now.")
 	s.leader("q")
 	s.wait("Stop and quit")
-	s.Press("2")
+	s.Press("2", "enter")
 	s.wait("Saving and tidying up")
 	_ = s.cmd.Process.Signal(syscall.SIGINT)
 	_ = s.cmd.Process.Signal(syscall.SIGHUP)
@@ -471,16 +541,16 @@ func TestMovedProject(t *testing.T) {
 	if out := w.command("resume", id); !strings.Contains(out, "is gone") || !strings.Contains(out, "resume "+id+" <new folder>") || !strings.Contains(out, "is still here: ") {
 		t.Errorf("%s", out)
 	}
-	if out := w.commandIn("y\ny\n", "clean"); !strings.Contains(out, "Left alone") {
+	if out := w.commandIn("\n\n", "clean"); !strings.Contains(out, "resume "+id+" <new folder>") || !strings.Contains(out, "Delete it anyway, for good?") {
 		t.Errorf("%s", out)
 	}
 	s = w.run(200, 50, "resume", id, at)
 	s.wait("Do you trust this folder?", "~/code/elsewhere") // it is another folder now
-	s.Press("1")
+	s.Press("2", "enter")
 	s.wait("ready", "Each agent has its own copy of ~/code/elsewhere", "1 file not in your folder yet")
 	s.leader("k")
 	s.wait("Put 1 file there")
-	s.Press("1")
+	s.answer("2")
 	s.wait("Put 1 file into ~/code/elsewhere")
 	w.is("mine.txt", w.read(filepath.Join(w.copyOf("claude"), "mine.txt")))
 	s.quit()
