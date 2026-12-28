@@ -231,6 +231,9 @@ func (w *world) open(cols, rows int, args ...string) screen {
 	w.t.Helper()
 	s := w.run(cols, rows, args...)
 	s.wait("Do you trust this folder?")
+	if strings.Contains(s.Text(), "more, then choose") { // the window is small
+		s.Press("pgdown")
+	}
 	s.answer("2")
 	s.gone("Do you trust")
 	return s
