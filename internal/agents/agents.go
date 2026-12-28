@@ -5,7 +5,10 @@ package agents
 
 import (
 	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/edit"
+	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/provider/antigravity"
 	"github.com/blightedodyssey/hack.s/internal/provider/claude"
 	"github.com/blightedodyssey/hack.s/internal/provider/codex"
 )
@@ -17,6 +20,9 @@ type CLI struct {
 	Model  string
 	Mode   provider.Mode
 	Used   bool // the agent's own screen was already used in this folder
+	// Servers are the shared MCP servers that are on in this project. An
+	// agent that can't take them at its start has Shared instead.
+	Servers []mcp.Server
 }
 
 // Agent describes one official tool.
@@ -32,6 +38,8 @@ type Agent struct {
 	Start func(provider.Options) (provider.Session, error)
 	// Args are the arguments for the agent's own screen.
 	Args func(CLI) []string
+	// Env are settings for the agent's own screen that it takes as variables.
+	Env []string
 	// Modes are the options among Args that say each mode, in pairs of a name
 	// and a value. An agent with a built-in view needs both modes. A test
 	// checks that Args always holds them, so no setting of the tool itself
@@ -44,6 +52,17 @@ type Agent struct {
 	// AutoMeans tells the person what auto mode lets this agent do, before
 	// they turn it on.
 	AutoMeans string
+
+	// Shared fits the shared MCP servers into the tool's own settings file,
+	// for a tool that takes them nowhere else. It gets those that are on
+	// everywhere, and returns a change to show the person, or nil, and what
+	// it had to leave out. Nothing is written before the person says yes.
+	Shared func([]mcp.Server) (*edit.Edit, []string, error)
+	// Has and SignIn are the arguments that look up a server by name in the
+	// tool's own settings, and that sign in to a shared one with an address.
+	// They are nil if the tool has no such command.
+	Has    func(name string) []string
+	SignIn func(mcp.Server) []string
 
 	// Login, Logout and Status are arguments of the official tool. They are
 	// nil for an agent that harness must not run by itself. Status must end
@@ -60,6 +79,10 @@ type Agent struct {
 	APIKeys []string
 	// Missing tells the person how to install the tool.
 	Missing string
+	// Tested are the versions harness was tested with, the oldest first. It is
+	// empty when that never happened with the real tool. A tool that has them
+	// is asked for its own version with --version.
+	Tested []string
 	// Usage is Omarchy's name for this agent in its usage records.
 	Usage string
 }
@@ -70,7 +93,7 @@ var All = []Agent{
 		Key: "claude", Name: "Claude", Command: "claude", Usage: "claude", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(claude.Start(o)) },
 		Args: func(c CLI) []string {
-			a := claude.CLIArgs(c.Resume, c.Model, c.Mode)
+			a := claude.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers)
 			if c.Resume == "" && c.New != "" {
 				a = append(a, "--session-id", c.New)
 			}
@@ -82,17 +105,19 @@ var All = []Agent{
 		},
 		AutoMeans: "Claude Code's own automatic reviewer looks at commands and edits and decides about them instead of you.",
 		NewID:     claude.NewID,
+		Has:       func(name string) []string { return []string{"mcp", "get", name} },
 		Login:     []string{"auth", "login", "--claudeai"}, Logout: []string{"auth", "logout"}, Status: []string{"auth", "status"},
 		Gone: "No conversation found",
 		APIKeys: []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
 			"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"},
-		Missing: "Install Claude Code from the Omarchy menu: Install > AI > CLI.",
+		Missing: "Install Claude Code from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli claude",
+		Tested:  []string{"2.1.341", "2.1.358"},
 	},
 	{
 		Key: "chatgpt", Name: "ChatGPT", Command: "codex", Usage: "codex", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(codex.Start(o)) },
 		Args: func(c CLI) []string {
-			a := codex.CLIArgs(c.Resume, c.Model, c.Mode)
+			a := codex.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers)
 			if c.Resume == "" && c.Used {
 				a = append([]string{"resume", "--last"}, a...)
 			}
@@ -106,10 +131,13 @@ var All = []Agent{
 			provider.Auto: {"--ask-for-approval", "on-request", "--sandbox", "workspace-write", "-c", `approvals_reviewer="auto_review"`},
 		},
 		AutoMeans: "ChatGPT then changes files in its folder and in /tmp, and runs commands there, without a question or a review. Codex's own automatic reviewer only decides about steps that need more, such as the network.",
+		Has:       func(name string) []string { return []string{"mcp", "get", name, "--json"} },
+		SignIn:    codex.SignIn,
 		Login:     []string{"login"}, Logout: []string{"logout"}, Status: []string{"login", "status"},
 		Gone:    "No saved session found",
 		APIKeys: []string{"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"},
-		Missing: "Install Codex from the Omarchy menu: Install > AI > CLI.",
+		Missing: "Install Codex from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli codex",
+		Tested:  []string{"0.175.0", "0.180.0"},
 	},
 	{
 		// Google suspends accounts for driving Antigravity from other
@@ -122,8 +150,15 @@ var All = []Agent{
 			}
 			return nil
 		},
+		// This only writes the settings file Google documents for this, after
+		// a yes. It runs nothing.
+		Shared: antigravity.Shared,
+		// It then says whether it works, waits or is done. Otherwise it asks the
+		// terminal first, and harness never answers. "brief" leaves out what it
+		// works on.
+		Env:     []string{"AGY_CLI_OSC7501=on", "AGY_CLI_OSC7501_MESSAGES=brief"},
 		APIKeys: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"},
-		Missing: "Install the Antigravity CLI from the Omarchy menu: Install > AI > CLI.",
+		Missing: "Install the Antigravity CLI from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli agy",
 	},
 }
 

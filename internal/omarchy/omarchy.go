@@ -3,6 +3,7 @@
 package omarchy
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,7 +15,7 @@ import (
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
-	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/edit"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
@@ -101,15 +102,6 @@ func Installed() bool {
 
 const mark = brand.Name + " (added by " + brand.Name + " setup)"
 
-// Edit is a change to one of the person's own files, to show before making.
-type Edit struct {
-	Path    string
-	Added   string // the lines that setup adds
-	Removed string // the lines that undoing it takes out
-	Result  []byte
-	Old     []byte
-}
-
 func home(parts ...string) string {
 	base := os.Getenv("XDG_CONFIG_HOME")
 	if !filepath.IsAbs(base) {
@@ -127,7 +119,7 @@ const launch = "omarchy-launch-or-focus-tui " + brand.Name
 
 // MenuEdit adds an entry to Omarchy's menu. It returns nil when the entry is
 // already there. Comments and other entries are left as they are.
-func MenuEdit() (*Edit, error) {
+func MenuEdit() (*edit.Edit, error) {
 	path := MenuPath()
 	old, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
@@ -139,7 +131,7 @@ func MenuEdit() (*Edit, error) {
 	}
 	entries, err := parseMenu(src)
 	if err != nil {
-		return nil, fmt.Errorf("%s can't be read as it is, so I left it alone: %w", path, err)
+		return nil, fmt.Errorf("%s can't be read as it is: %w", path, err)
 	}
 	if _, ok := entries[brand.Name]; ok {
 		return nil, nil
@@ -157,9 +149,9 @@ func MenuEdit() (*Edit, error) {
 	out := head + "\n  // " + mark + "\n" + line + "\n" + src[end:]
 	got, err := parseMenu(out)
 	if err != nil || len(got) != len(entries)+1 {
-		return nil, fmt.Errorf("adding to %s would break it, so I left it alone", path)
+		return nil, fmt.Errorf("adding to %s would break it", path)
 	}
-	return &Edit{Path: path, Added: "  // " + mark + "\n" + line, Result: []byte(out), Old: old}, nil
+	return &edit.Edit{Path: path, Added: "  // " + mark + "\n" + line, Result: []byte(out), Old: old}, nil
 }
 
 // addComma puts a comma after the last entry, which may be followed by
@@ -253,12 +245,13 @@ func combo(l string) string {
 
 // Keybindings asks Omarchy for its shortcuts.
 func Keybindings() (string, error) {
-	out, err := exec.Command("omarchy", "menu", "keybindings", "--print").Output()
-	return string(out), err
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return output(ctx, "omarchy", "menu", "keybindings", "--print")
 }
 
 // BindingEdit adds the shortcut. It returns nil when one is already there.
-func BindingEdit(taken string) (*Edit, string, error) {
+func BindingEdit(taken string) (*edit.Edit, string, error) {
 	path := BindingsPath()
 	old, err := os.ReadFile(path)
 	if err != nil {
@@ -270,7 +263,7 @@ func BindingEdit(taken string) (*Edit, string, error) {
 		}
 	}
 	if ends(string(old)) {
-		return nil, "", fmt.Errorf("%s ends with a return, and Lua allows nothing after that, so I left it alone", path)
+		return nil, "", fmt.Errorf("%s ends with a return, and Lua allows nothing after that", path)
 	}
 	key := FreeShortcut(taken, string(old))
 	if key == "" {
@@ -282,7 +275,7 @@ func BindingEdit(taken string) (*Edit, string, error) {
 	if src != "" {
 		src += "\n\n"
 	}
-	return &Edit{Path: path, Added: add, Result: []byte(src + add + "\n"), Old: old}, key, nil
+	return &edit.Edit{Path: path, Added: add, Result: []byte(src + add + "\n"), Old: old}, key, nil
 }
 
 var returns = regexp.MustCompile(`^return\b`)
@@ -307,8 +300,8 @@ func ends(src string) bool {
 // stays, where it does no harm. There is no edit for a file without such
 // lines. An error about one file does not keep the other one from being
 // returned.
-func Undo() ([]*Edit, error) {
-	var out []*Edit
+func Undo() ([]*edit.Edit, error) {
+	var out []*edit.Edit
 	var problems []error
 	for _, f := range []struct {
 		path, comment, line string
@@ -349,51 +342,7 @@ func Undo() ([]*Edit, error) {
 				continue
 			}
 		}
-		out = append(out, &Edit{Path: f.path, Removed: strings.Join(gone, "\n"), Result: []byte(result), Old: old})
+		out = append(out, &edit.Edit{Path: f.path, Removed: strings.Join(gone, "\n"), Result: []byte(result), Old: old})
 	}
 	return out, errors.Join(problems...)
-}
-
-// target follows links to the file they lead to, which may not exist yet. A
-// link into a dotfiles folder has to stay a link.
-func target(path string) (string, error) {
-	for range 40 {
-		if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
-			path = filepath.Join(dir, filepath.Base(path))
-		}
-		to, err := os.Readlink(path)
-		if err != nil {
-			return path, nil // not a link
-		}
-		if !filepath.IsAbs(to) {
-			to = filepath.Join(filepath.Dir(path), to)
-		}
-		path = to
-	}
-	return "", fmt.Errorf("%s is a link that leads in a circle", path)
-}
-
-// Apply writes an edit and keeps a copy of the old file next to it. It
-// refuses if the file changed since the edit was shown.
-func (e *Edit) Apply() (backup string, err error) {
-	path, err := target(e.Path)
-	if err != nil {
-		return "", err
-	}
-	now, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return "", err
-	}
-	if string(now) != string(e.Old) {
-		return "", fmt.Errorf("%s changed in the meantime, so I left it alone", e.Path)
-	}
-	perm := os.FileMode(0o644)
-	if fi, err := os.Stat(path); err == nil {
-		perm = fi.Mode().Perm()
-		backup = fmt.Sprintf("%s.%s-backup-%s", path, brand.Name, time.Now().Format("20060102-150405"))
-		if err := os.WriteFile(backup, now, perm); err != nil {
-			return "", err
-		}
-	}
-	return backup, config.WriteFile(path, e.Result, perm)
 }

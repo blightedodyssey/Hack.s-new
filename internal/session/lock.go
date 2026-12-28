@@ -57,6 +57,17 @@ func current(f *os.File, id string) bool {
 	return err == nil && os.SameFile(mine, now)
 }
 
+// Open reports whether a window has the session open. It only looks: it does
+// not make the file, and two that look at once are not in each other's way.
+func Open(id string) bool {
+	f, err := os.Open(lockPath(id))
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return errors.Is(syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB), syscall.EWOULDBLOCK)
+}
+
 // Release lets another window open the session.
 func (h *Held) Release() {
 	if h != nil {

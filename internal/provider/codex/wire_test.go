@@ -341,6 +341,15 @@ func TestNotices(t *testing.T) {
 			{"method":"thread/compacted","params":{"threadId":"me","turnId":"2"}}
 			{"method":"item/completed","params":{"threadId":"helper","turnId":"3","item":{"type":"contextCompaction","id":"z"}}}`,
 			[]provider.Event{provider.Notice{Text: short}, provider.Notice{Text: short}}},
+		{"how full the conversation is", `
+			{"method":"thread/tokenUsage/updated","params":{"threadId":"me","turnId":"1","tokenUsage":{"total":{"totalTokens":900000},"last":{"totalTokens":112000},"modelContextWindow":212000}}}
+			{"method":"thread/tokenUsage/updated","params":{"threadId":"me","turnId":"1","tokenUsage":{"total":{"totalTokens":9000},"last":{"totalTokens":9000},"modelContextWindow":212000}}}
+			{"method":"thread/tokenUsage/updated","params":{"threadId":"me","turnId":"1","tokenUsage":{"total":{"totalTokens":900000},"last":{"totalTokens":300000},"modelContextWindow":212000}}}
+			{"method":"thread/tokenUsage/updated","params":{"threadId":"helper","turnId":"1","tokenUsage":{"total":{"totalTokens":900000},"last":{"totalTokens":112000},"modelContextWindow":212000}}}
+			{"method":"thread/tokenUsage/updated","params":{"threadId":"me","turnId":"1","tokenUsage":{"total":{"totalTokens":900000},"last":{"totalTokens":112000},"modelContextWindow":null}}}
+			{"method":"thread/tokenUsage/updated","params":{"threadId":"me","turnId":"1","tokenUsage":{"total":{"totalTokens":900},"last":{"totalTokens":900},"modelContextWindow":8000}}}
+			{"method":"thread/tokenUsage/updated","params":{"threadId":"me","turnId":"1","tokenUsage":{"last":{},"modelContextWindow":212000}}}`,
+			[]provider.Event{provider.Context{Used: 0.5}, provider.Context{Used: 0}, provider.Context{Used: 1}}},
 		{"a helper", `
 			{"method":"item/started","params":{"threadId":"me","item":{"type":"subAgentActivity","id":"h","kind":"started","agentPath":"/root/helper_one"}}}
 			{"method":"item/completed","params":{"threadId":"me","item":{"type":"subAgentActivity","id":"h","kind":"started","agentPath":"/root/helper_one"}}}

@@ -162,7 +162,7 @@ func TestSendingBackHasTheSameLimit(t *testing.T) {
 		t.Fatal("it was sent back past the limit")
 	}
 	b.answer(o, "n")
-	if back() != 0 || len(o.queue) != 0 || len(o.news) != 0 {
-		t.Errorf("it still waits: %d in line, news %q", len(o.queue), o.news)
+	if back() != 0 || len(o.queue) != 0 || len(o.untold) != 0 {
+		t.Errorf("it still waits: %d in line, news %q", len(o.queue), o.untold)
 	}
 }

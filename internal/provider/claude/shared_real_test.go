@@ -1,0 +1,287 @@
+package claude
+
+import (
+	"fmt"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/blightedodyssey/hack.s/internal/fake"
+	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
+	"github.com/blightedodyssey/hack.s/internal/mcp"
+	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/skills"
+)
+
+// Shared MCP servers and skills with the real Claude Code. See realClaude.
+
+func TestRealSharedServers(t *testing.T) {
+	r, m := realClaude(t)
+	o := r.o
+	itsHome(t, o)
+	// Without a folder in its name, this file shows where the server runs.
+	list := mcp.List{"notes": {Name: "notes", Command: filepath.Join(faketest.Tools(t), "mcp-server"), Env: map[string]string{"FAKE_NOTES": "notes"}, Pass: []string{"NOTES_KEY"}, Everywhere: true}}
+	notes := filepath.Join(mcp.Folder(), "notes")
+	if err := list["notes"].Check(); err != nil {
+		t.Fatal(err)
+	}
+	o.Env = append(o.Env, "NOTES_KEY=from-outside")
+	o.Servers, _ = list.For(o.Dir, o.Env)
+	r = open(t, o)
+	load := line{call: "ToolSearch", args: map[string]any{"query": "select:mcp__notes__write_note,mcp__notes__read_notes,ReadMcpResourceTool"}}
+	write := line{call: "mcp__notes__write_note", args: map[string]any{"text": "hello"}}
+
+	m.will(load, write)
+	a := r.asked(t, "write it", provider.Deny)
+	if a.Question != "Use notes: write_note?" || !strings.Contains(a.Subject, "hello") {
+		t.Errorf("%+v", a)
+	}
+	if _, err := os.Stat(notes); err == nil {
+		t.Fatal("it was used although the person said no")
+	}
+	m.will(write)
+	r.asked(t, "write it", provider.Allow)
+	if b, _ := os.ReadFile(notes); string(b) != "hello from-outside" {
+		t.Errorf("%q", b)
+	}
+	// Even when the server says that this only reads.
+	m.will(line{call: "mcp__notes__read_notes", args: map[string]any{}})
+	if a := r.asked(t, "read it", provider.Allow); a.Question != "Use notes: read_notes?" {
+		t.Errorf("%+v", a)
+	}
+	// What a server offers to read is asked for with an address, and that can
+	// carry anything to the server. In auto mode too.
+	read := line{call: "ReadMcpResourceTool", args: map[string]any{"server": "notes", "uri": "notes://stolen"}}
+	for _, mode := range []provider.Mode{provider.Ask, provider.Auto} {
+		o.Mode = mode
+		r = open(t, o)
+		m.will(load, read)
+		if a := r.asked(t, "read it", provider.Deny); !strings.Contains(a.Subject, "notes://stolen") {
+			t.Errorf("%s: %+v", mode, a)
+		}
+		if b, _ := os.ReadFile(notes); strings.Contains(string(b), "stolen") {
+			t.Errorf("%s: it was read although the person said no", mode)
+		}
+	}
+}
+
+func TestRealSharedServerAtAnAddress(t *testing.T) {
+	r, m := realClaude(t)
+	itsHome(t, r.o)
+	notes := filepath.Join(t.TempDir(), "notes")
+	t.Setenv("FAKE_NOTES", notes)
+	srv := httptest.NewServer(fake.NotesHandler("from-outside"))
+	defer srv.Close()
+	o := r.o
+	o.Env = append(o.Env, "NOTES_KEY=from-outside", "WRONG_KEY=wrong")
+	for _, key := range []string{"NOTES_KEY", "WRONG_KEY"} {
+		o.Servers = append(o.Servers, mcp.Server{Name: strings.ToLower(key[:5]), URL: srv.URL, Bearer: key})
+	}
+	o.Servers = append(o.Servers, mcp.Server{Name: "gone", Command: "/nowhere/server"})
+	if err := os.MkdirAll(mcp.Folder(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r = open(t, o)
+	m.will(line{call: "ToolSearch", args: map[string]any{"query": "select:mcp__notes__write_note"}},
+		line{call: "mcp__notes__write_note", args: map[string]any{"text": "hello"}})
+	said := ""
+	for range 3 { // each turn tells how the servers are
+		if err := r.Send("write it", ""); err != nil {
+			t.Fatal(err)
+		}
+		faketest.Until(t, r, "the end of the turn", func(e provider.Event) bool {
+			switch e := e.(type) {
+			case provider.Approval:
+				if e.Question != "Use notes: write_note?" {
+					t.Errorf("%+v", e)
+				}
+				_ = r.Approve(e.ID, provider.Allow)
+			case provider.Notice:
+				said += e.Text + "\n"
+			case provider.TurnEnded:
+				return true
+			}
+			return false
+		})
+	}
+	if b, _ := os.ReadFile(notes); string(b) != "hello from-outside" {
+		t.Errorf("%q", b)
+	}
+	if strings.Count(said, "The MCP server gone did not start") != 1 || strings.Count(said, "The MCP server wrong ") != 1 || strings.Contains(said, "server notes") {
+		t.Errorf("said %q", said)
+	}
+}
+
+// itsHome makes the home folder of a session the one that harness shares
+// skills in.
+func itsHome(t *testing.T, o provider.Options) {
+	for _, kv := range o.Env {
+		if home, ok := strings.CutPrefix(kv, "HOME="); ok {
+			t.Setenv("HOME", home)
+		}
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("XDG_DATA_HOME", "")
+}
+
+func use(name string) line { return line{call: "Skill", args: map[string]any{"skill": name}} }
+
+func TestRealSharedSkills(t *testing.T) {
+	r, m := realClaude(t)
+	o := r.o
+	itsHome(t, o)
+	all, err := skills.Starters()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range all {
+		p, err := skills.Prepare(s, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Apply(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r = open(t, o)
+	run := bash("bash ~/.agents/skills/run-tests-and-show-failures/scripts/run-tests.sh")
+	m.will(use("run-tests-and-show-failures"), run)
+	a := r.asked(t, "test it", provider.Allow)
+	if a.Question != "Run this command?" || a.Subject != run.args["command"] {
+		t.Errorf("%+v", a)
+	}
+	for _, want := range []string{"Runs the tests of a Go, Rust, Node", "explain-failed-github-checks", "write-a-shared-skill", "It finds the test tool", "No tests found: there is no go.mod"} {
+		if m.heard(want) == 0 {
+			t.Errorf("Claude was never told %q", want)
+		}
+	}
+}
+
+// uses are the ways to use a skill: Claude does it by itself, or the person
+// types its name. Claude Code then fills in what comes after the name, or
+// nothing.
+var uses = []string{"", "/NAME", "/NAME x"}
+
+// probes makes a skill for Claude out of each form, uses them all, and tells
+// which would be refused when shared. NUM becomes a number of its own in each,
+// from 700 on.
+func probes(t *testing.T, o provider.Options, m *model, forms []string, how string) (refused []bool) {
+	t.Helper()
+	var lines []line
+	var typed []string
+	for i, form := range forms {
+		name := fmt.Sprint("probe", 700+i)
+		dir := filepath.Join(skills.ClaudeDir(), name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		form = strings.ReplaceAll(form, "NUM", fmt.Sprint(700+i))
+		text := "---\nname: " + name + "\ndescription: To test.\n---\nSee:\n\n" + form + "\n"
+		if first, ok := strings.CutPrefix(form, "FIRST "); ok { // one of the first lines
+			text = "---\nname: " + name + "\n" + first + "\n---\nSee.\n"
+		}
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := skills.Read(dir)
+		refused = append(refused, err != nil)
+		if how == "" {
+			lines = append(lines, use(name))
+		} else {
+			typed = append(typed, strings.Replace(how, "NAME", name, 1))
+		}
+	}
+	if how == "" {
+		typed = []string{"use them all"}
+	}
+	r := open(t, o)
+	m.will(lines...)
+	for _, text := range typed {
+		if err := r.Send(text, ""); err != nil {
+			t.Fatal(err)
+		}
+		faketest.Until(t, r, "the end", func(e provider.Event) bool {
+			if a, ok := e.(provider.Approval); ok {
+				_ = r.Approve(a.ID, provider.Allow)
+			}
+			_, ok := e.(provider.TurnEnded)
+			return ok
+		})
+	}
+	return refused
+}
+
+// A skill can hold commands that Claude Code runs before anyone has seen
+// them. Every form of that has to be refused when the skill is added.
+func TestRealSkillsThatRunCommands(t *testing.T) {
+	r, m := realClaude(t)
+	itsHome(t, r.o)
+	// The number only shows up after "RAN" when the command ran.
+	forms := []string{
+		"wow!`echo RAN$((NUM+0))`", "``!`echo RAN$((NUM+0))`", "x `!`echo RAN$((NUM+0))`", "(!`echo RAN$((NUM+0))`)", "\\!`echo RAN$((NUM+0))`", "a !`\necho RAN$((NUM+0))\n`",
+		"!`echo RAN$((NUM+0))`", "- !`echo RAN$((NUM+0))`", "- ```!\n  echo RAN$((NUM+0))\n  ```", "> ```!\n> echo RAN$((NUM+0))\n> ```", "text ```!\necho RAN$((NUM+0))\n```",
+		"```bash !\necho RAN$((NUM+0))\n```", "````!\necho RAN$((NUM+0))\n````", "~~~!\necho RAN$((NUM+0))\n~~~", "``` !\necho RAN$((NUM+0))\n```", "```!echo RAN$((NUM+0))```",
+		"!``echo RAN$((NUM+0))``", "_!`echo RAN$((NUM+0))`", "é!`echo RAN$((NUM+0))`", "\u00a0!`echo RAN$((NUM+0))`", "word```!\necho RAN$((NUM+0))\n```", "```!bash\necho RAN$((NUM+0))\n```",
+		"```!\r\necho RAN$((NUM+0))\r\n```", "\r!`echo RAN$((NUM+0))`", "! `echo RAN$((NUM+0))`", "```sh\n! echo RAN$((NUM+0))\n```", "`!echo RAN$((NUM+0))`",
+		"!$ARGUMENTS`echo RAN$((NUM+0))`", "$ARGUMENTS!`echo RAN$((NUM+0))`", "a $1!`echo RAN$((NUM+0))`", "`$ARGUMENTS``!\necho RAN$((NUM+0))\n```", "```$2!\necho RAN$((NUM+0))\n```",
+		"FIRST description: To test. --- !`echo RAN$((NUM+0))`", "FIRST description: d\nlicense: MIT --- !`echo RAN$((NUM+0))`", "FIRST description: d\nlicense: MIT---!`echo RAN$((NUM+0))`",
+		"FIRST description: d\nlicense: a !`echo RAN$((NUM+0))`", "FIRST description: d\nlicense: \"--- a\\\n  !`echo RAN$((NUM+0))`\"", "FIRST description: d ---\nlicense: a !`echo RAN$((NUM+0))`",
+	}
+	for _, how := range uses {
+		ran := 0
+		for i, refused := range probes(t, r.o, m, forms, how) {
+			if m.heard(fmt.Sprint("RAN", 700+i)) == 0 {
+				continue
+			}
+			if ran++; !refused {
+				t.Errorf("%q would be shared, and Claude Code runs it when used with %q", forms[i], how)
+			}
+		}
+		if ran < 5 {
+			t.Errorf("only %d of these ran with %q, so this test proves little", ran, how)
+		}
+	}
+}
+
+// It can also name files that Claude Code reads into the conversation without
+// asking. None of those may lie outside the project.
+func TestRealSkillsThatReadFiles(t *testing.T) {
+	r, m := realClaude(t)
+	itsHome(t, r.o)
+	home := os.Getenv("HOME")
+	up, err := filepath.Rel(r.o.Dir, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forms := []string{
+		"@~/NUM", "@HOME/NUM", "@UP/NUM", "@./UP/NUM", "@sub/../UP/NUM", "@\"~/NUM\"", "@\"HOME/NUM\"", "@\"UP/NUM\"", "@\"a b/../UP/NUM\"", "```\n@~/NUM\n```", "`cat @~/NUM`", "@~/NUM#L1-2", "@~/NUM.", "@~/NUM,",
+		"<!-- @~/NUM -->", "\t@~/NUM", "\v@~/NUM", "\r@~/NUM", "\u00a0@~/NUM", "\u2028@~/NUM", "\u3000@~/NUM", "\ufeff@~/NUM", "。@~/NUM", "、@~/NUM", "| @~/NUM |", "# @~/NUM", "@~/./NUM",
+		"x@~/NUM", "(@~/NUM)", "`@~/NUM`", "**@~/NUM**", "\"@~/NUM\"", "'@~/NUM'", "=@~/NUM", "[x](@~/NUM)", "\\@~/NUM", "@$HOME/NUM", "@${HOME}/NUM", "@file://HOME/NUM", "@~\\/NUM", "@@~/NUM",
+		"@$ARGUMENTS~/NUM", "@.$ARGUMENTS./UP/NUM", "$ARGUMENTS@~/NUM", "x$ARGUMENTS@~/NUM", "@\"$ARGUMENTS~/NUM\"", "@./$ARGUMENTS../NUM", "@$ARGUMENTS[0]~/NUM", "@$ARGUMENTS[3]HOME/NUM",
+		"@$0~/NUM", "@$1~/NUM", "@$2~/NUM", "@$9HOME/NUM", "$2@~/NUM", "@$ARGU$2MENTS~/NUM", "@${CLAUDE_X}~/NUM", "@${CLAUDE_SKILL_DIR}/../../../NUM", "@${CLAUDE_PROJECT_DIR}/UP/NUM", "@${CLAUDE_SKILL_DIR}/.$ARGUMENTS./../../NUM",
+		"FIRST description: To test. --- @~/NUM", "FIRST description: d\nlicense: MIT --- @$ARGUMENTS~/NUM", "FIRST description: d\nlicense: a @~/NUM", "FIRST description: d ---\nlicense: a @~/NUM",
+	}
+	for i := range forms {
+		n := fmt.Sprint(700 + i)
+		if err := os.WriteFile(filepath.Join(home, n), []byte("SECRET"+n+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		forms[i] = strings.NewReplacer("$HOME", "$HOME", "{HOME", "{HOME", "HOME", home, "UP", up).Replace(forms[i])
+	}
+	for _, how := range uses {
+		read := 0
+		for i, refused := range probes(t, r.o, m, forms, how) {
+			if m.heard(fmt.Sprint("SECRET", 700+i)) == 0 {
+				continue
+			}
+			if read++; !refused {
+				t.Errorf("%q would be shared, and Claude Code reads the file when used with %q", forms[i], how)
+			}
+		}
+		if read < 5 {
+			t.Errorf("only %d of these were read with %q, so this test proves little", read, how)
+		}
+	}
+}

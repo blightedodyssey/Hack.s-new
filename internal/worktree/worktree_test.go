@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -483,6 +485,52 @@ func TestTheFolderStaysForTheNextCopy(t *testing.T) {
 			_ = syscall.Flock(int(top.Fd()), syscall.LOCK_UN)
 		}
 	}
+}
+
+// What is left of a copy can be its folder, its branch or only the commit it
+// began from. Old sessions name many copies that are gone, so git is not
+// asked about each of them.
+func TestLeft(t *testing.T) {
+	root := project(t, "x", "x")
+	all := []Tree{create(t, root, "whole"), create(t, root, "branch"), create(t, root, "base"), create(t, root, "gone")}
+	for _, tr := range all[1:] {
+		run(t, root, "worktree", "remove", "--force", tr.Path)
+	}
+	run(t, root, "update-ref", "-d", all[1].ref())
+	run(t, root, "branch", "-D", all[2].Branch)
+	if err := all[3].Remove(Loss{}); err != nil {
+		t.Fatal(err)
+	}
+	nowhere := Tree{Root: filepath.Join(root, "no"), Path: filepath.Join(root, "no", "copy"), Branch: all[0].Branch}
+	log := countGit(t)
+	got := Left(append(slices.Clone(all), nowhere, all[3], all[3]))
+	if !slices.Equal(got, all[:3]) {
+		t.Errorf("%v", got)
+	}
+	if n := strings.Count(get(t, filepath.Dir(log), filepath.Base(log)), "\n"); n > 8 {
+		t.Errorf("git ran %d times", n)
+	}
+	for i, tr := range all {
+		if tr.Left() != (i < 3) {
+			t.Errorf("%d: %v", i, tr.Left())
+		}
+	}
+}
+
+// countGit puts a git first that writes a line for each time it runs. It
+// returns the file with the lines.
+func countGit(t *testing.T) string {
+	bin := t.TempDir()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(bin, "log")
+	put(t, bin, "log", "")
+	put(t, bin, "git", "#!/bin/sh\necho \"$*\" >> '"+log+"'\nexec '"+git+"' \"$@\"\n")
+	_ = os.Chmod(filepath.Join(bin, "git"), 0o755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	return log
 }
 
 // Three tiles make and remove their copies at the same time.

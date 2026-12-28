@@ -22,6 +22,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/session"
+	"github.com/blightedodyssey/hack.s/internal/skills"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/theme"
 	"github.com/blightedodyssey/hack.s/internal/ui"
@@ -42,13 +43,26 @@ const usage = `%[1]s shows Claude, ChatGPT and Antigravity side by side.
 
   %[1]s login [agent]         sign in with the agent's own tool
   %[1]s logout <agent>        sign out with the agent's own tool
-  %[1]s status                show which agents are installed and signed in
+  %[1]s status                show what is installed, signed in and set up, and
+                              what to do about the rest
+
+  %[1]s skills                list the skills all agents share
+  %[1]s skills starter        add those that come with %[1]s
+  %[1]s skills add <folder>   share a skill; skills remove <name>
+  %[1]s mcp                   list the MCP servers all agents share
+  %[1]s mcp add <name> -- <command>, or an https address
+                              share one in this project; mcp add alone names
+                              its options. Also mcp on, off, remove and login,
+                              with its name. add, on and off take --everywhere
+  %[1]s mcp update            be asked again about Antigravity's settings
 
   %[1]s clean                 remove copies of projects that are left over,
                               after asking about each one that holds work
                               or can't be checked
-  %[1]s setup                 add %[1]s to the Omarchy menu and a shortcut
-  %[1]s setup --undo          take both out again
+  %[1]s setup                 get ready step by step: sign in, add %[1]s to the
+                              Omarchy menu, set a shortcut, make a settings
+                              file. Asks before each step
+  %[1]s setup --undo          take the menu entry and the shortcut out again
   %[1]s version
 
 Settings: %[2]s
@@ -86,8 +100,12 @@ func run(args []string) error {
 	if len(args) > 0 {
 		first = args[0]
 	}
+	ours := args
+	if i := slices.Index(args, "--"); i >= 0 {
+		ours = args[:i] // the rest is another program's
+	}
 	// These need no settings, so they work when the settings are broken.
-	if first == "help" || slices.Contains(args, "--help") || slices.Contains(args, "-h") {
+	if first == "help" || slices.Contains(ours, "--help") || slices.Contains(ours, "-h") {
 		say(os.Stdout, usage, brand.Name, config.Short(config.Path()))
 		return nil
 	}
@@ -101,16 +119,24 @@ func run(args []string) error {
 			return fmt.Errorf("%s %s takes nothing after it, but got %q; see %s help", brand.Name, first, args[1], brand.Name)
 		}
 	}
+	if err := config.Home(); err != nil {
+		return err
+	}
 	switch first {
 	case "sessions":
 		return sessions()
 	case "clean":
 		return clean(os.Stdin, os.Stdout)
+	case "skills":
+		return skill(args[1:], os.Stdin, os.Stdout)
 	case "setup":
 		if undo {
 			return undoSetup(os.Stdin, os.Stdout)
 		}
 		return setup(os.Stdin, os.Stdout)
+	case "status":
+		status(os.Stdout)
+		return nil
 	}
 	cfg, err := config.Load(config.Path(), agents.Rules())
 	if err != nil {
@@ -119,10 +145,10 @@ func run(args []string) error {
 	switch first {
 	case "login", "logout":
 		return sign(cfg, first, args[1:])
-	case "status":
-		return status(cfg)
 	case "resume":
 		return resume(cfg, args[1:])
+	case "mcp":
+		return server(cfg, args[1:], os.Stdin, os.Stdout)
 	}
 	if strings.HasPrefix(first, "-") {
 		return fmt.Errorf("there is no option %s; see %s help", first, brand.Name)
@@ -184,6 +210,15 @@ func open(cfg config.Config, dir string, keys []string, planner string, s *sessi
 	if s != nil && procs.EndSession(s.ID) {
 		o.Notices = append(o.Notices, "Something that an agent had started was still running from the last time, so it was ended.")
 	}
+	var warn []string
+	others, err := skills.Changed()
+	if err != nil {
+		warn = append(warn, "It can't be told whether someone changed the shared skills. "+err.Error())
+	}
+	for _, e := range others {
+		warn = append(warn, changed(e))
+	}
+	o.Warning = strings.Join(warn, "\n\n")
 	for _, k := range keys {
 		if ag, ok := agents.Find(k); ok {
 			o.Agents = append(o.Agents, ag)
@@ -431,9 +466,11 @@ func sign(cfg config.Config, what string, args []string) error {
 			say(os.Stdout, "%s: %s does not do this for %s. Open %s %s and do it there.\n", ag.Name, brand.Name, ag.Command, brand.Name, ag.Key)
 			continue
 		}
-		if len(args) == 0 && signedIn(cfg, ag) {
-			say(os.Stdout, "%s: already signed in.\n", ag.Name)
-			continue
+		if len(args) == 0 {
+			if in, _ := signedIn(cfg, ag); in {
+				say(os.Stdout, "%s: already signed in.\n", ag.Name)
+				continue
+			}
 		}
 		say(os.Stdout, "%s: opening its own %s.\n", ag.Name, map[string]string{"login": "sign-in", "logout": "sign-out"}[what])
 		cmd := command(cfg, ag, do)
@@ -445,35 +482,6 @@ func sign(cfg config.Config, what string, args []string) error {
 	}
 	if len(failed) > 0 {
 		return fmt.Errorf("the %s did not work for %s", map[string]string{"login": "sign-in", "logout": "sign-out"}[what], strings.Join(failed, " and "))
-	}
-	return nil
-}
-
-func signedIn(cfg config.Config, ag agents.Agent) bool {
-	cmd := command(cfg, ag, ag.Status)
-	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
-	return ag.Status != nil && cmd.Run() == nil
-}
-
-func status(cfg config.Config) error {
-	for _, ag := range agents.All {
-		cmd := config.Expand(cfg.Tools[ag.Key].Command)
-		path, err := exec.LookPath(cmd)
-		how := ""
-		switch {
-		case err != nil:
-			how = "not installed. " + ag.Missing
-		case ag.Status == nil:
-			how = "installed. " + brand.Name + " does not ask it if you are signed in. Its own CLI shows that."
-		case signedIn(cfg, ag):
-			how = "signed in"
-		default:
-			how = fmt.Sprintf("signed out. Sign in with: %s login %s", brand.Name, ag.Key)
-		}
-		say(os.Stdout, "%-12s %s\n", ag.Name, how)
-		if err == nil {
-			say(os.Stdout, "%-12s %s\n", "", config.Short(path))
-		}
 	}
 	return nil
 }

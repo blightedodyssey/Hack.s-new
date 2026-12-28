@@ -38,6 +38,7 @@ type Options struct {
 	Session      *session.Session // to open again, or nil
 	Held         *session.Held    // the mark that Session is open, which the window gives back
 	Notices      []string         // to show at the start
+	Warning      string           // to agree to before any agent starts
 }
 
 // App is the window.
@@ -59,7 +60,7 @@ type App struct {
 	leader  bool
 	edit    editor
 	begun   time.Time        // when the text in the prompt was begun
-	clock   func() time.Time // for what decides about answers, so tests can set it
+	clock   func() time.Time // for what tests have to set
 	after   func(time.Duration, func() tea.Msg) tea.Cmd
 	ctrlC   time.Time
 	dialog  *dialog
@@ -97,6 +98,7 @@ type (
 	tickMsg    struct{}
 	usageMsg   map[string]omarchy.Usage
 	othersMsg  struct{ p *pane }
+	awayMsg    struct{} // the person may be in another window from now on
 	restartMsg struct {
 		p   *pane
 		gen int
@@ -178,7 +180,7 @@ func (a *App) restore() {
 		for _, text := range t.Waiting {
 			p.queue = append(p.queue, message{shown: text, text: text})
 		}
-		p.news = append(t.News, p.news...)
+		p.untold = append(t.News, p.untold...)
 	}
 	for _, p := range a.panes {
 		a.unqueue(p)
@@ -225,6 +227,22 @@ func (a *App) enter() tea.Cmd {
 
 // begin starts the agents, first making each one a copy of the project.
 func (a *App) begin() tea.Cmd {
+	if a.opt.Warning != "" {
+		a.open(&dialog{
+			title: "Start the agents anyway?",
+			body:  a.para(a.opt.Warning),
+			items: []choice{{label: "No, close"}, {label: "Yes, start them", value: "yes"}},
+			pick: func(c choice) tea.Cmd {
+				if c.value == "" {
+					return tea.Quit
+				}
+				a.opt.Warning = ""
+				return a.begin()
+			},
+			cancel: func() tea.Cmd { return tea.Quit },
+		})
+		return nil
+	}
 	if a.sess == nil {
 		a.sess = session.New(a.dir)
 		var err error
@@ -362,22 +380,27 @@ func (a *App) tickIfNeeded() tea.Cmd {
 // Update handles one message.
 func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := tea.Batch(a.update(m), a.tend())
+	news := a.sendNews()
 	if err := a.saver.failed(); err != nil {
 		a.flash("This session could not be saved: " + err.Error())
 	}
 	a.syncSecret()
 	a.relayout()
 	a.dirty = true
-	return a, tea.Batch(cmd, a.tickIfNeeded())
+	return a, tea.Batch(cmd, news, a.tickIfNeeded())
 }
 
 func (a *App) update(m tea.Msg) tea.Cmd {
+	switch m.(type) {
+	case tea.FocusMsg, tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg:
+		if !a.focused {
+			a.here()
+		}
+	}
 	switch m := m.(type) {
 	case tea.WindowSizeMsg:
 		a.w, a.h = m.Width, m.Height
 		a.sel = selection{}
-	case tea.FocusMsg:
-		a.setFocus(true, a.focus)
 	case tea.BlurMsg:
 		a.setFocus(false, a.focus)
 	case tea.KeyPressMsg:
@@ -411,6 +434,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.onFolders(m)
 	case usageMsg:
 		return a.onUsage(m)
+	case awayMsg:
+		a.setFocus(false, a.focus)
 	case restartMsg:
 		if m.gen == m.p.gen {
 			return a.start(m.p)
@@ -423,7 +448,10 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	case placedMsg:
 		m.note.p.given(m.tree)
 		a.save()
-		return tea.Batch(a.update(m.note), a.count(m.note.p))
+		if m.note.text != "" {
+			a.update(m.note)
+		}
+		return a.count(m.note.p)
 	case noteMsg:
 		if m.bad {
 			m.p.fail(m.text)
@@ -439,6 +467,12 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.onChanges(m)
 	case keptMsg:
 		return a.onKept(m)
+	case lastMsg:
+		a.onLast(m)
+	case undoneMsg:
+		return a.onUndone(m)
+	case toldMsg:
+		return a.onTold(m)
 	case giftMsg:
 		return a.onGift(m)
 	case countMsg:

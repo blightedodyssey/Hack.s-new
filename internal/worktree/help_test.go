@@ -123,15 +123,16 @@ func changes(t *testing.T, tr Tree) Change {
 // keep does what the window does when the person says yes.
 func keep(t *testing.T, tr Tree) Tree {
 	t.Helper()
-	c := changes(t, tr)
-	if err := Put(tr.Root, c); err != nil {
-		t.Fatal(err)
+	return keepThis(t, tr, changes(t, tr))
+}
+
+func keepThis(t *testing.T, tr Tree, c Change) Tree {
+	t.Helper()
+	k, err := tr.Keep(c)
+	if err != nil || k.After != nil {
+		t.Fatal(err, k.After)
 	}
-	tr, err := tr.Kept(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return tr
+	return k.Tree
 }
 
 // files describes everything in a folder but git's own files.

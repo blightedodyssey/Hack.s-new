@@ -28,7 +28,7 @@ func both(t *testing.T) (b *orchestra, o, claude, t1, t2 *pane) {
 func TestStopAllHolds(t *testing.T) {
 	b, o, claude, t1, t2 := both(t)
 	claude.may, o.may = true, true
-	b.keys("ctrl+]", "x")
+	b.keys("ctrl+]", "!")
 	for _, p := range []*pane{o, t1, t2} {
 		has(t, b.told(p), "interrupt")
 	}
@@ -74,7 +74,7 @@ func TestStopAllHolds(t *testing.T) {
 // What the person had written to an agent that was still starting does not
 // make it begin after a stop. It goes back to them.
 func TestStoppedWhileStarting(t *testing.T) {
-	for _, key := range []string{"x", "s"} {
+	for _, key := range []string{"!", "s"} {
 		b := orchestraFor(t, 200, 58)
 		o := b.orch
 		b.call(o, "start_threads", one("Long", "haiku"))
@@ -99,7 +99,7 @@ func TestStoppedWhileStarting(t *testing.T) {
 	o.state = starting
 	b.goTo(o)
 	b.write("Do the big thing")
-	b.keys("enter", "ctrl+]", "x")
+	b.keys("enter", "ctrl+]", "!")
 	b.ready(o)
 	hasNot(t, b.told(o), "send")
 }

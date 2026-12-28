@@ -18,6 +18,7 @@ import (
 	"sync"
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
+	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
@@ -48,10 +49,11 @@ type Session struct {
 	windows  map[string]provider.Window
 
 	// These are only used by the goroutine that reads Codex's messages.
-	typed       int    // counts what was typed into running commands
-	compactedIn string // the last turn that shortened the conversation
-	warned      string // the last warning of Codex's reviewer
-	writing     string // id of the message that is not complete yet
+	typed       int      // counts what was typed into running commands
+	compactedIn string   // the last turn that shortened the conversation
+	warned      string   // the last warning of Codex's reviewer
+	writing     string   // id of the message that is not complete yet
+	down        []string // MCP servers that did not start
 }
 
 // rules is how a mode is told to Codex.
@@ -73,7 +75,7 @@ func rulesFor(m provider.Mode) rules {
 }
 
 // CLIArgs are the arguments for Codex's own screen.
-func CLIArgs(resume, model string, m provider.Mode) []string {
+func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server) []string {
 	r := rulesFor(m)
 	var a []string
 	if resume != "" {
@@ -83,6 +85,7 @@ func CLIArgs(resume, model string, m provider.Mode) []string {
 	if model != "" {
 		a = append(a, "--model", model)
 	}
+	a = append(a, servers(shared)...)
 	if resume != "" {
 		a = append(a, resume)
 	}
@@ -104,7 +107,7 @@ func newSession(o provider.Options) *Session {
 // Start runs Codex.
 func Start(o provider.Options) (*Session, error) {
 	s := newSession(o)
-	p, err := provider.StartPipe(o, []string{"app-server"})
+	p, err := provider.StartPipe(o, append([]string{"app-server"}, servers(o.Servers)...))
 	if err != nil {
 		return nil, err
 	}

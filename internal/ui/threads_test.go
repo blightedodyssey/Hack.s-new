@@ -15,6 +15,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/theme"
@@ -547,7 +548,7 @@ func TestThePersonStepsIn(t *testing.T) {
 
 	// Everything stops with one key.
 	t2 := b.start(o, "More work", "haiku")
-	b.keys("ctrl+]", "x")
+	b.keys("ctrl+]", "!")
 	has(t, b.told(t2), "interrupt")
 	has(t, b.told(o), "interrupt")
 	b.say(t2, provider.TurnEnded{Interrupted: true})
@@ -702,5 +703,78 @@ func TestThreadsAreRemembered(t *testing.T) {
 	has(t, c.told(c.pane("t4")), "Do b well.")
 	if _, err := worktree.Root(c.dir); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Keep, undo and a fresh copy are about the files of an agent. The orchestrator
+// has none, and a thread only once it runs.
+func TestFilesOfTheOrchestratorAndThreads(t *testing.T) {
+	b := orchestraFor(t, 200, 60)
+	o := b.orch
+	was := o.state
+	for _, key := range []string{"k", "x", "u"} {
+		b.goTo(o)
+		b.keys("ctrl+]", key)
+		if b.shows("The orchestrator only reads and plans"); b.dialog != nil || o.state != was {
+			t.Errorf("%s did something", key)
+		}
+		b.flash("")
+	}
+
+	// While files move, no copy is made: it would get only some of them.
+	b.pane("claude").moving = true
+	b.call(o, "start_threads", one("first", "haiku"))
+	b.answer(o, "s")
+	t1 := b.pane("t1")
+	b.goTo(t1)
+	b.write("Mind the gap")
+	b.keys("enter")
+	if t1.state != parked || t1.tree != nil {
+		t.Fatalf("it started in the middle: %v", t1.state)
+	}
+	b.keys("ctrl+]", "k")
+	b.shows("files are still on their way")
+	b.pane("claude").moving = false
+	if b.fresh(t1); !strings.Contains(b.flashText, "no copy yet") {
+		t.Errorf("it says %q", b.flashText)
+	}
+	b.do(tickMsg{})
+	if t1.tree == nil {
+		t.Fatalf("it did not start after that: %v", t1.state)
+	}
+	b.ready(t1)
+	has(t, b.told(t1), "Do first well.")
+
+	// What it did goes in and out again.
+	b.say(t1, provider.TurnStarted{})
+	put(t, filepath.Join(t1.tree.Path, "new.txt"), "x\n")
+	b.say(t1, provider.TurnEnded{}, provider.TurnEnded{}) // of its task, and of the message
+	b.goTo(t1)
+	for _, want := range []bool{true, false} {
+		b.yes(map[bool]string{true: "k", false: "x"}[want])
+		if b.has("new.txt") != want {
+			t.Fatalf("new.txt is there: %v\n%s", !want, b.screen())
+		}
+	}
+	has(t, b.about(o, t1), "- A new.txt") // it counts as new again
+}
+
+// Shared MCP servers are for whoever does the work. They could do more than
+// read, so the orchestrator starts without them.
+func TestSharedServersAreForThreads(t *testing.T) {
+	b := orchestraFor(t, 200, 60)
+	if _, err := mcp.Change(func(l mcp.List) error {
+		l["notes"] = mcp.Server{Name: "notes", Command: "notes-server", Everywhere: true}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t1 := b.start(b.orch, "first", "haiku")
+	b.goTo(b.orch)
+	b.keys("ctrl+]", "r")
+	for p, want := range map[*pane]int{t1: 1, b.orch: 0} {
+		if n := len(b.opts[p.sess.(*puppet)].Servers); n != want {
+			t.Errorf("%s has %d shared servers, want %d", p.Name, n, want)
+		}
 	}
 }

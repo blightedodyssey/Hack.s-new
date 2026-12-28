@@ -239,22 +239,28 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 		case yes:
 			cmds = append(cmds, a.startHere(p))
 		case m.about[p] != "":
-			p.state, p.why = held, m.about[p]+" Now it would work directly in your folder."
+			a.hold(p, m.about[p]+" Now it would work directly in your folder.")
 		case m.had:
-			p.state, p.why = held, why+" It had a copy before. Now it would work directly in your folder."
+			a.hold(p, why+" It had a copy before. Now it would work directly in your folder.")
 		case i == 0 && plain:
 			if len(a.members()) > 1 {
 				p.say(p.Name + " works directly in your folder. " + why)
 			}
 			cmds = append(cmds, a.startHere(p))
 		case plain:
-			p.state, p.why = held, why+" Another agent already works in your folder, and both would change the same files."+later
+			a.hold(p, why+" Another agent already works in your folder, and both would change the same files."+later)
 		default:
-			p.state, p.why = held, why+" It would work directly in your folder."
+			a.hold(p, why+" It would work directly in your folder.")
 		}
 	}
 	a.save()
 	return tea.Batch(cmds...)
+}
+
+// hold leaves an agent for the person to start, because it would share a folder.
+func (a *App) hold(p *pane, why string) {
+	p.state, p.why = held, why
+	a.tell(p, true, "needs you", "It has not started yet")
 }
 
 // where says in the header what the agents work on.
@@ -311,23 +317,13 @@ type freshMsg struct {
 // fresh gives an agent a new copy of the folder as it is now. It is how the
 // others go on from there after one agent's work was kept.
 func (a *App) fresh(p *pane) tea.Cmd {
-	switch {
-	case p.role == planner:
-		a.flash(onlyReads)
-		return nil
-	case p.role == worker && p.tree == nil:
-		a.flash("This thread has no copy yet. It gets a fresh one when it starts.")
-		return nil
-	case p.tree == nil:
-		a.flash(p.Name + " works in your folder itself, so it has everything already.")
-		return nil
-	case p.state == waiting, a.inTheWay(p):
+	if a.tooEarly(p) || a.moving() || a.noCopy(p, "so it has everything already.") || a.inTheWay(p) {
 		return nil
 	}
 	t, d := *p.tree, a.look(p, "Start "+p.Name+" from your folder as it is now?")
 	return a.errands.do(func() tea.Msg {
 		l := t.Loss()
-		return lossMsg{d, p, l, t.Missing(l.Files)}
+		return lossMsg{d, p, t, l, t.Missing(l.Files), t.CanUndo()}
 	})
 }
 
@@ -335,13 +331,18 @@ func (a *App) fresh(p *pane) tea.Cmd {
 type lossMsg struct {
 	d       *dialog
 	p       *pane
+	tree    worktree.Tree
 	loss    worktree.Loss
 	missing []string // of its files, in the person's folder
+	undo    bool     // its last keep can still be undone
 }
 
 func (a *App) onLoss(m lossMsg) {
 	p := m.p
 	body := []string{p.Name + " keeps its conversation, but its copy is made again from your folder as it is now."}
+	if m.undo {
+		body = append(body, "What you kept of its work stays in your folder. "+a.leaderName()+" "+a.keyFor("undo")+" can't take it out any more.")
+	}
 	yes := "Make a fresh copy"
 	gone := m.loss
 	gone.Files = m.missing
@@ -353,12 +354,15 @@ func (a *App) onLoss(m lossMsg) {
 		body:  a.para(body...),
 		items: []choice{{label: "Leave it"}, {label: yes, value: "yes"}},
 		pick: func(c choice) tea.Cmd {
-			if c.value == "" || p.tree == nil {
+			if c.value == "" || !a.still(p, m.tree) {
 				return nil
 			}
 			a.unqueue(p)
 			t, was, dir, id := *p.tree, p.dir, a.dir, a.sess.ID
 			stop := a.stop(p)
+			// Until the new copy is there, nothing may be kept or taken back.
+			// It would be noted for the old one, and be lost with it.
+			p.loading()
 			p.state = waiting
 			return tea.Sequence(stop, a.errands.do(func() tea.Msg {
 				out := freshMsg{p: p, at: place{t, was}}
@@ -383,12 +387,12 @@ func (a *App) onFresh(m freshMsg) tea.Cmd {
 	p := m.p
 	if m.err != nil {
 		if now, ok := m.err.(*worktree.Loss); ok {
-			p.fail("Nothing was deleted, because the copy changed after you were asked. It now holds " + now.Error() + ". To look again, press " + a.leaderName() + " " + a.keyFor("fresh") + ".")
+			a.explain(p, "Nothing was deleted.", "Nothing was deleted, because the copy changed after you were asked. It now holds "+now.Error()+". To look again, press "+a.leaderName()+" "+a.keyFor("fresh")+".", "")
 		} else {
-			p.fail("There is no fresh copy: " + m.err.Error())
+			a.explain(p, "There is no fresh copy.", "There is no fresh copy: "+m.err.Error(), "")
 		}
 		if !m.at.tree.Exists() {
-			p.state, p.why = held, "Its copy could not be made. It would work directly in your folder."
+			a.hold(p, "Its copy could not be made. It would work directly in your folder.")
 			p.old, p.tree, p.dir = p.tree, nil, a.dir
 			if p.role == worker {
 				p.why, p.dir = "Its copy could not be made. A thread only works in a copy of its own.", ""

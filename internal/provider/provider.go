@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/blightedodyssey/hack.s/internal/mcp"
 )
 
 // Mode is how much the agent may do without asking.
@@ -136,6 +138,9 @@ type (
 	Closed struct{ ID string }
 	// Limits reports how much of the plan is used.
 	Limits struct{ Windows []Window }
+	// Context reports how full the conversation is, from 0 to 1. The tools
+	// shorten it by themselves when it gets full, and lose details by that.
+	Context struct{ Used float64 }
 	// Notice is a message from the tool itself.
 	Notice struct {
 		Text string
@@ -217,6 +222,7 @@ func (Question) event()     {}
 func (Call) event()         {}
 func (Closed) event()       {}
 func (Limits) event()       {}
+func (Context) event()      {}
 func (Notice) event()       {}
 func (Status) event()       {}
 func (ModeChanged) event()  {}
@@ -263,6 +269,9 @@ type Options struct {
 	// Latest asks for the newest conversation in Dir when Resume is empty.
 	// Adapters that can't look one up start a new one.
 	Latest bool
+	// Servers are the shared MCP servers that are on in this project. The
+	// tool runs them and asks before it uses them.
+	Servers []mcp.Server
 	// Tools are harness's own, for the agent to use besides those it has.
 	Tools []Tool
 	// Brief is for an agent that only plans. It takes the place of the tool's

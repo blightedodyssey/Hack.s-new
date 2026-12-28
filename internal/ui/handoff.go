@@ -28,7 +28,7 @@ type giftMsg struct {
 	gift   gift
 	text   string // for a tool's own screen, which the person pastes
 	placed bool
-	tree   *worktree.Tree // the copy they were placed in
+	tree   *worktree.Tree // the copy they were to go into, as it is now, or nil
 	err    error
 }
 
@@ -43,11 +43,11 @@ func (a *App) handOff(p *pane) tea.Cmd {
 		a.flash(onlyReads)
 		return nil
 	}
-	if a.tooEarly(p) {
+	if a.tooEarly(p) || a.moving() {
 		return nil
 	}
 	if p.busy() {
-		a.flash(p.Name + " is still working. Wait until it is done, or stop it.")
+		a.flash(p.inTheMiddle("Wait until it is done, or stop it."))
 		return nil
 	}
 	d := &dialog{title: "Hand " + p.Name + "'s work to", pick: func(c choice) tea.Cmd {
@@ -74,6 +74,9 @@ func (a *App) handOff(p *pane) tea.Cmd {
 // wrapUp collects an agent's work for another one. The person goes there right
 // away, because what they type next is for that one.
 func (a *App) wrapUp(from, to *pane) tea.Cmd {
+	if a.moving() {
+		return nil
+	}
 	g := gift{from: a.index(from), name: from.Name}
 	if !from.cli {
 		g.ask, g.reply = from.lastRequest(), from.lastReply()
@@ -88,9 +91,9 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 	}
 	if to.cli && to.tree != nil && to.state != waiting && !to.busy() {
 		t := *to.tree
-		dst = &t
+		dst, to.moving = &t, true
 	}
-	cli, m, collecting := to.cli, giftMsg{to: to}, "Collecting "+from.Name+"'s work…"
+	cli, m, collecting := to.cli, giftMsg{to: to, tree: dst}, "Collecting "+from.Name+"'s work…"
 	a.setAll(false)
 	a.setFocus(a.focused, a.index(to))
 	if cli {
@@ -116,7 +119,6 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 		}
 		if cli {
 			m.placed = g.place(dst)
-			m.tree = dst
 			m.text = g.words(m.placed)
 		}
 		m.gift = g
@@ -190,6 +192,7 @@ func limitText(s string, n int) string {
 }
 
 func (a *App) onGift(m giftMsg) tea.Cmd {
+	m.to.given(m.tree)
 	if m.wait != nil {
 		if m.to.gift != m.wait {
 			return nil // the person took it back
@@ -203,7 +206,6 @@ func (a *App) onGift(m giftMsg) tea.Cmd {
 	if m.text != "" {
 		s := "Copied " + m.gift.label + ". Paste it into " + m.to.Name + " with Ctrl+Shift+V."
 		if m.placed {
-			m.to.given(m.tree)
 			a.save()
 			s = "Copied " + m.gift.label + ", and the files are in " + m.to.Name + "'s copy. Paste with Ctrl+Shift+V."
 		}
@@ -215,9 +217,11 @@ func (a *App) onGift(m giftMsg) tea.Cmd {
 }
 
 // given takes on the copy with the note of the work that was put into it.
+// While that was on its way, nothing else could change where the copy counts
+// from.
 func (p *pane) given(t *worktree.Tree) {
-	if p.tree != nil && p.tree.Path == t.Path && p.tree.Base == t.Base {
-		p.tree = t
+	if t != nil {
+		p.tree, p.moving = t, false
 	}
 }
 

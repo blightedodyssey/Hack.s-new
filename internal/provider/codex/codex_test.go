@@ -531,11 +531,11 @@ func TestPermissionsNeverHides(t *testing.T) {
 
 func TestCLIArgs(t *testing.T) {
 	want := `resume --ask-for-approval on-request --sandbox read-only -c approvals_reviewer="user" --model m abc`
-	if a := strings.Join(CLIArgs("abc", "m", provider.Ask), " "); a != want {
+	if a := strings.Join(CLIArgs("abc", "m", provider.Ask, nil), " "); a != want {
 		t.Error(a)
 	}
 	want = `--ask-for-approval on-request --sandbox workspace-write -c approvals_reviewer="auto_review"`
-	if a := strings.Join(CLIArgs("", "", provider.Auto), " "); a != want {
+	if a := strings.Join(CLIArgs("", "", provider.Auto, nil), " "); a != want {
 		t.Error(a)
 	}
 }

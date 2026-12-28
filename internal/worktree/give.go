@@ -2,8 +2,7 @@ package worktree
 
 import (
 	"cmp"
-	"os"
-	"path/filepath"
+	"errors"
 	"slices"
 	"strings"
 )
@@ -83,8 +82,11 @@ func (t Tree) start() (string, error) {
 		return "", err
 	}
 	// Where putting that work into the folder changes nothing, it is there.
-	merged, bad, err := r.mergeTree(t.Base, mine, t.Given)
-	if err != nil {
+	var bad []string
+	merged, err := r.merge(t.Base, mine, t.Given)
+	if c, ok := errors.AsType[*Conflict](err); ok {
+		bad = c.Files
+	} else if err != nil {
 		return "", err
 	}
 	lacks, err := r.diff(files, merged)
@@ -101,23 +103,11 @@ func (t Tree) start() (string, error) {
 	for _, d := range there {
 		fix += d.new + " " + d.newID + "\t" + d.path + "\x00"
 	}
-	tmp, err := os.MkdirTemp("", stagingPrefix+"*") // staging takes away what a killed harness left
+	tree, err := r.edited(t.Base, fix)
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(tmp)
-	r = r.with("GIT_INDEX_FILE=" + filepath.Join(tmp, "index"))
-	if _, err := r.do("", "read-tree", t.Base); err != nil {
-		return "", err
-	}
-	if _, err := r.do(fix, "update-index", "-z", "--index-info"); err != nil {
-		return "", err
-	}
-	tree, err := r.do("", "write-tree")
-	if err != nil {
-		return "", err
-	}
-	return r.commit(strings.TrimSpace(tree), "What both the project and the copy began with", t.Base)
+	return r.commit(tree, "What both the project and the copy began with", t.Base)
 }
 
 // takenBack picks, from the files that differ from Given, those that other

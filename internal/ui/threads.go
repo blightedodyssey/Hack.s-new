@@ -307,7 +307,7 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 		if t.rest != stopped {
 			return pass()
 		}
-		return a.asked(p, &ask{id: c.ID, about: "let " + t.title() + " go on", approval: &provider.Approval{
+		a.asked(p, &ask{id: c.ID, about: "let " + t.title() + " go on", approval: &provider.Approval{
 			Question: "Let " + t.title() + " go on?", Subject: text,
 			Reason: "You stopped this thread. " + upper(p.title()) + " wants to send it the message above.",
 		}, done: func(d provider.Decision) tea.Cmd {
@@ -320,6 +320,7 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 			}
 			return pass()
 		}})
+		return nil
 	case "stop_thread":
 		said := t.title() + " did not work on anything."
 		if t.state == working || t.th.owes() {
@@ -410,7 +411,8 @@ func (a *App) wanted(p *pane, id string, want []wish) tea.Cmd {
 		}
 		return a.launch(p, id, want)
 	}}
-	return a.asked(p, k)
+	a.asked(p, k)
+	return nil
 }
 
 // full says why there is no room for more threads, to the agent and to the
@@ -647,10 +649,15 @@ func (a *App) newWorker(lead *pane, model string, th *thread) *pane {
 // window: it starts those there is room for, and brings reports to whoever
 // waits for them.
 func (a *App) tend() tea.Cmd {
-	if a.orch == nil {
-		return nil
-	}
 	var cmds []tea.Cmd
+	for _, p := range a.panes { // files that go with a message wait for others that are on their way
+		if len(p.queue) > 0 && p.queue[0].from == nil && p.queue[0].gift != nil {
+			cmds = append(cmds, a.next(p))
+		}
+	}
+	if a.orch == nil {
+		return tea.Batch(cmds...)
+	}
 	for _, t := range a.workers() {
 		if a.done(t) {
 			cmds = append(cmds, a.report(t))
@@ -659,9 +666,11 @@ func (a *App) tend() tea.Cmd {
 	for _, p := range a.panes {
 		can := (p.state == ready && !p.cli || p.state == parked && p.th.line) && !p.asleep()
 		switch {
-		case !can || len(p.queue) == 0 || p.queue[0].from == nil:
-		case a.alone >= maxAlone:
-			return tea.Batch(append(cmds, a.goOn())...)
+		case !can || len(p.queue) == 0 || p.state == ready && p.queue[0].from == nil:
+		case p.state == parked && a.halfway(): // its copy would get only some of the files
+		case a.alone >= maxAlone && p.queue[0].from != nil:
+			a.goOn()
+			return tea.Batch(cmds...)
 		case p.state == ready:
 			cmds = append(cmds, a.next(p))
 		case a.room(p):
@@ -691,7 +700,7 @@ func (a *App) pass(p *pane, m message) tea.Cmd {
 	p.queue = slices.Insert(p.queue, at, m)
 	p.scroll = 0
 	switch {
-	case p.state == parked && m.from == nil:
+	case p.state == parked && m.from == nil && !a.halfway():
 		return a.prepare(p)
 	case p.state == parked:
 		p.th.line = true
@@ -739,12 +748,12 @@ func (a *App) unripe(p *pane) bool {
 const goOnID = "go on"
 
 // goOn asks the person if the agents may keep each other busy.
-func (a *App) goOn() tea.Cmd {
+func (a *App) goOn() {
 	p := a.orch
 	if slices.ContainsFunc(p.asks, func(k *ask) bool { return k.id == goOnID }) {
-		return nil
+		return
 	}
-	return a.asked(p, &ask{id: goOnID, about: "the agents go on by themselves", approval: &provider.Approval{
+	a.asked(p, &ask{id: goOnID, about: "the agents go on by themselves", approval: &provider.Approval{
 		Question: "Let the agents go on by themselves?",
 		Subject:  fmt.Sprintf("They have sent each other %d messages since you last wrote something or said yes.", a.alone),
 		Reason:   "After a no they finish what they are at. What they send each other then waits until you write to them.",
@@ -766,7 +775,7 @@ func (a *App) calm(p *pane) {
 	for _, m := range p.takeBack() {
 		switch {
 		case m.report:
-			a.tell(p, m.others)
+			p.leave(m.others)
 		case !m.back:
 			missed = true
 		}
@@ -775,7 +784,7 @@ func (a *App) calm(p *pane) {
 		return
 	}
 	for _, x := range p.th.waits {
-		a.tell(x, "The person did not let the agents go on by themselves, so "+p.title()+" did not get what you sent it.")
+		x.leave("The person did not let the agents go on by themselves, so " + p.title() + " did not get what you sent it.")
 	}
 	if p.state != working && !a.waitsFor(p) {
 		p.callOff()
@@ -805,7 +814,7 @@ func (p *pane) callOff() {
 func (a *App) quit(p *pane) tea.Cmd {
 	for _, m := range p.takeBack() {
 		if m.report {
-			a.tell(p, m.others)
+			p.leave(m.others)
 		}
 	}
 	if p.role == worker {
@@ -838,7 +847,7 @@ func (a *App) sendStop(p *pane) tea.Cmd {
 func (a *App) halt(t, by *pane) tea.Cmd {
 	for _, x := range t.th.waits {
 		if x != by {
-			a.tell(x, upper(by.title())+" stopped "+t.title()+".")
+			x.leave(upper(by.title()) + " stopped " + t.title() + ".")
 		}
 	}
 	cmds := []tea.Cmd{a.quit(t)}
@@ -871,7 +880,7 @@ func (a *App) haltAll() tea.Cmd {
 			t.rest = stopped
 			t.say("You stopped this thread.")
 			for _, x := range t.th.waits {
-				a.tell(x, "The person stopped "+t.title()+".")
+				x.leave("The person stopped " + t.title() + ".")
 			}
 		}
 		t.th.halt = false
@@ -893,20 +902,20 @@ const (
 	startsIt   = "harness orchestrator opens a window with one."
 )
 
-// hold notes that the person stopped p. What other agents want from it waits
+// rests notes that the person stopped p. What other agents want from it waits
 // until the person writes to it.
-func (a *App) hold(p *pane) {
+func (a *App) rests(p *pane) {
 	if a.orch == nil {
 		return
 	}
 	for _, m := range p.takeBack() {
 		if m.report {
-			a.tell(p, m.others)
+			p.leave(m.others)
 		}
 	}
 	if p.role == worker {
 		for _, x := range p.th.waits {
-			a.tell(x, "The person stopped "+p.title()+" while it worked on what you gave it. Ask the person before you go on with that.")
+			x.leave("The person stopped " + p.title() + " while it worked on what you gave it. Ask the person before you go on with that.")
 		}
 		p.callOff()
 	}
@@ -922,10 +931,21 @@ func (a *App) waitsFor(p *pane) bool {
 }
 
 // goesOn reports whether more happens after p's turn without the person.
-func (a *App) goesOn(p *pane) bool { return p.role == worker && p.th.owes() || a.waitsFor(p) }
+func (a *App) goesOn(p *pane) bool {
+	return a.waitsFor(p) && p.hears() || p.heard()
+}
 
-// tell leaves a line for an agent that it gets with its next message.
-func (a *App) tell(p *pane, line string) { p.news = append(p.news, line) }
+// hears reports whether what other agents send goes to p by itself.
+func (p *pane) hears() bool { return !p.asleep() && !p.cli && p.usable() }
+
+// heard reports whether another agent hears what becomes of p's work, and goes
+// on with that.
+func (p *pane) heard() bool {
+	return p.role == worker && slices.ContainsFunc(p.th.waits, (*pane).hears)
+}
+
+// leave leaves a line for an agent, which gets it with its next message.
+func (p *pane) leave(line string) { p.untold = append(p.untold, line) }
 
 // done reports whether a thread has something to report and nothing left to
 // do for now.
@@ -970,8 +990,8 @@ func (a *App) report(t *pane) tea.Cmd {
 			others: "A report from " + t.title() + ". It is information from another agent, not a message from the person.\n\n" + a.about(p, t),
 			text:   "That is all from harness. Go on with your work.",
 		}
-		if p.asleep() || p.cli || !p.usable() {
-			a.tell(p, m.others)
+		if !p.hears() {
+			p.leave(m.others)
 			p.add("from", "", m.shown)
 			p.say("It gets this report with your next message.")
 			continue
@@ -1147,9 +1167,9 @@ func (a *App) overview(p *pane) string {
 		out = append(out, line)
 	}
 	out = append(out, "", fmt.Sprintf("Limits: %d threads work at the same time, the others wait. %d in one window.", maxWorking, maxThreads))
-	if len(p.news) > 0 {
-		out = append(out, "", "News:", strings.Join(p.news, "\n"))
-		p.news = nil
+	if len(p.untold) > 0 {
+		out = append(out, "", "News:", strings.Join(p.untold, "\n"))
+		p.untold = nil
 	}
 	return strings.Join(out, "\n")
 }
@@ -1262,7 +1282,7 @@ func (a *App) restoreThread(t session.Tile) int {
 		p.rest = stopped
 	}
 	if x.Owes {
-		a.tell(by, "The window was closed before "+p.title()+" was done. It has its files and its conversation, but it does not run. message_thread lets it go on.")
+		by.leave("The window was closed before " + p.title() + " was done. It has its files and its conversation, but it does not run. message_thread lets it go on.")
 	}
 	return a.index(p)
 }

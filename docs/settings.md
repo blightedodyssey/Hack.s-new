@@ -1,6 +1,6 @@
 # Settings and keys
 
-The settings file is `~/.config/harness/config.toml`. It does not exist until you make it. A mistake in it stops harness with a message, so a typo in a safety setting can't go unnoticed.
+The settings file is `~/.config/harness/config.toml`. You don't need one. `harness setup` offers to make it, with every line below switched off. A mistake in it stops harness with a message, so a typo in a safety setting can't go unnoticed.
 
 ```toml
 leader = "ctrl+]"       # the key before all others
@@ -8,9 +8,11 @@ theme = "harness"       # or "omarchy", to follow your Omarchy theme
 tiles = ["claude", "chatgpt", "antigravity"]
 orchestrator = "claude" # or "chatgpt": who plans in the window that `harness orchestrator` opens
 worktrees = true        # false: all agents work in your folder itself
+notify = "all"          # "needs-you": not when an agent is just done. "off": never
 use_api_keys = false    # true: tools see API keys such as ANTHROPIC_API_KEY, and may bill them
-                        # An address such as ANTHROPIC_BASE_URL is always passed on
-projects = ["~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"]  # where to look when no folder is given
+
+# Where to look when no folder is given.
+projects = ["~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"]
 
 [tools.claude]
 command = "claude"      # a name or a path
@@ -27,10 +29,12 @@ mode = "ask"
 command = "agy"         # this one only has its own CLI, so it has no view, model or mode
 
 [keys]
-zoom = "f"              # any name from the table below
+zoom = "f"              # any name from the table in docs/settings.md
 ```
 
-A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The leader needs Ctrl or Alt, or has to be a function key, because plain keys belong to the text you type. A name that no terminal can send, two actions on one key, or an action on the leader key stops harness with a message too. Only `threads`, `waiting` and `halt` give way: when you use `t`, `w` or `x` for something else, they are on `alt+t`, `alt+w` and `alt+x`.
+An address such as `ANTHROPIC_BASE_URL` is always passed on to the tools, whatever `use_api_keys` says.
+
+A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The leader needs Ctrl or Alt, or has to be a function key, because plain keys belong to the text you type. A name that no terminal can send, two actions on one key, or an action on the leader key stops harness with a message too. Only `threads`, `waiting` and `halt` give way: when you use `t`, `w` or `!` for something else, they are on `alt+t`, `alt+w` and `alt+!`.
 
 ## Modes
 
@@ -42,6 +46,17 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 - harness passes the mode every time it starts a tool, and to ChatGPT with every message, so another default in the tool's own settings does not apply. If Claude Code changes its mode by itself, harness puts it back and tells you.
 - **Rules you saved in a tool's own settings still count**, in both modes. A command that Claude Code or Codex was once told to always allow (for Codex in `~/.codex/rules`) runs without a question here too.
 - Claude takes on a new mode at once, ChatGPT with its next turn. Until then the tile shows the old one. Esc stops the turn. If a helper of ChatGPT still works in auto, changing to `ask` starts ChatGPT again with the same conversation.
+
+## Notifications
+
+While you are in another window, a notification says that an agent is done, needs you or has stopped. On Omarchy, a click on it goes to harness.
+
+- It names the agent, the reason and the project. What the agent wrote or wants to do is never in it, because others may see your screen.
+- Each agent has one notification at a time. A new one takes the place of the last.
+- "Is done" means that its turn is over. Work that it started in the background can still go on, and the tile says so. When the agent then goes on by itself, you hear from it again. As long as one of its questions is open, it needs you and is not done.
+- Without a program for notifications, and over SSH, the terminal rings instead.
+- harness only knows that you are in another window if the terminal says so. Alacritty does. tmux needs `set -g focus-events on` in its settings. Without that, there are no notifications.
+- In its own CLI, Antigravity and Codex say by themselves whether they work, wait or are done. The tile shows it, and you get the same notifications. Claude Code only says it to a terminal that answers its question, and harness never answers. So there only its bell counts, and Claude Code only rings with `"preferredNotifChannel": "terminal_bell"` in its settings (`/config`, Local notifications). Without that, its own CLI gives no notifications.
 
 ## Keys after the leader
 
@@ -59,6 +74,7 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 | `mode` | `o` | Ask first, or let the provider's reviewer decide |
 | `handoff` | `h` | Hand this agent's work to another |
 | `keep` | `k` | Put this agent's changes into your folder |
+| `undo` | `x` | Take this agent's last changes back out of your folder |
 | `copy` | `y` | Copy the last reply |
 | `expand` | `e` | Show more or less detail in the log |
 | `new` | `n` | Start a new conversation |
@@ -69,7 +85,7 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 | `even` | `=` | Make all tiles the same size |
 | `threads` | `t` | Show all threads, and go to one |
 | `waiting` | `w` | Go to the next one that needs you |
-| `halt` | `x` | Stop the orchestrator and all threads |
+| `halt` | `!` | Stop the orchestrator and all threads |
 | `help` | `?` | Show all keys |
 | `quit` | `q` | Quit |
 | | `pgup`, `pgdown` | Scroll a tool's own CLI |
@@ -90,7 +106,13 @@ In a tool's own CLI, all keys but the leader go to the tool, also Ctrl+C.
 
 ## What a tile shows
 
-- `5h 6% · 7d 5%` at the bottom means that you have used 6% of your plan's limit for 5 hours, and 5% of the one for 7 days. From 75% the number has another color. A number that was read a while ago is shown with its age.
+At the bottom right it says how much is used, for example `context 62% · 5h 82%, resets 15:45 · 7d 31%`.
+
+- **`context`** is how full the conversation is. When it gets full, Claude Code and Codex shorten the earlier part by themselves, and details can get lost. From 80% on it has the warning color. For something new, a new conversation (`Ctrl+]` `n`) is better than a full one. The number appears with an answer. An earlier conversation shows it when ChatGPT opens it, and with Claude's first answer. It costs nothing.
+- **`5h`** and **`7d`** are the limits of your plan, with the time at which each starts again. `5h 6%` means that you have used 6% of the one for 5 hours. From 75% on, a limit has the warning color, and from 90% on a stronger one.
+- Numbers older than six hours show their age instead, without a color.
+- A narrow tile leaves out the times first, for the limits under 75% before the others. Then it leaves out the rest. Zoom it (`Ctrl+]` `z`) to see all of it.
+- In a tool's own CLI, ask the tool how full the conversation is: `/context` in Claude Code, `/status` in Codex. The limits come from Omarchy's records there, if it keeps any.
 - A tool's own CLI can ask if you trust the folder, although you told harness already. harness does not answer for you. In Claude Code, No is marked first and closes it, so go to Yes with the arrow before you press Enter.
 
 A stop also ends the commands that the agent began in this turn. ChatGPT can't end them by itself, so harness then starts it again with the same conversation. A server from an earlier turn goes on. The tile names it, and the leader and `s` end it.
@@ -121,10 +143,17 @@ harness has questions of its own, such as whether to put changes into your folde
 | Where | What |
 |---|---|
 | `~/.config/harness/config.toml` | Settings |
+| `~/.config/harness/mcp.json` | The MCP servers all agents share, and where they are on. `harness mcp` changes it |
+| `~/.agents/skills` | The skills all agents share, with a link to each in `~/.claude/skills` |
+| `~/.local/share/harness/skills.json` | Which of those skills harness added, and what they were |
+| `~/.local/share/harness/removed-skills` | Skills you removed or replaced. Delete them when you like |
+| `~/.local/share/harness/to-read` | A long skill, while harness asks you about it |
+| `~/.local/share/harness/servers` | Where the shared MCP servers run. What is in it, they put there |
+| `~/.local/share/harness/antigravity-servers.json` | What harness put into Antigravity's settings |
 | `~/.local/share/harness/sessions` | Saved sessions, readable only by you. They hold your conversations. To forget one, run `harness clean` for its copies, and then delete its file. `harness sessions` shows its name. The official tools keep their own records of the same conversations |
 | `~/.local/share/harness/worktrees` | The agents' copies of your projects |
 | `~/.local/share/harness/sessions/ID.lock` | Shows that a window has the session open. It is empty |
 | `~/.local/share/harness/trusted.json` | Folders you said you trust |
 | Branches `harness/…` in your repository | One for each copy. If you have a branch called `harness`, they are `harness-copy/…` |
-| `refs/harness/base/…` and `refs/harness/given/…` in your repository | Protect the starting point of each copy, and work of other agents that was put into it. `harness clean` removes it with the copy |
-| `refs/harness/before-keep/…` in your repository | Your files as they were, only while changes are put into your folder. When that was cut off they stay, until you delete them with `harness clean` |
+| `refs/harness/base/…` and `refs/harness/given/…` in your repository | Protect the starting point of each copy, work of other agents that was put into it, and your files as they were before each time you put changes into your folder. `harness clean` removes it with the copy |
+| `refs/harness/before-keep/…` in your repository | Your files as they were, only while changes are put into your folder or taken out. When that was cut off they stay, until you delete them with `harness clean` |

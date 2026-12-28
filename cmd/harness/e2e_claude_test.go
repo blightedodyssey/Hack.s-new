@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -45,17 +44,12 @@ func TestClaudeWorksByItself(t *testing.T) {
 func TestClaudeSignInCheckIsEnded(t *testing.T) {
 	w := newWorld(t).project()
 	command := filepath.Join(w.home, "claude")
-	w.put(command, `#!/bin/sh
-if [ "$1 $2" = "auth status" ]; then
+	w.program(command, `if [ "$1 $2" = "auth status" ]; then
 	trap '' TERM HUP INT
 	echo hanging > "$FAKE_LOG/check"
 	while :; do sleep 0.2; done
 fi
-exec '`+filepath.Join(faketest.Tools(t), "claude")+`' "$@"
-`)
-	if err := os.Chmod(command, 0o755); err != nil {
-		t.Fatal(err)
-	}
+exec '`+filepath.Join(faketest.Tools(t), "claude")+`' "$@"`)
 	w.config("[tools.claude]\ncommand = \"" + command + "\"\n")
 	s := w.open(120, 40, "claude")
 	until(t, "the check", func() bool { return w.sent("check") != "" })

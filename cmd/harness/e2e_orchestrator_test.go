@@ -109,7 +109,7 @@ func TestAnyAgentStartsThreads(t *testing.T) {
 	s.wait("started by ChatGPT")
 	s.Press("esc")
 	s.gone("started by ChatGPT")
-	s.leader("x")
+	s.leader("!")
 	s.wait("Stopped the orchestrator and 1 thread.")
 	s.leader("1")
 	s.wait("Claude t1 ›", "You stopped this thread.", "Stopped.")

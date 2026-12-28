@@ -209,7 +209,7 @@ func TestThePersonGoesFirst(t *testing.T) {
 // Settings from before there were threads go on working.
 func TestKeysThatCameLater(t *testing.T) {
 	for name, want := range map[string]string{"stop": "halt", "zoom": "threads", "keep": "waiting"} {
-		key := map[string]string{"halt": "x", "threads": "t", "waiting": "w"}[want]
+		key := map[string]string{"halt": "!", "threads": "t", "waiting": "w"}[want]
 		c := config.Config{}
 		c.Keys = map[string]string{name: key}
 		keys, err := bindings(c)

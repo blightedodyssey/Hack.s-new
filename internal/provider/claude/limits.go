@@ -54,6 +54,29 @@ func (s *Session) usage(raw json.RawMessage) {
 	s.p.Emit(provider.Limits{Windows: out})
 }
 
+// askContext asks how full the conversation is. A summary is an estimate that
+// Claude Code makes by itself, without a request to the model.
+//
+// Versions before 2.1.257 don't know that word. They would send dozens of
+// requests to count the tokens instead, so they are never asked. Only versions
+// from 2.1.296 on say which one they are, and that is enough to tell.
+//
+// Before Claude's first answer, Claude Code measures an opened conversation
+// against more room than there is: 35% where 88% is right.
+func (s *Session) askContext() {
+	if !s.counts || !s.heard {
+		return
+	}
+	_ = s.ask(map[string]any{"subtype": "get_context_usage", "detail": "summary"}, func(r reply) {
+		var v struct {
+			Percentage *float64 `json:"percentage"`
+		}
+		if json.Unmarshal(r.Response, &v) == nil && v.Percentage != nil {
+			s.p.Emit(provider.Context{Used: clamp(*v.Percentage / 100)})
+		}
+	})
+}
+
 func clamp(f float64) float64 {
 	if math.IsNaN(f) {
 		return 0

@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -24,12 +26,20 @@ import (
 
 var binary string
 
+// system is a folder with the few programs of the system that are needed. The
+// tests give harness no others, because it signs in with the tools it finds,
+// and those of the person who runs the tests must not be among them.
+var system string
+
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "harness-e2e-")
 	if err != nil {
 		panic(err)
 	}
-	if binary, err = build(dir, raceEnabled); err != nil {
+	if binary, err = build(dir, raceEnabled); err == nil {
+		system, err = linked(filepath.Join(dir, "system"), "git", "sh", "sleep")
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -47,8 +57,19 @@ func build(dir string, race bool) (string, error) {
 	return to, nil
 }
 
+func linked(dir string, programs ...string) (string, error) {
+	err := os.Mkdir(dir, 0o755)
+	for _, p := range programs {
+		at, err2 := exec.LookPath(p)
+		err = errors.Join(err, err2, os.Symlink(at, filepath.Join(dir, p)))
+	}
+	return dir, err
+}
+
 const (
-	soon  = 10 * time.Second
+	// soon only ends a test in which something hangs. A busy computer can take
+	// ten seconds for one long line: each key draws the whole window.
+	soon  = time.Minute
 	pause = 700 * time.Millisecond // longer than the pause before an answer counts
 )
 
@@ -80,7 +101,7 @@ func newWorldIn(t *testing.T, env ...string) *world {
 		}
 	}
 	w.env = append([]string{
-		"HOME=" + home, "PATH=" + faketest.Tools(t) + ":" + os.Getenv("PATH"), "FAKE_LOG=" + w.log,
+		"HOME=" + home, "PATH=" + faketest.Tools(t) + ":" + system, "FAKE_LOG=" + w.log,
 		"TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8", "HARNESS_TEST=" + w.log,
 		"GORACE=log_path=" + filepath.Join(home, "race"),
 	}, env...)
@@ -120,6 +141,24 @@ func (w *world) put(path, text string) {
 	_ = os.MkdirAll(filepath.Dir(path), 0o755)
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		w.t.Fatal(err)
+	}
+}
+
+// program writes a shell script that can be run.
+func (w *world) program(path, script string) {
+	w.t.Helper()
+	w.put(path, "#!/bin/sh\n"+script+"\n")
+	if err := os.Chmod(path, 0o755); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// first makes harness look into a folder before all others for a program.
+func (w *world) first(dir string) {
+	for i, e := range w.env {
+		if path, ok := strings.CutPrefix(e, "PATH="); ok {
+			w.env[i] = "PATH=" + dir + ":" + path
+		}
 	}
 }
 
@@ -594,6 +633,9 @@ func TestKeepAndHandOff(t *testing.T) {
 	s.leader("k")
 	s.wait("What ChatGPT changed is already in your folder.")
 	s.Press("esc")
+	s.leader("x") // so there is nothing of it to take out
+	s.wait("There is no change of ChatGPT's that harness can take back out.")
+	s.Press("esc")
 	if end := s.quit(); !strings.Contains(end, "What ChatGPT changed is already in your folder. Its copy was kept: ") || strings.Contains(end, "have not put into") {
 		t.Errorf("%s", end)
 	}
@@ -678,9 +720,14 @@ func (w *world) command(args ...string) string {
 
 func (w *world) commandIn(stdin string, args ...string) string {
 	w.t.Helper()
-	cmd := exec.Command(binary, args...)
+	ctx, cancel := context.WithTimeout(w.t.Context(), soon)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, w.binary, args...)
 	cmd.Dir, cmd.Env, cmd.Stdin = w.app, w.env, strings.NewReader(stdin)
 	out, _ := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		w.t.Fatalf("harness %v does not end:\n%s", args, out)
+	}
 	return string(out)
 }
 
@@ -980,17 +1027,7 @@ func TestSetup(t *testing.T) {
 	if out := w.command("setup"); !strings.Contains(out, "does not seem to run Omarchy") {
 		t.Errorf("%s", out)
 	}
-	bin := filepath.Join(w.home, "omarchy-bin")
-	w.put(filepath.Join(bin, "omarchy-launch-or-focus-tui"), "#!/bin/sh\n")
-	w.put(filepath.Join(bin, "omarchy"), "#!/bin/sh\necho 'SUPER + SHIFT + H      → Something else'\n")
-	for _, f := range []string{"omarchy", "omarchy-launch-or-focus-tui"} {
-		if err := os.Chmod(filepath.Join(bin, f), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	w.env = append(w.env, "PATH="+bin+":"+os.Getenv("PATH"))
-	menu := filepath.Join(w.home, ".config/omarchy/extensions/omarchy-menu.jsonc")
-	keys := filepath.Join(w.home, ".config/hypr/bindings.lua")
+	menu, keys := w.omarchy()
 	w.put(menu, "{\n  // mine\n  \"notes\": {\"label\": \"Notes\", \"action\": \"x\"}\n}\n")
 	w.put(keys, "-- my keys\n")
 
@@ -1014,7 +1051,7 @@ func TestSetup(t *testing.T) {
 		}
 	}
 	out = w.commandIn("y\ny\n", "setup")
-	if !strings.Contains(out, "already has an entry") || !strings.Contains(out, "already a shortcut") {
+	if !strings.Contains(out, "already has an entry") || !strings.Contains(out, "There is already the shortcut SUPER+CTRL+H.") {
 		t.Errorf("setup is not safe to run twice:\n%s", out)
 	}
 

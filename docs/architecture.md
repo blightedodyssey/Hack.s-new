@@ -8,8 +8,12 @@ internal/ui                 the window: tiles, prompt, actions
 internal/agents             the list of agents: names, commands, rules, adapters
 internal/provider/claude    Claude Code: JSON lines on stdin and stdout
 internal/provider/codex     Codex: `codex app-server`, JSON-RPC
-internal/omarchy            usage records, menu entry, shortcut
+internal/provider/antigravity  one settings file of Antigravity, and nothing else
+internal/omarchy            usage records, menu entry, shortcut, notifications
 internal/provider           events and requests every adapter shares
+internal/mcp                the list of shared MCP servers
+internal/skills             the folder of shared skills
+internal/edit               writes a change to one of the person's files, and keeps the old one
 internal/term               a tool's own CLI: a pseudo-terminal and an emulator
 internal/theme              colors and mascots
 internal/canvas             drawing on a grid of cells
@@ -30,19 +34,20 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 ## Rules to keep
 
 1. **Never type into a tool's own CLI.** Only `ui` hands keys, pastes and mouse events to `term`, and only ones that came from the person's terminal. `internal/term/guard_test.go` lists every place in the program that can do this, and fails when there is a new one, until a person has looked at it. The tests of `internal/term` and `cmd/harness` compare the bytes that arrive, also after a tile was closed.
-2. **Never touch tokens.** Sign-in is a command of the official tool, run in the person's terminal. Nothing opens the tools' own config or credential files.
+2. **Never touch tokens.** Sign-in is a command of the official tool, run in the person's terminal. Nothing opens the tools' own config or credential files. The one exception is Antigravity's file for MCP servers, because Antigravity takes them nowhere else. It holds no sign-in to Antigravity. harness changes it only after showing the change and a yes, and takes out only what it put there.
 3. **Show what would run.** An approval shows the whole command or change, with hidden characters made visible (`textsafe.Reveal`). A yes needs Enter and only counts when all of it was on screen: `internal/answer` decides that, without knowing about the window. Anything an adapter does not understand is shown as it came, or refused, never approved.
 4. **Text from an agent is hostile.** It goes through `textsafe.Clean` before it is drawn, and through `Reveal` when it is something to approve. What is printed without a window goes through `say` in `cmd/harness`, which cleans it. That holds for names of files and folders too.
 5. **Say the mode every time.** The defaults of the tools change. Both tools have started to approve things by themselves in some versions.
 6. **Never lose work.** A copy that holds anything new is not deleted without a yes. "Keep" writes all files or none.
 7. **Only the person says yes.** What one agent writes to another is information, and never an answer to a question. An agent can ask harness to start a thread, and harness asks the person.
 8. **A question can open while the person types.** So no single key, and no sentence, answers one: only Enter does, on what is marked, and the first choice does no harm. A box that needs git opens at once and gets its choices later. They count from a moment after they came. What ends in the background never moves the keyboard to another tile.
+9. **Sharing gives no permission.** A shared skill loses everything that would let an agent skip a question, and one that makes Claude Code run commands or read files outside the project while it loads is refused, in every form that is known. Every use of a shared server's tool asks in Claude Code and Codex, or goes to their reviewer in auto. A server never runs in a folder where an agent works. Keys are only ever named: no value goes into a file or onto a command line.
 
 ## The window
 
 - One goroutine owns all state in `ui` (Bubble Tea's). Starting and ending tools, git, and everything said to a tool run in commands and report back with a message. Sessions are saved in the background, less often the longer that takes.
 - What uses git goes through `errands`. Quitting waits for those, because git leaves files behind when it is stopped.
-- Small files are read right there: the trusted folders, and the saved sessions and project folders for "Which project?".
+- Small files are read right there: the trusted folders, the list of shared MCP servers, and the saved sessions and project folders for "Which project?".
 - Every start of a tool raises `pane.gen`. Messages carry it, so whatever a stopped tool still says is ignored.
 - Events are collected for 25 ms before a redraw. A clock only ticks while something moves, and the usage records are read once a minute, so an idle window uses next to no CPU.
 
@@ -81,8 +86,10 @@ This is a prototype. [orchestrator.md](orchestrator.md) says how it is used.
 - `Changes` is everything since the last keep, `Work` everything since the copy was made. Both store the files in git. `Waiting` only counts what `Changes` would bring, stores nothing, and is what the window asks after every turn.
 - `Give` is `Put` into another agent's copy, with a note (`Tree.Given`) of what that work was. When the project has that work as well, `Changes` compares with it instead of `Base`. Otherwise a file that the second agent put back as it was would look untouched, and the first version would stay in the project.
 - `Put` merges a change with the person's files as they are now, prepares every new file in a folder beside them, and moves them into place by renaming. It writes all or nothing.
-- `CutOffs` finds a `Put` that was stopped in the middle, by what it left: the commit with the files as they were, and its folder. A running one holds a lock on that folder. The window says it at the start, before the next keep and after a refused one, and `clean` offers to remove it.
-- After a keep, the copy's new starting point is stored under `refs/harness/base/` (and work that was put into it under `refs/harness/given/`), so the next keep only brings what is new. The agent's commits belong to it, unless there is a file in them that did not come back in any version. Those still count.
+- `CutOffs` finds a `Put` or `Undo` that was stopped in the middle, by what it left: the commit with the files as they were, and its folder. A running one holds a lock on that folder. The window says it at the start, before the next keep and after a refused one, and `clean` offers to remove it.
+- After a keep, the copy's new starting point is stored under `refs/harness/base/` (and work that was put into it under `refs/harness/given/`), so the next keep only brings what is new. That commit also names one with the person's files from before the keep, and through it one with the files from after it. The agent's commits belong to it, unless there is a file in them that did not come back in any version. Those still count.
+- `Undo` is a `Put` of those two the other way round, so the same rules hold: the person's later edits stay, and it is all or nothing. The copy gets its old starting point back before any file moves. If the computer stops in between, the work counts as new and stays in the copy. A file that the keep had deleted comes back with the usual permissions, and so does its folder, because git only stores whether a file can be run. Another agent may have made and kept some of the same changes. Its starting point loses them in the same step (`after`), and its commits with them count again (`outAgain`), because work must never count as kept while it is not in the project. They stay out of it when its own last keep is taken back after that (`beforeKeep`). For the same reason, only one keep, undo or fresh copy runs at a time in a window.
+- `Put` compares files as git stores them. When a filter of the project leaves something out of a file, only the disk has that part, so `unseen` refuses to replace such a file.
 - `Loss` says what deleting a copy would lose: files, commits, ignored files and repositories. When it can't tell, that counts as a loss, and `clean` says what it can't tell and asks. `Remove` is given the `Loss` that the person was shown, and deletes nothing when there is more by then.
 - Half a copy is never read as work, because the files it lacks would look deleted. git marks a copy that it is still making. One that is being deleted gets another name before its first file goes, and the next start or `harness clean` finishes that.
 - When only the folder of a copy is gone, `Again` makes it again with what the agent had committed or staged.
@@ -98,7 +105,22 @@ This is a prototype. [orchestrator.md](orchestrator.md) says how it is used.
 - `term` uses `charm.land/cvt`, a young library. Nothing else in the program uses it. The type of a cell comes from `ultraviolet`, also young, and is used by `canvas`, `theme` and `term`.
 - Tiles show no pictures, and tell the tools so.
 - A tool can't set the window's title or clipboard from a tile. Its links are not clickable.
+- A tool can say how it is doing in a way that terminals show in a tab (OSC 7501, see `status.go`). harness only listens. It never answers a tool that asks first whether anyone listens, and it keeps nothing of what the report says about the work. What a tool asks counts as part of a turn only if the same part of the tool was working before. Codex also reports what it asks when it starts, such as whether to update, and then there is no turn that a new conversation or another view would cut off.
 - Pastes lose Esc and Ctrl+C, as in Alacritty, so a paste can't pretend to be typing.
+
+## Shared skills and MCP servers
+
+[docs/sharing.md](sharing.md) says what they are for and what they cost.
+
+- The skills are real folders in `~/.agents/skills`, because Antigravity did not follow links in some versions. Claude Code doesn't read that folder, so each skill gets a link in its own.
+- A skill is read once, into memory. What is shown is what gets written, and when a window opens, no agent starts before the person was told of one that changed later. The hashes for that are in harness's own data folder. Whoever can write there, and not only in the folder of skills, can hide a change. Codex's sandbox keeps ChatGPT out of there. Claude Code asks before it writes there, and in auto its reviewer decides.
+- All agents get the same skill. When Claude had one of its own, that one is moved away for the link. Otherwise something that is left out of the shared one, such as `hooks`, would still work in Claude.
+- Claude Code ends the first part of a `SKILL.md` at the first `---`, also in the middle of a line. So the whole file is checked for what Claude does by itself, not only the text below.
+- What Claude Code does with a skill by itself is only known from trying. `TestRealSkillsThatRunCommands` and `TestRealSkillsThatReadFiles` try many forms with the real tool, used by Claude and typed by the person, and fail for one that would be shared.
+- Claude Code and Codex get the shared servers as options, each time a tile starts: `--mcp-config` and `-c mcp_servers.…`. So nothing is left behind in their settings, and one project can have other servers than the next.
+- Codex can read the documents of a server without a question, as soon as any server is on. No setting of Codex 0.180.0 changes that. Claude Code does the same unless it is told to ask, which harness does with `--settings`. Claude Code only follows the last `--settings` on its command line, so everything harness sets goes into one.
+- `mcp.Change` and `skills.Apply` hold a lock while they read, change and write a list, because several windows and commands can do so at once.
+- There is no service in between that all agents would use. It would save memory when several heavy servers are on, but no context, and one fault in it would stop all three. It would also show the agents, and the approvals, its own tools instead of the real ones.
 
 ## Tests
 

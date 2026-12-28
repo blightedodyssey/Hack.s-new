@@ -2,9 +2,11 @@ package term
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -73,6 +75,105 @@ func TestAnswers(t *testing.T) {
 	if got := tp.String(); got != "\x1b[?2026;2$y\x1b[1;1R\x1b[?62;1;22;28c" {
 		t.Errorf("%q", got)
 	}
+}
+
+// What a tool says about itself is taken in, whatever else is in there, and
+// it gets no answer.
+func TestStatus(t *testing.T) {
+	r := &reports{}
+	for _, x := range []struct {
+		said string
+		want Status
+	}{
+		{"state=idle:app=codex", Status{State: Idle}},
+		// Codex asks these when it starts. No turn has begun.
+		{"state=blocked:app=codex:kind=question:id=startup/update", Status{State: Blocked, Kind: "question"}},
+		{"state=blocked:app=codex:kind=permission:id=startup/trust", Status{State: Blocked, Kind: "question"}}, // one of the two is shown
+		{"state=clear:id=startup/update", Status{State: Blocked, Kind: "permission"}},
+		{"state=clear:id=startup/trust", Status{State: Idle}},
+		// In the middle of a turn it can ask for the same things.
+		{"state=working:app=codex", Status{State: Working, Turn: true}},
+		{"state=blocked:app=codex:kind=permission", Status{Blocked, "permission", true}},
+		{"state=blocked:app=codex:kind=auth", Status{Blocked, "auth", true}},
+		{"state=blocked:app=codex:kind=something new", Status{Blocked, "", true}},
+		{"state=done:kind=question:title=x:state=blocked", Status{State: Done}},
+		{"state=dancing", Status{State: Done}},
+		{"", Status{State: Done}},
+		{"state=blocked:kind=question", Status{State: Blocked, Kind: "question"}}, // the turn is over
+		{"state=error", Status{State: Failed}},
+		// A part of the tool waits, whatever the rest does.
+		{"state=blocked:id=mcp/1:kind=auth", Status{State: Blocked, Kind: "auth"}},
+		{"state=working", Status{Blocked, "auth", true}},
+		{"state=clear:id=mcp/1", Status{State: Working, Turn: true}},
+		{"state=done:id=2", Status{State: Working, Turn: true}},
+		// What goes away takes along what belongs to it, but not its neighbor.
+		{"state=blocked:id=a/b/c:kind=question", Status{Blocked, "question", true}},
+		{"state=blocked:id=ab:kind=auth", Status{Blocked, "question", true}},
+		{"state=clear:id=a", Status{Blocked, "auth", true}},
+		{"state=clear:id=", Status{}},
+		{"state=working:id=", Status{State: Working, Turn: true}},
+		{"state=idle", Status{State: Idle}},
+		{"state=working:id=3", Status{State: Working, Turn: true}},
+		{"state=clear", Status{}},
+	} {
+		r.hear([]byte("7501;" + x.said))
+		if got := r.now(); got != x.want {
+			t.Errorf("after %q it is %+v, want %+v", x.said, got, x.want)
+		}
+	}
+	for i := range 10 * maxReports {
+		r.hear(fmt.Appendf(nil, "7501;state=working:id=%d", i))
+	}
+	if len(r.by) != maxReports {
+		t.Errorf("%d reports are kept", len(r.by))
+	}
+	// What the tool says as a whole is heard also then, and so is a new part
+	// once others have ended.
+	r.hear([]byte("7501;state=blocked:kind=question"))
+	if got := r.now(); got != (Status{Blocked, "question", true}) {
+		t.Errorf("among many it is %+v", got)
+	}
+	r.hear([]byte("7501;state=clear"))
+	for i := range 2 * maxReports {
+		r.hear(fmt.Appendf(nil, "7501;state=%s:id=%d", []string{Done, Failed, Idle}[i%3], i))
+	}
+	r.hear([]byte("7501;state=blocked:kind=permission:id=new"))
+	if got := r.now(); got != (Status{State: Blocked, Kind: "permission"}) || len(r.by) > maxReports {
+		t.Errorf("after many that ended it is %+v, of %d", got, len(r.by))
+	}
+
+	tl, tp := start(t, `stty raw -echo; printf '\033]7501;?\033\\\033]7501;state=blocked:app=x:kind=question:msg=rm\007\033]7501;state=working:id=2\033\\seen'; cat >/dev/null`, 40, 5)
+	waitFor(t, "the reports", func() bool { return strings.Contains(screen(tl), "seen") })
+	if s := tl.Status(); s != (Status{Blocked, "question", true}) || strings.TrimSpace(screen(tl)) != "seen" || tp.String() != "" {
+		t.Errorf("%+v, sent %q, and the screen is %q", s, tp.String(), screen(tl))
+	}
+}
+
+// What a tool tells about its work can be long. None of it stays in memory.
+func TestStatusKeepsNoText(t *testing.T) {
+	r := &reports{}
+	long := strings.Repeat("x", 60<<10)
+	before := inUse()
+	for i := range maxReports {
+		r.hear([]byte("7501;state=working:id=" + fmt.Sprint(i) + ":msg=" + long))
+	}
+	if used := inUse() - before; len(r.by) != maxReports || used > 1<<20 {
+		t.Errorf("%d reports take %d bytes", len(r.by), used)
+	}
+	runtime.KeepAlive(r)
+	r.hear([]byte("7501;state=clear"))
+	r.hear([]byte("7501;state=working:id=" + long))
+	r.hear([]byte("7501;state=working:msg=" + long + long))
+	if got := r.now(); got != (Status{}) {
+		t.Errorf("%+v", got)
+	}
+}
+
+func inUse() int64 {
+	runtime.GC()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return int64(m.HeapAlloc)
 }
 
 func waitFor(t *testing.T, what string, ok func() bool) {

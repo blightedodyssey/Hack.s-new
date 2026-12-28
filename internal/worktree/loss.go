@@ -191,7 +191,12 @@ func (t Tree) commits(r repo, known bool) ([]string, error) {
 	if err != nil || len(ends) == 0 {
 		return nil, err
 	}
-	return r.only(ends, []string{t.Base})
+	ids, err := r.only(ends, []string{t.Base})
+	if err != nil {
+		return nil, err
+	}
+	again, err := r.outAgain(t, ends)
+	return slices.Compact(slices.Sorted(slices.Values(append(ids, again...)))), err
 }
 
 // ends returns the last commits of the copy: on its branch, where it is now,

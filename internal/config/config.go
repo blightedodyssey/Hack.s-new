@@ -2,6 +2,7 @@
 package config
 
 import (
+	_ "embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/BurntSushi/toml"
 
@@ -33,6 +35,7 @@ type Config struct {
 	Orchestrator string            `toml:"orchestrator"`
 	UseAPIKeys   bool              `toml:"use_api_keys"`
 	Worktrees    bool              `toml:"worktrees"`
+	Notify       string            `toml:"notify"` // "all", "needs-you" or "off"
 	Projects     []string          `toml:"projects"`
 	Keys         map[string]string `toml:"keys"`
 	Tools        map[string]Tool   `toml:"tools"`
@@ -49,10 +52,15 @@ type Rule struct {
 	CLIOnly bool
 }
 
+// Sample is a settings file with every setting switched off.
+//
+//go:embed sample.toml
+var Sample string
+
 // Default is what applies without a settings file.
 func Default(rules []Rule) Config {
 	c := Config{
-		Leader: "ctrl+]", Theme: "harness", Worktrees: true,
+		Leader: "ctrl+]", Theme: "harness", Worktrees: true, Notify: "all",
 		Projects: []string{"~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"},
 		Keys:     map[string]string{}, Tools: map[string]Tool{},
 	}
@@ -82,14 +90,21 @@ func Path() string { return filepath.Join(dir("XDG_CONFIG_HOME", ".config"), "co
 // DataDir is where sessions and worktrees are kept.
 func DataDir() string { return dir("XDG_DATA_HOME", filepath.Join(".local", "share")) }
 
+// Home is an error when there is no home folder. Without one, everything
+// harness and the tools save would end up in the project.
+func Home() error {
+	if h := os.Getenv("HOME"); !filepath.IsAbs(h) {
+		return fmt.Errorf("there is no home folder: HOME is %q, and it has to be a full path", h)
+	}
+	return nil
+}
+
 // Load reads the settings file. A missing file is fine. A wrong one is an
-// error, not ignored: a typo in a safety setting should be noticed. It is also
-// an error when there is no home folder. Without one, everything harness and
-// the tools save would end up in the project.
+// error, not ignored: a typo in a safety setting should be noticed.
 func Load(path string, rules []Rule) (Config, error) {
 	c := Default(rules)
-	if h := os.Getenv("HOME"); !filepath.IsAbs(h) {
-		return c, fmt.Errorf("there is no home folder: HOME is %q, and it has to be a full path", h)
+	if err := Home(); err != nil {
+		return c, err
 	}
 	def := c.Tools
 	c.Tools = nil // so a partly filled table can be told from a missing one
@@ -100,6 +115,9 @@ func Load(path string, rules []Rule) (Config, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		if m := wrongKind.FindStringSubmatch(err.Error()); m != nil {
 			return wrong(m[1])
+		}
+		if e, ok := errors.AsType[*fs.PathError](err); ok {
+			err = e.Err // without the path, which is there already
 		}
 		return Default(rules), fmt.Errorf("%s: %w", path, err)
 	}
@@ -162,6 +180,9 @@ func (c *Config) check(path string, rules []Rule) error {
 	if c.Theme != "harness" && c.Theme != "omarchy" {
 		return bad("theme", c.Theme, "harness", "omarchy")
 	}
+	if c.Notify != "all" && c.Notify != "needs-you" && c.Notify != "off" {
+		return bad("notify", c.Notify, "all", "needs-you", "off")
+	}
 	var names []string
 	for _, r := range rules {
 		names = append(names, r.Key)
@@ -217,20 +238,59 @@ func Expand(p string) string {
 
 // Short writes the home folder as ~.
 func Short(p string) string {
-	home, _ := os.UserHomeDir()
-	if home != "" && home != "/" {
-		if p == home {
-			return "~"
-		}
-		if rest, ok := strings.CutPrefix(p, home+"/"); ok {
-			return "~/" + rest
-		}
+	home, ok := homeDir()
+	if ok && p == home {
+		return "~"
+	}
+	if rest, in := strings.CutPrefix(p, home+"/"); ok && in {
+		return "~/" + rest
 	}
 	return p
 }
 
+// Locked runs a change to files that several harness commands could make at
+// the same time. The lock is on harness's data folder, so it leaves no file.
+func Locked(change func() error) error {
+	if err := os.MkdirAll(DataDir(), 0o700); err != nil {
+		return err
+	}
+	f, err := os.Open(DataDir())
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	for {
+		if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != syscall.EINTR {
+			break
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return change()
+}
+
 // Unfinished is what the name of a file begins with until all of it is written.
 const Unfinished = ".tmp-"
+
+// ShortIn writes the home folder as ~ wherever a text names it.
+func ShortIn(text string) string {
+	home, ok := homeDir()
+	if !ok {
+		return text
+	}
+	// Not in the middle of another path, and not another folder that only
+	// begins like it.
+	is := regexp.MustCompile(`(^|[^\w./~-])` + regexp.QuoteMeta(home) + `($|\.?\s|\.$|[^\w.-])`)
+	return is.ReplaceAllString(text, "${1}~${2}")
+}
+
+// homeDir returns the home folder, and whether it is one of a person.
+func homeDir() (string, bool) {
+	home, _ := os.UserHomeDir()
+	home = filepath.Clean(home)
+	return home, filepath.IsAbs(home) && home != "/"
+}
 
 // WriteFile replaces a file in one step, so a crash never leaves half of it.
 func WriteFile(path string, data []byte, perm os.FileMode) error {

@@ -27,6 +27,7 @@ type say struct {
 	Text string         `json:"text,omitempty"`
 	Wait int            `json:"wait,omitempty"` // milliseconds before it
 	Fail int            `json:"fail,omitempty"` // answer with this HTTP status
+	Used int            `json:"used,omitempty"` // tokens in the conversation
 }
 
 // plan is a prompt that tells the model of a test what to say, in order.
@@ -111,7 +112,7 @@ func model(w http.ResponseWriter, r *http.Request) {
 	}
 	send("response.created", map[string]any{"response": map[string]any{"id": id}})
 	send("response.output_item.done", map[string]any{"output_index": 0, "item": item})
-	send("response.completed", map[string]any{"response": map[string]any{"id": id, "usage": map[string]any{"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}}})
+	send("response.completed", map[string]any{"response": map[string]any{"id": id, "usage": map[string]any{"input_tokens": 1, "output_tokens": 1, "total_tokens": max(2, s.Used)}}})
 }
 
 // real starts the installed Codex with a home of its own, the model above
@@ -156,7 +157,7 @@ plugins = false
 	}
 	r := run{dir: t.TempDir()}
 	o.Dir = r.dir
-	o.Env = []string{"HOME=" + home, "CODEX_HOME=" + home, "PATH=" + os.Getenv("PATH"), "TMPDIR=" + os.TempDir(), "LANG=C.UTF-8"}
+	o.Env = append([]string{"HOME=" + home, "CODEX_HOME=" + home, "PATH=" + os.Getenv("PATH"), "TMPDIR=" + t.TempDir(), "LANG=C.UTF-8"}, o.Env...)
 	s, err := Start(o)
 	if err != nil {
 		t.Fatal(err)

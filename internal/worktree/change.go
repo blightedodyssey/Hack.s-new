@@ -29,10 +29,21 @@ type Change struct {
 	root   string   // the project
 	ends   []string // the copy's last commits at that moment
 	deltas []delta  // Files, as git has them
+	back   bool     // it takes out what an earlier change put there
 }
 
 // Empty reports whether no file changed.
 func (c Change) Empty() bool { return len(c.Files) == 0 }
+
+// paths returns the names of the files, without the letters.
+func (c Change) paths() []string {
+	var list []string
+	for _, f := range c.Files {
+		_, p, _ := strings.Cut(f, " ")
+		list = append(list, p)
+	}
+	return list
+}
 
 // Changes returns what is new since the last keep. It includes commits the
 // agent made, edits it did not commit, and new files.
@@ -53,13 +64,30 @@ func (t Tree) since(from string) (Change, error) {
 		return Change{}, err
 	}
 	c, err := t.compare(r, from)
-	if err != nil || c.Empty() {
+	if err != nil {
 		return c, err
 	}
+	return c, c.read(r)
+}
+
+// list fills in the files.
+func (c *Change) list(r repo) (err error) {
+	c.deltas, err = r.diff(c.From, c.To)
+	for _, d := range c.deltas {
+		c.Files = append(c.Files, string(d.status)+" "+d.path)
+	}
+	return err
+}
+
+// read fills in the patch.
+func (c *Change) read(r repo) error {
+	if c.Empty() {
+		return nil
+	}
 	patch, err := r.ask("diff-tree", "-r", "-p", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color",
-		"--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0", "--ignore-submodules=all", from, c.To)
+		"--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0", "--ignore-submodules=all", c.From, c.To)
 	c.Patch = []byte(patch)
-	return c, err
+	return err
 }
 
 // compare looks at the copy as it is now. It leaves out the patch.
@@ -85,11 +113,7 @@ func (t Tree) compare(r repo, from string) (Change, error) {
 	if r.replaced() {
 		c.Repos = append(c.Repos, ".git")
 	}
-	c.deltas, err = r.diff(from, s.tree)
-	for _, d := range c.deltas {
-		c.Files = append(c.Files, string(d.status)+" "+d.path)
-	}
-	return c, err
+	return c, c.list(r)
 }
 
 // whole gives an error for a copy that is not all there. The files it lacks
@@ -118,41 +142,6 @@ func (r repo) replaced() bool {
 // holding returns those of the nested repositories that hold something.
 func (r repo) holding(nested []string) []string {
 	return slices.DeleteFunc(slices.Clone(nested), func(d string) bool { return !holds(filepath.Join(r.dir, d)) })
-}
-
-// Kept notes that exactly this change has been brought back to the project.
-// It returns the copy with its new starting point. Anything the agent did
-// after the change was read still counts as new.
-func (t Tree) Kept(c Change) (Tree, error) {
-	r, err := open(t.Root)
-	if err != nil {
-		return t, err
-	}
-	// These commits don't count any more. Base among them keeps the whole chain
-	// back to First.
-	held := []string{t.Base}
-	for _, end := range c.ends {
-		ok, err := r.brought(c, end, held)
-		if err != nil {
-			return t, err
-		}
-		if ok {
-			held = append(held, end)
-		}
-	}
-	base, err := r.commit(c.To, "Brought back to the project", held...)
-	if err != nil {
-		return t, err
-	}
-	if _, err := r.do("", "update-ref", t.ref(), base); err != nil {
-		return t, err
-	}
-	t.Base = base
-	if t.Given != "" { // all of that is in Base now
-		t.Given = ""
-		_, _ = r.do("", "update-ref", "-d", t.givenRef())
-	}
-	return t, nil
 }
 
 // Missing returns those of the changed files, named as in Change, that the

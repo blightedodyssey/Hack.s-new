@@ -356,10 +356,10 @@ func drained(s provider.Session) chan struct{} {
 }
 
 func TestCLIArgs(t *testing.T) {
-	if a := strings.Join(CLIArgs("abc", "opus", provider.Ask), " "); a != "--permission-mode default --model opus --resume abc" {
+	if a := strings.Join(CLIArgs("abc", "opus", provider.Ask, nil), " "); a != "--permission-mode default --model opus --resume abc" {
 		t.Error(a)
 	}
-	if a := strings.Join(CLIArgs("", "", provider.Auto), " "); a != "--permission-mode auto" {
+	if a := strings.Join(CLIArgs("", "", provider.Auto, nil), " "); a != "--permission-mode auto" {
 		t.Error(a)
 	}
 }
@@ -368,11 +368,33 @@ func TestCLIArgs(t *testing.T) {
 func TestApart(t *testing.T) {
 	for want, o := range map[string]provider.Options{
 		`--settings {"useAutoModeDuringPlan":false} --session-id x`:                                                                         {},
-		`--settings {"useAutoModeDuringPlan":false,"crossSessionInbound":"refuse"} --session-id x`:                                          {Apart: true},
-		`--settings {"useAutoModeDuringPlan":false,"crossSessionInbound":"refuse"} --disallowedTools SendMessage,ListAgents --session-id x`: {Apart: true, Alone: true},
+		`--settings {"crossSessionInbound":"refuse","useAutoModeDuringPlan":false} --session-id x`:                                          {Apart: true},
+		`--settings {"crossSessionInbound":"refuse","useAutoModeDuringPlan":false} --disallowedTools SendMessage,ListAgents --session-id x`: {Apart: true, Alone: true},
 	} {
 		if a := strings.Join(Args(o, "x"), " "); !strings.HasSuffix(a, "--permission-mode default "+want) {
 			t.Errorf("%q for %+v", a, o)
 		}
+	}
+}
+
+func TestServersThatDidNotStart(t *testing.T) {
+	r := open(t, provider.Options{})
+	how := func(gone, far string) string {
+		return `{"type":"system","subtype":"init","mcp_servers":[{"name":"gone","status":"` + gone + `"},{"name":"far","status":"` + far + `"},{"name":"fine","status":"connected"}]}`
+	}
+	_ = r.Send("raw "+how("pending", "needs-auth")+"\n"+how("failed", "needs-auth")+"\n"+how("failed", "connected"), "")
+	ev, _ := r.end(t)
+	var got []string
+	for _, e := range ev {
+		if n, ok := e.(provider.Notice); ok {
+			got = append(got, n.Text)
+		}
+	}
+	want := []string{
+		"The MCP server far needs a sign-in, in Claude's own CLI with /mcp, so Claude goes on without it.",
+		"The MCP server gone did not start, so Claude goes on without it.",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("%q", got)
 	}
 }

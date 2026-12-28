@@ -28,6 +28,7 @@ type codex struct {
 	boxed   bool                         // its sandbox is a profile in its settings
 	tools   []any                        // of the program that started it
 	later   string                       // what it promised to do
+	tokens  int                          // in the conversation
 }
 
 const (
@@ -36,7 +37,7 @@ const (
 )
 
 func (c *codex) run() int {
-	c.turns, c.agreed = map[string]*codexTurn{}, map[string]bool{}
+	c.turns, c.agreed, c.tokens = map[string]*codexTurn{}, map[string]bool{}, 12000
 	lines("codex", func(raw json.RawMessage) {
 		var m struct {
 			ID     json.RawMessage `json:"id"`
@@ -308,12 +309,27 @@ func (t *codexTurn) run(p string, play func(string) (string, any)) {
 	status, e := play(p)
 	t.mu.Lock() // the next turn must not start before this one has ended
 	delete(t.turns, t.thread)
+	if t.thread == thread {
+		t.tokens += 10000
+	}
+	t.usage()
 	t.tell("thread/status/changed", obj{"status": obj{"type": "idle"}})
 	t.tell("turn/completed", obj{"turn": obj{"id": t.id, "items": []obj{}, "status": status, "error": e}})
 	t.mu.Unlock()
 	for _, id := range t.open {
 		t.tell("serverRequest/resolved", obj{"requestId": id})
 	}
+}
+
+// usage says how much the conversation holds. A helper has one of its own.
+func (t *codexTurn) usage() {
+	n := t.tokens
+	if t.thread == helperThread {
+		n = 200000
+	}
+	t.tell("thread/tokenUsage/updated", obj{"tokenUsage": obj{
+		"total": obj{"totalTokens": 9 * n}, "last": obj{"totalTokens": n}, "modelContextWindow": 212000,
+	}})
 }
 
 // work goes on until the person stops it or adds something.

@@ -126,6 +126,41 @@ func TestGiveAndTakeBack(t *testing.T) {
 		}
 		done(t, root, b)
 	})
+	t.Run("both, out again and back in", func(t *testing.T) {
+		t.Parallel()
+		root, a, b := setUp(t)
+		start := files(t, root)
+		a = keep(t, a)
+		afterA := files(t, root)
+		given := b.Given
+		b = keep(t, b)
+		if b = undo(t, b); b.Given != given || strings.TrimSpace(run(t, root, "rev-parse", b.givenRef())) != given {
+			t.Errorf("it is not known any more what the copy got from the other agent: %q, want %q", b.Given, given)
+		}
+		same(t, "the project without the second work", afterA, files(t, root))
+		if w, _ := b.Waiting(); list(w) != "M code.txt|D junk.txt" {
+			t.Errorf("waiting: %v", w)
+		}
+		if err := b.Remove(Loss{}); err == nil {
+			t.Fatal("what was taken back does not count as work")
+		}
+		a = undo(t, a)
+		same(t, "the project without both", start, files(t, root))
+		if w, _ := b.Waiting(); list(w) != "M code.txt" {
+			t.Errorf("without the first work, waiting: %v", w)
+		}
+		keep(t, a)
+		done(t, root, keep(t, b))
+	})
+	t.Run("only the second, out again", func(t *testing.T) {
+		t.Parallel()
+		root, a, b := setUp(t)
+		start := files(t, root)
+		b = undo(t, keep(t, b))
+		same(t, "the project", start, files(t, root))
+		keep(t, a)
+		done(t, root, keep(t, b))
+	})
 	t.Run("does not fit", func(t *testing.T) {
 		t.Parallel()
 		_, a, b := setUp(t)

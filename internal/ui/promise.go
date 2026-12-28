@@ -32,7 +32,7 @@ func (a *App) promised(p *pane, again bool) tea.Cmd {
 		if m := p.modelName(); m != "" {
 			on += " It runs on " + m + ". " + a.leaderName() + " " + a.keyFor("model") + " changes the model, and another one may do better."
 		}
-		return a.asked(p, &ask{id: sendBackID, about: "send the orchestrator back", approval: &provider.Approval{
+		a.asked(p, &ask{id: sendBackID, about: "send the orchestrator back", approval: &provider.Approval{
 			Question: "Send the orchestrator back once more?",
 			Subject:  "It announced work again, but started no thread.", Reason: on,
 		}, done: func(d provider.Decision) tea.Cmd {

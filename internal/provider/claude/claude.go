@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
@@ -52,9 +53,12 @@ type Session struct {
 	// Only the goroutine that reads the messages uses these.
 	text    string // id of the message being written
 	texts   int
-	said    string // the last message of this turn
-	waits   string // what Claude waits for, as last shown
-	failure string // what Claude Code said about a failed request
+	said    string            // the last message of this turn
+	waits   string            // what Claude waits for, as last shown
+	failure string            // what Claude Code said about a failed request
+	servers map[string]string // how each MCP server is
+	counts  bool              // this version can say how full the conversation is
+	heard   bool              // Claude has answered since the tool was started
 }
 
 // NewID makes a conversation id (a version 4 UUID).
@@ -77,16 +81,16 @@ func Args(o provider.Options, id string) []string {
 	// Claude can begin a plan by itself, and in a plan Claude Code would let
 	// its own reviewer decide about commands, also when the person is to be
 	// asked.
-	rules := `{"useAutoModeDuringPlan":false}`
-	switch {
-	case o.Brief != "":
+	rules := map[string]any{"useAutoModeDuringPlan": false}
+	if o.Brief != "" || o.Apart {
+		rules["crossSessionInbound"] = "refuse"
+	}
+	if o.Brief != "" {
 		// The person's settings can make every session one of their own agents.
 		// That would take the brief, harness's tools and the model away.
-		rules = `{"useAutoModeDuringPlan":false,"crossSessionInbound":"refuse","agent":"","outputStyle":"default"}`
-	case o.Apart:
-		rules = `{"useAutoModeDuringPlan":false,"crossSessionInbound":"refuse"}`
+		rules["agent"], rules["outputStyle"] = "", "default"
 	}
-	a = append(a, "--settings", rules)
+	a = append(a, settings(rules, o.Servers)...)
 	if o.Alone {
 		a = append(a, "--disallowedTools", "SendMessage,ListAgents")
 	}
@@ -98,6 +102,7 @@ func Args(o provider.Options, id string) []string {
 	if o.Model != "" {
 		a = append(a, "--model", o.Model)
 	}
+	a = append(a, servers(o.Servers)...)
 	if o.Resume != "" {
 		return append(a, "--resume", o.Resume)
 	}
@@ -105,7 +110,7 @@ func Args(o provider.Options, id string) []string {
 }
 
 // CLIArgs are the arguments for Claude Code's own screen.
-func CLIArgs(resume, model string, m provider.Mode) []string {
+func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server) []string {
 	a := []string{"--permission-mode", "default"}
 	if m == provider.Auto {
 		a[1] = "auto"
@@ -113,6 +118,8 @@ func CLIArgs(resume, model string, m provider.Mode) []string {
 	if model != "" {
 		a = append(a, "--model", model)
 	}
+	a = append(a, settings(nil, shared)...)
+	a = append(a, servers(shared)...)
 	if resume != "" {
 		a = append(a, "--resume", resume)
 	}
@@ -125,7 +132,7 @@ func Start(o provider.Options) (*Session, error) {
 	s := &Session{
 		o: o, id: o.Resume, spoken: o.Resume != "", model: o.Model,
 		mode: provider.Ask, chosen: provider.Ask,
-		pending: map[string]pending{}, calls: map[string]json.RawMessage{}, control: map[string]func(reply){}, windows: map[string]provider.Window{},
+		pending: map[string]pending{}, calls: map[string]json.RawMessage{}, control: map[string]func(reply){}, windows: map[string]provider.Window{}, servers: map[string]string{},
 		closing: make(chan struct{}), checked: make(chan struct{}), listed: make(chan struct{}),
 	}
 	if s.id == "" {
@@ -165,7 +172,8 @@ func (s *Session) initialize() {
 			return
 		}
 		var v struct {
-			Models []struct {
+			Version string `json:"claude_code_version"`
+			Models  []struct {
 				Value       string `json:"value"`
 				Resolved    string `json:"resolvedModel"`
 				DisplayName string `json:"displayName"`
@@ -176,6 +184,7 @@ func (s *Session) initialize() {
 			} `json:"account"`
 		}
 		_ = json.Unmarshal(r.Response, &v)
+		s.counts = v.Version != ""
 		ev := provider.Ready{Model: s.o.Model, Plan: v.Account.SubscriptionType}
 		for _, m := range v.Models {
 			if claudes(m.Resolved) {
@@ -292,6 +301,7 @@ func (s *Session) SetModel(m string) error {
 		ev := provider.ModelChanged{Model: s.model, Refused: r.Error}
 		s.mu.Unlock()
 		s.p.Emit(ev)
+		s.askContext() // models differ in how much they can hold
 	})
 }
 
@@ -445,7 +455,10 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 		Compact   string `json:"compact_error"`
 		Level     string `json:"level"`
 		Content   string `json:"content"`
-
+		Servers   []struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+		} `json:"mcp_servers"`
 		Tools []string `json:"tools"`
 	}
 	_ = json.Unmarshal(raw, &v)
@@ -464,6 +477,13 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 		s.checkMode(v.Mode)
 		s.began()
 		s.equipped(v.Tools, v.Model)
+		for _, m := range v.Servers { // said again with every turn
+			why := map[string]string{"failed": "did not start", "needs-auth": "needs a sign-in, in Claude's own CLI with /mcp"}[m.Status]
+			if why != "" && m.Name != server && s.servers[m.Name] != m.Status { // equipped looks after harness's own
+				s.p.Emit(provider.Notice{Text: "The MCP server " + m.Name + " " + why + ", so Claude goes on without it.", Once: true})
+			}
+			s.servers[m.Name] = m.Status
+		}
 	case "status":
 		s.checkMode(v.Mode)
 		if v.Status == "compacting" {
@@ -476,6 +496,7 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 		}
 	case "compact_boundary":
 		s.p.Emit(provider.Notice{Text: "Claude shortened the earlier conversation to make room."})
+		s.askContext()
 	case "api_retry":
 		s.status(retry(raw))
 	case "background_tasks_changed":
@@ -573,6 +594,9 @@ func (s *Session) stream(raw json.RawMessage) {
 			s.newText()
 		}
 		s.p.Emit(provider.Text{ID: s.text, Delta: e.Delta.Text})
+	case e.Type == "message_stop":
+		s.heard = true
+		s.askContext()
 	}
 }
 

@@ -10,9 +10,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/charmbracelet/x/term"
+	"golang.org/x/sys/unix"
+
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/config"
-	"github.com/blightedodyssey/hack.s/internal/omarchy"
+	"github.com/blightedodyssey/hack.s/internal/edit"
 	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
@@ -20,6 +23,10 @@ import (
 )
 
 func yes(in *bufio.Reader, out io.Writer, question string) bool {
+	// What the person typed before the question was there is no answer to it.
+	if fd := os.Stdin.Fd(); term.IsTerminal(fd) {
+		_ = unix.IoctlSetInt(int(fd), unix.TCFLSH, unix.TCIFLUSH)
+	}
 	say(out, "%s [y/N] ", question)
 	line, _ := in.ReadString('\n')
 	switch strings.ToLower(strings.TrimSpace(line)) {
@@ -112,8 +119,9 @@ func clean(stdin io.Reader, out io.Writer) error {
 	return nil
 }
 
-// forget removes what is left of keeps and hand-offs that were cut off, after
-// a question when some files may be half changed. It returns how many there were.
+// forget removes what is left of keeps, undos and hand-offs that were cut off,
+// after a question when some files may be half changed. It returns how many
+// there were.
 func forget(in *bufio.Reader, out io.Writer, root string) int {
 	cut, _ := worktree.CutOffs(root) // what is wrong with git is said with the copies
 	for _, c := range cut {
@@ -127,7 +135,7 @@ func forget(in *bufio.Reader, out io.Writer, root string) int {
 			say(out, "Left alone: %v\n", err)
 			continue
 		}
-		say(out, "Removed what was left of putting changes into %s\n", config.Short(c.Dir))
+		say(out, "Removed what was left of changing files in %s\n", config.Short(c.Dir))
 	}
 	return len(cut)
 }
@@ -186,11 +194,12 @@ func tidy(in *bufio.Reader, out io.Writer, t worktree.Tree, about block) bool {
 	return false
 }
 
-// edit shows a change to one of the person's files, and makes it after a yes.
-func edit(in *bufio.Reader, out io.Writer, what string, e *omarchy.Edit) error {
+// offer shows a change to one of the person's files, and makes it after a yes.
+func offer(in *bufio.Reader, out io.Writer, what string, e *edit.Edit) error {
 	if e.Removed != "" {
 		say(out, "This takes out of %s:\n\n%s\n\n", config.Short(e.Path), block(e.Removed))
-	} else {
+	}
+	if e.Added != "" {
 		say(out, "This adds to %s:\n\n%s\n\n", config.Short(e.Path), block(e.Added))
 	}
 	if !yes(in, out, what) {
@@ -198,68 +207,11 @@ func edit(in *bufio.Reader, out io.Writer, what string, e *omarchy.Edit) error {
 		return nil
 	}
 	backup, err := e.Apply()
-	if err != nil {
-		return err
+	if err == nil {
+		say(out, "Done.\n")
 	}
-	say(out, "Done.\n")
 	if backup != "" {
 		say(out, "The file as it was: %s\n", config.Short(backup))
 	}
-	return nil
-}
-
-// undoSetup takes out what setup added, and nothing else.
-func undoSetup(stdin io.Reader, out io.Writer) error {
-	in := bufio.NewReader(stdin)
-	edits, problem := omarchy.Undo()
-	for _, e := range edits {
-		if err := edit(in, out, "Take it out?", e); err != nil {
-			return err
-		}
-	}
-	if len(edits) == 0 && problem == nil {
-		say(out, "There is nothing of %s in your Omarchy files.\n", brand.Name)
-	}
-	return problem
-}
-
-// setup shows both changes to the person's Omarchy files, and makes each one
-// after a yes.
-func setup(stdin io.Reader, out io.Writer) error {
-	in := bufio.NewReader(stdin)
-	if !omarchy.Installed() {
-		return fmt.Errorf("this computer does not seem to run Omarchy, so there is nothing to set up")
-	}
-	if exe, err := os.Executable(); err == nil {
-		dir := filepath.Dir(exe)
-		if !strings.Contains(":"+os.Getenv("PATH")+":", ":"+dir+":") {
-			say(out, "Note: %s is not in your PATH, so the menu can't start %s yet.\n\n", config.Short(dir), brand.Name)
-		}
-	}
-	menu, err := omarchy.MenuEdit()
-	switch {
-	case err != nil:
-		say(out, "%v\n", err)
-	case menu == nil:
-		say(out, "The Omarchy menu already has an entry.\n")
-	default:
-		if err := edit(in, out, "Add the menu entry?", menu); err != nil {
-			return err
-		}
-	}
-	say(out, "\n")
-	taken, err := omarchy.Keybindings()
-	if err != nil {
-		return fmt.Errorf("Omarchy did not list its shortcuts, so no shortcut was added: %w", err)
-	}
-	bind, key, err := omarchy.BindingEdit(taken)
-	switch {
-	case err != nil:
-		return err
-	case bind == nil:
-		say(out, "There is already a shortcut: %s\n", key)
-	default:
-		return edit(in, out, "Add the shortcut "+key+"?", bind)
-	}
-	return nil
+	return err
 }

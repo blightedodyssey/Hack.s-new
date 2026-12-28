@@ -17,7 +17,7 @@ harness resume                  # opens it again, with its threads
 3. Each thread works in its own copy of the project. When it needs a permission, its tile and the list say "needs you", and the question comes to you. No agent can answer it for you.
 4. When a thread is done, its last words and the list of files it changed go to whoever started it. The orchestrator then goes on, or tells you what it found.
 5. When the orchestrator says that it starts something but starts no thread, harness sends that answer back once. You see it in its tile as "harness sent this back". If it still only talks, harness stops and asks you.
-6. What a thread changed is only in its copy. `Ctrl+]` `k` in its tile shows it and puts it into your folder, as with every agent.
+6. What a thread changed is only in its copy. `Ctrl+]` `k` in its tile shows it and puts it into your folder, as with every agent, and `Ctrl+]` `x` takes that out again.
 
 ## Following and stepping in
 
@@ -30,9 +30,11 @@ The orchestrator's tile lists all threads: who works, who needs you, what each o
 | `t` | Show all threads, who started them, and go to one |
 | `w` | Go to the next one that needs you |
 | `s` or Esc | Stop the agent in this tile. A thread also ends the commands it left running. Threads it started go on, and their reports wait until you write to it |
-| `x` | Stop the orchestrator and all threads. Claude and ChatGPT finish what they are at, but can't start or wake a thread until you write to them |
+| `!` | Stop the orchestrator and all threads. Claude and ChatGPT finish what they are at, but can't start or wake a thread until you write to them |
 
 A click on a thread or a tab goes there too.
+
+While you are in another window, you get a notification when a thread needs you, and when the orchestrator is done with everything. In between, when a report comes in and the work goes on, there is none.
 
 You can write to any thread, like to any agent. It answers you, and the one that started it isn't woken by that. It is told that you stepped in when it looks at the thread the next time.
 
@@ -84,6 +86,7 @@ They are at the top of `internal/ui/threads.go`.
 - What agents write goes to Claude Code apart from your own words, so a file name with an `@` in it is not read. In what you write yourself, `@file` works as always.
 - Settings of your own Claude Code count here too, with two exceptions: the orchestrator runs without your default agent (`agent`) and your output style, because those would take its job away. A rule that forbids MCP tools also forbids harness's. Then harness stops the orchestrator and says so.
 - If your settings send Claude Code to a model that is not Claude's, harness names it once. Such a model may not follow what harness tells it.
+- MCP servers that you share with `harness mcp` are there for threads, as for every agent. The orchestrator doesn't get them, because it only plans.
 - As the orchestrator, ChatGPT runs without your MCP servers, apps and plugins, and commands that your saved Codex rules allow stay in a sandbox that only reads. Claude only gets tools that read.
 
 ## What is not right yet
