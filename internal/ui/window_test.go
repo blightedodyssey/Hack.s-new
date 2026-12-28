@@ -609,7 +609,7 @@ func TestStillRuns(t *testing.T) {
 	for _, key := range []string{"n", "v"} {
 		b.keys("ctrl+]")
 		b.write(key)
-		b.shows("Claude Code still runs npm run dev. Stop it first with Ctrl+] s.")
+		b.shows("Claude Code still runs npm run dev. Stop it first: Ctrl+] s.")
 	}
 	b.keys("ctrl+]")
 	b.write("q")
@@ -628,6 +628,10 @@ func TestStillRuns(t *testing.T) {
 	b.shows("ready · 3 still running", "Still runs one and 2 more")
 	b.event(0, provider.Behind{})
 	b.hides("till run")
+
+	b = window(t, 120, 44, 3) // three tiles side by side
+	b.event(0, provider.Behind{Tasks: []provider.Task{{What: "npm run dev"}}})
+	b.shows("Claude Code      1 still running", "Still runs npm run dev")
 }
 
 // A stop can come when the turn is just over, and then the tool doesn't call it

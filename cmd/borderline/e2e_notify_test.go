@@ -83,7 +83,7 @@ func TestReportsEnd(t *testing.T) {
 	s.say("slow")
 	s.wait("Working on it.")
 	s.leader("v")
-	s.wait("Claude Code is still working. Stop it first with Ctrl+] s.")
+	s.wait("Claude Code is still working. Stop it first: Ctrl+] s.")
 	s.Press("esc")
 	s.wait("Stopped.")
 	s.leader("v")

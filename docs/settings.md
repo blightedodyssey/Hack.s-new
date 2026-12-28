@@ -4,7 +4,7 @@ The settings file is `~/.config/borderline/config.toml`. You don't need one. `bo
 
 ```toml
 leader = "ctrl+]"       # the key before all others
-theme = "borderline"       # or "omarchy", to follow your Omarchy theme
+theme = "borderline"    # or "omarchy", to follow your Omarchy theme
 tiles = ["claude", "codex", "antigravity"]
 worktrees = true        # false: all agents work in your folder itself
 notify = "all"          # "needs-you": not when an agent is just done. "off": never
