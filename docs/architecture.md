@@ -16,7 +16,7 @@ internal/mcp                the list of shared MCP servers
 internal/skills             the folder of shared skills
 internal/edit               writes a change to one of the person's files, and keeps the old one
 internal/term               a tool's own CLI: a pseudo-terminal and an emulator
-internal/theme              colors and mascots
+internal/theme              colors and mascots, also from the Omarchy theme
 internal/canvas             drawing on a grid of cells
 internal/session            saved sessions and trusted folders
 internal/worktree           a git copy of the project for each agent

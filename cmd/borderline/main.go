@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
@@ -200,15 +201,11 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 	if !asked && (dir == home || dir == "/") {
 		dir = ""
 	}
-	o := ui.Options{Dir: dir, Config: cfg, Theme: theme.Warm(), Session: s, Held: held, Notices: notices}
-	if cfg.Theme == "omarchy" {
-		t, ok := theme.Omarchy(theme.OmarchyPath())
-		if ok {
-			o.Theme = t
-		} else {
-			o.Notices = append(o.Notices, "The Omarchy theme could not be read, so this is the built-in one.")
-		}
+	if cfg, err = cfg.Chosen(); err != nil {
+		notices = append(notices, err.Error())
 	}
+	o := ui.Options{Dir: dir, Config: cfg, Theme: theme.Warm(), Session: s, Held: held, Notices: notices}
+	o.Desktop, o.Themes = theme.Follow(theme.OmarchyPath(), time.Tick(time.Second))
 	if s != nil && procs.EndSession(s.ID) {
 		o.Notices = append(o.Notices, "Something that an agent had started was still running from the last time, so it was ended.")
 	}

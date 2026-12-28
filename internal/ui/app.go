@@ -33,12 +33,14 @@ type Options struct {
 	Dir     string // "" asks for a folder first
 	Agents  []agents.Agent
 	Config  config.Config
-	Theme   theme.Theme
-	Session *session.Session // to open again, or nil
-	Held    *session.Held    // the mark that Session is open, which the window gives back
-	Notices []string         // to show at the start
-	Warning string           // to agree to before any agent starts
-	Agreed  func() error     // called then
+	Theme   theme.Theme         // Border-line's own
+	Desktop *theme.Theme        // the one of the desktop, or nil
+	Themes  <-chan *theme.Theme // those it has later, or nil. See theme.Follow
+	Session *session.Session    // to open again, or nil
+	Held    *session.Held       // the mark that Session is open, which the window gives back
+	Notices []string            // to show at the start
+	Warning string              // to agree to before any agent starts
+	Agreed  func() error        // called then
 }
 
 // App is the window.
@@ -100,6 +102,7 @@ type App struct {
 	saving  bool // saveMsg is on its way
 	looked  bool // see lookAgain
 	errands *errands
+	chooser chooser
 	ending  sync.WaitGroup // tools that were told to end
 	bar     bar            // what the desktop's bar can read, see offer
 }
@@ -118,7 +121,8 @@ type (
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
-	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}}
+	a := &App{opt: o, cfg: o.Config, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}}
+	a.theme = a.wantedTheme()
 	var removed []string
 	a.env, removed = agents.Env(o.Config.UseAPIKeys)
 	if len(removed) > 0 {
@@ -141,7 +145,7 @@ func New(o Options) (*App, error) {
 		p := &pane{
 			Agent: ag, look: look, command: config.Expand(tool.Command), cli: tool.View == "cli" || ag.Start == nil,
 			mode: provider.Mode(tool.Mode), want: tool.Model, model: tool.Model, dir: a.dir,
-			colors: palette{look.Text, look.Muted, look.Accent, look.Touches[len(look.Touches)-1], a.theme.Good, a.theme.Bad, a.theme.Warn},
+			colors: colorsOf(look, a.theme),
 		}
 		a.panes = append(a.panes, p)
 		a.share = append(a.share, 1)
@@ -204,7 +208,7 @@ func (a *App) pane() *pane { return a.panes[a.focus] }
 
 // Init starts the window.
 func (a *App) Init() tea.Cmd {
-	cmds := []tea.Cmd{a.usage()}
+	cmds := []tea.Cmd{a.usage(), a.nextTheme()}
 	switch {
 	case a.dir == "":
 		cmds = append(cmds, a.pickFolder())
@@ -480,6 +484,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.onFolders(m)
 	case usageMsg:
 		return a.onUsage(m)
+	case themeMsg:
+		return a.onTheme(m)
 	case awayMsg:
 		a.setFocus(false, a.focus)
 	case restartMsg:

@@ -1043,7 +1043,7 @@ func TestModelsAndModes(t *testing.T) {
 
 func TestSettings(t *testing.T) {
 	w := newWorld(t).project().config("theme = \"purple\"\n")
-	if out := w.command(); !strings.Contains(out, `theme is "purple", but it can only be borderline or omarchy`) {
+	if out := w.command(); !strings.Contains(out, `theme is "purple", but it can only be omarchy or own`) {
 		t.Errorf("%s", out)
 	}
 	w.config("tiles = [\"codex\", \"claude\"]\nleader = \"ctrl+g\"\n[keys]\nzoom = \"f\"\n[tools.claude]\nview = \"cli\"\n")

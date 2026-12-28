@@ -80,6 +80,7 @@ type Tile struct {
 
 	// screen guards the emulated screen while it is written or copied.
 	screen sync.Mutex
+	fg, bg color.Color // the default ones it has, also guarded by screen
 
 	mu       sync.Mutex // never held while waiting for screen
 	frame    Frame
@@ -160,15 +161,7 @@ func Start(o Options) (*Tile, error) {
 	}
 	t.emu = cvt.NewSafeEmulator(o.W, o.H)
 	t.emu.SetScrollbackSize(scrollbackLines)
-	t.emu.SetDefaultForegroundColor(o.Fg)
-	t.emu.SetDefaultBackgroundColor(o.Bg)
-	t.emu.SetForegroundColor(o.Fg)
-	t.emu.SetBackgroundColor(o.Bg)
-	for i, c := range o.ANSI {
-		if c != nil {
-			t.emu.SetIndexedColor(i, c)
-		}
-	}
+	t.paint()
 	noPictures(t.emu.Emulator)
 	shortWork(t.emu.Emulator)
 	t.emu.RegisterOscHandler(7501, t.reports.hear)
@@ -552,6 +545,41 @@ func (t *Tile) Resize(w, h int) {
 	t.screen.Unlock()
 	_ = pty.Setsize(t.pty, &pty.Winsize{Cols: uint16(w), Rows: uint16(h)})
 	t.poke()
+}
+
+// paint tells the emulated screen which colors it has, so a tool that asks for
+// them gets the right answer.
+func (t *Tile) paint() {
+	emu := t.emu.Emulator
+	// A tool that goes back to the default color has it as a color of its own
+	// from then on, so what looks like the default has to change as well.
+	fg, bg := emu.ForegroundColor() == t.fg, emu.BackgroundColor() == t.bg
+	t.fg, t.bg = t.opts.Fg, t.opts.Bg
+	emu.SetDefaultForegroundColor(t.fg)
+	emu.SetDefaultBackgroundColor(t.bg)
+	if fg {
+		emu.SetForegroundColor(nil)
+	}
+	if bg {
+		emu.SetBackgroundColor(nil)
+	}
+	for i, c := range t.opts.ANSI {
+		if c != nil {
+			emu.SetIndexedColor(i, c)
+		}
+	}
+}
+
+// SetColors changes the colors while the tool runs. What it drew with the
+// terminal's own colors changes at once. What it drew with colors of its own
+// stays. A tool that asked the terminal to say so hears when the background
+// goes from dark to light or back.
+func (t *Tile) SetColors(fg, bg color.Color, ansi [16]color.Color) {
+	t.screen.Lock()
+	t.opts.Fg, t.opts.Bg, t.opts.ANSI = fg, bg, ansi
+	t.paint()
+	t.screen.Unlock()
+	t.snapshot()
 }
 
 // Key passes on a key the person pressed while this tile had the focus.
