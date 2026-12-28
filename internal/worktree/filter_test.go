@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -325,12 +327,58 @@ func TestAFilterCalledLFS(t *testing.T) {
 			root := project(t)
 			tr := create(t, root, "claude")
 			run(t, root, "config", "filter.lfs.clean", own)
-			run(t, root, "config", "alias.lfs", "!echo '"+newLFS+"'")
 			if r, err := tr.open(); err != nil || r.filtered == stays {
 				t.Errorf("filtered is %v, %v", r.filtered, err)
 			}
 		})
 	}
+	// A project can give git a command with the name of one that is not there.
+	t.Run("not installed", func(t *testing.T) {
+		bin := t.TempDir()
+		for _, name := range []string{"git", "sh"} {
+			at, err := exec.LookPath(name)
+			if err == nil {
+				err = os.Symlink(at, filepath.Join(bin, name))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PATH", bin)
+		root := project(t)
+		run(t, root, "config", "filter.lfs.clean", "git-lfs clean -- %f")
+		run(t, root, "config", "alias.lfs", "!echo '"+newLFS+"'")
+		if says := run(t, root, "lfs", "version"); !strings.HasPrefix(says, newLFS) {
+			t.Fatalf("the project's own command says %q", says)
+		}
+		tr := create(t, root, "claude")
+		if r, err := tr.open(); err != nil || !r.filtered {
+			t.Errorf("filtered is %v, %v", r.filtered, err)
+		}
+	})
+	// PATH can name a folder without its beginning. Then it is another one in each folder.
+	t.Run("a program in the copy", func(t *testing.T) {
+		standIn(t, newLFS, "cat")
+		root := project(t, "a.big", "one\n", ".gitattributes", "*.big filter=lfs\n")
+		run(t, root, "config", "filter.lfs.clean", "git-lfs clean -- %f")
+		run(t, root, "config", "filter.lfs.smudge", "git-lfs smudge -- %f")
+		tr := create(t, root, "claude")
+		mark := filepath.Join(t.TempDir(), "ran")
+		put(t, tr.Path, "bin/git-lfs", "#!/bin/sh\necho ran >> '"+mark+"'; cat\n")
+		if err := os.Chmod(filepath.Join(tr.Path, "bin/git-lfs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, first := range []string{"bin", "./bin", "bin:"} {
+			t.Setenv("PATH", first+":"+os.Getenv("PATH"))
+			put(t, tr.Path, "a.big", first+"\n")
+			if c := changes(t, tr); !slices.Contains(c.Files, "M a.big") {
+				t.Errorf("%s: %q", first, c.Files)
+			}
+			if ran := get(t, "/", mark); ran != "" {
+				t.Errorf("%s: the agent's program ran", first)
+			}
+		}
+	})
 	// The whole way, with the program that the agent has changed.
 	for _, name := range []string{"lfs", "lfs.x"} {
 		t.Run("nothing runs with "+name, func(t *testing.T) {
