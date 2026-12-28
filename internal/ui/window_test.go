@@ -15,6 +15,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/answer"
@@ -24,6 +25,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
+	"github.com/blightedodyssey/hack.s/internal/term"
 	"github.com/blightedodyssey/hack.s/internal/theme"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
@@ -181,6 +183,33 @@ func (b *bench) hides(text string) {
 	}
 }
 
+// ownCLI has a tile show a tool's own CLI, played by a shell script. The shell
+// has no other programs, and waits for a line of input at its end. sent
+// returns what the tool was given.
+func (b *bench) ownCLI(i int, script string, args ...string) (sent func() string) {
+	b.Helper()
+	p := b.panes[i]
+	p.sess, p.cli = nil, true
+	b.relayout()
+	var mu sync.Mutex
+	var got strings.Builder
+	cmd := exec.Command("/bin/sh", append([]string{"-c", script + "\nprintf ready\nread end", "tool"}, args...)...)
+	cmd.Dir, cmd.Env = b.dir, []string{"TERM=xterm-256color"}
+	tool, err := term.Start(term.Options{Cmd: cmd, W: p.body.W, H: p.body.H, Fg: p.look.Text, Bg: p.look.Bg, ANSI: p.look.ANSI, Changed: func() {},
+		Tap: func(b []byte) { mu.Lock(); defer mu.Unlock(); got.Write(b) }})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { tool.Close(0) })
+	p.tile = tool
+	for limit := time.Now().Add(20 * time.Second); !strings.Contains(tool.Text(), "ready"); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(limit) {
+			b.Fatalf("the tool shows only:\n%s", tool.Text())
+		}
+	}
+	return func() string { mu.Lock(); defer mu.Unlock(); return got.String() }
+}
+
 func approval(id, command string) provider.Approval {
 	return provider.Approval{ID: id, Question: "Run this command?", Subject: command, Session: "Bash: " + command}
 }
@@ -223,6 +252,47 @@ func TestApprovalShowsEverything(t *testing.T) {
 		}
 		if t.Failed() {
 			t.Log(name)
+		}
+	}
+}
+
+// Most terminals move on by the width of each character, also inside an emoji
+// or a joined letter. Nothing in one tile may move the tiles beside it, or the
+// end of a command could be outside the window while it counts as read.
+func TestNothingMovesTheBorders(t *testing.T) {
+	text := []string{"⚠️ ✔️ ©️ 1️⃣", "👍🏽 ☝🏽 👩🏽‍💻", "👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧 family", "🏳️‍🌈🏴󠁧󠁢󠁥󠁮󠁧󠁿 🇩🇪🇫🇷 🇩 flags",
+		"नमस्ते क्षि স্ত্রী நிலை กำ", "日本語 가 \u1100\u1161\u11a8 ｆｕｌｌ", "e\u0301\u0301 a\u200d \u202e\u200b"}
+	b := window(t, 200, 70, 3)
+	b.ownCLI(0, `printf '%s\r\n' "$@"`, text...)
+	all := strings.Join(text, "\n")
+	b.event(1, provider.TextDone{ID: "1", Text: all})
+	b.event(1, provider.ToolStarted{ID: "2", Title: "Run " + all})
+	b.event(1, provider.ToolDone{ID: "2", Output: all})
+	b.event(1, approval("7", all))
+	b.keys("ctrl+]", "2")
+	b.do(tea.PasteMsg{Content: all})
+	b.shows("family", "flags")
+
+	var rows []map[int]string // the character that begins in each column
+	for _, row := range strings.Split(ansi.Strip(b.View().Content), "\n") {
+		at, x := map[int]string{}, 0
+		for _, r := range row {
+			if w := canvas.Width(string(r)); w > 0 {
+				at[x] = string(r)
+				x += w
+			}
+		}
+		rows = append(rows, at)
+	}
+	boxes := []canvas.Rect{b.lay.prompt}
+	for _, p := range b.panes {
+		boxes = append(boxes, p.box)
+	}
+	for _, r := range boxes {
+		for y := r.Y + 1; y < r.Y+r.H-1; y++ {
+			if left, right := rows[y][r.X], rows[y][r.X+r.W-1]; left != "│" || right != "│" {
+				t.Errorf("row %d of the box at %d has %q and %q for its borders:\n%s", y-r.Y, r.X, left, right, b.last.Plain(canvas.Rect{Y: y, W: b.w, H: 1}))
+			}
 		}
 	}
 }

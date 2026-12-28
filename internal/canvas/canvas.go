@@ -235,5 +235,13 @@ func Truncate(s string, w int) string {
 	if w <= 0 {
 		return ""
 	}
-	return ansi.TruncateWc(s, w, "…")
+	if Width(s) <= w {
+		return s
+	}
+	room := w - Width("…")
+	end := strings.IndexFunc(s, func(r rune) bool {
+		room -= Width(string(r))
+		return room < 0
+	})
+	return s[:end] + "…"
 }

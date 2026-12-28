@@ -29,6 +29,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/procs"
+	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
 const (
@@ -370,6 +371,7 @@ func (t *Tile) snapshot() {
 			if x+cell.Width > w {
 				cell.Content, cell.Width = " ", 1
 			}
+			cell.Content = fit(cell.Content, cell.Width)
 			f.Cells[y*w+x] = cell
 			x += cell.Width
 		}
@@ -394,6 +396,18 @@ func (t *Tile) snapshot() {
 	}
 	t.frame = f
 	t.mu.Unlock()
+}
+
+// fit makes the character in a cell as wide as the cell. The emulator, like the
+// tool, counts an emoji or a joined letter as one. Most terminals, and the
+// window, add up its parts, so it would move everything to its right. Where the
+// parts don't fit, the character is shown as cut off.
+func fit(s string, w int) string {
+	if canvas.Width(s) == w {
+		return s
+	}
+	s = canvas.Truncate(textsafe.Clean(s), w)
+	return s + strings.Repeat(" ", w-canvas.Width(s))
 }
 
 // color gives a cell the pane's own colors: its defaults, and its version of

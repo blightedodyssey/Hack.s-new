@@ -76,6 +76,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 - The first time, a tool's own CLI asks you again if you trust the folder. In Claude Code, No is marked first and closes it, so go to Yes with the arrow before you press Enter.
 - "Send to all" can't reach a tool's own CLI. It copies the text for you to paste there.
 - What is said there is remembered by the tool, but the built-in view does not show it.
+- Emoji made of several parts, and joined letters as in Hindi and Thai, often don't fit there and show as `…`. The built-in view shows them.
 - Copying with a tool's own shortcut inside a tile does not reach your clipboard. Drag over the text instead.
 - ChatGPT looks around without a question, inside a sandbox that can only read. It has to ask before it changes a file or uses the network. Codex has no setting that asks before every command.
 - When a tile closes, everything its tool started ends too, such as a development server in the background. Only a browser stays open. If harness itself is killed, the tools end with it. What they started ends when you open the session again, or with `harness clean`.

@@ -86,6 +86,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 
 - `term` uses `charm.land/cvt`, a young library. Nothing else in the program uses it. The type of a cell comes from `ultraviolet`, also young, and is used by `canvas`, `theme` and `term`.
 - Tiles show no pictures, and tell the tools so.
+- The emulator counts an emoji or a joined letter as one character, most terminals count its parts. So a character with parts that don't fit in its cell is cut off before it leaves `term`. Everything else in the window counts parts.
 - A tool can't set the window's title or clipboard from a tile. Its links are not clickable.
 - Pastes lose Esc and Ctrl+C, as in Alacritty, so a paste can't pretend to be typing.
 
