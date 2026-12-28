@@ -1,4 +1,4 @@
-// Package agents is the list of agents Potluck knows. It is the only place
+// Package agents is the list of agents Border-line knows. It is the only place
 // that ties an agent's name to its adapter, its commands and its rules, so
 // adding an agent means adding an entry here. See docs/adding-an-agent.md.
 package agents
@@ -23,6 +23,8 @@ type CLI struct {
 	// Servers are the shared MCP servers that are on in this project. An
 	// agent that can't take them at its start has Shared instead.
 	Servers []mcp.Server
+	Dir     string // where it runs
+	Limited bool   // see provider.Options
 }
 
 // Agent describes one official tool.
@@ -33,8 +35,8 @@ type Agent struct {
 	// Default agents open when the settings don't name the tiles.
 	Default bool
 
-	// Start opens the built-in view. It is nil for an agent that Potluck must
-	// not drive; such an agent only ever runs in its own screen.
+	// Start opens the built-in view. It is nil for an agent that Border-line
+	// must not drive; such an agent only ever runs in its own screen.
 	Start func(provider.Options) (provider.Session, error)
 	// Args are the arguments for the agent's own screen.
 	Args func(CLI) []string
@@ -65,12 +67,12 @@ type Agent struct {
 	SignIn func(mcp.Server) []string
 
 	// Login, Logout and Status are arguments of the official tool. They are
-	// nil for an agent that Potluck must not run by itself. Status must end
+	// nil for an agent that Border-line must not run by itself. Status must end
 	// with code 0 when signed in.
 	Login, Logout, Status []string
 
 	// Gone is what the tool says when a conversation to resume does not
-	// exist, so Potluck can start a new one instead.
+	// exist, so Border-line can start a new one instead.
 	Gone string
 	// APIKeys are the variables that would make the tool bill an API or cloud
 	// account instead of using the plan the person signed in with: keys, and
@@ -86,10 +88,14 @@ type Agent struct {
 	Inside []string
 	// Missing tells the person how to install the tool.
 	Missing string
-	// Tested are the versions Potluck was tested with, the oldest first. It is
-	// empty when that never happened with the real tool. A tool that has them
-	// is asked for its own version with --version.
+	// Tested are the versions Border-line was tested with, the oldest first. It
+	// is empty when that never happened with the real tool. A tool that has
+	// them is asked for its own version with --version.
 	Tested []string
+	// Unlimited are the files and folders of a project that the tool goes by
+	// and has no option against. With one of them there it doesn't start in a
+	// folder whose programs are not to run.
+	Unlimited []string
 	// Usage is Omarchy's name for this agent in its usage records.
 	Usage string
 }
@@ -97,10 +103,10 @@ type Agent struct {
 // All are the agents, in the order they are shown.
 var All = []Agent{
 	{
-		Key: "claude", Name: "Claude", Command: "claude", Usage: "claude", Default: true,
+		Key: "claude", Name: "Claude Code", Command: "claude", Usage: "claude", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(claude.Start(o)) },
 		Args: func(c CLI) []string {
-			a := claude.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers)
+			a := claude.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers, c.Limited)
 			if c.Resume == "" && c.New != "" {
 				a = append(a, "--session-id", c.New)
 			}
@@ -130,10 +136,10 @@ var All = []Agent{
 		Tested:  []string{"2.1.341", "2.1.358"},
 	},
 	{
-		Key: "chatgpt", Name: "ChatGPT", Command: "codex", Usage: "codex", Default: true,
+		Key: "codex", Name: "Codex", Command: "codex", Usage: "codex", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(codex.Start(o)) },
 		Args: func(c CLI) []string {
-			a := codex.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers)
+			a := codex.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers, c.Dir, c.Limited)
 			if c.Resume == "" && c.Used {
 				a = append([]string{"resume", "--last"}, a...)
 			}
@@ -147,7 +153,7 @@ var All = []Agent{
 			provider.Auto: {"--ask-for-approval", "on-request", "--sandbox", "workspace-write", "-c", `approvals_reviewer="auto_review"`,
 				"-c", "sandbox_workspace_write.network_access=false", "-c", "sandbox_workspace_write.writable_roots=[]"},
 		},
-		AutoMeans: "ChatGPT then changes files in its folder and in /tmp, and runs commands there, without a question or a review. Codex's own automatic reviewer only decides about steps that need more, such as the network.",
+		AutoMeans: "Codex then changes files in its folder and in /tmp, and runs commands there, without a question or a review. Its own automatic reviewer only decides about steps that need more, such as the network.",
 		Has:       func(name string) []string { return []string{"mcp", "get", name, "--json"} },
 		SignIn:    codex.SignIn,
 		Login:     []string{"login"}, Logout: []string{"logout"}, Status: []string{"login", "status"},
@@ -160,7 +166,7 @@ var All = []Agent{
 	},
 	{
 		// Google suspends accounts for driving Antigravity from other
-		// programs. So this one has no Start, no commands Potluck could run
+		// programs. So this one has no Start, no commands Border-line could run
 		// by itself, and nothing here may ever send it a prompt.
 		Key: "antigravity", Name: "Antigravity", Command: "agy", Usage: "agy", Default: true,
 		Args: func(c CLI) []string {
@@ -172,9 +178,11 @@ var All = []Agent{
 		// This only writes the settings file Google documents for this, after
 		// a yes. It runs nothing.
 		Shared: antigravity.Shared,
+		// It starts the servers that such a file names at the first prompt.
+		Unlimited: []string{".agents", ".agent", ".gemini"},
 		// It then says whether it works, waits or is done. Otherwise it asks the
-		// terminal first, and Potluck never answers. "brief" leaves out what it
-		// works on.
+		// terminal first, and Border-line never answers. "brief" leaves out
+		// what it works on.
 		Env:     []string{"AGY_CLI_OSC7501=on", "AGY_CLI_OSC7501_MESSAGES=brief"},
 		APIKeys: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "AGY_ADC_AUTH"},
 		Missing: "Install the Antigravity CLI from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli agy",

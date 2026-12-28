@@ -161,7 +161,7 @@ func TestSparseCheckout(t *testing.T) {
 
 func TestPlannedIsWhatCreateMakes(t *testing.T) {
 	t.Parallel()
-	for _, branch := range []string{"", "potluck"} {
+	for _, branch := range []string{"", "borderline"} {
 		root := project(t)
 		if branch != "" {
 			run(t, root, "branch", branch)
@@ -170,7 +170,7 @@ func TestPlannedIsWhatCreateMakes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// git follows links in the name of the folder, so Potluck has to.
+		// git follows links in the name of the folder, so Border-line has to.
 		data, there := t.TempDir(), filepath.Join(t.TempDir(), "data")
 		if err := os.Symlink(data, there); err != nil {
 			t.Fatal(err)
@@ -193,7 +193,7 @@ func TestPlannedIsWhatCreateMakes(t *testing.T) {
 		if err := tr.Remove(Loss{}); err != nil {
 			t.Error(err)
 		}
-		if out := run(t, root, "for-each-ref", "refs/heads"); strings.Contains(out, session) || branch != "" && !strings.Contains(out, "refs/heads/potluck\n") {
+		if out := run(t, root, "for-each-ref", "refs/heads"); strings.Contains(out, session) || branch != "" && !strings.Contains(out, "refs/heads/borderline\n") {
 			t.Errorf("%s", out)
 		}
 	}
@@ -260,7 +260,7 @@ func TestHalfMadeCopy(t *testing.T) {
 		t.Error("half a copy counts as a copy")
 	}
 	// What is missing in it is no work, and nothing is put into it.
-	for what, look := range map[string]func() (Change, error){"changes": tr.Changes, "work": tr.Work} {
+	for what, look := range map[string]func() (Change, error){"changes": tr.Changes, "work": func() (Change, error) { w, err := tr.Work(); return w.Change, err }} {
 		if c, err := look(); err == nil || !c.Empty() {
 			t.Errorf("the %s of half a copy: %v, %v", what, c.Files, err)
 		}
@@ -377,7 +377,7 @@ func TestRenamedHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	var trees []Tree
-	for _, name := range []string{"claude", "chatgpt"} {
+	for _, name := range []string{"claude", "codex"} {
 		tr, err := Create(root, base, data, session, name)
 		if err != nil {
 			t.Fatal(err)
@@ -418,7 +418,7 @@ func TestRenamedHome(t *testing.T) {
 func TestCopiesBehindALink(t *testing.T) {
 	t.Parallel()
 	for _, moved := range []string{"", "worktrees"} {
-		root, data := project(t), filepath.Join(t.TempDir(), "potluck")
+		root, data := project(t), filepath.Join(t.TempDir(), "borderline")
 		base, err := Start(root)
 		if err != nil {
 			t.Fatal(err)
@@ -476,7 +476,7 @@ func TestStrays(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 	var trees []Tree
-	for _, n := range []string{"claude", "chatgpt", "antigravity"} {
+	for _, n := range []string{"claude", "codex", "antigravity"} {
 		tr, err := Create(root, base, data, session, n)
 		if err != nil {
 			t.Fatal(err)
@@ -497,10 +497,8 @@ func TestStrays(t *testing.T) {
 	if got[0].Path != forged || got[0].Root != "" || !got[0].Loss().Any() {
 		t.Errorf("a folder that can't be trusted: %+v", got[0])
 	}
-	want := trees[1]
-	want.First = ""
-	if got[1] != want {
-		t.Errorf("%+v, want %+v", got[1], want)
+	if got[1] != trees[1] {
+		t.Errorf("%+v, want %+v", got[1], trees[1])
 	}
 	if l := got[1].Loss(); list(l.Files) != "A lost.txt" || l.Commits != 0 || l.Err != nil {
 		t.Errorf("%+v", l)
@@ -644,7 +642,7 @@ func TestAtTheSameTime(t *testing.T) {
 	}
 	data := t.TempDir()
 	var wg sync.WaitGroup
-	for _, n := range []string{"claude", "chatgpt", "antigravity"} {
+	for _, n := range []string{"claude", "codex", "antigravity"} {
 		wg.Go(func() {
 			for range 3 {
 				tr, err := Create(root, base, data, session, n)
@@ -658,7 +656,7 @@ func TestAtTheSameTime(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if out := run(t, root, "for-each-ref") + run(t, root, "worktree", "list"); strings.Contains(out, "potluck") {
+	if out := run(t, root, "for-each-ref") + run(t, root, "worktree", "list"); strings.Contains(out, "borderline") {
 		t.Errorf("left behind:\n%s", out)
 	}
 }
@@ -696,16 +694,47 @@ exec '`+git+`' "$@"
 	if err := tr.Remove(Loss{}); err != nil {
 		t.Fatal(err)
 	}
-	// A copy is made twice and removed once, and its branch is deleted. Potluck
-	// looks for the branch in the list then, and before the first time.
+	// A copy is made twice and removed once, and its branch is deleted.
+	// Border-line looks for the branch in the list then, and before the first
+	// time.
 	if log := get(t, bin, "log"); strings.Contains(log, "not held") || strings.Count(log, "looked\n") != 6 {
 		t.Error(log)
 	}
 }
 
-// Potluck and its git were killed while they made the folder of a copy again,
-// before any file was written. The files come the next time, and don't count as
-// deleted.
+// git was stopped before the copy was all there, or it could not go on. Until
+// it is, the copy counts as one without a folder: what is in git is work.
+func TestAgainThatFails(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "staged", "work\n")
+	run(t, tr.Path, "add", "staged")
+	if err := os.RemoveAll(tr.Path); err != nil {
+		t.Fatal(err)
+	}
+	lock := ".git/" + tr.hadRef() + ".lock"
+	put(t, root, lock, "")
+	if err := tr.Again(); err == nil || tr.Exists() {
+		t.Fatalf("%v, and it exists: %v", err, tr.Exists())
+	}
+	if err := os.Remove(filepath.Join(root, lock)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.Remove(Loss{}); !isLoss(err) || err.Error() != "1 changed file" {
+		t.Fatalf("staged work was deleted: %v", err)
+	}
+	if err := tr.Again(); err != nil || !tr.Exists() || get(t, tr.Path, "staged") != "work\n" {
+		t.Errorf("%v, %v", err, files(t, tr.Path))
+	}
+	if l := tr.Loss(); list(l.Files) != "A staged" {
+		t.Error(l)
+	}
+}
+
+// Border-line and its git were killed while they made the folder of a copy
+// again, before any file was written. The files come the next time, and don't
+// count as deleted.
 func TestAgainAfterACutOff(t *testing.T) {
 	t.Parallel()
 	root := project(t)
@@ -724,6 +753,49 @@ func TestAgainAfterACutOff(t *testing.T) {
 	}
 	if s := run(t, tr.Path, "status", "--porcelain"); s != "" {
 		t.Error(s)
+	}
+}
+
+// They were killed a moment earlier, before the file that leads to the project
+// was in the folder.
+func TestAnEmptyFolderIsNoCopy(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "work.txt", "work\n")
+	commitAll(t, tr.Path)
+	own := strings.TrimSpace(run(t, tr.Path, "rev-parse", "--git-dir"))
+	_ = os.RemoveAll(tr.Path)
+	put(t, own, "locked", unfinished)
+	put(t, tr.Path, ".git", "")
+	_ = os.Remove(filepath.Join(tr.Path, ".git"))
+	if tr.Exists() {
+		t.Error("an empty folder counts as a copy")
+	}
+	if err := tr.Again(); err != nil || !tr.Exists() || get(t, tr.Path, "work.txt") != "work\n" {
+		t.Fatalf("%v, %v", err, files(t, tr.Path))
+	}
+	// An agent can delete that file too. Its work still counts.
+	put(t, tr.Path, "more.txt", "more\n")
+	_ = os.Remove(filepath.Join(tr.Path, ".git"))
+	if !tr.Exists() || !tr.Loss().Any() {
+		t.Error("the copy does not count without its .git file")
+	}
+	run(t, root, "worktree", "prune")
+	if !tr.Exists() {
+		t.Error("the copy does not count after git has tidied up")
+	}
+	// And they can be killed before git's list has the folder.
+	_ = os.RemoveAll(tr.Path)
+	if err := os.Mkdir(tr.Path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, root, ".git/worktrees/claude/locked", unfinished)
+	if tr.Exists() {
+		t.Error("an empty folder that git does not know counts as a copy")
+	}
+	if err := tr.Again(); err != nil || !tr.Exists() || get(t, tr.Path, "work.txt") != "work\n" {
+		t.Fatalf("%v, %v", err, files(t, tr.Path))
 	}
 }
 
@@ -798,7 +870,7 @@ func TestKnown(t *testing.T) {
 	}
 }
 
-// Agents can make copies too, and they land beside those of Potluck.
+// Agents can make copies too, and they land beside those of Border-line.
 func TestStrayOfAnAgent(t *testing.T) {
 	t.Parallel()
 	root := project(t)

@@ -21,7 +21,7 @@ import (
 // always holds for every git command, whatever the person or the project
 // has set.
 var always = []string{
-	// Programs that a project can name. Potluck only needs git's own work.
+	// Programs that a project can name. Border-line only needs git's own work.
 	// open and copyAt switch off those that have names of their own.
 	"core.fsmonitor=false", "core.hooksPath=/dev/null",
 	// Shortcuts that can hide a changed file.
@@ -37,14 +37,15 @@ var always = []string{
 	// Older versions of git do this whatever the setting says.
 	"merge.renames=true", "merge.directoryRenames=false", "merge.renormalize=false",
 	"core.quotePath=false", "diff.suppressBlankEmpty=false",
+	"i18n.commitEncoding=UTF-8", "i18n.logOutputEncoding=UTF-8",
 	// What is stored here is the only other copy of somebody's work, so it
 	// must survive a power cut.
 	"core.fsync=committed,reference", "core.fsyncMethod=batch",
 }
 
 // foreign are variables that point git at another repository or other settings,
-// or change what names and changes mean. Some are set when Potluck is started
-// from a hook.
+// or change what names and changes mean. Some are set when Border-line is
+// started from a hook.
 var foreign = []string{
 	"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_NAMESPACE",
 	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH",
@@ -187,7 +188,7 @@ func (r repo) with(env ...string) repo {
 // set gives git a setting. The option -c would end the name at its first
 // equals sign, and the name of a filter can hold one.
 func (r repo) set(name, value string) repo {
-	env := fmt.Sprintf("POTLUCK_SETTING_%d", len(r.opts))
+	env := fmt.Sprintf("BORDERLINE_SETTING_%d", len(r.opts))
 	r.opts = append(slices.Clone(r.opts), "--config-env="+name+"="+env)
 	return r.with(env + "=" + value)
 }
@@ -313,17 +314,18 @@ func (r repo) resolve(name string) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
-// commit stores a tree as a commit that is on no branch.
+// commit stores a tree, or the files of another commit, as a commit that is on
+// no branch.
 func (r repo) commit(tree, msg string, parents ...string) (string, error) {
-	args := []string{"commit-tree", tree, "-m", msg}
+	args := []string{"commit-tree", tree + "^{tree}", "-m", msg}
 	for i, p := range parents {
 		if p != "" && !slices.Contains(parents[:i], p) {
 			args = append(args, "-p", p)
 		}
 	}
 	out, err := r.with(
-		"GIT_AUTHOR_NAME=Potluck", "GIT_AUTHOR_EMAIL=potluck@localhost",
-		"GIT_COMMITTER_NAME=Potluck", "GIT_COMMITTER_EMAIL=potluck@localhost",
+		"GIT_AUTHOR_NAME=Border-line", "GIT_AUTHOR_EMAIL=borderline@localhost",
+		"GIT_COMMITTER_NAME=Border-line", "GIT_COMMITTER_EMAIL=borderline@localhost",
 	).do("", args...)
 	return strings.TrimSpace(out), err
 }
@@ -341,9 +343,13 @@ type delta struct {
 // it takes the new one out.
 func (d delta) entry() string { return d.old + " " + d.oldID + "\t" + d.path + "\x00" }
 
+// after is the same for the new file.
+func (d delta) after() string { return d.new + " " + d.newID + "\t" + d.path + "\x00" }
+
 const (
 	absent  = "000000"
 	program = "100755"
+	link    = "120000"
 	ownRepo = "160000" // a link to a repository of its own, such as a submodule
 )
 

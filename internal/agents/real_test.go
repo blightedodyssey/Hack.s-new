@@ -19,19 +19,19 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/theme"
 )
 
-// These tests ask the real tools whether they still take what Potluck gives
+// These tests ask the real tools whether they still take what Border-line gives
 // them. They need no account and send no prompt. Run them after an update:
 //
-//	POTLUCK_REAL_TOOLS=path go test -count=1 ./internal/agents
+//	BORDERLINE_REAL_TOOLS=path go test -count=1 ./internal/agents
 //
 // The path is a folder with the real tools, or "PATH" to use the installed
 // ones. Without -count=1, Go repeats an old result, because it does not notice
 // that a tool has changed.
 func realTool(t *testing.T, name string) (path string) {
 	t.Helper()
-	dir := os.Getenv("POTLUCK_REAL_TOOLS")
+	dir := os.Getenv("BORDERLINE_REAL_TOOLS")
 	if dir == "" {
-		t.Skip("set POTLUCK_REAL_TOOLS to test against the real tools")
+		t.Skip("set BORDERLINE_REAL_TOOLS to test against the real tools")
 	}
 	path = filepath.Join(dir, name)
 	if dir == "PATH" {
@@ -85,7 +85,7 @@ func TestRealToolsTakeOurOptions(t *testing.T) {
 	}
 	for _, a := range All {
 		if a.Start == nil {
-			continue // Potluck must not run this one by itself, not even here
+			continue // Border-line must not run this one by itself, not even here
 		}
 		t.Run(a.Key, func(t *testing.T) {
 			run := real(t, a.Command)
@@ -105,7 +105,7 @@ func TestRealToolsTakeOurOptions(t *testing.T) {
 				check(args)
 			}
 			check(a.Has("files"))
-			// Potluck takes a failure for "there is none".
+			// Border-line takes a failure for "there is none".
 			if out, err := run(a.Has("files")...); err == nil {
 				t.Errorf("%s says it has a server that is not there: %s", a.Command, out)
 			}
@@ -127,9 +127,9 @@ func TestRealToolsTakeOurOptions(t *testing.T) {
 	})
 }
 
-// Claude Code learns new ways to a cloud account, and nobody tells Potluck. So
+// Claude Code learns new ways to a cloud account, and nobody tells Border-line. So
 // this takes the names of all such switches from the program itself, and sets
-// each one that Potluck lets through. None may change where the answers come
+// each one that Border-line lets through. None may change where the answers come
 // from. The switches are all it finds: a new kind of key has another name.
 func TestRealCloudAccounts(t *testing.T) {
 	path, err := exec.LookPath(realTool(t, "claude"))
@@ -218,7 +218,7 @@ func TestRealCodexStarts(t *testing.T) {
 	}
 }
 
-// When a conversation is gone, Potluck starts a new one. It knows this only
+// When a conversation is gone, Border-line starts a new one. It knows this only
 // from the words of the tool.
 func TestRealToolsSayAConversationIsGone(t *testing.T) {
 	const nobody = "3f1c1a52-5c1e-4a53-9a43-5e0f4a3a0c11"

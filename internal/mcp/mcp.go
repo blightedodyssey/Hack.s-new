@@ -2,8 +2,8 @@
 // in some projects or everywhere, and off in all others, so a session only
 // carries the tools it needs.
 //
-// Potluck starts no server itself. The list goes to an agent's tool when the
-// tool starts, and the tool runs the servers and asks before it uses them.
+// Border-line starts no server itself. The list goes to an agent's tool when
+// the tool starts, and the tool runs the servers and asks before it uses them.
 package mcp
 
 import (
@@ -169,7 +169,7 @@ func (s Server) Check() error {
 		return fmt.Errorf("a name is up to 31 small letters, digits and dashes, but this is %q", s.Name)
 	}
 	if slices.Contains(taken, s.Name) {
-		return fmt.Errorf("Claude keeps the name %s for itself", s.Name)
+		return fmt.Errorf("Claude Code keeps the name %s for itself", s.Name)
 	}
 	if (s.Command == "") == (s.URL == "") {
 		return errors.New("a server needs either a command or an address")
@@ -197,7 +197,7 @@ func (s Server) Check() error {
 		if textsafe.Reveal(t) != t || strings.ContainsAny(t, "\n") {
 			return fmt.Errorf("%s holds characters that don't show", textsafe.Reveal(t))
 		}
-		// Claude would fill these in, and ChatGPT would not.
+		// Claude Code would fill these in, and Codex would not.
 		if strings.Contains(t, "${") {
 			return fmt.Errorf("%s: ${…} is not filled in here. Name the variable with --pass", t)
 		}
@@ -389,7 +389,7 @@ func (l List) For(dir string, env []string) (on []Server, missing []string) {
 		}
 		need := slices.Concat(s.Pass, []string{s.Bearer})
 		if i := slices.IndexFunc(need, func(v string) bool { return v != "" && !set(v) }); i >= 0 {
-			missing = append(missing, fmt.Sprintf("The shared MCP server %s is left out: %s is not set where Potluck was started.", s.Name, need[i]))
+			missing = append(missing, fmt.Sprintf("The shared MCP server %s is left out: %s is not set where Border-line was started.", s.Name, need[i]))
 			continue
 		}
 		on = append(on, s)

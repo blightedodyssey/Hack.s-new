@@ -13,12 +13,18 @@ import (
 type pending struct {
 	input   json.RawMessage
 	session []map[string]any // what "yes for this session" adds, if offered
+	stopped bool             // the person has stopped Claude Code since then
 }
 
-func (s *Session) take(id string) (pending, bool) {
+// take returns a question that gets its answer. After a stop that can only be a
+// no. The question stays until Claude Code takes it back.
+func (s *Session) take(id string, no bool) (pending, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, ok := s.pending[id]
+	if p.stopped && !no {
+		return p, false
+	}
 	delete(s.pending, id)
 	return p, ok
 }
@@ -29,7 +35,7 @@ func (s *Session) respond(id string, body map[string]any) error {
 	}})
 }
 
-// refuse answers a request that Potluck can't put before the person. Every
+// refuse answers a request that Border-line can't put before the person. Every
 // request must get an answer or Claude Code waits for ever.
 func (s *Session) refuse(id, why string) {
 	_ = s.p.Write(map[string]any{"type": "control_response", "response": map[string]any{
@@ -39,7 +45,7 @@ func (s *Session) refuse(id, why string) {
 
 // Approve answers a permission request.
 func (s *Session) Approve(id string, d provider.Decision) error {
-	p, ok := s.take(id)
+	p, ok := s.take(id, d == provider.Deny)
 	if !ok {
 		return provider.ErrStale
 	}
@@ -53,9 +59,9 @@ func (s *Session) Approve(id string, d provider.Decision) error {
 	return s.respond(id, body)
 }
 
-// Reply answers a question Claude asked.
+// Reply answers a question Claude Code asked.
 func (s *Session) Reply(id string, answers map[string][]string) error {
-	p, ok := s.take(id)
+	p, ok := s.take(id, false)
 	if !ok {
 		return provider.ErrStale
 	}
@@ -77,7 +83,7 @@ type permission struct {
 	Reason      string          `json:"decision_reason"`
 	ReasonType  string          `json:"decision_reason_type"`
 	Blocked     string          `json:"blocked_path"` // the file it is about, also inside the folder
-	Helper      string          `json:"agent_id"`     // who asks, when it is not Claude itself
+	Helper      string          `json:"agent_id"`     // who asks, when it is not Claude Code itself
 	// Only this one call may be allowed.
 	NoRule    bool `json:"suppress_always_allow_rule"`
 	Unchecked bool `json:"auto_mode_unchecked"`
@@ -98,9 +104,9 @@ type rule struct {
 }
 
 func (s *Session) request(id string, raw json.RawMessage) {
-	if _, twice := s.take(id); twice {
+	if _, twice := s.take(id, true); twice {
 		// A yes to the one could count for the other, so both get a no.
-		const why = "Potluck got two requests with this id"
+		const why = "Border-line got two requests with this id"
 		s.refuse(id, why)
 		s.refuse(id, why)
 		s.p.Emit(provider.Closed{ID: id})
@@ -121,7 +127,7 @@ func (s *Session) request(id string, raw json.RawMessage) {
 		return
 	}
 	if err != nil || r.Subtype != "can_use_tool" || r.Tool == "" || fields(r.Input) == nil {
-		s.refuse(id, "Potluck does not support this request")
+		s.refuse(id, "Border-line does not support this request")
 		s.p.Emit(provider.Notice{Text: provider.NotShown("Claude Code", r.Subtype)})
 		return
 	}
@@ -147,6 +153,7 @@ func (s *Session) request(id string, raw json.RawMessage) {
 func (s *Session) wait(id string, p pending) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	p.stopped = s.halting.Load()
 	s.pending[id] = p
 }
 
@@ -220,8 +227,8 @@ func forSession(dir string, r permission) (rules []rule, covers string) {
 	return rules, strings.Join(said, ", ")
 }
 
-// folderRule allows Claude to change files in the agent's folder. It does not
-// cover commands that delete or move them.
+// folderRule allows Claude Code to change files in the agent's folder. It does
+// not cover commands that delete or move them.
 func folderRule(dir, file string) (rule, bool) {
 	real, err := filepath.EvalSymlinks(dir) // rules are compared with the real path
 	if _, outside := provider.Place(dir, file); err != nil || outside != "" || real == "/" {

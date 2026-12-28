@@ -13,8 +13,8 @@ import (
 )
 
 // This file holds what only Linux has. There is none for other systems on
-// purpose: Potluck then does not build there, instead of leaving behind what
-// the agents have started without a word.
+// purpose: Border-line then does not build there, instead of leaving behind
+// what the agents have started without a word.
 
 // starter runs the starts of all tools on one thread that never ends. Linux
 // can end a program together with whoever started it, and that is a thread.
@@ -31,14 +31,14 @@ var starter = sync.OnceValue(func() chan func() {
 
 // Start starts the tool in a session of its own, without a terminal. Otherwise
 // sudo or ssh could ask for a password in the middle of the window, where
-// nobody could answer. If Potluck is gone without having ended the tool,
+// nobody could answer. If Border-line is gone without having ended the tool,
 // because it was killed, the system tells the tool to end. Nobody would see any
 // more what it does, or answer its questions.
 func (t *Tool) Start() error { return t.start(&syscall.SysProcAttr{Setsid: true}) }
 
 // StartHere is for a tool that only answers a question. It stays in the group of
-// Potluck, so Ctrl+C ends it as well, and so does a closed terminal if it ends
-// Potluck. It also ends when Potluck is gone.
+// Border-line, so Ctrl+C ends it as well, and so does a closed terminal if it
+// ends Border-line. It also ends when Border-line is gone.
 func (t *Tool) StartHere() error { return t.start(&syscall.SysProcAttr{}) }
 
 func (t *Tool) start(how *syscall.SysProcAttr) error {

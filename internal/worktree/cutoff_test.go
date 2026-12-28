@@ -50,7 +50,7 @@ func TestCutOffKeep(t *testing.T) {
 	clean(t, now)
 }
 
-// While a keep runs, nothing is said about it, and Potluck does not end in
+// While a keep runs, nothing is said about it, and Border-line does not end in
 // the middle of it.
 func TestRunningKeep(t *testing.T) {
 	main := project(t)
@@ -65,12 +65,12 @@ func TestRunningKeep(t *testing.T) {
 			}
 		}
 		if writing.TryLock() {
-			t.Error("Potluck could end now")
+			t.Error("Border-line could end now")
 		}
 	}
 	for i, root := range roots {
 		steps = 0
-		tr := create(t, root, []string{"claude", "chatgpt"}[i])
+		tr := create(t, root, []string{"claude", "codex"}[i])
 		put(t, tr.Path, "new.txt", "new\n")
 		keep(t, tr)
 		if steps == 0 {
@@ -78,13 +78,13 @@ func TestRunningKeep(t *testing.T) {
 		}
 	}
 	if !writing.TryLock() {
-		t.Error("Potluck can't end after the keep")
+		t.Error("Border-line can't end after the keep")
 	}
 	writing.Unlock()
 }
 
-// begin prepares a keep. Then kill does what the system does when Potluck is
-// killed.
+// begin prepares a keep. Then kill does what the system does when Border-line
+// is killed.
 func begin(t *testing.T, root string) (s *swap, kill func()) {
 	t.Helper()
 	r, err := open(root)
@@ -179,7 +179,7 @@ func TestCutOffOnAnotherDisk(t *testing.T) {
 func TestCutOffHandOff(t *testing.T) {
 	t.Parallel()
 	root := project(t, "b.txt", "b\n")
-	from, to := create(t, root, "claude"), create(t, root, "chatgpt")
+	from, to := create(t, root, "claude"), create(t, root, "codex")
 	put(t, from.Path, "new.txt", "new\n")
 	put(t, from.Path, "b.txt", "B\n")
 	cutOff(t, to.Path, from, 1)

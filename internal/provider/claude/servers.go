@@ -42,13 +42,13 @@ func servers(list []mcp.Server) []string {
 	}
 }
 
-// settings are the arguments with Potluck's own settings for a session. They go
-// in at one place, because of two such options only the last counts. asks says
-// that commands ask the person first.
+// settings are the arguments with Border-line's own settings for a session.
+// They go in at one place, because of two such options only the last counts.
+// asks says that commands ask the person first.
 func settings(asks bool, shared []mcp.Server) []string {
 	rules := map[string]any{}
 	if asks {
-		// Claude can begin a plan by itself. In a plan, Claude Code's own
+		// Claude Code can begin a plan by itself. In a plan, its own
 		// reviewer would decide about commands.
 		rules["useAutoModeDuringPlan"] = false
 	}
