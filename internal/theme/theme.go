@@ -4,6 +4,7 @@ package theme
 import (
 	"cmp"
 	"image/color"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,6 +25,9 @@ type Pane struct {
 	// Bright small touches used by lists and marks.
 	Touches []color.Color
 	Mascot  Art
+	// Drawn draws the mascot in the colors of the look it is given, for a theme
+	// that isn't ours. Without it, the mascot keeps its own colors.
+	Drawn func(Pane) Art
 	// Omarchy names the color of an Omarchy theme that stands for this agent
 	// when Potluck follows that theme, such as "green".
 	Omarchy string
@@ -87,7 +91,7 @@ func Warm() Theme {
 			Bg:      Hex("#2b2723"), BgHi: Hex("#38322c"), Edge: Hex("#5a4a40"),
 			Text: Hex("#f4efe4"), Muted: Hex("#bcab9b"), Accent: Hex("#e58c6d"),
 			Touches: []color.Color{Hex("#d97757"), Hex("#e3b866"), Hex("#a3b88c")},
-			Mascot:  clayPot(),
+			Mascot:  clayPot(), Drawn: potIn,
 			ANSI: palette("#2b2723", "#e58a7b", "#a3b88c", "#e3b866", "#8fb4cf", "#c9a0b8", "#94bdb0", "#d9cfc0",
 				"#7d6f63", "#f0a596", "#bccfa6", "#f0cd87", "#adcbe0", "#dcb9cd", "#b1d3c8", "#f4efe4"),
 		},
@@ -97,7 +101,7 @@ func Warm() Theme {
 			Bg:      Hex("#141515"), BgHi: Hex("#212424"), Edge: Hex("#3d4240"),
 			Text: Hex("#f3f5f4"), Muted: Hex("#a9b0ad"), Accent: Hex("#3fd0a4"),
 			Touches: []color.Color{Hex("#3fd0a4"), Hex("#f3f5f4"), Hex("#c4cbc8")},
-			Mascot:  chatgptMascot(),
+			Mascot:  chatgptMascot(), Drawn: chatgptIn,
 			ANSI: palette("#141515", "#f08a80", "#3fd0a4", "#e6c46a", "#7fb3e6", "#c3a3e0", "#6fd3d0", "#c4cbc8",
 				"#6c7471", "#f7aaa2", "#7ce3c3", "#f0d68f", "#a6cbf0", "#d7c0ec", "#9be5e2", "#f3f5f4"),
 		},
@@ -107,7 +111,7 @@ func Warm() Theme {
 			Bg:      Hex("#171b30"), BgHi: Hex("#232946"), Edge: Hex("#3c4670"),
 			Text: Hex("#eef1fb"), Muted: Hex("#a9b3d6"), Accent: Hex("#8ab4f8"),
 			Touches: []color.Color{Hex("#f28b82"), Hex("#fdd663"), Hex("#81c995"), Hex("#b79cf5")},
-			Mascot:  antigravityMascot(),
+			Mascot:  antigravityMascot(), Drawn: antigravityIn,
 			ANSI: palette("#171b30", "#f28b82", "#81c995", "#fdd663", "#8ab4f8", "#b79cf5", "#78d9ec", "#c9d1ee",
 				"#6a75a3", "#f6aea9", "#a8dab5", "#fde293", "#aecbfa", "#d0bffa", "#a1e4f2", "#eef1fb"),
 		},
@@ -146,8 +150,10 @@ func OmarchyPath() string {
 	return filepath.Join(base, "omarchy", "current", "theme", "colors.toml")
 }
 
-// Omarchy builds a theme from the active Omarchy theme's colors. The mascots
-// keep their own colors. ok is false when there is no such theme.
+// Omarchy builds a theme from the active Omarchy theme's colors, for the window
+// and every tile. A theme is made for a terminal, so its colors are checked
+// here: all of them can be read on every background, and each agent has one
+// that doesn't look like another's. ok is false when there is no such theme.
 func Omarchy(path string) (Theme, bool) {
 	raw := map[string]any{}
 	if _, err := toml.DecodeFile(path, &raw); err != nil {
@@ -163,32 +169,66 @@ func Omarchy(path string) (Theme, bool) {
 	}
 	// Themes from before Omarchy 4 have numbers instead of names.
 	number := func(i int) string { return "color" + strconv.Itoa(i) }
-	named := func(name string) color.Color {
-		if name == "orange" && get(name) == nil {
-			name = "yellow" // it has no number
-		}
-		return get(name, number(slices.Index(names[:], name)))
-	}
+	named := func(name string) color.Color { return get(name, number(slices.Index(names[:], name))) }
 	bg, fg := get("background"), get("foreground")
 	if bg == nil || fg == nil {
 		return Theme{}, false
 	}
 	t := Warm()
-	t.Bg, t.Text = bg, fg
-	t.BgHi, t.Edge, t.Muted = Mix(bg, fg, 0.07), Mix(bg, fg, 0.28), Mix(bg, fg, 0.68)
-	t.Accent = cmp.Or(get("accent"), named("blue"), t.Accent)
-	t.Bad, t.Good, t.Warn = cmp.Or(named("red"), t.Bad), cmp.Or(named("green"), t.Good), cmp.Or(named("yellow"), t.Warn)
+	t.Bg = bg
+	// The other backgrounds are a little closer to the text. Where that would
+	// leave too little contrast, they move away from it instead.
+	toward := clearer(fg, legible, []color.Color{bg})
+	on := func() []color.Color {
+		return []color.Color{bg, Mix(bg, toward, 0.03), Mix(bg, toward, 0.07), Mix(bg, toward, 0.10)}
+	}
+	if worst(strongest(on()), on()) < legible {
+		toward = map[bool]color.Color{true: white, false: black}[strongest([]color.Color{bg}) == black]
+	}
+	all := on()
+	clear := func(c color.Color) color.Color {
+		if c == nil {
+			return nil
+		}
+		return clearer(c, legible, all)
+	}
+	paneBg, paneHi := all[1], all[3]
+	t.BgHi, t.Text = all[2], clear(fg)
+	t.Edge, t.Muted = clearer(Mix(bg, t.Text, 0.28), visible, all), clear(Mix(bg, t.Text, 0.68))
+	t.Accent = clear(cmp.Or(get("accent"), named("blue"), t.Accent))
+	red, yellow := cmp.Or(named("red"), t.Bad), cmp.Or(named("yellow"), t.Warn)
+	t.Bad, t.Good, t.Warn = clear(red), clear(cmp.Or(named("green"), t.Good)), clear(yellow)
 	for i := range t.ANSI {
 		t.ANSI[i] = cmp.Or(get(number(i), names[i]), t.ANSI[i])
 	}
-	for k, p := range t.Panes {
-		p.Bg, p.BgHi, p.Edge = Mix(bg, fg, 0.03), Mix(bg, fg, 0.10), t.Edge
-		p.Text, p.Muted, p.Accent = fg, t.Muted, cmp.Or(named(p.Omarchy), t.Accent)
-		for i := range p.ANSI {
-			p.ANSI[i] = cmp.Or(get(number(i), names[i]), p.ANSI[i])
+	orange := clear(cmp.Or(get("orange"), Mix(red, yellow, 0.5))) // it has no number
+
+	// Red and yellow already mean something, so no agent gets them.
+	taken := []color.Color{t.Bad, t.Warn}
+	var free []color.Color
+	for _, n := range []string{"magenta", "cyan", "blue", "green", "bright_magenta", "bright_cyan", "bright_blue", "bright_green"} {
+		if c := clear(named(n)); c != nil {
+			free = append(free, c)
+		}
+	}
+	free = append(free, orange, t.Accent)
+	for _, k := range slices.Sorted(maps.Keys(t.Panes)) {
+		p := t.Panes[k]
+		p.Bg, p.BgHi, p.Edge, p.Text, p.Muted = paneBg, paneHi, t.Edge, t.Text, t.Muted
+		want := clear(named(p.Omarchy))
+		if p.Omarchy == "orange" {
+			want = orange
+		}
+		p.Accent = apart(want, free, taken)
+		taken = append(taken, p.Accent)
+		p.Touches = []color.Color{p.Accent, apart(nil, free, []color.Color{p.Accent, p.Text, t.Bad, t.Warn})}
+		p.ANSI = t.ANSI
+		if p.Drawn != nil {
+			p.Mascot = p.Drawn(p)
 		}
 		t.Panes[k] = p
 	}
+	t.Mascot = potIn(t.Pane("", ""))
 	return t, true
 }
 

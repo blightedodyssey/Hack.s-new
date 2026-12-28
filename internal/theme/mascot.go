@@ -30,13 +30,20 @@ const (
 	MascotH = artH / 2
 )
 
-func b(c string, x, y, w, h int) Block { return Block{x * 2, y, w * 2, h, Hex(c)} }
+func b(c color.Color, x, y, w, h int) Block { return Block{x * 2, y, w * 2, h, c} }
 
 // clayPot is a flowerpot with a sprout. It is Potluck's own character, so it
 // must not look like the mascot or logo of one of the tools.
 func clayPot() Art {
-	clay, rim, foot := Hex("#d97757"), Hex("#e8916f"), Hex("#b85d3f")
-	leaf, shade, eye := Hex("#9dbb74"), Hex("#7d9a58"), Hex("#211f1c")
+	return pot(Hex("#d97757"), Hex("#e8916f"), Hex("#b85d3f"), Hex("#9dbb74"), Hex("#7d9a58"), Hex("#211f1c"))
+}
+
+func potIn(p Pane) Art {
+	leaf := p.ANSI[2]
+	return pot(p.Accent, Mix(p.Accent, p.Text, 0.3), Mix(p.Accent, p.Bg, 0.25), leaf, Mix(leaf, p.Bg, 0.25), p.Bg)
+}
+
+func pot(clay, rim, foot, leaf, shade, eye color.Color) Art {
 	return Art{
 		Blocks: []Block{
 			{6, 0, 4, 1, leaf}, {5, 1, 6, 1, leaf}, {7, 2, 5, 1, leaf}, {11, 3, 1, 1, leaf},
@@ -51,27 +58,40 @@ func clayPot() Art {
 const ClayPotSmall = "▜█▛"
 
 func chatgptMascot() Art {
-	w, s := "#f3f5f4", "#c4cbc8"
+	return chatgpt(Hex("#f3f5f4"), Hex("#c4cbc8"), Hex("#3fd0a4"), Hex("#141515"))
+}
+
+func chatgptIn(p Pane) Art { return chatgpt(p.Text, Mix(p.Text, p.Bg, 0.2), p.Accent, p.Bg) }
+
+func chatgpt(body, shade, light, eye color.Color) Art {
 	return Art{
 		Blocks: []Block{
-			b(w, 3, 1, 6, 1), b(w, 2, 2, 8, 1), b(w, 1, 3, 10, 3),
-			b(s, 2, 6, 8, 1), b(s, 3, 7, 6, 1),
-			b("#3fd0a4", 5, 0, 2, 1),
+			b(body, 3, 1, 6, 1), b(body, 2, 2, 8, 1), b(body, 1, 3, 10, 3),
+			b(shade, 2, 6, 8, 1), b(shade, 3, 7, 6, 1),
+			b(light, 5, 0, 2, 1),
 		},
-		Eyes: []Block{b("#141515", 4, 3, 1, 2), b("#141515", 7, 3, 1, 2)},
+		Eyes: []Block{b(eye, 4, 3, 1, 2), b(eye, 7, 3, 1, 2)},
 	}
 }
 
 func antigravityMascot() Art {
-	c := "#8ab4f8"
+	return antigravity(Hex("#8ab4f8"), Hex("#b79cf5"), Hex("#6d5fb0"), Hex("#f28b82"), Hex("#fdd663"), Hex("#81c995"), Hex("#3c4670"), Hex("#171b30"))
+}
+
+func antigravityIn(p Pane) Art {
+	wing := p.ANSI[5]
+	return antigravity(p.Accent, wing, Mix(wing, p.Bg, 0.45), p.ANSI[1], p.ANSI[3], p.ANSI[2], p.Edge, p.Bg)
+}
+
+func antigravity(body, wing, under, red, yellow, green, shadow, eye color.Color) Art {
 	return Art{
 		Blocks: []Block{
-			b(c, 5, 0, 2, 1), b(c, 4, 1, 4, 2), b(c, 3, 3, 6, 2),
-			b("#b79cf5", 2, 5, 8, 1), b("#6d5fb0", 2, 6, 8, 1),
-			b("#f28b82", 3, 6, 1, 1), b("#fdd663", 5, 6, 2, 1), b("#81c995", 8, 6, 1, 1),
-			b("#3c4670", 3, 8, 6, 1),
+			b(body, 5, 0, 2, 1), b(body, 4, 1, 4, 2), b(body, 3, 3, 6, 2),
+			b(wing, 2, 5, 8, 1), b(under, 2, 6, 8, 1),
+			b(red, 3, 6, 1, 1), b(yellow, 5, 6, 2, 1), b(green, 8, 6, 1, 1),
+			b(shadow, 3, 8, 6, 1),
 		},
-		Eyes: []Block{b("#171b30", 4, 3, 1, 1), b("#171b30", 7, 3, 1, 1)},
+		Eyes: []Block{b(eye, 4, 3, 1, 1), b(eye, 7, 3, 1, 1)},
 	}
 }
 

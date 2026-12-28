@@ -100,7 +100,7 @@ color15 = "#acb0d0"
 		black, white, gray, brightW string
 	}{
 		{names, "#eb927b", "#1a1b26", "#a9b1d6", "#414868", "#c0caf5"},
-		{numbers, "#e0af68", "#32344a", "#787c99", "#444b6a", "#acb0d0"},
+		{numbers, "#ec937b", "#32344a", "#787c99", "#444b6a", "#acb0d0"},
 	} {
 		path := filepath.Join(t.TempDir(), "colors.toml")
 		if err := os.WriteFile(path, []byte(c.text), 0o600); err != nil {
@@ -140,8 +140,9 @@ func TestALookIsFilledIn(t *testing.T) {
 		v := reflect.ValueOf(p)
 		for i := range v.NumField() {
 			f, name := v.Field(i), v.Type().Field(i).Name
-			// Without a name of its own in an Omarchy theme, an agent gets the accent.
-			if f.IsZero() && name != "Omarchy" {
+			// An agent works without a color name of its own and without a drawing
+			// that takes a theme's colors.
+			if f.IsZero() && name != "Omarchy" && name != "Drawn" {
 				t.Errorf("%s has no %s", key, name)
 			}
 			for j := 0; f.Kind() == reflect.Array && j < f.Len(); j++ {
@@ -158,10 +159,12 @@ func TestALookIsFilledIn(t *testing.T) {
 
 // A cell shows two colors at most, so a drawing that needs three would lose one.
 func TestMascotsFitTheirCells(t *testing.T) {
-	th := Warm()
-	arts := map[string]Art{"header": th.Mascot}
-	for k, p := range th.Panes {
-		arts[k] = p.Mascot
+	arts := map[string]Art{}
+	for name, th := range map[string]Theme{"own": Warm(), "day": themeOf(t, palettes["day"])} {
+		arts[name+" header"] = th.Mascot
+		for k, p := range th.Panes {
+			arts[name+" "+k] = p.Mascot
+		}
 	}
 	for name, a := range arts {
 		for _, blink := range []bool{false, true} {
