@@ -158,6 +158,9 @@ type (
 		Model   string
 		Refused string
 	}
+	// Lacks says that the tool did not give the agent all of Options.Tools,
+	// and what may be the reason. It comes with every turn it is true for.
+	Lacks struct{ Why string }
 	// Exited means the tool ended.
 	Exited struct{ Err string }
 )
@@ -218,6 +221,7 @@ func (Notice) event()       {}
 func (Status) event()       {}
 func (ModeChanged) event()  {}
 func (ModelChanged) event() {}
+func (Lacks) event()        {}
 func (Exited) event()       {}
 
 // ErrGone is returned when the tool has already ended.

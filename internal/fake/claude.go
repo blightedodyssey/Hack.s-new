@@ -608,7 +608,13 @@ func (c *claude) turn(p prompt) int {
 		c.mu.Unlock()
 	}
 	c.mu.Lock()
-	init := obj{"cwd": c.dir, "model": c.model, "permissionMode": c.mode}
+	tools := []string{"Read"}
+	for _, t := range c.offers {
+		if t, ok := t.(map[string]any); ok && first != "lose" {
+			tools = append(tools, "mcp__harness__"+fmt.Sprint(t["name"]))
+		}
+	}
+	init := obj{"cwd": c.dir, "model": c.model, "permissionMode": c.mode, "tools": tools}
 	c.mu.Unlock()
 	c.system("init", init)
 	c.system("status", obj{"status": "requesting"})

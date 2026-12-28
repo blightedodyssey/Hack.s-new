@@ -12,6 +12,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +39,7 @@ type Session struct {
 	open      bool
 	switching int // changes of mode that Claude Code has not confirmed yet
 	model     string
+	names     []string // short names of Claude's own models, such as opus
 	seq       int
 	pending   map[string]pending
 	calls     map[string]json.RawMessage // uses of harness's own tools, with their ids for Claude Code
@@ -76,7 +78,12 @@ func Args(o provider.Options, id string) []string {
 	// its own reviewer decide about commands, also when the person is to be
 	// asked.
 	rules := `{"useAutoModeDuringPlan":false}`
-	if o.Apart {
+	switch {
+	case o.Brief != "":
+		// The person's settings can make every session one of their own agents.
+		// That would take the brief, harness's tools and the model away.
+		rules = `{"useAutoModeDuringPlan":false,"crossSessionInbound":"refuse","agent":"","outputStyle":"default"}`
+	case o.Apart:
 		rules = `{"useAutoModeDuringPlan":false,"crossSessionInbound":"refuse"}`
 	}
 	a = append(a, "--settings", rules)
@@ -171,6 +178,11 @@ func (s *Session) initialize() {
 		_ = json.Unmarshal(r.Response, &v)
 		ev := provider.Ready{Model: s.o.Model, Plan: v.Account.SubscriptionType}
 		for _, m := range v.Models {
+			if claudes(m.Resolved) {
+				s.mu.Lock()
+				s.names = append(s.names, m.Value)
+				s.mu.Unlock()
+			}
 			ev.Models = append(ev.Models, provider.Model{ID: m.Value, Full: m.Resolved, Name: m.DisplayName, About: m.Description})
 		}
 		// The first prompt can go out at once, and Claude has to have
@@ -433,6 +445,8 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 		Compact   string `json:"compact_error"`
 		Level     string `json:"level"`
 		Content   string `json:"content"`
+
+		Tools []string `json:"tools"`
 	}
 	_ = json.Unmarshal(raw, &v)
 	switch sub {
@@ -449,6 +463,7 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 		}
 		s.checkMode(v.Mode)
 		s.began()
+		s.equipped(v.Tools, v.Model)
 	case "status":
 		s.checkMode(v.Mode)
 		if v.Status == "compacting" {
@@ -471,6 +486,30 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 		}
 	}
 }
+
+// equipped looks, as a turn begins, if Claude has what an agent that hands
+// out work needs. A model that lacks the tools would only talk about it.
+func (s *Session) equipped(tools []string, model string) {
+	if len(s.o.Tools) == 0 || tools == nil {
+		return
+	}
+	s.mu.Lock()
+	known := model == "" || claudes(model) || slices.Contains(s.names, model)
+	s.mu.Unlock()
+	if !known {
+		s.p.Emit(provider.Notice{Once: true, Text: "Claude Code uses “" + model + "” here, which is not a name of Claude's own models. " +
+			"Your settings for Claude Code may send it to another one (model, ANTHROPIC_MODEL or ANTHROPIC_BASE_URL). " +
+			"Such a model may not do what harness tells it, or not get harness's tools."})
+	}
+	for _, t := range s.o.Tools {
+		if !slices.Contains(tools, "mcp__"+server+"__"+t.Name) {
+			s.p.Emit(provider.Lacks{Why: "A rule in your own settings for Claude Code may forbid them: look for mcp__ under permissions, deny."})
+			return
+		}
+	}
+}
+
+func claudes(model string) bool { return strings.Contains(strings.ToLower(model), "claude") }
 
 // status shows what Claude waits for. Any sign of work clears it.
 func (s *Session) status(text string) {

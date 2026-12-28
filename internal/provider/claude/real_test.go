@@ -2,6 +2,7 @@ package claude
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -466,6 +467,54 @@ func TestRealPlanner(t *testing.T) {
 	}
 	if err := r.Result(c.ID, "too late", true); err != provider.ErrStale {
 		t.Error(err)
+	}
+}
+
+// What the person has set for their own Claude Code must not take the
+// orchestrator's job away. Where it does, harness has to know.
+func TestRealPlannerWithSettings(t *testing.T) {
+	r, m := realClaude(t, provider.Tool{Name: "echo", About: "Says it again.", Schema: json.RawMessage(`{"type":"object"}`)})
+	faketest.Next[provider.Ready](t, r)
+	home := ""
+	for _, e := range r.o.Env {
+		if h, ok := strings.CutPrefix(e, "HOME="); ok {
+			home = filepath.Join(h, ".claude")
+		}
+	}
+	put := func(name, text string) {
+		file := filepath.Join(home, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(file), 0o700), os.WriteFile(file, []byte(text), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("agents/main.md", "---\nname: main\ndescription: A test\nmodel: haiku\ntools: Read\n---\nYou are plugh.")
+	for settings, want := range map[string]struct {
+		tool  int // is harness's tool there
+		lacks bool
+		model string // one that is not Claude's
+	}{
+		`{"agent":"main","outputStyle":"Explanatory","env":{"ENABLE_TOOL_SEARCH":"true"}}`: {tool: 1},
+		`{"permissions":{"deny":["mcp__harness"]}}`:                                        {lacks: true},
+		`{"model":"main"}`: {tool: 1, model: "main"},
+	} {
+		put("settings.json", settings)
+		o := r.o
+		o.Apart = true
+		s := open(t, o)
+		faketest.Next[provider.Ready](t, s)
+		m.will(line{text: "hello"})
+		_ = s.Send("hello", "")
+		ev, _ := s.end(t)
+		foreign := 0
+		for _, e := range ev {
+			if n, ok := e.(provider.Notice); ok && strings.Contains(n.Text, "“"+want.model+"” here") {
+				foreign++
+			}
+		}
+		if m.heard(`"name":"mcp__harness__echo"`) != want.tool || m.heard("You only plan.") != 1 || m.heard("You are plugh.") != 0 ||
+			(count[provider.Lacks](ev) > 0) != want.lacks || (foreign == 1) != (want.model != "") {
+			t.Errorf("%s: %#v; it heard %s", settings, ev, m.last)
+		}
 	}
 }
 

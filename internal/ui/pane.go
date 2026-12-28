@@ -506,6 +506,8 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 			break
 		}
 		p.model = e.Model
+	case provider.Lacks:
+		return a.lacks(p, e.Why)
 	case provider.Exited:
 		return a.exited(p, e.Err)
 	}
@@ -692,6 +694,9 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 	if len(p.news) > 0 {
 		news := "What happened since your last message, from harness:\n\n" + strings.Join(p.news, "\n\n")
 		m.others, p.news = strings.TrimSpace(news+"\n\n"+m.others), nil
+	}
+	if p.role == planner && m.from == nil {
+		m.others = strings.TrimSpace(a.reminder() + "\n\n" + m.others)
 	}
 	p.scroll = 0
 	p.begin()
