@@ -379,6 +379,9 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 	switch p.state {
 	case waiting:
 		head, text = "Making a copy of the project", "Each agent gets its own, so they can't overwrite each other."
+		if p.decides.open() {
+			head, text = "The settings of its tools have changed", "Answer the question about that first."
+		}
 	case held:
 		head, enter = "Not started yet", "Enter tries again and asks first"
 	case starting:
@@ -449,6 +452,9 @@ func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 				slices.Concat(own, dot, canvas.Line{{Text: plural(p.files, "file") + " to keep", Style: canvas.Style{Fg: p.look.Text}}}))
 		}
 		views = append(views, own, short)
+	}
+	if a.trust.Limited {
+		views = slices.Insert(views, 0, slices.Concat(views[0], canvas.Line{{Text: " · without the project's programs", Style: muted}}))
 	}
 	view, use := views[len(views)-1], canvas.Line(nil)
 fit:

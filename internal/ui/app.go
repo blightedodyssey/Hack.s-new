@@ -491,7 +491,9 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	case notGivenMsg:
 		return a.onNotGiven(m)
 	case changedMsg:
-		a.onChanged(m)
+		return a.onChanged(m)
+	case decideMsg:
+		a.onDecide(m)
 	case agreedMsg:
 		return a.onAgreed(m)
 	case refusedMsg:

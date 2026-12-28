@@ -78,6 +78,7 @@ While you are in another window, a notification says that an agent is done, need
 | `new` | `n` | Start a new conversation |
 | `restart` | `r` | Restart the tool, keeping the conversation |
 | `fresh` | `u` | Give this agent a fresh copy of your folder |
+| `trust` | `t` | Decide again if this project's own programs may run |
 | `wider` | `>` | Make this tile larger. Right and down do the same |
 | `narrower` | `<` | Make this tile smaller. Left and up do the same |
 | `even` | `=` | Make all tiles the same size |
@@ -118,10 +119,11 @@ When such a file is new or has changed, Potluck asks again: when you open the fo
 What you say yes to when you put an agent's work into your folder, or hand it to another agent, isn't asked about a second time.
 
 - It looks at `.claude`, `.mcp.json`, `.codex`, `.agents`, `.agent`, `.gemini`, `.vscode`, `.envrc` and `.husky`, in the folder and above it up to the top of the repository. `.mcp.json` counts in every folder above, because Claude Code takes it from there.
-- It follows a command to the scripts that it names, but not from one script to the next.
+- It follows a command to the scripts that it names, but not from one script to the next. What a command only reads or fills, such as a database or a log, doesn't count.
 - A file that comes while an agent works is only seen before your next message.
 - In a tool's own CLI, Potluck only looks before the tool starts.
-- To answer differently, close Potluck, take the folder out of `~/.local/share/potluck/trusted.json` and open it again.
+- To answer differently, press `Ctrl+]` `t`. The agents then start again and keep their conversations.
+- When the project's programs don't run, each tile says so at the bottom, if there is room.
 
 ## What a tile shows
 

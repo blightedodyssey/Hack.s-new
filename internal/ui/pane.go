@@ -88,7 +88,8 @@ type pane struct {
 	unsent   []string // messages that went back to the person, who can't see them now
 	asks     []*ask
 	gift     *gift           // work handed over, sent with the next prompt
-	giving   *giving         // a message whose handed-over files are still being placed
+	giving   *giving         // a message on its way to the agent
+	decides  *again          // the question that it waits for, see askAgain
 	coming   *coming         // a start the window has not heard of yet
 	ending   chan struct{}   // closed once all that ran here before has ended
 	behind   []provider.Task // what the tool goes on with although no turn runs
@@ -128,7 +129,7 @@ func (p *pane) usable() bool {
 
 // needsYou reports whether the agent waits for the person.
 func (p *pane) needsYou() bool {
-	return len(p.asks) > 0 || p.bell || p.report.State == term.Blocked
+	return len(p.asks) > 0 || p.bell || p.report.State == term.Blocked || p.decides.open()
 }
 
 // atWork reports whether the agent says that it is in a turn.
@@ -759,7 +760,7 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 	p.giving = now
 	unseen, look, dir := a.unseen(p, m, now), a.newFiles(p.dir), p.dir
 	if g == nil {
-		return func() tea.Msg {
+		return a.errands.do(func() tea.Msg {
 			if msg := unseen(); msg != nil {
 				return msg
 			}
@@ -770,7 +771,7 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 				return noteMsg{p, "This was not sent: " + err.Error(), true}
 			}
 			return nil
-		}
+		})
 	}
 	var to *worktree.Tree
 	if p.tree != nil && !g.change.Empty() {
@@ -818,8 +819,9 @@ type placedMsg struct {
 	then tea.Msg // what came of it
 }
 
-// giving is a message on its way to an agent, while the files that go with it
-// are put into the agent's copy. Until that is done there is no turn that the
+// giving is a message on its way to an agent, while the settings of its tools
+// are looked at and the files that go with it are put into the agent's copy.
+// Until that is done there is no turn that the
 // tool could stop. So a stop is noted here, and either the message or the stop
 // comes first.
 type giving struct{ over atomic.Int32 }

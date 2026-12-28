@@ -118,6 +118,9 @@ func (c Change) Version(path string) string {
 // to then.
 func (c Change) IsLink(path string) bool { return c.at(path).new == link }
 
+// IsProgram reports whether a file can be run by its name after the change.
+func (c Change) IsProgram(path string) bool { return c.at(path).new == program }
+
 // Text returns a file as it is after the change, or nothing if it is not there.
 func (c Change) Text(path string) ([]byte, error) {
 	d := c.at(path)

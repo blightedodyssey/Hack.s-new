@@ -13,6 +13,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/session"
+	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
@@ -155,6 +156,7 @@ func (a *App) snapshot() *session.Session {
 // the window has closed, however that happened.
 func (a *App) Close() []string {
 	defer func() { a.held.Release() }()
+	a.refuse() // the messages that wait for the answer go back to the person
 	// First of all, in case the rest is interrupted.
 	a.save()
 	for _, p := range a.panes {
@@ -219,6 +221,14 @@ func (a *App) Abandon() {
 	}
 }
 
+// agreedLate is agree while the window closes.
+func (a *App) agreedLate(dir string, list []toolfiles.File) []string {
+	if len(list) == 0 {
+		return nil
+	}
+	return a.settle(a.agreeTo(false, dir, list, nil)())
+}
+
 // settle takes in the result of an errand after the window has closed. It
 // returns what the person asked for and did not get, in lines.
 func (a *App) settle(m tea.Msg) []string {
@@ -242,6 +252,7 @@ func (a *App) settle(m tea.Msg) []string {
 		}
 		m.p.tree = &m.kept.Tree
 		m.p.say(a.kept(m))
+		return a.agreedLate(a.dir, m.agreed)
 	case undoneMsg:
 		set(m.spots, m.done.Trees, false)
 		if m.err != nil {
@@ -255,7 +266,7 @@ func (a *App) settle(m tea.Msg) []string {
 		m.p.moving = false
 		return a.settle(m.then)
 	case agreedMsg:
-		return a.settle(m.then)
+		return append(a.agreedLate(m.dir, m.list), a.settle(m.then)...)
 	case changedMsg:
 		a.takeBack(notGivenMsg{p: m.p, now: m.now, m: m.m})
 	case notGivenMsg:

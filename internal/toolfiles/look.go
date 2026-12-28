@@ -37,7 +37,7 @@ var ErrTooMany = fmt.Errorf("there are more than %d files in it that set up tool
 // The result is good to compare with an earlier one. With an error it is not
 // complete.
 func Look(dir string) ([]File, error) {
-	l := looker{dir: dir, seen: map[string]bool{}}
+	l := looker{dir: dir, seen: map[string]bool{}, kept: map[string]bool{}}
 	home, _ := os.UserHomeDir()
 	top := repository(dir)
 	for at, up, inside := filepath.Clean(dir), "", true; ; at, up = filepath.Dir(at), up+"../" {
@@ -55,6 +55,9 @@ func Look(dir string) ([]File, error) {
 		if at == filepath.Dir(at) {
 			break
 		}
+	}
+	for _, s := range l.named {
+		l.script(s)
 	}
 	slices.SortFunc(l.files, func(a, b File) int { return strings.Compare(a.Name, b.Name) })
 	return l.files, l.err
@@ -77,6 +80,8 @@ func repository(dir string) string {
 type looker struct {
 	dir   string
 	seen  map[string]bool
+	kept  map[string]bool // the names in files
+	named []string        // what these files name, see scripts
 	files []File
 	err   error
 }
@@ -123,13 +128,12 @@ func (l *looker) add(name string) {
 }
 
 func (l *looker) file(name, at string, exec bool) {
-	b, sum, err := peek(at)
+	var f *found
+	sum, err := peek(at, func(b []byte) bool { f = read(name, b); return counts(name, b, exec, f) })
 	if err != nil {
 		l.fail(err)
-		return
 	}
-	f := read(name, b)
-	if !counts(name, b, exec, f) {
+	if sum == "" {
 		return
 	}
 	l.keep(File{Name: name, Hash: sum, Says: f.lines()})
@@ -139,17 +143,32 @@ func (l *looker) file(name, at string, exec bool) {
 		up, below = up+"../", below[3:]
 	}
 	for _, s := range f.scripts(below) {
-		s = path.Join(up, s)
-		at := filepath.Join(l.dir, filepath.FromSlash(s))
-		if fi, err := os.Stat(at); l.seen[s] || err != nil || !fi.Mode().IsRegular() {
-			continue
+		l.named = append(l.named, path.Join(up, s))
+	}
+}
+
+// script takes in a file that a command names, if it is there. It can also lie
+// next to the settings, where nothing else shows that it is started.
+func (l *looker) script(name string) {
+	at := filepath.Join(l.dir, filepath.FromSlash(name))
+	if path.Base(name) == AllGo {
+		in, _ := os.ReadDir(filepath.Dir(at))
+		for _, e := range in {
+			if path.Ext(e.Name()) == ".go" {
+				l.script(path.Join(path.Dir(name), e.Name()))
+			}
 		}
-		l.seen[s] = true
-		if _, sum, err := peek(at); err != nil {
-			l.fail(err)
-		} else {
-			l.keep(File{Name: s, Hash: sum})
-		}
+		return
+	}
+	fi, err := os.Stat(at)
+	if l.kept[name] || err != nil || !fi.Mode().IsRegular() {
+		return
+	}
+	runs := func(b []byte) bool { return Runs(name, b, fi.Mode()&0o111 != 0) }
+	if sum, err := peek(at, runs); err != nil {
+		l.fail(err)
+	} else if sum != "" {
+		l.keep(File{Name: name, Hash: sum})
 	}
 }
 
@@ -158,6 +177,7 @@ func (l *looker) keep(f File) {
 		l.err = ErrTooMany
 		return
 	}
+	l.kept[f.Name] = true
 	l.files = append(l.files, f)
 }
 
@@ -167,23 +187,27 @@ func counts(name string, content []byte, exec bool, f *found) bool {
 	base := strings.ToLower(path.Base(name))
 	switch path.Ext(base) {
 	case ".json", ".jsonc", ".toml", ".yaml", ".yml", ".md", ".mdc":
-		return len(f.says) > 0 || base == ".mcp.json" || strings.HasPrefix(base, "settings.")
+		return len(f.says) > 0 || base == ".mcp.json" || strings.HasPrefix(base, "settings.") && !strings.Contains(name, ".vscode/")
 	}
 	return exec || bytes.HasPrefix(content, []byte("#!")) || program("./"+base) && path.Ext(base) != "" ||
 		base == ".envrc" || strings.Contains(name, ".husky/")
 }
 
-// peek returns the first part of a file, and a hash of all of it.
-func peek(at string) ([]byte, string, error) {
+// peek returns a hash of a file if its first part counts, or nothing. What
+// doesn't count can be a database that is very big.
+func peek(at string, counts func([]byte) bool) (string, error) {
 	f, err := os.Open(at)
 	if err != nil {
-		return nil, "", err
+		return "", err
 	}
 	defer f.Close()
 	h := sha256.New()
 	b, err := io.ReadAll(io.TeeReader(io.LimitReader(f, maxBytes+1), h))
-	if err == nil {
-		_, err = io.Copy(h, f)
+	if err != nil || !counts(b) {
+		return "", err
 	}
-	return b, hex.EncodeToString(h.Sum(nil)), err
+	if _, err = io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }

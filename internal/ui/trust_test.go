@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/session"
 )
@@ -139,13 +141,14 @@ func TestCopyIsLookedAt(t *testing.T) {
 	b.later(answer.Pause)
 	b.keys("enter")
 	for _, p := range b.panes {
-		if p.state != ended || !strings.Contains(p.why, "didn't agree") {
+		if p.state != ended || !strings.Contains(p.why, "once you say yes") {
 			t.Errorf("%s: %v %q", p.Name, p.state, p.why)
 		}
 	}
 	if b.mayStart(b.panes[0]) {
 		t.Fatal("a no counts as a yes")
 	}
+	b.shows("starts the server a: claude")
 	b.later(answer.Pause)
 	b.keys("down", "enter")
 	if !b.mayStart(b.panes[0]) || b.mayStart(b.panes[1]) {
@@ -225,5 +228,123 @@ func TestOnlyWhatCameWithTheYes(t *testing.T) {
 	}
 	if want := []string{".claude/settings.json", "tools/a.sh"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, not %q", got, want)
+	}
+}
+
+// While a prompt waits for a yes, the agent needs the person, also when they are
+// in another window.
+func TestQuestionAboutFilesIsTold(t *testing.T) {
+	b := window(t, 120, 50, 1)
+	p := b.panes[0]
+	b.place(b.dir, ".claude/settings.json", hook)
+	b.write("one")
+	b.focused = false
+	b.cfg.Notify = ""
+	b.keys("enter")
+	if s, loud := p.status(); s != "needs you" || !loud {
+		t.Errorf("the tile says %q", s)
+	}
+	b.hides("also don't read its CLAUDE.md")
+	b.later(answer.Pause)
+	b.keys("enter")
+	if s, _ := p.status(); s != "ready" {
+		t.Errorf("after the answer the tile says %q", s)
+	}
+}
+
+// A yes is one to what was on the screen, all of it.
+func TestYesToFilesNeedsAllOfThem(t *testing.T) {
+	b := window(t, 60, 20, 2)
+	b.place(b.dir, ".claude/settings.json", hook)
+	b.Init()
+	b.screen()
+	b.later(answer.Pause)
+	b.keys("2", "enter")
+	if b.dialog == nil || trusts(b.dir) {
+		t.Fatal("a yes counts for what was never on the screen")
+	}
+	b.dialog, b.trust = nil, session.Trust{Files: map[string][]string{}}
+
+	b = window(t, 120, 50, 2)
+	for i, p := range b.panes {
+		p.dir = filepath.Join(filepath.Dir(b.dir), "copy", p.Key)
+		b.place(p.dir, ".mcp.json", `{"mcpServers":{"`+string(rune('a'+i))+`":{"command":"x"}}}`)
+	}
+	b.askFiles(0)
+	b.shows("starts the server a: x")
+	b.later(answer.Pause)
+	b.keys("2")
+	b.askFiles(1)
+	b.keys("enter")
+	if b.dialog == nil || b.dialog.sel != 0 {
+		t.Fatal("a yes counts for files that came after it was marked")
+	}
+	b.shows("starts the server a: x", "starts the server b: x")
+	b.later(answer.Pause)
+	b.keys("2", "enter")
+	for i, p := range b.panes {
+		if left, _ := b.newFiles(p.dir)(); b.dialog != nil || len(left) > 0 {
+			t.Errorf("copy %d is asked about again: %+v", i, left)
+		}
+	}
+}
+
+// askFiles is an agent that finds new files before a prompt.
+func (b *bench) askFiles(i int) {
+	b.Helper()
+	list, err := b.newFiles(b.panes[i].dir)()
+	b.askAgain(b.panes[i], list, err, func() tea.Cmd { return nil }, func() {})
+}
+
+// Closing the window while a prompt waits for the answer keeps the prompt.
+func TestCloseDuringTheQuestion(t *testing.T) {
+	b := window(t, 120, 50, 1)
+	b.place(b.dir, ".claude/settings.json", hook)
+	b.write("one")
+	b.keys("enter")
+	b.shows("The settings of the tools have changed")
+	b.Close()
+	if x := b.snapshot(); x == nil || x.Draft != "one" && !slices.Contains(x.Tiles[0].Waiting, "one") {
+		t.Errorf("the message is gone: %+v", x)
+	}
+}
+
+// Another agent's question has settled it while the files were being looked at.
+func TestFilesSettledMeanwhile(t *testing.T) {
+	b := window(t, 120, 50, 2)
+	b.place(b.dir, ".claude/settings.json", hook)
+	p := b.panes[0]
+	b.write("one")
+	look := b.unseen(p, message{shown: "one", text: "one"}, &giving{})
+	msg := look()
+	list, _ := b.newFiles(b.dir)()
+	b.run(b.App.agree(false, b.dir, list, nil))
+	b.run(b.update(msg))
+	if b.dialog != nil || !slices.Equal(b.agent(0).did, []string{"send one"}) {
+		t.Errorf("it asks again, the agent got %q", b.agent(0).did)
+	}
+}
+
+func TestDecideAgain(t *testing.T) {
+	b := window(t, 160, 50, 1)
+	b.place(b.dir, ".claude/settings.json", hook)
+	b.keys("ctrl+]", "t")
+	b.shows("You said yes", "runs at Stop: tools/a.sh", "Leave it as it is")
+	b.later(answer.Pause)
+	b.keys("3", "enter")
+	if got, _ := session.Trusted(b.dir); !got.Limited || !b.trust.Limited {
+		t.Fatalf("%+v", got)
+	}
+	b.shows("without the project's programs")
+	b.keys("ctrl+]", "t")
+	b.shows("You said that its programs must not run")
+	b.later(answer.Pause)
+	b.keys("2", "enter")
+	if got, _ := session.Trusted(b.dir); got.Limited || len(got.Files) != 1 {
+		t.Fatalf("%+v", got)
+	}
+	b.hides("without the project's programs")
+	if left, _ := b.newFiles(b.dir)(); len(left) > 0 {
+		t.Errorf("asked about again: %+v", left)
 	}
 }

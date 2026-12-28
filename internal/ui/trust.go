@@ -24,6 +24,8 @@ import (
 const (
 	yesAll     = "yes"
 	yesLimited = "limited"
+
+	withoutPrograms = "Without its programs, Claude and ChatGPT also don't read its CLAUDE.md and AGENTS.md."
 )
 
 // newFiles looks for those in a folder that the person has not agreed to as they
@@ -39,9 +41,13 @@ func (a *App) newFiles(dir string) func() ([]toolfiles.File, error) {
 			err = nil
 		}
 		return slices.DeleteFunc(list, func(f toolfiles.File) bool {
-			return slices.ContainsFunc(namesOf(dir, f), func(name string) bool { return t.Agreed(name, f.Hash) })
+			return agreed(t, dir, f)
 		}), err
 	}
+}
+
+func agreed(t session.Trust, dir string, f toolfiles.File) bool {
+	return slices.ContainsFunc(namesOf(dir, f), func(name string) bool { return t.Agreed(name, f.Hash) })
 }
 
 // namesOf are the names that a file is agreed to with. One above the folder is
@@ -70,8 +76,8 @@ func (a *App) enter() tea.Cmd {
 		d.title = "Do you still trust this folder?"
 		d.body = a.para(config.Short(a.dir), "", "The settings of its tools have changed since you said yes, or are new.")
 	}
-	d.items = []choice{{label: "No, close"}, {label: "Yes, I trust it", value: yesAll}, {label: "Yes, but don't run its programs", value: yesLimited}}
-	d.body = a.both(d.body, a.whatRuns(list, err))
+	d.items = []choice{{label: "No, close"}, {label: "Yes, I trust it", value: yesAll, read: true}, {label: "Yes, but don't run its programs", value: yesLimited, read: true}}
+	d.body = a.both(d.body, a.whatRuns(list, err), a.para("", withoutPrograms))
 	d.pick = func(c choice) tea.Cmd {
 		if c.value == "" {
 			return tea.Quit
@@ -83,8 +89,56 @@ func (a *App) enter() tea.Cmd {
 	return nil
 }
 
+// decideAgain lets the person change what they said about the folder.
+func (a *App) decideAgain() tea.Cmd {
+	d := &dialog{title: "Do you trust this folder?", body: a.para("Looking at the settings of its tools…"), late: true}
+	a.open(d)
+	dir := a.dir
+	return func() tea.Msg {
+		list, err := toolfiles.Look(dir)
+		return decideMsg{d, list, err}
+	}
+}
+
+// decideMsg brings what is in the folder now.
+type decideMsg struct {
+	d    *dialog
+	list []toolfiles.File
+	err  error
+}
+
+func (a *App) onDecide(m decideMsg) {
+	now := "You said yes, so the tools go by this project's own settings."
+	if a.trust.Limited {
+		now = "You said that its programs must not run, so the tools leave out this project's own settings."
+	}
+	const about = "The agents start again and keep their conversations. What one is doing now is stopped."
+	a.found(m.d, dialog{
+		body: a.both(a.para(config.Short(a.dir), "", now), a.whatRuns(m.list, m.err), a.para("", withoutPrograms)),
+		items: []choice{{label: "Leave it as it is"}, {label: "Yes, I trust it", about: about, value: yesAll, read: true},
+			{label: "Yes, but don't run its programs", about: about, value: yesLimited, read: true}},
+		pick: func(c choice) tea.Cmd {
+			if c.value == "" {
+				return nil
+			}
+			cmds := []tea.Cmd{a.agree(c.value == yesLimited, a.dir, m.list, m.err)}
+			for _, p := range a.panes {
+				if p.tile != nil || p.sess != nil || p.state == ended {
+					cmds = append(cmds, a.restart(p))
+				}
+			}
+			return tea.Batch(cmds...)
+		},
+	})
+}
+
 // agree takes in the person's yes, for this window and for later ones.
 func (a *App) agree(limited bool, in string, list []toolfiles.File, err error) tea.Cmd {
+	return a.errands.do(a.agreeTo(limited, in, list, err))
+}
+
+// agreeTo does the same, but leaves writing it down to the caller.
+func (a *App) agreeTo(limited bool, in string, list []toolfiles.File, err error) func() tea.Msg {
 	a.partly = a.partly || err != nil // the person heard that something is missing
 	if a.trust.Limited != limited {
 		a.trust.Files = nil
@@ -98,12 +152,12 @@ func (a *App) agree(limited bool, in string, list []toolfiles.File, err error) t
 		}
 	}
 	dir, t := a.dir, a.trust
-	return a.errands.do(func() tea.Msg {
+	return func() tea.Msg {
 		if err := session.Remember(dir, t); err != nil {
 			return flashMsg("Your answer could not be remembered: " + err.Error())
 		}
 		return nil
-	})
+	}
 }
 
 // whatRuns says what the files make the tools do.
@@ -123,7 +177,7 @@ func (a *App) whatRuns(list []toolfiles.File, err error) func(w int) []canvas.Li
 	if err != nil {
 		parts = append(parts, a.para("", "Not all of these files could be looked at, so there can be more: "+err.Error()))
 	}
-	return a.both(append(parts, a.para("", "Without its programs, Claude and ChatGPT also don't read its CLAUDE.md and AGENTS.md."))...)
+	return a.both(parts...)
 }
 
 // both puts texts below each other.
@@ -153,7 +207,7 @@ func (a *App) mayStart(p *pane) bool {
 	}
 	p.state = waiting
 	a.askAgain(p, list, err, func() tea.Cmd { return a.start(p) }, func() {
-		a.notStarted(p, "The settings of the tools in its folder have changed, and you didn't agree to them.")
+		a.notStarted(p, "The settings of the tools in its folder have changed, or are new. It starts once you say yes to them.")
 	})
 	return false
 }
@@ -171,10 +225,28 @@ func there(dir, name string) bool {
 // wait for the answer.
 type again struct {
 	d    *dialog
-	list []toolfiles.File
+	list []toolfiles.File // what the box shows
 	err  error
 	yes  []func() tea.Cmd
 	no   []func()
+	over bool // it has an answer
+}
+
+func (q *again) open() bool { return q != nil && !q.over }
+
+// refuse takes such a question as a no.
+func (a *App) refuse() {
+	q := a.changed
+	if q == nil {
+		return
+	}
+	a.changed, q.over = nil, true
+	if a.dialog == q.d {
+		a.dialog = nil
+	}
+	for _, f := range q.no {
+		f()
+	}
 }
 
 // askAgain asks the person about such files. When another dialog is open it is
@@ -184,21 +256,15 @@ func (a *App) askAgain(p *pane, list []toolfiles.File, err error, yes func() tea
 	switch {
 	case a.dialog == nil:
 		q = &again{d: &dialog{title: "The settings of the tools have changed", late: true, from: a.clock().Add(answer.Pause)}}
-		q.d.items = []choice{{label: "Not now"}, {label: "Yes, use them", value: yesAll}}
-		refuse := func() {
-			a.changed = nil
-			for _, f := range q.no {
-				f()
-			}
-		}
-		q.d.cancel = func() tea.Cmd { refuse(); return nil }
+		q.d.items = []choice{{label: "Not now"}, {label: "Yes, use them", value: yesAll, read: true}}
+		q.d.cancel = func() tea.Cmd { a.refuse(); return nil }
 		q.d.pick = func(c choice) tea.Cmd {
 			if c.value == "" {
-				refuse()
+				a.refuse()
 				return nil
 			}
-			a.changed = nil
-			cmds := []tea.Cmd{a.agree(false, p.dir, q.list, q.err)}
+			a.changed, q.over = nil, true
+			var cmds []tea.Cmd
 			for _, f := range q.yes {
 				cmds = append(cmds, f())
 			}
@@ -210,14 +276,22 @@ func (a *App) askAgain(p *pane, list []toolfiles.File, err error, yes func() tea
 		no()
 		return
 	}
+	a.tell(p, true, "needs you", "The settings of its tools have changed")
+	p.decides, q.no = q, append(q.no, no)
+	q.yes = append(q.yes, func() tea.Cmd { return tea.Batch(a.agree(false, p.dir, list, err), yes()) })
+	was := len(q.list)
 	for _, f := range list {
 		if !slices.ContainsFunc(q.list, func(x toolfiles.File) bool { return x.Name == f.Name && x.Hash == f.Hash }) {
 			q.list = append(q.list, f)
 		}
 	}
+	if len(q.list) == was && (err == nil || q.err != nil) {
+		return // the box says all of it
+	}
+	// A yes that was about to be given was one to fewer files.
+	d := q.d
+	d.laidW, d.gate, d.sel, d.typed, d.sentence, d.from = 0, answer.Gate{}, 0, 0, false, a.clock().Add(answer.Pause)
 	q.err = cmp.Or(q.err, err)
-	q.yes, q.no = append(q.yes, yes), append(q.no, no)
-	q.d.laidW = 0
 	q.d.body = a.both(a.para("These files are new since you said yes to this folder, or are not what they were. An agent can have written them."), a.whatRuns(q.list, q.err))
 }
 
@@ -243,23 +317,29 @@ func (a *App) unseen(p *pane, m message, now *giving) func() tea.Msg {
 	}
 }
 
-func (a *App) onChanged(c changedMsg) {
+func (a *App) onChanged(c changedMsg) tea.Cmd {
 	p := c.p
 	back := func() {
 		p.say(p.Name + " did not get your message, because the settings of the tools in its folder have changed. Send it again to see them.")
 		a.takeBack(notGivenMsg{p: p, now: c.now, m: c.m})
 	}
+	// Another agent can have asked about the same files meanwhile.
+	c.list = slices.DeleteFunc(c.list, func(f toolfiles.File) bool { return agreed(a.trust, p.dir, f) })
+	if len(c.list) == 0 && (c.err == nil || a.partly) && !c.now.stopped() && p.gen == c.gen && p.sess != nil {
+		return a.deliver(p, c.m)
+	}
 	if c.now.stopped() || p.gen != c.gen || p.sess == nil {
-		a.onNotGiven(notGivenMsg{p: p, now: c.now, m: c.m})
-		return
+		return a.onNotGiven(notGivenMsg{p: p, now: c.now, m: c.m})
 	}
 	a.askAgain(p, c.list, c.err, func() tea.Cmd {
 		if p.gen != c.gen || p.sess == nil {
-			back()
+			p.say(p.Name + " did not get your message, because it has started again.")
+			a.takeBack(notGivenMsg{p: p, now: c.now, m: c.m})
 			return nil
 		}
 		return a.deliver(p, c.m)
 	}, back)
+	return nil
 }
 
 // agreedMsg says that files that set up the tools have come into a folder with
@@ -301,7 +381,7 @@ func comeWith(yes []string, root, dir string, look func() ([]toolfiles.File, err
 		}
 	}
 	return slices.DeleteFunc(list, func(f toolfiles.File) bool {
-		return !came[f.Name] && (len(f.Says) > 0 || !named[f.Name])
+		return !came[f.Name] && (len(f.Says) > 0 || !named[f.Name] && !named[path.Join(path.Dir(f.Name), toolfiles.AllGo)])
 	})
 }
 

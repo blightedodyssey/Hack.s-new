@@ -114,6 +114,42 @@ func TestScriptsWithoutAName(t *testing.T) {
 	}
 }
 
+// What a command only reads or fills is not run, and changes all the time.
+func TestDataIsNoScript(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for command, want := range map[string]map[string]bool{ // the files, and whether they count
+		"mcp-server-sqlite --db-path ./data.db":   {"data.db": false},
+		"server-memory ./memory.json":             {"memory.json": false},
+		"npx prettier --write .":                  {"package.json": false, "Makefile": false},
+		"server-filesystem ./src":                 {"src/main.go": false, "src/index.js": false},
+		"date >> audit; ./check < list":           {"audit": false, "check": true},
+		"go run ./src":                            {"src/main.go": true, "src/list.csv": false},
+		"bash .claude/hooks/check":                {".claude/hooks/check": true},
+		"bash .claude/tool":                       {".claude/tool": true, ".claude/other": false},
+		"npx tool --config ./tool.yml --in x.yml": {"tool.yml": true, "x.yml": false},
+		"node .": {"index.js": true, "package.json": true, "main.go": false},
+	} {
+		dir := t.TempDir()
+		put(t, filepath.Join(dir, ".claude/settings.json"), `{"apiKeyHelper":"`+command+`"}`)
+		put(t, filepath.Join(dir, ".claude/other"), "x")
+		for name := range want {
+			text := "x: 1"
+			if strings.HasSuffix(name, ".json") {
+				text = `{"x":1}`
+			} else if name == "tool.yml" {
+				text = "command: ./go.sh"
+			}
+			put(t, filepath.Join(dir, name), text)
+		}
+		got := look(t, dir)
+		for name, counts := range want {
+			if _, ok := got[name]; ok != counts {
+				t.Errorf("%s: %s counts: %v", command, name, ok)
+			}
+		}
+	}
+}
+
 func put(t *testing.T, file, text string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
