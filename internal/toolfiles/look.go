@@ -200,7 +200,7 @@ func (l *looker) add(name string) {
 		l.fail(err)
 	case fi.IsDir():
 		real, err := filepath.EvalSymlinks(at)
-		if err != nil || strings.HasSuffix(real, "/.claude/worktrees") {
+		if err != nil || name == root(name)+"/worktrees" && strings.HasSuffix(real, "/.claude/worktrees") {
 			return // whole copies of the project, where Claude Code starts nothing
 		}
 		// A link to a folder above would go round for ever.

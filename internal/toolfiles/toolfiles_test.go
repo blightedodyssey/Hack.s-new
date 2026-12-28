@@ -179,6 +179,8 @@ func TestLookFindsAll(t *testing.T) {
 		"settings of the first":             {map[string]string{"first/.claude/settings.local.json": evil, "first/.claude/settings.json": evil, "copy/.git": "gitdir: " + root + "/settings of the first/p/first/.git/worktrees/copy\n"}, "copy", []string{"../first/.claude/settings.local.json"}},
 		"skills from above":                 {map[string]string{".claude/skills/a/SKILL.md": helper}, "sub", []string{"../.claude/skills/a/SKILL.md"}},
 		"copies by another name":            {map[string]string{".claude/worktrees/a/.claude/settings.json": evil, ".claude/worktrees/x.sh": "x", ".agents": "-> .claude"}, "", nil},
+		"settings among them":               {map[string]string{".claude/worktrees/config.toml": "[mcp_servers.a]\ncommand='x'", ".codex": "-> .claude/worktrees"}, "", []string{".codex/config.toml"}},
+		"skills among them":                 {map[string]string{".claude/worktrees/a/SKILL.md": helper, ".claude/skills": "-> worktrees"}, "", []string{".claude/skills/a/SKILL.md"}},
 		"what the person starts":            {map[string]string{".vscode/launch.json": `{"configurations":[{"program":"${workspaceFolder}/app.py"}]}`, ".vscode/tasks.json": `{"tasks":[{"command":"python main.py"}]}`, "app.py": "x", "main.py": "x"}, "", []string{".vscode/launch.json", ".vscode/tasks.json"}},
 		"what starts by itself":             {map[string]string{".vscode/tasks.json": `{"tasks":[{"command":"python main.py","runOptions":{"runOn":"folderOpen"}}]}`, "main.py": "x"}, "", []string{".vscode/tasks.json", "main.py"}},
 		"a space after ---":                 {map[string]string{".claude/skills/a/SKILL.md": strings.Replace(helper, "---", "--- ", 1)}, "", []string{".claude/skills/a/SKILL.md"}},
@@ -194,11 +196,11 @@ func TestLookFindsAll(t *testing.T) {
 		}
 		for file, text := range c.files {
 			if to, ok := strings.CutPrefix(text, "-> "); ok {
-				if err := os.Symlink(to, filepath.Join(p, file)); err != nil && !os.IsNotExist(err) {
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(p, file)), 0o755); err != nil {
 					t.Fatal(err)
-				} else if err != nil {
-					put(t, filepath.Join(p, "x"), "")
-					_ = os.Symlink(to, filepath.Join(p, file))
+				}
+				if err := os.Symlink(to, filepath.Join(p, file)); err != nil {
+					t.Fatal(err)
 				}
 				continue
 			}
