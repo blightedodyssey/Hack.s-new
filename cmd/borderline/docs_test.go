@@ -80,7 +80,14 @@ func TestTheWayToRemoveItNamesAllFiles(t *testing.T) {
 	if len(files) < 10 {
 		t.Fatalf("settings.md names only %q", files)
 	}
+	// The copies have a step of their own, which only works when no work is left in them.
+	if !strings.Contains(step, "\n4. Run `rmdir ~/.local/share/borderline/worktrees`. ") {
+		t.Error("live-test.md does not say to delete the folder of the copies only when it is empty")
+	}
 	for _, f := range files {
+		if f[2] == "worktrees" {
+			continue
+		}
 		if !regexp.MustCompile("(?m)^ *- in `" + f[1] + "`:.*`" + regexp.QuoteMeta(f[2]) + "`").MatchString(step) {
 			t.Errorf("live-test.md does not say to delete %s in %s", f[2], f[1])
 		}
