@@ -17,13 +17,15 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 )
 
 // Session is a running Claude Code conversation.
 type Session struct {
 	p       *provider.Pipe
 	o       provider.Options
-	closing chan struct{} // closed when the session ends
+	skills  toolfiles.Skills // that there were when it was started
+	closing chan struct{}    // closed when the session ends
 	close   sync.Once
 	checked chan struct{} // closed when "claude auth status" has gone
 	later   func(func())  // runs something in a moment
@@ -132,6 +134,7 @@ func Start(o provider.Options) (*Session, error) {
 	if o.Mode == provider.Auto {
 		s.first = provider.Auto
 	}
+	s.skills = skillsOf(o)
 	p, err := provider.StartPipe(o, Args(o, s.id))
 	if err != nil {
 		return nil, err
