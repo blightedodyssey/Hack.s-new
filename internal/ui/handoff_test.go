@@ -616,6 +616,9 @@ func TestTheLinesOfToolFiles(t *testing.T) {
 				settings()
 				b.write("go on")
 				b.keys("enter")
+				b.shows("The settings of the tools have changed", "runs at Stop")
+				b.later(answer.Pause)
+				b.keys("2", "enter")
 			}
 			b.shows("Claude's work changes what a tool runs", "new file: run.sh", "+the first")
 			b.hides("something else")
@@ -699,6 +702,8 @@ func TestTwoMessagesWithWork(t *testing.T) {
 			t.Fatal(err)
 		}
 		b.put(to.tree.Path, ".claude/settings.json", runsIt)
+		list, err := b.newFiles(to.dir)()
+		b.run(b.alsoAgree(to.dir, list, err))
 		return b
 	}
 	// said checks which messages went out, and with whose work.

@@ -3319,7 +3319,7 @@ func TestTrustIsAnErrand(t *testing.T) {
 		remember = b.dialog.pick(yes) // could not write anything now
 		return nil
 	})
-	if b.run(remember); err != nil || !session.Trusted(b.dir) {
+	if b.run(remember); err != nil || !trusts(b.dir) {
 		t.Error(err, "the window's own time is no time to write it down")
 	}
 	list := filepath.Join(config.DataDir(), "trusted.json")

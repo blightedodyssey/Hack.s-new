@@ -35,7 +35,7 @@ func TestSettings(t *testing.T) {
 	for want, a := range map[string][]string{
 		plan:             Args(provider.Options{}, "id"),
 		ask + "," + plan: Args(provider.Options{Servers: shared, Mode: provider.Auto}, "id"),
-		ask:              CLIArgs("", "", provider.Auto, shared),
+		ask:              CLIArgs("", "", provider.Auto, shared, false),
 	} {
 		var got []string
 		for _, x := range a {

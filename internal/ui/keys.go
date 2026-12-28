@@ -39,6 +39,7 @@ var actions = []action{
 	{"expand", "e", "Show more or less detail in the log"},
 	{"new", "n", "Start a new conversation"},
 	{"restart", "r", "Restart the tool, keeping the conversation"},
+	{"trust", "t", "Decide again if this project's own programs may run"},
 	{"wider", ">", "Make this tile larger (also right and down)"},
 	{"narrower", "<", "Make this tile smaller (also left and up)"},
 	{"even", "=", "Make all tiles the same size"},
@@ -441,6 +442,8 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 		return a.newConversation(p)
 	case "restart":
 		return a.restart(p)
+	case "trust":
+		return a.decideAgain()
 	case "wider", "narrower":
 		a.resize(act == "wider")
 	case "even":

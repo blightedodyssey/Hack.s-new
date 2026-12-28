@@ -49,11 +49,15 @@ type App struct {
 	keys  map[string]string // key name to action
 
 	dir   string
-	panes []*pane
-	share []float64 // of the space, for each tile
-	focus int
-	zoom  bool
-	all   bool // the prompt goes to every agent
+	trust session.Trust // what the person said about dir
+	// heard is what could not be looked at when they said yes all the same.
+	heard   []string
+	changed *again // the open question about files that set up the tools
+	panes   []*pane
+	share   []float64 // of the space, for each tile
+	focus   int
+	zoom    bool
+	all     bool // the prompt goes to every agent
 
 	leader  bool
 	edit    editor
@@ -205,34 +209,6 @@ func (a *App) Init() tea.Cmd {
 		cmds = append(cmds, a.enter())
 	}
 	return tea.Batch(cmds...)
-}
-
-// enter opens the folder, after asking if it is trusted.
-func (a *App) enter() tea.Cmd {
-	if session.Trusted(a.dir) {
-		return a.begin()
-	}
-	a.open(&dialog{
-		title: "Do you trust this folder?",
-		body: a.para(config.Short(a.dir), "",
-			"Agents read the files here, and a project's own settings can make them run programs. Only say yes to projects you know."),
-		items: []choice{{label: "No, close"}, {label: "Yes, I trust it", value: "yes"}},
-		pick: func(c choice) tea.Cmd {
-			if c.value == "" {
-				return tea.Quit
-			}
-			dir := a.dir
-			remember := a.errands.do(func() tea.Msg {
-				if err := session.Trust(dir); err != nil {
-					return flashMsg("Your answer could not be remembered: " + err.Error())
-				}
-				return nil
-			})
-			return tea.Batch(remember, a.begin())
-		},
-		cancel: func() tea.Cmd { return tea.Quit },
-	})
-	return nil
 }
 
 // begin starts the agents, first making each one a copy of the project.
@@ -514,6 +490,12 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.update(m.then)
 	case notGivenMsg:
 		return a.onNotGiven(m)
+	case changedMsg:
+		return a.onChanged(m)
+	case decideMsg:
+		a.onDecide(m)
+	case agreedMsg:
+		return a.onAgreed(m)
 	case refusedMsg:
 		a.onRefused(m)
 	case changesMsg:

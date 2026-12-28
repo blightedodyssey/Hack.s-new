@@ -23,6 +23,8 @@ type CLI struct {
 	// Servers are the shared MCP servers that are on in this project. An
 	// agent that can't take them at its start has Shared instead.
 	Servers []mcp.Server
+	Dir     string // where it runs
+	Limited bool   // see provider.Options
 }
 
 // Agent describes one official tool.
@@ -89,6 +91,10 @@ type Agent struct {
 	// empty when that never happened with the real tool. A tool that has them
 	// is asked for its own version with --version.
 	Tested []string
+	// Unlimited are the files and folders of a project that the tool goes by
+	// and has no option against. With one of them there it doesn't start in a
+	// folder whose programs are not to run.
+	Unlimited []string
 	// Usage is Omarchy's name for this agent in its usage records.
 	Usage string
 }
@@ -99,7 +105,7 @@ var All = []Agent{
 		Key: "claude", Name: "Claude", Command: "claude", Usage: "claude", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(claude.Start(o)) },
 		Args: func(c CLI) []string {
-			a := claude.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers)
+			a := claude.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers, c.Limited)
 			if c.Resume == "" && c.New != "" {
 				a = append(a, "--session-id", c.New)
 			}
@@ -128,7 +134,7 @@ var All = []Agent{
 		Key: "chatgpt", Name: "ChatGPT", Command: "codex", Usage: "codex", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(codex.Start(o)) },
 		Args: func(c CLI) []string {
-			a := codex.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers)
+			a := codex.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers, c.Dir, c.Limited)
 			if c.Resume == "" && c.Used {
 				a = append([]string{"resume", "--last"}, a...)
 			}
@@ -165,6 +171,8 @@ var All = []Agent{
 		// This only writes the settings file Google documents for this, after
 		// a yes. It runs nothing.
 		Shared: antigravity.Shared,
+		// It starts the servers that such a file names at the first prompt.
+		Unlimited: []string{".agents", ".agent", ".gemini"},
 		// It then says whether it works, waits or is done. Otherwise it asks the
 		// terminal first, and Potluck never answers. "brief" leaves out what it
 		// works on.

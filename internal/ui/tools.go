@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -98,9 +99,13 @@ func toolFiles(c worktree.Change, dir, sub string) ([]toolFile, error) {
 	var out []toolFile
 	for _, p := range paths {
 		f, ok := list[p]
-		// "go run" gets a folder and takes all of its files.
-		if !ok && (runs[p] || path.Ext(p) == ".go" && runs[path.Dir(p)]) {
-			f, ok = toolFile{p, []string{"a tool runs this"}, c.Version(p)}, true
+		if !ok && (runs[p] || path.Ext(p) == ".go" && runs[path.Join(path.Dir(p), toolfiles.AllGo)]) {
+			text, err := c.Text(p)
+			if err != nil {
+				return nil, err
+			}
+			ok = toolfiles.Runs(p, text, c.IsProgram(p))
+			f = toolFile{p, []string{"a tool runs this"}, c.Version(p)}
 		}
 		if ok {
 			out = append(out, f)
@@ -127,8 +132,10 @@ func (g goal) known() ([]string, error) {
 		}
 		return true
 	}
+	// What can't be looked at is told before the next prompt. It doesn't keep an
+	// agent's work out of the folder.
 	there, err := toolfiles.Look(filepath.Join(g.dir, g.sub))
-	if err != nil {
+	if errors.Is(err, toolfiles.ErrTooMany) {
 		return nil, err
 	}
 	for _, f := range there {

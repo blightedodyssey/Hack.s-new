@@ -14,12 +14,14 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 )
 
 // Session is a running Codex conversation.
@@ -82,8 +84,25 @@ func rulesFor(m provider.Mode) rules {
 // person's own Codex config can add them to every workspace-write sandbox.
 var closed = []string{"-c", "sandbox_workspace_write.network_access=false", "-c", "sandbox_workspace_write.writable_roots=[]"}
 
+// trust tells Codex what the person said to Potluck about the folder. A folder
+// that is not trusted gets no .codex settings, and its AGENTS.md is left out too.
+// Without this, Codex in auto would write into the person's own settings that it
+// trusts the project for good. It also goes by the folders above in the same
+// repository and by the repository that a copy belongs to.
+func trust(dir string, limited bool) []string {
+	level := "trusted"
+	if limited {
+		level = "untrusted"
+	}
+	var all []string
+	for _, at := range toolfiles.Above(dir) {
+		all = append(all, quote(at)+`={trust_level="`+level+`"}`)
+	}
+	return []string{"-c", "projects={" + strings.Join(all, ",") + "}"}
+}
+
 // CLIArgs are the arguments for Codex's own screen.
-func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server) []string {
+func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server, dir string, limited bool) []string {
 	r := rulesFor(m)
 	var a []string
 	if resume != "" {
@@ -97,6 +116,7 @@ func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server) []strin
 		a = append(a, "--model", model)
 	}
 	a = append(a, servers(shared)...)
+	a = append(a, trust(dir, limited)...)
 	if resume != "" {
 		a = append(a, resume)
 	}
@@ -119,7 +139,7 @@ func newSession(o provider.Options) *Session {
 // Start runs Codex.
 func Start(o provider.Options) (*Session, error) {
 	s := newSession(o)
-	p, err := provider.StartPipe(o, slices.Concat([]string{"app-server"}, closed, servers(o.Servers)))
+	p, err := provider.StartPipe(o, slices.Concat([]string{"app-server"}, closed, servers(o.Servers), trust(o.Dir, o.Limited)))
 	if err != nil {
 		return nil, err
 	}

@@ -78,6 +78,7 @@ While you are in another window, a notification says that an agent is done, need
 | `new` | `n` | Start a new conversation |
 | `restart` | `r` | Restart the tool, keeping the conversation |
 | `fresh` | `u` | Give this agent a fresh copy of your folder |
+| `trust` | `t` | Decide again if this project's own programs may run |
 | `wider` | `>` | Make this tile larger. Right and down do the same |
 | `narrower` | `<` | Make this tile smaller. Left and up do the same |
 | `even` | `=` | Make all tiles the same size |
@@ -102,6 +103,28 @@ A click, a paste or going to another window takes the leader back, and the next 
 The agent gets what you typed or pasted, also tabs and joined emoji. Only escape sequences and control characters are taken out. In the prompt a tab is four spaces wide, and a hidden character shows as a code such as `\u202e`.
 
 In a tool's own CLI, all keys but the leader go to the tool, also Ctrl+C. In a window that is too small to show a tile, keys, pastes and clicks do nothing, and the window says so. Only pressing Ctrl+C twice still quits.
+
+## The question about a folder
+
+A project can bring files that make a tool run something by itself: hooks, servers, helpers, and scripts that these name. The first time you open a folder, Potluck shows what is in them and asks:
+
+| Answer | What it means |
+|---|---|
+| No, close | Nothing starts |
+| Yes, I trust it | The agents start, and the tools go by those files |
+| Yes, but don't run its programs | The agents start without those files. Claude then doesn't read the project's `CLAUDE.md`, its skills and its helpers, and ChatGPT doesn't read its `AGENTS.md`. Antigravity has no option for this, so it doesn't start in a project with files for it (`.agents`, `.agent` or `.gemini`) |
+
+When such a file is new or has changed, Potluck asks again: when you open the folder, before a tool starts, and before an agent gets your next message. Until you say yes, your message stays in the prompt.
+
+What you say yes to when you put an agent's work into your folder, or hand it to another agent, isn't asked about a second time. A file that was put together with what the folder already had is, because you haven't seen it like that.
+
+- It looks at `.claude`, `.mcp.json`, `.codex`, `.agents`, `.agent`, `.gemini`, `.vscode`, `.envrc` and `.husky`, in the folder and above it up to the top of the repository. `.mcp.json` counts in every folder above, because Claude Code takes it from there. Without a repository so do the helpers, commands and skills in `.claude`, and in an agent's copy Claude Code also takes these and `settings.local.json` from the project itself.
+- It follows a command to the scripts that it names, but not from one script to the next. What a command only reads or fills, such as a database or a log, doesn't count. Nor does a program that you start yourself from `.vscode`.
+- What it can't look at, it tells you once in each window.
+- A file that comes while an agent works is only seen before your next message.
+- In a tool's own CLI, Potluck only looks before the tool starts.
+- To answer differently, press `Ctrl+]` `t`. The agents then start again and keep their conversations.
+- When the project's programs don't run, each tile says so at the bottom, if there is room.
 
 ## What a tile shows
 
@@ -155,7 +178,7 @@ Potluck has questions of its own, such as whether to put changes into your folde
 | `~/.local/share/potluck/sessions` | Saved sessions, readable only by you. They hold your conversations. To forget one, run `potluck clean` for its copies, and then delete its file. `potluck sessions` shows its name. If Potluck can't read a file, `potluck clean` leaves its copies alone until you delete the file. The official tools keep their own records of the same conversations |
 | `~/.local/share/potluck/worktrees` | The agents' copies of your projects |
 | `~/.local/share/potluck/sessions/ID.lock` | How Potluck notices that a window has the session open. The file stays when the window closes, so finding it says nothing. Don't delete it while Potluck runs. `potluck sessions` shows what is open |
-| `~/.local/share/potluck/trusted.json` | Folders you said you trust |
+| `~/.local/share/potluck/trusted.json` | Folders you said you trust, and which files that set up the tools you agreed to there |
 | Branches `potluck/…` in your repository | One for each copy. If you have a branch called `potluck`, they are `potluck-copy/…` |
 | `refs/potluck/base/…` in your repository | Protects the starting point of each copy, and your files as they were before each time you put changes into your folder. `potluck clean` removes it with the copy |
 | `refs/potluck/had/…` in your repository | The files of each copy when it was made and whenever its work was handed over or kept. Goes with the copy |

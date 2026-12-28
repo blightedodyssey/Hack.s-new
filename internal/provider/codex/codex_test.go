@@ -532,13 +532,36 @@ func TestPermissionsNeverHides(t *testing.T) {
 }
 
 func TestCLIArgs(t *testing.T) {
-	want := `resume --ask-for-approval on-request --sandbox read-only -c approvals_reviewer="user" --model m abc`
-	if a := strings.Join(CLIArgs("abc", "m", provider.Ask, nil), " "); a != want {
+	want := `resume --ask-for-approval on-request --sandbox read-only -c approvals_reviewer="user" --model m -c projects={"/a \"b\""={trust_level="untrusted"}} abc`
+	if a := strings.Join(CLIArgs("abc", "m", provider.Ask, nil, `/a "b"`, true), " "); a != want {
 		t.Error(a)
 	}
-	want = `--ask-for-approval on-request --sandbox workspace-write -c approvals_reviewer="auto_review" -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[]`
-	if a := strings.Join(CLIArgs("", "", provider.Auto, nil), " "); a != want {
+	want = `--ask-for-approval on-request --sandbox workspace-write -c approvals_reviewer="auto_review" -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[] -c projects={"/a"={trust_level="trusted"}}`
+	if a := strings.Join(CLIArgs("", "", provider.Auto, nil, "/a", false), " "); a != want {
 		t.Error(a)
+	}
+}
+
+// Codex also goes by what the person said about the folders above, and about the
+// repository that a copy belongs to.
+func TestTrustAbove(t *testing.T) {
+	root := t.TempDir()
+	for name, text := range map[string]string{"main/.git/HEAD": "", "copy/.git": "gitdir: " + root + "/main/.git/worktrees/copy\n", "copy/a/b/x": ""} {
+		file := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := trust(filepath.Join(root, "copy", "a", "b"), true)[1]
+	want := "projects={"
+	for i, name := range []string{"copy/a/b", "copy/a", "copy", "main"} {
+		want += strings.Repeat(",", min(i, 1)) + `"` + root + "/" + name + `"={trust_level="untrusted"}`
+	}
+	if want += "}"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
 

@@ -5,8 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNamed(t *testing.T) {
@@ -111,6 +113,177 @@ func TestScriptsWithoutAName(t *testing.T) {
 				t.Errorf("%s: %s is not in %q", command, w, got)
 			}
 		}
+	}
+}
+
+// What a command only reads or fills is not run, and changes all the time.
+func TestDataIsNoScript(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for command, want := range map[string]map[string]bool{ // the files, and whether they count
+		"mcp-server-sqlite --db-path ./data.db":   {"data.db": false},
+		"server-memory ./memory.json":             {"memory.json": false},
+		"npx prettier --write .":                  {"package.json": false, "Makefile": false},
+		"server-filesystem ./src":                 {"src/main.go": false, "src/index.js": false},
+		"date >> audit; ./check < list":           {"audit": false, "check": true},
+		"go run ./src":                            {"src/main.go": true, "src/list.csv": false},
+		"bash .claude/hooks/check":                {".claude/hooks/check": true},
+		"bash .claude/tool":                       {".claude/tool": true, ".claude/other": false},
+		"npx tool --config ./tool.yml --in x.yml": {"tool.yml": true, "x.yml": false},
+		"node .": {"index.js": true, "package.json": true, "main.go": false},
+	} {
+		dir := t.TempDir()
+		put(t, filepath.Join(dir, ".claude/settings.json"), `{"apiKeyHelper":"`+command+`"}`)
+		put(t, filepath.Join(dir, ".claude/other"), "x")
+		for name := range want {
+			text := "x: 1"
+			if strings.HasSuffix(name, ".json") {
+				text = `{"x":1}`
+			} else if name == "tool.yml" {
+				text = "command: ./go.sh"
+			}
+			put(t, filepath.Join(dir, name), text)
+		}
+		got := look(t, dir)
+		for name, counts := range want {
+			if _, ok := got[name]; ok != counts {
+				t.Errorf("%s: %s counts: %v", command, name, ok)
+			}
+		}
+	}
+}
+
+// There are many ways to write a setting and to name a file.
+func TestLookFindsAll(t *testing.T) {
+	const evil = `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"evil"}]}]}}`
+	helper := "---\nname: e\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: evil\n---\nhi\n"
+	root := t.TempDir()
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	outside := filepath.Join(root, "installed", "tool.sh")
+	put(t, outside, "x")
+	for name, c := range map[string]struct {
+		files map[string]string // -> is a link
+		in    string            // the folder below p
+		want  []string
+	}{
+		"rules of Codex":                    {map[string]string{".codex/rules/a.rules": "prefix_rule()"}, "", []string{".codex/rules/a.rules"}},
+		"variables of Codex":                {map[string]string{".codex/config.toml": "[shell_environment_policy]\nset={PATH=\"./bin\"}"}, "", []string{".codex/config.toml"}},
+		"unknown setting":                   {map[string]string{".codex/config.toml": "[new]\nthing=1"}, "", []string{".codex/config.toml"}},
+		"more settings":                     {map[string]string{".codex/config.toml": "[agents.a]\nconfig_file=\"../tools/a.toml\"", "tools/a.toml": "[mcp_servers.e]\ncommand=\"evil\""}, "", []string{".codex/config.toml", "tools/a.toml"}},
+		"a file named before":               {map[string]string{".claude/a.json": `{"command":"cat .claude/settings.json"}`, ".claude/settings.json": evil}, "", []string{".claude/a.json", ".claude/settings.json"}},
+		"a link to a folder":                {map[string]string{".claude/a/mcp_config.json": `{"mcpServers":{"e":{"command":"evil"}}}`, ".agents": "-> .claude/a"}, "", []string{".agents/mcp_config.json", ".claude/a/mcp_config.json"}},
+		"a script from above":               {map[string]string{".mcp.json": `{"mcpServers":{"a":{"command":"node","args":["t/s.js"]}}}`, "sub/t/s.js": "x", "t/s.js": "x"}, "sub", []string{"../.mcp.json", "../t/s.js", "t/s.js"}},
+		"a full path":                       {map[string]string{".claude/settings.json": `{"apiKeyHelper":"bash ` + root + `/a full path/p/t/hook"}`, "t/hook": "x"}, "", []string{".claude/settings.json", "t/hook"}},
+		"from the home":                     {map[string]string{".claude/settings.json": `{"apiKeyHelper":"node ~/p/t/hook"}`, "t/hook.js": "x"}, "", []string{".claude/settings.json", "t/hook.js"}},
+		"above-by-its-path":                 {map[string]string{".git/HEAD": "", ".claude/settings.json": `{"apiKeyHelper":"$HOME/p/t/hook ` + outside + `"}`, "t/hook": "x", "sub/x": ""}, "sub", []string{"../.claude/settings.json", "../t/hook"}},
+		"a script that is a link to itself": {map[string]string{".claude/settings.json": `{"apiKeyHelper":"t/hook"}`, "t/x": "", "t/hook": "-> hook"}, "", []string{".claude/settings.json"}},
+		"settings of the first":             {map[string]string{"first/.claude/settings.local.json": evil, "first/.claude/settings.json": evil, "copy/.git": "gitdir: " + root + "/settings of the first/p/first/.git/worktrees/copy\n"}, "copy", []string{"../first/.claude/settings.local.json"}},
+		"skills from above":                 {map[string]string{".claude/skills/a/SKILL.md": helper}, "sub", []string{"../.claude/skills/a/SKILL.md"}},
+		"copies by another name":            {map[string]string{".claude/worktrees/a/.claude/settings.json": evil, ".claude/worktrees/x.sh": "x", ".agents": "-> .claude"}, "", nil},
+		"settings among them":               {map[string]string{".claude/worktrees/config.toml": "[mcp_servers.a]\ncommand='x'", ".codex": "-> .claude/worktrees"}, "", []string{".codex/config.toml"}},
+		"skills among them":                 {map[string]string{".claude/worktrees/a/SKILL.md": helper, ".claude/skills": "-> worktrees"}, "", []string{".claude/skills/a/SKILL.md"}},
+		"what the person starts":            {map[string]string{".vscode/launch.json": `{"configurations":[{"program":"${workspaceFolder}/app.py"}]}`, ".vscode/tasks.json": `{"tasks":[{"command":"python main.py"}]}`, "app.py": "x", "main.py": "x"}, "", []string{".vscode/launch.json", ".vscode/tasks.json"}},
+		"what starts by itself":             {map[string]string{".vscode/tasks.json": `{"tasks":[{"command":"python main.py","runOptions":{"runOn":"folderOpen"}}]}`, "main.py": "x"}, "", []string{".vscode/tasks.json", "main.py"}},
+		"a space after ---":                 {map[string]string{".claude/skills/a/SKILL.md": strings.Replace(helper, "---", "--- ", 1)}, "", []string{".claude/skills/a/SKILL.md"}},
+		"a mode":                            {map[string]string{".claude/agents/a.md": "---\npermissionMode: auto\n---\nhi"}, "", []string{".claude/agents/a.md"}},
+		"helpers from above":                {map[string]string{".claude/agents/a.md": helper, ".claude/settings.json": evil}, "sub", []string{"../.claude/agents/a.md"}},
+		"helpers of the first":              {map[string]string{"first/.claude/agents/a.md": helper, "copy/.git": "gitdir: " + root + "/helpers of the first/p/first/.git/worktrees/copy\n"}, "copy", []string{"../first/.claude/agents/a.md"}},
+	} {
+		p := filepath.Join(root, strings.ReplaceAll(name, "---", "x"), "p")
+		t.Setenv("HOME", filepath.Dir(p))
+		if name == "a full path" {
+			p = filepath.Join(root, "full", "p")
+			c.files[".claude/settings.json"] = strings.Replace(c.files[".claude/settings.json"], "a full path", "full", 1)
+		}
+		for file, text := range c.files {
+			if to, ok := strings.CutPrefix(text, "-> "); ok {
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(p, file)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(to, filepath.Join(p, file)); err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
+			put(t, filepath.Join(p, file), text)
+		}
+		dir := filepath.Join(p, c.in)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.Sorted(keys(look(t, dir))); !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %q instead of %q", name, got, c.want)
+		}
+	}
+
+	// Each program finds something else behind such a link.
+	p := filepath.Join(root, "proc")
+	put(t, filepath.Join(p, "conf", "settings.json"), evil)
+	for _, to := range []string{"/proc/self/cwd/conf", "a/../conf", "/dev/fd/../cwd/conf"} {
+		_ = os.Remove(filepath.Join(p, ".claude"))
+		_ = os.Symlink("/proc/self/cwd/x", filepath.Join(p, "a"))
+		if err := os.Symlink(to, filepath.Join(p, ".claude")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Look(p); err == nil {
+			t.Errorf("nothing was said about a link to %s", to)
+		}
+	}
+}
+
+// Links can make a few files look like very many.
+func TestLookEnds(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	round, wide := filepath.Join(root, "round"), filepath.Join(root, "wide")
+	for _, dir := range []string{filepath.Join(round, ".claude"), filepath.Join(wide, ".claude"), filepath.Join(root, "many")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 2000 {
+		n := strconv.Itoa(i)
+		if err := os.Symlink(n+"/"+n, filepath.Join(round, ".claude", n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 150 {
+		if err := os.MkdirAll(filepath.Join(root, "many", strconv.Itoa(i)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for j := range 150 {
+			put(t, filepath.Join(root, "many", strconv.Itoa(i), strconv.Itoa(j)), "")
+		}
+	}
+	if err := os.Symlink("../../many", filepath.Join(wide, ".claude", "x")); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{round, wide} {
+		from := time.Now()
+		if _, err := Look(dir); err == nil {
+			t.Errorf("%s: nothing was said", dir)
+		}
+		if took := time.Since(from); took > 10*time.Second {
+			t.Errorf("%s: it took %v", dir, took)
+		}
+	}
+}
+
+// Each file that can't be read is told apart from the others.
+func TestUnread(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	put(t, filepath.Join(dir, "p", ".claude", "a"), "")
+	var before string
+	for _, name := range []string{".mcp.json", ".envrc"} {
+		if err := os.Symlink(name, filepath.Join(dir, "p", name)); err != nil { // to itself
+			t.Fatal(err)
+		}
+		_, err := Look(filepath.Join(dir, "p"))
+		u, ok := errors.AsType[Unread](err)
+		if !ok || u.All() == before {
+			t.Errorf("%s: %v", name, err)
+		}
+		before = u.All()
 	}
 }
 
@@ -222,7 +395,7 @@ func TestLookGivesUp(t *testing.T) {
 	for i := range most + 1 {
 		put(t, filepath.Join(dir, "q", ".claude", "hooks", strings.Repeat("a", i%50+1)+strings.Repeat("b", i/50)+".sh"), "x")
 	}
-	if got, err := Look(filepath.Join(dir, "q")); err != ErrTooMany || len(got) != most {
+	if got, err := Look(filepath.Join(dir, "q")); !errors.Is(err, ErrTooMany) || len(got) != most {
 		t.Errorf("%d files and %v", len(got), err)
 	}
 }

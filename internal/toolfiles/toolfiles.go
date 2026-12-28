@@ -7,6 +7,7 @@
 package toolfiles
 
 import (
+	"bytes"
 	"path"
 	"regexp"
 	"slices"
@@ -47,12 +48,16 @@ func top(p string) int {
 
 // Scripts returns the files that such a file may name, relative to the top
 // folder of the project: a change to one of them changes what is started too.
-// Not all of them have to exist, because in a command every word can be a file.
-// Scripts that are only named by another script outside of the tools' folders
-// are not followed.
+// Not all of them have to exist, because in a command every word can be a file,
+// and Runs says which of those that do can be run. Scripts that are only named
+// by another script outside of the tools' folders are not followed.
 func Scripts(name string, content []byte) []string {
 	return read(name, content).scripts(name)
 }
+
+// AllGo stands for all Go files of a folder in what Scripts returns, because
+// "go run" gets a folder and takes all of them.
+const AllGo = "*.go"
 
 func (f *found) scripts(name string) []string {
 	home := "" // where the tool runs that reads this file
@@ -68,8 +73,13 @@ func (f *found) scripts(name string) []string {
 			all = append(all, p)
 		}
 	}
+	for _, v := range f.files {
+		for _, folder := range []string{"", home, path.Dir(name)} {
+			add(folder, here.ReplaceAllString(v, "."))
+		}
+	}
 	for _, c := range f.commands {
-		text := here.ReplaceAllString(c.text, ".")
+		text := writes.ReplaceAllString(here.ReplaceAllString(c.text, "."), " ")
 		for _, m := range modules.FindAllStringSubmatch(text, -1) {
 			text += " " + strings.ReplaceAll(m[1], ".", "/")
 		}
@@ -78,19 +88,21 @@ func (f *found) scripts(name string) []string {
 			folders = append(folders, path.Join(home, strings.Trim(m[1], `"'`)))
 		}
 		slices.Sort(folders)
+		list := words(text)
+		runner := slices.ContainsFunc(list, func(word string) bool { return runners[path.Base(word)] })
 		for _, folder := range slices.Compact(folders) {
-			for _, word := range words(text) {
+			for _, word := range list {
 				if c.loose && !program(word) {
 					continue
 				}
 				add(folder, word)
-				if c.loose {
+				if c.loose || !runner {
 					continue
 				}
 				for _, name := range stands[word] {
 					add(folder, name)
 				}
-				// A tool also takes a folder, and a name without its end.
+				// It also takes a folder, and a name without its end.
 				if path.Ext(word) == "" {
 					for _, end := range []string{".js", ".mjs", ".cjs", ".ts", ".py"} {
 						add(folder, word+end)
@@ -99,11 +111,55 @@ func (f *found) scripts(name string) []string {
 				for _, name := range inFolder {
 					add(folder, path.Join(word, name))
 				}
+				if slices.Contains(list, "go") {
+					add(folder, path.Join(word, AllGo))
+				}
 			}
 		}
 	}
 	slices.Sort(all)
 	return all
+}
+
+// whole are the files that are named by their full path.
+func (f *found) whole() (all []string) {
+	for _, c := range f.commands {
+		for _, w := range words(c.text) {
+			if !c.loose || program(w) {
+				all = append(all, w)
+			}
+		}
+	}
+	return slices.DeleteFunc(append(all, f.files...), func(s string) bool { return !path.IsAbs(s) })
+}
+
+// change does something with every text that can name a file.
+func (f *found) change(do func(string) string) {
+	for i, c := range f.commands {
+		f.commands[i].text, f.commands[i].dir = do(c.text), do(c.dir)
+	}
+	for i, name := range f.files {
+		f.files[i] = do(name)
+	}
+}
+
+// Runs reports whether a file that a command names can be a program, or can name
+// one itself. The rest is data, such as the database of a server. That changes
+// all the time, and a question about each change of it would soon be answered
+// without a look.
+func Runs(name string, content []byte, exec bool) bool {
+	if exec || bytes.HasPrefix(content, []byte("#!")) {
+		return true
+	}
+	base := strings.ToLower(path.Base(name))
+	switch path.Ext(base) {
+	case ".db", ".db3", ".sqlite", ".sqlite3", ".log", ".out", ".txt", ".md", ".csv", ".tsv", ".jsonl", ".ndjson",
+		".pid", ".lock", ".html", ".css", ".svg", ".png", ".jpg":
+		return false
+	case ".json", ".jsonc", ".toml", ".yaml", ".yml":
+		return base == "package.json" || strings.HasPrefix(base, "deno.") || len(read(name, content).commands) > 0 || top(name) >= 0
+	}
+	return true
 }
 
 const folder = `(?:\$\{?(?:CLAUDE_PROJECT_DIR|workspaceFolder|PWD)(?::-[^}]*)?\}?|\$\(pwd\)|\$\(git rev-parse --show-toplevel\))`
@@ -115,7 +171,9 @@ var (
 	moves = regexp.MustCompile(`\b(?:cd|pushd)\s+("[^"]+"|'[^']+'|[^\s;&|]+)`)
 	// modules are how Python names a file in a folder.
 	modules = regexp.MustCompile(`\s-m\s+([\w.]+)`)
-	quoted  = regexp.MustCompile(`"([^"]+)"|'([^']+)'`)
+	// writes are the files that a command only fills.
+	writes = regexp.MustCompile(`>+\s*(?:"[^"]+"|'[^']+'|[^\s;&|()]+)`)
+	quoted = regexp.MustCompile(`"([^"]+)"|'([^']+)'`)
 )
 
 var (
@@ -124,6 +182,11 @@ var (
 	stands = map[string][]string{
 		"make": makefiles, "gmake": makefiles, "just": {"justfile", "Justfile", ".justfile"},
 		"npm": {"package.json"}, "pnpm": {"package.json"}, "yarn": {"package.json"}, "bun": {"package.json"}, "deno": {"deno.json", "deno.jsonc"},
+	}
+	// runners take a folder, or a file without its end.
+	runners = map[string]bool{
+		"node": true, "bun": true, "deno": true, "tsx": true, "ts-node": true, "npm": true, "pnpm": true, "yarn": true,
+		"python": true, "python3": true, "uv": true, "go": true, "make": true, "gmake": true, "just": true,
 	}
 	// inFolder are the files that stand for the folder they are in.
 	inFolder = append([]string{"__main__.py", "__init__.py", "package.json", "index.js", "index.mjs", "index.cjs", "index.ts"}, makefiles...)

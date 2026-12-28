@@ -47,8 +47,9 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - One goroutine owns all state in `ui` (Bubble Tea's). Starting and ending tools, git, and everything said to a tool run in commands and report back with a message. Sessions are saved in the background, less often the longer that takes.
 - What uses git goes through `errands`. Quitting waits for those, because git leaves files behind when it is stopped.
 - Small files are read right there: the trusted folders, the list of shared MCP servers, and the saved sessions and project folders for "Which project?".
+- The files that set up a tool are found by `toolfiles.Look`, and `internal/ui/trust.go` compares them with what the person agreed to: when the folder opens, before a tool starts and before a prompt goes out. Files that come during a turn are only seen at the next prompt.
 - An agent never starts in the person's folder by Enter alone. `hold` keeps it back, and asks in a box.
-- `giving` is a message whose files are still being put into the agent's copy. A stop that comes first wins, and the message goes back to the prompt.
+- `giving` is a message on its way to an agent, while the settings of its tools are looked at and handed-over files are put into the agent's copy. A stop that comes first wins, and the message goes back to the prompt.
 - Every start of a tool raises `pane.gen`. Messages carry it, so whatever a stopped tool still says is ignored.
 - Events are collected for 25 ms before a redraw. A clock only ticks while something moves, and the usage records are read once a minute, so an idle window uses next to no CPU.
 
@@ -117,7 +118,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - What Claude Code does with a skill by itself is only known from trying. `TestRealSkillsThatRunCommands` and `TestRealSkillsThatReadFiles` try many forms with the real tool, used by Claude and typed by the person, and fail for one that would be shared.
 - Claude Code and Codex get the shared servers as options, each time a tile starts: `--mcp-config` and `-c mcp_servers.…`. So nothing is left behind in their settings, and one project can have other servers than the next.
 - Codex can read the documents of a server without a question, as soon as any server is on. No setting of Codex 0.180.0 changes that. Claude Code does the same unless it is told to ask, which Potluck does with `--settings`.
-- `mcp.Change`, `skills.Apply` and `session.Trust` hold a lock while they read, change and write a list, because several windows and commands can do so at once (`config.Locked`). They give up after 10 seconds, so one that hangs does not stop the others.
+- `mcp.Change`, `skills.Apply` and `session.Remember` hold a lock while they read, change and write a list, because several windows and commands can do so at once (`config.Locked`). They give up after 10 seconds, so one that hangs does not stop the others.
 - There is no service in between that all agents would use. It would save memory when several heavy servers are on, but no context, and one fault in it would stop all three. It would also show the agents, and the approvals, its own tools instead of the real ones.
 
 ## Tests

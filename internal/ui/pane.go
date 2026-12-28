@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"maps"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -87,7 +88,8 @@ type pane struct {
 	unsent   []string // messages that went back to the person, who can't see them now
 	asks     []*ask
 	gift     *gift           // work handed over, sent with the next prompt
-	giving   *giving         // a message whose handed-over files are still being placed
+	giving   *giving         // a message on its way to the agent
+	decides  *again          // the question that it waits for, see askAgain
 	coming   *coming         // a start the window has not heard of yet
 	ending   chan struct{}   // closed once all that ran here before has ended
 	behind   []provider.Task // what the tool goes on with although no turn runs
@@ -127,7 +129,7 @@ func (p *pane) usable() bool {
 
 // needsYou reports whether the agent waits for the person.
 func (p *pane) needsYou() bool {
-	return len(p.asks) > 0 || p.bell || p.report.State == term.Blocked
+	return len(p.asks) > 0 || p.bell || p.report.State == term.Blocked || p.decides.open()
 }
 
 // atWork reports whether the agent says that it is in a turn.
@@ -172,6 +174,9 @@ func (a *App) start(p *pane) tea.Cmd {
 		p.state = missing
 		return nil
 	}
+	if !a.mayStart(p) {
+		return nil
+	}
 	shared := a.shared(p)
 	if p.cli {
 		return a.startCLI(p, shared)
@@ -180,7 +185,7 @@ func (a *App) start(p *pane) tea.Cmd {
 	p.wasReady = false
 	o := provider.Options{
 		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
-		Servers: shared,
+		Servers: shared, Limited: a.trust.Limited,
 	}
 	gen, begin, c := p.gen, p.Start, &coming{}
 	p.coming = c
@@ -247,7 +252,7 @@ func (a *App) startCLI(p *pane, shared []mcp.Server) tea.Cmd {
 	if p.newID && !p.used {
 		p.id = "" // nothing was ever said in it
 	}
-	c := agents.CLI{Resume: p.id, Model: p.want, Mode: p.mode, Used: p.used, Servers: shared}
+	c := agents.CLI{Resume: p.id, Model: p.want, Mode: p.mode, Used: p.used, Servers: shared, Dir: p.dir, Limited: a.trust.Limited}
 	p.newID = false
 	if p.id == "" && p.NewID != nil {
 		p.id, p.newID = p.NewID(), true
@@ -774,25 +779,41 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 	p.dropStopped()
 	p.begin()
 	a.save()
+	return a.deliver(p, m)
+}
+
+// deliver brings the prompt to the agent, unless the settings of its tools have
+// changed. Then the person decides first.
+func (a *App) deliver(p *pane, m message) tea.Cmd {
 	s, g := p.sess, m.gift
+	now := &giving{}
+	p.giving = now
+	unseen, look, dir := a.unseen(p, m, now), a.newFiles(p.dir), p.dir
 	if g == nil {
-		return func() tea.Msg {
+		return a.errands.do(func() tea.Msg {
+			if msg := unseen(); msg != nil {
+				return msg
+			}
+			if !now.finish() {
+				return notGivenMsg{p, now, m, false, nil}
+			}
 			if err := s.Send(m.text, ""); err != nil {
 				return noteMsg{p, "This was not sent: " + err.Error(), true}
 			}
 			return nil
-		}
+		})
 	}
 	var to *worktree.Tree
 	if p.tree != nil && !g.change.Empty() {
 		t := *p.tree
 		to = &t
 	}
-	now := &giving{}
-	p.giving = now
 	return a.bring(p, to, func() tea.Msg {
 		if now.stopped() {
 			return notGivenMsg{p, now, m, false, nil}
+		}
+		if msg := unseen(); msg != nil {
+			return msg
 		}
 		placed, why, err := g.place(to, a.putIn)
 		if err != nil || !now.finish() {
@@ -803,7 +824,7 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 		}
 		switch {
 		case placed:
-			return noteMsg{p, g.name + "'s files are in " + p.Name + "'s copy now.", false}
+			return agreedMsg{dir, comeWith(g.change.Change, slices.Collect(maps.Keys(g.yes)), to.Path, dir, look), noteMsg{p, g.name + "'s files are in " + p.Name + "'s copy now.", false}}
 		case why != "":
 			return noteMsg{p, p.Name + " got " + g.name + "'s changes as text, because " + why + ".", false}
 		}
@@ -828,8 +849,9 @@ type placedMsg struct {
 	then tea.Msg // what came of it
 }
 
-// giving is a message on its way to an agent, while the files that go with it
-// are put into the agent's copy. Until that is done there is no turn that the
+// giving is a message on its way to an agent, while the settings of its tools
+// are looked at and the files that go with it are put into the agent's copy.
+// Until that is done there is no turn that the
 // tool could stop. So a stop is noted here, and either the message or the stop
 // comes first.
 type giving struct{ over atomic.Int32 }
@@ -871,6 +893,18 @@ func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 	if m.placed {
 		p.say(m.m.gift.name + "'s files are in " + p.Name + "'s copy already.")
 	}
+	a.takeBack(m)
+	if ok {
+		return tea.Batch(a.count(p), a.askTools(giftMsg{to: p, wait: m.m.gift, gift: *m.m.gift, tools: ask.files, patch: ask.patch}))
+	}
+	return a.count(p)
+}
+
+// takeBack puts such a message back into the prompt, or in front of those that
+// wait when the person has to decide about its work first.
+func (a *App) takeBack(m notGivenMsg) {
+	p := m.p
+	_, ok := errors.AsType[unasked](m.err)
 	m.m.undecided = ok
 	p.queue = append([]message{m.m}, p.queue...)
 	if !ok {
@@ -883,10 +917,6 @@ func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 		}
 	}
 	a.save()
-	if ok {
-		return tea.Batch(a.count(p), a.askTools(giftMsg{to: p, wait: m.m.gift, gift: *m.m.gift, tools: ask.files, patch: ask.patch}))
-	}
-	return a.count(p)
 }
 
 // noSession reports whether the tool said the conversation does not exist.

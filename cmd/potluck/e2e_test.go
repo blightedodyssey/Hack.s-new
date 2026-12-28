@@ -231,7 +231,10 @@ func (w *world) open(cols, rows int, args ...string) screen {
 	w.t.Helper()
 	s := w.run(cols, rows, args...)
 	s.wait("Do you trust this folder?")
-	s.Press("2", "enter")
+	if strings.Contains(s.Text(), "more, then choose") { // the window is small
+		s.Press("pgdown")
+	}
+	s.answer("2")
 	s.gone("Do you trust")
 	return s
 }
@@ -1011,7 +1014,7 @@ func TestPickFolder(t *testing.T) {
 	s.wait("~/code/my-app")
 	s.Press("enter")
 	s.wait("Do you trust this folder?", "~/code/my-app")
-	s.Press("2", "enter")
+	s.answer("2")
 	s.wait("Each agent has its own copy of ~/code/my-app")
 	s.quit()
 	w.app = app

@@ -44,6 +44,7 @@ type found struct {
 	says     []string // what it starts, or lets a tool do
 	notes    []string // what else can be said about it
 	commands []command
+	files    []string // what else can be the name of a file with more settings
 }
 
 type command struct {
@@ -244,7 +245,7 @@ func (f *found) text(at []string, key, v string) {
 		in = at[len(at)-2]
 	}
 	switch {
-	case strings.EqualFold(in, "env") || strings.EqualFold(in, "environment"):
+	case strings.EqualFold(in, "env") || strings.EqualFold(in, "environment") || strings.EqualFold(in, "set") && len(at) > 2:
 		f.runs(v, "") // NODE_OPTIONS and the like name files that are run
 		switch {
 		case secret(key):
@@ -262,6 +263,10 @@ func (f *found) text(at []string, key, v string) {
 		f.say("holds a %s", key)
 	case strings.Contains(v, "://"):
 		f.say("names the address %s for %s", address(v), key)
+	case strings.HasSuffix(strings.ToLower(key), "mode"):
+		f.say("sets %s to %s", key, v)
+	default:
+		f.files = append(f.files, v)
 	}
 }
 
@@ -326,8 +331,8 @@ func address(s string) string {
 // run when it is used.
 func (f *found) instructions(s string) {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
-	if rest, ok := strings.CutPrefix(s, "---\n"); ok {
-		head, body, _ := strings.Cut(rest, "\n---")
+	if first, rest, _ := strings.Cut(s, "\n"); strings.TrimSpace(first) == "---" {
+		head, body, _ := strings.Cut("\n"+rest, "\n---")
 		var m map[string]any
 		if err := yaml.Unmarshal([]byte(head), &m); err != nil {
 			f.say("has a first part that can't be read, so what it allows is not known: %v", err)

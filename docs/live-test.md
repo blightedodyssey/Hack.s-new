@@ -60,7 +60,7 @@ Use a small project you could lose, with git and something not committed in it. 
 
 | Try | What should happen |
 |---|---|
-| Open it for the first time | It asks if you trust the folder. `2`, then Enter, says yes. Enter alone closes it |
+| Open it for the first time | It asks if you trust the folder. `2`, then Enter, says yes. Enter alone closes it. If the project has hooks, servers or helpers for a tool, they are listed there. `3` starts the agents without them |
 | Open it full screen | Three tiles side by side. No text cut off, colors as in the mockup |
 | Make the window half as wide, then small | Tiles stack, then show one at a time. Nothing overlaps |
 | A tile says "signed out": press Enter in it | The official tool's own sign-in opens. Afterwards the tile says "ready" |
