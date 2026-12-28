@@ -101,7 +101,7 @@ func (t Tree) start() (string, error) {
 	for _, d := range there {
 		fix += d.new + " " + d.newID + "\t" + d.path + "\x00"
 	}
-	tmp, err := os.MkdirTemp("", "harness-given-*")
+	tmp, err := os.MkdirTemp("", stagingPrefix+"*") // staging takes away what a killed harness left
 	if err != nil {
 		return "", err
 	}
