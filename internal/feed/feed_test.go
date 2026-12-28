@@ -194,7 +194,6 @@ func TestStuckReader(t *testing.T) {
 
 // Such a reader is cut off, and so is one that says nothing.
 func TestSilentReaders(t *testing.T) {
-	waits(t, 50*time.Millisecond)
 	for name, says := range map[string][]string{"says nothing": nil, "takes nothing": {"hello", "watch"}} {
 		t.Run(name, func(t *testing.T) {
 			place(t)
