@@ -77,7 +77,12 @@ func TestEveryRowMustBeSeen(t *testing.T) {
 	if !g.Seen() || yes() != Fine || g.Enter(at(time.Hour), at(time.Minute), Session) != Fine {
 		t.Fatal("all of it was shown")
 	}
-	// Another width makes other rows.
+	// Another width makes other rows, also when it makes as many.
+	other := g
+	other.Shown(at(4), 41, 30, 20, 30)
+	if other.Seen() {
+		t.Fatal("rows of another width count as shown")
+	}
 	g.Shown(at(4), 30, 40, 30, 40)
 	if g.Seen() || g.Enter(at(time.Hour), at(time.Minute), Session) != Unread {
 		t.Fatal("the rows are new, and most of them were not shown")
