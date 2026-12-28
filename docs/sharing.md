@@ -95,3 +95,25 @@ Use the version you want. Without one, `npx` may fetch another each time.
 **Antigravity** takes MCP servers only from its own settings file, `~/.gemini/config/mcp_config.json`. So it gets those that are on everywhere, after you have seen the change and said yes. The old file is kept beside it. If you say no, `borderline mcp` goes on telling you that the file differs. One that needs a key is left out, because the key would have to be written into that file. Whether Antigravity asks before it uses a server is up to its own settings. Sharing with Antigravity follows Google's documentation, but was not tried with the real tool yet.
 
 `borderline mcp login` starts Codex's own command for the sign-in. For Claude Code and Antigravity, open their own CLI in a tile and type `/mcp`.
+
+## Pi, Hermes and OpenCode
+
+Border-line has no tiles for these three yet, so the shared MCP servers don't reach them today. What a tile needs for it is ready in `internal/mcp`, and was tried with Pi 1.12.0, Hermes 1.1.2 and OpenCode 2.6.7 on 28 December 2026.
+
+None of the three asks before it uses a server unless it is told to. So each is told to:
+
+| | How it gets the servers | Who asks | Where nobody can answer |
+|---|---|---|---|
+| Pi | A small extension for one start, `pi-shared-servers.js`. Nothing goes into its settings | The extension, because Pi has no questions of its own | It says no |
+| OpenCode | A variable for one start. Nothing goes into its settings | OpenCode, by a rule for each server | It says no |
+| Hermes | Its own settings file, `~/.hermes/config.yaml`, after you have seen the change and said yes | Hermes, because the entry says `trust: untrusted` | It says no |
+
+- What a server offers to read is asked for too in Pi and OpenCode, also the list of it, and turned off in Hermes, which would read it without a question.
+- OpenCode also takes settings from the project and every folder above it, and those could allow everything. So where there is an `opencode.json`, or an `.opencode` with agents, plugins, commands or tools, it does not get the shared servers, and Border-line says why. Your own settings in `~/.config/opencode` are fine. Settings that somebody writes into a project later don't count until OpenCode is started again.
+- **A server can offer skills too, and OpenCode asks such a server for one before it asks you.** The name it asks for can carry text from your project. OpenCode has no setting to change that. Few servers offer skills.
+- Agents that you defined in your own OpenCode settings keep their own rules: one that allows everything uses the shared servers without a question. OpenCode's `--auto` says yes to every question.
+- Pi starts nothing from a project before you trust it. In a project that you trust, its `.pi/mcp.json` can put another server in the place of a shared one with the same name.
+- Hermes offers to remember a yes for good, and asks nothing any more with `--yolo` or `approvals.mode: off`. Those are your choices there, and Border-line sets none of them.
+- In Pi, questions come one after the other, with No first. An input that is too long for the screen is cut, and the answer then says that you don't see all of it.
+- Pi asks for its own three tools that list and read what servers offer for your own servers too, while a shared one is on.
+- Hermes gets only the servers that are on everywhere. The names of keys go into its file, but no key does.
