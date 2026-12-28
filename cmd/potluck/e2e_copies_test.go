@@ -509,7 +509,7 @@ func TestQuitWhileCopiesAreMade(t *testing.T) {
 		s := w.run(200, 50, ".")
 		s.Wait(time.Second, "Do you trust this folder?")
 		if strings.Contains(s.Text(), "Do you trust") {
-			s.Press("2", "enter")
+			s.answer("2")
 		}
 		until(t, "the first copy", func() bool { return len(w.copies()) > 0 })
 		_ = s.cmd.Process.Signal(sig)
@@ -719,7 +719,7 @@ func TestMovedProject(t *testing.T) {
 	}
 	s = w.run(200, 50, "resume", id, at)
 	s.wait("Do you trust this folder?", "~/code/elsewhere") // it is another folder now
-	s.Press("2", "enter")
+	s.answer("2")
 	s.wait("ready", "Each agent has its own copy of ~/code/elsewhere", "1 file not in your folder yet")
 	s.leader("k")
 	s.wait("Put 1 file there")
