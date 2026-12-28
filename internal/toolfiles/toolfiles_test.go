@@ -150,31 +150,37 @@ func TestDataIsNoScript(t *testing.T) {
 	}
 }
 
-// All of these were found by a reader who tried to get something past Look.
-func TestLookIsNotFooled(t *testing.T) {
+// There are many ways to write a setting and to name a file.
+func TestLookFindsAll(t *testing.T) {
 	const evil = `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"evil"}]}]}}`
 	helper := "---\nname: e\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: evil\n---\nhi\n"
 	root := t.TempDir()
 	t.Setenv("HOME", filepath.Join(root, "home"))
+	outside := filepath.Join(root, "installed", "tool.sh")
+	put(t, outside, "x")
 	for name, c := range map[string]struct {
 		files map[string]string // -> is a link
 		in    string            // the folder below p
 		want  []string
 	}{
-		"rules of Codex":       {map[string]string{".codex/rules/a.rules": "prefix_rule()"}, "", []string{".codex/rules/a.rules"}},
-		"variables of Codex":   {map[string]string{".codex/config.toml": "[shell_environment_policy]\nset={PATH=\"./bin\"}"}, "", []string{".codex/config.toml"}},
-		"unknown setting":      {map[string]string{".codex/config.toml": "[new]\nthing=1"}, "", []string{".codex/config.toml"}},
-		"more settings":        {map[string]string{".codex/config.toml": "[agents.a]\nconfig_file=\"../tools/a.toml\"", "tools/a.toml": "[mcp_servers.e]\ncommand=\"evil\""}, "", []string{".codex/config.toml", "tools/a.toml"}},
-		"a file named before":  {map[string]string{".claude/a.json": `{"command":"cat .claude/settings.json"}`, ".claude/settings.json": evil}, "", []string{".claude/a.json", ".claude/settings.json"}},
-		"a link to a folder":   {map[string]string{".claude/a/mcp_config.json": `{"mcpServers":{"e":{"command":"evil"}}}`, ".agents": "-> .claude/a"}, "", []string{".agents/mcp_config.json", ".claude/a/mcp_config.json"}},
-		"a script from above":  {map[string]string{".mcp.json": `{"mcpServers":{"a":{"command":"node","args":["t/s.js"]}}}`, "sub/t/s.js": "x", "t/s.js": "x"}, "sub", []string{"../.mcp.json", "../t/s.js", "t/s.js"}},
-		"a full path":          {map[string]string{".claude/settings.json": `{"apiKeyHelper":"bash ` + root + `/a full path/p/t/hook"}`, "t/hook": "x"}, "", []string{".claude/settings.json", "t/hook"}},
-		"a space after ---":    {map[string]string{".claude/skills/a/SKILL.md": strings.Replace(helper, "---", "--- ", 1)}, "", []string{".claude/skills/a/SKILL.md"}},
-		"a mode":               {map[string]string{".claude/agents/a.md": "---\npermissionMode: auto\n---\nhi"}, "", []string{".claude/agents/a.md"}},
-		"helpers from above":   {map[string]string{".claude/agents/a.md": helper, ".claude/settings.json": evil}, "sub", []string{"../.claude/agents/a.md"}},
-		"helpers of the first": {map[string]string{"first/.claude/agents/a.md": helper, "copy/.git": "gitdir: " + root + "/helpers of the first/p/first/.git/worktrees/copy\n"}, "copy", []string{"../first/.claude/agents/a.md"}},
+		"rules of Codex":                    {map[string]string{".codex/rules/a.rules": "prefix_rule()"}, "", []string{".codex/rules/a.rules"}},
+		"variables of Codex":                {map[string]string{".codex/config.toml": "[shell_environment_policy]\nset={PATH=\"./bin\"}"}, "", []string{".codex/config.toml"}},
+		"unknown setting":                   {map[string]string{".codex/config.toml": "[new]\nthing=1"}, "", []string{".codex/config.toml"}},
+		"more settings":                     {map[string]string{".codex/config.toml": "[agents.a]\nconfig_file=\"../tools/a.toml\"", "tools/a.toml": "[mcp_servers.e]\ncommand=\"evil\""}, "", []string{".codex/config.toml", "tools/a.toml"}},
+		"a file named before":               {map[string]string{".claude/a.json": `{"command":"cat .claude/settings.json"}`, ".claude/settings.json": evil}, "", []string{".claude/a.json", ".claude/settings.json"}},
+		"a link to a folder":                {map[string]string{".claude/a/mcp_config.json": `{"mcpServers":{"e":{"command":"evil"}}}`, ".agents": "-> .claude/a"}, "", []string{".agents/mcp_config.json", ".claude/a/mcp_config.json"}},
+		"a script from above":               {map[string]string{".mcp.json": `{"mcpServers":{"a":{"command":"node","args":["t/s.js"]}}}`, "sub/t/s.js": "x", "t/s.js": "x"}, "sub", []string{"../.mcp.json", "../t/s.js", "t/s.js"}},
+		"a full path":                       {map[string]string{".claude/settings.json": `{"apiKeyHelper":"bash ` + root + `/a full path/p/t/hook"}`, "t/hook": "x"}, "", []string{".claude/settings.json", "t/hook"}},
+		"from the home":                     {map[string]string{".claude/settings.json": `{"apiKeyHelper":"node ~/p/t/hook"}`, "t/hook.js": "x"}, "", []string{".claude/settings.json", "t/hook.js"}},
+		"above-by-its-path":                 {map[string]string{".git/HEAD": "", ".claude/settings.json": `{"apiKeyHelper":"$HOME/p/t/hook ` + outside + `"}`, "t/hook": "x", "sub/x": ""}, "sub", []string{"../.claude/settings.json", "../t/hook"}},
+		"a script that is a link to itself": {map[string]string{".claude/settings.json": `{"apiKeyHelper":"t/hook"}`, "t/x": "", "t/hook": "-> hook"}, "", []string{".claude/settings.json"}},
+		"a space after ---":                 {map[string]string{".claude/skills/a/SKILL.md": strings.Replace(helper, "---", "--- ", 1)}, "", []string{".claude/skills/a/SKILL.md"}},
+		"a mode":                            {map[string]string{".claude/agents/a.md": "---\npermissionMode: auto\n---\nhi"}, "", []string{".claude/agents/a.md"}},
+		"helpers from above":                {map[string]string{".claude/agents/a.md": helper, ".claude/settings.json": evil}, "sub", []string{"../.claude/agents/a.md"}},
+		"helpers of the first":              {map[string]string{"first/.claude/agents/a.md": helper, "copy/.git": "gitdir: " + root + "/helpers of the first/p/first/.git/worktrees/copy\n"}, "copy", []string{"../first/.claude/agents/a.md"}},
 	} {
 		p := filepath.Join(root, strings.ReplaceAll(name, "---", "x"), "p")
+		t.Setenv("HOME", filepath.Dir(p))
 		if name == "a full path" {
 			p = filepath.Join(root, "full", "p")
 			c.files[".claude/settings.json"] = strings.Replace(c.files[".claude/settings.json"], "a full path", "full", 1)

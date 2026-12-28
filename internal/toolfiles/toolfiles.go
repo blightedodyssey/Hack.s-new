@@ -124,11 +124,23 @@ func (f *found) scripts(name string) []string {
 // whole are the files that are named by their full path.
 func (f *found) whole() (all []string) {
 	for _, c := range f.commands {
-		if !c.loose {
-			all = append(all, words(c.text)...)
+		for _, w := range words(c.text) {
+			if !c.loose || program(w) {
+				all = append(all, w)
+			}
 		}
 	}
 	return slices.DeleteFunc(append(all, f.files...), func(s string) bool { return !path.IsAbs(s) })
+}
+
+// change does something with every text that can name a file.
+func (f *found) change(do func(string) string) {
+	for i, c := range f.commands {
+		f.commands[i].text, f.commands[i].dir = do(c.text), do(c.dir)
+	}
+	for i, name := range f.files {
+		f.files[i] = do(name)
+	}
 }
 
 // Runs reports whether a file that a command names can be a program, or can name

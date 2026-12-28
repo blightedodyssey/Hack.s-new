@@ -2,6 +2,7 @@ package toolfiles
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,9 +42,13 @@ var ErrTooMany = fmt.Errorf("there are more than %d files in it that set up tool
 // complete.
 func Look(dir string) ([]File, error) {
 	dir = filepath.Clean(dir)
-	l := looker{dir: dir, seen: map[string]bool{}, kept: map[string]bool{}}
 	home, _ := os.UserHomeDir()
 	top, main := repository(dir)
+	l := looker{dir: dir, real: resolved(dir), home: home, seen: map[string]bool{}, kept: map[string]bool{}}
+	l.tops = []string{cmp.Or(top, dir), resolved(cmp.Or(top, dir))}
+	if main != "" {
+		l.tops = append(l.tops, main, resolved(main))
+	}
 	for at, up, inside := dir, "", true; ; at, up = filepath.Dir(at), up+"../" {
 		for _, n := range names {
 			switch {
@@ -150,6 +156,9 @@ func (u Unread) All() string { return errors.Join(u...).Error() }
 
 type looker struct {
 	dir    string
+	real   string // the same folder without links
+	home   string
+	tops   []string // the folders with all of the project
 	seen   map[string]bool
 	kept   map[string]bool // the names in files
 	named  []string        // what these files name
@@ -242,15 +251,40 @@ func (l *looker) file(name, at string, exec bool) {
 	for strings.HasPrefix(below, "../") {
 		up, below = up+"../", below[3:]
 	}
+	f.change(l.short)
 	for _, s := range f.scripts(below) {
 		l.named = append(l.named, path.Join(up, s), s)
 	}
 	for _, s := range f.whole() {
-		if rel, err := filepath.Rel(l.dir, s); err == nil {
-			l.named = append(l.named, filepath.ToSlash(rel))
+		// What lies elsewhere, such as an installed program, is not the project's.
+		for _, top := range l.tops {
+			in, err := filepath.Rel(top, s)
+			if err != nil || !filepath.IsLocal(in) {
+				continue
+			}
+			if name, err := filepath.Rel(l.dir, s); err == nil {
+				l.named = append(l.named, filepath.ToSlash(name))
+			}
+			break
 		}
 	}
 }
+
+// resolved is a folder without links on the way to it.
+func resolved(dir string) string {
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		return real
+	}
+	return dir
+}
+
+// short shortens full paths into the folder.
+func (l *looker) short(s string) string {
+	s = homes.ReplaceAllLiteralString(s, l.home+"/")
+	return strings.ReplaceAll(strings.ReplaceAll(s, l.dir+"/", "./"), l.real+"/", "./")
+}
+
+var homes = regexp.MustCompile(`(~|\$HOME|\$\{HOME\})/`)
 
 // script takes in a file that a command names, if it is there.
 func (l *looker) script(name string) {
