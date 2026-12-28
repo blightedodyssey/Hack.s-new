@@ -14,6 +14,7 @@ import (
 type moment struct {
 	files string // a tree or a commit
 	at    int64  // when it was
+	given bool   // by another agent, right after the moment before this one
 }
 
 func filesOf(all []moment) (trees []string) {

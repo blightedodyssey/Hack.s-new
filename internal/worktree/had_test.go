@@ -340,6 +340,37 @@ func TestGiveToAnAgentThatDoesNothing(t *testing.T) {
 			give(t, *b, *a)
 			*a = undoOf(t, keep(t, *a), *b)[0]
 		},
+		"taken out and put back": func(t *testing.T, a, b *Tree) {
+			line(t, a.Path, "x", "3", "3\none")
+			put(t, a.Path, "new", "one\n")
+			give(t, *b, *a)
+			line(t, a.Path, "x", "one\n4", "4")
+			_ = os.Remove(filepath.Join(a.Path, "new"))
+			give(t, *b, *a)
+			line(t, a.Path, "x", "3", "3\none")
+			put(t, a.Path, "new", "one\n")
+			*a = keep(t, *a)
+		},
+		"another name and back": func(t *testing.T, a, b *Tree) {
+			put(t, a.Path, "new", "one\n")
+			give(t, *b, *a)
+			_ = os.Rename(filepath.Join(a.Path, "new"), filepath.Join(a.Path, "other"))
+			give(t, *b, *a)
+			*a = keep(t, *a)
+			_ = os.Rename(filepath.Join(a.Path, "other"), filepath.Join(a.Path, "new"))
+			*a = keep(t, *a)
+		},
+		"a line that moves, and back": func(t *testing.T, a, b *Tree) {
+			line(t, a.Path, "x", "1", "1\none")
+			give(t, *b, *a)
+			line(t, a.Path, "x", "one\n2", "2")
+			line(t, a.Path, "x", "8", "8\none")
+			give(t, *b, *a)
+			*a = keep(t, *a)
+			line(t, a.Path, "x", "one\n9", "9")
+			line(t, a.Path, "x", "1", "1\none")
+			*a = keep(t, *a)
+		},
 		"back to an older line": func(t *testing.T, a, b *Tree) {
 			line(t, a.Path, "x", "3", "one")
 			give(t, *b, *a)

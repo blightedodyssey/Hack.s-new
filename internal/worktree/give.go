@@ -41,7 +41,7 @@ func (t Tree) Work() (Work, error) {
 	}
 	noting.Lock()
 	defer noting.Unlock()
-	id, err := t.has(project, c.To)
+	id, err := t.has(project, moment{files: c.To})
 	if err != nil {
 		return Work{Change: c}, err
 	}
@@ -99,7 +99,7 @@ func (t Tree) Give(w Work, allow func(Change) error) error {
 	if err != nil {
 		return err
 	}
-	if err := t.took(r, w, c, done.then); err != nil {
+	if err := t.took(r, w, c, done); err != nil {
 		return Halfway{err}
 	}
 	return nil
@@ -107,7 +107,7 @@ func (t Tree) Give(w Work, allow func(Change) error) error {
 
 // took notes what the copy has after a change of another agent came in. The
 // project can have some of it already.
-func (t Tree) took(r repo, w Work, c Change, files string) error {
+func (t Tree) took(r repo, w Work, c Change, done written) error {
 	project, err := r.snapshot(t.Base)
 	if err != nil {
 		return err
@@ -120,19 +120,19 @@ func (t Tree) took(r repo, w Work, c Change, files string) error {
 			came += d.after()
 		}
 	}
-	now := []moment{{files: files}}
+	now := []moment{{files: done.was}, {files: done.then, given: true}}
 	if came != "" {
-		as, err := r.edited(files, came)
+		as, err := r.edited(done.then, came)
 		if err != nil {
 			return err
 		}
-		now = append([]moment{{files: as}}, now...)
+		now = []moment{{files: done.was}, {files: as, given: true}, {files: done.then, given: true}}
 	}
 	base, err := r.onTo(t.Base, now, project.tree, "")
 	if err != nil {
 		return err
 	}
-	id, err := t.has(r, filesOf(now)...)
+	id, err := t.has(r, now...)
 	if err != nil {
 		return err
 	}

@@ -153,6 +153,14 @@ var sequences = map[string]string{
 		a keep
 		b keep / me run o
 		a undo`,
+	"from a commit after the folder was made again, and the file goes": `
+		a line x 1 a2
+		a commit
+		a give b
+		a gone
+		a del x
+		a give c
+		b keep`,
 	"kept, and then from a commit after the folder was made again": `
 		a line x 1 a1
 		a give b
@@ -463,9 +471,16 @@ func (p *player) move(m string) (wrong string, look bool) {
 }
 
 func (p *player) receive(i int, w Work) (wrong string) {
+	before := wordsIn(textsOf(p.trees[i].Path))
 	err := p.trees[i].Give(w, all)
 	if _, ok := errors.AsType[*Conflict](err); err != nil && !ok {
 		return "error: give: " + err.Error()
+	}
+	after := wordsIn(textsOf(p.trees[i].Path))
+	for w := range before {
+		if len(after[w]) == 0 {
+			delete(p.now[i], w) // this agent has not taken it out
+		}
 	}
 	return ""
 }

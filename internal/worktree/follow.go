@@ -23,6 +23,8 @@ import (
 // first had that of the base is no change of it: a copy that began without a line,
 // and got it later, has not taken it out. And when it got two versions of a line
 // one after the other, and the project goes back to the first, this copy has not.
+// Neither has it when what another agent handed over took the line out: that one
+// may think again, and put it back.
 //
 // was are the files of the project before that, if only what has changed since then
 // counts. now are those it has.
@@ -30,12 +32,12 @@ import (
 // An undo also has first, what the copy began with. Then every line that left the
 // project is out, except for those, and every line that came back is in if the copy
 // ever had it. So nothing counts as in the project that has left it.
-func (r repo) follow(base string, had []string, was, now, first string) (string, error) {
+func (r repo) follow(base string, had []moment, was, now, first string) (string, error) {
 	changed, err := r.diff(base, now)
 	if err != nil || len(changed) == 0 {
 		return base, err
 	}
-	trees := append([]string{now}, had...)
+	trees := append([]string{now}, filesOf(had)...)
 	for _, more := range []string{was, first} {
 		if more != "" {
 			trees = append(trees, more)
@@ -56,7 +58,10 @@ func (r repo) follow(base string, had []string, was, now, first string) (string,
 		}
 		same := all[path][0]
 		same.new, same.newID = same.old, same.oldID
-		s := turn{base: version{same.old, same.oldID}, now: vs[0], had: vs[1 : 1+len(had)]}
+		s := turn{base: version{same.old, same.oldID}, now: vs[0], had: vs[1 : 1+len(had)], given: make([]bool, len(had))}
+		for i, m := range had {
+			s.given[i] = m.given
+		}
 		vs = vs[1+len(had):]
 		if was != "" {
 			s.was, vs = &vs[0], vs[1:]
@@ -91,6 +96,7 @@ func (v version) contents() version {
 type turn struct {
 	base       version
 	had        []version
+	given      []bool   // by a hand-over, right after the one before
 	was, first *version // or nil
 	now        version
 }
@@ -146,7 +152,7 @@ func (s turn) whole() version {
 	switch {
 	case s.now == s.base, s.was != nil && *s.was == s.now:
 		return s.base
-	case slices.Contains(s.had[slices.Index(s.had, s.base)+1:], s.now):
+	case s.did(s.now.mode != absent, func(v version) bool { return v == s.now }):
 		return s.now
 	case s.first == nil:
 		return s.base
@@ -163,17 +169,20 @@ func (s turn) whole() version {
 func (s turn) mode() string {
 	runs := func(v version) bool { return v.mode == program }
 	asNow := func(v version) bool { return runs(v) == runs(s.now) }
-	had, changed := s.had, !asNow(s.base) && (s.was == nil || !s.was.usual() || !asNow(*s.was))
-	if s.first != nil {
-		had = append([]version{*s.first}, had...)
-	}
+	changed := !asNow(s.base) && (s.was == nil || !s.was.usual() || !asNow(*s.was))
 	switch {
-	case changed && s.first == nil && did(had, asNow), changed && s.first != nil && slices.ContainsFunc(had, asNow):
+	case changed && s.did(runs(s.now), asNow), changed && s.first != nil && (asNow(*s.first) || slices.ContainsFunc(s.had, asNow)):
 		return s.now.mode
 	case s.base.usual():
 		return s.base.mode
 	}
 	return "100644"
+}
+
+// did reports whether the copy has changed something to what the project has now.
+// If that has come into the project, a hand-over can have taken it out of the copy.
+func (s turn) did(came bool, asNow func(version) bool) bool {
+	return did(s.had, asNow) && !(came && takenOut(s.had, s.given, asNow))
 }
 
 // gone is git's id for no file.
@@ -236,6 +245,7 @@ type sides struct {
 	baseNow, nowBase []int
 	baseWas, nowWas  []int // in the project before, if that matters
 	had              []held
+	given            []bool // see turn
 }
 
 // held is a file as the copy had it at a moment.
@@ -262,6 +272,10 @@ func (know *reader) sides(s turn) (f sides, isText bool) {
 	if s.first != nil {
 		had = append([]version{*s.first}, had...)
 	}
+	given := s.given
+	if s.first != nil {
+		given = append([]bool{false}, given...)
+	}
 	type matches struct{ base, now, before match }
 	var all []matches
 	before := version{mode: absent}
@@ -270,7 +284,7 @@ func (know *reader) sides(s turn) (f sides, isText bool) {
 		inNow, ok2 := know.match(v, s.now)
 		if ok1 && ok2 {
 			m, _ := know.match(before, v)
-			all, before = append(all, matches{inBase, inNow, m}), v
+			all, before, f.given = append(all, matches{inBase, inNow, m}), v, append(f.given, given[i])
 		} else if i == 0 && s.first != nil {
 			isText = false
 		}
@@ -312,11 +326,29 @@ func (know *reader) sides(s turn) (f sides, isText bool) {
 	return f, true
 }
 
+// hadIt reports whether the copy had a line that came into the project, and did not
+// lose it by a hand-over.
+func (f sides) hadIt(k, since int) bool {
+	return did(f.had[since:], f.in(k)) && !takenOut(f.had, f.given, f.in(k))
+}
+
 // did reports whether the copy has changed a line at one of these moments. What it
 // had before it first was as in the base does not count.
 func did[T any](had []T, changed func(T) bool) bool {
 	since := slices.IndexFunc(had, func(h T) bool { return !changed(h) })
 	return slices.ContainsFunc(had[since+1:], changed)
+}
+
+// takenOut reports whether a hand-over took away what the copy had. given says for
+// each moment if it is what a hand-over made of the one before.
+func takenOut[T any](had []T, given []bool, has func(T) bool) bool {
+	last := -1
+	for i, h := range had {
+		if has(h) {
+			last = i
+		}
+	}
+	return last >= 0 && last+1 < len(had) && given[last+1]
 }
 
 func (f sides) out(i int) func(held) bool { return func(h held) bool { return h.base[i] < 0 } }
@@ -391,7 +423,7 @@ func (f sides) comes(undo bool, since struct{ base, now []int }, stays []bool) [
 		for i, at := range h.now {
 			switch {
 			case at < 0 || comes[i] || used[h.number[at]]:
-			case f.came(i) && (undo || did(f.had[since.now[i]:], f.in(i))):
+			case f.came(i) && (undo || f.hadIt(i, since.now[i])):
 				comes[i], used[h.number[at]] = true, true
 			}
 		}

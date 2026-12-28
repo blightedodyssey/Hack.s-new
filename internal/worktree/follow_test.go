@@ -87,7 +87,7 @@ func TestFollow(t *testing.T) {
 				case "a keep":
 					first = ""
 				}
-				got, err := r.follow(ids[0], ids[1:1+moments], was, now, first)
+				got, err := r.follow(ids[0], momentsOf(ids[1:1+moments]...), was, now, first)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -266,6 +266,13 @@ func whole(base made, had []made, was, now, first made, kind string) made {
 	return base
 }
 
+func momentsOf(files ...string) (all []moment) {
+	for _, f := range files {
+		all = append(all, moment{files: f})
+	}
+	return all
+}
+
 func name(i int) string { return fmt.Sprintf("%04d", i) }
 
 func count(text string) map[string]int {
@@ -432,7 +439,7 @@ func TestFollowOneFile(t *testing.T) {
 		if c.first != "" {
 			first = one(t, r, c.first)
 		}
-		got, err := r.follow(one(t, r, c.base), had, one(t, r, c.was), one(t, r, c.now), first)
+		got, err := r.follow(one(t, r, c.base), momentsOf(had...), one(t, r, c.was), one(t, r, c.now), first)
 		if err != nil {
 			t.Fatal(err)
 		}
