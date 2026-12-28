@@ -713,7 +713,7 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 			return notGivenMsg{p, now, m, placed, err}
 		}
 		if err := s.Send(m.text, g.words(placed)); err != nil {
-			return noteMsg{p, "This was not sent: " + err.Error(), true}
+			return notGivenMsg{p, now, m, placed, err}
 		}
 		switch {
 		case placed:
@@ -757,8 +757,8 @@ func (g *giving) finish() bool  { return g.over.CompareAndSwap(0, givingSent) }
 func (g *giving) stop() bool    { return g.over.CompareAndSwap(0, givingStopped) }
 func (g *giving) stopped() bool { return g.over.Load() == givingStopped }
 
-// notGivenMsg says that an agent did not get a message, because the person
-// stopped it or because its files are only partly there.
+// notGivenMsg says that an agent did not get a message with files. The person
+// stopped it, its files are only partly there, or the tool has ended.
 type notGivenMsg struct {
 	p      *pane
 	now    *giving

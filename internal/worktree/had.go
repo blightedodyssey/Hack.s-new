@@ -108,12 +108,17 @@ func (t Tree) had(r repo) ([]moment, error) {
 const hadSaid = "What a copy had at "
 
 // has makes a note of the files that the copy has now, for its ref.
-func (t Tree) has(r repo, files string) (string, error) {
-	before, err := r.resolve(t.hadRef())
-	if err != nil {
-		return "", err
+func (t Tree) has(r repo, files ...string) (string, error) {
+	id, err := r.resolve(t.hadRef())
+	if id == "" { // a session of the first versions
+		files = append([]string{cmp.Or(t.First, t.Base)}, files...)
 	}
-	return r.note(files, before)
+	for _, f := range files {
+		if err == nil {
+			id, err = r.note(f, id)
+		}
+	}
+	return id, err
 }
 
 func (r repo) note(files, before string) (string, error) {
@@ -157,11 +162,7 @@ func (t Tree) movesOn(r repo, w written) (refs, error) {
 
 // onTo returns a starting point with what a copy had and the project has.
 func (r repo) onTo(base string, had []moment, project, before string) (string, error) {
-	var mine []string
-	for _, s := range had {
-		mine = append(mine, s.files)
-	}
-	files, err := r.shared(base, mine, []string{project}, scope{not: before})
+	files, err := r.shared(base, filesOf(had), []string{project}, before)
 	if err != nil {
 		return "", err
 	}
@@ -171,6 +172,19 @@ func (r repo) onTo(base string, had []moment, project, before string) (string, e
 // moreIn is the message of a starting point that has moved on without a keep of
 // its own copy.
 const moreIn = "More of this is in the project"
+
+// first finds what a copy began with, from its starting point.
+func (r repo) first(base string) string {
+	if base == "" {
+		return ""
+	}
+	args := []string{"log", "-1", "--first-parent", "--no-show-signature", "--format=%H", "--fixed-strings", "--invert-grep"}
+	for _, ours := range []string{broughtBack, moreIn, leaves, madeAgain} {
+		args = append(args, "--grep="+ours)
+	}
+	id, _ := r.ask(append(args, base, "--")...)
+	return strings.TrimSpace(id)
+}
 
 // counting returns a commit with these files after a starting point, or that one
 // when it has the same.

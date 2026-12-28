@@ -156,4 +156,5 @@ Potluck has questions of its own, such as whether to put changes into your folde
 | `~/.local/share/potluck/trusted.json` | Folders you said you trust |
 | Branches `potluck/…` in your repository | One for each copy. If you have a branch called `potluck`, they are `potluck-copy/…` |
 | `refs/potluck/base/…` in your repository | Protects the starting point of each copy, and your files as they were before each time you put changes into your folder. `potluck clean` removes it with the copy |
+| `refs/potluck/had/…` in your repository | The files of each copy when it was made and whenever its work was handed over or kept. Goes with the copy |
 | `refs/potluck/before-keep/…` in your repository | Your files as they were, only while changes are put into your folder or taken out. When that was cut off they stay, until you delete them with `potluck clean` |

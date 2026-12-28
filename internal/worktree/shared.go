@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,34 +13,36 @@ type moment struct {
 	at    int64  // when it was
 }
 
-// scope says what shared leaves alone.
-type scope struct {
-	only []string // all files but these, unless there are none
-	not  string   // what these files have as well
+func filesOf(all []moment) (trees []string) {
+	for _, m := range all {
+		trees = append(trees, m.files)
+	}
+	return trees
 }
 
 // shared returns some files with every change to them that is in one of mine and
-// also in one of theirs. The last of mine wins.
+// also in one of theirs. The last of mine wins. If there is a not, a change that
+// these files have as well is left out.
 //
 // So a line that it adds is always one that both sides have. What only one side
 // knows never gets in, and is still a change afterwards.
-func (r repo) shared(files string, mine, theirs []string, s scope) (string, error) {
-	b, err := r.versions(files, theirs, s.only)
+func (r repo) shared(files string, mine, theirs []string, not string) (string, error) {
+	b, err := r.versions(files, theirs)
 	if err != nil || len(b) == 0 {
 		return files, err
 	}
-	a, err := r.versions(files, mine, s.only)
+	a, err := r.versions(files, mine)
 	if err != nil {
 		return "", err
 	}
-	var not map[string][]delta
-	if s.not != "" {
-		if not, err = r.versions(files, []string{s.not}, s.only); err != nil {
+	var never map[string][]delta
+	if not != "" {
+		if never, err = r.versions(files, []string{not}); err != nil {
 			return "", err
 		}
 	}
 	return r.each(files, a, b, func(a, b []delta) (delta, error) {
-		return r.sharedIn(a, b, not[a[0].path])
+		return r.sharedIn(a, b, never[a[0].path])
 	})
 }
 
@@ -51,17 +54,11 @@ func (r repo) shared(files string, mine, theirs []string, s scope) (string, erro
 // hands that back, both had the line and both had none. Then no line is what they
 // have in common, and the same line is new the next time.
 func (r repo) lastShared(files string, mine, theirs []moment) (string, error) {
-	trees := func(all []moment) (ids []string) {
-		for _, s := range all {
-			ids = append(ids, s.files)
-		}
-		return ids
-	}
-	b, err := r.versions(files, trees(theirs), nil)
+	b, err := r.versions(files, filesOf(theirs))
 	if err != nil || len(b) == 0 {
 		return files, err
 	}
-	a, err := r.versions(files, trees(mine), nil)
+	a, err := r.versions(files, filesOf(mine))
 	if err != nil {
 		return "", err
 	}
@@ -70,7 +67,7 @@ func (r repo) lastShared(files string, mine, theirs []moment) (string, error) {
 
 // versions returns the versions of each file that is not the same in all of these
 // trees. There is one for each tree, in the same order.
-func (r repo) versions(files string, trees, only []string) (map[string][]delta, error) {
+func (r repo) versions(files string, trees []string) (map[string][]delta, error) {
 	all := map[string][]delta{}
 	for i, t := range trees {
 		ds, err := r.diff(files, t)
@@ -78,9 +75,6 @@ func (r repo) versions(files string, trees, only []string) (map[string][]delta, 
 			return nil, err
 		}
 		for _, d := range ds {
-			if len(only) > 0 && !slices.Contains(only, d.path) {
-				continue
-			}
 			if all[d.path] == nil {
 				same := d
 				same.new, same.newID = d.old, d.oldID
@@ -124,17 +118,17 @@ func (d delta) from(x delta) delta {
 
 // sharedIn is shared for one file. It returns the change to it.
 func (r repo) sharedIn(mine, theirs, not []delta) (delta, error) {
+	know := reader{repo: r}
 	in := func(all []delta, d delta) bool {
-		return slices.ContainsFunc(all, func(x delta) bool { return x.version() == d.version() })
+		return slices.ContainsFunc(all, func(x delta) bool { return know.within(d, x) })
 	}
 	same := mine[0]
 	same.new, same.newID = same.old, same.oldID
 	for i, d := range slices.Backward(mine) {
 		if (i == len(mine)-1 || !lined(d)) && d.version() != same.version() && in(theirs, d) && !in(not, d) {
-			return d, nil
+			return d, know.err
 		}
 	}
-	know := reader{repo: r}
 	knows := func(all []delta, at, text string) bool {
 		return slices.ContainsFunc(all, func(x delta) bool { t, ok := know.edits(x)[at]; return ok && t == text })
 	}
@@ -216,6 +210,59 @@ type edits map[string]string
 
 const permission = "permission"
 
+// leaving returns some files without what goes away between two states of the
+// project. There it has the older version, of what the copy began with.
+func (r repo) leaving(files, older, before, after string) (string, error) {
+	goes, err := r.versions(files, []string{before, after})
+	if err != nil {
+		return "", err
+	}
+	back, err := r.versions(files, []string{older})
+	if err != nil {
+		return "", err
+	}
+	return r.each(files, goes, back, func(goes, back []delta) (delta, error) {
+		know := reader{repo: r}
+		was, is, d := know.lacks(goes[0]), know.lacks(goes[1]), back[0]
+		// A new file that has more lines now still has these.
+		maps.DeleteFunc(is, func(at string, _ bool) bool { return was[at] || !lined(d) && strings.HasSuffix(at, "+") })
+		same := d
+		same.new, same.newID = d.old, d.oldID
+		lines := know.edits(d)
+		switch {
+		case know.err != nil || len(is) == 0:
+			return same, know.err
+		case is[whole] || !lined(d) || len(lines) == 0:
+			return d, nil
+		}
+		fix := edits{}
+		for at, text := range lines {
+			if is[at] {
+				fix[at] = text
+			}
+		}
+		return r.rewritten(same, fix)
+	})
+}
+
+// whole is the place of all lines at once.
+const whole = "all"
+
+// lacks returns the places of a file whose lines are not in another version.
+func (r *reader) lacks(x delta) map[string]bool {
+	at := map[string]bool{}
+	switch lines := r.edits(x); {
+	case x.old == x.new && x.oldID == x.newID:
+	case !lined(x) || len(lines) == 0:
+		at[whole] = true
+	default:
+		for p := range lines {
+			at[p] = true
+		}
+	}
+	return at
+}
+
 // lined reports whether both sides of a change are usual files. Others have no
 // lines that could be compared.
 func lined(d delta) bool {
@@ -227,6 +274,23 @@ type reader struct {
 	repo repo
 	all  map[string]edits
 	err  error
+}
+
+// within reports whether one version of a file is another one, or a new file that
+// has more lines there.
+func (r *reader) within(d, x delta) bool {
+	if d.version() == x.version() {
+		return true
+	}
+	if more := x.from(d); d.old == absent && lined(more) {
+		for at := range r.edits(more) {
+			if !strings.HasSuffix(at, "+") {
+				return false
+			}
+		}
+		return r.err == nil
+	}
+	return false
 }
 
 func (r *reader) edits(d delta) edits {

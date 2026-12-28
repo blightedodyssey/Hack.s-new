@@ -577,11 +577,16 @@ func TestGiveAmongOthers(t *testing.T) {
 		give(t, b, a)
 		put(t, b.Path, "x", text("B", "6", "10"))
 		b = keep(t, b)
-		if w, err := a.Waiting(); err != nil || len(w) > 0 {
-			t.Errorf("the second one has gone on with all of it, and yet: %v %v", w, err)
+		// The first one still has what the folder does not have, and it would go into
+		// the same place.
+		if w, err := a.Waiting(); err != nil || list(w) != "M x" {
+			t.Errorf("waiting: %v %v", w, err)
 		}
-		put(t, a.Path, "x", text("2", "A", "10")) // but the second one has built on that
 		refused(t, a, "x")
+		give(t, a, b)
+		if w, err := a.Waiting(); err != nil || len(w) > 0 || get(t, a.Path, "x") != text("B", "6", "10") {
+			t.Errorf("both have the same now, and yet waiting: %v %v", w, err)
+		}
 		check(t, b, "")
 	})
 	t.Run("out and in again", func(t *testing.T) {
@@ -676,7 +681,11 @@ func TestGiveAmongOthers(t *testing.T) {
 		if err := b.Again(); err != nil {
 			t.Fatal(err)
 		}
-		check(t, undo(t, b), "A own")
+		// The copy has only what git still had of it, and the person is told.
+		if l := last(t, b); list(l.Newer) != "own" {
+			t.Errorf("nobody says that %v is nowhere after this", l.Newer)
+		}
+		check(t, undo(t, b), "")
 		if !exists(root, "junk") {
 			t.Error("the first agent's work is gone")
 		}
@@ -796,7 +805,7 @@ func TestGiveAmongOthers(t *testing.T) {
 		}
 		b = undo(t, b)
 		keep(t, a)
-		check(t, b, "A own")
+		check(t, b, "")
 		if !exists(root, "junk") {
 			t.Error("the first agent's work is gone")
 		}
@@ -814,7 +823,7 @@ func TestGiveAmongOthers(t *testing.T) {
 		put(t, root, "x", text("B", "6", "mine"))
 		b = undo(t, keepThis(t, b, changes(t, b)))
 		drop(t, b.Path, "junk")
-		check(t, b, "D junk|A own|M x")
+		check(t, b, "D junk|A own") // x of the second one is in the folder
 	})
 	t.Run("an undo that brings a commit back", func(t *testing.T) {
 		t.Parallel()
@@ -830,10 +839,10 @@ func TestGiveAmongOthers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(u.Trees) != 1 {
-			t.Errorf("%v", u.Trees)
+		if len(u.Trees) != 2 {
+			t.Fatalf("%v", u.Trees)
 		}
-		if err := a.Remove(Loss{}); err != nil || !exists(root, "junk") {
+		if err := u.Trees[1].Remove(Loss{}); err != nil || !exists(root, "junk") {
 			t.Errorf("it is in the folder again, and %v would be lost", err)
 		}
 	})
@@ -888,10 +897,13 @@ func TestGiveAmongOthers(t *testing.T) {
 		if err := b.Again(); err != nil {
 			t.Fatal(err)
 		}
-		if get(t, b.Path, "x") != text("A", "6", "B") || !exists(b.Path, "new.txt") || b.Loss().Any() {
+		if get(t, b.Path, "x") != began || exists(b.Path, "new.txt") || b.Loss().Any() {
 			t.Errorf("%v, and would be lost: %v", files(t, b.Path), b.Loss())
 		}
 		check(t, b, "")
+		if get(t, root, "x") != text("A", "6", "B") || !exists(root, "new.txt") {
+			t.Error("it looks as if the agent had taken it out")
+		}
 	})
 	// The commit has work that left the folder with an undo.
 	t.Run("a commit that was out again", func(t *testing.T) {
@@ -941,10 +953,7 @@ func TestGiveAmongOthers(t *testing.T) {
 		if !exists(root, "same") {
 			t.Error("the work is not in the folder")
 		}
-		check(t, b, "")
-		if exists(root, "junk") {
-			t.Error("the second one had taken that out, before the first one was kept")
-		}
+		check(t, b, "D junk") // now there is something to take out
 	})
 	t.Run("an ignored file of the project, out and in again", func(t *testing.T) {
 		t.Parallel()
@@ -1157,10 +1166,10 @@ func TestGiveAmongOthers(t *testing.T) {
 		a = check(t, a, "M x")
 		put(t, a.Path, "x", began)
 		check(t, a, "M x")
-		check(t, b, "") // a took that out, and b does not bring it again
 		if got := get(t, root, "x"); got != text("b", "6", "10") {
 			t.Errorf("%q", got)
 		}
+		check(t, b, "M x") // b still has what a took out
 	})
 	t.Run("handed back without a part", func(t *testing.T) {
 		t.Parallel()

@@ -50,8 +50,10 @@ func (t Tree) Keep(c Change) (Kept, error) {
 // from after it.
 const undoes = "The files before that: "
 
+const broughtBack = "Brought back to the project"
+
 func (t Tree) kept(r repo, c Change, w written) (Tree, error) {
-	msg, was := "Brought back to the project", ""
+	msg, was := broughtBack, ""
 	if w.files > 0 {
 		then, err := r.commit(w.then, "The files after a keep")
 		if err != nil {

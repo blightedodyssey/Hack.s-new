@@ -37,6 +37,7 @@ var always = []string{
 	// Older versions of git do this whatever the setting says.
 	"merge.renames=true", "merge.directoryRenames=false", "merge.renormalize=false",
 	"core.quotePath=false", "diff.suppressBlankEmpty=false",
+	"i18n.commitEncoding=UTF-8", "i18n.logOutputEncoding=UTF-8",
 	// What is stored here is the only other copy of somebody's work, so it
 	// must survive a power cut.
 	"core.fsync=committed,reference", "core.fsyncMethod=batch",

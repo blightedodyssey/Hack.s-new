@@ -882,7 +882,7 @@ func TestNothingToKeep(t *testing.T) {
 	p := b.panes[0]
 	p.tree = &worktree.Tree{Root: "/r", Path: "/c"}
 	for want, m := range map[string]changesMsg{
-		"Claude has nothing new for your folder.":                      {},
+		"Claude has nothing new for your folder.":                {},
 		"git ignores .env, so that stays in the copy.":           {change: worktree.Change{Ignored: []string{".env"}}},
 		"What Claude changed is already in your folder.":         {change: worktree.Change{Files: []string{"M a.go"}}},
 		"The changes could not be read: git is not \\ installed": {err: errors.New("git is not \\ installed")},

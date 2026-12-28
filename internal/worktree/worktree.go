@@ -400,6 +400,9 @@ func (t Tree) Again() error {
 	return c.finish()
 }
 
+// madeAgain is the message of a starting point after that.
+const madeAgain = "The copy was made again"
+
 // countAgain finds the starting point for a copy that git has just written again.
 // What was kept or came from another agent, and was never committed, is not in the
 // copy any more. It must not look as if the agent had taken it out.
@@ -419,11 +422,11 @@ func (t Tree) countAgain(r, c repo) error {
 		return err
 	}
 	if t.First != "" {
-		files, err := r.shared(t.First, []string{s.tree}, []string{t.Base}, scope{})
+		files, err := r.shared(t.First, []string{s.tree}, []string{t.Base}, "")
 		if err != nil {
 			return err
 		}
-		if t.Base, err = r.counting(files, "The copy was made again", t.Base); err != nil {
+		if t.Base, err = r.counting(files, madeAgain, t.Base); err != nil {
 			return err
 		}
 	}
@@ -567,6 +570,7 @@ func stray(top, project, name string) Tree {
 	}
 	t.Root = root
 	t.Base, _ = r.resolve(t.ref())
+	t.First = r.first(t.Base)
 	for _, p := range prefixes {
 		if tip, _ := r.resolve("refs/heads/" + p + "/" + name); tip != "" {
 			t.Branch = p + "/" + name

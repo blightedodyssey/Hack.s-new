@@ -1,0 +1,209 @@
+package ui
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/blightedodyssey/hack.s/internal/answer"
+	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/worktree"
+)
+
+// hand gives one agent's work to another, and nothing is sent yet.
+func (b *bench) hand(from int, to string) {
+	b.Helper()
+	b.setFocus(b.focused, from)
+	b.keys("ctrl+]", "h")
+	b.write(to)
+	b.keys("enter")
+}
+
+// ChatGPT got Claude's work and has some of its own. Then Claude's is taken back
+// out of the folder, while ChatGPT's work waits in the prompt for a third agent.
+func TestWorkOfWorkAndAnUndo(t *testing.T) {
+	b := copies(t, 160, 50, 3)
+	claude, chatgpt, third := b.panes[0], b.panes[1], b.panes[2]
+	b.put(claude.tree.Path, "new", "x\n")
+	b.hand(0, "1")
+	b.write("go on")
+	b.keys("enter")
+	chatgpt.state = ready
+	b.setFocus(b.focused, 0)
+	b.yes("k")
+	b.put(chatgpt.tree.Path, "own", "x\n")
+	b.hand(1, "2")
+	b.shows("⤷ ChatGPT's work")
+	b.setFocus(b.focused, 0)
+	b.yes("x")
+	b.shows("Took Claude's last changes back out of")
+	b.setFocus(b.focused, 2)
+	b.write("review this")
+	b.keys("enter")
+	third.state = ready
+	for i, want := range []string{"A new", "A new|A own", "A new|A own"} {
+		if got := b.news(i); got != want {
+			t.Errorf("%s has %q to put into the folder, not %q", b.panes[i].Name, got, want)
+		}
+	}
+	b.yes("k")
+	b.shows("takes that back out.")
+	if !b.has("new") || !b.has("own") {
+		t.Error("not all of the work is in the folder")
+	}
+	for i, p := range b.panes {
+		if got := b.news(i); got != "" || p.files != 0 {
+			t.Errorf("%s still has %q, %d files", p.Name, got, p.files)
+		}
+	}
+}
+
+// ChatGPT throws away a file of Claude's and is kept. The file was never in the
+// folder, and Claude still offers it.
+func TestWorkThatAnotherAgentThrewAway(t *testing.T) {
+	b := copies(t, 160, 50, 2)
+	claude, chatgpt := b.panes[0], b.panes[1]
+	b.put(claude.tree.Path, "new", "x\n")
+	b.hand(0, "1")
+	b.write("go on")
+	b.keys("enter")
+	chatgpt.state = ready
+	if err := os.Remove(filepath.Join(chatgpt.tree.Path, "new")); err != nil {
+		t.Fatal(err)
+	}
+	b.put(chatgpt.tree.Path, "own", "x\n")
+	b.yes("k")
+	if b.has("new") || !b.has("own") {
+		t.Fatal("this is not what ChatGPT has")
+	}
+	b.setFocus(b.focused, 0)
+	b.keys("ctrl+]", "k")
+	b.shows("A new")
+}
+
+// The tool ends after the files came into its copy. The message comes back with
+// them, so that nobody thinks the agent works on it.
+func TestAToolThatEndsAfterTheFilesCame(t *testing.T) {
+	b := copies(t, 160, 50, 2)
+	b.put(b.panes[0].tree.Path, "new", "x\n")
+	b.hand(0, "1")
+	to := b.panes[1]
+	b.agent(1).refuse = errors.New("its input is closed")
+	b.write("go on")
+	b.keys("enter")
+	if _, err := os.Stat(filepath.Join(to.tree.Path, "new")); err != nil {
+		t.Fatal(err)
+	}
+	b.shows("ChatGPT did not get your message: its input is closed", "Claude's files are in ChatGPT's copy already.")
+	if to.gift == nil || b.edit.String() != "go on" || to.state == working {
+		t.Errorf("in the prompt: %q, with %v. The tile: %v", b.edit.String(), to.gift, to.state)
+	}
+}
+
+// Files that go into a copy with a message wait until others are at their
+// place. Both note what the copy counts from.
+func TestAMessageWithFilesWaits(t *testing.T) {
+	b := copies(t, 120, 40, 2)
+	claude, chatgpt := b.panes[0], b.panes[1]
+	b.put(claude.tree.Path, "new", "x\n")
+	b.keys("ctrl+]", "h")
+	b.later(answer.Pause)
+	b.keys("enter")
+	b.shows("Claude's work, 1 file")
+	claude.moving = true
+	b.write("Go on")
+	b.keys("enter")
+	if s := b.agent(1).told(); s != "" || len(chatgpt.queue) != 1 {
+		t.Fatalf("it was sent in the middle: %q", s)
+	}
+	b.event(1, provider.TurnEnded{})
+	if s := b.agent(1).told(); s != "" {
+		t.Fatalf("the end of a turn sent it: %q", s)
+	}
+	b.keys("ctrl+]", "h")
+	b.shows(onTheWay)
+	// The person can take it back meanwhile.
+	for _, k := range [][]string{{"ctrl+]", "s"}, {"esc"}} {
+		b.keys(k...)
+		if s := b.agent(1).told(); s != "" || len(chatgpt.queue) != 0 || chatgpt.gift == nil || b.edit.String() != "Go on" {
+			t.Fatalf("%v: told %q, waiting %d, prompt %q", k, s, len(chatgpt.queue), b.edit.String())
+		}
+		b.keys("enter")
+	}
+	claude.moving = false
+	b.do(tickMsg{})
+	if s := b.agent(1).told(); !strings.Contains(s, "Go on") {
+		t.Fatalf("it was not sent after that: %q", s)
+	}
+	b.shows("Claude's files are in ChatGPT's copy now")
+	if _, err := os.Lstat(filepath.Join(chatgpt.tree.Path, "new")); err != nil || chatgpt.moving {
+		t.Errorf("%v, moving: %v", err, chatgpt.moving)
+	}
+	// What it takes back of that counts, once the first work is in the folder.
+	if err := os.Remove(filepath.Join(chatgpt.tree.Path, "new")); err != nil {
+		t.Fatal(err)
+	}
+	b.event(1, provider.TurnEnded{})
+	b.keys("ctrl+]", "1")
+	b.yes("k")
+	b.keys("ctrl+]", "2")
+	b.put(b.dir, "new", "x\nmine\n")
+	b.yes("k")
+	b.shows("Nothing was written, because new changed in your")
+	b.put(b.dir, "new", "x\n")
+	b.yes("k")
+	if b.has("new") {
+		t.Error("the folder still has what the second agent took out")
+	}
+}
+
+// When the window closes while files are on their way with a message, they still
+// get there, and the terminal says when that went wrong.
+func TestClosingWhileFilesAreOnTheirWay(t *testing.T) {
+	for _, wrong := range []error{nil, worktree.Halfway{Err: errors.New("the disk is gone")}} {
+		b := copies(t, 120, 40, 2)
+		b.put(b.panes[0].tree.Path, "new", "x\n")
+		b.keys("ctrl+]", "h")
+		b.later(answer.Pause)
+		b.keys("enter")
+		b.shows("Claude's work, 1 file")
+		begun, done := make(chan struct{}), false
+		b.putIn = func(at worktree.Tree, c worktree.Work) error {
+			close(begun)
+			if wrong != nil {
+				return wrong
+			}
+			defer func() { done = true }()
+			return at.Give(c)
+		}
+		b.write("Go on")
+		_, cmd := b.App.Update(press("enter"))
+		go cmd()
+		<-begun
+		said := strings.Join(b.Close(), "\n")
+		if strings.Contains(said, "ChatGPT did not get your message") != (wrong != nil) || done != (wrong == nil) {
+			t.Errorf("%v: done %v, said %q", wrong, done, said)
+		}
+	}
+}
+
+// A tool's own CLI gets files too.
+func TestFilesForAToolsOwnCLI(t *testing.T) {
+	b := copies(t, 120, 40, 2)
+	b.put(b.panes[0].tree.Path, "new", "x\n")
+	to := b.panes[1]
+	to.cli = true
+	b.keys("ctrl+]", "h")
+	b.later(answer.Pause)
+	_, cmd := b.App.Update(press("enter"))
+	if !to.moving {
+		t.Error("something else could change what the copy counts from")
+	}
+	b.run(cmd)
+	b.shows("and the files are in ChatGPT's copy")
+	if _, err := os.Lstat(filepath.Join(to.tree.Path, "new")); err != nil || to.moving {
+		t.Errorf("%v, moving: %v", err, to.moving)
+	}
+}

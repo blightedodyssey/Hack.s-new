@@ -106,14 +106,14 @@ func (t Tree) Last(others ...Tree) (Last, error) {
 	if err := l.list(r); err != nil {
 		return Last{}, err
 	}
-	project := l.To
+	before, after := l.From, l.To
 	switch f, err := fit(l.root, l.Change); {
 	case err == nil:
-		project = f.now
+		before, after = f.was, f.now
 	case !isConflict(err): // that one is said when the person says yes
 		return Last{}, err
 	}
-	if l.Steps, err = l.steps(r, project); err != nil {
+	if l.Steps, err = l.steps(r, before, after); err != nil {
 		return Last{}, err
 	}
 	if l.Newer, err = now.newer(r, k.id, l.paths()); err != nil {
@@ -128,8 +128,12 @@ func isConflict(err error) bool {
 }
 
 // steps finds out where the copies count from when this keep is out of the
-// project again, which has these files then.
-func (l Last) steps(r repo, project string) (steps []Step, err error) {
+// project again, which has these files before and after that.
+//
+// What comes back into it counts for every copy that once had it, and what goes
+// is new again. So nothing counts as in the project that is not there, whoever
+// had brought it. Only what the person took out by hand is not offered again.
+func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
 	for i, t := range l.who {
 		now, err := t.counts(r)
 		if err != nil {
@@ -138,16 +142,27 @@ func (l Last) steps(r repo, project string) (steps []Step, err error) {
 		if i > 0 && (now.First == "" || now.First == now.Base || !t.Left()) {
 			continue // nothing of it was kept, there is no telling, or it is gone for good
 		}
-		files, err := now.without(r, l, project)
+		had, err := now.had(r)
 		if err != nil {
 			return nil, err
 		}
-		from := now.Base
+		from, tree := now.Base, now.Base
 		if i == 0 {
-			from = l.keep.before // so the keep before this one is the last
+			// The keep before this one is the last then. What counted before it still
+			// does, and what counted since then only if it is there.
+			from = l.keep.before
+			if tree, err = r.shared(from, []string{now.Base}, []string{after}, ""); err != nil {
+				return nil, err
+			}
+		}
+		if tree, err = r.shared(tree, filesOf(had), []string{after}, before); err == nil {
+			tree, err = r.leaving(tree, t.First, before, after)
+		}
+		if err != nil {
+			return nil, err
 		}
 		// All that counted as in the project, and does it still?
-		still, err := r.shared(t.First, []string{from}, []string{files}, scope{})
+		still, err := r.shared(t.First, []string{from}, []string{tree}, "")
 		if err != nil {
 			return nil, err
 		}
@@ -159,7 +174,7 @@ func (l Last) steps(r repo, project string) (steps []Step, err error) {
 		if len(left) > 0 {
 			about = leaves
 		}
-		if from, err = r.counting(files, about, from); err != nil {
+		if from, err = r.counting(tree, about, from); err != nil {
 			return nil, err
 		}
 		if i > 0 && from == now.Base {
@@ -169,38 +184,6 @@ func (l Last) steps(r repo, project string) (steps []Step, err error) {
 		steps = append(steps, Step{t, now, i == 0 || len(left) > 0})
 	}
 	return steps, nil
-}
-
-// without returns the files a copy counts from after this. In those that the keep
-// had changed, it begins again with what the copy began with, and adds what the
-// project still has of the rest. So nothing counts as in the project that is not
-// there, whoever had brought it.
-func (t Tree) without(r repo, l Last, project string) (string, error) {
-	files, err := r.replace(t.Base, t.First, l.paths())
-	if err != nil {
-		return "", err
-	}
-	// What was there before the keep and is not now was taken out by the person. It
-	// must not be offered again.
-	return r.shared(files, []string{t.Base}, []string{l.To, project}, scope{only: l.paths()})
-}
-
-// replace returns a tree with some files as they are in another one.
-func (r repo) replace(tree, with string, files []string) (string, error) {
-	ds, err := r.diff(tree, with)
-	if err != nil {
-		return "", err
-	}
-	fix := ""
-	for _, d := range ds {
-		if slices.Contains(files, d.path) {
-			fix += d.after()
-		}
-	}
-	if fix == "" {
-		return tree, nil
-	}
-	return r.edited(tree, fix)
 }
 
 // newer returns those of the files that are not in the copy as they were in a
@@ -312,7 +295,7 @@ func (l Last) Undo() (Undone, error) {
 	if err != nil {
 		return Undone{Trees: was}, err
 	}
-	steps, err := l.steps(r, f.now)
+	steps, err := l.steps(r, f.was, f.now)
 	if err != nil {
 		return Undone{Trees: was}, err
 	}

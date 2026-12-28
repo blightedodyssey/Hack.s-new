@@ -8,11 +8,9 @@ import (
 	"testing"
 )
 
-// Each of these fails on 43bfa83 and says what is wrong. Copy the file into
-// internal/worktree to run it.
-
 const toNine = "1\n2\n3\n4\n5\n6\n7\n8\n9\n"
 
+// line changes the line that has this number.
 func line(t *testing.T, dir, name, n, word string) {
 	t.Helper()
 	put(t, dir, name, strings.Replace("\n"+get(t, dir, name), "\n"+n+"\n", "\n"+word+"\n", 1)[1:])
@@ -31,9 +29,9 @@ func undoOf(t *testing.T, tr Tree, others ...Tree) []Tree {
 	return u.Trees
 }
 
-// b's work is collected for c, then a's keep is undone, then c gets it and is
-// kept. a's work is in no project, and its copy goes without a word.
-func TestProofGiftFromBeforeAnUndo(t *testing.T) {
+// b's work is collected for c, then a's keep is taken back, and only then c gets
+// it and is kept.
+func TestGiveWorkFromBeforeAnUndo(t *testing.T) {
 	root := project(t, "x", toNine)
 	a := create(t, root, "a")
 	line(t, a.Path, "x", "5", "a1")
@@ -58,9 +56,9 @@ func TestProofGiftFromBeforeAnUndo(t *testing.T) {
 	}
 }
 
-// a's work is kept. b gets a fresh copy, then a's work, and hands its own to c. c
-// touches nothing. Its keep takes a's work out of the project.
-func TestProofAKeepTakesOutWhatNobodyTookOut(t *testing.T) {
+// a's work is kept. b gets a fresh copy, then a's work, and hands its own to c,
+// which touches nothing. So c's keep must not take a's work out of the project.
+func TestGiveTakesNothingOut(t *testing.T) {
 	root := project(t, "x", toNine)
 	a, c := create(t, root, "a"), create(t, root, "c")
 	line(t, a.Path, "x", "5", "a1")
@@ -79,9 +77,8 @@ func TestProofAKeepTakesOutWhatNobodyTookOut(t *testing.T) {
 	}
 }
 
-// The same when git still collects b's work while the undo runs. These are the
-// steps of Work, with the undo in between.
-func TestProofUndoWhileWorkIsCollected(t *testing.T) {
+// An undo while b's work, which has a's in it, is on its way.
+func TestGiveUndoWhileWorkIsCollected(t *testing.T) {
 	root := project(t, "x", toNine)
 	a := create(t, root, "a")
 	line(t, a.Path, "x", "5", "a1")
@@ -90,18 +87,16 @@ func TestProofUndoWhileWorkIsCollected(t *testing.T) {
 	give(t, b, a)
 	line(t, b.Path, "x", "1", "b2")
 
-	gift := workOf(t, b)
+	workOf(t, b)
 	a = undoOf(t, a, b)[0]
-	_ = gift
-
-	b = keep(t, b)
+	keep(t, b)
 	if err := a.Remove(Loss{}); err == nil {
 		t.Errorf("a was deleted without a question. The project has %q", get(t, root, "x"))
 	}
 }
 
-// c never had a1 and nobody took it out. All the same a1 is not offered any more.
-func TestProofUndoneWorkIsNotOfferedAgain(t *testing.T) {
+// c never had a1. So its keep says nothing about that, and a still offers it.
+func TestGiveAfterAnUndo(t *testing.T) {
 	root := project(t, "x", toNine)
 	a, c := create(t, root, "a"), create(t, root, "c")
 	line(t, a.Path, "x", "5", "a1")
@@ -124,9 +119,9 @@ func TestProofUndoneWorkIsNotOfferedAgain(t *testing.T) {
 	}
 }
 
-// b2 stays in the project, but b has a new copy by now. c takes b2 out, and that
-// is not offered.
-func TestProofTakenOutAfterAnUndoAndAFreshCopy(t *testing.T) {
+// b's file stays in the project, but b has a new copy by now. When c takes it
+// out, that is a change to offer.
+func TestGiveAFreshCopyAfterThat(t *testing.T) {
 	root := project(t, "x", toNine)
 	a, b, c := create(t, root, "a"), create(t, root, "b"), create(t, root, "c")
 	line(t, a.Path, "x", "5", "a1")
@@ -150,9 +145,9 @@ func TestProofTakenOutAfterAnUndoAndAFreshCopy(t *testing.T) {
 	}
 }
 
-// The session file is gone, so clean finds the copies by itself. The only copy
-// that has n says nothing about it.
-func TestProofStrayWithWorkThatWasNeverIn(t *testing.T) {
+// The session file is gone, so clean finds the copies by itself, and says the
+// same as with the session.
+func TestStrayWithWorkOfAnotherAgent(t *testing.T) {
 	root := project(t)
 	a, b, c := create(t, root, "a"), create(t, root, "b"), create(t, root, "c")
 	put(t, a.Path, "n", "a1\n")
@@ -161,44 +156,19 @@ func TestProofStrayWithWorkThatWasNeverIn(t *testing.T) {
 	_ = os.Remove(filepath.Join(b.Path, "n"))
 	put(t, b.Path, "b", "b\n")
 	put(t, c.Path, "c", "c\n")
-	b, c = keep(t, b), keep(t, c)
-	if l := c.Loss(); list(l.Files) != "A n" {
-		t.Fatalf("with the session: %q", l.Files)
+	keep(t, b)
+	for _, s := range Strays(filepath.Dir(c.top()), "*", []Tree{a, b}) {
+		if l := s.Loss(); list(l.Files) != "A c|A n" || s.Remove(Loss{}) == nil {
+			t.Errorf("%s: %q would be lost, and n is in the project: %v", s.Branch, l.Files, exists(root, "n"))
+		}
 	}
-	found := Strays(filepath.Dir(c.top()), "*", nil)
-	for _, s := range found {
-		if s.Path != c.Path {
-			continue
-		}
-		if err := s.Remove(Loss{}); err == nil {
-			t.Errorf("c was deleted without a question. n was in it, and in the project: %v", exists(root, "n"))
-		}
+	keep(t, c)
+	if !exists(root, "n") {
+		t.Error("the project does not have all that c had")
 	}
 }
 
-// The folder of a is gone, but git still has what was handed over of it. Again
-// would bring it back. Loss says that there is nothing, so the window makes a new
-// copy instead.
-func TestProofHandedOverAndTheFolderGone(t *testing.T) {
-	for _, first := range []string{"again", "loss"} {
-		root := project(t)
-		a := create(t, root, "a")
-		put(t, a.Path, "n", "a1\n")
-		workOf(t, a)
-		_ = os.RemoveAll(a.Path)
-		if first == "again" {
-			if err := a.Again(); err != nil || !exists(a.Path, "n") {
-				t.Fatalf("Again: %v", err)
-			}
-			continue
-		}
-		if l := a.Loss(); !l.Any() {
-			t.Error("Again would bring n back, and Loss says that nothing is there")
-		}
-	}
-}
-
-// olderKeep notes a keep as the version before this one did (429d6c7, keep.go).
+// olderKeep notes a keep as Potluck did before it kept track of what a copy had.
 func olderKeep(t *testing.T, tr Tree, c Change) Tree {
 	t.Helper()
 	r, err := open(tr.Root)
@@ -220,7 +190,7 @@ func olderKeep(t *testing.T, tr Tree, c Change) Tree {
 	return tr
 }
 
-func TestProofSessionOfTheVersionBefore(t *testing.T) {
+func TestSessionWithoutWhatACopyHad(t *testing.T) {
 	root := project(t)
 	a := create(t, root, "a")
 	put(t, a.Path, "n", "a1\n")
@@ -236,8 +206,7 @@ func TestProofSessionOfTheVersionBefore(t *testing.T) {
 		t.Errorf("the folder made again: %v. Is it there: %v", err, a.Exists())
 	}
 
-	// An undo for another agent had left this as the starting point (undo.go
-	// there, "fixed").
+	// An undo for another agent had left this as the starting point.
 	b := create(t, root, "b")
 	put(t, b.Path, "m", "b1\n")
 	b = olderKeep(t, b, changes(t, b))
@@ -252,30 +221,26 @@ func TestProofSessionOfTheVersionBefore(t *testing.T) {
 	}
 }
 
-// git writes and reads the notes of a point with the encoding that the person has
-// set, and the name of the file in them is another one then.
-func TestProofNamesInAnotherEncoding(t *testing.T) {
+// git writes and reads messages with the encoding that the person has set.
+func TestGiveWithAnotherEncoding(t *testing.T) {
 	root := project(t)
 	run(t, root, "config", "i18n.commitEncoding", "ISO-8859-1")
-	a, b, c := create(t, root, "a"), create(t, root, "b"), create(t, root, "c")
-	put(t, a.Path, "ü", "a1\n")
+	run(t, root, "config", "i18n.logOutputEncoding", "UTF-16")
+	a, b := create(t, root, "a"), create(t, root, "b")
+	put(t, a.Path, "ü", "ä\n")
 	give(t, b, a)
-	give(t, c, a)
+	a = keep(t, a)
 	_ = os.Remove(filepath.Join(b.Path, "ü"))
-	put(t, b.Path, "b", "b\n")
-	put(t, c.Path, "c", "c\n")
-	keep(t, b)
-	c = keep(t, c)
-	for _, tr := range []Tree{a, c} {
-		if err := tr.Remove(Loss{}); err == nil {
-			t.Errorf("%s was deleted without a question. ü was in it, and in the project: %v", tr.Branch, exists(root, "ü"))
-		}
+	if c := changes(t, b); list(c.Files) != "D ü" {
+		t.Errorf("%q", c.Files)
+	}
+	if u, err := last(t, a, b).Undo(); err != nil || exists(root, "ü") {
+		t.Errorf("%+v %v", u, err)
 	}
 }
 
-// The names of files that were never in the project go to git as one argument,
-// and Linux allows 128 KiB for one.
-func TestProofManyFilesThatWereNeverIn(t *testing.T) {
+// Linux allows 128 KiB for one argument, and names of files must not get there.
+func TestGiveManyFiles(t *testing.T) {
 	root := project(t)
 	a, b, c := create(t, root, "a"), create(t, root, "b"), create(t, root, "c")
 	for i := range 3000 {

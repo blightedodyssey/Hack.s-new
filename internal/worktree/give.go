@@ -77,24 +77,40 @@ func (t Tree) Give(w Work) error {
 	if err != nil {
 		return err
 	}
-	if err := t.took(r, done.then); err != nil {
+	if err := t.took(r, c, done.then); err != nil {
 		return Halfway{err}
 	}
 	return nil
 }
 
-// took notes the files of the copy after work of another agent came in. The
-// project can have some of them already.
-func (t Tree) took(r repo, files string) error {
+// took notes what the copy has after a change of another agent came in. The
+// project can have some of it already.
+func (t Tree) took(r repo, c Change, files string) error {
 	project, err := r.snapshot(t.Base)
 	if err != nil {
 		return err
 	}
-	base, err := r.onTo(t.Base, []moment{{files: files}}, project.tree, "")
+	// This agent can have changed a file that got another name, or is new. Then it
+	// had both: that file as it came, and with its own lines.
+	came := ""
+	for _, d := range c.deltas {
+		if d.old == absent {
+			came += d.after()
+		}
+	}
+	now := []moment{{files: files}}
+	if came != "" {
+		as, err := r.edited(files, came)
+		if err != nil {
+			return err
+		}
+		now = append([]moment{{files: as}}, now...)
+	}
+	base, err := r.onTo(t.Base, now, project.tree, "")
 	if err != nil {
 		return err
 	}
-	id, err := t.has(r, files)
+	id, err := t.has(r, filesOf(now)...)
 	if err != nil {
 		return err
 	}
