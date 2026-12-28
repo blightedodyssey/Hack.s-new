@@ -279,7 +279,7 @@ func (a *App) kept(m keptMsg) string {
 	case m.kept.Files == 0:
 		return "Your folder already had all of that, so nothing was written."
 	}
-	return s + " " + a.leaderName() + " " + a.keyFor("undo") + " takes that back out."
+	return s + " " + a.press("undo") + " takes that back out."
 }
 
 // unwritten says in a few words that changes did not get into the person's

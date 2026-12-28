@@ -36,9 +36,9 @@ func TestBrokenSettings(t *testing.T) {
 func TestLeaderAsWritten(t *testing.T) {
 	w := newWorld(t).project().config("leader = \"Ctrl+G\"\n[keys]\nzoom = \"F\"\n")
 	s := w.open(200, 50, "claude", ".")
-	s.wait("ready", "Ctrl+G then")
+	s.wait("ready", "Alt +", "K all actions")
 	s.Press("ctrl+g", "?")
-	s.wait("Press Ctrl+G, let go, then:")
+	s.wait("Or press Ctrl+G, let go, then:")
 	s.Press("esc")
 	s.settled()
 	s.Press("ctrl+g", "q")

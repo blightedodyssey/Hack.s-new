@@ -6,6 +6,7 @@ This is enough for any tool that runs in a terminal.
 
 1. Add an entry to `All` in `internal/agents/agents.go`. The comments of `Agent` explain every field.
    - `Key`, `Name`, `Command`, `Args` and `Missing` are needed. Leave `Start` and `Modes` out.
+   - `Letter` goes to its tile together with Alt. Take one that neither Omarchy nor harness nor any of the tools uses with Alt. `TestDirectKeys` has the lists.
    - `APIKeys` are the variables that would make the tool bill an API or cloud account. Look them up in its documentation. Nothing can check this list for you, and as long as one is missing, the promise that nobody is billed by surprise does not hold.
    - `Tested` are the versions you tried harness with. `harness status` then asks the tool for its own with `--version`, and tells people when theirs is older. Leave it out until you have tried the real tool.
    - `Default: true` opens its tile for everyone who has no `tiles` in the settings. Without it, `harness <key>` or `tiles` opens it.
@@ -48,6 +49,7 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 - Give each `Text` and `Tool…` event the tool's own id. `TextDone` replaces what the deltas built up.
 - `Approval` and `Question` wait for an answer. If the tool takes one back, send `Closed` with its id.
 - `Forgot` says that the person began a new conversation in the tool itself, such as with `/clear`.
+- `Lost` says that the tool could not open the conversation it was to go on with, and began a new one. Send it before `Ready`, so that an orchestrator gets the whole story with its first prompt. A tool that ends instead only needs `Gone` in the list of agents.
 - `Status` says what the tool waits for, such as a busy server. Whatever comes next replaces it.
 - `Limits` replaces the limits before it, so send all of them each time.
 - `Behind` lists the commands and helpers that go on without a turn. Send it whenever that changes, also when nothing is left. The tile shows them, and quitting asks about them.

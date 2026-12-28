@@ -74,6 +74,13 @@ func (s *saver) failed() error {
 	return s.err
 }
 
+// trouble is why the session is not on the disk as it was last, or nil.
+func (s *saver) trouble() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.err
+}
+
 // wait returns when everything is written.
 func (s *saver) wait() error {
 	s.mu.Lock()
@@ -112,7 +119,7 @@ func (a *App) snapshot() *session.Session {
 	title := ""
 	for _, p := range a.panes {
 		_ = a.keepID(p)
-		t := session.Tile{Provider: p.Key, View: "built-in", ID: p.id, Model: p.want, Used: p.used, Role: string(p.role), News: slices.Clone(p.untold)}
+		t := session.Tile{Provider: p.Key, View: "built-in", ID: p.id, Model: p.want, Used: p.used, Role: string(p.role), News: slices.Clone(p.unheard())}
 		if p.cli {
 			t.View = "cli"
 		}
@@ -136,7 +143,10 @@ func (a *App) snapshot() *session.Session {
 			switch {
 			case m.from == nil:
 				t.Waiting = append(t.Waiting, m.text)
-			case !m.task && !m.back:
+				if m.others != "" { // a report that goes with it
+					t.News = append(t.News, m.others)
+				}
+			case !m.task && !m.back && m.others != "":
 				t.News = append(t.News, m.others)
 			}
 		}
@@ -147,6 +157,9 @@ func (a *App) snapshot() *session.Session {
 			}
 		}
 		x.Tiles = append(x.Tiles, t)
+	}
+	if a.orch != nil {
+		x.Tiles = append(x.Tiles, a.ledTiles()...)
 	}
 	x.Tiles = append(x.Tiles, a.others...)
 	if len(title) > 120 {
@@ -173,6 +186,7 @@ func (a *App) Close() []string {
 	for _, m := range a.errands.finish() {
 		said = append(said, a.settle(m)...)
 	}
+	_ = a.chooser.write() // what the person chose just before
 	x := a.snapshot()
 	if x == nil {
 		return nil

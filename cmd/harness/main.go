@@ -142,6 +142,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	cfg = cfg.Chosen(agents.Rules())
 	switch first {
 	case "login", "logout":
 		return sign(cfg, first, args[1:])
@@ -198,7 +199,7 @@ func open(cfg config.Config, dir string, keys []string, planner string, s *sessi
 	if !asked && (dir == home || dir == "/") {
 		dir = ""
 	}
-	o := ui.Options{Dir: dir, Config: cfg, Theme: theme.Warm(), Session: s, Held: held}
+	o := ui.Options{Dir: dir, Config: cfg, Theme: theme.Warm(), Session: s, Held: held, Notices: cfg.Notices}
 	if cfg.Theme == "omarchy" {
 		t, ok := theme.Omarchy(theme.OmarchyPath())
 		if ok {

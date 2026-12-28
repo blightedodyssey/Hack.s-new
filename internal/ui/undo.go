@@ -180,7 +180,7 @@ func (a *App) onUndone(m undoneMsg) tea.Cmd {
 	}
 	next := onlyCopy(m.p, m.cut)
 	if _, clash := errors.AsType[*worktree.Conflict](m.err); clash && m.cut == "" {
-		next = "If you kept another agent's work after this, take that out first (" + a.leaderName() + " " + a.keyFor("undo") + " in its tile). Otherwise edit the file yourself."
+		next = "If you kept another agent's work after this, take that out first (" + a.press("undo") + " in its tile). Otherwise edit the file yourself."
 	}
 	a.explain(m.p, unwritten(m.err), m.said(), next)
 	return a.recount()

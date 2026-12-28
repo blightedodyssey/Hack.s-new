@@ -39,6 +39,11 @@ type Config struct {
 	Projects     []string          `toml:"projects"`
 	Keys         map[string]string `toml:"keys"`
 	Tools        map[string]Tool   `toml:"tools"`
+
+	// LeadModels are the models that each agent orchestrates on, if they are
+	// not those of its tile. See Chosen.
+	LeadModels map[string]string `toml:"-"`
+	Notices    []string          `toml:"-"` // what the window says about them
 }
 
 // Rule is what the settings of one agent may be. The registry of agents

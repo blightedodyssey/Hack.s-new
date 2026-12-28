@@ -251,3 +251,36 @@ func TestRealOrchestratorOnChatGPT(t *testing.T) {
 	s.quit()
 	w.noneLeft()
 }
+
+// The lead goes from Claude to ChatGPT and back with the real tools. Each of
+// them hears what the other one did, and the first one still has its own
+// conversation.
+func TestRealAnotherOrchestrator(t *testing.T) {
+	w := realTools(t)
+	s := w.open(200, 58, "orchestrator")
+	s.wait("Orchestrator ›")
+	s.say("Remember grault.")
+	until(t, "the answer", func() bool { return strings.Count(s.Text(), "Remember grault.") == 2 })
+	lead := func(who string) {
+		t.Helper()
+		s.Press("alt+m")
+		s.wait("Who leads, and on which model?")
+		s.Type(who)
+		s.settled()
+		s.Press("enter")
+		s.gone("Who leads, and on which model?")
+		s.wait(who + " leads from here.")
+	}
+	lead("ChatGPT")
+	s.say(use("harness/start_threads", thread("Say one", "claude", "The first says xyzzy.")))
+	s.wait("Start 1 thread?", "1. Say one")
+	s.answer("y")
+	s.wait("t1 “Say one” is done")
+	lead("Claude")
+	s.say(use("mcp__harness__start_threads", thread("Say two", "chatgpt", "The second says plugh.")))
+	s.wait("Start 1 thread?", "1. Say two")
+	s.answer("y")
+	s.wait("t2 “Say two” is done")
+	s.quit()
+	w.noneLeft()
+}

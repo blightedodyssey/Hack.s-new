@@ -136,6 +136,9 @@ type (
 	// Forgot means that a new conversation began in the tool itself, such as
 	// after /clear. What was said before is not in it.
 	Forgot struct{}
+	// Lost means that the tool could not open the conversation it was asked to
+	// resume, and began a new one. It comes before Ready.
+	Lost struct{ Why string }
 	// Closed means an approval, a question or a call no longer needs an answer.
 	Closed struct{ ID string }
 	// Limits reports how much of the plan is used.
@@ -182,6 +185,7 @@ type Detour struct{ To, From string }
 type Model struct {
 	ID, Name, About string
 	Full            string // the exact model a short ID stands for, if the tool says
+	Default         bool   // the tool uses it when nobody chooses one
 }
 
 // QuestionItem is one question with its choices.
@@ -215,6 +219,7 @@ func Span(mins float64) string {
 
 func (Ready) event()        {}
 func (Forgot) event()       {}
+func (Lost) event()         {}
 func (SignedOut) event()    {}
 func (TurnStarted) event()  {}
 func (TurnEnded) event()    {}

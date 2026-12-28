@@ -31,6 +31,7 @@ type Agent struct {
 	Name    string // shown to the person
 	Maker   string // the company
 	Command string // the official tool
+	Letter  string // goes to its tile, together with Alt
 	// Default agents open when the settings don't name the tiles.
 	Default bool
 
@@ -96,7 +97,7 @@ type Agent struct {
 // All are the agents, in the order they are shown.
 var All = []Agent{
 	{
-		Key: "claude", Name: "Claude", Maker: "Anthropic", Command: "claude", Usage: "claude", Default: true,
+		Key: "claude", Name: "Claude", Maker: "Anthropic", Command: "claude", Letter: "c", Usage: "claude", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(claude.Start(o)) },
 		Args: func(c CLI) []string {
 			a := claude.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers)
@@ -126,7 +127,7 @@ var All = []Agent{
 		Tested:  []string{"2.1.341", "2.1.358"},
 	},
 	{
-		Key: "chatgpt", Name: "ChatGPT", Maker: "OpenAI", Command: "codex", Usage: "codex", Default: true,
+		Key: "chatgpt", Name: "ChatGPT", Maker: "OpenAI", Command: "codex", Letter: "g", Usage: "codex", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(codex.Start(o)) },
 		Args: func(c CLI) []string {
 			a := codex.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers)
@@ -155,7 +156,7 @@ var All = []Agent{
 		// Google suspends accounts for driving Antigravity from other
 		// programs. So this one has no Start, no commands harness could run
 		// by itself, and nothing here may ever send it a prompt.
-		Key: "antigravity", Name: "Antigravity", Maker: "Google", Command: "agy", Usage: "agy", Default: true,
+		Key: "antigravity", Name: "Antigravity", Maker: "Google", Command: "agy", Letter: "a", Usage: "agy", Default: true,
 		Args: func(c CLI) []string {
 			if c.Used {
 				return []string{"--continue"}

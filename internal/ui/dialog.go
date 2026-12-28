@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,6 +40,9 @@ type dialog struct {
 	find  func(text string) []choice
 	known []choice // what find looks through
 	text  editor
+	hint  string // instead of the text
+	// actions is set for the list of all actions, which also shows their keys.
+	actions bool
 
 	scroll, top int
 	bodyRows    int
@@ -46,7 +50,23 @@ type dialog struct {
 	rows        []itemRow
 }
 
-type choice struct{ label, about, value string }
+type choice struct {
+	label, about, value string
+	key                 string // that does the same without the dialog
+	words               string // to find it by, besides the ones on the screen
+}
+
+// matching are the choices that have all words of a text in them.
+func matching(all []choice, text string) (out []choice) {
+	words := strings.Fields(strings.ToLower(text))
+	for _, c := range all {
+		in := strings.ToLower(strings.Join([]string{c.label, c.about, c.value, c.key, c.words}, " "))
+		if !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(in, w) }) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
 
 type itemRow struct {
 	r canvas.Rect
@@ -71,6 +91,27 @@ func (a *App) look(p *pane, title string) *dialog {
 // without. When the person has closed it meanwhile, nothing happens.
 func (a *App) found(d *dialog, say dialog) {
 	d.body, d.items, d.pick, d.from = say.body, say.items, say.pick, a.clock().Add(answer.Pause)
+}
+
+// renew looks again at what an open dialog lists, because an agent may have
+// said just now what it has. The mark stays where it is, or at least with the
+// same agent.
+func (a *App) renew() {
+	d := a.dialog
+	if d == nil || d.find == nil {
+		return
+	}
+	marked := ""
+	if d.sel < len(d.items) {
+		marked = d.items[d.sel].value
+	}
+	d.items = d.find(d.text.String())
+	d.sel = slices.IndexFunc(d.items, func(c choice) bool { return c.value == marked })
+	if d.sel < 0 {
+		who, _, _ := strings.Cut(marked, " ")
+		d.sel = max(0, slices.IndexFunc(d.items, func(c choice) bool { return strings.HasPrefix(c.value, who+" ") }))
+		d.from = a.clock().Add(answer.Pause) // Enter may have been meant for what was there
+	}
 }
 
 // write takes what is typed or pasted into a dialog without find.
@@ -196,6 +237,9 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 	if d.body != nil {
 		body = d.body(inner)
 	}
+	if d.find != nil && len(d.items) == 0 && d.text.String() != "" {
+		body = append([]canvas.Line{{{Text: "Nothing here fits that.", Style: canvas.Style{Fg: t.Warn, Bg: t.BgHi}}}, {}}, body...)
+	}
 	d.bodyRows = len(body)
 	fixed := 4 // borders, title, empty row
 	if d.find != nil {
@@ -252,7 +296,7 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 		c.Text(x, y, 2, "› ", canvas.Style{Fg: t.Accent, Bg: t.BgHi, Bold: true})
 		txt := d.text.String()
 		if txt == "" {
-			c.Text(x+2, y, inner-2, "Type to search, or type a path", muted)
+			c.Text(x+2, y, inner-2, canvas.Truncate(d.hint, inner-2), muted)
 		} else {
 			c.Text(x+2, y, inner-2, txt, base)
 		}
@@ -290,7 +334,8 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 			mark, st = "› ", canvas.Style{Fg: t.Accent, Bg: t.BgHi, Bold: true}
 		}
 		n, top := number(i), y
-		c.Text(x, y, inner, canvas.Truncate(mark+n+it.label, inner), st)
+		c.Text(x, y, inner, canvas.Truncate(mark+n+it.label, inner-canvas.Width(it.key)-1), st)
+		c.Text(x+inner-canvas.Width(it.key), y, inner, it.key, muted)
 		y++
 		for _, l := range about(i) {
 			if y < end {

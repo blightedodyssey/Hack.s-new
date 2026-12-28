@@ -48,7 +48,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - One goroutine owns all state in `ui` (Bubble Tea's). Starting and ending tools, git, and everything said to a tool run in commands and report back with a message. Sessions are saved in the background, less often the longer that takes.
 - What uses git goes through `errands`. Quitting waits for those, because git leaves files behind when it is stopped.
 - Small files are read right there: the trusted folders, the list of shared MCP servers, and the saved sessions and project folders for "Which project?".
-- Every start of a tool raises `pane.gen`. Messages carry it, so whatever a stopped tool still says is ignored.
+- Every start of a tool raises `pane.gen`. Messages carry it, so whatever a stopped tool still says is ignored. A new start waits until everything that ran in the tile before has ended, so two tools never have the same conversation open.
 - Events are collected for 25 ms before a redraw. A clock only ticks while something moves, and the usage records are read once a minute, so an idle window uses next to no CPU.
 
 ## Threads
@@ -67,6 +67,8 @@ This is a prototype. [orchestrator.md](orchestrator.md) says how it is used.
 - A message carries where it came from (`message.from`), and keeps what the person did not write apart (`message.others`). Those of the person go first.
 - `pane.rest` says how far the person made an agent rest: `finishing` after a no to going on, `stopped` after a stop. Both can't wake others and aren't woken. A thread's `waits` are the agents that get its report. When the person stops it, they are told instead.
 - `Options.Apart` and `Options.Alone` close the way that sessions of Claude Code have to write to each other.
+- `lead.go` puts another agent behind the orchestrator's tile. The pane stays, because threads point to it. `story` writes down for the new agent what happened, from the log and the threads. A mark in the log says where an agent stopped to lead, and if it had taken in everything by then, so one that leads again hears only what it missed. `puts` and `gets` do the same for reports and other news. Its conversation is saved as a tile with the role `led`, which has no place in the window.
+- What the person chose in a window is in `choices.json` (`internal/config/choices.go`). `Config.Chosen` puts it over the settings. A damaged file or an unknown agent in it never keeps a window from opening.
 - A session with an orchestrator is saved as version 2, which an older harness refuses instead of opening half of it. Threads come back at rest and start when someone writes to them.
 
 ## Starting and ending tools

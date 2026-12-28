@@ -4,7 +4,7 @@
 #leader = "ctrl+]"       # the key before all others
 #theme = "harness"       # or "omarchy", to follow your Omarchy theme
 #tiles = ["claude", "chatgpt", "antigravity"]
-#orchestrator = "claude" # or "chatgpt": who plans in the window that `harness orchestrator` opens
+#orchestrator = "claude" # or "chatgpt": who plans until you choose somebody with Alt+M
 #worktrees = true        # false: all agents work in your folder itself
 #notify = "all"          # "needs-you": not when an agent is just done. "off": never
 #use_api_keys = false    # true: tools see API keys such as ANTHROPIC_API_KEY, and may bill them

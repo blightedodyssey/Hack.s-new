@@ -30,7 +30,7 @@ Leave `harness setup` for the end, because it asks to change two of your Omarchy
 
 Use a small project you could lose, with git and something not committed in it. Start with `harness` in that folder.
 
-`Ctrl+]` is the key before all others. Press it, let go, then press the next key.
+`Alt+K` lists everything you can do. `Ctrl+]` is the key before many others: press it, let go, then press the next key.
 
 | Try | What should happen |
 |---|---|
@@ -48,7 +48,7 @@ Use a small project you could lose, with git and something not committed in it. 
 | Esc while one works | It stops, and says so |
 | Ask ChatGPT to run `sleep 300`, and press Esc while it runs | It says that ChatGPT was started again. `pgrep -a sleep` finds nothing, and the conversation goes on |
 | Ask each to start a small web server in the background | The tile says "1 still running" and names it. `Ctrl+]` `s` ends it. `Ctrl+]` `q` before that names it and asks |
-| `Ctrl+]` `a`, a question, Enter | Claude and ChatGPT get it. It is copied for Antigravity, and nothing appears there until you paste |
+| `Alt+E`, a question, Enter | Claude and ChatGPT get it. It is copied for Antigravity, and nothing appears there until you paste |
 | `Ctrl+]` `v` on Claude, then again | Its own CLI with the same conversation, then back. The first time, Claude Code asks itself if you trust the folder. No is marked first, so go to Yes with the arrow before Enter |
 | `Ctrl+]` `v` on ChatGPT, then again | The same, also with a question about trust the first time. This has never been tried with a signed-in account |
 | `Ctrl+]` `h` | Choose who gets one agent's work. It goes there with your next message |
@@ -57,8 +57,10 @@ Use a small project you could lose, with git and something not committed in it. 
 | Change the same line yourself, then `Ctrl+]` `k` | Nothing is written. It says which file, where the agent's version is, and how to go on |
 | `Ctrl+]` `u` | The agent gets a fresh copy, after a question if that deletes work |
 | `harness clean` and `harness resume` in a second window | Both leave the open session alone |
-| `Ctrl+]` `q`, then `harness resume` | The same conversations are back |
-| `Ctrl+]` `m` and `o` | Choose a model. Switch between asking first and auto |
+| `Alt+Q`, then `harness resume` | The same conversations are back |
+| `Alt+M`, then close and open harness | Choose a model. It is still the one in the next window |
+| Every key with Alt from docs/settings.md, on your desktop | It does what it says there, and nothing else happens. If something does, note which key |
+| `Ctrl+]` `o` | Switch between asking first and auto |
 | `harness skills starter`, then ask each agent to run the project's tests | You see all of each skill before you say yes. The agents use the script, and show only what failed. With Antigravity this was never tried |
 | Add a line to `~/.agents/skills/write-a-shared-skill/SKILL.md`, then open harness | Before any agent starts, it says that the skill was changed, names both ways out and asks |
 | `harness mcp add` with a server you know, then ask Claude and ChatGPT to use it | Both ask before each use. In another project the server is off |

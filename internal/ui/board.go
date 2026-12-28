@@ -289,7 +289,7 @@ func (a *App) board(threads []*pane, n int, at canvas.Rect) (out []link) {
 		at.Y++
 	}
 	if more := len(threads) - len(show); more > 0 {
-		out = append(out, link{at, canvas.Line{{Text: fmt.Sprintf("  and %d more, %s %s shows all", more, a.leaderName(), a.keyFor("threads")), Style: muted}}, nil})
+		out = append(out, link{at, canvas.Line{{Text: fmt.Sprintf("  and %d more, %s shows all", more, a.press("threads")), Style: muted}}, nil})
 	}
 	return out
 }
@@ -347,28 +347,72 @@ func (a *App) tabs(now *pane, all []*pane, at canvas.Rect) []link {
 	return nil
 }
 
-// tally says in the first row of the window who needs the person and how many
-// work.
+// tally says in the first row of the window who needs the person, how many
+// work, and if the person can close the window without cutting anything off.
 func (a *App) tally() (string, bool) {
 	var need []string
-	n := 0
 	for _, p := range a.panes {
-		switch {
-		case p.needsYou() && p != a.pane():
+		if p.needsYou() && p != a.pane() {
 			need = append(need, textsafe.Line(cmp.Or(map[bool]string{true: p.tag()}[p.role == worker], p.Name)))
-		case p.state == working:
-			n++
 		}
 	}
-	if len(need) > 0 {
+	n, wait := len(a.cutOffNow()), 0
+	for _, p := range a.panes {
+		for _, m := range p.queue {
+			if m.from == nil || !m.task && !m.back && m.others != "" {
+				wait++
+			}
+		}
+		for _, s := range p.unheard() {
+			if strings.HasPrefix(s, aReport) {
+				wait++
+			}
+		}
+	}
+	unseen := paneNames(a.unseen())
+	switch {
+	case len(need) > 0:
 		s := " needs you"
 		if len(need) > 1 {
 			s = " need you"
 		}
-		return and(need) + s + " · " + a.leaderName() + " " + a.keyFor("waiting"), true
-	}
-	if n > 0 {
-		return fmt.Sprintf("%d at work", n), false
+		return and(need) + s + " · " + a.press("waiting"), true
+	case n > 0:
+		return fmt.Sprintf("%d not done, don't close yet", n), false
+	case a.saver.trouble() != nil:
+		return "this session can't be saved", true
+	case len(unseen) > 0:
+		return "look at " + and(unseen) + " before you close", false
+	case wait > 0:
+		return "nothing is running, but " + plural(wait, "message") + " " + map[bool]string{true: "waits", false: "wait"}[wait == 1], false
+	case slices.ContainsFunc(a.panes, func(p *pane) bool { return p.lastRequest() != "" || p.role == worker }):
+		return "nothing is running, safe to close", false
 	}
 	return "", false
+}
+
+// unseen are the tiles where harness can't know if something would be cut off:
+// the tool's own CLI, once the person used it since it started, unless the tool
+// says how it is doing.
+func (a *App) unseen() []*pane {
+	return slices.DeleteFunc(slices.Clone(a.panes), func(p *pane) bool {
+		return !p.cli || !p.used || p.lastKey.IsZero() || p.tile == nil || p.state == ended || p.report.State != "" || p.unfinished() != ""
+	})
+}
+
+// cutOffNow says what would be cut off if the window closed now, one line for
+// each agent.
+func (a *App) cutOffNow() (out []string) {
+	for _, p := range a.panes {
+		sent := slices.ContainsFunc(p.queue, func(m message) bool { return !m.task })
+		switch s := p.unfinished(); {
+		case s != "":
+			out = append(out, s)
+		case p.role == worker && p.th.owes():
+			out = append(out, upper(p.title())+" has not reported back.")
+		case sent && !p.asleep() && p.usable():
+			out = append(out, upper(p.title())+" has a message that it did not begin with yet.")
+		}
+	}
+	return out
 }

@@ -121,7 +121,14 @@ func (a *App) drawHeader(c *canvas.Canvas) {
 		line += " " + where
 	}
 	c.Text(x, r.Y+3, w, canvas.Truncate(line, w), muted)
-	c.Text(x, r.Y+4, w, canvas.Truncate(a.summary(), w), muted)
+	s, loud := a.summary(), false
+	if a.orch != nil {
+		s, loud = a.tally()
+	}
+	if loud {
+		muted = canvas.Style{Fg: t.Warn, Bold: true}
+	}
+	c.Text(x, r.Y+4, w, canvas.Truncate(s, w), muted)
 }
 
 // summary says what the agents are doing, only when there is something.
@@ -196,8 +203,16 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 	odd := canvas.Style{Fg: p.colors.warn}
 	if w := c.Text(title.X, title.Y, title.W, name, canvas.Style{Fg: k.Accent, Bold: true}); w+n+2 <= title.W {
 		c.Text(title.X+title.W-n, title.Y, n, status, st)
-		if free := title.W - w - n - 4; intro.H == 0 && free > 8 && p.odd() != "" && p.usable() {
-			c.Text(title.X+w+2, title.Y, free, canvas.Truncate(p.about(), free), odd)
+		if at := a.goKey(a.in(p.slot)[0]); at != "" && w+n+10 <= title.W && len(a.panes) > 1 {
+			w += 2 + c.Text(title.X+w+2, title.Y, 5, "Alt+"+at, muted)
+		}
+		free, strange := title.W-w-n-4, p.odd() != "" && p.usable()
+		if intro.H == 0 && free > 8 && (strange || p.role == planner) {
+			st := muted
+			if strange {
+				st = odd
+			}
+			c.Text(title.X+w+2, title.Y, free, canvas.Truncate(a.subtitle(p), free), st)
 		}
 	}
 	for _, x := range in.links {
@@ -214,7 +229,7 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 		if p.odd() != "" && p.usable() {
 			about = odd
 		}
-		c.Text(x, intro.Y+2, w, canvas.Truncate(p.about(), w), about)
+		c.Text(x, intro.Y+2, w, canvas.Truncate(a.subtitle(p), w), about)
 		c.Text(intro.X, intro.Y+intro.H-1, intro.W, strings.Repeat("─", intro.W), canvas.Style{Fg: k.Edge})
 	}
 	var cur *tea.Cursor
@@ -235,8 +250,8 @@ func (p *pane) hello() string {
 	return "Not ready yet."
 }
 
-// about is the line under the greeting.
-func (p *pane) about() string {
+// subtitle is the line under the greeting.
+func (a *App) subtitle(p *pane) string {
 	switch p.state {
 	case signedOut:
 		return "Signed out"
@@ -254,7 +269,11 @@ func (p *pane) about() string {
 	if p.cli {
 		return "Its own CLI"
 	}
-	return cmp.Or(p.modelName(), "Signed in") + p.odd()
+	model := p.modelName()
+	if p.role == planner { // the name of the tile does not say who that is
+		model = strings.TrimSuffix(a.lead(p.Key).Name+" · "+model, " · ")
+	}
+	return cmp.Or(model, "Signed in") + p.odd()
 }
 
 // odd goes behind the name of the model when another one answers than the person
@@ -354,7 +373,7 @@ func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 		}
 		switch {
 		case !p.stopAt.IsZero() && time.Since(p.stopAt) > 4*time.Second:
-			s = append(s, canvas.Span{Text: " · not stopping? " + a.leaderName() + " " + a.keyFor("restart") + " restarts it", Style: muted})
+			s = append(s, canvas.Span{Text: " · not stopping? " + a.press("restart") + " restarts it", Style: muted})
 		case !p.stopAt.IsZero():
 			s = append(s, canvas.Span{Text: " · stopping", Style: muted})
 		case a.pane() == p:
@@ -363,7 +382,7 @@ func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 		below = append(below, s)
 	}
 	if p.state == ready && len(p.behind) > 0 {
-		end := " · " + a.leaderName() + " " + a.keyFor("stop") + " stops it"
+		end := " · " + a.press("stop") + " stops it"
 		s := "Still runs " + p.running()
 		below = append(below, canvas.Line{{Text: canvas.Truncate(s, max(12, r.W-canvas.Width(end))), Style: canvas.Style{Fg: pal.accent}}, {Text: end, Style: muted}})
 	}
@@ -473,7 +492,7 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 func (a *App) toKeep(p *pane, words string) canvas.Line {
 	return canvas.Line{
 		{Text: plural(p.files, "file") + words + " · ", Style: canvas.Style{Fg: p.look.Muted}},
-		{Text: a.leaderName() + " " + a.keyFor("keep"), Style: canvas.Style{Fg: p.look.Text, Bold: true}},
+		{Text: a.press("keep"), Style: canvas.Style{Fg: p.look.Text, Bold: true}},
 	}
 }
 
@@ -665,7 +684,7 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 	case inTile:
 		accent, hint = t.Edge, "You are typing in the tile."
 		if len(a.panes) > 1 {
-			hint += " " + a.leaderName() + " " + a.keyFor("all") + " writes to all."
+			hint += " " + a.press("all") + " writes to all."
 		}
 	case k != nil && k.question != nil:
 		label, hint = "Answer", "A number from above, or your own words"
@@ -719,14 +738,17 @@ func (a *App) drawHint(c *canvas.Canvas) {
 		return
 	}
 	var l canvas.Line
-	items := a.leaderKeys()
+	var items [][2]string
 	switch {
 	case a.dialog != nil:
 		items = a.dialog.keys()
 	case a.leader:
-		l = canvas.Line{{Text: a.leaderName(), Style: canvas.Style{Fg: t.Accent, Bold: true}}}
+		l, items = canvas.Line{{Text: a.leaderName(), Style: canvas.Style{Fg: t.Accent, Bold: true}}}, a.leaderKeys()
 	default:
-		l = canvas.Line{{Text: a.leaderName(), Style: key}, {Text: " then", Style: say}}
+		items = a.directKeys()
+		if n := len(items); n > 0 && items[0][0] == altPlus {
+			l, items = canvas.Line{{Text: altPlus, Style: key}}, items[1:]
+		}
 	}
 	for _, it := range items {
 		if len(l) > 0 {
@@ -740,45 +762,62 @@ func (a *App) drawHint(c *canvas.Canvas) {
 	c.Line(r.X, r.Y, r.W, l)
 }
 
+const altPlus = "Alt +"
+
+// directKeys are the keys that are of use now without the leader, the ones that
+// matter most first. All of them are in the list that the first one opens.
+func (a *App) directKeys() (items [][2]string) {
+	p := a.pane()
+	add := func(when bool, act, what string) {
+		if k, ok := strings.CutPrefix(a.press(act), "Alt+"); when && ok {
+			items = append(items, [2]string{k, what})
+		}
+	}
+	add(true, "actions", "all actions")
+	add(true, "quit", "quit")
+	add(slices.ContainsFunc(a.panes, func(x *pane) bool { return x != p && x.needsYou() }), "waiting", "needs you")
+	if k := a.goKey(a.orch); k != "" && p != a.orch {
+		items = append(items, [2]string{k, "orchestrator"})
+	}
+	add(!p.cli, "model", map[bool]string{true: "who leads, model", false: "model"}[p.role == planner])
+	add(len(a.workers()) > 0, "threads", "threads")
+	add(!a.roomForOne(), "zoom", map[bool]string{false: "zoom tile", true: "show all"}[a.zoom])
+	add(len(a.panes) > 1, "all", "write to all")
+	if a.orch != nil && a.anyWorking() {
+		items = append(items, [2]string{a.press("halt"), "stop all"})
+	}
+	return append([][2]string{{altPlus, ""}}, items...)
+}
+
 // leaderKeys are the keys after the leader that are of use now, the ones that
 // matter most first.
 func (a *App) leaderKeys() (items [][2]string) {
 	p := a.pane()
 	many := len(a.panes) > 1
-	n := len(a.members())
 	add := func(when bool, key, what string) {
 		if when {
 			items = append(items, [2]string{key, what})
 		}
 	}
+	add(true, a.keyFor("help"), "all keys")
+	add(true, a.keyFor("quit"), "quit")
 	add(a.orch != nil && p != a.orch, "0", "orchestrator")
-	add(many, "1-"+fmt.Sprint(min(9, n)), "tile")
+	add(many, "1-"+fmt.Sprint(min(9, len(a.members()))), "tile")
 	add(len(a.workers()) > 0, a.keyFor("threads"), "threads")
 	add(slices.ContainsFunc(a.panes, func(x *pane) bool { return x != p && x.needsYou() }), a.keyFor("waiting"), "needs you")
 	add(a.orch != nil && a.anyWorking(), a.keyFor("halt"), "stop all")
 	add(!a.roomForOne(), a.keyFor("zoom"), map[bool]string{false: "zoom tile", true: "show all"}[a.zoom])
 	add(many, a.keyFor("all"), "send to all")
-	if a.leader {
-		add(p.Start != nil && !p.cli && p.role == member, a.keyFor("view"), "its own CLI")
-		add(p.Start != nil && p.cli, a.keyFor("view"), "built-in view")
-		add(many && p.role != planner, a.keyFor("handoff"), "hand over")
-		add(p.tree != nil, a.keyFor("keep"), "keep changes")
-		add(!p.cli, a.keyFor("model"), "model")
-		add(!p.cli && p.role == member, a.keyFor("mode"), "ask or auto")
-		add(!p.cli, a.keyFor("copy"), "copy reply")
-		add(!p.cli, a.keyFor("expand"), "more detail")
-		add(many && a.lay.how != single, "arrows", "resize")
-	}
-	ways := [][2]string{{a.keyFor("help"), "all keys"}, {a.keyFor("quit"), "quit"}}
-	wide := canvas.Width(a.leaderName() + " then")
-	for _, it := range slices.Concat(items, ways) {
-		wide += 3 + canvas.Width(it[0]+" "+it[1])
-	}
-	if a.leader || a.lay.hint.W < wide {
-		// Not all of them fit. How to find the others and how to leave has to.
-		return append(ways, items...)
-	}
-	return append(items, ways...)
+	add(p.Start != nil && !p.cli && p.role == member, a.keyFor("view"), "its own CLI")
+	add(p.Start != nil && p.cli, a.keyFor("view"), "built-in view")
+	add(many && p.role != planner, a.keyFor("handoff"), "hand over")
+	add(p.tree != nil, a.keyFor("keep"), "keep changes")
+	add(!p.cli, a.keyFor("model"), "model")
+	add(!p.cli && p.role == member, a.keyFor("mode"), "ask or auto")
+	add(!p.cli, a.keyFor("copy"), "copy reply")
+	add(!p.cli, a.keyFor("expand"), "more detail")
+	add(many && a.lay.how != single, "arrows", "resize")
+	return items
 }
 
 // reachHint says in the empty prompt who a message to all really gets to.
@@ -818,9 +857,9 @@ func (a *App) strip() []stripEntry {
 			if a.lay.panes[i].W > 0 {
 				continue
 			}
-			p, number := a.front[i], i+1
-			if p == a.orch {
-				number = 0
+			p, number := a.front[i], fmt.Sprint(i+1)
+			if k := a.goKey(a.in(i)[0]); k != "" { // threads are in the place of the agent that does them
+				number = k
 			}
 			s, loud := a.status(p)
 			st := canvas.Style{Fg: a.theme.Muted}
@@ -835,7 +874,7 @@ func (a *App) strip() []stripEntry {
 				}
 			}
 			l := canvas.Line{
-				{Text: fmt.Sprintf("%d ", number), Style: canvas.Style{Fg: a.theme.Muted}},
+				{Text: number + " ", Style: canvas.Style{Fg: a.theme.Muted}},
 				{Text: name, Style: canvas.Style{Fg: p.look.Accent, Bold: true}},
 				{Text: s + gap, Style: st},
 			}

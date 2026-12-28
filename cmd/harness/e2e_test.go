@@ -439,8 +439,13 @@ func TestNothingIsTypedIntoACLI(t *testing.T) {
 	// Now the person types and pastes.
 	s.Type("hi")
 	s.Paste("pasted\x1b[201~\x03text")
-	s.Press("backspace", "ctrl+]", "ctrl+]", "shift+enter", "enter")
-	want := "hi\x1b[200~pasted[201~text\x1b[201~\x7f\x1d\x1b\r\r"
+	// Some keys with Alt are for harness. The tool gets them after the leader.
+	s.Press("backspace", "ctrl+]", "ctrl+]", "shift+enter", "enter", "alt+m", "alt+f", "alt+c")
+	s.wait("Claude ›")
+	s.Press("alt+a")
+	s.wait("You are typing in the tile")
+	s.Press("ctrl+]", "alt+c")
+	want := "hi\x1b[200~pasted[201~text\x1b[201~\x7f\x1d\x1b\r\r\x1bm\x1bf\x1bc"
 	until(t, "the keys to arrive", func() bool { return len(w.sent("agy.keys")) >= len(want) || s.T.Exited() })
 	if k := w.sent("agy.keys"); k != want {
 		t.Errorf("Antigravity got %q, want %q", k, want)
@@ -870,7 +875,7 @@ func TestSizes(t *testing.T) {
 		not  string
 	}{
 		{100, 50, []string{"✻ Claude", "● ChatGPT", "▲ Antigravity", "Each agent has"}, "Good"}, // stacked
-		{100, 24, []string{"✻ Claude", "2 ● ChatGPT", "3 ▲ Antigravity"}, "Good"},               // one at a time
+		{100, 24, []string{"✻ Claude", "G ● ChatGPT", "A ▲ Antigravity"}, "Good"},               // one at a time
 		{40, 14, []string{"✻ Claude", "Claude ›"}, "Make this"},
 		{20, 8, []string{"Make this window"}, "Claude"},
 		{1, 1, nil, "Claude"},
@@ -885,9 +890,9 @@ func TestSizes(t *testing.T) {
 	s.Resize(200, 50)
 	s.wait("ready")
 	s.leader("z")
-	s.wait("2 ● ChatGPT ready")
+	s.wait("G ● ChatGPT ready")
 	s.leader("z")
-	s.gone("2 ● ChatGPT ready")
+	s.gone("G ● ChatGPT ready")
 	s.quit()
 }
 
@@ -945,8 +950,11 @@ func TestSettings(t *testing.T) {
 	}
 	w.config("tiles = [\"chatgpt\", \"claude\"]\nleader = \"ctrl+g\"\n[keys]\nzoom = \"f\"\n[tools.claude]\nview = \"cli\"\n")
 	s := w.open(200, 50)
-	s.wait("ChatGPT ›", "Claude Code (stand-in)", "Each agent has its own copy", "Ctrl+G then", "f zoom tile")
+	s.wait("ChatGPT ›", "Claude Code (stand-in)", "Each agent has its own copy", "Alt +", "Z zoom tile")
 	s.never("Antigravity")
+	s.Press("ctrl+g")
+	s.wait("Ctrl+G", "f zoom tile")
+	s.Press("esc")
 	s.Press("ctrl+g", "q")
 	s.ended()
 }

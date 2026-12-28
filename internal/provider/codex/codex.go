@@ -171,13 +171,14 @@ func (s *Session) account(r json.RawMessage, e string) {
 				Name   string `json:"displayName"`
 				About  string `json:"description"`
 				Hidden bool   `json:"hidden"`
+				First  bool   `json:"isDefault"`
 			} `json:"data"`
 		}
 		_ = json.Unmarshal(r, &v)
 		var ms []provider.Model
 		for _, m := range v.Data {
 			if !m.Hidden {
-				ms = append(ms, provider.Model{ID: m.Model, Name: m.Name, About: m.About})
+				ms = append(ms, provider.Model{ID: m.Model, Name: m.Name, About: m.About, Default: m.First})
 			}
 		}
 		if s.o.Resume == "" && s.o.Latest {
@@ -257,7 +258,7 @@ func (s *Session) begin(models []provider.Model, plan, resume string, config map
 	_ = s.call(method, params, func(r json.RawMessage, e string) {
 		if e != "" {
 			if resume != "" {
-				s.p.Emit(provider.Notice{Text: "Codex could not open the earlier conversation, so this is a new one. It said: " + e})
+				s.p.Emit(provider.Lost{Why: e})
 				s.open(models, plan, "")
 				return
 			}

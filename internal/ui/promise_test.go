@@ -33,7 +33,7 @@ func TestAnEmptyPromise(t *testing.T) {
 	b.reads("harness sent this back:", "The answer above announces work, but no thread was started.")
 	has(t, b.told(o), "Your last answer announces work", "- ChatGPT: ready for threads", "This is from harness, not from the person.")
 	b.turn(o, "Yes! "+announced)
-	b.reads("Send the orchestrator back once more?", "It announced work again, but started no thread.", "Ctrl+] m shows the model")
+	b.reads("Send the orchestrator back once more?", "It announced work again, but started no thread.", "Alt+M shows the model")
 	if back() != 1 || o.state != ready {
 		t.Fatalf("sent back %d times without a word from the person", back())
 	}

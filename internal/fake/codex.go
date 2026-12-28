@@ -96,7 +96,7 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 		}})
 	case "model/list":
 		ok(obj{"data": []obj{
-			{"model": "gpt-5.6-codex", "displayName": "GPT-5.6 Codex", "description": "Best for coding"},
+			{"model": "gpt-5.6-codex", "displayName": "GPT-5.6 Codex", "description": "Best for coding", "isDefault": true},
 			{"model": "gpt-5.6-mini", "displayName": "GPT-5.6 mini", "description": "Faster and lighter"},
 			{"model": "internal", "displayName": "Hidden", "hidden": true},
 		}})
@@ -125,7 +125,8 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 			}
 			c.tools, _ = spaces[0].(obj)["tools"].([]any)
 		}
-		ok(obj{"thread": obj{"id": thread, "preview": "", "cwd": p["cwd"]}, "model": "gpt-5.6-codex", "modelProvider": cmp.Or(os.Getenv("FAKE_PROVIDER"), "openai"), "approvalPolicy": p["approvalPolicy"], "approvalsReviewer": p["approvalsReviewer"]})
+		model, _ := p["model"].(string)
+		ok(obj{"thread": obj{"id": thread, "preview": "", "cwd": p["cwd"]}, "model": cmp.Or(model, "gpt-5.6-codex"), "modelProvider": cmp.Or(os.Getenv("FAKE_PROVIDER"), "openai"), "approvalPolicy": p["approvalPolicy"], "approvalsReviewer": p["approvalsReviewer"]})
 		c.send(obj{"method": "thread/started", "params": obj{"thread": obj{"id": thread}}})
 	case "turn/start":
 		if running != nil { // the prompt joins the turn that runs

@@ -46,6 +46,9 @@ func TestDocsAreComplete(t *testing.T) {
 	for _, typ := range []reflect.Type{reflect.TypeFor[config.Config](), reflect.TypeFor[config.Tool]()} {
 		for i := range typ.NumField() {
 			name := typ.Field(i).Tag.Get("toml")
+			if name == "-" {
+				continue // not a setting
+			}
 			if !strings.Contains(doc, "\n"+name+" = ") && !strings.Contains(doc, "["+name+"]") && !strings.Contains(doc, "["+name+".") {
 				t.Errorf("docs/settings.md does not explain %s", name)
 			}

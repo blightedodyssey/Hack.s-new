@@ -89,7 +89,7 @@ func window(t *testing.T, w, h, n int) *bench {
 	for i := range n {
 		ag := agents.All[i%2]
 		if i > 1 {
-			ag.Key, ag.Name = fmt.Sprintf("agent%d", i), fmt.Sprintf("Agent%d", i)
+			ag.Key, ag.Name, ag.Letter = fmt.Sprintf("agent%d", i), fmt.Sprintf("Agent%d", i), ""
 		}
 		list = append(list, ag)
 	}
@@ -575,7 +575,7 @@ func TestDialogsAreAnsweredWithEnter(t *testing.T) {
 	}
 	open()
 	b.shows("Enter chooses   Esc closes   Up, Down or a number mark another")
-	b.hides("all keys")
+	b.hides("all actions")
 	b.write("2")
 	still("2 Turn on auto for Claude")
 	b.keys("backspace")
@@ -1321,9 +1321,12 @@ func TestSendToAllSaysWhoGetsIt(t *testing.T) {
 func TestHints(t *testing.T) {
 	b := window(t, 120, 40, 1)
 	b.hides("1-1 tile")
-	b.hides("send to all")
+	b.hides("write to all")
 	b = window(t, 40, 20, 2)
-	b.shows("? all keys   q quit")
+	b.shows("Alt +   K all actions   Q quit")
+	b.keys("ctrl+]")
+	b.shows("Ctrl+]   ? all keys   q quit")
+	b.keys("esc")
 	b.hides("zoom")
 	// With room for one tile there is nothing to zoom, also when the window
 	// was larger before.
@@ -1342,6 +1345,7 @@ func TestHints(t *testing.T) {
 	}
 	// Ten tiles: only nine have a number, and the row of names still fits.
 	b = window(t, 200, 50, 10)
+	b.keys("ctrl+]")
 	b.shows("1-9 tile", "10 ")
 }
 

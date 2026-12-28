@@ -30,7 +30,7 @@ func (a *App) promised(p *pane, again bool) tea.Cmd {
 	}
 	switch {
 	case kind != promise.None && again:
-		on := "After a no, harness leaves it at that. " + a.leaderName() + " " + a.keyFor("model") + " shows the model it runs on. Another one may do better."
+		on := "After a no, harness leaves it at that. " + a.press("model") + " shows the model it runs on. Another one may do better."
 		a.asked(p, &ask{id: lastTurnID, about: "send the orchestrator back", approval: &provider.Approval{
 			Question: "Send the orchestrator back once more?",
 			Subject:  "It announced work again, but started no thread.", Reason: on,

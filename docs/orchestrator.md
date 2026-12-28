@@ -18,20 +18,28 @@ harness resume                  # opens it again, with its threads
 4. When a thread is done, its last words and the list of files it changed go to whoever started it. The orchestrator then goes on, or tells you what it found.
 5. The orchestrator is there to hand out work, and not to read the whole project while you wait. When it has looked at more than 8 things or for more than a minute and has given no work to a thread, harness ends its turn and tells it to hand out the work or to answer. You see that as "harness cut in". If it then still only looks, harness asks you if it may go on. When a thread's report waits by then, that goes in first instead. While a question to you is open, nothing of that counts.
 6. When the orchestrator says that it starts something but starts no thread, harness sends that answer back once. You see it in its tile as "harness sent this back". If it still only talks, harness stops and asks you. Esc says no to that question, and so does writing something else.
-7. What a thread changed is only in its copy. `Ctrl+]` `k` in its tile shows it and puts it into your folder, as with every agent, and `Ctrl+]` `x` takes that out again.
+7. What a thread changed is only in its copy. `Ctrl+]`, then `k`, in its tile shows it and puts it into your folder, as with every agent, and `Ctrl+]`, then `x`, takes that out again. Both are in the list of `Alt+K` too.
 
 ## Following and stepping in
 
 The orchestrator's tile lists all threads: who works, who needs you, what each one is doing. The tile of Claude and the one of ChatGPT each show one conversation at a time, with a row of tabs for the threads of that agent.
 
-| Keys, after `Ctrl+]` | What it does |
+| Key | What it does |
 |---|---|
-| `0` | Go to the orchestrator |
-| `1` to `9` | Go to a tile. The same number again shows the next thread there |
-| `t` | Show all threads, who started them, and go to one |
-| `w` | Go to the next one that needs you |
-| `s` or Esc | Stop the agent in this tile. A thread also ends the commands it left running. Threads it started go on, and their reports wait until you write to it |
-| `!` | Stop the orchestrator and all threads. Claude and ChatGPT finish what they are at, but can't start or wake a thread until you write to them |
+| `Alt+0` | Go to the orchestrator |
+| `Alt+C`, `Alt+G`, `Alt+A` | Go to Claude, ChatGPT or Antigravity. The same key again shows the next thread there |
+| `Alt+N` | Go to the next one that needs you |
+| `Alt+L` | Show all threads, who started them, and go to one |
+| `Alt+M` | On the orchestrator: choose who that is, and on which model |
+| `Alt+K` | Everything else, to search through |
+| Esc | Stop the agent in this tile. A thread also ends the commands it left running. Threads it started go on, and their reports wait until you write to it |
+| `Ctrl+]`, then `!` | Stop the orchestrator and all threads. Claude and ChatGPT finish what they are at, but can't start or wake a thread until you write to them |
+
+The first row of the window says when you can close it: "2 not done, don't close yet", or "nothing is running, safe to close". If you close it earlier, nothing you see is lost, but the work stops. `Alt+Q` names what would be cut off and asks. harness only says "safe" when it knows:
+
+- "nothing is running, but 1 message waits" means that a message or a report has not been read, such as because a plan is used up. It is kept when you close the window.
+- "look at Claude before you close" means that you used Claude's own CLI in its tile. That one doesn't tell harness if it is done, so `Alt+Q` doesn't ask because of it. The others do tell.
+- "this session can't be saved" means that you couldn't open it again. `Alt+Q` says why.
 
 A click on a thread or a tab goes there too.
 
@@ -49,6 +57,21 @@ Threads often build on each other: one writes, the next one corrects. A thread t
 
 - Put only the last one of such a row into your folder, or all of them in the order in which they were made. What a later one took back of an earlier one is then taken back in your folder too.
 - The other way round, the mistakes of the first one come back. The card says so when another thread went on from these files.
+
+## Any agent can be the orchestrator
+
+Press `Alt+M` in the orchestrator's tile. The list has every model of Claude and of ChatGPT. When you choose one of the other company, that agent takes over:
+
+- The tile, what is in it, and all threads stay. Threads that work go on and report to the new one.
+- harness itself writes down for the new one what you asked, the last answers, and how each thread is doing. No model is asked for that, so it also works when the plan of the old one is used up. The other company gets to see that text, and the tile says so.
+- When the old one was in the middle of something or had failed, the new one gets that message of yours at once. It sees which threads the old one has started for it, and only does what is still missing. When you had stopped the old one, the new one waits for you.
+- While a question is open in the tile, answer that first.
+- A yes "for more threads in this window" ends with it, so the new one asks you again.
+- When you go back, the first one still has its own conversation and hears only what happened since. A new conversation, with `Ctrl+]` then `n` or with `/clear`, is new for all of them.
+
+What you choose stays for the next windows, for the orchestrator and for every other tile. The model of a thread is only for that thread.
+
+Antigravity can't do it yet, because only you can type there. For an agent to orchestrate, harness has to be able to give it a prompt and its four tools, keep it from changing files and running commands, and stop it.
 
 ## Any agent can start threads
 
@@ -81,7 +104,7 @@ They are at the top of `internal/ui/threads.go`.
 - **Threads use up your plan.** Each one is a conversation of its own that has to read into the project first. A few at once use up a 5-hour limit much faster than one agent does.
 - Each running Claude or ChatGPT needs about 100 to 170 MB of memory. A thread that is done keeps running, so that you can write to it.
 - harness puts the text of a task, a message or a report in front of an agent as it was written, with a line about who it comes from. A thread that read something harmful can put it into its report. That is why permissions always come to you, and why the orchestrator can't do anything by itself.
-- Claude plans by default. `orchestrator = "chatgpt"` in the settings changes that.
+- Claude plans until you choose another one with `Alt+M`.
 - Antigravity is only its own CLI here. harness never types into it, so the orchestrator can't start it. It can write you a prompt to paste there.
 - Threads need a git project with a commit, because they only ever work in a copy. Without one, the orchestrator can still read and plan.
 - In a window that is too small for all tiles, one shows at a time.

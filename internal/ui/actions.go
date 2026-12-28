@@ -185,7 +185,7 @@ func (a *App) inTheWay(p *pane) bool {
 	if p.unfinished() == "" {
 		return false
 	}
-	with := a.leaderName() + " " + a.keyFor("stop")
+	with := a.press("stop")
 	if p.cli {
 		with = "its own key, usually Esc"
 	}
@@ -282,16 +282,9 @@ func (a *App) newConversation(p *pane) tea.Cmd {
 	gen := p.gen
 	p.id, p.newID, p.latest, p.used, p.gift = "", false, false, false, nil
 	p.loading()
-	p.startOver()
+	a.forget(p)
 	a.save()
 	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p, gen} })
-}
-
-// startOver marks in the log where a new conversation begins.
-func (p *pane) startOver() {
-	p.say("New conversation. The earlier one stays in " + p.Name + "'s own history.")
-	p.log[len(p.log)-1].State = fromHere
-	p.context = nil
 }
 
 func (a *App) switchView(p *pane) tea.Cmd {
@@ -389,65 +382,121 @@ func (a *App) switchMode(p *pane) tea.Cmd {
 // modelMsg says that asking for another model failed.
 type modelMsg struct {
 	p   *pane
+	gen int
 	err error
 }
 
 // refused goes back to the model from before, so neither the screen nor the
 // next start claims one that is not in use.
-func (p *pane) refused(model, why string) {
+func (a *App) refused(p *pane, model, why string) tea.Cmd {
 	p.want, p.model = p.wanted, p.had
 	if model != "" {
 		p.model = model
 	}
 	p.fail("The model did not change: " + textsafe.Line(why))
+	return a.remember(p)
+}
+
+const nowIn = "  (now)"
+
+// modelChoices are models to choose from, and which of them p uses now. That one
+// is always there, also when the tool does not list it, and stands for what the
+// person chose. Without p none is in use.
+func modelChoices(models []provider.Model, p *pane) (out []choice, at int) {
+	at = -1
+	var now *provider.Model
+	if p != nil {
+		now = p.modelNow()
+	}
+	for i, m := range models {
+		c := choice{label: textsafe.Line(cmp.Or(m.Name, m.ID)), about: textsafe.Line(m.About), value: m.ID}
+		if m.Default && m.ID != "default" {
+			c.label += ", its default"
+		}
+		if now != nil && m.ID == now.ID {
+			c.label += nowIn
+			at = i
+		}
+		out = append(out, c)
+	}
+	if p != nil && at < 0 {
+		label := cmp.Or(textsafe.Line(p.model), textsafe.Line(p.want), "Its default model") + nowIn
+		out = slices.Insert(out, 0, choice{label: label, value: p.want})
+	}
+	return out, max(0, at)
 }
 
 func (a *App) pickModel(p *pane) {
-	if p.cli {
+	switch {
+	case p.role == planner:
+		a.pickLead()
+		return
+	case p.cli:
 		a.flash("Choose the model inside " + p.Name + "'s own CLI, usually with /model.")
 		return
 	}
-	if len(p.models) == 0 || p.sess == nil {
+	models := a.modelsOf(p.Key)
+	if len(models) == 0 && p.want == "" {
 		a.flash(p.Name + " has not said which models it has.")
 		return
 	}
-	now := p.modelNow()
-	d := &dialog{title: "Model for " + p.Name}
-	for i, m := range p.models {
-		c := choice{label: textsafe.Line(m.Name), about: textsafe.Line(m.About), value: m.ID}
-		if now != nil && m.ID == now.ID {
-			c.label += "  (now)"
-			d.sel = i
-		}
-		d.items = append(d.items, c)
+	list, at := modelChoices(models, p)
+	if len(models) == 0 { // it may be this model that keeps it from starting
+		list = append(list, choice{label: "Its default model"})
 	}
-	d.pick = func(c choice) tea.Cmd {
-		s := p.sess
-		if s == nil {
-			return nil
-		}
-		p.wanted, p.had = p.want, p.model
-		p.want, p.model = c.value, c.value
-		return func() tea.Msg {
-			if err := s.SetModel(c.value); err != nil {
-				return modelMsg{p, err}
+	text := staysChosen
+	if p.role == worker {
+		text = "This is only for this thread."
+	}
+	a.open(&dialog{
+		title: "Model for " + p.Name, body: a.para(text), items: list, sel: at,
+		pick: func(c choice) tea.Cmd { return a.picked(p, c, c.value) },
+	})
+}
+
+// picked takes what the person chose from such a list. A tool that runs keeps
+// the model it is on, so Enter changes nothing.
+func (a *App) picked(p *pane, c choice, model string) tea.Cmd {
+	if strings.HasSuffix(c.label, nowIn) && model == p.want && (p.state == ready || p.state == working) {
+		return a.remember(p)
+	}
+	return a.setModel(p, model)
+}
+
+// setModel changes the model of a tile. A tool that does not run gets it with
+// its next start. When it could not start, that is now: the last model may have
+// been the reason.
+func (a *App) setModel(p *pane, model string) tea.Cmd {
+	p.wanted, p.had = p.want, p.model
+	p.want, p.model = model, model
+	keep := a.remember(p)
+	switch s, gen := p.sess, p.gen; {
+	case p.state == starting, p.state == ended, p.state == missing:
+		return tea.Batch(keep, a.again(p))
+	case s != nil:
+		return tea.Batch(keep, func() tea.Msg {
+			if err := s.SetModel(model); err != nil {
+				return modelMsg{p, gen, err}
 			}
 			return nil
-		}
+		})
 	}
-	a.open(d)
+	return keep
 }
 
 // askQuit quits, after a question when that would cut something off.
 func (a *App) askQuit() tea.Cmd {
-	var open []string
-	for _, p := range a.panes {
-		if s := p.unfinished(); s != "" {
-			open = append(open, s)
-		}
+	open := a.cutOffNow()
+	if err := a.saver.trouble(); err != nil {
+		open = append(open, "This session could not be saved, so it can't be opened again as it is now: "+err.Error())
 	}
 	if len(open) == 0 {
 		return tea.Quit
+	}
+	// By itself this is no reason to ask. It would come at every end, and then
+	// nobody reads it when it matters. The first row says it all the time.
+	for _, p := range a.unseen() {
+		open = append(open, "harness can't see if "+p.Name+" is done in its own CLI. Look there first.")
 	}
 	a.open(&dialog{
 		title: "Quit now?",
@@ -505,7 +554,7 @@ func (a *App) onFolders(m foldersMsg) {
 
 // pickFolder asks which project to open.
 func (a *App) pickFolder() tea.Cmd {
-	d := &dialog{title: "Which project?", cancel: func() tea.Cmd { return tea.Quit }}
+	d := &dialog{title: "Which project?", hint: "Type to search, or type a path", cancel: func() tea.Cmd { return tea.Quit }}
 	d.find = func(text string) []choice {
 		text = strings.TrimSpace(text)
 		var out []choice

@@ -66,6 +66,7 @@ func (p *pane) resend() bool {
 	if m.from == nil {
 		next.text = m.text + "\n\n" + next.text
 	}
+	next.asks = m.asks
 	next.others = strings.TrimSpace(m.others + "\n\n" + next.others)
 	return m.from == nil || m.others != "" || len(p.went) > 0
 }
@@ -121,7 +122,7 @@ func (a *App) looksAt(p *pane) tea.Cmd {
 	a.asked(p, &ask{id: lastTurnID, about: "let the orchestrator go on looking", approval: &provider.Approval{
 		Question: "Let the orchestrator go on looking?",
 		Subject:  "It still only looks at files, and has given no work to a thread.",
-		Reason:   fmt.Sprintf("After a no it stops here. %s %s shows the model it runs on. Another one may do better.", a.leaderName(), a.keyFor("model")),
+		Reason:   fmt.Sprintf("After a no it stops here. %s shows the model it runs on. Another one may do better.", a.press("model")),
 	}, done: func(d provider.Decision) tea.Cmd {
 		if d == provider.Deny {
 			return nil

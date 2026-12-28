@@ -39,19 +39,22 @@ const (
 // pane is one tile.
 type pane struct {
 	agents.Agent
-	role     role
-	th       *thread // what is special about a thread, or nil
-	slot     int     // its place on the screen
-	may      bool    // the person lets it start threads without another question
-	rest     rest    // the person stopped it, or keeps it from waking others
-	did      bool    // it gave work to a thread in this turn, or the person said no to that
-	sentBack bool    // this turn is about its own last answer, see promised
-	looks    looks   // before it hands out work
-	cut      cutting
-	sent     message  // what this turn is about
-	took     bool     // it has begun to work on that
-	went     []string // what it was told with that, see untold
-	untold   []string // what it should hear with its next message
+	role      role
+	th        *thread // what is special about a thread, or nil
+	slot      int     // its place on the screen
+	may       bool    // the person lets it start threads without another question
+	rest      rest    // the person stopped it, or keeps it from waking others
+	did       bool    // it gave work to a thread in this turn, or the person said no to that
+	sentBack  bool    // this turn is about its own last answer, see promised
+	looks     looks   // before it hands out work
+	cut       cutting
+	sent      message  // what this turn is about
+	took      bool     // it has begun to work on that
+	open      bool     // it has not finished with that: the turn runs, or was cut short
+	went      []string // what it was told with that, see untold
+	topic     message  // like sent, but not harness's own word about an answer
+	toldSince []string // what it was told since that went out, by harness and by other agents
+	untold    []string // what it should hear with its next message
 
 	look    theme.Pane
 	colors  palette
@@ -76,6 +79,9 @@ type pane struct {
 
 	// gen counts starts. Messages from an earlier start are ignored.
 	gen int
+
+	// ending is closed when all that ran in this tile before has ended.
+	ending chan struct{}
 
 	// Built-in view.
 	sess     provider.Session
@@ -354,7 +360,10 @@ func (a *App) stop(p *pane) tea.Cmd {
 	}
 	s, t := p.sess, p.tile
 	p.sess, p.tile = nil, nil
-	done := make(chan struct{})
+	// What the tile ran before that can still be ending. Two of the same tool
+	// must not have the same conversation open.
+	before, done := p.ending, make(chan struct{})
+	p.ending = done
 	a.ending.Go(func() {
 		defer close(done)
 		if s != nil {
@@ -362,6 +371,9 @@ func (a *App) stop(p *pane) tea.Cmd {
 		}
 		if t != nil {
 			t.Close(1500 * time.Millisecond)
+		}
+		if before != nil {
+			<-before
 		}
 	})
 	return func() tea.Msg {
@@ -419,6 +431,7 @@ func (a *App) onEvents(m eventsMsg) tea.Cmd {
 	case m.gen == p.gen && p.sess != nil: // it ended without a word
 		cmds = append(cmds, a.exited(p, ""))
 	}
+	a.renew()
 	if a.keepID(p) {
 		a.save() // so that a crash of this computer can't lose it
 	} else if p.state == working {
@@ -542,7 +555,9 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 	case provider.Question:
 		a.asked(p, &ask{id: e.ID, question: &e})
 	case provider.Forgot:
-		p.startOver()
+		a.forget(p)
+	case provider.Lost:
+		a.lost(p, "It said: "+e.Why)
 	case provider.Closed:
 		n := len(p.asks)
 		p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool { return k.id == e.ID })
@@ -586,8 +601,7 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 		}
 	case provider.ModelChanged:
 		if e.Refused != "" {
-			p.refused(e.Model, e.Refused)
-			break
+			return a.refused(p, e.Model, e.Refused)
 		}
 		p.model = e.Model
 		if e.Foreign {
@@ -687,6 +701,7 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 		p.moveOn() // it was done by itself
 	}
 	p.cut.turn, p.looks = false, looks{}
+	p.open = e.Err != "" || wasCut
 	if e.Interrupted && !wasCut && !p.took {
 		// It may not know of this at all.
 		p.untold, p.took = slices.Concat(p.went, p.untold), true
@@ -769,6 +784,9 @@ func (a *App) unqueue(p *pane) {
 			return false
 		}
 		text = append(text, m.text)
+		if m.others != "" { // a report that goes with it
+			p.leave(m.others)
+		}
 		if m.gift != nil {
 			p.gift = m.gift
 		}
@@ -800,6 +818,7 @@ type message struct {
 	back        bool  // harness sends the orchestrator back to work
 	looked      bool  // and that because it only looked at files, not for its answer
 	free        bool  // the person lets it look at files as long as it likes
+	asks        int   // how many entries of the person in the log it stands for, once it is sent
 }
 
 // next sends a message that waited for the agent to be ready.
@@ -842,6 +861,7 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 	} else {
 		p.add("you", "", m.shown)
 		p.rest = active
+		m.asks++
 	}
 	p.did, p.sentBack = false, m.back && !m.looked
 	p.looks = looks{on: p.role == planner && (m.from == nil || m.back) && !m.free, again: m.back}
@@ -849,7 +869,11 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 		p.th.begun, p.th.later = true, nil
 		p.th.off = p.th.off && m.from != nil
 	}
-	p.sent, p.went, p.took = m, p.untold, false
+	p.sent, p.went, p.took, p.open = m, p.untold, false, true
+	if !m.back {
+		p.topic, p.toldSince = m, nil
+	}
+	p.toldSince = slices.Concat(p.toldSince, m.with(p.went))
 	if len(p.untold) > 0 {
 		news := "What happened since your last message, from harness:\n\n" + strings.Join(p.untold, "\n\n")
 		m.others, p.untold = strings.TrimSpace(news+"\n\n"+m.others), nil
@@ -909,8 +933,7 @@ func (a *App) exited(p *pane, why string) tea.Cmd {
 		return nil
 	}
 	if !p.wasReady && p.noSession(why) {
-		p.id = ""
-		p.say(p.Name + " could not find the earlier conversation, so this is a new one.")
+		a.lost(p, "")
 		return a.start(p)
 	}
 	p.state, p.why = ended, why

@@ -498,10 +498,13 @@ func TestResume(t *testing.T) {
 		t.Error("the conversation was not resumed")
 	}
 	r = open(t, provider.Options{Resume: "gone"})
-	if n := faketest.Next[provider.Notice](t, r); !strings.Contains(n.Text, "new one") {
+	if n := faketest.Next[provider.Lost](t, r); !strings.Contains(n.Why, "no rollout found") {
 		t.Errorf("%+v", n)
 	}
 	faketest.Next[provider.Ready](t, r)
+	if r.ID() != "" {
+		t.Error("it goes on with a conversation that is gone")
+	}
 }
 
 func TestLatest(t *testing.T) {

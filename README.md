@@ -54,7 +54,7 @@ If something does not work, `harness status` shows the same check, with what to 
 | `harness mcp` | List the MCP servers all agents share, and where they are on. `mcp add NAME` shares one in this project, and `mcp on`, `off`, `remove` and `login` do the rest |
 | `harness clean` | Remove copies that are left over, and what is left when changing files in a folder was cut off. End programs that a killed harness left behind. Asks before it deletes work or something it can't check, and leaves open windows alone |
 
-Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.md](docs/settings.md).
+Hold Alt and press `K` for a list of everything you can do, with the key for each. They are also in [docs/settings.md](docs/settings.md).
 
 ## Good to know
 

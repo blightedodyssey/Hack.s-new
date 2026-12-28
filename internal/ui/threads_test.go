@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ import (
 
 var (
 	claudes = []provider.Model{{ID: "default", Full: "claude-opus-9", Name: "Default", About: "The best one"}, {ID: "sonnet", Full: "claude-sonnet-9", Name: "Sonnet 9"}, {ID: "haiku", Full: "claude-haiku-9", Name: "Haiku 9"}}
-	gpts    = []provider.Model{{ID: "gpt-9.1", Name: "GPT-9.1"}, {ID: "gpt-9.1-mini", Name: "GPT-9.1 mini"}}
+	gpts    = []provider.Model{{ID: "gpt-9.1", Name: "GPT-9.1", Default: true}, {ID: "gpt-9.1-mini", Name: "GPT-9.1 mini"}}
 )
 
 type orchestra struct {
@@ -37,6 +38,12 @@ type orchestra struct {
 }
 
 func orchestraIn(t *testing.T, w, h int, s *session.Session, dir string) *orchestra {
+	t.Helper()
+	return orchestraWith(t, w, h, s, dir)
+}
+
+// orchestraWith has tiles for these agents only, or for all.
+func orchestraWith(t *testing.T, w, h int, s *session.Session, dir string, tiles ...string) *orchestra {
 	t.Helper()
 	b := &orchestra{opts: map[*puppet]provider.Options{}}
 	var list []agents.Agent
@@ -50,7 +57,19 @@ func orchestraIn(t *testing.T, w, h int, s *session.Session, dir string) *orches
 		}
 		list = append(list, ag)
 	}
-	a, err := New(Options{Dir: dir, Agents: list, Orchestrator: &list[0], Config: config.Default(agents.Rules()), Theme: theme.Warm(), Session: s})
+	leads := list[0]
+	if s != nil {
+		for i := range list {
+			if slices.ContainsFunc(s.Tiles, func(t session.Tile) bool { return t.Role == string(planner) && t.Provider == list[i].Key }) {
+				leads = list[i]
+			}
+		}
+	}
+	all := agents.All
+	t.Cleanup(func() { agents.All = all })
+	agents.All = slices.Clone(list)
+	list = slices.DeleteFunc(list, func(ag agents.Agent) bool { return len(tiles) > 0 && !slices.Contains(tiles, ag.Key) })
+	a, err := New(Options{Dir: dir, Agents: list, Orchestrator: &leads, Config: config.Default(agents.Rules()), Theme: theme.Warm(), Session: s})
 	if err != nil {
 		t.Fatal(err)
 	}

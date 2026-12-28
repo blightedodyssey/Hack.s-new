@@ -208,8 +208,8 @@ func TestThePersonGoesFirst(t *testing.T) {
 
 // Settings from before there were threads go on working.
 func TestKeysThatCameLater(t *testing.T) {
-	for name, want := range map[string]string{"stop": "halt", "zoom": "threads", "keep": "waiting"} {
-		key := map[string]string{"halt": "!", "threads": "t", "waiting": "w"}[want]
+	for name, want := range map[string]string{"stop": "halt", "zoom": "threads", "keep": "waiting", "all": "actions"} {
+		key := map[string]string{"halt": "!", "threads": "t", "waiting": "w", "actions": "space"}[want]
 		c := config.Config{}
 		c.Keys = map[string]string{name: key}
 		keys, err := bindings(c)
@@ -241,6 +241,6 @@ func TestTheBoardShowsWhatMatters(t *testing.T) {
 	b.say(b.pane("t1"), provider.Approval{ID: "1", Question: "Run this?", Subject: "ls"})
 	b.goTo(o)
 	s := b.screen()
-	has(t, s, "t1 first", "t2 more", "t3 more", " more, Ctrl+] t shows all")
+	has(t, s, "t1 first", "t2 more", "t3 more", " more, Alt+L shows all")
 	hasNot(t, s, "t12 more")
 }

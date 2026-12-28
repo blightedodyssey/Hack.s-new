@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // start is what a person types so that the stand-in starts threads. The last
@@ -121,13 +122,98 @@ func TestAnyAgentStartsThreads(t *testing.T) {
 func TestOrchestratorInASmallWindow(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(100, 30, "orchestrator")
-	s.wait("Orchestrator ›", "1 ✻ Claude", "2 ● ChatGPT", "3 ▲ Antigravity")
-	s.leader("3")
+	s.wait("Orchestrator ›", "C ✻ Claude", "G ● ChatGPT", "A ▲ Antigravity")
+	s.Press("alt+a")
 	s.wait("0 ◆ Orchestrator", "You are typing in the tile")
-	s.leader("0")
+	s.Press("alt+0")
 	s.wait("Orchestrator ›")
 	s.leader("tab")
 	s.wait("Claude ›")
+	s.quit()
+	w.noneLeft()
+}
+
+// A report that was on the screen is in the saved session, however the window
+// ends.
+func TestReportsAreSavedHoweverItEnds(t *testing.T) {
+	for name, end := range map[string]func(s screen){
+		"quit":                func(s screen) { s.quit() },
+		"the terminal closes": func(s screen) { s.Close() },
+		"it is killed":        func(s screen) { _ = s.cmd.Process.Kill() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t).project()
+			s := w.open(74, 46, "orchestrator")
+			s.wait("What shall we get done?", "only reads and plans")
+			s.say(start("chatgpt", "Say hello", "hello from t1"))
+			s.wait("Start 1 thread?")
+			s.answer("y")
+			s.wait("t1 “Say hello” is done", "You said: hello from t1")
+			s.settled()
+			end(s)
+			until(t, "the report in the saved session", func() bool {
+				all := w.saved()
+				return strings.Contains(all, "t1 “Say hello” is done") && strings.Contains(all, `"owes":false`)
+			})
+		})
+	}
+}
+
+// The person hands the lead to the other agent and back, without a file to
+// edit. The threads go on, each agent hears what the other one did, and the
+// next window begins with the last choice.
+func TestAnotherOrchestrator(t *testing.T) {
+	w := newWorld(t).project()
+	s := w.open(200, 58, "orchestrator")
+	s.wait("Orchestrator ›", "Claude · Default")
+	s.say(start("chatgpt", "Say hello", "hello from t1", "Work on", "slow"))
+	s.wait("Start 2 threads?")
+	s.answer("y")
+	const idle = "ready │ │ ● t2 Work on" // the orchestrator is left of it
+	s.wait("t1 “Say hello” is done", "hello from t1**", idle, "1 not done, don't close yet")
+	lead := func(name, who string) {
+		t.Helper()
+		s.Press("alt+m")
+		s.wait("Who leads, and on which model?", "What you choose stays the choice for new windows.")
+		s.Type(name)
+		s.wait(who[:strings.Index(who, " ")] + " · " + name) // it may start only now
+		time.Sleep(pause)
+		s.Press("enter")
+		s.gone("Who leads, and on which model?")
+		s.wait(who)
+	}
+	lead("GPT-5.6 mini", "ChatGPT leads from here.")
+	s.wait("ChatGPT · GPT-5.6 mini", "t2 Work on")
+	s.say("what did they say?")
+	s.wait("You are the orchestrator of this window from now on", "hello from t1", "what did they say?**", idle)
+	s.say(start("claude", "Say more", "hello from t3"))
+	s.wait("Start 1 thread?", "1. Say more")
+	s.answer("y")
+	s.wait("t3 “Say more” is done", "hello from t3**", idle)
+	lead("Opus", "Claude leads from here.")
+	s.wait("Claude · Opus")
+	s.say("and now?")
+	s.wait("t3 “Say more”", "and now?**", idle)
+	s.Press("alt+q")
+	s.wait("Quit now?", "ChatGPT t2 is still working.")
+	s.answer("2")
+	s.ended()
+	w.noneLeft()
+
+	s = w.run(200, 58, "resume")
+	s.wait("t1 Say hello", "t2 Work on", "t3 Say more", "Orchestrator ›")
+	lead("GPT-5.6 Codex", "ChatGPT leads from here.")
+	s.say("still there?")
+	s.wait("still there?**")
+	s.quit()
+	w.noneLeft()
+
+	// ChatGPT is the orchestrator of the next one, and its settings file was
+	// never touched.
+	s = w.run(200, 58, "orchestrator")
+	s.wait("Orchestrator ›", "ChatGPT · GPT-5.6 Codex")
+	s.say("hello")
+	s.wait("You said: hello")
 	s.quit()
 	w.noneLeft()
 }

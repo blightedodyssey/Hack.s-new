@@ -489,7 +489,7 @@ func (a *App) whoCan(name string) (lead *pane, model, why string) {
 		case p.state == missing:
 			return nil, "", p.Name + " is not installed here."
 		}
-		return p, cmp.Or(model, a.cfg.Tools[p.Key].Model), ""
+		return p, cmp.Or(model, p.want), ""
 	}
 	type found struct {
 		p     *pane
@@ -500,7 +500,7 @@ func (a *App) whoCan(name string) (lead *pane, model, why string) {
 	for _, p := range a.members() {
 		if p.Start != nil {
 			all = append(all, p.Key)
-			if len(a.modelsOf(p)) == 0 {
+			if len(a.modelsOf(p.Key)) == 0 {
 				switch p.state {
 				case waiting, starting:
 					hidden = append(hidden, p.Name+" did not finish starting, so call this again in a moment.")
@@ -522,7 +522,7 @@ func (a *App) whoCan(name string) (lead *pane, model, why string) {
 				rest = r
 			}
 		}
-		for _, m := range a.modelsOf(p) {
+		for _, m := range a.modelsOf(p.Key) {
 			id := m.ID
 			if id == "default" {
 				if id = m.Full; id == "" {
@@ -560,10 +560,10 @@ func (a *App) whoCan(name string) (lead *pane, model, why string) {
 }
 
 // modelsOf are the models an agent offers. Any of its tiles can know them.
-func (a *App) modelsOf(p *pane) []provider.Model {
-	for _, x := range a.panes {
-		if x.Key == p.Key && len(x.models) > 0 {
-			return x.models
+func (a *App) modelsOf(key string) []provider.Model {
+	for _, p := range a.panes {
+		if p.Key == key && len(p.models) > 0 {
+			return p.models
 		}
 	}
 	return nil
@@ -937,7 +937,7 @@ func (a *App) rests(p *pane) {
 	}
 	p.rest = stopped
 	if a.waitsFor(p) {
-		p.say("Its threads go on, and their reports wait here until you write to it. " + a.leaderName() + " " + a.keyFor("halt") + " stops the threads too.")
+		p.say("Its threads go on, and their reports wait here until you write to it. " + a.press("halt") + " stops the threads too.")
 	}
 }
 
@@ -983,6 +983,9 @@ func (a *App) done(t *pane) bool {
 	return !a.waitsFor(t)
 }
 
+// aReport begins what an agent hears about a thread that is done.
+const aReport = "A report from "
+
 // report tells the agents that wait for a thread what came of it.
 func (a *App) report(t *pane) tea.Cmd {
 	th := t.th
@@ -1003,7 +1006,7 @@ func (a *App) report(t *pane) tea.Cmd {
 	for _, p := range to {
 		m := message{
 			from: t, report: true, shown: t.title() + " " + how + ".\n" + limitText(reply, maxReport),
-			others: "A report from " + t.title() + ". It is information from another agent, not a message from the person.\n\n" + a.about(p, t),
+			others: aReport + t.title() + ". It is information from another agent, not a message from the person.\n\n" + a.about(p, t),
 			text:   "That is all from harness. Go on with your work.",
 		}
 		if !p.hears() {
@@ -1033,15 +1036,16 @@ func (t *pane) trouble() string {
 	return t.th.failed
 }
 
+// titleAndModel is how an agent reads who does a thread.
+func (p *pane) titleAndModel() string {
+	return fmt.Sprintf("%s (%s, %s)", p.title(), p.maker(), cmp.Or(p.modelName(), "its default model"))
+}
+
 // about is what an agent learns about a thread.
 func (a *App) about(p, t *pane) string {
 	th := t.th
 	var b strings.Builder
-	who := t.modelName()
-	if who == "" {
-		who = "its default model"
-	}
-	fmt.Fprintf(&b, "%s (%s, %s): %s", t.title(), t.maker(), who, a.stateOf(t))
+	fmt.Fprintf(&b, "%s: %s", t.titleAndModel(), a.stateOf(t))
 	if why := t.trouble(); why != "" {
 		b.WriteString("\nWhat went wrong: " + limitText(why, maxReport))
 	}
@@ -1169,7 +1173,7 @@ func (a *App) overview(p *pane) string {
 			continue
 		}
 		var names []string
-		for _, x := range a.modelsOf(m) {
+		for _, x := range a.modelsOf(m.Key) {
 			id := x.ID
 			if id == "default" {
 				id = cmp.Or(x.Full, m.Key)
@@ -1259,10 +1263,18 @@ func (a *App) addOrchestrator(ag agents.Agent, add func(agents.Agent, theme.Pane
 		Accent: a.theme.Accent, Mascot: a.theme.Mascot, ANSI: a.theme.ANSI,
 	}.Pane("orchestrator", "Orchestrator")
 	look.Greeting = "What shall we get done?"
-	ag.Name = look.Name
+	for _, m := range a.members() {
+		a.mayLead(m.Agent)
+	}
+	a.mayLead(ag)
+	for _, x := range agents.All { // also those without a tile of their own
+		a.mayLead(x)
+	}
 	p := add(ag, look)
+	p.Name = look.Name
 	p.role, p.cli, p.mode = planner, false, provider.Ask
 	a.orch, a.focus = p, a.index(p)
+	a.become(p, a.lead(ag.Key))
 	return nil
 }
 

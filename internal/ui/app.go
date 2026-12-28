@@ -87,9 +87,11 @@ type App struct {
 	errands *errands
 	copying sync.Mutex // only one errand makes copies at a time
 
-	orch  *pane // the orchestrator, or nil
-	made  int   // threads so far
-	alone int   // messages between agents since the person last did something
+	orch    *pane   // the orchestrator, or nil
+	leads   []*lead // the agents that can be that
+	made    int     // threads so far
+	chooser chooser
+	alone   int // messages between agents since the person last did something
 
 	ending sync.WaitGroup // tools that were told to end
 }
@@ -150,8 +152,11 @@ func New(o Options) (*App, error) {
 func (a *App) restore() {
 	for _, t := range a.sess.Tiles {
 		i := slices.IndexFunc(a.panes, func(p *pane) bool { return p.Key == t.Provider && string(p.role) == t.Role })
-		if t.Role == string(worker) {
+		switch {
+		case t.Role == string(worker):
 			i = a.restoreThread(t)
+		case t.Role == led && a.restoreLed(t):
+			continue
 		}
 		if i < 0 {
 			a.others = append(a.others, t)
@@ -464,7 +469,10 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		m.p.chosen = ""
 		m.p.fail("The mode did not change: " + m.err.Error())
 	case modelMsg:
-		m.p.refused("", m.err.Error())
+		if m.gen != m.p.gen {
+			return nil // another one runs now, and began with the right one
+		}
+		return a.refused(m.p, "", m.err.Error())
 	case changesMsg:
 		a.onChanges(m)
 	case keptMsg:

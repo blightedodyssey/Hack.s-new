@@ -301,7 +301,7 @@ func (a *App) whereLong() string {
 	s := a.where() + "."
 	for _, p := range a.panes {
 		if p.tree != nil {
-			return s + " What an agent changes stays in its copy until you put it into your folder with " + a.leaderName() + " " + a.keyFor("keep") + "."
+			return s + " What an agent changes stays in its copy until you put it into your folder with " + a.press("keep") + "."
 		}
 	}
 	return s
@@ -341,13 +341,13 @@ func (a *App) onLoss(m lossMsg) {
 	p := m.p
 	body := []string{p.Name + " keeps its conversation, but its copy is made again from your folder as it is now."}
 	if m.undo {
-		body = append(body, "What you kept of its work stays in your folder. "+a.leaderName()+" "+a.keyFor("undo")+" can't take it out any more.")
+		body = append(body, "What you kept of its work stays in your folder. "+a.press("undo")+" can't take it out any more.")
 	}
 	yes := "Make a fresh copy"
 	gone := m.loss
 	gone.Files = m.missing
 	if gone.Any() {
-		body = append(body, "", "This would be deleted for good: "+textsafe.Line(gone.Error())+".", "To keep it instead, close this and press "+a.leaderName()+" "+a.keyFor("keep")+".")
+		body = append(body, "", "This would be deleted for good: "+textsafe.Line(gone.Error())+".", "To keep it instead, close this and press "+a.press("keep")+".")
 		yes = "Delete that and make a fresh copy"
 	}
 	a.found(m.d, dialog{
@@ -387,7 +387,7 @@ func (a *App) onFresh(m freshMsg) tea.Cmd {
 	p := m.p
 	if m.err != nil {
 		if now, ok := m.err.(*worktree.Loss); ok {
-			a.explain(p, "Nothing was deleted.", "Nothing was deleted, because the copy changed after you were asked. It now holds "+now.Error()+". To look again, press "+a.leaderName()+" "+a.keyFor("fresh")+".", "")
+			a.explain(p, "Nothing was deleted.", "Nothing was deleted, because the copy changed after you were asked. It now holds "+now.Error()+". To look again, press "+a.press("fresh")+".", "")
 		} else {
 			a.explain(p, "There is no fresh copy.", "There is no fresh copy: "+m.err.Error(), "")
 		}

@@ -199,7 +199,7 @@ func (s *Session) initialize() {
 				s.names = append(s.names, m.Value)
 				s.mu.Unlock()
 			}
-			ev.Models = append(ev.Models, provider.Model{ID: m.Value, Full: m.Resolved, Name: m.DisplayName, About: m.Description})
+			ev.Models = append(ev.Models, provider.Model{ID: m.Value, Full: m.Resolved, Name: m.DisplayName, About: m.Description, Default: m.Value == "default"})
 		}
 		// The first prompt can go out at once, and Claude has to have
 		// harness's own tools by then.
