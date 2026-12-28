@@ -30,7 +30,10 @@ func (t Tree) Give(c Change) (Tree, error) {
 	if err != nil {
 		return t, err
 	}
-	given, err := r.commit(files, "The work of other agents in this copy", before)
+	// Without a parent. The next starting point holds this commit, and through
+	// a parent it would hold an earlier one that a keep made and an undo left.
+	// The agent's commits in that would count as kept, though no project has them.
+	given, err := r.commit(files, "The work of other agents in this copy")
 	if err != nil {
 		return t, err
 	}

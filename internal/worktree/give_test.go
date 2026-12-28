@@ -161,6 +161,32 @@ func TestGiveAndTakeBack(t *testing.T) {
 		keep(t, a)
 		done(t, root, keep(t, b))
 	})
+	// A commit of an agent whose work was taken back is in no project, also when
+	// the copy got the work of another one in between.
+	t.Run("after a keep that is taken back", func(t *testing.T) {
+		t.Parallel()
+		root := project(t, "code.txt", began)
+		a, b := create(t, root, "a"), create(t, root, "b")
+		put(t, a.Path, "junk.txt", "junk\n")
+		put(t, b.Path, "mine.txt", "only here\n")
+		run(t, b.Path, "add", ".")
+		run(t, b.Path, "commit", "-qm", "Mine")
+		b = keep(t, b)
+		b, err := b.Give(changes(t, a))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b = undo(t, b)
+		run(t, b.Path, "reset", "-q", "--hard", "HEAD~1")
+		put(t, b.Path, "other.txt", "other\n")
+		b = keep(t, b)
+		if exists(root, "mine.txt") {
+			t.Fatal("the test is wrong: the commit is in the project")
+		}
+		if l := b.Loss(); l.Commits != 1 || b.Remove(Loss{}) == nil {
+			t.Errorf("the commit does not count as work: %v", l)
+		}
+	})
 	t.Run("does not fit", func(t *testing.T) {
 		t.Parallel()
 		_, a, b := setUp(t)
