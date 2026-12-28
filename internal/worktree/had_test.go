@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -399,6 +400,68 @@ func TestGiveToAnAgentThatDoesNothing(t *testing.T) {
 			before := files(t, root)
 			keep(t, b)
 			same(t, "its keep changed the project", before, files(t, root))
+		})
+	}
+}
+
+// What an agent takes out of its own work again also goes from the copy that got
+// it, unless that agent has changed it since.
+func TestGiveWhatIsTakenOut(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		other func(t *testing.T, root string, a, b, c Tree) // what happens before
+		want  string                                        // is still there
+	}{
+		"at once": {other: func(*testing.T, string, Tree, Tree, Tree) {}},
+		"after work of its own": {other: func(t *testing.T, _ string, _, b, _ Tree) {
+			put(t, b.Path, "own", "b\n")
+			line(t, b.Path, "x", "9", "9\nb")
+		}},
+		"after work of a third one": {other: func(t *testing.T, _ string, _, b, c Tree) {
+			put(t, c.Path, "own", "c\n")
+			line(t, c.Path, "x", "9", "9\nc")
+			give(t, b, c)
+		}},
+		"after a keep": {other: func(t *testing.T, _ string, a, _, _ Tree) { keep(t, a) }},
+		"it was changed": {other: func(t *testing.T, _ string, _, b, _ Tree) {
+			put(t, b.Path, "new", "one\ntwo\n")
+			line(t, b.Path, "x", "one", "two")
+		}, want: "new two"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := project(t, "x", toNine)
+			from, to, third := create(t, root, "a"), create(t, root, "b"), create(t, root, "c")
+			put(t, from.Path, "new", "one\n")
+			line(t, from.Path, "x", "3", "3\none")
+			give(t, to, from)
+			c.other(t, root, from, to, third)
+			_ = os.Remove(filepath.Join(from.Path, "new"))
+			put(t, from.Path, "x", toNine)
+			w, err := from.Work()
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = to.Give(w, func(Change) error { return nil })
+			if _, clash := errors.AsType[*Conflict](err); err != nil && !(clash && c.want != "") {
+				t.Fatal(err)
+			}
+			var got []string
+			if files(t, to.Path)["new"] != "" {
+				got = append(got, "new")
+			}
+			x, err := os.ReadFile(filepath.Join(to.Path, "x"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for l := range strings.FieldsSeq(string(x)) {
+				if l == "one" || l == "two" {
+					got = append(got, l)
+				}
+			}
+			if s := strings.Join(got, " "); s != c.want {
+				t.Errorf("the other copy still has %q, not %q", s, c.want)
+			}
 		})
 	}
 }

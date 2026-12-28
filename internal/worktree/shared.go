@@ -31,7 +31,11 @@ func filesOf(all []moment) (trees []string) {
 // The time matters. When a line goes to another agent, which takes it out and
 // hands that back, both had the line and both had none. Then no line is what they
 // have in common, and the same line is new the next time.
+//
+// A copy did not have it only until a hand-over came. That is no such time, as the
+// other one had it by then.
 func (r repo) lastShared(files string, mine, theirs []moment) (string, error) {
+	mine, theirs = withoutBefore(mine), withoutBefore(theirs)
 	b, err := r.versions(files, filesOf(theirs))
 	if err != nil || len(b) == 0 {
 		return files, err
@@ -47,6 +51,16 @@ func (r repo) lastShared(files string, mine, theirs []moment) (string, error) {
 		}
 	}
 	return r.each(files, both, func(know *reader, path string) delta { return know.lastIn(a[path], b[path], mine, theirs) })
+}
+
+// withoutBefore leaves out what a copy had right before a hand-over came.
+func withoutBefore(all []moment) (list []moment) {
+	for i, m := range all {
+		if i+1 == len(all) || !all[i+1].given {
+			list = append(list, m)
+		}
+	}
+	return list
 }
 
 // versions returns the versions of each file that is not the same in all of these

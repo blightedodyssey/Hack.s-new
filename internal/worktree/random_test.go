@@ -174,6 +174,13 @@ var sequences = map[string]string{
 		a ins x 9 a3
 		a give b
 		a keep`,
+	"two versions of a last line, and it loses its end during a keep": `
+		a line x 9 a1
+		a give b
+		a line x 9 a4
+		b keep
+		b keep / me noend x
+		c give a`,
 	"made again without a commit, and taken out": `
 		a line x 1 a2
 		a commit
