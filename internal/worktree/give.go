@@ -3,6 +3,7 @@ package worktree
 import (
 	"cmp"
 	"slices"
+	"strings"
 )
 
 // Work is what an agent has done since its copy was made, to hand it to another
@@ -136,16 +137,17 @@ func (t Tree) took(r repo, w Work, c Change, done written) error {
 	}
 	// This agent may have changed a file that the other one has made. Then it had
 	// both: that file as it came, and then with what it did there itself.
-	came := ""
+	var came strings.Builder
+	went := setOf(c.paths())
 	for _, d := range w.deltas {
-		if d.old == absent && slices.Contains(c.paths(), d.path) {
-			came += d.after()
+		if d.old == absent && went[d.path] {
+			came.WriteString(d.after())
 		}
 	}
 	since := w.had[len(w.had)-1].at
 	now := []moment{{files: done.was}, {files: done.then, given: since}}
-	if came != "" {
-		as, err := r.edited(done.then, came)
+	if came.Len() > 0 {
+		as, err := r.edited(done.then, came.String())
 		if err != nil {
 			return err
 		}

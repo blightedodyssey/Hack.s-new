@@ -250,18 +250,18 @@ func (r repo) asKept(files string, c Change) (string, error) {
 	if err := r.write(tmp, c.From, paths); err != nil {
 		return "", err
 	}
-	fix := ""
+	var fix strings.Builder
 	for _, d := range differ {
 		kept, errA := os.ReadFile(filepath.Join(tmp, d.path))
 		now, errB := os.ReadFile(filepath.Join(r.dir, d.path))
 		if errA == nil && errB == nil && bytes.Equal(kept, now) {
-			fix += d.after()
+			fix.WriteString(d.after())
 		}
 	}
-	if fix == "" {
+	if fix.Len() == 0 {
 		return files, nil
 	}
-	return r.edited(files, fix)
+	return r.edited(files, fix.String())
 }
 
 // write puts files of a tree into an empty folder. git does it, so line
@@ -292,11 +292,11 @@ func (r repo) write(dir, tree string, files []string) error {
 
 // zeroed is a list of names the way git reads it.
 func zeroed(names []string) string {
-	list := ""
+	var list strings.Builder
 	for _, n := range names {
-		list += n + "\x00"
+		list.WriteString(n + "\x00")
 	}
-	return list
+	return list.String()
 }
 
 // takesOut makes merge fit for a change that takes something out. For files

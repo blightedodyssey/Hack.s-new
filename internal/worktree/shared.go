@@ -100,19 +100,19 @@ func (r repo) each(files string, paths []string, f func(know *reader, path strin
 	if err != nil {
 		return "", err
 	}
-	fix := ""
+	var fix strings.Builder
 	for _, d := range now {
 		if id, ok := ids[d.path]; ok {
 			d.newID = id
 		}
 		if d.new != d.old || d.newID != d.oldID {
-			fix += d.after()
+			fix.WriteString(d.after())
 		}
 	}
-	if fix == "" {
+	if fix.Len() == 0 {
 		return files, nil
 	}
-	return r.edited(files, fix)
+	return r.edited(files, fix.String())
 }
 
 // version is what a file is after a change.

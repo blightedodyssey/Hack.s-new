@@ -257,15 +257,15 @@ func (t Tree) like(r repo, more ...string) (string, error) {
 	for f := range strings.SplitSeq(have, "\x00") {
 		known[f] = true
 	}
-	add := ""
+	var add strings.Builder
 	for _, d := range came {
 		if !known[d.path] {
 			known[d.path] = true
-			add += d.after()
+			add.WriteString(d.after())
 		}
 	}
-	if add == "" {
+	if add.Len() == 0 {
 		return t.Base, nil
 	}
-	return r.edited(t.Base, add)
+	return r.edited(t.Base, add.String())
 }

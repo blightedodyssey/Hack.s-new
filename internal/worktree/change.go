@@ -89,36 +89,49 @@ func (c Change) Shown(paths []string, text bool) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	from, to := "", ""
+	want := setOf(paths)
+	var before, after strings.Builder
 	for _, d := range c.deltas {
-		if slices.Contains(paths, d.path) {
-			from, to = from+d.entry(), to+d.after()
+		if want[d.path] {
+			before.WriteString(d.entry())
+			after.WriteString(d.after())
 		}
 	}
-	if from == "" {
+	if before.Len() == 0 {
 		return nil, nil
 	}
-	if from, err = r.edited("", from); err != nil {
+	from, err := r.edited("", before.String())
+	if err != nil {
 		return nil, err
 	}
-	if to, err = r.edited("", to); err != nil {
+	to, err := r.edited("", after.String())
+	if err != nil {
 		return nil, err
 	}
 	return r.patch(from, to, text)
 }
 
+func setOf(paths []string) map[string]bool {
+	all := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		all[p] = true
+	}
+	return all
+}
+
 func (c Change) without(r repo, paths []string) (Change, error) {
-	stay := ""
+	out := setOf(paths)
+	var stay strings.Builder
 	for _, d := range c.deltas {
-		if slices.Contains(paths, d.path) {
-			stay += d.entry()
+		if out[d.path] {
+			stay.WriteString(d.entry())
 		}
 	}
-	if stay == "" {
+	if stay.Len() == 0 {
 		return c, nil
 	}
 	var err error
-	if c.To, err = r.edited(c.To, stay); err != nil {
+	if c.To, err = r.edited(c.To, stay.String()); err != nil {
 		return c, err
 	}
 	return c, c.list(r)
