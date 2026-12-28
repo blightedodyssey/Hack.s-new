@@ -2,6 +2,7 @@ package procs
 
 import (
 	"bytes"
+	"io"
 	"iter"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 )
 
 // This file holds what only Linux has. There is none for other systems on
@@ -52,6 +54,7 @@ func (t *Tool) start(how *syscall.SysProcAttr) error {
 func (t *Tool) helpers() iter.Seq[*os.Process] {
 	return func(yield func(*os.Process) bool) {
 		dirs, _ := filepath.Glob("/proc/[0-9]*")
+		room := make([]byte, 1<<18)
 		for _, dir := range dirs {
 			pid, err := strconv.Atoi(filepath.Base(dir))
 			if err != nil || t.cmd.Process != nil && pid == t.cmd.Process.Pid {
@@ -63,7 +66,7 @@ func (t *Tool) helpers() iter.Seq[*os.Process] {
 			}
 			// Read this after the handle was made: if the number has changed
 			// hands in between, the mark is not there.
-			env, _ := os.ReadFile(dir + "/environ")
+			env := environ(dir, room)
 			ends := bytes.Contains(env, t.id) && !launched(strings.Split(string(env), "\x00")) && !t.inBrowser(pid)
 			more := !ends || yield(p)
 			_ = p.Release()
@@ -74,6 +77,47 @@ func (t *Tool) helpers() iter.Seq[*os.Process] {
 	}
 }
 
+// environ reads the environment of a program, into room if that is enough. A
+// program shows none while it is being loaded, see commandLine. When loading
+// begins between two reads, the rest is missing, so nearly always there is only
+// one.
+func environ(dir string, room []byte) []byte {
+	for i := range 5 {
+		f, err := os.Open(dir + "/environ")
+		if err != nil {
+			break
+		}
+		n, _ := f.Read(room)
+		env := room[:n:n]
+		if n == len(room) {
+			more, _ := io.ReadAll(f)
+			env = append(env, more...)
+		}
+		_ = f.Close()
+		if n > 0 || commandLine(dir) == nil {
+			return env
+		}
+		// It has one by now, or a moment later, or it was started without any.
+		time.Sleep(time.Duration(i/2) * time.Millisecond)
+	}
+	return nil
+}
+
+// commandLine reads the command line of a program. While the program is being
+// loaded there is none. That takes a moment, or longer when the machine is busy.
+// What has ended, or is a part of the system, never has one.
+func commandLine(dir string) []byte {
+	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		if line, err := os.ReadFile(dir + "/cmdline"); err != nil || len(line) > 0 {
+			return line
+		}
+		if _, err := os.Readlink(dir + "/exe"); err != nil {
+			break
+		}
+	}
+	return nil
+}
+
 // inBrowser reports whether a process is the person's browser or part of it.
 func (t *Tool) inBrowser(pid int) bool {
 	for range 50 {
@@ -81,8 +125,8 @@ func (t *Tool) inBrowser(pid int) bool {
 			break
 		}
 		dir := "/proc/" + strconv.Itoa(pid)
+		line := commandLine(dir) // first, or the file can be the one from before it was loaded
 		exe, _ := os.Readlink(dir + "/exe")
-		line, _ := os.ReadFile(dir + "/cmdline")
 		if browser(exe, string(line)) {
 			return true
 		}

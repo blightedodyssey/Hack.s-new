@@ -172,6 +172,7 @@ func (a *App) Close() []string {
 	a.hush()
 	// First of all, in case the rest is interrupted.
 	a.save()
+	a.bar.close()
 	for _, p := range a.panes {
 		a.stop(p)
 	}

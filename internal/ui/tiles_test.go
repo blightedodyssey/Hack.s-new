@@ -95,6 +95,9 @@ func TestTheSameToolTwice(t *testing.T) {
 	b.openTool("Claude Code", "In a new tile")
 	b.tiles("Claude Code, Codex, Claude Code 2 | ")
 	first, second := b.panes[0], b.panes[2]
+	if one, two := b.tileID(first), b.tileID(second); one == two {
+		t.Errorf("the desktop's bar takes both for %s", one)
+	}
 	if b.pane() != second || second.state != ready || second.tag() != "claude-2" || filepath.Base(second.tree.Path) != "claude-2" || !strings.HasSuffix(second.tree.Branch, "/claude-2") {
 		t.Fatalf("%v %q %+v", second.state, second.tag(), second.tree)
 	}
@@ -209,8 +212,12 @@ func TestClosingForGood(t *testing.T) {
 	exists := func(p *pane) bool { return p.tree.Left() }
 
 	b, p := begin()
+	inBar := b.tileID(b.panes[1])
 	b.pick("Delete that and close it for good")
 	b.tiles("Codex | ")
+	if s := b.tileID(b.panes[0]); s != inBar {
+		t.Errorf("the desktop's bar takes %s for another tile than %s", s, inBar)
+	}
 	if exists(p) || b.next() != "codex" {
 		t.Errorf("its copy is there: %v. Next: %q", exists(p), b.next())
 	}
