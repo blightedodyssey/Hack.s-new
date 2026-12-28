@@ -15,9 +15,9 @@ import (
 )
 
 // The panel in the desktop's bar can show what each tile does, and go to one
-// (see door.go). It gets
-// the project, the agent, its state and Potluck's own words for the reason, as
-// in a notification. What an agent wrote or wants to do is never in it.
+// (see door.go). It gets the project, the agent, its state and the app's own
+// words for the reason, as in a notification. What an agent wrote or wants to
+// do is never in it.
 
 // bar is what the panel can read, and its way to a tile.
 type bar struct {
@@ -100,7 +100,7 @@ func (a *App) doing(p *pane) (state, why string, approval bool) {
 		// Text that a command prints in the tile can say this too, so it
 		// never counts as the agent asking for permission.
 		return feed.Blocked, whyBlocked(p.report.Kind), false
-	case p.bell, p.state == held:
+	case p.needsYou(), p.state == held:
 		return feed.Blocked, "It waits for you", false
 	case p.atWork():
 		return feed.Working, "", false

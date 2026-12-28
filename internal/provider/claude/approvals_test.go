@@ -39,7 +39,7 @@ func TestApproval(t *testing.T) {
 		t.Error("a rule would have been saved for good")
 	}
 	if n := strings.Count(in, "The person said no to this. Do not try it another way."); n != 1 {
-		t.Errorf("Claude heard %d times that a no is not about the way", n)
+		t.Errorf("Claude Code heard %d times that a no is not about the way", n)
 	}
 	if n := strings.Count(in, `"destination":"session"`); n != 1 {
 		t.Errorf("%d session rules sent, want 1", n)
@@ -114,7 +114,7 @@ func (r run) sentNoMode(t *testing.T) {
 	t.Helper()
 	for _, no := range []string{"setMode", "acceptEdits", "addDirectories", "localSettings"} {
 		if strings.Contains(r.read(t, "claude.in"), no) {
-			t.Errorf("Potluck sent %s", no)
+			t.Errorf("Border-line sent %s", no)
 		}
 	}
 }
@@ -280,7 +280,7 @@ func TestApprovalShowsEverything(t *testing.T) {
 		{name: "a plan", tool: "ExitPlanMode", input: `{"plan":"1. Do it"}`,
 			want: provider.Approval{Question: "Go ahead with this plan?", Subject: "1. Do it"}},
 		{name: "no plan", tool: "ExitPlanMode", input: `{}`,
-			want: provider.Approval{Question: "Go ahead with this plan?", Subject: "Claude did not write the plan down."}},
+			want: provider.Approval{Question: "Go ahead with this plan?", Subject: "Claude Code did not write the plan down."}},
 
 		{name: "another tool", tool: "mcp__db__drop", input: `{"table":"a<b","sure":false,"none":null,"row":12345678901234567890}`,
 			want: provider.Approval{Question: "Use db: drop?", Subject: "none: null\nrow: 12345678901234567890\nsure: false\ntable: a<b"}},
@@ -332,7 +332,7 @@ func TestTwoRequestsWithOneID(t *testing.T) {
 		t.Error(err)
 	}
 	r.unasked(t, "hello") // so all before it has arrived
-	if n := strings.Count(r.read(t, "claude.in"), `"error":"Potluck got two requests with this id","request_id":"`+a.ID+`"`); n != 2 {
+	if n := strings.Count(r.read(t, "claude.in"), `"error":"Border-line got two requests with this id","request_id":"`+a.ID+`"`); n != 2 {
 		t.Errorf("%d of 2 were refused", n)
 	}
 }

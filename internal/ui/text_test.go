@@ -116,6 +116,28 @@ func TestEveryCharacterOfACommandShows(t *testing.T) {
 	}
 }
 
+// The sign that turns must not move what stands behind it, and in a narrow tile
+// that also has to have room for the time and the key to stop.
+func TestWhatAnAgentIsDoing(t *testing.T) {
+	seen := map[string]bool{}
+	for _, s := range slices.Concat(spin, words) {
+		if seen[s] {
+			t.Errorf("%q is there twice", s)
+		}
+		seen[s] = true
+	}
+	for _, s := range spin {
+		if canvas.Width(s) != 1 {
+			t.Errorf("%q is %d wide", s, canvas.Width(s))
+		}
+	}
+	for _, w := range words {
+		if canvas.Width(w) > 21 {
+			t.Errorf("%q is too long", w)
+		}
+	}
+}
+
 func TestMarkdown(t *testing.T) {
 	for src, want := range map[string]string{
 		"# Title\ntext **bold** `code`":         "Title\ntext bold code",

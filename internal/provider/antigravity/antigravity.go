@@ -4,7 +4,7 @@
 // file for such servers is what Google documents for this.
 //
 // Antigravity takes these servers nowhere else, not from its command line and
-// not from a second file. So this is the one place where Potluck changes a
+// not from a second file. So this is the one place where Border-line changes a
 // settings file of an agent.
 package antigravity
 
@@ -32,9 +32,9 @@ func settings() string {
 	return filepath.Join(home, ".gemini", "config", "mcp_config.json")
 }
 
-// record is what Potluck wrote there, by name. Only that is ever taken out.
+// record is what Border-line wrote there, by name. Only that is ever taken out.
 // While the file is being changed, it holds the old and the new entry, so
-// Potluck knows its own whatever happens in between.
+// Border-line knows its own whatever happens in between.
 func record() string { return filepath.Join(config.DataDir(), "antigravity-servers.json") }
 
 // entry is a server in Antigravity's words.
@@ -57,9 +57,9 @@ func entry(s mcp.Server) json.RawMessage {
 }
 
 // Shared is the change that makes Antigravity's file hold these servers, and
-// no others of Potluck's. It is nil if the file is right already. notes say
-// what is left out or left alone. Without anything of Potluck's to put in or
-// take out, the file is not even read, whatever is wrong with it.
+// no others of Border-line's. It is nil if the file is right already. notes say
+// what is left out or left alone. Without anything of Border-line's to put in
+// or take out, the file is not even read, whatever is wrong with it.
 func Shared(want []mcp.Server) (e *edit.Edit, notes []string, err error) {
 	ours := map[string][]json.RawMessage{}
 	if b, err := os.ReadFile(record()); err == nil {

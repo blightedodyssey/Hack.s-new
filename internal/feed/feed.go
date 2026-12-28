@@ -1,6 +1,6 @@
 // Package feed offers what the tiles of a window do to the panel in the
 // desktop's bar. It can only be read: whatever a reader sends, no agent and no
-// tile hears of it. Potluck works the same when nobody reads.
+// tile hears of it. Border-line works the same when nobody reads.
 //
 // Each window has a socket of its own in $XDG_RUNTIME_DIR/borderline/sources.
 // Any program that speaks this language can put one there, and the panel's
@@ -30,7 +30,7 @@ type Card struct {
 	Project string `json:"project_id"`
 	Agent   string `json:"agent_name"`
 	State   string `json:"state"`
-	Summary string `json:"summary"` // the reason, in Potluck's words
+	Summary string `json:"summary"` // the reason, in the app's words
 	// Approval is on when the agent itself asked for permission. A tile that
 	// waits for something else is only blocked.
 	Approval bool `json:"trusted_structured_approval"`

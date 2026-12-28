@@ -8,8 +8,8 @@ import (
 )
 
 // Status is what a tool says about itself, in the way that terminals show in
-// a tab: the Program Status Protocol, OSC 7501. Potluck only listens. A tool
-// that asks first whether the terminal knows this gets no answer.
+// a tab: the Program Status Protocol, OSC 7501. Border-line only listens. A
+// tool that asks first whether the terminal knows this gets no answer.
 type Status struct {
 	State string // Working, Blocked, Idle, Done or Failed, or "" when it said nothing
 	Kind  string // with Blocked: "permission", "question", "auth", or "" when it does not say

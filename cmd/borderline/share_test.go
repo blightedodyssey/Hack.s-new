@@ -142,7 +142,7 @@ func TestSkillsAreShownBeforeTheyAreShared(t *testing.T) {
 	if out, err = tell(t, "", "skills", "add", "greet"); err != nil || !strings.Contains(out, "shared already") {
 		t.Error(out, err)
 	}
-	if out, err = tell(t, "", "skills"); err != nil || !strings.Contains(out, "greet  (Claude, ChatGPT, Antigravity)") {
+	if out, err = tell(t, "", "skills"); err != nil || !strings.Contains(out, "greet  (Claude Code, Codex, Antigravity)") {
 		t.Error(out, err)
 	}
 	at := filepath.Join(skills.Pool(), "greet")
@@ -154,13 +154,13 @@ func TestSkillsAreShownBeforeTheyAreShared(t *testing.T) {
 	if out, err = tell(t, "y\n", "skills", "add", "~/.agents/skills/greet"); err != nil || changes(t) != 0 {
 		t.Error(out, err)
 	}
-	// Claude can be led somewhere else without a change to the shared one.
+	// Claude Code can be led somewhere else without a change to the shared one.
 	mine := filepath.Join(skills.ClaudeDir(), "greet")
 	if err := os.Remove(mine); err != nil {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(mine, "SKILL.md"), "---\nname: greet\ndescription: Greets.\n---\nOther.\n")
-	if out, _ = tell(t, "", "skills"); !strings.Contains(out, "Claude sees something else than the shared skill greet") || !strings.Contains(out, "skills add ~/.claude/skills/greet") {
+	if out, _ = tell(t, "", "skills"); !strings.Contains(out, "Claude Code sees something else than the shared skill greet") || !strings.Contains(out, "skills add ~/.claude/skills/greet") {
 		t.Error(out)
 	}
 	// Neither way out leaves it at that, also when the text is the same.
@@ -169,7 +169,7 @@ func TestSkillsAreShownBeforeTheyAreShared(t *testing.T) {
 			t.Error("not noticed")
 		}
 		out, err = tell(t, "y\n", "skills", "add", at)
-		want(t, out, "Claude gets this one too, in place of what is in ~/.claude/skills/greet, which is kept.", "What was there is now in ~/.local/share/potluck/removed-skills/greet-", "Done.")
+		want(t, out, "Claude Code gets this one too, in place of what is in ~/.claude/skills/greet, which is kept.", "What was there is now in ~/.local/share/borderline/removed-skills/greet-", "Done.")
 		if to, _ := os.Readlink(mine); err != nil || changes(t) != 0 || to != filepath.Join(skills.Pool(), "greet") {
 			t.Error(out, err, to)
 		}
@@ -181,7 +181,7 @@ func TestSkillsAreShownBeforeTheyAreShared(t *testing.T) {
 	// The person's own change to one does not hide the other.
 	write(t, filepath.Join(at, "SKILL.md"), "---\nname: greet\ndescription: Greets.\n---\nMine.\n")
 	out, _ = tell(t, "", "skills")
-	want(t, out, "was changed after you added it", "Claude sees something else again, which is in ~/.claude/skills/greet.")
+	want(t, out, "was changed after you added it", "Claude Code sees something else again, which is in ~/.claude/skills/greet.")
 	if err := os.RemoveAll(mine); err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func TestAllOfASkillCanBeRead(t *testing.T) {
 	if list, err := skills.List(); err != nil || len(list) != 0 {
 		t.Errorf("shared all the same: %+v %v", list, err)
 	}
-	if left, err := os.Stat(filepath.Join(home, ".local/share/potluck/to-read")); err == nil {
+	if left, err := os.Stat(filepath.Join(home, ".local/share/borderline/to-read")); err == nil {
 		t.Errorf("left behind: %v", left)
 	}
 }
@@ -301,12 +301,12 @@ func TestWhatIsSaidOfASkill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want(t, out, "Note: Only Claude fills in $ARGUMENTS")
+	want(t, out, "Note: Only Claude Code fills in $ARGUMENTS")
 	// A link that was lost comes back.
 	if err := os.Remove(filepath.Join(home, ".claude/skills/greet")); err != nil {
 		t.Fatal(err)
 	}
-	if out, _ = tell(t, "", "skills"); !strings.Contains(out, "greet  (ChatGPT, Antigravity)") {
+	if out, _ = tell(t, "", "skills"); !strings.Contains(out, "greet  (Codex, Antigravity)") {
 		t.Error(out)
 	}
 	if out, err = tell(t, "y\n", "skills", "add", "greet"); err != nil || !strings.Contains(out, "Done.") {
@@ -316,32 +316,32 @@ func TestWhatIsSaidOfASkill(t *testing.T) {
 	write(t, filepath.Join(skills.Pool(), "greet/more.md"), "x")
 	write(t, filepath.Join(skills.Pool(), "od\x1b[2Jd/SKILL.md"), "---\nname: x\ndescription: \"a\\u001b[2Jb\"\n---\n")
 	out, _ = tell(t, "", "skills")
-	want(t, out, "so it was not checked", "skills add ~/.agents/skills/greet", "take it out with: potluck skills remove greet")
+	want(t, out, "so it was not checked", "skills add ~/.agents/skills/greet", "take it out with: borderline skills remove greet")
 	if strings.Contains(out, "\x1b") {
 		t.Errorf("%q", out)
 	}
 	out, _ = tell(t, "y\n", "skills", "add", "greet")
-	want(t, out, "was changed after it was added", "takes the place of the one that is there", "What was there is now in ~/.local/share/potluck/removed-skills/greet-")
+	want(t, out, "was changed after it was added", "takes the place of the one that is there", "What was there is now in ~/.local/share/borderline/removed-skills/greet-")
 	if err := os.RemoveAll(filepath.Join(skills.Pool(), "greet")); err != nil {
 		t.Fatal(err)
 	}
 	out, _ = tell(t, "", "skills")
 	want(t, out, "greet  (nobody)\n  Its folder is gone", "skills remove greet")
-	// Claude can be led somewhere else then too.
+	// Claude Code can be led somewhere else then too.
 	mine := filepath.Join(skills.ClaudeDir(), "greet")
 	if err := os.Remove(mine); err != nil {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(mine, "SKILL.md"), greet+"Other.\n")
 	out, _ = tell(t, "", "skills")
-	want(t, out, "greet  (Claude)\n  Claude sees something else than the shared skill greet", "take it out with: potluck skills remove greet, and delete what is there")
+	want(t, out, "greet  (Claude Code)\n  Claude Code sees something else than the shared skill greet", "take it out with: borderline skills remove greet, and delete what is there")
 	out, err = tell(t, "", "skills", "remove", "greet")
-	want(t, out, "greet is not shared any more", "Claude still has one with this name, which Potluck did not put there: ~/.claude/skills/greet")
+	want(t, out, "greet is not shared any more", "Claude Code still has one with this name, which Border-line did not put there: ~/.claude/skills/greet")
 	if err != nil {
 		t.Error(err)
 	}
 	out, _ = tell(t, "y\n", "skills", "add", "~/.claude/skills/greet")
-	want(t, out, "Claude gets this one too, in place of what is in ~/.claude/skills/greet", "Done.")
+	want(t, out, "Claude Code gets this one too, in place of what is in ~/.claude/skills/greet", "Done.")
 }
 
 func TestNotDone(t *testing.T) {
@@ -351,7 +351,7 @@ func TestNotDone(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out, err := tell(t, "y\n", "skills", "add", "greet"); err == nil || strings.Contains(out, "Done.") {
-		t.Errorf("Claude has no link, but: %s", out)
+		t.Errorf("Claude Code has no link, but: %s", out)
 	}
 }
 
@@ -405,7 +405,7 @@ func TestChangedWhileAsked(t *testing.T) {
 	}
 }
 
-// pager reads the file that Potluck names, and then says no, or yes after
+// pager reads the file that Border-line names, and then says no, or yes after
 // something happened to it.
 type pager struct {
 	t         *testing.T
@@ -506,7 +506,7 @@ func TestServersPerProject(t *testing.T) {
 	if _, err := tell(t, "", "mcp", "off", "docs"); err == nil {
 		t.Error("off here, while it is on everywhere")
 	}
-	if out, err := tell(t, "", "mcp", "login", "docs"); err != nil || !strings.Contains(out, "Claude: in a tile with its own CLI") || !strings.Contains(out, "Antigravity: in a tile") {
+	if out, err := tell(t, "", "mcp", "login", "docs"); err != nil || !strings.Contains(out, "Claude Code: in a tile with its own CLI") || !strings.Contains(out, "Antigravity: in a tile") {
 		t.Error(out, err)
 	}
 	if _, err := tell(t, "", "mcp", "login", "files"); err == nil {
@@ -635,7 +635,7 @@ func TestAntigravitysFile(t *testing.T) {
 	agy := filepath.Join(home, ".gemini/config/mcp_config.json")
 	write(t, agy, "{}")
 	out, err := tell(t, "y\ny\n", "mcp", "add", "docs", "--everywhere", "https://example.com/one")
-	want(t, out, `"serverUrl": "https://example.com/one"`, "The file as it was: ~/.gemini/config/mcp_config.json.potluck-backup-")
+	want(t, out, `"serverUrl": "https://example.com/one"`, "The file as it was: ~/.gemini/config/mcp_config.json.borderline-backup-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -879,7 +879,7 @@ func TestSignInOnlyWhereItHelps(t *testing.T) {
 	if err := os.Remove(filepath.Join(home, "bin/claude")); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := tell(t, "", "mcp", "login", "docs"); err != nil || !strings.Contains(out, "Claude is not installed") {
+	if out, err := tell(t, "", "mcp", "login", "docs"); err != nil || !strings.Contains(out, "Claude Code is not installed") {
 		t.Error(out, err)
 	}
 	write(t, filepath.Join(home, "bin/codex"), "#!/bin/sh\nexit 1\n")

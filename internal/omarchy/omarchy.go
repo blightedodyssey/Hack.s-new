@@ -1,4 +1,4 @@
-// Package omarchy fits Potluck into the Omarchy desktop: the usage numbers
+// Package omarchy fits Border-line into the Omarchy desktop: the usage numbers
 // Omarchy already collects, a menu entry and a keyboard shortcut.
 package omarchy
 
