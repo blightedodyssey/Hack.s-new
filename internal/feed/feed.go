@@ -129,15 +129,18 @@ func (f *Feed) now() (snapshot, <-chan struct{}) {
 
 func (f *Feed) serve(s *sock.Socket, c net.Conn) {
 	r := bufio.NewReaderSize(c, maxRequest)
-	for greeted := false; ; greeted = true {
+	for asked := 0; ; asked++ {
 		_ = c.SetReadDeadline(time.Now().Add(sock.Patience))
 		kind, err := read(r)
-		if err == nil && !greeted && kind != "hello" {
+		if err == nil && asked == 0 && kind != "hello" {
 			err = errors.New("say hello first")
 		}
 		if err != nil {
 			_ = write(c, refusal{request{protocol, "error"}, err.Error()})
 			return
+		}
+		if asked > 2 { // Whoever asks again and again gets it slowly.
+			time.Sleep(breath)
 		}
 		switch kind {
 		case "hello":
@@ -145,7 +148,6 @@ func (f *Feed) serve(s *sock.Socket, c net.Conn) {
 		case "get_snapshot":
 			now, _ := f.now()
 			err = write(c, now)
-			time.Sleep(breath)
 		case "watch":
 			f.watch(s, c, r)
 			return

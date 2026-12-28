@@ -186,6 +186,21 @@ func TestOnlyReading(t *testing.T) {
 	r.says(ack)
 }
 
+// Whoever asks again and again gets it slowly.
+func TestManyRequests(t *testing.T) {
+	place(t)
+	f := open(t, "a")
+	r := dial(t, f)
+	began := time.Now()
+	for range 5 {
+		r.ask("hello")
+		r.says(ack)
+	}
+	if d := time.Since(began); d < 2*breath {
+		t.Fatalf("five answers took only %v", d)
+	}
+}
+
 func TestTooManyReaders(t *testing.T) {
 	place(t)
 	f := open(t, "a")

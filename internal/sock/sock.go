@@ -39,6 +39,12 @@ type Socket struct {
 	closed bool
 }
 
+// ours reports whether a file belongs to the person who runs this.
+func ours(fi fs.FileInfo) bool {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	return ok && int(st.Uid) == os.Getuid()
+}
+
 // folder returns the folder for one kind of socket. The one above it belongs to
 // the service of the desktop's bar.
 func folder(kind string) (string, error) {
@@ -46,19 +52,20 @@ func folder(kind string) (string, error) {
 	if !filepath.IsAbs(d) {
 		return "", ErrNowhere
 	}
+	// Root would make a folder in there that the person could not use.
+	if st, err := os.Stat(d); err != nil || !ours(st) {
+		return "", ErrNowhere // the variable is from another person, or from a desktop that has gone
+	}
 	d = filepath.Join(d, "borderline")
 	for _, dir := range []string{d, filepath.Join(d, kind)} {
-		switch err := os.Mkdir(dir, 0o700); {
-		case errors.Is(err, fs.ErrNotExist):
-			return "", ErrNowhere // the variable is from a desktop that has gone
-		case err != nil && !errors.Is(err, fs.ErrExist):
+		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return "", err
 		}
 		fi, err := os.Lstat(dir)
 		if err != nil {
 			return "", err
 		}
-		if st, ok := fi.Sys().(*syscall.Stat_t); !fi.IsDir() || !ok || int(st.Uid) != os.Getuid() || fi.Mode().Perm()&0o077 != 0 {
+		if !fi.IsDir() || !ours(fi) || fi.Mode().Perm()&0o077 != 0 {
 			return "", fmt.Errorf("%s is not a folder that only you can use", dir)
 		}
 	}
@@ -78,7 +85,9 @@ func Open(kind, id string, most int, serve func(*Socket, net.Conn)) (*Socket, er
 	name := fmt.Sprintf("%s-%s-%d", brand.Name, id, os.Getpid())
 	s := &Socket{Path: filepath.Join(dir, name+".sock"), most: most, serve: serve, open: map[net.Conn]bool{}}
 	// It gets its name only when it answers, so nobody finds one that doesn't.
-	early := filepath.Join(dir, "."+name)
+	// The path to a socket can only have some hundred bytes, and this one is
+	// the longer of the two. So one that is too long fails right here.
+	early := filepath.Join(dir, "."+name+".sock")
 	if s.socket, err = net.ListenUnix("unix", &net.UnixAddr{Name: early, Net: "unix"}); err != nil {
 		return nil, err
 	}

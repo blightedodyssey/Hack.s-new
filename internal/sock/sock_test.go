@@ -66,6 +66,36 @@ func TestSockets(t *testing.T) {
 	}
 }
 
+// The path to a socket can be too long. Then Open says so, and never makes one
+// that nobody can connect to.
+func TestLongPath(t *testing.T) {
+	place(t)
+	top := os.Getenv("XDG_RUNTIME_DIR")
+	opened, failed := 0, 0
+	for n := 1; n < 80; n++ {
+		dir := filepath.Join(top, strings.Repeat("x", n))
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("XDG_RUNTIME_DIR", dir)
+		s, err := Open("sources", "a", 1, hangUp)
+		if err != nil {
+			failed++
+			continue
+		}
+		opened++
+		if c, err := net.Dial("unix", s.Path); err != nil {
+			t.Fatal(err)
+		} else {
+			_ = c.Close()
+		}
+		s.Close()
+	}
+	if opened == 0 || failed == 0 {
+		t.Fatalf("%d opened and %d failed", opened, failed)
+	}
+}
+
 func TestNowhere(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	if _, err := Open("sources", "a", 1, hangUp); !errors.Is(err, ErrNowhere) {
@@ -74,6 +104,19 @@ func TestNowhere(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(t.TempDir(), "gone"))
 	if _, err := Open("sources", "a", 1, hangUp); !errors.Is(err, ErrNowhere) {
 		t.Fatal(err)
+	}
+	if os.Getuid() == 0 { // the variable of another person, as sudo -E keeps it
+		dir := t.TempDir()
+		if err := os.Chown(dir, 1000, 1000); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("XDG_RUNTIME_DIR", dir)
+		if _, err := Open("sources", "a", 1, hangUp); !errors.Is(err, ErrNowhere) {
+			t.Fatal(err)
+		}
+		if left, _ := os.ReadDir(dir); len(left) > 0 {
+			t.Fatal("root made", left)
+		}
 	}
 	dir := place(t)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
