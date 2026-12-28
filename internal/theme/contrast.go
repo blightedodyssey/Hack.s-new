@@ -119,6 +119,15 @@ func nearest(c color.Color, taken []color.Color) float64 {
 	return n
 }
 
+// closest is the distance between the two of these colors that look most alike.
+func closest(all []color.Color) float64 {
+	n := math.Inf(1)
+	for i, c := range all {
+		n = min(n, nearest(c, all[i+1:]))
+	}
+	return n
+}
+
 // apart is want, unless it looks like a color that is taken. Then it is the
 // one of the others that looks least like any of those.
 func apart(want color.Color, others, taken []color.Color) color.Color {

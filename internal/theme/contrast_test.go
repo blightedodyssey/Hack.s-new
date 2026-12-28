@@ -75,6 +75,29 @@ func TestEveryThemeCanBeRead(t *testing.T) {
 	}
 }
 
+// A theme that leaves out some of the terminal's colors doesn't get those that
+// were chosen for a dark background.
+func TestMissingTerminalColors(t *testing.T) {
+	for name, p := range map[string]string{"two colors": "f4f1ea 4a4b5c", "no bright ones": palettes["day"]} {
+		th := themeOf(t, p)
+		n := len(strings.Fields(p))
+		for i, c := range th.ANSI {
+			if i == 0 || n > 2 && i < 7 {
+				continue // it is the background, or the theme says so itself
+			}
+			if n > 2 && i > 8 && i < 15 {
+				if c != th.ANSI[i-8] {
+					t.Errorf("%s: %d is %v and not the darker one", name, i, c)
+				}
+				continue
+			}
+			if w := contrast(c, th.Panes["antigravity"].Bg); w < legible {
+				t.Errorf("%s: the contrast of %d is only %.2f", name, i, w)
+			}
+		}
+	}
+}
+
 // Each agent has a color of its own, and none has the one for errors or for
 // warnings, as long as the theme has enough colors.
 func TestAgentsLookDifferent(t *testing.T) {
@@ -108,12 +131,17 @@ func TestWarningsKeepTheirMeaning(t *testing.T) {
 				t.Errorf("%s: its %s is %v", name, what, c[0])
 			}
 		}
-		if d := distance(th.Bad, th.Warn); d < similar {
-			t.Errorf("%s: an error looks like a warning (%.3f)", name, d)
+		if d := closest([]color.Color{th.Bad, th.Warn, th.Good}); d < similar {
+			t.Errorf("%s: wrong, careful and fine look alike (%.3f)", name, d)
 		}
 	}
+	// A light theme whose yellow is nearly its green.
+	th := themeOf(t, "fbf1d0 3c3836 0a6b78 9d0006 79740e 8f7a10 0a6b78 8f3f71 427b58")
+	if d := closest([]color.Color{th.Bad, th.Warn, th.Good}); d < similar {
+		t.Errorf("wrong, careful and fine look alike (%.3f)", d)
+	}
 	// A theme that swapped them.
-	th := themeOf(t, "1b1d2a c3c9e0 80a4f0 80a4f0 f07a8c b090e4 80a4f0 b090e4 52a6b4")
+	th = themeOf(t, "1b1d2a c3c9e0 80a4f0 80a4f0 f07a8c b090e4 80a4f0 b090e4 52a6b4")
 	if th.Bad != ours.Bad || th.Warn != ours.Warn || th.Good != ours.Good {
 		t.Errorf("%v %v %v", th.Bad, th.Warn, th.Good)
 	}

@@ -76,18 +76,18 @@ func (e *entry) layout(p *pane, w int) []canvas.Line {
 	case "text":
 		lead("●", canvas.Style{Fg: pal.accent}, markdown(e.Text, w-2, pal))
 	case "tool":
-		mark := canvas.Style{Fg: pal.accent}
+		sign, mark := "●", canvas.Style{Fg: pal.accent}
 		switch e.State {
 		case "failed":
-			mark.Fg = pal.bad
+			sign, mark.Fg = "✕", pal.bad
 		case "running":
-			mark.Fg = pal.warn
+			sign, mark.Fg = "○", pal.warn
 		}
 		title := wrap(canvas.Line{{Text: textsafe.RevealLine(e.Text), Style: canvas.Style{Fg: pal.text}}}, w-2, 2)
 		if !p.long && len(title) > 2 {
 			title = append(title[:2:2], canvas.Line{{Text: "  …", Style: muted}})
 		}
-		lead("●", mark, title)
+		lead(sign, mark, title)
 		if e.Diff != "" {
 			n := shortDiff
 			if p.long {

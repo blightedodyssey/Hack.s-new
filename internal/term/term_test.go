@@ -416,6 +416,23 @@ func TestNewColors(t *testing.T) {
 	tl, _ = start(t, words, 40, 10)
 	waitFor(t, "the end", func() bool { return tl.Exited() })
 	check(tl)
+
+	// Many tools go back to the default colors, which is no color of their own.
+	tl, tp = start(t, `printf '\033[?2031h\033]110\007\033]111\007'; `+words+`read -rd x; printf '\033]10;?\007\033]11;?\007'; sleep 5`, 40, 10)
+	waitFor(t, "text", func() bool { return strings.Contains(screen(tl), "red") })
+	check(tl)
+	waitFor(t, "word of the change", func() bool { return strings.HasSuffix(tp.String(), "\x1b[?997;2n") })
+	tl.Key(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	waitFor(t, "the new colors", func() bool {
+		return strings.Contains(tp.String(), "10;rgb:2020/2020/2020") && strings.Contains(tp.String(), "11;rgb:fafa/fafa/fafa")
+	})
+
+	// A background that a tool has chosen stays.
+	tl, tp = start(t, `printf '\033]11;#123456\007'; `+words+`read -rn1; printf '\033]11;?\007'; sleep 5`, 40, 10)
+	waitFor(t, "text", func() bool { return strings.Contains(screen(tl), "red") })
+	tl.SetColors(day.Text, day.Bg, day.ANSI)
+	tl.Key(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	waitFor(t, "its own background", func() bool { return strings.Contains(tp.String(), "11;rgb:1212/3434/5656") })
 }
 
 func TestScrollback(t *testing.T) {

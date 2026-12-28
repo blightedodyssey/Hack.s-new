@@ -94,9 +94,9 @@ func TestAnotherTheme(t *testing.T) {
 	}
 	light, own := day(t), theme.Warm()
 	check("before", own, light)
-	themes := make(chan theme.Theme, 1)
+	themes := make(chan *theme.Theme, 1)
 	b.opt.Themes = themes
-	themes <- light
+	themes <- &light
 	close(themes)
 	b.run(b.nextTheme())
 	check("light", light, own)
@@ -126,13 +126,15 @@ func TestAnotherTheme(t *testing.T) {
 // The switch stays for the windows after this one.
 func TestOwnColors(t *testing.T) {
 	b := window(t, 120, 30, 2)
-	b.keys("ctrl+]", "c")
-	b.shows("No Omarchy theme can be read here")
-	if c, err := b.cfg.Chosen(); err != nil || c.Theme != "omarchy" {
-		t.Errorf("%q %v", c.Theme, err)
-	}
-
 	light, own := day(t), theme.Warm()
+	// Without a theme there is nothing to see, but the choice still counts.
+	for _, want := range []string{"own", "omarchy"} {
+		b.keys("ctrl+]", "c")
+		if c, err := b.cfg.Chosen(); err != nil || c.Theme != want {
+			t.Errorf("without a theme: %q instead of %q, %v", c.Theme, want, err)
+		}
+	}
+	b.shows("No Omarchy theme can be read here")
 	b.opt.Desktop = &light
 	b.paint(b.colors())
 	at := func(step, theme string, bg color.Color) {
@@ -147,10 +149,13 @@ func TestOwnColors(t *testing.T) {
 	b.keys("ctrl+]", "c")
 	b.shows("Ctrl+] c follows your Omarchy theme again")
 	at("own", "own", own.Bg)
-	b.onTheme(light) // the desktop changes meanwhile
+	b.onTheme(&light) // the desktop changes meanwhile
 	at("still own", "own", own.Bg)
 	b.keys("ctrl+]", "c")
 	at("back", "omarchy", light.Bg)
+	b.onTheme(nil)
+	at("a theme that can't be read", "omarchy", light.Bg)
+	b.shows("Your Omarchy theme can't be read, so the colors stay as they are.")
 
 	a, err := New(Options{Dir: b.dir, Agents: b.opt.Agents, Config: b.cfg, Theme: own, Desktop: &light})
 	if err != nil || a.theme.Bg != light.Bg || a.panes[0].look.Bg != light.Panes["claude"].Bg {

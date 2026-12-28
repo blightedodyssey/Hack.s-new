@@ -595,6 +595,9 @@ func TestStillRuns(t *testing.T) {
 		t.Errorf("the server is %s and the other step %s", s, x)
 	}
 	b.shows("ready · 1 still running", "Still runs npm run dev · Ctrl+] s stops it")
+	b.event(0, provider.ToolStarted{ID: "d", Title: "Read a file"})
+	b.event(0, provider.ToolDone{ID: "d", OK: true})
+	b.shows("○ Run npm run dev", "✕ Never finished", "● Read a file") // not only by color
 	for _, key := range []string{"n", "v"} {
 		b.keys("ctrl+]")
 		b.write(key)

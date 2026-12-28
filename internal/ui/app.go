@@ -33,13 +33,13 @@ type Options struct {
 	Dir     string // "" asks for a folder first
 	Agents  []agents.Agent
 	Config  config.Config
-	Theme   theme.Theme        // Potluck's own
-	Desktop *theme.Theme       // the one of the desktop, or nil
-	Themes  <-chan theme.Theme // those it has later, or nil
-	Session *session.Session   // to open again, or nil
-	Held    *session.Held      // the mark that Session is open, which the window gives back
-	Notices []string           // to show at the start
-	Warning string             // to agree to before any agent starts
+	Theme   theme.Theme         // Potluck's own
+	Desktop *theme.Theme        // the one of the desktop, or nil
+	Themes  <-chan *theme.Theme // those it has later, or nil. See theme.Follow
+	Session *session.Session    // to open again, or nil
+	Held    *session.Held       // the mark that Session is open, which the window gives back
+	Notices []string            // to show at the start
+	Warning string              // to agree to before any agent starts
 }
 
 // App is the window.
@@ -497,7 +497,7 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	case usageMsg:
 		return a.onUsage(m)
 	case themeMsg:
-		return a.onTheme(theme.Theme(m))
+		return a.onTheme(m)
 	case awayMsg:
 		a.setFocus(false, a.focus)
 	case restartMsg:

@@ -55,7 +55,7 @@ On Omarchy, the whole window has the colors of your theme: the frame, the tiles,
 - Red, yellow and green always mean wrong, careful and fine. If a theme uses other colors under those names, Potluck takes its own there. A word or a sign always says the same.
 - `Ctrl+]` `c` goes back to Potluck's own colors, and to the theme again.
 
-Potluck only reads the theme, from `~/.local/state/omarchy/current/theme/colors.toml`.
+Potluck only reads the theme, from `~/.local/state/omarchy/current/theme/colors.toml`. If that is no theme it can read, the window says so and keeps the colors it has.
 
 ## Notifications
 

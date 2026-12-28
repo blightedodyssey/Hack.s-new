@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 )
 
 // Choices are what the person chose in a window, for the windows after it.
@@ -36,12 +38,27 @@ func choices() (Choices, error) {
 }
 
 // Choose changes the choices. A file that can't be read is replaced, because
-// it holds nothing else.
+// it holds nothing else. What a newer version of Potluck has written there
+// stays.
 func Choose(change func(*Choices)) error {
 	return Locked(func() error {
-		c, _ := choices()
+		c, err := choices()
+		all := map[string]any{}
+		if b, e := os.ReadFile(ChoicesPath()); err == nil && e == nil {
+			_ = json.Unmarshal(b, &all)
+		}
+		for f := range reflect.TypeFor[Choices]().Fields() {
+			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			delete(all, name)
+		}
 		change(&c)
-		b, err := json.MarshalIndent(c, "", "  ")
+		b, err := json.Marshal(c)
+		if err == nil {
+			err = json.Unmarshal(b, &all)
+		}
+		if err == nil {
+			b, err = json.MarshalIndent(all, "", "  ")
+		}
 		if err != nil {
 			return err
 		}

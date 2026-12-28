@@ -80,6 +80,7 @@ type Tile struct {
 
 	// screen guards the emulated screen while it is written or copied.
 	screen sync.Mutex
+	fg, bg color.Color // the default ones it has, also guarded by screen
 
 	mu       sync.Mutex // never held while waiting for screen
 	frame    Frame
@@ -535,8 +536,18 @@ func (t *Tile) Resize(w, h int) {
 // them gets the right answer.
 func (t *Tile) paint() {
 	emu := t.emu.Emulator
-	emu.SetDefaultForegroundColor(t.opts.Fg)
-	emu.SetDefaultBackgroundColor(t.opts.Bg)
+	// A tool that goes back to the default color has it as a color of its own
+	// from then on, so what looks like the default has to change as well.
+	fg, bg := emu.ForegroundColor() == t.fg, emu.BackgroundColor() == t.bg
+	t.fg, t.bg = t.opts.Fg, t.opts.Bg
+	emu.SetDefaultForegroundColor(t.fg)
+	emu.SetDefaultBackgroundColor(t.bg)
+	if fg {
+		emu.SetForegroundColor(nil)
+	}
+	if bg {
+		emu.SetBackgroundColor(nil)
+	}
 	for i, c := range t.opts.ANSI {
 		if c != nil {
 			emu.SetIndexedColor(i, c)

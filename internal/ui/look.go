@@ -9,8 +9,9 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/theme"
 )
 
-// themeMsg is a theme that the desktop has from now on.
-type themeMsg theme.Theme
+// themeMsg is a theme that the desktop has from now on, or nil if it is one
+// that can't be used.
+type themeMsg *theme.Theme
 
 // nextTheme waits until the desktop has another theme.
 func (a *App) nextTheme() tea.Cmd {
@@ -25,10 +26,15 @@ func (a *App) nextTheme() tea.Cmd {
 	}
 }
 
-func (a *App) onTheme(t theme.Theme) tea.Cmd {
-	a.opt.Desktop = &t
-	if a.follows() {
-		a.paint(t)
+func (a *App) onTheme(t *theme.Theme) tea.Cmd {
+	switch {
+	case t == nil && a.follows():
+		a.flash("Your Omarchy theme can't be read, so the colors stay as they are.")
+	case t != nil:
+		a.opt.Desktop = t
+		if a.follows() {
+			a.paint(*t)
+		}
 	}
 	return a.nextTheme()
 }
@@ -48,12 +54,12 @@ func (a *App) colors() theme.Theme {
 func (a *App) otherColors() tea.Cmd {
 	back := a.leaderName() + " " + a.keyFor("colors")
 	switch {
-	case a.follows() && a.opt.Desktop == nil:
-		a.flash("No Omarchy theme can be read here, so these are Potluck's own colors.")
-		return nil
 	case a.follows():
 		a.cfg.Theme = "own"
 		a.flash("These are Potluck's own colors. " + back + " follows your Omarchy theme again.")
+	case a.opt.Desktop == nil:
+		a.cfg.Theme = "omarchy"
+		a.flash("No Omarchy theme can be read here, so these are still Potluck's own colors.")
 	default:
 		a.cfg.Theme = "omarchy"
 		a.flash("The colors follow your Omarchy theme. " + back + " brings Potluck's own back.")

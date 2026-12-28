@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -146,9 +147,9 @@ func TestFollow(t *testing.T) {
 	const night, day = "background = \"#1a1b26\"\nforeground = \"#a9b1d6\"\n", "background = \"#fafafa\"\nforeground = \"#202020\"\n"
 	write(night)
 	look := make(chan time.Time)
-	now, ok, themes := Follow(path, look)
-	if !ok || now.Bg != Hex("#1a1b26") {
-		t.Fatal(now.Bg, ok)
+	now, themes := Follow(path, look)
+	if now == nil || now.Bg != Hex("#1a1b26") {
+		t.Fatal(now)
 	}
 	// Each look is taken only when the one before it is over, so a theme that
 	// is sent when it shouldn't be is still there at the next one.
@@ -158,7 +159,7 @@ func TestFollow(t *testing.T) {
 			select {
 			case look <- time.Time{}:
 			case th := <-themes:
-				t.Fatalf("%s: sent %v", why, th.Bg)
+				t.Fatalf("%s: sent %v", why, th)
 			}
 		}
 	}
@@ -169,8 +170,8 @@ func TestFollow(t *testing.T) {
 			case look <- time.Time{}:
 				continue
 			case th := <-themes:
-				if th.Bg != Hex(bg) {
-					t.Fatalf("%s: sent %v", why, th.Bg)
+				if (th == nil) != (bg == "") || th != nil && th.Bg != Hex(bg) {
+					t.Fatalf("%s: sent %v", why, th)
 				}
 			}
 			return
@@ -187,13 +188,35 @@ func TestFollow(t *testing.T) {
 	write(day)
 	quiet("the same one is back")
 	write(night[:30])
-	quiet("half a file")
+	next("half a file, and it stays so", "")
+	quiet("told already")
 	write(night)
 	next("the whole file", "#1a1b26")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	quiet("a pipe that nobody writes to")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	write(day)
+	next("a file again", "#fafafa")
 	close(look)
 	if _, ok := <-themes; ok {
 		t.Error("goes on without being asked to look")
 	}
+
+	write("no theme")
+	look = make(chan time.Time)
+	now, themes = Follow(path, look)
+	if now != nil {
+		t.Error("a theme out of nothing")
+	}
+	next("no theme from the beginning", "")
+	close(look)
 }
 
 // The window uses every field, so none may stay empty.

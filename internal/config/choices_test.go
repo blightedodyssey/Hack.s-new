@@ -43,4 +43,15 @@ func TestChoices(t *testing.T) {
 	if c, err := set.Chosen(); err != nil || c.Theme != "omarchy" {
 		t.Errorf("after a broken file: %q %v", c.Theme, err)
 	}
+
+	// A window that is older than another one leaves its choices alone.
+	if err := os.WriteFile(ChoicesPath(), []byte(`{"later": {"a": [1]}, "theme": "own"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Choose(func(c *Choices) { c.Theme = "" }); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(ChoicesPath()); err != nil || strings.Join(strings.Fields(string(b)), "") != `{"later":{"a":[1]}}` {
+		t.Errorf("%s %v", b, err)
+	}
 }

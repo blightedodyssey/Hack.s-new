@@ -2,8 +2,8 @@
 package theme
 
 import (
-	"bytes"
 	"cmp"
+	"errors"
 	"image/color"
 	"maps"
 	"os"
@@ -157,37 +157,64 @@ func OmarchyPath() string {
 // here: all of them can be read on every background, and each agent has one
 // that doesn't look like another's. ok is false when there is no such theme.
 func Omarchy(path string) (Theme, bool) {
-	text, err := os.ReadFile(path)
+	text, err := read(path)
 	if err != nil {
 		return Theme{}, false
 	}
-	return omarchy(string(text))
+	return omarchy(text)
 }
 
-// Follow is Omarchy, and then sends the theme each time it is another one. It
-// looks at what the file says whenever look says so: Omarchy puts a new folder
-// in the place of the old one, so there is nothing to watch. While the file is
-// missing or half written, nothing is sent and the last theme stays.
-func Follow(path string, look <-chan time.Time) (now Theme, ok bool, next <-chan Theme) {
-	c := make(chan Theme)
-	last, err := os.ReadFile(path)
+// read returns what a file says. Something else in its place, such as a pipe,
+// could keep Potluck waiting forever.
+func read(path string) (string, error) {
+	fi, err := os.Stat(path)
+	if err == nil && (!fi.Mode().IsRegular() || fi.Size() > 1<<20) {
+		err = errors.New("not the file of a theme")
+	}
+	if err != nil {
+		return "", err
+	}
+	text, err := os.ReadFile(path)
+	return string(text), err
+}
+
+// Follow is Omarchy, or nil, and then sends the theme each time it is another
+// one. It looks at what the file says whenever look says so: Omarchy puts a new
+// folder in the place of the old one, so there is nothing to watch. While the
+// file is missing, nothing is sent and the last theme stays. When it has
+// something in it that is no theme, and is not just half written, nil is sent.
+func Follow(path string, look <-chan time.Time) (now *Theme, next <-chan *Theme) {
+	c := make(chan *Theme)
+	from := func(text string) *Theme {
+		if t, ok := omarchy(text); ok {
+			return &t
+		}
+		return nil
+	}
+	last, err := read(path)
+	told := err != nil
 	if err == nil {
-		now, ok = omarchy(string(last))
+		now = from(last)
+		told = now != nil
 	}
 	go func() {
 		defer close(c)
 		for range look {
-			text, err := os.ReadFile(path)
-			if err != nil || bytes.Equal(text, last) {
-				continue
-			}
-			last = text
-			if t, ok := omarchy(string(text)); ok {
-				c <- t
+			switch text, err := read(path); {
+			case err != nil:
+			case text != last:
+				last = text
+				t := from(text)
+				if told = t != nil; told {
+					c <- t
+				}
+			case !told: // it was the same a look before
+				told = true
+				c <- nil
 			}
 		}
 	}()
-	return now, ok, c
+	return now, c
 }
 
 func omarchy(text string) (Theme, bool) {
@@ -232,13 +259,23 @@ func omarchy(text string) (Theme, bool) {
 	t.BgHi, t.Text = all[2], clear(fg)
 	t.Edge, t.Muted = clearer(Mix(bg, t.Text, 0.28), visible, all), clear(Mix(bg, t.Text, 0.68))
 	t.Accent = clear(cmp.Or(get("accent"), named("blue"), t.Accent))
-	red, yellow := meaning(named("red"), t.Bad), meaning(named("yellow"), t.Warn)
-	if distance(red, yellow) < similar {
-		red, yellow = t.Bad, t.Warn
+	if strongest(all) == black { // on light, darker ones of ours are all brown
+		t.Bad, t.Warn, t.Good = Hex("#b3261e"), Hex("#8a5600"), Hex("#1d7a3c")
 	}
-	t.Bad, t.Good, t.Warn = clear(red), clear(meaning(named("green"), t.Good)), clear(yellow)
+	signs := []color.Color{clear(meaning(named("red"), t.Bad)), clear(meaning(named("yellow"), t.Warn)), clear(meaning(named("green"), t.Good))}
+	if closest(signs) < similar {
+		signs = []color.Color{clear(t.Bad), clear(t.Warn), clear(t.Good)}
+	}
+	t.Bad, t.Warn, t.Good = signs[0], signs[1], signs[2]
 	for i := range t.ANSI {
-		t.ANSI[i] = cmp.Or(get(number(i), names[i]), t.ANSI[i])
+		c := get(number(i), names[i])
+		if c == nil && i >= 8 {
+			c = get(number(i-8), names[i-8]) // the same one, less bright
+		}
+		if c == nil || i == 8 && c == bg {
+			c = clear(t.ANSI[i])
+		}
+		t.ANSI[i] = c
 	}
 
 	// Red and yellow already mean something, so no agent gets them.
