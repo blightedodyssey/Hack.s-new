@@ -313,6 +313,67 @@ func TestToolFilesOnTheWayIntoTheFolder(t *testing.T) {
 	}
 }
 
+// A yes needs to have seen what these files say. Neither the project's own words
+// about its files nor their length can get around that.
+func TestToolFilesAreShown(t *testing.T) {
+	begin := func(t *testing.T, script string) *bench {
+		b := copies(t, 160, 50, 2)
+		at := b.panes[0].tree.Path
+		if err := os.Mkdir(filepath.Join(at, ".claude"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b.put(at, ".claude/settings.json", runsIt)
+		b.put(at, ".gitattributes", "run.sh -diff\n.claude/** binary\n")
+		b.put(at, "run.sh", script)
+		return b
+	}
+	t.Run("as they are", func(t *testing.T) {
+		b := begin(t, "echo all of it\n")
+		b.keys("ctrl+]", "k")
+		b.shows("+echo all of it", `"command":"sh run.sh"`)
+		b.keys("esc")
+		b.hand(0, "1")
+		b.shows("+echo all of it", `"command":"sh run.sh"`)
+	})
+	t.Run("too long", func(t *testing.T) {
+		b := begin(t, strings.Repeat("#\n", maxPatch)+"echo the end\n")
+		b.keys("ctrl+]", "k")
+		b.shows("too long to be shown", "without what sets up a tool")
+		b.hides("also what sets up a tool")
+		b.later(answer.Pause)
+		b.keys("3", "enter")
+		if b.has("run.sh") {
+			t.Error("it is in the folder")
+		}
+		b.keys("esc")
+		b.hand(0, "1")
+		b.later(answer.Pause)
+		for range 200 {
+			b.do(tea.KeyPressMsg{Code: tea.KeyPgDown})
+		}
+		b.shows("too long to be shown", "Leave these 2 files out")
+		b.hides("too.")
+		b.keys("2", "enter")
+		b.write("go")
+		b.keys("enter")
+		if _, err := os.Stat(filepath.Join(b.panes[1].tree.Path, "run.sh")); err == nil {
+			t.Error("it was handed over")
+		}
+	})
+	t.Run("wide lines", func(t *testing.T) {
+		b := begin(t, strings.Repeat(strings.Repeat("# ", 40)+"\n", maxPatch/3)+"echo the end\n")
+		b.do(tea.WindowSizeMsg{Width: 60, Height: 40})
+		b.keys("ctrl+]", "k")
+		for range 200 {
+			b.do(tea.KeyPressMsg{Code: tea.KeyPgDown})
+			if strings.Contains(b.screen(), "+echo the end") {
+				return
+			}
+		}
+		t.Error("its last line never showed")
+	})
+}
+
 // An undo can bring one back as it was before, so its box says so too.
 func TestToolFilesThatAnUndoBringsBack(t *testing.T) {
 	b := copies(t, 160, 50, 1)
@@ -355,12 +416,26 @@ func TestWhatAToolReadsAndRuns(t *testing.T) {
 		"links that go round":         {there: []string{".claude/settings.json", runsIt, "run.sh", "> b", "b", "> run.sh"}, change: []string{"x", "x"}},
 		"a folder that is run":        {there: []string{".claude/settings.json", runsTool, "tool/__main__.py", "1", "tool/data.txt", "1"}, change: []string{"tool/__main__.py", "2", "tool/data.txt", "2"}, want: "tool/__main__.py"},
 		"go run":                      {there: []string{".claude/settings.json", `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"go run ./x"}]}]}}`, "x/a.go", "1"}, change: []string{"x/a.go", "2", "x/y/a.go", "2"}, want: "x/a.go"},
+		"a full path":                 {there: []string{".claude/settings.json", strings.ReplaceAll(runsIt, "run.sh", "DIR/run.sh"), "run.sh", "echo"}, change: []string{"run.sh", "echo 2"}, want: "run.sh"},
+		"a path from home":            {there: []string{".claude/settings.json", strings.ReplaceAll(runsIt, "run.sh", "HOME/run.sh"), "run.sh", "echo"}, change: []string{"run.sh", "echo 2"}, want: "run.sh"},
+		"skills behind a link":        {there: []string{".claude/skills", "> ../skills", "skills/a/SKILL.md", "x"}, change: []string{"skills/a/SKILL.md", "y"}, want: "skills/a/SKILL.md"},
+		"a link behind a link":        {there: []string{".agents", "> cfg", "cfg/skills/a", "> ../../more/a", "more/a/SKILL.md", "x"}, change: []string{"more/a/SKILL.md", "y", "more/b", "y"}, want: "more/a/SKILL.md"},
+		"settings without any effect": {there: []string{".codex/config.toml", "> ../codex.toml", "codex.toml", "model = \"x\"\n"}, change: []string{"codex.toml", "model = \"y\"\n"}, want: "codex.toml"},
 		"in the folder it is started": {sub: "sub", there: []string{"sub/.claude/settings.json", runsIt, "sub/run.sh", "echo"}, change: []string{"sub/run.sh", "echo 2", "sub/own", "x"}, want: "sub/run.sh"},
 		"from a folder above":         {sub: "sub", there: []string{".claude/settings.json", runsIt, "sub/run.sh", "echo"}, change: []string{"sub/run.sh", "echo 2", "own", "x"}, want: "sub/run.sh"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := copies(t, 160, 50, 2)
 			from, to := b.panes[0].tree, b.panes[1].tree
+			home, err := os.UserHomeDir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			up, err := filepath.Rel(home, to.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			full := strings.NewReplacer("DIR", to.Path, "HOME", "~/"+up)
 			put := func(at string, files []string) {
 				for i := 0; i < len(files); i += 2 {
 					file := filepath.Join(at, files[i])
@@ -368,7 +443,7 @@ func TestWhatAToolReadsAndRuns(t *testing.T) {
 					if link, ok := strings.CutPrefix(files[i+1], "> "); ok && err == nil {
 						err = os.Symlink(link, file)
 					} else if err == nil {
-						err = os.WriteFile(file, []byte(files[i+1]), 0o644)
+						err = os.WriteFile(file, []byte(full.Replace(files[i+1])), 0o644)
 					}
 					if err != nil {
 						t.Fatal(err)

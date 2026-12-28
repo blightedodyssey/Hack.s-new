@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"bytes"
 	"fmt"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -111,10 +113,19 @@ func toolFiles(c worktree.Change, dir, sub string) ([]toolFile, error) {
 // there and those that come.
 func (g goal) known() ([]string, error) {
 	list := toolfiles.Named(g.change.Paths())
-	add := func(name string) {
-		if name = path.Clean(name); !slices.Contains(list, name) && len(toolfiles.Named([]string{name})) > 0 {
+	have := map[string]bool{}
+	for _, name := range list {
+		have[name] = true
+	}
+	add := func(name string) bool {
+		if name = path.Clean(name); len(toolfiles.Named([]string{name})) == 0 {
+			return false
+		}
+		if !have[name] {
+			have[name] = true
 			list = append(list, name)
 		}
+		return true
 	}
 	there, err := toolfiles.Look(filepath.Join(g.dir, g.sub))
 	if err != nil {
@@ -125,11 +136,33 @@ func (g goal) known() ([]string, error) {
 			add(p)
 		}
 	}
+	// Look leaves out what starts nothing now. A link can lead to such a file, so all
+	// of them count, however deep they are.
+	seen := map[string]bool{}
+	var links func(name string)
+	links = func(name string) {
+		full := filepath.Join(g.dir, name)
+		real, err := filepath.EvalSymlinks(full)
+		if err != nil || seen[real] || path.Base(name) == "worktrees" { // those are whole copies of the project
+			return
+		}
+		seen[real] = true
+		in, _ := os.ReadDir(full)
+		for _, e := range in {
+			p := path.Join(name, e.Name())
+			if e.Type()&os.ModeSymlink != 0 {
+				add(p)
+			}
+			links(p)
+		}
+	}
 	// What is new in a folder can only be known by the folder.
 	for at := g.sub; ; at = path.Dir(at) {
 		in, _ := os.ReadDir(filepath.Join(g.dir, at)) // it may only come with the change
 		for _, e := range in {
-			add(path.Join(at, e.Name()))
+			if p := path.Join(at, e.Name()); add(p) {
+				links(p)
+			}
 		}
 		if at == "" || at == "." {
 			return list, nil
@@ -152,6 +185,7 @@ func under(as map[string]string, p string) string {
 
 // scripts adds the places of all that a file makes a tool run.
 func (g goal) scripts(name string, text []byte, runs map[string]bool) {
+	text = g.relative(text)
 	all := toolfiles.Scripts(name, text)
 	if g.sub != "" {
 		// A tool that is started in a folder also runs there what a file above says.
@@ -162,6 +196,26 @@ func (g goal) scripts(name string, text []byte, runs map[string]bool) {
 			runs[at] = true
 		}
 	}
+}
+
+// relative shortens each full path into the folder.
+func (g goal) relative(text []byte) []byte {
+	all := []string{g.dir}
+	if real, err := filepath.EvalSymlinks(g.dir); err == nil {
+		all = append(all, real)
+	}
+	home, _ := os.UserHomeDir()
+	for _, dir := range slices.Clone(all) {
+		if in, ok := strings.CutPrefix(dir+"/", home+"/"); ok && home != "" {
+			for _, h := range []string{"~/", "$HOME/", "${HOME}/"} {
+				all = append(all, strings.TrimSuffix(h+in, "/"))
+			}
+		}
+	}
+	for _, dir := range all {
+		text = bytes.ReplaceAll(text, []byte(dir+"/"), []byte("./"))
+	}
+	return text
 }
 
 // places returns the links on the way to a file, and as the last one where it
@@ -248,6 +302,21 @@ func linesOf(c worktree.Change, files []toolFile) ([]byte, error) {
 	}
 	c, err := c.Only(toolNames(files))
 	return c.Patch, err
+}
+
+// tooLong reports whether that is more than a dialog can show. Nobody can say yes to
+// what they have not seen.
+func tooLong(patch []byte) bool {
+	return len(patch) > 100_000 || bytes.Count(patch, []byte("\n")) > maxPatch
+}
+
+// toolRows shows such a patch, all of it unless it is too long.
+func toolRows(patch []byte, w int, rest string, p palette) []canvas.Line {
+	limit := maxPatch
+	if !tooLong(patch) {
+		limit = math.MaxInt
+	}
+	return patchRows(string(patch), w, limit, rest, p)
 }
 
 // onlyAsked is for changes to the person's folder: what sets up a tool there now
