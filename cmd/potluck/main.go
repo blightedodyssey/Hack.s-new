@@ -448,6 +448,15 @@ func sign(cfg config.Config, what string, args []string) error {
 	pressed := make(chan os.Signal, 1)
 	signal.Notify(pressed, os.Interrupt)
 	defer signal.Stop(pressed)
+	// All are asked before the first sign-in opens. The Ctrl+C that ends one can
+	// reach Potluck after the tool, and would cut the next question short.
+	in, cut := map[string]bool{}, map[string]bool{}
+	if len(args) == 0 {
+		for _, ag := range todo {
+			yes, err := signedIn(cfg, ag)
+			in[ag.Key], cut[ag.Key] = yes, errors.Is(err, errCut)
+		}
+	}
 	var failed []string
 	for _, ag := range todo {
 		do := ag.Login
@@ -466,17 +475,14 @@ func sign(cfg config.Config, what string, args []string) error {
 			say(os.Stdout, "%v\n", not)
 			continue
 		}
-		if len(args) == 0 {
-			in, err := signedIn(cfg, ag)
-			if in {
-				say(os.Stdout, "%s: already signed in.\n", ag.Name)
-				continue
-			}
-			if errors.Is(err, errCut) { // by Ctrl+C, so not this one
-				say(os.Stdout, "%s: %v\n", ag.Name, err)
-				failed = append(failed, ag.Name)
-				continue
-			}
+		if in[ag.Key] {
+			say(os.Stdout, "%s: already signed in.\n", ag.Name)
+			continue
+		}
+		if cut[ag.Key] { // by Ctrl+C, so not this one
+			say(os.Stdout, "%s: %v\n", ag.Name, errCut)
+			failed = append(failed, ag.Name)
+			continue
 		}
 		say(os.Stdout, "%s: opening its own %s.\n", ag.Name, map[string]string{"login": "sign-in", "logout": "sign-out"}[what])
 		cmd := command(cfg, ag, do)

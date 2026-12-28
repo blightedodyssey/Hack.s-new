@@ -134,6 +134,31 @@ func TestLoginGoesOnAfterCtrlC(t *testing.T) {
 	s.ended()
 }
 
+// Potluck can get the same Ctrl+C later than the tool, which has ended by then.
+// It must not count for the next agent.
+func TestCtrlCThatComesLate(t *testing.T) {
+	w := newWorld(t).project()
+	claude, codex := filepath.Join(w.home, "claude-ends"), filepath.Join(w.home, "codex-waits")
+	w.program(claude, `cd "$FAKE_LOG"
+[ "$2" = status ] && exit 1
+: >opened
+(until [ -e next ]; do sleep 0.01; done; kill -INT $PPID; : >late) &
+exit 1`)
+	w.program(codex, `cd "$FAKE_LOG"
+if [ "$2" = status ]; then
+	[ -e opened ] || exit 1
+	: >next
+	exec sleep 600
+fi
+: >next
+until [ -e late ]; do sleep 0.01; done`)
+	w.config("[tools.claude]\ncommand = \"" + claude + "\"\n[tools.chatgpt]\ncommand = \"" + codex + "\"\n")
+	s := w.run(120, 40, "login")
+	s.wait("claude did not finish", "ChatGPT: opening its own sign-in", "did not work for Claude")
+	s.ended()
+	s.never("cut short")
+}
+
 // It can also come while the tool is still asked whether it is signed in. Then
 // there is no answer, and the sign-in must not open all the same.
 func TestCtrlCBeforeTheSignIn(t *testing.T) {
