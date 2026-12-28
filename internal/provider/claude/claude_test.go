@@ -212,17 +212,26 @@ func TestModeThatChangedByItself(t *testing.T) {
 		t.Errorf("planning: %#v", ev)
 	}
 
-	// Asking first is never undone, that would allow more.
-	r = open(t, provider.Options{Mode: provider.Auto})
-	faketest.Next[provider.ModeChanged](t, r)
-	_ = r.Send(status+`"default"}`, "")
-	ev = until(r, "asks first again")
-	if got := modes(ev); !slices.Equal(got, []provider.ModeChanged{{Mode: provider.Ask}}) {
-		t.Errorf("left auto: %+v", got)
+	// Its newer name for the mode that asks is no change either.
+	r = open(t, provider.Options{})
+	_ = r.Send(status+`"manual"}`, "")
+	if ev, _ = r.end(t); len(modes(ev)) != 0 || count[provider.Notice](ev) != 0 {
+		t.Errorf("the same mode with its other name: %#v", ev)
 	}
-	r.end(t)
-	if n := strings.Count(r.read(t, "claude.in"), "set_permission_mode"); n != 1 {
-		t.Errorf("the mode was set %d times", n)
+
+	// Asking first is never undone, that would allow more.
+	for _, name := range []string{"default", "manual"} {
+		r = open(t, provider.Options{Mode: provider.Auto})
+		faketest.Next[provider.ModeChanged](t, r)
+		_ = r.Send(status+`"`+name+`"}`, "")
+		ev = until(r, "asks first again")
+		if got := modes(ev); !slices.Equal(got, []provider.ModeChanged{{Mode: provider.Ask}}) {
+			t.Errorf("left auto for %s: %+v", name, got)
+		}
+		r.end(t)
+		if n := strings.Count(r.read(t, "claude.in"), "set_permission_mode"); n != 1 {
+			t.Errorf("%s: the mode was set %d times", name, n)
+		}
 	}
 }
 
