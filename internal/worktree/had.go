@@ -174,7 +174,7 @@ func (t Tree) movesOn(r repo, w written) (refs, error) {
 
 // onTo returns a starting point with what a copy had and the project has.
 func (r repo) onTo(base string, had []moment, project, before string) (string, error) {
-	files, err := r.shared(base, filesOf(had), []string{project}, before)
+	files, err := r.follow(base, filesOf(had), before, project, "")
 	if err != nil {
 		return "", err
 	}

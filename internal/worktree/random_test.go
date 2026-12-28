@@ -117,6 +117,49 @@ var sequences = map[string]string{
 		c line x 5 c3
 		c give b
 		c keep`,
+	"taken out, next to a line that came after it": `
+		a ins x 4 a1
+		a give b
+		b cut x 4
+		a line x 5 a4
+		b keep`,
+	"replaced, with a new line of another one before it": `
+		a line x 1 a2
+		a give b
+		b ins x 0 b3
+		b keep
+		a line x 1 a6`,
+	"put back, with a new line of its maker before it": `
+		a line x 1 a2
+		a give b
+		b line x 1
+		a ins x 0 a3
+		a keep`,
+	"put back, with a new line of its maker at the end": `
+		a ins x 9 a1
+		a give b
+		a ins x 9 a4
+		a keep
+		b restore`,
+	"the whole file taken out, with a new line of another one": `
+		a line x 5 a1
+		a give b
+		b ins x 4 b3
+		a del x
+		b keep`,
+	"a file that is not text can be run, and goes": `
+		a bin o a1
+		a give b
+		a keep
+		b keep / me run o
+		a undo`,
+	"kept, and then from a commit after the folder was made again": `
+		a line x 1 a1
+		a give b
+		b keep
+		a fresh
+		a reset
+		a gone`,
 }
 
 func TestSequences(t *testing.T) {
@@ -262,8 +305,9 @@ type player struct {
 	// began has the words that were in the files of each copy from its beginning,
 	// with their file. They came from the project, and are no work of that copy.
 	began []map[string]bool
-	// had has all words that were in the files of each copy.
-	had []map[string]bool
+	// had has all words that were in the files of each copy, and now has those since
+	// its folder was made again.
+	had, now []map[string]bool
 	// replaced has the words in commits of each copy, with their file, for which a
 	// later version was kept.
 	replaced []map[string]bool
@@ -302,6 +346,7 @@ func play(t *testing.T, moves []string, copies int) (wrong string, at int) {
 		}
 		p.names, p.trees = append(p.names, name), append(p.trees, tr)
 		p.began, p.had, p.replaced = append(p.began, nil), append(p.had, nil), append(p.replaced, nil)
+		p.now = append(p.now, nil)
 		p.begin(len(p.trees) - 1)
 	}
 	for i, m := range moves {
@@ -311,7 +356,7 @@ func play(t *testing.T, moves []string, copies int) (wrong string, at int) {
 		}
 		for n, tr := range p.trees {
 			for w := range wordsIn(textsOf(tr.Path)) {
-				p.had[n][w] = true
+				p.had[n][w], p.now[n][w] = true, true
 			}
 		}
 		if !look && i < len(moves)-1 {
@@ -326,7 +371,7 @@ func play(t *testing.T, moves []string, copies int) (wrong string, at int) {
 
 // begin forgets what was there of a copy that is new now.
 func (p *player) begin(i int) {
-	p.began[i], p.had[i], p.replaced[i] = map[string]bool{}, map[string]bool{}, map[string]bool{}
+	p.began[i], p.had[i], p.now[i], p.replaced[i] = map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for w, of := range wordsIn(textsOf(p.trees[i].Path)) {
 		for _, f := range of {
 			p.began[i][w+" "+f] = true
@@ -525,7 +570,7 @@ func (p *player) again(i int, pruned bool) (wrong string) {
 	if err := tr.Again(); err != nil {
 		return "error: again: " + err.Error()
 	}
-	p.had[i] = map[string]bool{}
+	p.now[i] = map[string]bool{}
 	return ""
 }
 
@@ -600,7 +645,7 @@ func (p *player) check() (wrong string) {
 				return fmt.Sprintf("never had: %s would take out %s", p.names[i], w)
 			}
 		}
-		for w := range p.had[i] {
+		for w := range p.now[i] {
 			if len(here[w]) == 0 && len(in[w]) > 0 && !goes[w] && !slices.ContainsFunc(in[w], func(f string) bool { return onlyNamed(c.Patch, f) }) {
 				return fmt.Sprintf("taken out: %s is not in %s any more, but in the project, and Changes has only %q", w, p.names[i], c.Files)
 			}

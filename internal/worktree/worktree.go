@@ -422,7 +422,7 @@ func (t Tree) countAgain(r, c repo) error {
 		return err
 	}
 	if t.First != "" {
-		files, err := r.shared(t.First, []string{s.tree}, []string{t.Base}, "")
+		files, err := r.follow(t.First, []string{s.tree}, "", t.Base, "")
 		if err != nil {
 			return err
 		}
