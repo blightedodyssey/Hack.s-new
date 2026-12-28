@@ -16,7 +16,7 @@ It starts with what is known to be missing or weak. Then come installing, a test
 
 **Work that can get lost or stay behind**
 
-- The folders `build`, `out`, `dist` and `.cache` in a copy are deleted with it without a question when git ignores them. The other ignored files are asked about.
+- The folders `build`, `out`, `dist`, `target` and `.cache` in a copy are deleted with it without a question when git ignores them and the project has no files of its own in them, other than `.gitkeep` and `.gitignore`. The other ignored files are asked about.
 - Nothing mentions what an agent put into `git stash`. It is in your own `git stash list`.
 - Commits that an agent replaced itself, by amending or with a rebase, are not noticed when its copy is deleted.
 - What an agent puts into a submodule is named, but stays in the copy.
