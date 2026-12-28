@@ -1789,6 +1789,19 @@ func TestLongChangesAreLaidOutOnce(t *testing.T) {
 	}
 }
 
+// Work that was handed to the built-in view does not stay in a tile that shows
+// the tool's own CLI, where nothing could send it or take it back.
+func TestHandedOverWorkAndTheOwnCLI(t *testing.T) {
+	b := window(t, 160, 40, 2)
+	p := b.panes[0]
+	p.gift, p.command = &gift{name: "ChatGPT", label: "ChatGPT's work"}, "/nowhere/tool"
+	b.keys("ctrl+]", "v")
+	b.shows("ChatGPT's work is no longer waiting here.")
+	if p.gift != nil || !p.cli {
+		t.Errorf("gift %v, its own CLI %v", p.gift, p.cli)
+	}
+}
+
 // The advice for keeping what a fresh copy would delete helps with all of it.
 func TestAdviceBeforeAFreshCopy(t *testing.T) {
 	const press, rest, only = "To keep the changed files instead, close this and press Ctrl+] k.",
@@ -1978,6 +1991,14 @@ func TestLateStarts(t *testing.T) {
 	b.do(restartMsg{p, p.gen - 1})
 	if late.told() != "close" || p.sess != now || now.told() != "" || p.state != ready {
 		t.Errorf("the late one was told %q, the present one %q, state %d", late.told(), now.told(), p.state)
+	}
+	// The one before this start could not be told something.
+	p.mode, p.want, p.model = provider.Auto, "big", "big"
+	for _, what := range []string{noMode, noModel, "It could not be stopped: "} {
+		b.do(refusedMsg{p, p.gen - 1, what, errors.New("it has ended")})
+	}
+	if p.mode != provider.Auto || p.want != "big" || p.model != "big" || len(p.log) != 0 {
+		t.Errorf("mode %s, model %s and %s, %d entries", p.mode, p.want, p.model, len(p.log))
 	}
 	late = &puppet{}
 	b.settle(startedMsg{p: p, gen: p.gen, sess: late})

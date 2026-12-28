@@ -424,11 +424,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		}
 	case notGivenMsg:
 		return a.onNotGiven(m)
-	case modeMsg:
-		m.p.chosen = ""
-		m.p.fail("The mode did not change: " + m.err.Error())
-	case modelMsg:
-		m.p.refused("", m.err.Error())
+	case refusedMsg:
+		a.onRefused(m)
 	case changesMsg:
 		a.onChanges(m)
 	case keptMsg:
