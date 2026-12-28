@@ -666,7 +666,7 @@ func TestSwitchView(t *testing.T) {
 	s.wait("You said: remember me")
 	s.settled()
 	s.leader("v")
-	s.wait("Claude Code (stand-in)", "args: --permission-mode default --resume")
+	s.wait("Claude Code (stand-in)", "args: --permission-mode default ", " --resume ")
 	s.say("typed in the cli")
 	s.wait("You said: typed in the cli")
 	s.leader("v")

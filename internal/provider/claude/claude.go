@@ -75,6 +75,8 @@ func Args(o provider.Options, id string) []string {
 	if o.Model != "" {
 		a = append(a, "--model", o.Model)
 	}
+	// The mode can change while it runs, and these settings can't.
+	a = append(a, settings(true, o.Servers)...)
 	a = append(a, servers(o.Servers)...)
 	if o.Resume != "" {
 		return append(a, "--resume", o.Resume)
@@ -91,6 +93,7 @@ func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server) []strin
 	if model != "" {
 		a = append(a, "--model", model)
 	}
+	a = append(a, settings(m != provider.Auto, shared)...)
 	a = append(a, servers(shared)...)
 	if resume != "" {
 		a = append(a, "--resume", resume)

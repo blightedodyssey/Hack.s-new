@@ -494,3 +494,13 @@ func TestRealFilesNamed(t *testing.T) {
 		t.Error("a file that the person names is not attached")
 	}
 }
+
+// Claude can begin a plan by itself. In a plan, commands ask as they do outside
+// of one.
+func TestRealPlanAsks(t *testing.T) {
+	r, m := realClaude(t)
+	m.will(line{call: "EnterPlanMode", args: map[string]any{}}, bash("touch made"), line{text: "tried"})
+	if a := r.asked(t, "plan it", provider.Deny); a.Subject != "touch made" {
+		t.Errorf("%+v", a)
+	}
+}

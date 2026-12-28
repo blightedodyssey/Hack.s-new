@@ -2,9 +2,11 @@ package claude
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/blightedodyssey/hack.s/internal/mcp"
+	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
 func TestServers(t *testing.T) {
@@ -20,9 +22,29 @@ func TestServers(t *testing.T) {
 	in := `"-C","/data/harness/servers",`
 	want := []string{`--mcp-config={"mcpServers":{"docs":{"headers":{"Authorization":"Bearer ${KEY}"},"type":"http","url":"https://x/mcp?a=1&b=2"},` +
 		`"files":{"args":[` + in + `"npx","-y","a \"b\" <c>"],"command":"/usr/bin/env","env":{"GH":"${GH}","X":"1"},"type":"stdio"},` +
-		`"none":{"args":[` + in + `"x"],"command":"/usr/bin/env","env":{},"type":"stdio"}}}`,
-		`--settings={"permissions":{"ask":["ReadMcpResourceTool","ReadMcpResourceDirTool"]}}`}
+		`"none":{"args":[` + in + `"x"],"command":"/usr/bin/env","env":{},"type":"stdio"}}}`}
 	if !slices.Equal(a, want) {
 		t.Errorf("%s", a)
+	}
+}
+
+// All settings are in one option, because Claude Code only takes the last.
+func TestSettings(t *testing.T) {
+	const plan, ask = `"useAutoModeDuringPlan":false`, `"permissions":{"ask":["ReadMcpResourceTool","ReadMcpResourceDirTool"]}`
+	shared := []mcp.Server{{Name: "none", Command: "x"}}
+	for want, a := range map[string][]string{
+		plan:             Args(provider.Options{}, "id"),
+		ask + "," + plan: Args(provider.Options{Servers: shared, Mode: provider.Auto}, "id"),
+		ask:              CLIArgs("", "", provider.Auto, shared),
+	} {
+		var got []string
+		for _, x := range a {
+			if strings.HasPrefix(x, "--settings") {
+				got = append(got, x)
+			}
+		}
+		if !slices.Equal(got, []string{"--settings={" + want + "}"}) {
+			t.Errorf("%q, want %s", got, want)
+		}
 	}
 }
