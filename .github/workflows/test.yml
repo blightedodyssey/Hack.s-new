@@ -24,11 +24,12 @@ jobs:
         with:
           go-version: '1.27.5'
       # Leaked keys, also in commit messages, in merges and in what was taken out
-      # again. This comes first, so that a failed test can't hide one.
+      # again. This comes first, so that a failed test can't hide one. The scanner
+      # leaves out its own settings, unless they are given with the full path.
       - run: >-
           go run github.com/betterleaks/betterleaks/v2@v2.0.3 git
-          --config .betterleaks.toml --revision=HEAD --include=merges,commit-messages
-          --no-allow-signatures --redact --no-banner .
+          --config "$PWD/.betterleaks.toml" --revision=HEAD --include=merges,commit-messages
+          --git-max-blob-mib=100 --no-allow-signatures --redact --no-banner .
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       # Two tests need a disk and a process list of their own. Ubuntu only gives
