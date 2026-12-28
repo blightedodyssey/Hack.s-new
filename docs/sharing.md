@@ -40,12 +40,20 @@ Four MCP servers take 289 MB of memory with one agent and 615 MB with three, bef
 
 ```
 borderline skills                list them
-borderline skills starter        add the three that come with Border-line
+borderline skills starter        add the five that come with Border-line
 borderline skills add FOLDER     share one
 borderline skills remove NAME    take one out again
 ```
 
-The starter skills run a project's tests and show only the failures, find out why a GitHub check failed, and teach an agent to write more such skills. You are asked about each.
+You are asked about each of the starter skills:
+
+- `run-tests-and-show-failures` runs a project's tests and shows only what failed.
+- `explain-failed-github-checks` finds out why a GitHub check failed.
+- `plan-with-questions-first` lets an agent plan a larger change, and ask, before it touches a file. In five tasks with Claude Code it asked first in all five, and without the skill in one.
+- `hand-work-to-another-agent` writes down unfinished work in `HANDOVER.md`, so that another agent can go on.
+- `write-a-shared-skill` teaches an agent to write more such skills.
+
+What holds for every shared skill:
 
 - A skill is a folder with a `SKILL.md`: a name and a description at the top, then the steps. Before it is shared, you see all of it. If it is long, all of it is in a file that Border-line names until you answer. What is not text can't be shown, so Border-line names it.
 - The name matters most. Codex sees only the names until it opens a skill, so `run-tests-and-show-failures` works and `test-helper` doesn't. Claude Code and Antigravity see the description too.

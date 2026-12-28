@@ -194,7 +194,7 @@ func TestSkillsAreShownBeforeTheyAreShared(t *testing.T) {
 	if out, _ = tell(t, "", "skills"); !strings.Contains(out, "No skills are shared yet") {
 		t.Error(out)
 	}
-	if out, err = tell(t, "y\ny\ny\n", "skills", "starter"); err != nil || strings.Count(out, "Done.") != 3 {
+	if out, err = tell(t, "y\ny\ny\ny\ny\n", "skills", "starter"); err != nil || strings.Count(out, "Done.") != 5 {
 		t.Error(out, err)
 	}
 	// One that can't be added does not stop the others, but is not forgotten.
@@ -208,7 +208,7 @@ func TestSkillsAreShownBeforeTheyAreShared(t *testing.T) {
 		}
 	}
 	write(t, filepath.Join(skills.Pool(), all[0].Name, "SKILL.md"), "mine")
-	if out, err = tell(t, "y\ny\n", "skills", "starter"); err == nil || strings.Count(out, "Done.") != 2 || !strings.Contains(out, "I leave it alone") {
+	if out, err = tell(t, "y\ny\ny\ny\n", "skills", "starter"); err == nil || strings.Count(out, "Done.") != 4 || !strings.Contains(out, "I leave it alone") {
 		t.Error(out, err)
 	}
 	if _, err = tell(t, "", "skills", "nonsense"); err == nil {
@@ -275,7 +275,7 @@ func TestNoHome(t *testing.T) {
 
 func TestStartersAreShownWhole(t *testing.T) {
 	person(t)
-	out, err := tell(t, "n\nn\nn\n", "skills", "starter")
+	out, err := tell(t, "n\nn\nn\nn\nn\n", "skills", "starter")
 	if err != nil {
 		t.Fatal(err)
 	}

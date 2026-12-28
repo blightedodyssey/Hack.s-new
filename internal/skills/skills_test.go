@@ -908,7 +908,7 @@ func TestClaudeReadsTheSetItself(t *testing.T) {
 func TestStarters(t *testing.T) {
 	home(t)
 	all, err := Starters()
-	if err != nil || len(all) != 3 {
+	if err != nil || len(all) != 5 {
 		t.Fatal(len(all), err)
 	}
 	for _, s := range all {
