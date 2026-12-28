@@ -119,3 +119,7 @@ The first line uses stand-ins for the official tools. The second uses the real, 
 ## Whose tools these are
 
 This is a personal project. It is not made, checked or endorsed by Anthropic, OpenAI or Google. Claude Code, Codex and Antigravity are their products. Border-line starts the unchanged official tools you installed, and you sign in to each with your own account, under its own terms.
+
+## Licence
+
+Copyright 2026 blightedodyssey. [Apache License 2.0](LICENSE): you may use, change and share it, also commercially, as long as you keep the licence and the copyright notice and say what you changed. It comes without any warranty. The licence is for Border-line itself. The names and tools of others stay theirs.
