@@ -50,9 +50,8 @@ type App struct {
 
 	dir   string
 	trust session.Trust // what the person said about dir
-	// partly is set when they said yes although not all files that set up the
-	// tools could be looked at.
-	partly  bool
+	// heard is what could not be looked at when they said yes all the same.
+	heard   []string
 	changed *again // the open question about files that set up the tools
 	panes   []*pane
 	share   []float64 // of the space, for each tile

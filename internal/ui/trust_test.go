@@ -169,7 +169,13 @@ func TestFilesThatCantBeRead(t *testing.T) {
 	if !b.mayStart(b.panes[0]) {
 		t.Error("it asks again and again")
 	}
-	b.partly = false
+	if err := os.Symlink(".envrc", filepath.Join(b.dir, ".envrc")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.newFiles(b.dir)(); err == nil {
+		t.Error("one more that can't be looked at is not told")
+	}
+	b.heard = nil
 	if b.Init(); b.dialog == nil {
 		t.Error("the next window doesn't ask")
 	}
@@ -216,18 +222,108 @@ func TestAKeepCountsAsAYes(t *testing.T) {
 
 // A yes to some files is none to others that are new at the same time.
 func TestOnlyWhatCameWithTheYes(t *testing.T) {
-	b := window(t, 120, 50, 1)
-	b.place(b.dir, "part/.claude/settings.json", hook)
-	b.place(b.dir, "part/tools/a.sh", "echo 1")
-	b.place(b.dir, "part/.mcp.json", `{"mcpServers":{"a":{"command":"./b.sh"}}}`)
-	b.place(b.dir, "part/b.sh", "echo 2")
-	dir := filepath.Join(b.dir, "part")
-	var got []string
-	for _, f := range comeWith([]string{"part/.claude/settings.json"}, b.dir, dir, b.newFiles(dir)) {
-		got = append(got, f.Name)
+	const server = `{"mcpServers":{"a":{"command":"./b.sh"}}}`
+	for name, c := range map[string]struct {
+		change func(b *bench, at string)
+		yes    []string
+		later  func(b *bench) // what happens to the folder, apart from the change
+		want   []string
+	}{
+		"one of two": {func(b *bench, at string) {
+			b.place(at, ".claude/settings.json", hook)
+		}, []string{"part/.claude/settings.json"}, func(b *bench) {
+			b.place(b.dir, "part/tools/a.sh", "echo 1")
+			b.place(b.dir, "part/.mcp.json", server)
+			b.place(b.dir, "part/b.sh", "echo 2")
+		}, []string{".claude/settings.json", "tools/a.sh"}},
+		"put together with what was there": {func(b *bench, at string) {
+			b.place(at, ".claude/settings.json", hook)
+			b.place(at, ".mcp.json", server)
+			b.place(at, "b.sh", "echo 2")
+		}, []string{"part/.claude/settings.json", "part/.mcp.json", "part/b.sh"}, func(b *bench) {
+			b.place(b.dir, "part/.claude/settings.json", hook+"\n")
+			b.place(b.dir, "part/b.sh", "echo 3")
+		}, []string{".mcp.json"}},
+		"a link to something else": {func(b *bench, at string) {
+			b.place(at, ".claude/x", "")
+			if err := os.Symlink("../.mcp.json", filepath.Join(at, ".claude", "x.json")); err != nil {
+				b.Fatal(err)
+			}
+		}, []string{"part/.claude/x.json"}, func(b *bench) {
+			b.place(b.dir, "part/.mcp.json", server)
+		}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := copies(t, 120, 50, 1)
+			tr := *b.panes[0].tree
+			c.change(b, filepath.Join(tr.Path, "part"))
+			change, err := tr.Changes()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tr.Keep(change); err != nil {
+				t.Fatal(err)
+			}
+			c.later(b)
+			dir := filepath.Join(b.dir, "part")
+			var got []string
+			for _, f := range comeWith(change, c.yes, b.dir, dir, b.newFiles(dir)) {
+				got = append(got, f.Name)
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("got %q, not %q", got, c.want)
+			}
+		})
 	}
-	if want := []string{".claude/settings.json", "tools/a.sh"}; !slices.Equal(got, want) {
-		t.Errorf("got %q, not %q", got, want)
+}
+
+// What was said last in one window is not undone by another that is still open.
+func TestTwoWindows(t *testing.T) {
+	b := window(t, 120, 50, 1)
+	b.place(b.dir, ".claude/settings.json", hook)
+	list, _ := b.newFiles(b.dir)()
+	b.run(b.App.agree(false, b.dir, nil, nil))
+	if err := session.Remember(b.dir, session.Trust{Limited: true}); err != nil {
+		t.Fatal(err)
+	}
+	b.run(b.alsoAgree(b.dir, list, nil))
+	if got, _ := session.Trusted(b.dir); !got.Limited || len(got.Files) > 0 {
+		t.Errorf("a yes to some files gave them all back: %+v", got)
+	}
+	b.run(b.App.agree(false, b.dir, list, nil))
+	if got, _ := session.Trusted(b.dir); got.Limited || len(got.Files) != 1 {
+		t.Errorf("a yes to the folder does not count: %+v", got)
+	}
+}
+
+// A tool that has no option against the project's settings doesn't start when
+// there are any, also behind a link or in a folder above.
+func TestNoOptionAgainstSettings(t *testing.T) {
+	const server = `{"mcpServers":{"a":{"command":"x"}}}`
+	for name, make := range map[string]func(b *bench) string{
+		"none": func(b *bench) string { b.place(b.dir, ".claude/settings.json", hook); return b.dir },
+		"here": func(b *bench) string { b.place(b.dir, ".agents/mcp_config.json", server); return b.dir },
+		"above": func(b *bench) string {
+			b.place(b.dir, ".agents/rules/a.md", "x")
+			b.place(b.dir, "sub/x", "")
+			return filepath.Join(b.dir, "sub")
+		},
+		"link": func(b *bench) string {
+			b.place(b.dir, ".claude/a/mcp_config.json", server)
+			if err := os.Symlink(".claude/a", filepath.Join(b.dir, ".agents")); err != nil {
+				b.Fatal(err)
+			}
+			return b.dir
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := copies(t, 120, 50, 1)
+			p := b.panes[0]
+			p.dir, p.Unlimited, b.trust.Limited = make(b), []string{".agents", ".gemini"}, true
+			if b.mayStart(p) != (name == "none") {
+				t.Errorf("starts: %v", name != "none")
+			}
+		})
 	}
 }
 

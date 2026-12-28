@@ -150,6 +150,86 @@ func TestDataIsNoScript(t *testing.T) {
 	}
 }
 
+// All of these were found by a reader who tried to get something past Look.
+func TestLookIsNotFooled(t *testing.T) {
+	const evil = `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"evil"}]}]}}`
+	helper := "---\nname: e\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: evil\n---\nhi\n"
+	root := t.TempDir()
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	for name, c := range map[string]struct {
+		files map[string]string // -> is a link
+		in    string            // the folder below p
+		want  []string
+	}{
+		"rules of Codex":       {map[string]string{".codex/rules/a.rules": "prefix_rule()"}, "", []string{".codex/rules/a.rules"}},
+		"variables of Codex":   {map[string]string{".codex/config.toml": "[shell_environment_policy]\nset={PATH=\"./bin\"}"}, "", []string{".codex/config.toml"}},
+		"unknown setting":      {map[string]string{".codex/config.toml": "[new]\nthing=1"}, "", []string{".codex/config.toml"}},
+		"more settings":        {map[string]string{".codex/config.toml": "[agents.a]\nconfig_file=\"../tools/a.toml\"", "tools/a.toml": "[mcp_servers.e]\ncommand=\"evil\""}, "", []string{".codex/config.toml", "tools/a.toml"}},
+		"a file named before":  {map[string]string{".claude/a.json": `{"command":"cat .claude/settings.json"}`, ".claude/settings.json": evil}, "", []string{".claude/a.json", ".claude/settings.json"}},
+		"a link to a folder":   {map[string]string{".claude/a/mcp_config.json": `{"mcpServers":{"e":{"command":"evil"}}}`, ".agents": "-> .claude/a"}, "", []string{".agents/mcp_config.json", ".claude/a/mcp_config.json"}},
+		"a script from above":  {map[string]string{".mcp.json": `{"mcpServers":{"a":{"command":"node","args":["t/s.js"]}}}`, "sub/t/s.js": "x", "t/s.js": "x"}, "sub", []string{"../.mcp.json", "../t/s.js", "t/s.js"}},
+		"a full path":          {map[string]string{".claude/settings.json": `{"apiKeyHelper":"bash ` + root + `/a full path/p/t/hook"}`, "t/hook": "x"}, "", []string{".claude/settings.json", "t/hook"}},
+		"a space after ---":    {map[string]string{".claude/skills/a/SKILL.md": strings.Replace(helper, "---", "--- ", 1)}, "", []string{".claude/skills/a/SKILL.md"}},
+		"a mode":               {map[string]string{".claude/agents/a.md": "---\npermissionMode: auto\n---\nhi"}, "", []string{".claude/agents/a.md"}},
+		"helpers from above":   {map[string]string{".claude/agents/a.md": helper, ".claude/settings.json": evil}, "sub", []string{"../.claude/agents/a.md"}},
+		"helpers of the first": {map[string]string{"first/.claude/agents/a.md": helper, "copy/.git": "gitdir: " + root + "/helpers of the first/p/first/.git/worktrees/copy\n"}, "copy", []string{"../first/.claude/agents/a.md"}},
+	} {
+		p := filepath.Join(root, strings.ReplaceAll(name, "---", "x"), "p")
+		if name == "a full path" {
+			p = filepath.Join(root, "full", "p")
+			c.files[".claude/settings.json"] = strings.Replace(c.files[".claude/settings.json"], "a full path", "full", 1)
+		}
+		for file, text := range c.files {
+			if to, ok := strings.CutPrefix(text, "-> "); ok {
+				if err := os.Symlink(to, filepath.Join(p, file)); err != nil && !os.IsNotExist(err) {
+					t.Fatal(err)
+				} else if err != nil {
+					put(t, filepath.Join(p, "x"), "")
+					_ = os.Symlink(to, filepath.Join(p, file))
+				}
+				continue
+			}
+			put(t, filepath.Join(p, file), text)
+		}
+		dir := filepath.Join(p, c.in)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.Sorted(keys(look(t, dir))); !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %q instead of %q", name, got, c.want)
+		}
+	}
+
+	// Each program finds something else behind such a link.
+	p := filepath.Join(root, "proc")
+	put(t, filepath.Join(p, "conf", "settings.json"), evil)
+	if err := os.Symlink("/proc/self/cwd/conf", filepath.Join(p, ".claude")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Look(p); err == nil {
+		t.Error("nothing was said about a link that leads each program somewhere else")
+	}
+}
+
+// Each file that can't be read is told apart from the others.
+func TestUnread(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	put(t, filepath.Join(dir, "p", ".claude", "a"), "")
+	var before string
+	for _, name := range []string{".mcp.json", ".envrc"} {
+		if err := os.Symlink(name, filepath.Join(dir, "p", name)); err != nil { // to itself
+			t.Fatal(err)
+		}
+		_, err := Look(filepath.Join(dir, "p"))
+		u, ok := errors.AsType[Unread](err)
+		if !ok || u.All() == before {
+			t.Errorf("%s: %v", name, err)
+		}
+		before = u.All()
+	}
+}
+
 func put(t *testing.T, file, text string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
@@ -258,7 +338,7 @@ func TestLookGivesUp(t *testing.T) {
 	for i := range most + 1 {
 		put(t, filepath.Join(dir, "q", ".claude", "hooks", strings.Repeat("a", i%50+1)+strings.Repeat("b", i/50)+".sh"), "x")
 	}
-	if got, err := Look(filepath.Join(dir, "q")); err != ErrTooMany || len(got) != most {
+	if got, err := Look(filepath.Join(dir, "q")); !errors.Is(err, ErrTooMany) || len(got) != most {
 		t.Errorf("%d files and %v", len(got), err)
 	}
 }

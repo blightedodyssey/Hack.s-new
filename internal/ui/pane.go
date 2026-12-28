@@ -794,7 +794,7 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 		}
 		switch {
 		case placed:
-			return agreedMsg{dir, comeWith(slices.Collect(maps.Keys(g.yes)), to.Path, dir, look), noteMsg{p, g.name + "'s files are in " + p.Name + "'s copy now.", false}}
+			return agreedMsg{dir, comeWith(g.change.Change, slices.Collect(maps.Keys(g.yes)), to.Path, dir, look), noteMsg{p, g.name + "'s files are in " + p.Name + "'s copy now.", false}}
 		case why != "":
 			return noteMsg{p, p.Name + " got " + g.name + "'s changes as text, because " + why + ".", false}
 		}

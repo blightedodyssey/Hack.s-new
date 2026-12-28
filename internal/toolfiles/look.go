@@ -12,7 +12,9 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 )
 
 // File is a file that sets up a tool, or a script that such a file names.
@@ -37,69 +39,135 @@ var ErrTooMany = fmt.Errorf("there are more than %d files in it that set up tool
 // The result is good to compare with an earlier one. With an error it is not
 // complete.
 func Look(dir string) ([]File, error) {
+	dir = filepath.Clean(dir)
 	l := looker{dir: dir, seen: map[string]bool{}, kept: map[string]bool{}}
 	home, _ := os.UserHomeDir()
-	top := repository(dir)
-	for at, up, inside := filepath.Clean(dir), "", true; ; at, up = filepath.Dir(at), up+"../" {
+	top, main := repository(dir)
+	for at, up, inside := dir, "", true; ; at, up = filepath.Dir(at), up+"../" {
 		for _, n := range names {
 			switch {
 			case n == ".mcp.json":
 				// Claude Code takes the servers of every folder above.
-			case !inside, at == home && !slices.Contains([]string{".envrc", ".husky"}, n):
+			case at == home && !slices.Contains([]string{".envrc", ".husky"}, n):
 				// The home folder holds the person's own settings there.
+				continue
+			case !inside && n == ".claude" && top == "":
+				n += "/agents" // and helpers, unless it is in a repository
+			case !inside:
 				continue
 			}
 			l.add(up + n)
 		}
-		inside = inside && at != top
+		inside = inside && top != "" && at != top
 		if at == filepath.Dir(at) {
 			break
 		}
 	}
+	// A copy that has no helpers takes those of the repository it belongs to.
+	if rel, err := filepath.Rel(dir, filepath.Join(main, ".claude", "agents")); main != "" && err == nil {
+		l.add(filepath.ToSlash(rel))
+	}
+	// They come last: a script can also lie next to the settings, where nothing
+	// else shows that it is started.
 	for _, s := range l.named {
 		l.script(s)
 	}
 	slices.SortFunc(l.files, func(a, b File) int { return strings.Compare(a.Name, b.Name) })
-	return l.files, l.err
+	if len(l.unread) > 0 {
+		return l.files, l.unread
+	}
+	return l.files, nil
 }
 
-// repository is the top folder of the repository that this one is in, or the
-// folder itself.
-func repository(dir string) string {
-	dir = filepath.Clean(dir)
+// repository is the top folder of the repository that this one is in, and of the
+// one it is a copy of. Both are empty if there is none.
+func repository(dir string) (top, main string) {
 	for at := dir; ; at = filepath.Dir(at) {
-		if _, err := os.Lstat(filepath.Join(at, ".git")); err == nil {
-			return at
+		git := filepath.Join(at, ".git")
+		if fi, err := os.Lstat(git); err == nil {
+			if fi.Mode().IsRegular() {
+				b, _ := os.ReadFile(git)
+				to := strings.TrimSpace(strings.TrimPrefix(string(b), "gitdir: "))
+				if !filepath.IsAbs(to) {
+					to = filepath.Join(at, to)
+				}
+				if all := filepath.Dir(to); filepath.Base(all) == "worktrees" {
+					main = filepath.Dir(filepath.Dir(all))
+				}
+			}
+			return at, main
 		}
 		if at == filepath.Dir(at) {
-			return dir
+			return "", ""
 		}
 	}
 }
 
-type looker struct {
-	dir   string
-	seen  map[string]bool
-	kept  map[string]bool // the names in files
-	named []string        // what these files name, see scripts
-	files []File
-	err   error
+// Above are the folders from this one up to the top of its repository, and the
+// repository that it is a copy of. A tool goes by the settings in all of them.
+func Above(dir string) []string {
+	dir = filepath.Clean(dir)
+	top, main := repository(dir)
+	all := []string{dir}
+	for at := dir; top != "" && at != top; {
+		at = filepath.Dir(at)
+		all = append(all, at)
+	}
+	if main != "" {
+		all = append(all, main)
+	}
+	return all
 }
 
-func (l *looker) fail(err error) {
-	if l.err == nil {
-		l.err = err
-	}
+// Has reports whether a file, or a folder with something in it, has this name in
+// one of those folders.
+func Has(dir, name string) bool {
+	return slices.ContainsFunc(Above(dir), func(at string) bool {
+		at = filepath.Join(at, name)
+		if fi, err := os.Stat(at); err == nil && fi.IsDir() {
+			in, err := os.ReadDir(at)
+			return err != nil || len(in) > 0
+		}
+		_, err := os.Lstat(at)
+		return err == nil
+	})
 }
+
+// Unread are the files that could not be looked at.
+type Unread []error
+
+func (u Unread) Error() string {
+	if len(u) == 1 {
+		return u[0].Error()
+	}
+	return u[0].Error() + ", and " + strconv.Itoa(len(u)-1) + " more"
+}
+
+func (u Unread) Unwrap() []error { return u }
+
+// All tells apart what Error makes short.
+func (u Unread) All() string { return errors.Join(u...).Error() }
+
+type looker struct {
+	dir    string
+	seen   map[string]bool
+	kept   map[string]bool // the names in files
+	named  []string        // what these files name
+	files  []File
+	unread Unread
+	full   bool
+}
+
+func (l *looker) fail(err error) { l.unread = append(l.unread, err) }
 
 // add takes in a file, or all that is in a folder.
 func (l *looker) add(name string) {
-	if l.err == ErrTooMany || l.seen[name] {
+	if l.full || l.seen[name] {
 		return
 	}
 	l.seen[name] = true
 	at := filepath.Join(l.dir, filepath.FromSlash(name))
-	fi, err := os.Stat(at) // follows links, as the tools do
+	fi, err := l.stat(at)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return
@@ -110,10 +178,10 @@ func (l *looker) add(name string) {
 			return // whole copies of the project, where Claude Code starts nothing
 		}
 		// A link to a folder above would go round for ever.
-		if real, err := filepath.EvalSymlinks(at); err != nil || l.seen["in "+real] {
+		if real, err := filepath.EvalSymlinks(at); err != nil || l.seen["in "+real+" as "+root(name)] {
 			return
 		} else {
-			l.seen["in "+real] = true
+			l.seen["in "+real+" as "+root(name)] = true
 		}
 		in, err := os.ReadDir(at)
 		if err != nil {
@@ -127,6 +195,37 @@ func (l *looker) add(name string) {
 	}
 }
 
+// root is the part of a name that says which tool reads it. The folder of one
+// tool can be a link into that of another.
+func root(name string) string {
+	i := max(0, top(name))
+	first, _, _ := strings.Cut(name[i:], "/")
+	return name[:i] + first
+}
+
+// stat follows links, as the tools do. A link through /proc leads each program
+// somewhere else, so nobody can say what a tool finds there.
+func (l *looker) stat(at string) (os.FileInfo, error) {
+	for p, steps := at, 0; steps < 100; steps++ {
+		link, to := "", ""
+		for q := p; q != filepath.Dir(q); q = filepath.Dir(q) { // the topmost link on the way
+			if t, err := os.Readlink(q); err == nil {
+				link, to = q, t
+			}
+		}
+		if link == "" {
+			break
+		}
+		if !filepath.IsAbs(to) {
+			to = filepath.Join(filepath.Dir(link), to)
+		}
+		if p = filepath.Join(to, strings.TrimPrefix(p, link)); strings.HasPrefix(p, "/proc/") {
+			return nil, &fs.PathError{Op: "look at", Path: at, Err: errors.New("it is a link that leads each program somewhere else")}
+		}
+	}
+	return os.Stat(at)
+}
+
 func (l *looker) file(name, at string, exec bool) {
 	var f *found
 	sum, err := peek(at, func(b []byte) bool { f = read(name, b); return counts(name, b, exec, f) })
@@ -137,18 +236,23 @@ func (l *looker) file(name, at string, exec bool) {
 		return
 	}
 	l.keep(File{Name: name, Hash: sum, Says: f.lines()})
-	// The names in it are relative to the folder that it was found in.
+	// The names in it are relative to the folder that it was found in, or to the
+	// one that the tool is started in.
 	up, below := "", name
 	for strings.HasPrefix(below, "../") {
 		up, below = up+"../", below[3:]
 	}
 	for _, s := range f.scripts(below) {
-		l.named = append(l.named, path.Join(up, s))
+		l.named = append(l.named, path.Join(up, s), s)
+	}
+	for _, s := range f.whole() {
+		if rel, err := filepath.Rel(l.dir, s); err == nil {
+			l.named = append(l.named, filepath.ToSlash(rel))
+		}
 	}
 }
 
-// script takes in a file that a command names, if it is there. It can also lie
-// next to the settings, where nothing else shows that it is started.
+// script takes in a file that a command names, if it is there.
 func (l *looker) script(name string) {
 	at := filepath.Join(l.dir, filepath.FromSlash(name))
 	if path.Base(name) == AllGo {
@@ -160,12 +264,18 @@ func (l *looker) script(name string) {
 		}
 		return
 	}
-	fi, err := os.Stat(at)
-	if l.kept[name] || err != nil || !fi.Mode().IsRegular() {
+	if l.kept[name] {
 		return
 	}
-	runs := func(b []byte) bool { return Runs(name, b, fi.Mode()&0o111 != 0) }
-	if sum, err := peek(at, runs); err != nil {
+	fi, err := l.stat(at)
+	if err != nil || !fi.Mode().IsRegular() {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) && !errors.Is(err, syscall.ENAMETOOLONG) {
+			l.fail(err)
+		}
+		return
+	}
+	sum, err := peek(at, func(b []byte) bool { return Runs(name, b, fi.Mode()&0o111 != 0) })
+	if err != nil {
 		l.fail(err)
 	} else if sum != "" {
 		l.keep(File{Name: name, Hash: sum})
@@ -174,7 +284,10 @@ func (l *looker) script(name string) {
 
 func (l *looker) keep(f File) {
 	if len(l.files) >= most {
-		l.err = ErrTooMany
+		if !l.full {
+			l.fail(ErrTooMany)
+		}
+		l.full = true
 		return
 	}
 	l.kept[f.Name] = true
@@ -186,8 +299,14 @@ func (l *looker) keep(f File) {
 func counts(name string, content []byte, exec bool, f *found) bool {
 	base := strings.ToLower(path.Base(name))
 	switch path.Ext(base) {
+	case ".rules":
+		return true
 	case ".json", ".jsonc", ".toml", ".yaml", ".yml", ".md", ".mdc":
-		return len(f.says) > 0 || base == ".mcp.json" || strings.HasPrefix(base, "settings.") && !strings.Contains(name, ".vscode/")
+		if len(f.says) > 0 {
+			return true
+		}
+		// Here a setting that says nothing to us can matter too.
+		return base == ".mcp.json" || base == "config.toml" || strings.HasPrefix(base, "settings.") && !strings.Contains(name, ".vscode/")
 	}
 	return exec || bytes.HasPrefix(content, []byte("#!")) || program("./"+base) && path.Ext(base) != "" ||
 		base == ".envrc" || strings.Contains(name, ".husky/")
@@ -201,7 +320,7 @@ func peek(at string, counts func([]byte) bool) (string, error) {
 		return "", err
 	}
 	defer f.Close()
-	h := sha256.New()
+	h := sha256.New() // as in Hash
 	b, err := io.ReadAll(io.TeeReader(io.LimitReader(f, maxBytes+1), h))
 	if err != nil || !counts(b) {
 		return "", err
@@ -210,4 +329,10 @@ func peek(at string, counts func([]byte) bool) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// Hash is the Hash of a File that holds this.
+func Hash(content []byte) string {
+	sum := sha256.Sum256(content)
+	return hex.EncodeToString(sum[:])
 }

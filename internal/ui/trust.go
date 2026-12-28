@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"errors"
 	"os"
 	"path"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/toolfiles"
+	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
 // A yes to a folder covers what the person saw then. So the files that set up
@@ -31,32 +33,43 @@ const (
 // newFiles looks for those in a folder that the person has not agreed to as they
 // are. It is made here and can run anywhere.
 func (a *App) newFiles(dir string) func() ([]toolfiles.File, error) {
-	t, partly := a.trust, a.partly
+	t, heard := a.trust, a.heard
 	return func() ([]toolfiles.File, error) {
 		if t.Limited {
 			return nil, nil // none of them is used
 		}
 		list, err := toolfiles.Look(dir)
-		if partly {
+		if slices.Contains(heard, allOf(dir, err)) {
 			err = nil
 		}
-		return slices.DeleteFunc(list, func(f toolfiles.File) bool {
-			return agreed(t, dir, f)
-		}), err
+		return slices.DeleteFunc(list, func(f toolfiles.File) bool { return a.agreed(t, dir, f) }), err
 	}
 }
 
-func agreed(t session.Trust, dir string, f toolfiles.File) bool {
-	return slices.ContainsFunc(namesOf(dir, f), func(name string) bool { return t.Agreed(name, f.Hash) })
+// allOf is all that such an error says, and the same in each copy.
+func allOf(dir string, err error) string {
+	if u, ok := errors.AsType[toolfiles.Unread](err); ok {
+		return strings.ReplaceAll(u.All(), dir, ".")
+	}
+	return ""
+}
+
+func (a *App) agreed(t session.Trust, dir string, f toolfiles.File) bool {
+	return slices.ContainsFunc(a.namesOf(dir, f), func(name string) bool { return t.Agreed(name, f.Hash) })
 }
 
 // namesOf are the names that a file is agreed to with. One above the folder is
-// further away from an agent's copy, so it also goes by its whole path.
-func namesOf(dir string, f toolfiles.File) []string {
+// further away from an agent's copy, so it also goes by its whole path. And seen
+// from a copy, the project itself can be there.
+func (a *App) namesOf(dir string, f toolfiles.File) []string {
 	if !strings.HasPrefix(f.Name, "../") {
 		return []string{f.Name}
 	}
-	return []string{f.Name, filepath.Join(dir, filepath.FromSlash(f.Name))}
+	at := filepath.Join(dir, filepath.FromSlash(f.Name))
+	if rel, err := filepath.Rel(a.dir, at); err == nil && filepath.IsLocal(rel) {
+		return []string{filepath.ToSlash(rel)}
+	}
+	return []string{f.Name, at}
 }
 
 // enter opens the folder, after asking if it is trusted.
@@ -132,28 +145,42 @@ func (a *App) onDecide(m decideMsg) {
 	})
 }
 
-// agree takes in the person's yes, for this window and for later ones.
+// agree takes in the person's yes to the folder, for this window and for later
+// ones.
 func (a *App) agree(limited bool, in string, list []toolfiles.File, err error) tea.Cmd {
-	return a.errands.do(a.agreeTo(limited, in, list, err))
-}
-
-// agreeTo does the same, but leaves writing it down to the caller.
-func (a *App) agreeTo(limited bool, in string, list []toolfiles.File, err error) func() tea.Msg {
-	a.partly = a.partly || err != nil // the person heard that something is missing
 	if a.trust.Limited != limited {
 		a.trust.Files = nil
 	}
 	a.trust.Limited, a.trust.At = limited, a.clock()
-	if !limited {
-		for _, f := range list {
-			for _, name := range namesOf(in, f) {
-				a.trust.Agree(name, f.Hash)
-			}
+	a.takeIn(in, list, err)
+	return a.errands.do(a.remember(session.Remember))
+}
+
+// alsoAgree takes in a yes to more files.
+func (a *App) alsoAgree(in string, list []toolfiles.File, err error) tea.Cmd {
+	a.takeIn(in, list, err)
+	return a.errands.do(a.remember(session.RememberMore))
+}
+
+func (a *App) takeIn(in string, list []toolfiles.File, err error) {
+	if err != nil {
+		a.heard = append(a.heard, allOf(in, err)) // the person heard that something is missing
+	}
+	if a.trust.Limited {
+		return
+	}
+	for _, f := range list {
+		for _, name := range a.namesOf(in, f) {
+			a.trust.Agree(name, f.Hash)
 		}
 	}
+}
+
+// remember writes the answers down. What it returns can run anywhere.
+func (a *App) remember(how func(string, session.Trust) error) func() tea.Msg {
 	dir, t := a.dir, a.trust
 	return func() tea.Msg {
-		if err := session.Remember(dir, t); err != nil {
+		if err := how(dir, t); err != nil {
 			return flashMsg("Your answer could not be remembered: " + err.Error())
 		}
 		return nil
@@ -195,7 +222,7 @@ func (a *App) both(parts ...func(w int) []canvas.Line) func(w int) []canvas.Line
 // that an agent has changed. If not, it says why or asks.
 func (a *App) mayStart(p *pane) bool {
 	if a.trust.Limited {
-		if i := slices.IndexFunc(p.Unlimited, func(name string) bool { return there(p.dir, name) }); i >= 0 {
+		if i := slices.IndexFunc(p.Unlimited, func(name string) bool { return toolfiles.Has(p.dir, name) }); i >= 0 {
 			a.notStarted(p, p.Name+" does what "+p.Unlimited[i]+" in this project says and has no option against that. You said that the project's programs must not run.")
 			return false
 		}
@@ -210,15 +237,6 @@ func (a *App) mayStart(p *pane) bool {
 		a.notStarted(p, "The settings of the tools in its folder have changed, or are new. It starts once you say yes to them.")
 	})
 	return false
-}
-
-// there reports whether a tool that runs in dir finds a file or folder with this
-// name, in it or in a folder above.
-func there(dir, name string) bool {
-	list, err := toolfiles.Look(dir)
-	return err != nil || slices.ContainsFunc(list, func(f toolfiles.File) bool {
-		return slices.Contains(strings.Split(path.Dir(f.Name), "/"), name)
-	})
 }
 
 // again is an open question about files that have changed, for all agents that
@@ -278,7 +296,7 @@ func (a *App) askAgain(p *pane, list []toolfiles.File, err error, yes func() tea
 	}
 	a.tell(p, true, "needs you", "The settings of its tools have changed")
 	p.decides, q.no = q, append(q.no, no)
-	q.yes = append(q.yes, func() tea.Cmd { return tea.Batch(a.agree(false, p.dir, list, err), yes()) })
+	q.yes = append(q.yes, func() tea.Cmd { return tea.Batch(a.alsoAgree(p.dir, list, err), yes()) })
 	was := len(q.list)
 	for _, f := range list {
 		if !slices.ContainsFunc(q.list, func(x toolfiles.File) bool { return x.Name == f.Name && x.Hash == f.Hash }) {
@@ -324,8 +342,8 @@ func (a *App) onChanged(c changedMsg) tea.Cmd {
 		a.takeBack(notGivenMsg{p: p, now: c.now, m: c.m})
 	}
 	// Another agent can have asked about the same files meanwhile.
-	c.list = slices.DeleteFunc(c.list, func(f toolfiles.File) bool { return agreed(a.trust, p.dir, f) })
-	if len(c.list) == 0 && (c.err == nil || a.partly) && !c.now.stopped() && p.gen == c.gen && p.sess != nil {
+	c.list = slices.DeleteFunc(c.list, func(f toolfiles.File) bool { return a.agreed(a.trust, p.dir, f) })
+	if len(c.list) == 0 && (c.err == nil || slices.Contains(a.heard, allOf(p.dir, c.err))) && !c.now.stopped() && p.gen == c.gen && p.sess != nil {
 		return a.deliver(p, c.m)
 	}
 	if c.now.stopped() || p.gen != c.gen || p.sess == nil {
@@ -351,37 +369,45 @@ type agreedMsg struct {
 }
 
 // comeWith are the files that are new in a folder because of a change that the
-// person said yes to, with the scripts that they name. yes holds the paths in
+// person said yes to, with the scripts that they name. yes holds their paths in
 // the change, which begin at root. A tool can have another name for such a file,
 // when it starts in a folder below or when there are links. What else is new
-// there is still asked about.
-func comeWith(yes []string, root, dir string, look func() ([]toolfiles.File, error)) []toolfiles.File {
+// there is still asked about, also a file that was put together with what the
+// folder had, because nobody has seen that.
+func comeWith(c worktree.Change, yes []string, root, dir string, look func() ([]toolfiles.File, error)) []toolfiles.File {
 	if len(yes) == 0 {
 		return nil
 	}
-	var files []os.FileInfo
-	for _, name := range yes {
-		if fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(name))); err == nil {
-			files = append(files, fi)
-		}
-	}
+	came, other, named := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	list, _ := look() // what can't be looked at now is asked about later
-	came, named := map[string]bool{}, map[string]bool{}
-	for _, f := range list {
-		file := filepath.Join(dir, filepath.FromSlash(f.Name))
-		fi, err := os.Stat(file)
-		if err != nil || !slices.ContainsFunc(files, func(c os.FileInfo) bool { return os.SameFile(c, fi) }) {
+	for _, name := range c.Paths() {
+		is, err := os.Stat(filepath.Join(root, filepath.FromSlash(name)))
+		if err != nil {
 			continue
 		}
-		came[f.Name] = true
-		if text, err := os.ReadFile(file); err == nil && len(f.Says) > 0 {
-			for _, s := range toolfiles.Scripts(f.Name, text) {
-				named[s] = true
+		for _, f := range list {
+			fi, err := os.Stat(filepath.Join(dir, filepath.FromSlash(f.Name)))
+			if err != nil || !os.SameFile(is, fi) {
+				continue
+			}
+			text, err := c.Text(name)
+			if err != nil || f.Hash != toolfiles.Hash(text) {
+				other[f.Name] = true
+				continue
+			}
+			if !slices.Contains(yes, name) {
+				continue
+			}
+			came[f.Name] = true
+			if len(f.Says) > 0 {
+				for _, s := range toolfiles.Scripts(f.Name, text) {
+					named[s] = true
+				}
 			}
 		}
 	}
 	return slices.DeleteFunc(list, func(f toolfiles.File) bool {
-		return !came[f.Name] && (len(f.Says) > 0 || !named[f.Name] && !named[path.Join(path.Dir(f.Name), toolfiles.AllGo)])
+		return other[f.Name] || !came[f.Name] && (len(f.Says) > 0 || !named[f.Name] && !named[path.Join(path.Dir(f.Name), toolfiles.AllGo)])
 	})
 }
 
@@ -389,5 +415,5 @@ func (a *App) onAgreed(m agreedMsg) tea.Cmd {
 	if len(m.list) == 0 {
 		return a.update(m.then)
 	}
-	return tea.Batch(a.agree(false, m.dir, m.list, nil), a.update(m.then))
+	return tea.Batch(a.alsoAgree(m.dir, m.list, nil), a.update(m.then))
 }

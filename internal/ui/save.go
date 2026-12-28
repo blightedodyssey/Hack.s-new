@@ -226,7 +226,8 @@ func (a *App) agreedLate(dir string, list []toolfiles.File) []string {
 	if len(list) == 0 {
 		return nil
 	}
-	return a.settle(a.agreeTo(false, dir, list, nil)())
+	a.takeIn(dir, list, nil)
+	return a.settle(a.remember(session.RememberMore)())
 }
 
 // settle takes in the result of an errand after the window has closed. It

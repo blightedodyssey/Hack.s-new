@@ -212,7 +212,7 @@ func (a *App) onChanges(m changesMsg) {
 				if err != nil {
 					return keptMsg{p: p, kept: k, cut: cutOffs(t.Root, t.Root), err: err}
 				}
-				return keptMsg{p: p, kept: k, agreed: comeWith(yes, t.Root, dir, look)}
+				return keptMsg{p: p, kept: k, agreed: comeWith(change, yes, t.Root, dir, look)}
 			})
 		},
 	})
@@ -280,7 +280,7 @@ func (a *App) onKept(m keptMsg) tea.Cmd {
 		p.tree = &m.kept.Tree
 		said := a.moved(p, a.kept(m))
 		if len(m.agreed) > 0 {
-			return tea.Batch(a.agree(false, a.dir, m.agreed, nil), said)
+			return tea.Batch(a.alsoAgree(a.dir, m.agreed, nil), said)
 		}
 		return said
 	}

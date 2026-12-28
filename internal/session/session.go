@@ -430,10 +430,20 @@ func Trusted(dir string) (Trust, bool) {
 
 // Remember keeps what the person said about a folder. Files that another window
 // has added meanwhile stay, unless the answer has changed.
-func Remember(dir string, t Trust) error {
+func Remember(dir string, t Trust) error { return remember(dir, t, false) }
+
+// RememberMore keeps the files that the person has agreed to since. If they have
+// said in another window that the project's programs must not run, that stays.
+func RememberMore(dir string, t Trust) error { return remember(dir, t, true) }
+
+func remember(dir string, t Trust, more bool) error {
 	return config.Locked(func() error {
 		m := trusted()
-		if was := m[dir]; was.Limited == t.Limited {
+		was, known := m[dir]
+		if more && known && was.Limited != t.Limited {
+			return nil
+		}
+		if was.Limited == t.Limited {
 			for name, all := range was.Files {
 				for _, hash := range all {
 					t.Agree(name, hash)

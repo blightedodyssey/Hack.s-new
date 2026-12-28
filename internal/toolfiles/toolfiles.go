@@ -73,6 +73,11 @@ func (f *found) scripts(name string) []string {
 			all = append(all, p)
 		}
 	}
+	for _, v := range f.files {
+		for _, folder := range []string{"", home, path.Dir(name)} {
+			add(folder, here.ReplaceAllString(v, "."))
+		}
+	}
 	for _, c := range f.commands {
 		text := writes.ReplaceAllString(here.ReplaceAllString(c.text, "."), " ")
 		for _, m := range modules.FindAllStringSubmatch(text, -1) {
@@ -116,6 +121,16 @@ func (f *found) scripts(name string) []string {
 	return all
 }
 
+// whole are the files that are named by their full path.
+func (f *found) whole() (all []string) {
+	for _, c := range f.commands {
+		if !c.loose {
+			all = append(all, words(c.text)...)
+		}
+	}
+	return slices.DeleteFunc(append(all, f.files...), func(s string) bool { return !path.IsAbs(s) })
+}
+
 // Runs reports whether a file that a command names can be a program, or can name
 // one itself. The rest is data, such as the database of a server. That changes
 // all the time, and a question about each change of it would soon be answered
@@ -130,7 +145,7 @@ func Runs(name string, content []byte, exec bool) bool {
 		".pid", ".lock", ".html", ".css", ".svg", ".png", ".jpg":
 		return false
 	case ".json", ".jsonc", ".toml", ".yaml", ".yml":
-		return base == "package.json" || strings.HasPrefix(base, "deno.") || len(read(name, content).commands) > 0
+		return base == "package.json" || strings.HasPrefix(base, "deno.") || len(read(name, content).commands) > 0 || top(name) >= 0
 	}
 	return true
 }

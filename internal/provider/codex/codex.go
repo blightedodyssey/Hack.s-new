@@ -14,12 +14,14 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 )
 
 // Session is a running Codex conversation.
@@ -85,13 +87,18 @@ var closed = []string{"-c", "sandbox_workspace_write.network_access=false", "-c"
 // trust tells Codex what the person said to Potluck about the folder. A folder
 // that is not trusted gets no .codex settings, and its AGENTS.md is left out too.
 // Without this, Codex in auto would write into the person's own settings that it
-// trusts the project for good.
+// trusts the project for good. It also goes by the folders above in the same
+// repository and by the repository that a copy belongs to.
 func trust(dir string, limited bool) []string {
 	level := "trusted"
 	if limited {
 		level = "untrusted"
 	}
-	return []string{"-c", "projects={" + quote(dir) + `={trust_level="` + level + `"}}`}
+	var all []string
+	for _, at := range toolfiles.Above(dir) {
+		all = append(all, quote(at)+`={trust_level="`+level+`"}`)
+	}
+	return []string{"-c", "projects={" + strings.Join(all, ",") + "}"}
 }
 
 // CLIArgs are the arguments for Codex's own screen.

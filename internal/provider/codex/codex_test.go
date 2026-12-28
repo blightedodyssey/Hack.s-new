@@ -542,6 +542,29 @@ func TestCLIArgs(t *testing.T) {
 	}
 }
 
+// Codex also goes by what the person said about the folders above, and about the
+// repository that a copy belongs to.
+func TestTrustAbove(t *testing.T) {
+	root := t.TempDir()
+	for name, text := range map[string]string{"main/.git/HEAD": "", "copy/.git": "gitdir: " + root + "/main/.git/worktrees/copy\n", "copy/a/b/x": ""} {
+		file := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := trust(filepath.Join(root, "copy", "a", "b"), true)[1]
+	want := "projects={"
+	for i, name := range []string{"copy/a/b", "copy/a", "copy", "main"} {
+		want += strings.Repeat(",", min(i, 1)) + `"` + root + "/" + name + `"={trust_level="untrusted"}`
+	}
+	if want += "}"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
 // A tool that ends at once can be gone before the first message is written.
 // The person still has to read why.
 func TestEndsAtOnce(t *testing.T) {
