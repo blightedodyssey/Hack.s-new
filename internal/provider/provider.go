@@ -115,7 +115,8 @@ type (
 		// do. Then only no is offered.
 		OnlyNo bool
 	}
-	// Question asks the person to choose or to type an answer.
+	// Question asks the person to choose or to type an answer. One without
+	// items gets an empty answer at once.
 	Question struct {
 		ID    string
 		Items []QuestionItem

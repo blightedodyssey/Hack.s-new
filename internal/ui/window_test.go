@@ -1002,6 +1002,39 @@ func TestQuestionsOutliveTheTurn(t *testing.T) {
 	}
 }
 
+// A question says all that the tool gave with it, and offers numbers only when
+// there are some.
+func TestQuestions(t *testing.T) {
+	b := window(t, 100, 40, 1)
+	b.event(0, provider.Question{ID: "7", Items: []provider.QuestionItem{
+		{ID: "a", Header: "The database\x1b[2J", Text: "Which one?", Options: []provider.Option{{Label: "Old"}}},
+		{ID: "b", Text: "What is it called?"},
+	}})
+	b.shows("The database: Which one?  (1 of 2)", "A number from above, or your own words", "Type a number or an answer")
+	b.later(time.Second)
+	b.write("1")
+	b.keys("enter")
+	b.shows(" What is it called?  (2 of 2)", "Type your answer, then Enter")
+	b.hides("number")
+	b.later(time.Second)
+	b.write("x")
+	b.keys("enter")
+	if got := b.agent(0).told(); got != "reply 7 map[a:[Old] b:[x]]" {
+		t.Errorf("told %q", got)
+	}
+}
+
+// The window can't show a question that asks nothing, and the tool must not
+// wait for ever.
+func TestAnEmptyQuestion(t *testing.T) {
+	b := window(t, 100, 40, 1)
+	b.event(0, provider.Question{ID: "7"})
+	b.shows("Claude asked a question but did not say what, so it got an empty answer.")
+	if got := b.agent(0).told(); got != "reply 7 map[]" || len(b.panes[0].asks) != 0 {
+		t.Errorf("told %q", got)
+	}
+}
+
 // The agent gets what was typed or pasted, and so does everything else that
 // goes on with it. Only what a terminal would act on is taken out.
 func TestWhatIsWrittenIsWhatIsSent(t *testing.T) {

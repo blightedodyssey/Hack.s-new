@@ -37,6 +37,10 @@ type ask struct {
 
 func (a *App) asked(p *pane, k *ask) tea.Cmd {
 	k.answers = map[string][]string{}
+	if k.question != nil && len(k.question.Items) == 0 {
+		p.say(p.Name + " asked a question but did not say what, so it got an empty answer.")
+		return p.sendAnswers(k)
+	}
 	p.asks = append(p.asks, k)
 	p.scroll = 0
 	if !a.focused {
@@ -179,6 +183,11 @@ func (a *App) reply(p *pane, k *ask, with []string) tea.Cmd {
 		return nil
 	}
 	p.answered(k)
+	return p.sendAnswers(k)
+}
+
+// sendAnswers gives the tool the answers to a question.
+func (p *pane) sendAnswers(k *ask) tea.Cmd {
 	s := p.sess
 	if s == nil {
 		return nil
@@ -306,7 +315,11 @@ func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line, ends [
 	if n := len(k.question.Items); n > 1 {
 		count = fmt.Sprintf("  (%d of %d)", k.item+1, n)
 	}
-	title = wrap(canvas.Line{{Text: textsafe.Line(it.Text), Style: head}, {Text: count, Style: muted}}, w, 0)
+	about := textsafe.Line(it.Header)
+	if about != "" {
+		about += ": "
+	}
+	title = wrap(canvas.Line{{Text: about + textsafe.Line(it.Text), Style: head}, {Text: count, Style: muted}}, w, 0)
 	if len(title) > 4 { // a long one scrolls, so the choices can be reached
 		body, title = append(title, nil), wrap(canvas.Line{{Text: p.Name + " asks", Style: head}, {Text: count, Style: muted}}, w, 0)
 	}
