@@ -29,7 +29,8 @@ var (
 	ErrNoCommit = errors.New("this git project has no commit yet")
 )
 
-// Tree is one agent's copy.
+// Tree is one agent's copy. It is part of the file of a session, so a change to
+// its fields is a new version of that file, see package session.
 type Tree struct {
 	Root   string `json:"root"` // the person's own project
 	Path   string `json:"path"` // the copy

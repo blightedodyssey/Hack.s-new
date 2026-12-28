@@ -54,8 +54,12 @@ func (t Tile) Empty() bool {
 		!slices.ContainsFunc(t.Log, func(e Entry) bool { return e.Kind != "notice" && e.Kind != "error" })
 }
 
-// version is the format that this harness writes. Files without a number are
-// from before there was one, and read the same.
+// version is the format that this harness writes. It goes up with every change
+// to what is saved, worktree.Tree included, also when a field is only added. An
+// older harness would lose that field when it saves the session again, and with
+// a higher number it does not open the file. testdata has a session of each
+// version. Files without a number are from before there was one, and read the
+// same.
 const version = 1
 
 // Session is one window of tiles in one folder.

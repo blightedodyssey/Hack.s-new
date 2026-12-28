@@ -3,6 +3,7 @@ package session
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -58,6 +59,43 @@ func TestSaveAndLoad(t *testing.T) {
 		if _, err := Load(bad); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}
+	}
+}
+
+// A session that was saved by an earlier harness opens with all it holds. The
+// file stays as it is, also when the format changes.
+func TestVersion1(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	b, err := os.ReadFile("testdata/version1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id, root = "20261227-120000-abcd", "/home/me/code/my-app"
+	if err := config.WriteFile(path(id), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	at := func(minute int) time.Time { return time.Date(2026, 12, 27, 12, minute, 0, 0, time.UTC) }
+	copies := filepath.Join(config.DataDir(), "worktrees", "my-app-1d936584", id)
+	base, first := strings.Repeat("a1", 20), strings.Repeat("b2", 20)
+	want := &Session{
+		Version: 1, ID: id, Dir: root, Created: at(0), Updated: at(30), Title: "Add a greeting",
+		Tiles: []Tile{{
+			Provider: "claude", View: "built-in", ID: "0a1b2c3d-0000-4000-8000-0123456789ab", Model: "opus",
+			Tree: &worktree.Tree{Root: root, Path: copies + "/claude", Branch: "harness/" + id + "/claude", Base: base, First: first},
+			Log: []Entry{
+				{Kind: "you", Text: "Add a greeting", At: at(1)},
+				{Kind: "text", Text: "I add it to main.go.", At: at(2)},
+				{Kind: "tool", Text: "Edit main.go", Output: "Done", Diff: "+hello", State: "ok", Nested: true, At: at(3)},
+				{Kind: "error", Text: "The tool ended.", At: at(4)},
+			},
+			Waiting: []string{"Now test it", "And commit"},
+		}, {
+			Provider: "chatgpt", View: "cli", Used: true,
+			Tree: &worktree.Tree{Root: root, Path: copies + "/chatgpt", Branch: "harness-copy/" + id + "/chatgpt", Base: base},
+		}},
+	}
+	if got, err := Load(id); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("%v\n%+v\nwant\n%+v", err, got, want)
 	}
 }
 
