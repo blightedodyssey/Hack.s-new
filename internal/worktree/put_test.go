@@ -603,6 +603,16 @@ func TestPutWhatGitDoesNotSee(t *testing.T) {
 		}
 		return root, tr
 	}
+	t.Run("with a filter called lfs", func(t *testing.T) {
+		root, tr := start(t)
+		run(t, root, "config", "filter.lfs.clean", "grep -v ^OUT || true")
+		put(t, root, ".gitattributes", "*.nb filter=lfs\n")
+		put(t, root, "a.nb", "code 1\n"+result+"code 2\n")
+		_, err := tr.Keep(changes(t, tr), all)
+		if err == nil || !strings.HasPrefix(err.Error(), "a.nb holds more than git sees") || !strings.Contains(get(t, root, "a.nb"), result) {
+			t.Errorf("%v, %q", err, get(t, root, "a.nb"))
+		}
+	})
 	t.Run("into the project", func(t *testing.T) {
 		root, tr := start(t)
 		put(t, root, "a.nb", "code 1\n"+result+"code 2\n")
