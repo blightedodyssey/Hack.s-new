@@ -2468,7 +2468,7 @@ func TestWhatAToolsOwnScreenCovers(t *testing.T) {
 	b.panes[0].cli, b.panes[0].command = true, "/nowhere/tool"
 	b.run(b.begin())
 	b.do(tea.FocusMsg{})
-	if len(b.opt.Notices) != 0 || !strings.Contains(b.flashText, "Not using ANTHROPIC_API_KEY") || b.dialog != nil {
+	if len(b.opt.Notices) != 0 || !strings.Contains(b.flashText, "the tools don't get ANTHROPIC_API_KEY") || b.dialog != nil {
 		t.Errorf("it says %q, in a box: %v", b.flashText, b.dialog != nil)
 	}
 }

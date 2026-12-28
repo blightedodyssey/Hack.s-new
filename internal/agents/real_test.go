@@ -170,14 +170,25 @@ func TestRealCloudAccounts(t *testing.T) {
 	for name := range names {
 		t.Setenv(name, "1")
 	}
+	a, _ := Find("claude")
+	for _, name := range a.APIKeys {
+		if strings.HasPrefix(name, start) && !names[name] {
+			t.Errorf("%s is not in the program, so this may not find new ones either", name)
+		}
+	}
 	env, _ := Env(false)
+	asked := 0
 	for name := range names {
 		if !slices.Contains(env, name+"=1") {
 			continue
 		}
+		asked++
 		if got := from(name + "=1"); got != plan {
 			t.Errorf("%s gets through, and the answers come from %s", name, got)
 		}
+	}
+	if asked == 0 {
+		t.Error("it was asked about no variable at all")
 	}
 }
 
