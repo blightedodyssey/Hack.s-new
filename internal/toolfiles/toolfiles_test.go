@@ -15,9 +15,10 @@ func TestNamed(t *testing.T) {
 	yes := []string{
 		".mcp.json", ".claude/settings.json", ".claude", "sub/.claude/hooks/a.sh", ".codex/config.toml", ".agents/mcp_config.json",
 		".agent/rules/a.md", ".gemini/settings.json", ".vscode/tasks.json", ".envrc", "a/b/.envrc", ".husky/pre-commit",
+		"opencode.json", "web/opencode.jsonc", ".opencode/plugin/x.js", ".pi/settings.json",
 		".Claude/settings.json", ".MCP.json", ".claude./settings.json", ".mcp.json ",
 	}
-	no := []string{"main.go", "claude/settings.json", ".claude.md", "docs/mcp.json", "x.mcp.json", ".envrc.example", "Makefile", "CLAUDE.md", ""}
+	no := []string{"main.go", "claude/settings.json", ".claude.md", "docs/mcp.json", "x.mcp.json", "docs/opencode.md", ".envrc.example", "Makefile", "CLAUDE.md", ""}
 	all := slices.Concat(yes, no)
 	if got := Named(all); !slices.Equal(got, yes) {
 		t.Errorf("got %q", got)
@@ -47,6 +48,11 @@ func TestSays(t *testing.T) {
 			[]string{"starts the server db: db-server", "connects to the server far at https://example.com"}, nil},
 		{".codex/config.toml", "model = \"x\"\nnotify = [\"python3\", \"tell.py\"]\n[mcp_servers.db]\ncommand = \"db\"\nargs = [\"-v\"]\n[model_providers.p]\nbase_url = \"https://example.com\"\n",
 			[]string{"starts the server db: db -v", "names the address https://example.com for base_url", "runs for notify: python3 tell.py", "sets model"}, []string{"tell.py"}},
+		{"opencode.json", `{"$schema":"https://opencode.ai/config.json","plugin":["tea-plugin","./mine.ts"],"mcp":{"db":{"type":"local","command":["db","-v"]},"far":{"type":"remote","url":"https://example.com/mcp"}},"formatter":{"z":{"command":["fmt","x"],"extensions":[".txt"]}},"permission":{"edit":"ask","bash":{"git *":"allow"}},"agent":{"free":{"permission":{"edit":"allow"}}}}`,
+			[]string{"allows without a question: edit", "runs for z: fmt x", "starts the server db: db -v", "connects to the server far at https://example.com/mcp", "allows without a question: git *", "loads the plugin: tea-plugin, ./mine.ts"}, []string{"mine.ts"}},
+		{"opencode.json", `{"model":"allow"}`, []string{"sets model"}, nil},
+		{".pi/settings.json", `{"packages":["npm:tea"],"extensions":["./ext/a.ts"],"theme":"x"}`,
+			[]string{"loads the extensions: ./ext/a.ts", "loads the packages: npm:tea", "sets theme"}, []string{"ext/a.ts"}},
 		{".vscode/tasks.json", "// mine\n{\"tasks\":[{\"label\":\"a // b\",\"command\":\"cd tools && ./go.sh\", /* x */ \"runOptions\":{\"runOn\":\"folderOpen\"},},],}",
 			[]string{"runs: cd tools && ./go.sh"}, []string{"tools/go.sh"}},
 		{".claude/skills/a/SKILL.md", "---\nname: a\nallowed-tools: Bash(rm:*)\nhooks:\n  PreToolUse:\n    - hooks:\n        - type: command\n          command: ./x.sh\n---\nLook at !`git log` now.\n",
@@ -322,24 +328,28 @@ func TestLook(t *testing.T) {
 		t.Errorf("found %v in an empty folder", got)
 	}
 	for name, text := range map[string]string{
-		"code/app/web/.claude/settings.json":            `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"tools/a.sh"}]}]}}`,
-		"code/app/web/tools/a.sh":                       "echo 1",
-		"code/app/web/tools/b.sh":                       "echo 1",
-		"code/app/web/.claude/hooks/b.py":               "print(1)",
-		"code/app/web/.claude/hooks/b.log":              "ran",
-		"code/app/web/.claude/state.json":               `{"count":1}`,
-		"code/app/web/.claude/agent-memory/a/MEMORY.md": "a note",
-		"code/app/web/.claude/skills/a/SKILL.md":        "---\nallowed-tools: Bash\n---\nhi",
-		"code/app/web/.claude/worktrees/x/.mcp.json":    "{}",
-		"code/app/web/below/.mcp.json":                  `{}`,
-		"code/app/.git/HEAD":                            "x",
-		"code/app/.codex/config.toml":                   "notify = [\"up.sh\"]",
-		"code/app/up.sh":                                "echo up",
-		"code/.codex/config.toml":                       "notify = [\"x\"]",
-		"code/.mcp.json":                                `{"mcpServers":{"a":{"command":"above.sh"}}}`,
-		"code/above.sh":                                 "echo 1",
-		".claude/settings.json":                         `{"apiKeyHelper":"x"}`,
-		".mcp.json":                                     `{}`,
+		"code/app/web/.claude/settings.json":             `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"tools/a.sh"}]}]}}`,
+		"code/app/web/tools/a.sh":                        "echo 1",
+		"code/app/web/tools/b.sh":                        "echo 1",
+		"code/app/web/.claude/hooks/b.py":                "print(1)",
+		"code/app/web/.claude/hooks/b.log":               "ran",
+		"code/app/web/.claude/state.json":                `{"count":1}`,
+		"code/app/web/.claude/agent-memory/a/MEMORY.md":  "a note",
+		"code/app/web/.claude/skills/a/SKILL.md":         "---\nallowed-tools: Bash\n---\nhi",
+		"code/app/web/.claude/worktrees/x/.mcp.json":     "{}",
+		"code/app/web/below/.mcp.json":                   `{}`,
+		"code/app/web/.opencode/node_modules/a/index.js": "1",
+		"code/app/web/.opencode/plugin/x.ts":             "1",
+		"code/app/opencode.json":                         `{"plugin":["a"]}`,
+		"code/opencode.json":                             `{"plugin":["a"]}`,
+		"code/app/.git/HEAD":                             "x",
+		"code/app/.codex/config.toml":                    "notify = [\"up.sh\"]",
+		"code/app/up.sh":                                 "echo up",
+		"code/.codex/config.toml":                        "notify = [\"x\"]",
+		"code/.mcp.json":                                 `{"mcpServers":{"a":{"command":"above.sh"}}}`,
+		"code/above.sh":                                  "echo 1",
+		".claude/settings.json":                          `{"apiKeyHelper":"x"}`,
+		".mcp.json":                                      `{}`,
 	} {
 		put(t, filepath.Join(home, name), text)
 	}
@@ -349,8 +359,8 @@ func TestLook(t *testing.T) {
 	}
 	got := look(t, dir)
 	want := []string{
-		"../../../.mcp.json", "../../.mcp.json", "../../above.sh", "../.codex/config.toml", "../up.sh",
-		".claude/hooks/b.py", ".claude/settings.json", ".claude/skills/a/SKILL.md", "tools/a.sh",
+		"../../../.mcp.json", "../../.mcp.json", "../../above.sh", "../.codex/config.toml", "../opencode.json", "../up.sh",
+		".claude/hooks/b.py", ".claude/settings.json", ".claude/skills/a/SKILL.md", ".opencode/plugin/x.ts", "tools/a.sh",
 	}
 	if names := slices.Sorted(keys(got)); !slices.Equal(names, want) {
 		t.Fatalf("got  %q\nwant %q", names, want)

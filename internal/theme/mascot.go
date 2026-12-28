@@ -115,6 +115,59 @@ func antigravity(body, wing, under, red, yellow, green, shadow, eye color.Color)
 	}
 }
 
+// opencodeMascot is a small screen that looks at you.
+func opencodeMascot() Art {
+	return screen(Hex("#4c6a72"), Hex("#0e1719"), Hex("#33494f"), Hex("#74cfe0"))
+}
+
+func opencodeIn(p Pane) Art {
+	return screen(Mix(p.Accent, p.Bg, 0.35), p.Bg, Mix(p.Accent, p.Bg, 0.6), p.Accent)
+}
+
+func screen(frame, glass, foot, eye color.Color) Art {
+	return Art{
+		Blocks: []Block{
+			b(frame, 1, 0, 10, 8), b(glass, 2, 1, 8, 6), b(foot, 4, 8, 4, 1),
+		},
+		Eyes: []Block{b(eye, 4, 3, 1, 2), b(eye, 7, 3, 1, 2)},
+	}
+}
+
+// piMascot is the letter with a face.
+func piMascot() Art {
+	return letter(Hex("#c3a3f0"), Hex("#8f73bd"), Hex("#1c1826"))
+}
+
+func piIn(p Pane) Art { return letter(p.Accent, Mix(p.Accent, p.Bg, 0.35), p.Bg) }
+
+func letter(body, legs, eye color.Color) Art {
+	return Art{
+		Blocks: []Block{
+			b(body, 1, 1, 10, 4), b(body, 0, 2, 1, 2),
+			b(legs, 3, 5, 2, 4), b(legs, 7, 5, 2, 4), b(legs, 9, 8, 1, 1),
+		},
+		Eyes: []Block{b(eye, 4, 2, 1, 2), b(eye, 7, 2, 1, 2)},
+	}
+}
+
+// hermesMascot is a round messenger with a wing on each side.
+func hermesMascot() Art {
+	return messenger(Hex("#e8a0b4"), Hex("#b5738a"), Hex("#f7ecef"), Hex("#251a1e"))
+}
+
+func hermesIn(p Pane) Art { return messenger(p.Accent, Mix(p.Accent, p.Bg, 0.35), p.Text, p.Bg) }
+
+func messenger(body, shade, wing, eye color.Color) Art {
+	return Art{
+		Blocks: []Block{
+			b(wing, 0, 1, 2, 1), b(wing, 0, 2, 3, 1), b(wing, 1, 3, 2, 1),
+			b(wing, 10, 1, 2, 1), b(wing, 9, 2, 3, 1), b(wing, 9, 3, 2, 1),
+			b(body, 4, 1, 4, 1), b(body, 3, 2, 6, 5), b(shade, 4, 7, 4, 1),
+		},
+		Eyes: []Block{b(eye, 4, 3, 1, 2), b(eye, 7, 3, 1, 2)},
+	}
+}
+
 // quadrants maps which of the four corners are filled (top left 8, top right
 // 4, bottom left 2, bottom right 1) to a character.
 var quadrants = [16]string{" ", "▗", "▖", "▄", "▝", "▐", "▞", "▟", "▘", "▚", "▌", "▙", "▀", "▜", "▛", "█"}

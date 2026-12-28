@@ -12,7 +12,7 @@ import (
 
 func TestEveryAgentIsComplete(t *testing.T) {
 	seen := map[string]bool{}
-	for _, a := range All {
+	for _, a := range Every() {
 		if a.Key == "" || a.Name == "" || a.Command == "" || a.Missing == "" || a.Args == nil {
 			t.Errorf("%q misses something: %+v", a.Key, a)
 		}

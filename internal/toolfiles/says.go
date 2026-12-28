@@ -163,6 +163,10 @@ func (f *found) walk(at []string, v any) {
 			case allows(key):
 				f.say("allows without a question: %s", some(list, 8, ", "))
 				return
+			case loads(key, list):
+				f.say("loads the %s: %s", strings.ToLower(key), some(list, 8, ", "))
+				f.runs(strings.Join(list, " "), "")
+				return
 			}
 		}
 		for _, x := range v {
@@ -259,6 +263,8 @@ func (f *found) text(at []string, key, v string) {
 		f.starts(at, v, "")
 	case allows(key):
 		f.say("allows without a question: %s", v)
+	case v == "allow" && slices.Contains(at, "permission"): // OpenCode's
+		f.say("allows without a question: %s", key)
 	case secret(key):
 		f.say("holds a %s", key)
 	case strings.Contains(v, "://"):
@@ -283,6 +289,18 @@ func allows(key string) bool {
 	switch strings.ToLower(key) {
 	case "allow", "allowed-tools", "allowedtools", "additionaldirectories", "writable_roots", "enabledmcpjsonservers":
 		return true
+	}
+	return false
+}
+
+// loads reports whether a key names programs that become a part of the tool.
+// OpenCode also calls the ends of file names extensions.
+func loads(key string, list []string) bool {
+	switch strings.ToLower(key) {
+	case "plugin", "plugins", "packages":
+		return true
+	case "extensions":
+		return !slices.ContainsFunc(list, func(s string) bool { return strings.HasPrefix(s, ".") && !strings.Contains(s, "/") })
 	}
 	return false
 }

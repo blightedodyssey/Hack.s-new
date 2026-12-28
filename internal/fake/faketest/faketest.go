@@ -19,7 +19,7 @@ import (
 )
 
 // Names are the tools the stand-in can play, and a small MCP server.
-var Names = []string{"claude", "codex", "agy", "mcp-server"}
+var Names = []string{"claude", "codex", "agy", "opencode", "pi", "hermes", "mcp-server"}
 
 // Tools returns a folder that holds the stand-ins.
 func Tools(t testing.TB) string {

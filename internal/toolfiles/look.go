@@ -203,6 +203,9 @@ func (l *looker) add(name string) {
 		if err != nil || name == root(name)+"/worktrees" && strings.HasSuffix(real, "/.claude/worktrees") {
 			return // whole copies of the project, where Claude Code starts nothing
 		}
+		if path.Base(name) == "node_modules" && path.Base(path.Dir(name)) == ".opencode" {
+			return // OpenCode puts thousands of files there itself, and only a plugin uses them
+		}
 		// A link to a folder above would go round for ever.
 		if as := "in " + real + " as " + root(name); l.seen[as] {
 			return

@@ -4,6 +4,10 @@
 package agents
 
 import (
+	"regexp"
+	"slices"
+	"strings"
+
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/edit"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
@@ -51,6 +55,16 @@ type Agent struct {
 	// is nil if the agent does not take one.
 	NewID func() string
 
+	// Asks says when a tool without Modes asks the person, in a few words for
+	// its tile. Unasked is set for one that can change things without asking.
+	Asks    string
+	Unasked bool
+	// Last looks up the newest conversation in exactly this folder and returns
+	// its id, or "". ask runs the tool with these arguments. It is for a tool
+	// that takes no id of ours and whose own way to go on with the last
+	// conversation can open one from another folder.
+	Last func(dir string, ask func(args ...string) (string, error)) (id string, err error)
+
 	// AutoMeans tells the person what auto mode lets this agent do, before
 	// they turn it on.
 	AutoMeans string
@@ -80,6 +94,10 @@ type Agent struct {
 	// set. Variables that only change where its traffic goes, such as
 	// ANTHROPIC_BASE_URL, are passed on.
 	APIKeys []string
+	// AnyKey is set for a tool that looks through all variables for the key of
+	// some account and uses what it finds. It gets no variable that looks like
+	// a key, unless use_api_keys is set. See Environ.
+	AnyKey bool
 	// Always are variables that the tool needs wherever it runs. All tools get
 	// them, because one agent can start the tool of another.
 	Always []string
@@ -100,7 +118,14 @@ type Agent struct {
 	Usage string
 }
 
-// All are the agents, in the order they are shown.
+// More are tools that a tile can run when the person has them. Nothing asks
+// for them otherwise.
+var More = []Agent{opencode, pi, hermes}
+
+// Every is each agent there is.
+func Every() []Agent { return slices.Concat(All, More) }
+
+// All are the agents that Border-line is made for, in the order they are shown.
 var All = []Agent{
 	{
 		Key: "claude", Name: "Claude Code", Command: "claude", Usage: "claude", Default: true,
@@ -199,7 +224,7 @@ func some[S provider.Session](s S, err error) (provider.Session, error) {
 
 // Find returns the agent with this key, or its command's name.
 func Find(name string) (Agent, bool) {
-	for _, a := range All {
+	for _, a := range Every() {
 		if name == a.Key || name == a.Command {
 			return a, true
 		}
@@ -212,7 +237,7 @@ func Find(name string) (Agent, bool) {
 // agent can start the tool of another. removed lists them by name.
 func Env(keepKeys bool) (env, removed []string) {
 	var keys, inside, more []string
-	for _, a := range All {
+	for _, a := range Every() {
 		if !keepKeys {
 			keys = append(keys, a.APIKeys...)
 		}
@@ -222,10 +247,29 @@ func Env(keepKeys bool) (env, removed []string) {
 	return append(env, more...), removed
 }
 
+// looksLikeKey finds the variables that can hold a key or choose an account.
+// The tools with AnyKey know the names of hundreds, and new ones all the time.
+var looksLikeKey = regexp.MustCompile(`(?:^|_)(?:API_?KEY|KEY|KEY_ID|TOKEN|PAT|SECRET|CREDENTIALS|BEARER_TOKEN_BEDROCK)(?:_JSON)?$|^AWS_(?:PROFILE|ROLE_ARN|WEB_IDENTITY_TOKEN_FILE|CONTAINER_CREDENTIALS_(?:FULL|RELATIVE)_URI)$|^GOOGLE_(?:VERTEX_|CLOUD_PROJECT$)`)
+
+// Environ is what this agent's own screen gets of the environment that all tools
+// have, and which variables are left out for this one because it would choose
+// an account by them. keepKeys is as in Env.
+func (a Agent) Environ(env []string, keepKeys bool) (own, removed []string) {
+	for _, v := range env {
+		name, _, _ := strings.Cut(v, "=")
+		if a.AnyKey && !keepKeys && looksLikeKey.MatchString(name) {
+			removed = append(removed, name)
+			continue
+		}
+		own = append(own, v)
+	}
+	return append(own, a.Env...), removed
+}
+
 // Rules are the settings each agent allows.
 func Rules() []config.Rule {
 	var out []config.Rule
-	for _, a := range All {
+	for _, a := range Every() {
 		r := config.Rule{Key: a.Key, Open: a.Default, Default: config.Tool{Command: a.Command, View: "built-in", Mode: "ask"}}
 		if a.Start == nil {
 			r.CLIOnly = true
