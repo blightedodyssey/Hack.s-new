@@ -77,15 +77,12 @@ func (t *Tool) helpers() iter.Seq[*os.Process] {
 	}
 }
 
-// environ reads the environment of a program, into room if that is enough.
-//
-// A program shows none while it is being loaded. That takes a moment, or longer
-// when the machine is busy. It has no command line then either, unlike one that
-// was given an empty environment. When loading begins between two reads, the
-// rest is missing, so nearly always there is only one.
+// environ reads the environment of a program, into room if that is enough. A
+// program shows none while it is being loaded, see commandLine. When loading
+// begins between two reads, the rest is missing, so nearly always there is only
+// one.
 func environ(dir string, room []byte) []byte {
-	empty := 0
-	for end := time.Now().Add(100 * time.Millisecond); empty < 10 && time.Now().Before(end); time.Sleep(100 * time.Microsecond) {
+	for i := range 5 {
 		f, err := os.Open(dir + "/environ")
 		if err != nil {
 			break
@@ -97,14 +94,25 @@ func environ(dir string, room []byte) []byte {
 			env = append(env, more...)
 		}
 		_ = f.Close()
-		if n > 0 {
+		if n > 0 || commandLine(dir) == nil {
 			return env
 		}
-		if _, err := os.Readlink(dir + "/exe"); err != nil {
-			break // it is a part of the system or has ended
+		// It has one by now, or a moment later, or it was started without any.
+		time.Sleep(time.Duration(i/2) * time.Millisecond)
+	}
+	return nil
+}
+
+// commandLine reads the command line of a program. While the program is being
+// loaded there is none. That takes a moment, or longer when the machine is busy.
+// What has ended, or is a part of the system, never has one.
+func commandLine(dir string) []byte {
+	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		if line, err := os.ReadFile(dir + "/cmdline"); err != nil || len(line) > 0 {
+			return line
 		}
-		if line, _ := os.ReadFile(dir + "/cmdline"); len(line) > 0 {
-			empty++
+		if _, err := os.Readlink(dir + "/exe"); err != nil {
+			break
 		}
 	}
 	return nil
@@ -117,8 +125,8 @@ func (t *Tool) inBrowser(pid int) bool {
 			break
 		}
 		dir := "/proc/" + strconv.Itoa(pid)
+		line := commandLine(dir) // first, or the file can be the one from before it was loaded
 		exe, _ := os.Readlink(dir + "/exe")
-		line, _ := os.ReadFile(dir + "/cmdline")
 		if browser(exe, string(line)) {
 			return true
 		}
