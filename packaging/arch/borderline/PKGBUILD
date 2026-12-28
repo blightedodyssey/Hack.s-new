@@ -18,7 +18,8 @@ depends=('glibc' 'git>=2.40')
 # Arch's go has the epoch 2. Without it, any version would do.
 makedepends=('go>=2:1.27')
 # No package with debug symbols: debugedit can't read those that Go 1.27 writes.
-options=('!debug')
+# Without link-time optimisation, two builds give the same program.
+options=('!debug' '!lto')
 optdepends=(
   'openai-codex: the tile for Codex'
   'claude-code: the tile for Claude Code (AUR)'
