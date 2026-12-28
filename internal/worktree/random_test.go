@@ -218,6 +218,9 @@ type player struct {
 	// replaced has the words in commits of each copy, with their file, for which a
 	// later version was kept.
 	replaced []map[string]bool
+	// before is what the project had before a move, or since the person did something
+	// in the middle of it.
+	before map[string]string
 	// out has the words that left the project because the person did that, or was
 	// shown it.
 	out map[string]bool
@@ -285,7 +288,7 @@ func (p *player) begin(i int) {
 func (p *player) move(m string) (wrong string, look bool) {
 	m, between, _ := strings.Cut(m, " / ")
 	f := append(strings.Fields(m), "", "", "")
-	before := textsOf(p.root)
+	p.before = textsOf(p.root)
 	undone := false
 	if f[0] == "me" {
 		change(p.root, f[1:])
@@ -342,8 +345,9 @@ func (p *player) move(m string) (wrong string, look bool) {
 			return wrong, false
 		}
 	}
-	after := wordsIn(textsOf(p.root))
-	for w := range wordsIn(before) {
+	texts := textsOf(p.root)
+	after := wordsIn(texts)
+	for w := range wordsIn(p.before) {
 		if len(after[w]) > 0 {
 			continue
 		}
@@ -356,6 +360,7 @@ func (p *player) move(m string) (wrong string, look bool) {
 	for w := range after {
 		delete(p.out, w)
 	}
+	p.before = texts
 	return "", look
 }
 
@@ -393,7 +398,10 @@ func (p *player) keep(i int, between string) (wrong string) {
 		return "error: after a keep: " + k.After.Error()
 	}
 	for _, f := range c.paths() {
-		now, _ := try(p.root, "show", c.To+":"+f)
+		now, err := try(p.root, "show", c.To+":"+f)
+		if err != nil {
+			now = "" // git's words about that can have any other word in them
+		}
 		for w := range p.committed(tr) {
 			if word, of, _ := strings.Cut(w, " "); of == f && !strings.Contains(now, word) {
 				p.replaced[i][w] = true
