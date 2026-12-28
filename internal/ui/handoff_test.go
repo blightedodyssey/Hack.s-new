@@ -355,12 +355,26 @@ func TestWhatAToolReadsAndRuns(t *testing.T) {
 		"links that go round":         {there: []string{".claude/settings.json", runsIt, "run.sh", "> b", "b", "> run.sh"}, change: []string{"x", "x"}},
 		"a folder that is run":        {there: []string{".claude/settings.json", runsTool, "tool/__main__.py", "1", "tool/data.txt", "1"}, change: []string{"tool/__main__.py", "2", "tool/data.txt", "2"}, want: "tool/__main__.py"},
 		"go run":                      {there: []string{".claude/settings.json", `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"go run ./x"}]}]}}`, "x/a.go", "1"}, change: []string{"x/a.go", "2", "x/y/a.go", "2"}, want: "x/a.go"},
+		"a full path":                 {there: []string{".claude/settings.json", strings.ReplaceAll(runsIt, "run.sh", "DIR/run.sh"), "run.sh", "echo"}, change: []string{"run.sh", "echo 2"}, want: "run.sh"},
+		"a path from home":            {there: []string{".claude/settings.json", strings.ReplaceAll(runsIt, "run.sh", "HOME/run.sh"), "run.sh", "echo"}, change: []string{"run.sh", "echo 2"}, want: "run.sh"},
+		"skills behind a link":        {there: []string{".claude/skills", "> ../skills", "skills/a/SKILL.md", "x"}, change: []string{"skills/a/SKILL.md", "y"}, want: "skills/a/SKILL.md"},
+		"a link behind a link":        {there: []string{".agents", "> cfg", "cfg/skills/a", "> ../../more/a", "more/a/SKILL.md", "x"}, change: []string{"more/a/SKILL.md", "y", "more/b", "y"}, want: "more/a/SKILL.md"},
+		"settings without any effect": {there: []string{".codex/config.toml", "> ../codex.toml", "codex.toml", "model = \"x\"\n"}, change: []string{"codex.toml", "model = \"y\"\n"}, want: "codex.toml"},
 		"in the folder it is started": {sub: "sub", there: []string{"sub/.claude/settings.json", runsIt, "sub/run.sh", "echo"}, change: []string{"sub/run.sh", "echo 2", "sub/own", "x"}, want: "sub/run.sh"},
 		"from a folder above":         {sub: "sub", there: []string{".claude/settings.json", runsIt, "sub/run.sh", "echo"}, change: []string{"sub/run.sh", "echo 2", "own", "x"}, want: "sub/run.sh"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := copies(t, 160, 50, 2)
 			from, to := b.panes[0].tree, b.panes[1].tree
+			home, err := os.UserHomeDir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			up, err := filepath.Rel(home, to.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			full := strings.NewReplacer("DIR", to.Path, "HOME", "~/"+up)
 			put := func(at string, files []string) {
 				for i := 0; i < len(files); i += 2 {
 					file := filepath.Join(at, files[i])
@@ -368,7 +382,7 @@ func TestWhatAToolReadsAndRuns(t *testing.T) {
 					if link, ok := strings.CutPrefix(files[i+1], "> "); ok && err == nil {
 						err = os.Symlink(link, file)
 					} else if err == nil {
-						err = os.WriteFile(file, []byte(files[i+1]), 0o644)
+						err = os.WriteFile(file, []byte(full.Replace(files[i+1])), 0o644)
 					}
 					if err != nil {
 						t.Fatal(err)
