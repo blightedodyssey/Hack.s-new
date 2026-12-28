@@ -176,11 +176,11 @@ func TestRealPolicies(t *testing.T) {
 		}
 	})
 
-	t.Run("asks about a shell that is left from auto", func(t *testing.T) {
+	t.Run("nothing is typed into a shell that is left from auto", func(t *testing.T) {
 		r := start(t, provider.Options{Mode: provider.Auto})
 		r.does(t, provider.Deny, bash(false))
 		_ = r.SetMode(provider.Ask)
-		if asked, _ := r.does(t, provider.Deny, typing); len(asked) != 1 || r.file("notes.txt") != "one\n" {
+		if asked, _ := r.does(t, provider.Allow, typing); len(asked) != 0 || r.file("notes.txt") != "one\n" {
 			t.Errorf("%+v %q", asked, r.file("notes.txt"))
 		}
 	})

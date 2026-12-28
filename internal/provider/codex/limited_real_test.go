@@ -24,7 +24,7 @@ func TestRealLimited(t *testing.T) {
 	}{
 		{provider.Ask, false, false, true}, {provider.Ask, true, false, true},
 		{provider.Auto, false, false, true}, {provider.Auto, true, false, true},
-		{provider.Ask, true, true, true}, {provider.Ask, true, true, false}, {provider.Auto, false, true, true},
+		{provider.Ask, true, true, true}, {provider.Ask, true, true, false}, {provider.Auto, false, true, true}, {provider.Auto, false, true, false},
 	} {
 		{
 			mode, limited := c.mode, c.limited
@@ -73,7 +73,7 @@ func TestRealLimited(t *testing.T) {
 					}
 				}
 				if heard, _ := r.heard.Load().(string); strings.Contains(heard, "zebra-umbrella-seven") == limited {
-					t.Errorf("AGENTS.md reached the model: %v", !limited)
+					t.Errorf("AGENTS.md reached the model: %v", limited)
 				}
 				if asked, _ := r.does(t, provider.Deny, shell("echo hi > in.txt", false)); mode == provider.Auto && (len(asked) > 0 || r.file("in.txt") != "hi\n") {
 					t.Errorf("it can't work in its copy: %+v", asked)

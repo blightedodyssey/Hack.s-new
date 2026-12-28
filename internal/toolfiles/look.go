@@ -128,6 +128,12 @@ func Above(dir string) []string {
 	return all
 }
 
+// Top is the top folder of the repository that a folder is in, or "".
+func Top(dir string) string {
+	top, _ := repository(filepath.Clean(dir))
+	return top
+}
+
 // Has reports whether a file, or a folder with something in it, has this name in
 // one of those folders.
 func Has(dir, name string) bool {
