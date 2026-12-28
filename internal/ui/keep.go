@@ -105,12 +105,13 @@ func (a *App) keep(p *pane) tea.Cmd {
 		return nil
 	}
 	t := *p.tree
+	sub := p.startsIn()
 	d := a.look(p, "Put "+p.Name+"'s changes into "+textsafe.Line(config.Short(t.Root))+"?")
 	return a.errands.do(func() tea.Msg {
 		m := changesMsg{d: d, p: p, tree: t, cut: cutOffs(t.Root, t.Root, t.Path)}
 		if m.change, m.err = t.Changes(); m.err == nil {
 			m.missing = t.Missing(m.change.Files)
-			m.tools, m.err = toolFiles(m.change, t.Root)
+			m.tools, m.err = toolFiles(m.change, t.Root, sub)
 		}
 		return m
 	})

@@ -99,17 +99,36 @@ func (c Change) without(r repo, paths []string) (Change, error) {
 // Paths returns the names of the files, without the letters.
 func (c Change) Paths() []string { return c.paths() }
 
+func (c Change) at(path string) delta {
+	for _, d := range c.deltas {
+		if d.path == path {
+			return d
+		}
+	}
+	return delta{}
+}
+
+// Version tells what a file is after the change from everything else it can be.
+func (c Change) Version(path string) string {
+	d := c.at(path)
+	return d.new + " " + d.newID
+}
+
+// IsLink reports whether a file is a link after the change. Text is what it leads
+// to then.
+func (c Change) IsLink(path string) bool { return c.at(path).new == link }
+
 // Text returns a file as it is after the change, or nothing if it is not there.
 func (c Change) Text(path string) ([]byte, error) {
-	i := slices.IndexFunc(c.deltas, func(d delta) bool { return d.path == path })
-	if i < 0 || c.deltas[i].new == absent || c.deltas[i].new == ownRepo {
+	d := c.at(path)
+	if d.new == "" || d.new == absent || d.new == ownRepo {
 		return nil, nil
 	}
 	r, err := open(c.root)
 	if err != nil {
 		return nil, err
 	}
-	out, err := r.ask("cat-file", "blob", c.deltas[i].newID)
+	out, err := r.ask("cat-file", "blob", d.newID)
 	return []byte(out), err
 }
 

@@ -56,9 +56,12 @@ func (t Tree) Work() (Work, error) {
 // and also what the other one has taken out of the work of this one. It fits or
 // not, as with Put.
 //
+// allow gets the change as it really goes in, which can be more or less than Work
+// has shown, and with an error of its nothing is written.
+//
 // It is noted last. If the computer stops before that, the files are there and
 // count as this agent's own work.
-func (t Tree) Give(w Work) error {
+func (t Tree) Give(w Work, allow func(Change) error) error {
 	r, err := open(t.Root)
 	if err != nil {
 		return err
@@ -84,6 +87,9 @@ func (t Tree) Give(w Work) error {
 		return err
 	}
 	if c, err = c.without(r, w.stay); err != nil {
+		return err
+	}
+	if err := allow(c); err != nil {
 		return err
 	}
 	if c.like, err = t.like(r, c.From); err != nil {

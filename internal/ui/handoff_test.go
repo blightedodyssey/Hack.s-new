@@ -170,13 +170,13 @@ func TestClosingWhileFilesAreOnTheirWay(t *testing.T) {
 		b.keys("enter")
 		b.shows("Claude's work, 1 file")
 		begun, done := make(chan struct{}), false
-		b.putIn = func(at worktree.Tree, c worktree.Work) error {
+		b.putIn = func(at worktree.Tree, c worktree.Work, allow func(worktree.Change) error) error {
 			close(begun)
 			if wrong != nil {
 				return wrong
 			}
 			defer func() { done = true }()
-			return at.Give(c)
+			return at.Give(c, allow)
 		}
 		b.write("Go on")
 		_, cmd := b.App.Update(press("enter"))
@@ -306,6 +306,123 @@ func TestToolFilesOnTheWayIntoTheFolder(t *testing.T) {
 			}
 			if left := b.news(0); c.want == "own" && left != "A "+set+"|A run.sh" {
 				t.Errorf("still to put there: %q", left)
+			}
+		})
+	}
+}
+
+// It does not matter how a tool gets to a file.
+func TestWhatAToolReadsAndRuns(t *testing.T) {
+	names := func(sub string, c worktree.Change, into string) string {
+		files, err := toolFiles(c, into, sub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(toolNames(files), " ")
+	}
+	const runsTool = `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"python3 tool"}]}]}}`
+	for name, c := range map[string]struct {
+		sub    string
+		there  []string // in both copies: a file and its text, or a link and "> " with where it leads
+		change []string
+		want   string
+	}{
+		"settings behind a link":      {there: []string{".claude", "> cfg", "cfg/settings.json", "{}"}, change: []string{"cfg/settings.json", runsIt, "cfg.txt", "x"}, want: "cfg/settings.json"},
+		"a new file behind a link":    {there: []string{".claude", "> cfg", "cfg/settings.json", "{}"}, change: []string{"cfg/skills/a/SKILL.md", "x"}, want: "cfg/skills/a/SKILL.md"},
+		"the link comes too":          {there: []string{"cfg/settings.json", "{}"}, change: []string{".claude", "> cfg", "cfg/settings.json", runsIt}, want: ".claude cfg/settings.json"},
+		"one that is a link":          {there: []string{".claude/settings.json", "> ../a/b.json", "a/b.json", "{}"}, change: []string{"a/b.json", runsIt, "a/c.json", "{}"}, want: "a/b.json"},
+		"a script that is a link":     {there: []string{".claude/settings.json", runsIt, "run.sh", "> bin/x", "bin/x", "echo"}, change: []string{"bin/x", "echo 2", "bin/y", "echo"}, want: "bin/x"},
+		"a script behind two links":   {there: []string{".claude/settings.json", runsIt, "run.sh", "> one/x", "one", "> two", "two/x", "echo"}, change: []string{"two/x", "echo 2", "two/y", "echo"}, want: "two/x"},
+		"links that go round":         {there: []string{".claude/settings.json", runsIt, "run.sh", "> b", "b", "> run.sh"}, change: []string{"x", "x"}},
+		"a folder that is run":        {there: []string{".claude/settings.json", runsTool, "tool/__main__.py", "1", "tool/data.txt", "1"}, change: []string{"tool/__main__.py", "2", "tool/data.txt", "2"}, want: "tool/__main__.py"},
+		"in the folder it is started": {sub: "sub", there: []string{"sub/.claude/settings.json", runsIt, "sub/run.sh", "echo"}, change: []string{"sub/run.sh", "echo 2", "run.sh", "echo"}, want: "sub/run.sh"},
+		"from a folder above":         {sub: "sub", there: []string{".claude/settings.json", runsIt, "sub/run.sh", "echo"}, change: []string{"sub/run.sh", "echo 2", "own", "x"}, want: "sub/run.sh"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := copies(t, 160, 50, 2)
+			from, to := b.panes[0].tree, b.panes[1].tree
+			put := func(at string, files []string) {
+				for i := 0; i < len(files); i += 2 {
+					file := filepath.Join(at, files[i])
+					err := os.MkdirAll(filepath.Dir(file), 0o755)
+					if link, ok := strings.CutPrefix(files[i+1], "> "); ok && err == nil {
+						err = os.Symlink(link, file)
+					} else if err == nil {
+						err = os.WriteFile(file, []byte(files[i+1]), 0o644)
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			put(from.Path, c.there)
+			first, err := from.Work()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := to.Give(first, func(worktree.Change) error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+			put(from.Path, c.change)
+			w, err := from.Work()
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := ""
+			if err := to.Give(w, func(x worktree.Change) error { got = names(c.sub, x, to.Path); return nil }); err != nil {
+				t.Fatal(err)
+			}
+			if got != c.want {
+				t.Errorf("found %q, not %q", got, c.want)
+			}
+		})
+	}
+}
+
+// What goes in is decided when the message is sent. If that is not what the
+// person has seen, the message comes back and they are asked.
+func TestToolFilesThatNobodySaw(t *testing.T) {
+	const set = ".claude/settings.json"
+	for name, key := range map[string]string{"left out": "1", "with a yes": "2"} {
+		t.Run(name, func(t *testing.T) {
+			b := copies(t, 160, 50, 2)
+			from, to := b.panes[0], b.panes[1]
+			for _, p := range []*pane{from, to} {
+				if err := os.Mkdir(filepath.Join(p.tree.Path, ".claude"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			b.put(from.tree.Path, set, runsIt)
+			b.put(from.tree.Path, "own", "x\n")
+			b.hand(0, "1")
+			b.later(answer.Pause)
+			b.keys("2", "enter")
+			b.write("go on")
+			b.keys("enter")
+			has := func() bool { _, err := os.Stat(filepath.Join(to.tree.Path, set)); return err == nil }
+			if !has() {
+				t.Fatal("it did not get what the person said yes to")
+			}
+			b.event(1, provider.TurnEnded{})
+			if err := os.Remove(filepath.Join(from.tree.Path, set)); err != nil {
+				t.Fatal(err)
+			}
+			b.put(from.tree.Path, "own", "y\n")
+			b.hand(0, "1")
+			b.write("again")
+			b.keys("enter")
+			b.shows("Claude's work changes what a tool runs", set, "goes away")
+			if strings.HasSuffix(b.agent(1).told(), "again") {
+				t.Error("the message was sent")
+			}
+			b.later(answer.Pause)
+			b.keys(key, "enter")
+			b.keys("enter")
+			if !strings.HasSuffix(b.agent(1).told(), "again") {
+				t.Errorf("it was told %q", b.agent(1).told())
+			}
+			if has() != (key == "1") {
+				t.Errorf("the settings are there: %v", has())
 			}
 		})
 	}

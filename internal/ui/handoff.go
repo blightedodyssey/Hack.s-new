@@ -3,6 +3,8 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -22,7 +24,9 @@ type gift struct {
 	coming     bool   // git still collects it
 	ask, reply string // what it was asked, and what it said last
 	change     worktree.Work
-	left       []string // files that the person left out
+	left       []string          // files that the person left out
+	yes        map[string]string // those that set up a tool and may go in, with the version that the person saw
+	sub        string            // where in a copy the tools are started, see startsIn
 }
 
 type giftMsg struct {
@@ -77,7 +81,7 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 	if a.moving() {
 		return nil
 	}
-	g := gift{from: a.index(from), name: from.Name}
+	g := gift{from: a.index(from), name: from.Name, sub: from.startsIn()}
 	if !from.cli {
 		g.ask, g.reply = from.lastRequest(), from.lastReply()
 	}
@@ -86,9 +90,14 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 		t := *from.tree
 		src = &t
 	}
+	// Without a copy it may get one until the files go in. Until then they are
+	// looked at as if they came into the project.
 	into := ""
-	if to.tree != nil {
+	switch {
+	case to.tree != nil:
 		into = to.tree.Path
+	case src != nil:
+		into = src.Root
 	}
 	m, collecting := giftMsg{to: to}, "Collecting "+from.Name+"'s work…"
 	a.setAll(false)
@@ -111,10 +120,8 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 			return m
 		}
 		m.gift = g
-		if into != "" {
-			if m.tools, m.err = toolFiles(g.change.Change, into); m.err != nil || len(m.tools) > 0 {
-				return m
-			}
+		if m.tools, m.err = toolFiles(g.change.Change, into, g.sub); m.err != nil || len(m.tools) > 0 {
+			return m
 		}
 		return place(m)
 	})
@@ -138,7 +145,10 @@ func (a *App) wrap(to *pane, f func(place func(giftMsg) giftMsg) tea.Msg) tea.Cm
 				g.label += ", " + plural(len(g.change.Files), "file")
 			}
 			if cli {
-				if m.placed, m.why, m.err = g.place(dst, a.putIn); m.err == nil {
+				m.placed, m.why, m.err = g.place(dst, a.putIn)
+				if u, ok := errors.AsType[unasked](m.err); ok {
+					m.tools, m.err = u.files, nil
+				} else if m.err == nil {
 					m.text = g.words(m.placed)
 				}
 			}
@@ -162,13 +172,23 @@ func (a *App) askTools(m giftMsg) tea.Cmd {
 			stop()
 			return nil
 		}
+		if all {
+			yes := maps.Clone(g.yes)
+			if yes == nil {
+				yes = map[string]string{}
+			}
+			for _, f := range m.tools {
+				yes[f.name] = f.version
+			}
+			m.gift.yes = yes
+		}
 		m.tools = nil
 		return a.wrap(to, func(place func(giftMsg) giftMsg) tea.Msg {
 			if !all {
 				if m.gift.change, m.err = g.change.Without(names); m.err != nil {
 					return m
 				}
-				m.gift.left = names
+				m.gift.left = append(slices.Clone(g.left), names...)
 			}
 			return place(m)
 		})
@@ -208,19 +228,36 @@ func these(n int) string {
 // place puts the files into another agent's copy. When they are not there
 // afterwards it says why. An error means that only some of them are, so the
 // other agent must not go on.
-func (g *gift) place(to *worktree.Tree, give func(worktree.Tree, worktree.Work) error) (placed bool, why string, err error) {
+func (g *gift) place(to *worktree.Tree, give func(worktree.Tree, worktree.Work, func(worktree.Change) error) error) (placed bool, why string, err error) {
 	switch {
 	case g.change.Empty():
 		return false, "", nil
 	case to == nil:
 		return false, "it has no copy to put them into now", nil
 	}
-	return g.came(give(*to, g.change))
+	return g.came(give(*to, g.change, func(c worktree.Change) error { return g.asked(c, to.Path) }))
+}
+
+// asked gives an error when files that set up a tool would come into this folder
+// without a yes to just that version of them.
+func (g *gift) asked(c worktree.Change, into string) error {
+	files, err := toolFiles(c, into, g.sub)
+	if err != nil {
+		return err
+	}
+	files = slices.DeleteFunc(files, func(f toolFile) bool { return g.yes[f.name] == f.version })
+	if len(files) > 0 {
+		return unasked{files}
+	}
+	return nil
 }
 
 func (g *gift) came(err error) (placed bool, why string, _ error) {
 	if err == nil {
 		return true, "", nil
+	}
+	if _, ok := errors.AsType[unasked](err); ok {
+		return false, "", err
 	}
 	if _, ok := errors.AsType[*worktree.Conflict](err); ok {
 		return false, "they don't fit the files there", nil

@@ -17,7 +17,8 @@ type lastMsg struct {
 	p     *pane
 	trees []worktree.Tree // all copies as they were then, first the one of p
 	last  worktree.Last
-	cut   string // see cutOffs
+	tools []toolFile // what comes back and sets up a tool
+	cut   string     // see cutOffs
 	err   error
 }
 
@@ -80,9 +81,13 @@ func (a *App) undo(p *pane) tea.Cmd {
 			trees = append(trees, **s.tree)
 		}
 	}
+	sub := p.startsIn()
 	return a.errands.do(func() tea.Msg {
-		l, err := trees[0].Last(trees[1:]...)
-		return lastMsg{d, p, trees, l, cutOffs(trees[0].Root, trees[0].Root), err}
+		m := lastMsg{d: d, p: p, trees: trees, cut: cutOffs(trees[0].Root, trees[0].Root)}
+		if m.last, m.err = trees[0].Last(trees[1:]...); m.err == nil {
+			m.tools, m.err = toolFiles(m.last.Change, trees[0].Root, sub)
+		}
+		return m
 	})
 }
 
@@ -119,7 +124,7 @@ func (a *App) onLast(m lastMsg) {
 		notes = append(notes, and(too)+"'s work has some of these changes too. They count as new there after this.")
 	}
 	a.found(m.d, dialog{
-		body: a.listed(listing{cut: m.cut, files: m.last.Files, notes: notes, color: color, patch: m.last.Patch, path: m.trees[0].Root}),
+		body: a.listed(listing{cut: m.cut, files: m.last.Files, tools: m.tools, notes: notes, color: color, patch: m.last.Patch, path: m.trees[0].Root}),
 		items: []choice{
 			{label: "Not now"},
 			{label: "Change " + plural(len(m.last.Files), "file") + " back", about: "What you changed since then stays. " + orNothing, value: "yes", read: true},

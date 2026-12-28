@@ -62,7 +62,7 @@ type App struct {
 	oldText bool             // that text is from before the session was opened again
 	clock   func() time.Time // for what tests have to set
 	after   func(time.Duration, func() tea.Msg) tea.Cmd
-	putIn   func(worktree.Tree, worktree.Work) error
+	putIn   func(worktree.Tree, worktree.Work, func(worktree.Change) error) error
 	ctrlC   time.Time
 	dialog  *dialog
 	flashed time.Time

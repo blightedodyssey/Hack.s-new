@@ -825,7 +825,10 @@ func (m notGivenMsg) said() string {
 
 func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 	p := m.p
-	if m.err != nil {
+	ask, ok := errors.AsType[unasked](m.err)
+	if ok {
+		p.say("Your message waits, because " + m.m.gift.name + "'s work has files that set up a tool. You decide about these first.")
+	} else if m.err != nil {
 		p.fail(m.said())
 		a.tell(p, true, "needs you", "It did not get your message")
 	} else {
@@ -843,6 +846,9 @@ func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 		}
 	}
 	a.save()
+	if ok && p.gift != nil && p.gift == m.m.gift {
+		return tea.Batch(a.count(p), a.askTools(giftMsg{to: p, wait: p.gift, gift: *p.gift, tools: ask.files}))
+	}
 	return a.count(p)
 }
 

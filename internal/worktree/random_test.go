@@ -418,7 +418,7 @@ func (p *player) move(m string) (wrong string, look bool) {
 }
 
 func (p *player) receive(i int, w Work) (wrong string) {
-	err := p.trees[i].Give(w)
+	err := p.trees[i].Give(w, all)
 	if _, ok := errors.AsType[*Conflict](err); err != nil && !ok {
 		return "error: give: " + err.Error()
 	}

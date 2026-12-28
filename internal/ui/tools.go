@@ -1,8 +1,11 @@
 package ui
 
 import (
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
@@ -14,50 +17,214 @@ import (
 // names. Tools read these by themselves. So they are no usual part of an agent's
 // work, and the person decides about them alone.
 type toolFile struct {
-	name string
-	says []string // what it makes a tool do
+	name    string
+	says    []string // what it makes a tool do
+	version string   // of the file, see worktree.Change
 }
 
-// toolFiles finds them in a change that goes into a folder.
-func toolFiles(c worktree.Change, into string) ([]toolFile, error) {
+// goal is a folder that a change goes into, as it is with the change.
+type goal struct {
+	change worktree.Change
+	in     map[string]bool // the paths of the change
+	dir    string
+	sub    string // the folder in it that the tools are started in, or nothing
+}
+
+// toolFiles finds them in a change that goes into a folder. sub is the folder in
+// there that the tools are started in.
+func toolFiles(c worktree.Change, dir, sub string) ([]toolFile, error) {
 	paths := c.Paths()
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	named := toolfiles.Named(paths)
-	says, scripts := map[string][]string{}, map[string]bool{}
-	for _, name := range named {
-		text, err := c.Text(name)
+	g := goal{c, map[string]bool{}, dir, sub}
+	for _, p := range paths {
+		g.in[p] = true
+	}
+	known, err := g.known()
+	if err != nil {
+		return nil, err
+	}
+	// A tool follows links, so a file counts by each name that leads to it.
+	as, runs := map[string]string{}, map[string]bool{}
+	for _, name := range known {
+		for _, at := range g.places(name) {
+			if as[at] == "" {
+				as[at] = name
+			}
+		}
+	}
+	list := map[string]toolFile{}
+	setting := func(p, name string) error {
+		text, err := c.Text(p)
 		if err != nil {
-			return nil, err
+			return err
 		}
+		f := toolFile{p, toolfiles.Says(name, text), c.Version(p)}
 		if text == nil {
-			says[name] = []string{"goes away"}
-			continue
+			f.says = []string{"goes away"}
 		}
-		says[name] = toolfiles.Says(name, text)
-		for _, s := range toolfiles.Scripts(name, text) {
-			scripts[path.Clean(s)] = true
+		if p != name {
+			f.says = append([]string{"a tool reads this as " + name}, f.says...)
+		}
+		list[p] = f
+		g.scripts(name, text, runs)
+		return nil
+	}
+	for _, p := range paths {
+		if name := under(as, p); name != "" {
+			if err := setting(p, name); err != nil {
+				return nil, err
+			}
 		}
 	}
 	// A script can change while the file that names it stays as it is.
-	there, err := toolfiles.Look(into)
+	for _, name := range known {
+		at, file := g.places(name), filepath.Join(dir, name)
+		if fi, err := os.Stat(file); err != nil || !fi.Mode().IsRegular() || g.in[at[len(at)-1]] {
+			continue
+		}
+		text, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		g.scripts(name, text, runs)
+	}
+	var out []toolFile
+	for _, p := range paths {
+		f, ok := list[p]
+		if !ok && (runs[p] || runs[path.Dir(p)] && startsFolder(path.Base(p))) {
+			f, ok = toolFile{p, []string{"a tool runs this"}, c.Version(p)}, true
+		}
+		if ok {
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
+// known are the names of all files and folders that set up a tool, those that are
+// there and those that come.
+func (g goal) known() ([]string, error) {
+	list := toolfiles.Named(g.change.Paths())
+	add := func(name string) {
+		if name = path.Clean(name); !slices.Contains(list, name) && len(toolfiles.Named([]string{name})) > 0 {
+			list = append(list, name)
+		}
+	}
+	there, err := toolfiles.Look(filepath.Join(g.dir, g.sub))
 	if err != nil {
 		return nil, err
 	}
 	for _, f := range there {
-		scripts[f.Name] = true
-	}
-	var list []toolFile
-	for _, name := range paths {
-		switch {
-		case slices.Contains(named, name):
-			list = append(list, toolFile{name, says[name]})
-		case scripts[name]:
-			list = append(list, toolFile{name, []string{"a tool runs this"}})
+		if p := path.Join(g.sub, f.Name); !strings.HasPrefix(p, "../") {
+			add(p)
 		}
 	}
-	return list, nil
+	// What is new in a folder can only be known by the folder.
+	for at := g.sub; ; at = path.Dir(at) {
+		in, _ := os.ReadDir(filepath.Join(g.dir, at)) // it may only come with the change
+		for _, e := range in {
+			add(path.Join(at, e.Name()))
+		}
+		if at == "" || at == "." {
+			return list, nil
+		}
+	}
+}
+
+// under returns the name of what a path is, or is in, by the places of these.
+func under(as map[string]string, p string) string {
+	for at := p; at != "."; at = path.Dir(at) {
+		if name := as[at]; name != "" {
+			return name + p[len(at):]
+		}
+	}
+	return ""
+}
+
+// scripts adds the places of all that a file makes a tool run.
+func (g goal) scripts(name string, text []byte, runs map[string]bool) {
+	all := toolfiles.Scripts(name, text)
+	if g.sub != "" {
+		// A tool that is started in a folder also runs there what a file above says.
+		all = append(all, toolfiles.Scripts(path.Join(g.sub, name), text)...)
+	}
+	for _, s := range all {
+		for _, at := range g.places(s) {
+			runs[at] = true
+		}
+	}
+}
+
+// startsFolder reports whether a program that is given a folder starts this file
+// in it.
+func startsFolder(name string) bool {
+	switch strings.TrimSuffix(name, path.Ext(name)) {
+	case "__main__", "index", "main", "package", "Makefile", "makefile", "GNUmakefile":
+		return true
+	}
+	return path.Ext(name) == ".go"
+}
+
+// places returns the links on the way to a file, and as the last one where it
+// really is.
+func (g goal) places(name string) (list []string) {
+	at, rest := "", strings.Split(name, "/")
+	for steps := 0; len(rest) > 0 && steps < 1000; steps++ { // links can go round
+		at, rest = path.Join(at, rest[0]), rest[1:]
+		if at == "." {
+			at = ""
+		}
+		to, ok := g.link(at)
+		if !ok {
+			continue
+		}
+		list = append(list, at)
+		if at = path.Dir(at); filepath.IsAbs(to) {
+			rel, err := filepath.Rel(g.dir, to)
+			if err != nil {
+				return list
+			}
+			at, to = "", rel
+		}
+		rest = append(strings.Split(filepath.ToSlash(to), "/"), rest...)
+	}
+	return append(list, at)
+}
+
+func (g goal) link(p string) (to string, ok bool) {
+	switch {
+	case p == "" || p == ".." || strings.HasPrefix(p, "../"):
+		return "", false // what lies outside is in no change
+	case !g.in[p]:
+		to, err := os.Readlink(filepath.Join(g.dir, p))
+		return to, err == nil
+	case !g.change.IsLink(p):
+		return "", false
+	}
+	text, err := g.change.Text(p)
+	return string(text), err == nil
+}
+
+// startsIn is the folder of a copy that the tools are started in, or nothing for
+// its top folder.
+func (p *pane) startsIn() string {
+	if p.tree == nil {
+		return ""
+	}
+	sub, err := filepath.Rel(p.tree.Path, p.dir)
+	if err != nil || sub == "." || strings.HasPrefix(sub, "..") {
+		return ""
+	}
+	return filepath.ToSlash(sub)
+}
+
+// unasked says that nobody has said yes to these files yet.
+type unasked struct{ files []toolFile }
+
+func (unasked) Error() string {
+	return "it has files that set up a tool, and you decide about these first"
 }
 
 func toolNames(files []toolFile) (list []string) {

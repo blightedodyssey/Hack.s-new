@@ -19,7 +19,7 @@ func workOf(t *testing.T, tr Tree) Work {
 
 func give(t *testing.T, to, from Tree) {
 	t.Helper()
-	if err := to.Give(workOf(t, from)); err != nil {
+	if err := to.Give(workOf(t, from), all); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -225,7 +225,7 @@ func TestGiveAndTakeBack(t *testing.T) {
 		root, a, b := setUp(t)
 		was := run(t, root, "rev-parse", b.hadRef())
 		put(t, a.Path, "junk.txt", "better\n")
-		if err := b.Give(workOf(t, a)); err == nil || exists(b.Path, "junk.txt") {
+		if err := b.Give(workOf(t, a), all); err == nil || exists(b.Path, "junk.txt") {
 			t.Errorf("%v", err)
 		}
 		if now := run(t, root, "rev-parse", b.hadRef()); now != was {
@@ -314,7 +314,7 @@ func TestGiveAndTakeBack(t *testing.T) {
 		a, b := create(t, root, "a"), create(t, root, "b")
 		put(t, a.Path, "junk.txt", "junk\n")
 		put(t, root, ".git/"+b.hadRef()+".lock", "") // of a git that was killed
-		err := b.Give(workOf(t, a))
+		err := b.Give(workOf(t, a), all)
 		if _, ok := errors.AsType[Halfway](err); !ok || !exists(b.Path, "junk.txt") {
 			t.Errorf("the files are there: %v, and it says %v", exists(b.Path, "junk.txt"), err)
 		}
@@ -419,7 +419,7 @@ func TestGiveAndTakeBack(t *testing.T) {
 		root, a, b := setUp(t)
 		was := run(t, root, "rev-parse", b.hadRef())
 		put(t, a.Path, "code.txt", "1\nMISTAKE\n3\n4\n5\nbetter\n7\n8\n9\n")
-		if err := b.Give(workOf(t, a)); err == nil || get(t, b.Path, "code.txt") != second {
+		if err := b.Give(workOf(t, a), all); err == nil || get(t, b.Path, "code.txt") != second {
 			t.Errorf("%v", err)
 		}
 		if now := run(t, root, "rev-parse", b.hadRef()); now != was {
@@ -785,7 +785,7 @@ func TestGiveAmongOthers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := a.Give(w); err != nil {
+		if err := a.Give(w, all); err != nil {
 			t.Fatal(err)
 		}
 		if c := changes(t, a); list(c.Files) != "A review|M x" {
