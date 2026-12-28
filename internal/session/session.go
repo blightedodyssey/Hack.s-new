@@ -371,29 +371,76 @@ func Tidy() {
 
 func trustPath() string { return filepath.Join(config.DataDir(), "trusted.json") }
 
-func trusted() map[string]time.Time {
-	var m map[string]time.Time
+// Trust is what the person said about a folder.
+type Trust struct {
+	At time.Time `json:"at"`
+	// Limited is a yes to the agents, but not to what the project's own files
+	// make their tools run.
+	Limited bool `json:"limited,omitempty"`
+	// Files are the files that set up the tools, as the person agreed to them:
+	// for each name the hashes of all that it held. An earlier one still counts,
+	// because branches differ and an agent's copy can be behind.
+	Files map[string][]string `json:"files,omitempty"`
+}
+
+// UnmarshalJSON also takes what was saved before there was more than a time.
+// Nobody saw then what the files do, so none of them is agreed to.
+func (t *Trust) UnmarshalJSON(b []byte) error {
+	type plain Trust
+	if len(b) > 0 && b[0] == '"' {
+		return json.Unmarshal(b, &t.At)
+	}
+	return json.Unmarshal(b, (*plain)(t))
+}
+
+// Agreed reports whether the person has seen a file as it is now.
+func (t Trust) Agreed(name, hash string) bool { return slices.Contains(t.Files[name], hash) }
+
+// Agree adds a file to those the person agreed to. It changes nothing that an
+// earlier copy of this Trust refers to.
+func (t *Trust) Agree(name, hash string) {
+	if t.Agreed(name, hash) {
+		return
+	}
+	t.Files = maps.Clone(t.Files)
+	if t.Files == nil {
+		t.Files = map[string][]string{}
+	}
+	t.Files[name] = append(slices.Clone(t.Files[name]), hash)
+}
+
+func trusted() map[string]Trust {
+	var m map[string]Trust
 	b, err := os.ReadFile(trustPath())
 	if err == nil {
 		err = json.Unmarshal(b, &m)
 	}
 	if err != nil || m == nil { // also when the file holds null
-		return map[string]time.Time{}
+		return map[string]Trust{}
 	}
 	return m
 }
 
-// Trusted reports whether the person said they trust this exact folder.
-func Trusted(dir string) bool {
-	_, ok := trusted()[dir]
-	return ok
+// Trusted returns what the person said about this exact folder, and whether
+// they said yes to it at all.
+func Trusted(dir string) (Trust, bool) {
+	t, ok := trusted()[dir]
+	return t, ok
 }
 
-// Trust remembers that the person trusts a folder.
-func Trust(dir string) error {
+// Remember keeps what the person said about a folder. Files that another window
+// has added meanwhile stay, unless the answer has changed.
+func Remember(dir string, t Trust) error {
 	return config.Locked(func() error {
 		m := trusted()
-		m[dir] = time.Now()
+		if was := m[dir]; was.Limited == t.Limited {
+			for name, all := range was.Files {
+				for _, hash := range all {
+					t.Agree(name, hash)
+				}
+			}
+		}
+		m[dir] = t
 		b, err := json.MarshalIndent(m, "", "  ")
 		if err != nil {
 			return err

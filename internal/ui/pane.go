@@ -171,6 +171,9 @@ func (a *App) start(p *pane) tea.Cmd {
 		p.state = missing
 		return nil
 	}
+	if !a.mayStart(p) {
+		return nil
+	}
 	shared := a.shared(p)
 	if p.cli {
 		return a.startCLI(p, shared)
@@ -179,7 +182,7 @@ func (a *App) start(p *pane) tea.Cmd {
 	p.wasReady = false
 	o := provider.Options{
 		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
-		Servers: shared,
+		Servers: shared, Limited: a.trust.Limited,
 	}
 	gen, begin, c := p.gen, p.Start, &coming{}
 	p.coming = c
@@ -246,7 +249,7 @@ func (a *App) startCLI(p *pane, shared []mcp.Server) tea.Cmd {
 	if p.newID && !p.used {
 		p.id = "" // nothing was ever said in it
 	}
-	c := agents.CLI{Resume: p.id, Model: p.want, Mode: p.mode, Used: p.used, Servers: shared}
+	c := agents.CLI{Resume: p.id, Model: p.want, Mode: p.mode, Used: p.used, Servers: shared, Dir: p.dir, Limited: a.trust.Limited}
 	p.newID = false
 	if p.id == "" && p.NewID != nil {
 		p.id, p.newID = p.NewID(), true
@@ -740,9 +743,24 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 	p.scroll = 0
 	p.begin()
 	a.save()
+	return a.deliver(p, m)
+}
+
+// deliver brings the prompt to the agent, unless the settings of its tools have
+// changed. Then the person decides first.
+func (a *App) deliver(p *pane, m message) tea.Cmd {
 	s, g := p.sess, m.gift
+	now := &giving{}
+	p.giving = now
+	unseen := a.unseen(p, m, now)
 	if g == nil {
 		return func() tea.Msg {
+			if msg := unseen(); msg != nil {
+				return msg
+			}
+			if !now.finish() {
+				return notGivenMsg{p, now, m, false, nil}
+			}
 			if err := s.Send(m.text, ""); err != nil {
 				return noteMsg{p, "This was not sent: " + err.Error(), true}
 			}
@@ -754,11 +772,12 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 		t := *p.tree
 		to = &t
 	}
-	now := &giving{}
-	p.giving = now
 	return a.bring(p, to, func() tea.Msg {
 		if now.stopped() {
 			return notGivenMsg{p, now, m, false, nil}
+		}
+		if msg := unseen(); msg != nil {
+			return msg
 		}
 		placed, why, err := g.place(to, a.putIn)
 		if err != nil || !now.finish() {
@@ -834,6 +853,12 @@ func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 	if m.placed {
 		p.say(m.m.gift.name + "'s files are in " + p.Name + "'s copy already.")
 	}
+	return a.takeBack(m)
+}
+
+// takeBack puts such a message back into the prompt.
+func (a *App) takeBack(m notGivenMsg) tea.Cmd {
+	p := m.p
 	p.queue = append([]message{m.m}, p.queue...)
 	a.unqueue(p)
 	if p.giving == m.now {

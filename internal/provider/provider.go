@@ -260,6 +260,9 @@ type Options struct {
 	// Servers are the shared MCP servers that are on in this project. The
 	// tool runs them and asks before it uses them.
 	Servers []mcp.Server
+	// Limited keeps the tool from everything that the project's own files set
+	// up. Otherwise the person has seen it and agreed to it.
+	Limited bool
 }
 
 // outer describes the terminal Potluck itself runs in. A tile is another one.

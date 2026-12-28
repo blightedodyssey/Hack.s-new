@@ -256,6 +256,9 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		cmd := exec.Command(p.command, p.Login...)
 		// The browser that a sign-in opens is the person's.
 		cmd.Dir, cmd.Env = p.dir, procs.Unmarked(a.env)
+		if home, err := os.UserHomeDir(); a.trust.Limited && err == nil {
+			cmd.Dir = home // the project's settings would count here too
+		}
 		stop := a.stop(p)
 		gen := p.gen
 		// While the tool has the terminal, and when that is over, nobody says

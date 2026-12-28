@@ -532,12 +532,12 @@ func TestPermissionsNeverHides(t *testing.T) {
 }
 
 func TestCLIArgs(t *testing.T) {
-	want := `resume --ask-for-approval on-request --sandbox read-only -c approvals_reviewer="user" --model m abc`
-	if a := strings.Join(CLIArgs("abc", "m", provider.Ask, nil), " "); a != want {
+	want := `resume --ask-for-approval on-request --sandbox read-only -c approvals_reviewer="user" --model m -c projects={"/a \"b\""={trust_level="untrusted"}} abc`
+	if a := strings.Join(CLIArgs("abc", "m", provider.Ask, nil, `/a "b"`, true), " "); a != want {
 		t.Error(a)
 	}
-	want = `--ask-for-approval on-request --sandbox workspace-write -c approvals_reviewer="auto_review" -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[]`
-	if a := strings.Join(CLIArgs("", "", provider.Auto, nil), " "); a != want {
+	want = `--ask-for-approval on-request --sandbox workspace-write -c approvals_reviewer="auto_review" -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[] -c projects={"/a"={trust_level="trusted"}}`
+	if a := strings.Join(CLIArgs("", "", provider.Auto, nil, "/a", false), " "); a != want {
 		t.Error(a)
 	}
 }

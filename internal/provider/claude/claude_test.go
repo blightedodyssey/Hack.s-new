@@ -357,10 +357,10 @@ func drained(s provider.Session) chan struct{} {
 }
 
 func TestCLIArgs(t *testing.T) {
-	if a := strings.Join(CLIArgs("abc", "opus", provider.Ask, nil), " "); a != `--permission-mode default --model opus --settings={"useAutoModeDuringPlan":false} --resume abc` {
+	if a := strings.Join(CLIArgs("abc", "opus", provider.Ask, nil, true), " "); a != `--permission-mode default --model opus --settings={"useAutoModeDuringPlan":false} --setting-sources=user --resume abc` {
 		t.Error(a)
 	}
-	if a := strings.Join(CLIArgs("", "", provider.Auto, nil), " "); a != "--permission-mode auto" {
+	if a := strings.Join(CLIArgs("", "", provider.Auto, nil, false), " "); a != "--permission-mode auto" {
 		t.Error(a)
 	}
 }

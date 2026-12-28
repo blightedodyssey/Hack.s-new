@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -436,7 +437,7 @@ func TestTrustAtOnce(t *testing.T) {
 	// Another window has read the list, and has not written it yet.
 	err := config.Locked(func() error {
 		wg.Go(func() {
-			if err := Trust("/here"); err != nil {
+			if err := Remember("/here", Trust{}); err != nil {
 				t.Error(err)
 			}
 		})
@@ -444,7 +445,7 @@ func TestTrustAtOnce(t *testing.T) {
 		return os.WriteFile(trustPath(), []byte(`{"/there":"2026-01-02T15:04:05Z"}`), 0o600)
 	})
 	wg.Wait()
-	if err != nil || !Trusted("/here") || !Trusted("/there") {
+	if err != nil || !yes("/here") || !yes("/there") {
 		t.Errorf("one of the two is lost: %v %v", trusted(), err)
 	}
 	if err := os.Remove(trustPath()); err != nil {
@@ -454,7 +455,7 @@ func TestTrustAtOnce(t *testing.T) {
 	for i := range windows {
 		wg.Go(func() {
 			for n := range times {
-				if err := Trust(fmt.Sprint("/", i, "/", n)); err != nil {
+				if err := Remember(fmt.Sprint("/", i, "/", n), Trust{}); err != nil {
 					t.Error(err)
 				}
 			}
@@ -466,23 +467,57 @@ func TestTrustAtOnce(t *testing.T) {
 	}
 }
 
-func TestTrust(t *testing.T) {
+func yes(dir string) bool { _, ok := Trusted(dir); return ok }
+
+// A yes covers the files as the person saw them, and what two windows agreed to.
+func TestTrustCoversFiles(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	if Trusted("/a") {
-		t.Error("trusted before asking")
-	}
-	if err := Trust("/a"); err != nil {
+	if err := config.WriteFile(trustPath(), []byte(`{"/a":"2026-01-02T15:04:05Z"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if !Trusted("/a") || Trusted("/a/b") || Trusted("/") {
+	old, ok := Trusted("/a")
+	if !ok || old.At.Year() != 2026 || old.Limited || old.Agreed("x", "1") {
+		t.Errorf("an answer from before is read as %+v, %v", old, ok)
+	}
+	one, two := old, old
+	one.Agree("x", "1")
+	two.Agree("x", "2")
+	two.Agree("x", "2")
+	if err := errors.Join(Remember("/a", one), Remember("/a", two)); err != nil {
+		t.Fatal(err)
+	}
+	now, _ := Trusted("/a")
+	if !now.Agreed("x", "1") || !now.Agreed("x", "2") || now.Agreed("x", "3") || now.Agreed("y", "1") || len(now.Files["x"]) != 2 {
+		t.Errorf("%+v", now)
+	}
+	if one.Agreed("x", "2") || old.Files != nil {
+		t.Error("an earlier copy changed too")
+	}
+	if err := Remember("/a", Trust{Limited: true}); err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := Trusted("/a"); !now.Limited || len(now.Files) != 0 {
+		t.Errorf("after the other answer: %+v", now)
+	}
+}
+
+func TestTrust(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	if yes("/a") {
+		t.Error("trusted before asking")
+	}
+	if err := Remember("/a", Trust{}); err != nil {
+		t.Fatal(err)
+	}
+	if !yes("/a") || yes("/a/b") || yes("/") {
 		t.Error("trust must cover exactly the folder that was asked about")
 	}
 	for _, text := range []string{"garbage", "null", "", `{"/a": 5}`} {
 		_ = os.WriteFile(trustPath(), []byte(text), 0o600)
-		if Trusted("/a") {
+		if yes("/a") {
 			t.Errorf("a file with %q must not grant trust", text)
 		}
-		if err := Trust("/b"); err != nil || !Trusted("/b") {
+		if err := Remember("/b", Trust{}); err != nil || !yes("/b") {
 			t.Errorf("a file with %q is in the way: %v", text, err)
 		}
 	}

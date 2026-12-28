@@ -78,14 +78,26 @@ func Args(o provider.Options, id string) []string {
 	// The mode can change while it runs, and these settings can't.
 	a = append(a, settings(true, o.Servers)...)
 	a = append(a, servers(o.Servers)...)
+	a = append(a, limits(o.Limited)...)
 	if o.Resume != "" {
 		return append(a, "--resume", o.Resume)
 	}
 	return append(a, "--session-id", id)
 }
 
+// limits leaves out all that belongs to the project: its settings with their
+// hooks and addresses, its servers, also those of the folders above, its skills
+// and helpers. Its CLAUDE.md is left out with them. Claude Code has no option
+// that lets only that in.
+func limits(on bool) []string {
+	if !on {
+		return nil
+	}
+	return []string{"--setting-sources=user"}
+}
+
 // CLIArgs are the arguments for Claude Code's own screen.
-func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server) []string {
+func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server, limited bool) []string {
 	a := []string{"--permission-mode", "default"}
 	if m == provider.Auto {
 		a[1] = "auto"
@@ -95,6 +107,7 @@ func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server) []strin
 	}
 	a = append(a, settings(m != provider.Auto, shared)...)
 	a = append(a, servers(shared)...)
+	a = append(a, limits(limited)...)
 	if resume != "" {
 		a = append(a, "--resume", resume)
 	}
