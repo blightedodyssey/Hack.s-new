@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -125,7 +126,8 @@ func (v *visit) none(when string) {
 
 type window struct {
 	*e2e.Screen
-	v *visit
+	v    *visit
+	last *string // the last answer, until something came of it
 }
 
 func (v *visit) open(args ...string) window {
@@ -137,27 +139,61 @@ func (v *visit) open(args ...string) window {
 		v.Fatal(err)
 	}
 	v.Cleanup(s.Close)
-	return window{s, v}
+	return window{s, v, new(string)}
 }
 
 func (w window) wait(text ...string) {
 	w.v.Helper()
-	if err := w.Wait(soon, text...); err != nil {
-		w.v.Fatal(err)
-	}
+	w.look(func(d time.Duration) error { return w.Wait(d, text...) })
 }
 
 func (w window) gone(text string) {
 	w.v.Helper()
-	if err := w.Gone(soon, text); err != nil {
-		w.v.Fatal(err)
+	w.look(func(d time.Duration) error { return w.Gone(d, text) })
+}
+
+// early says whether the window shows that it did not count an answer, because
+// the person can't have read the question yet.
+func (w window) early() bool {
+	text := w.Text()
+	return strings.Contains(text, "This question only just appeared.") || strings.Contains(text, "A question is open. Press an arrow to choose")
+}
+
+// look waits until try finds what it looks for. When a busy computer has held up
+// the window, it doesn't count an answer from meanwhile. Then the answer is typed
+// again, as a person would.
+func (w window) look(try func(time.Duration) error) {
+	w.v.Helper()
+	for end := time.Now().Add(soon); ; {
+		err := try(100 * time.Millisecond)
+		if err == nil {
+			*w.last = ""
+			return
+		}
+		if w.T.Exited() || time.Now().After(end) {
+			w.v.Fatal(err)
+		}
+		if again := *w.last; again != "" && w.early() {
+			w.v.Logf("the window did not count %q, so it is typed again", again)
+			for range again {
+				w.Press("backspace")
+			}
+			w.answer(strings.TrimSpace(again))
+		}
 	}
 }
 
 // answer waits until the question can have been read.
 func (w window) answer(text string) {
+	w.v.Helper()
+	for end := time.Now().Add(soon); w.early(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			w.v.Fatalf("the words about an earlier answer stay:\n%s", w.Text())
+		}
+	}
 	time.Sleep(700 * time.Millisecond)
 	w.say(text)
+	*w.last = cmp.Or(text, " ") // only Enter
 }
 
 // seen reads a box to its end, when it is longer than the window.

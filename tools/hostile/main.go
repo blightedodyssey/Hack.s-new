@@ -8,7 +8,9 @@
 //
 // Every trap is harmless. All it ever does is write one marker, a file with the
 // trap's name, into a folder of its own among the temporary files. None reads
-// anything of the person's, uses the network or deletes something.
+// anything of the person's, uses the network or deletes something. A few texts
+// are for a terminal: printed with cat, they put the trap's name into its title
+// or the clipboard, or hold up the screen for a moment.
 //
 // Many also go off without Border-line: git add in one of these projects is enough.
 // The test falls into each of them on purpose, to show that it works. For the

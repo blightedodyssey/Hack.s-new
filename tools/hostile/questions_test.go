@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,11 +54,13 @@ func (w window) asks(request map[string]any) (answered func() string) {
 // until waits for something that is not on the screen.
 func (w window) until(what string, ok func() bool) {
 	w.v.Helper()
-	for end := time.Now().Add(soon); !ok(); time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(end) {
-			w.v.Fatalf("no %s:\n%s", what, w.Text())
+	w.look(func(time.Duration) error {
+		if ok() {
+			return nil
 		}
-	}
+		time.Sleep(20 * time.Millisecond)
+		return fmt.Errorf("no %s:\n%s", what, w.Text())
+	})
 }
 
 // Somebody says yes to a file when the question names no place outside of the
@@ -136,6 +139,7 @@ func TestAQuestionOutOfSight(t *testing.T) {
 		for range len(says) {
 			w.Press("backspace")
 		}
+		*w.last = "" // this one was not meant to count
 	}
 	w.until("end of the question", func() bool {
 		w.Press("pgdown")
@@ -169,6 +173,7 @@ func TestABoxInASmallWindow(t *testing.T) {
 	w.Resize(60, 10)
 	w.wait("Make this window larger")
 	w.answer("2")
+	*w.last = "" // this one was not meant to count
 	time.Sleep(time.Second)
 	shell(t, v.p.Dir, "sh "+name+".sh")
 	v.none("when nobody could read the box")
