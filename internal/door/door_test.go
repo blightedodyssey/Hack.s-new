@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"os"
@@ -83,6 +84,7 @@ func TestLookAndShow(t *testing.T) {
 			r.Is(Here{Tile: at, Window: "0xab", Busy: r.Show != ""})
 		}
 	}()
+	began := time.Now()
 	got := ask(t, path, look, fmt.Sprintf(show, "2.codex.3"), look, fmt.Sprintf(show, "9.claude.1"))
 	want := `{"protocol":"borderline.door.v1","kind":"here","tile":"1.claude.1","window":"0xab"}
 {"protocol":"borderline.door.v1","kind":"here","tile":"2.codex.3","window":"0xab","busy":true}
@@ -90,6 +92,85 @@ func TestLookAndShow(t *testing.T) {
 {"protocol":"borderline.door.v1","kind":"no","why":"gone"}`
 	if got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+	if time.Since(began) < breath {
+		t.Error("somebody who asks again and again is not slowed down")
+	}
+}
+
+// Too late is when whoever asked can have given up.
+func TestLate(t *testing.T) {
+	d, path := open(t)
+	go func() {
+		c, err := net.Dial("unix", path)
+		if err == nil {
+			fmt.Fprintln(c, look)
+			<-t.Context().Done()
+			_ = c.Close()
+		}
+	}()
+	r, _ := d.Next()
+	if now := r.At; r.Late(now.Add(sock.Patience)) || !r.Late(now.Add(sock.Patience+1)) {
+		t.Fatal("it is late at the wrong time")
+	}
+}
+
+// A window that does something else for long is busy, whether it has heard the
+// request or not.
+func TestWindowIsAway(t *testing.T) {
+	defer func(was time.Duration) { limit = was }(limit)
+	limit = 50 * time.Millisecond
+	d, path := open(t)
+	const busy = `{"protocol":"borderline.door.v1","kind":"no","why":"busy"}`
+	if got := ask(t, path, look); got != busy {
+		t.Fatal("unheard:", got)
+	}
+	heard := make(chan Request, 1)
+	go func() { r, _ := d.Next(); heard <- r }()
+	if got := ask(t, path, look); got != busy {
+		t.Fatal("unanswered:", got)
+	}
+	r := <-heard
+	r.Is(Here{}) // Too late, and this holds up nobody.
+	d.Close()
+}
+
+// Somebody who says nothing keeps others out only for a moment.
+func TestSilentCallers(t *testing.T) {
+	d, path := open(t)
+	go func() {
+		for r, ok := d.Next(); ok; r, ok = d.Next() {
+			r.Is(Here{})
+		}
+	}()
+	var silent []net.Conn
+	for range maxCallers + 1 {
+		c, err := net.Dial("unix", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+		silent = append(silent, c)
+	}
+	hangsUp := func(c net.Conn) {
+		t.Helper()
+		if _, err := c.Read(make([]byte, 1)); err != io.EOF {
+			t.Fatal("nobody hung up:", err)
+		}
+	}
+	hangsUp(silent[maxCallers]) // the one too many, at once
+	_ = silent[0].SetDeadline(time.Now().Add(20 * time.Millisecond))
+	if _, err := silent[0].Read(make([]byte, 1)); err == io.EOF {
+		t.Fatal("it did not come at once")
+	}
+	for _, c := range silent[1:maxCallers] {
+		hangsUp(c)
+	}
+	for limit := time.Now().Add(20 * time.Second); ask(t, path, look) != `{"protocol":"borderline.door.v1","kind":"here"}`; {
+		if time.Now().After(limit) {
+			t.Fatal("the door stays shut")
+		}
 	}
 }
 
@@ -115,8 +196,10 @@ func TestNothingElse(t *testing.T) {
 		`{"protocol":"borderline.door.v1","kind":"show","tile":""}`:                            only + `\"show\"`,
 		`{"protocol":"borderline.ipc.v1","kind":"look"}`:                                       "only borderline.door.v1 is spoken here",
 		`{"protocol":"borderline.door.v1","kind":["show"]}`:                                    "that is not a request",
-		`show`: "that is not a request",
-		``:     "that is not a request",
+		look + `}garbage`:            "that is not a request",
+		look + `]{"kind":"approve"}`: "that is not a request",
+		`show`:                       "that is not a request",
+		``:                           "that is not a request",
 	} {
 		// It hangs up after that, so a second line gets no answer.
 		if got, want := ask(t, path, line, look), `{"protocol":"borderline.door.v1","kind":"no","why":"`+why+`"}`; got != want {
@@ -130,8 +213,27 @@ func TestNothingElse(t *testing.T) {
 	<-heard
 }
 
+// A window that closes does not wait for somebody that it has not heard yet.
+func TestCloseUnheard(t *testing.T) {
+	defer func(was time.Duration) { limit = was }(limit)
+	limit = time.Hour
+	d, path := open(t)
+	got, closed := make(chan string, 1), make(chan struct{})
+	go func() { got <- ask(t, path, look) }()
+	time.Sleep(50 * time.Millisecond) // until it has asked, most likely
+	go func() { d.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the window does not close")
+	}
+	if s := <-got; s != "" {
+		t.Fatal("it says", s)
+	}
+}
+
 // A window that closes hangs up on somebody who waits for an answer, and does
-// not wait for them.
+// not wait for them. Its name is gone by then.
 func TestClose(t *testing.T) {
 	d, path := open(t)
 	for _, taken := range []bool{false, true} {

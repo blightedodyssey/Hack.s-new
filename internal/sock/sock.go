@@ -31,6 +31,7 @@ type Socket struct {
 
 	most    int
 	serve   func(*Socket, net.Conn)
+	done    chan struct{}
 	socket  *net.UnixListener
 	serving sync.WaitGroup
 
@@ -83,7 +84,7 @@ func Open(kind, id string, most int, serve func(*Socket, net.Conn)) (*Socket, er
 	// No other window ever has the same name, also not a later one with this
 	// session. So sweep in another window can't mistake it for a dead one.
 	name := fmt.Sprintf("%s-%s-%d", brand.Name, id, os.Getpid())
-	s := &Socket{Path: filepath.Join(dir, name+".sock"), most: most, serve: serve, open: map[net.Conn]bool{}}
+	s := &Socket{Path: filepath.Join(dir, name+".sock"), most: most, serve: serve, done: make(chan struct{}), open: map[net.Conn]bool{}}
 	// It gets its name only when it answers, so nobody finds one that doesn't.
 	// The path to a socket can only have some hundred bytes, and this one is
 	// the longer of the two. So one that is too long fails right here.
@@ -121,6 +122,9 @@ func sweep(dir string) {
 // Go runs f for a connection, beside its serve. Close waits for it.
 func (s *Socket) Go(f func()) { s.serving.Go(f) }
 
+// Done is closed once Close has taken the socket away.
+func (s *Socket) Done() <-chan struct{} { return s.done }
+
 // Close takes the socket away and hangs up on everybody.
 func (s *Socket) Close() {
 	s.mu.Lock()
@@ -132,6 +136,7 @@ func (s *Socket) Close() {
 	// First of all, so that somebody who looks again finds nothing.
 	_ = os.Remove(s.Path)
 	_ = s.socket.Close()
+	close(s.done)
 	for c := range s.open {
 		_ = c.Close()
 	}

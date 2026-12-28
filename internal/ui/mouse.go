@@ -25,7 +25,7 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 	}
 	if a.picking { // the rest of a click that chose something
 		_, done := m.(tea.MouseReleaseMsg)
-		if _, moved := m.(tea.MouseMotionMsg); done || moved {
+		if _, moved := m.(tea.MouseMotionMsg); done || moved && e.Button != tea.MouseNone {
 			a.picking = !done
 			return nil
 		}

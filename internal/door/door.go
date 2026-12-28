@@ -19,8 +19,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
-	"sync"
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/sock"
@@ -30,12 +30,19 @@ const (
 	protocol   = "borderline.door.v1"
 	maxRequest = 1 << 10 // bytes
 	maxCallers = 4
+
+	// breath slows down somebody who asks again and again.
+	breath = 100 * time.Millisecond
 )
+
+// limit is the longest time until an answer. A window can be away for long, for
+// example while somebody signs in to a tool in it.
+var limit = 2 * sock.Patience
 
 // Why a window does not go to a tile.
 const (
 	Gone = "gone" // there is no such tile, or its tool was started again
-	Busy = "busy" // the person is typing here, or has a box open
+	Busy = "busy" // the person is typing here or has a box open, or the window does something else
 )
 
 // Here is where a window and its keyboard are.
@@ -47,10 +54,15 @@ type Here struct {
 
 // Request is something that the window is asked. It has to answer.
 type Request struct {
-	Show string // the tile to go to, or "" to only look
+	Show string    // the tile to go to, or "" to only look
+	At   time.Time // when it was asked
 
 	answer chan reply
 }
+
+// Late reports whether it is too late to go anywhere. Whoever asked can have
+// given up by now, and the person can be somewhere else.
+func (r Request) Late(now time.Time) bool { return now.Sub(r.At) > sock.Patience }
 
 type reply struct {
 	Protocol string `json:"protocol"`
@@ -71,13 +83,11 @@ func (r Request) Not(why string) { r.answer <- reply{Protocol: protocol, Kind: "
 type Door struct {
 	socket *sock.Socket
 	asked  chan Request
-	closed chan struct{}
-	once   sync.Once
 }
 
 // Open makes the door of a window. The id is that of its session.
 func Open(id string) (*Door, error) {
-	d := &Door{asked: make(chan Request), closed: make(chan struct{})}
+	d := &Door{asked: make(chan Request)}
 	var err error
 	if d.socket, err = sock.Open("doors", id, maxCallers, d.serve); err != nil {
 		return nil, err
@@ -90,20 +100,17 @@ func (d *Door) Next() (Request, bool) {
 	select {
 	case r := <-d.asked:
 		return r, true
-	case <-d.closed:
+	case <-d.socket.Done():
 		return Request{}, false
 	}
 }
 
 // Close takes the socket away and hangs up on everybody.
-func (d *Door) Close() {
-	d.once.Do(func() { close(d.closed) })
-	d.socket.Close()
-}
+func (d *Door) Close() { d.socket.Close() }
 
-func (d *Door) serve(_ *sock.Socket, c net.Conn) {
+func (d *Door) serve(s *sock.Socket, c net.Conn) {
 	r := bufio.NewReaderSize(c, maxRequest)
-	for {
+	for asked := 0; ; asked++ {
 		_ = c.SetReadDeadline(time.Now().Add(sock.Patience))
 		line, err := r.ReadSlice('\n')
 		if err != nil {
@@ -114,17 +121,23 @@ func (d *Door) serve(_ *sock.Socket, c net.Conn) {
 			_ = write(c, reply{Protocol: protocol, Kind: "no", Why: err.Error()})
 			return
 		}
-		q := Request{Show: tile, answer: make(chan reply, 1)}
-		var a reply
-		select {
-		case d.asked <- q:
-		case <-d.closed:
-			return
+		if asked > 2 {
+			time.Sleep(breath)
 		}
-		select {
-		case a = <-q.answer:
-		case <-d.closed:
-			return
+		q := Request{Show: tile, At: time.Now(), answer: make(chan reply, 1)}
+		a, ask, over := reply{Protocol: protocol, Kind: "no", Why: Busy}, d.asked, time.After(limit)
+	wait:
+		for {
+			select {
+			case ask <- q:
+				ask = nil // It was heard, and now the answer is due.
+			case a = <-q.answer:
+				break wait
+			case <-over:
+				break wait
+			case <-s.Done():
+				return
+			}
 		}
 		if write(c, a) != nil {
 			return
@@ -141,7 +154,7 @@ func read(line []byte) (string, error) {
 	}
 	d := json.NewDecoder(bytes.NewReader(line))
 	d.DisallowUnknownFields()
-	if err := d.Decode(&q); err != nil || d.More() {
+	if d.Decode(&q) != nil || d.Decode(&struct{}{}) != io.EOF {
 		return "", errors.New("that is not a request")
 	}
 	switch {

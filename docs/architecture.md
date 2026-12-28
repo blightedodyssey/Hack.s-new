@@ -61,9 +61,8 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - A card has the project, the agent, its state and Potluck's own words for the reason, as in a notification. What an agent wrote or wants to do is never in it. `doing` in `internal/ui/feed.go` has the list.
 - Only a question that an adapter passed on counts as an agent that asks for permission (`trusted_structured_approval`). A tool's own CLI can say that it waits for permission too, but so can any command that prints in it. Those are only blocked.
 - A socket gets its name when it already answers, and loses it before the window hangs up. So a reader that is cut off looks for the name: when it is gone, or nobody answers, the window has closed.
-
 - The door is a second socket with the same name, in `$XDG_RUNTIME_DIR/borderline/doors`. It has two words. `look` says which tile has the keyboard and what Hyprland calls the window. `show` goes to a tile, and does what a click on that tile does. It answers nothing, types nothing, and starts and stops nothing. A new word needs a decision of the person first.
-- A tile that is gone, or whose tool was started again since, is refused: its name has `pane.gen` in it. So is any while a box is open, the window is too small, or the person typed in the window a moment ago. Then what they type next would end up with another agent.
+- A tile that is gone, or whose tool was started again since, is refused: its name has `pane.gen` in it. So is any while a box is open, the window is too small, or the person typed in the window a moment ago. Then what they type next would end up with another agent. The same goes for a request that the window hears too late, for example after a sign-in: nobody waits for it any more.
 - The door never brings the window to the front. Whoever asks does that, and `look` is there to check that the right window and tile have the keyboard after it.
 
 ## Starting and ending tools

@@ -7,7 +7,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/blightedodyssey/hack.s/internal/door"
-	"github.com/blightedodyssey/hack.s/internal/omarchy"
 )
 
 // A click on a card in the bar's panel goes to the tile it is about. That is
@@ -51,10 +50,10 @@ func (a *App) goTo(r door.Request) tea.Cmd {
 		switch {
 		case to < 0:
 			return no(door.Gone)
-		case a.busy():
+		case a.busy(), r.Late(a.clock()):
 			return no(door.Busy)
 		}
-		a.sel = selection{}
+		a.sel, a.picking = selection{}, true // a mouse button that is down belongs to the tile before
 		a.setAll(false)
 		a.setFocus(a.focused, to)
 	}
@@ -64,7 +63,7 @@ func (a *App) goTo(r door.Request) tea.Cmd {
 	}
 	title := a.ownTitle()
 	return func() tea.Msg {
-		h.Window = omarchy.WindowOf(title) // asks the desktop, so it can take a moment
+		h.Window = a.windowOf(title) // asks the desktop, so it can take a moment
 		r.Is(h)
 		return nil
 	}

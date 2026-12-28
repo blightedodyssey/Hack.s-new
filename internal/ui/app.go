@@ -63,9 +63,11 @@ type App struct {
 	clock   func() time.Time // for what tests have to set
 	after   func(time.Duration, func() tea.Msg) tea.Cmd
 	putIn   func(dir string, c worktree.Change) error
-	ctrlC   time.Time
-	dialog  *dialog
-	flashed time.Time
+	// windowOf finds the window on the desktop, and can take a moment.
+	windowOf func(title string) string
+	ctrlC    time.Time
+	dialog   *dialog
+	flashed  time.Time
 
 	flashText string
 	covered   []string        // what a tool's own CLI covers in its tile, see inform
@@ -107,7 +109,7 @@ type (
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
-	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Put, boxed: map[string]bool{}}
+	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Put, windowOf: omarchy.WindowOf, boxed: map[string]bool{}}
 	var removed []string
 	a.env, removed = agents.Env(o.Config.UseAPIKeys)
 	if len(removed) > 0 {

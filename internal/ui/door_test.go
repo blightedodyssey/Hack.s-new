@@ -14,15 +14,22 @@ import (
 )
 
 // doorOf opens the window's door. What it returns sends one request through it
-// and gives back the answer, without the name of the language.
-func doorOf(b *bench) (ask func(kind, tile string) string) {
+// and gives back the answer, without the name of the language. What happens
+// first comes between the request and the moment when the window deals with it.
+func doorOf(b *bench, first ...func()) (ask func(kind, tile string) string) {
 	b.Helper()
 	dir, err := os.MkdirTemp("", "door") // the path to a socket has to be short
 	if err != nil {
 		b.Fatal(err)
 	}
 	b.Setenv("XDG_RUNTIME_DIR", dir)
-	b.Cleanup(func() { b.bar.close(); _ = os.RemoveAll(dir) })
+	b.Cleanup(func() {
+		b.bar.close()
+		if left, _ := filepath.Glob(filepath.Join(dir, "borderline", "*", "*")); len(left) > 0 {
+			b.Error("still there:", left)
+		}
+		_ = os.RemoveAll(dir)
+	})
 	_, wait := b.App.Update(nil)
 	return func(kind, tile string) string {
 		b.Helper()
@@ -43,8 +50,16 @@ func doorOf(b *bench) (ask func(kind, tile string) string) {
 		if _, err := c.Write([]byte(line + "\n")); err != nil {
 			b.Fatal(err)
 		}
-		_, cmd := b.App.Update(wait())
+		heard := wait().(doorMsg)
+		heard.At = b.time
+		for _, f := range first {
+			f()
+		}
+		find := b.windowOf
+		b.windowOf = func(string) string { b.Error("the window stands still while the desktop is asked"); return "" }
+		_, cmd := b.App.Update(heard)
 		b.View()
+		b.windowOf = find
 		both := cmd().(tea.BatchMsg)
 		wait = both[0] // for the next one
 		both[1]()      // answers
@@ -56,20 +71,14 @@ func doorOf(b *bench) (ask func(kind, tile string) string) {
 	}
 }
 
-// desktop is a hyprctl that knows one window, the one of this program.
-func desktop(b *bench, address string) {
-	b.Helper()
-	dir := b.TempDir()
-	script := fmt.Sprintf("#!/bin/sh\necho '[{\"address\":\"%s\",\"title\":\"x\",\"pid\":%d}]'\n", address, os.Getpid())
-	if err := os.WriteFile(filepath.Join(dir, "hyprctl"), []byte(script), 0o700); err != nil {
-		b.Fatal(err)
-	}
-	b.Setenv("PATH", dir)
-}
-
 func TestDoorGoesToATile(t *testing.T) {
 	b := window(t, 160, 40, 3)
-	desktop(b, "0xa1")
+	b.windowOf = func(title string) string {
+		if title != b.ownTitle() {
+			t.Errorf("it looks for %q", title)
+		}
+		return "0xa1"
+	}
 	ask := doorOf(b)
 	is := func(got, want string) {
 		t.Helper()
@@ -111,6 +120,20 @@ func TestDoorGoesToATile(t *testing.T) {
 	if got := b.edit.String(); got != "xy" {
 		t.Fatalf("the prompt has %q", got)
 	}
+
+	// A command that was begun and text that was marked are over, as after a click.
+	b.click(b.panes[0].body.X+3, b.panes[0].body.Y+1)
+	b.do(tea.MouseMotionMsg{X: b.panes[0].body.X + 9, Y: b.panes[0].body.Y + 1, Button: tea.MouseLeft})
+	b.leader = true
+	if !b.sel.on || !b.sel.moved {
+		t.Fatal("nothing is marked")
+	}
+	b.later(typing)
+	is(ask("show", id(1)), here(1, ""))
+	if b.leader || b.sel.on {
+		t.Fatal("the next key or the mouse still does something in the tile before")
+	}
+	is(ask("show", id(0)), here(0, ""))
 
 	// A prompt for everyone has no tile, and one that was asked for does.
 	b.setAll(true)
@@ -161,6 +184,56 @@ func TestDoorAnswersNothing(t *testing.T) {
 		t.Fatalf("there are %d questions, and the agent was told %q", n, did)
 	}
 	if got := sent(); got != "" {
+		t.Fatalf("the tool was given %q", got)
+	}
+}
+
+// Whoever asked can have given up meanwhile, and the person is somewhere else.
+func TestDoorIsTooLate(t *testing.T) {
+	b := window(t, 160, 40, 2)
+	ask := doorOf(b, func() { b.later(time.Minute) })
+	b.do(tea.BlurMsg{})
+	if got := ask("show", b.tileID(b.panes[1])); got != `"kind":"no","why":"busy"}` || b.focus != 0 {
+		t.Fatalf("it says %s, and the keyboard is on tile %d", got, b.focus)
+	}
+}
+
+// A question can wait in a window that nobody looks at. The pause before an
+// answer to it counts begins when the person comes.
+func TestPauseBeginsWhenThePersonComes(t *testing.T) {
+	b := window(t, 160, 40, 2)
+	ask := doorOf(b)
+	b.do(tea.BlurMsg{})
+	b.event(1, approval("1", "make test"))
+	ask("show", b.tileID(b.panes[1]))
+	b.later(time.Minute)
+	b.do(tea.FocusMsg{})
+	b.write("y")
+	b.keys("enter")
+	if did := b.agent(1).told(); did != "" {
+		t.Fatalf("the agent was told %q", did)
+	}
+	b.shows("only just appeared")
+	b.later(time.Minute)
+	b.keys("enter")
+	if did := b.agent(1).told(); !strings.HasPrefix(did, "approve") {
+		t.Fatalf("the agent was told %q", did)
+	}
+}
+
+// What is left of a drag in one tile does not go to the tool of the next one.
+func TestDoorDuringADrag(t *testing.T) {
+	b := window(t, 160, 40, 2)
+	ask := doorOf(b)
+	sent := b.ownCLI(1, `printf '\033[?1002h\033[?1006h'`)
+	b.click(b.panes[0].body.X+3, b.panes[0].body.Y+3)
+	ask("show", b.tileID(b.panes[1]))
+	to := b.panes[1].body
+	b.do(tea.MouseMotionMsg{X: to.X + 5, Y: to.Y + 5, Button: tea.MouseLeft})
+	b.do(tea.MouseReleaseMsg{X: to.X + 5, Y: to.Y + 5, Button: tea.MouseLeft})
+	b.click(to.X, to.Y)
+	b.waitFor("\x1b[<0;1;1M", sent)
+	if got := sent(); got != "\x1b[<0;1;1M" {
 		t.Fatalf("the tool was given %q", got)
 	}
 }
