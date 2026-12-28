@@ -79,7 +79,8 @@ type App struct {
 	view      tea.View
 	last      *canvas.Canvas
 	sel       selection
-	picking   bool // the mouse button that chose a tile or an answer is still down
+	back      time.Time // the person came back to this window
+	pressed   bool      // the mouse button that is down was pressed for a tool's own CLI
 
 	sess    *session.Session
 	held    *session.Held
@@ -174,10 +175,10 @@ func (a *App) restore() {
 		}
 	}
 	a.edit.Set(a.sess.Draft)
-	a.oldText = a.sess.Draft != ""
 	for _, p := range a.panes {
 		a.unqueue(p)
 	}
+	a.oldText = !a.edit.Empty()
 }
 
 // dropped says what of a tile could not be put back.
@@ -443,6 +444,7 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	switch m.(type) {
 	case tea.FocusMsg, tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg:
 		if !a.focused {
+			a.back = a.clock()
 			a.here()
 		}
 	}

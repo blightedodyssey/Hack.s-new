@@ -48,7 +48,7 @@ func (a *App) submit() tea.Cmd {
 		if a.all {
 			to = "all"
 		}
-		a.flash("This was in the prompt when the window closed. Press Enter again to send it to " + to + ".")
+		a.flash("This is from before the window closed. Press Enter again to send it to " + to + ".")
 		return nil
 	}
 	if a.all {
@@ -247,9 +247,10 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		}
 		return a.start(p)
 	case signedOut:
-		if p.Login == nil {
+		if p.Login == nil || p.login {
 			return nil
 		}
+		p.login = true
 		cmd := exec.Command(p.command, p.Login...)
 		// The browser that a sign-in opens is the person's.
 		cmd.Dir, cmd.Env = p.dir, procs.Unmarked(a.env)
@@ -399,7 +400,7 @@ func (a *App) switchMode(p *pane) tea.Cmd {
 // refused goes back to the model from before, so neither the screen nor the
 // next start claims one that is not in use.
 func (p *pane) refused(model, why string) {
-	p.want, p.model = p.wanted, p.had
+	p.want, p.model, p.choosing = p.wanted, p.had, false
 	if model != "" {
 		p.model = model
 	}
@@ -413,6 +414,10 @@ func (a *App) pickModel(p *pane) {
 	}
 	if len(p.models) == 0 || p.sess == nil {
 		a.flash(p.Name + " has not said which models it has.")
+		return
+	}
+	if p.choosing { // its answer does not say which of two it refuses
+		a.flash("One moment, " + p.Name + " has not answered about the last choice yet.")
 		return
 	}
 	now := p.modelNow()
@@ -431,7 +436,7 @@ func (a *App) pickModel(p *pane) {
 			return nil
 		}
 		p.wanted, p.had = p.want, p.model
-		p.want, p.model = c.value, c.value
+		p.want, p.model, p.choosing = c.value, c.value, true
 		return refusal(p, noModel, func() error { return s.SetModel(c.value) })
 	}
 	a.open(d)

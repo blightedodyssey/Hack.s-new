@@ -293,7 +293,7 @@ func (a *App) where() string {
 		open = open && p.state != idle && p.state != waiting
 		if p.tree != nil {
 			copies++
-		} else if p.state != held {
+		} else if p.state != held && p.state != missing {
 			direct = append(direct, p.Name)
 		}
 	}
@@ -369,10 +369,10 @@ func (a *App) onLoss(m lossMsg) {
 		if rest := gone; len(gone.Files) > 0 {
 			body = append(body, "To keep the changed files instead, close this and press "+a.leaderName()+" "+a.keyFor("keep")+".")
 			if rest.Files = nil; rest.Any() {
-				body = append(body, "That does not bring the rest. To keep that, copy it yourself from "+textsafe.Line(config.Short(p.tree.Path))+".")
+				body = append(body, "That does not bring the rest. To keep that, copy it yourself from "+textsafe.Line(config.Short(m.tree.Path))+".")
 			}
 		} else {
-			body = append(body, "Potluck can't put that into your folder. To keep it, copy it yourself from "+textsafe.Line(config.Short(p.tree.Path))+".")
+			body = append(body, "Potluck can't put that into your folder. To keep it, copy it yourself from "+textsafe.Line(config.Short(m.tree.Path))+".")
 		}
 		yes = "Delete that and make a fresh copy"
 	}

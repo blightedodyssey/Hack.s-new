@@ -785,6 +785,34 @@ func TestClicksThatAreNotForTheTool(t *testing.T) {
 	}
 }
 
+// Nor does the tool hear of the click that brings the window back, or of a drag
+// that began somewhere else.
+func TestTheToolHearsOfWholeClicks(t *testing.T) {
+	b := window(t, 160, 40, 2)
+	sent := b.ownCLI(0, `printf '\033[?1002h\033[?1006h'`)
+	body, prompt := b.panes[0].body, b.lay.prompt
+	for name, c := range map[string]struct {
+		press func()
+		want  string
+	}{
+		"from the prompt": {func() { b.click(prompt.X+20, prompt.Y+1) }, "z"},
+		"back":            {func() { b.do(tea.BlurMsg{}); b.click(body.X+3, body.Y+3) }, "z"},
+		"back, in two":    {func() { b.do(tea.BlurMsg{}); b.do(tea.FocusMsg{}); b.click(body.X+3, body.Y+3) }, "z"},
+		"for the tool":    {func() { b.click(body.X+3, body.Y+3) }, "\x1b[<0;4;4M\x1b[<32;5;5M\x1b[<0;5;5mz"},
+	} {
+		before := sent()
+		b.later(time.Second)
+		c.press()
+		b.do(tea.MouseMotionMsg{X: body.X + 4, Y: body.Y + 4, Button: tea.MouseLeft})
+		b.do(tea.MouseReleaseMsg{X: body.X + 4, Y: body.Y + 4, Button: tea.MouseLeft})
+		b.write("z")
+		b.waitFor("z", func() string { return sent()[len(before):] })
+		if got := sent()[len(before):]; got != c.want {
+			t.Errorf("%s: the tool was sent %q", name, got)
+		}
+	}
+}
+
 // Enter alone never trusts a folder, writes, deletes, quits or turns on auto.
 func TestTheFirstChoiceDoesNoHarm(t *testing.T) {
 	b := window(t, 120, 40, 1)
@@ -1473,6 +1501,31 @@ func TestRefusedModel(t *testing.T) {
 	}
 }
 
+// A refusal does not say which model it is about, so there is one choice at a
+// time.
+func TestOneModelAtATime(t *testing.T) {
+	b := window(t, 120, 40, 1)
+	b.event(0, provider.Ready{Model: "a", Models: []provider.Model{{ID: "a", Name: "A"}, {ID: "bad", Name: "Bad"}, {ID: "c", Name: "C"}}})
+	p := b.panes[0]
+	b.keys("ctrl+]", "m", "down", "enter")
+	b.keys("ctrl+]", "m")
+	b.shows("Claude has not answered about the last choice yet.")
+	if b.dialog != nil {
+		t.Fatal("the next choice is open")
+	}
+	b.event(0, provider.ModelChanged{Model: "a", Refused: "no such model"})
+	if p.want != "" || p.model != "a" {
+		t.Errorf("want %q, model %q", p.want, p.model)
+	}
+	b.keys("ctrl+]", "m", "down", "down", "enter")
+	b.event(0, provider.ModelChanged{Model: "c"})
+	if p.want != "c" || p.model != "c" {
+		t.Errorf("want %q, model %q", p.want, p.model)
+	}
+	b.keys("ctrl+]", "m")
+	b.shows("Model for Claude")
+}
+
 // A tool can take on a mode later than it was chosen. The tile shows the one
 // that holds, the choice can be taken back, and a restart doesn't forget it.
 func TestModeChosenDuringATurn(t *testing.T) {
@@ -2078,6 +2131,46 @@ func TestLongChangesAreLaidOutOnce(t *testing.T) {
 	}
 }
 
+// What git says about a copy can come when the copy is gone.
+func TestLateNewsOfACopy(t *testing.T) {
+	b := window(t, 160, 40, 2)
+	p := b.panes[0]
+	d, copy := b.look(p, "Start again?"), worktree.Tree{Root: "/r", Path: "/c"}
+	for _, l := range []worktree.Loss{{Files: []string{"M a"}, Commits: 1}, {Commits: 1}} {
+		b.do(lossMsg{d: d, p: p, tree: copy, loss: l, missing: l.Files})
+		b.shows("copy it yourself from /c.")
+	}
+}
+
+// A tool that is not installed works nowhere.
+func TestWhereAMissingToolWorks(t *testing.T) {
+	b := window(t, 160, 40, 2)
+	b.panes[0].state = missing
+	b.shows("ChatGPT works directly in")
+	b.hides("Claude and ChatGPT work")
+	b.panes[1].state = missing
+	b.shows("Nothing runs yet in")
+}
+
+// A second Enter while the tool still closes does not open the sign-in again.
+func TestOneSignIn(t *testing.T) {
+	b := window(t, 120, 40, 1)
+	p := b.panes[0]
+	p.state = signedOut
+	_, first := b.App.Update(press("enter"))
+	gen := p.gen
+	b.App.Update(press("enter"))
+	if first == nil || p.gen != gen {
+		t.Errorf("the first Enter opens it: %v, and the second did something: %v", first != nil, p.gen != gen)
+	}
+	p.command = "/nowhere/tool"
+	b.do(restartMsg{p, gen})
+	p.state = signedOut
+	if b.keys("enter"); p.gen == gen+1 {
+		t.Error("it does not open again after that")
+	}
+}
+
 // Work that was handed to the built-in view does not stay in a tile that shows
 // the tool's own CLI, where nothing could send it or take it back.
 func TestHandedOverWorkAndTheOwnCLI(t *testing.T) {
@@ -2584,6 +2677,24 @@ func TestStopBeforeTheMessageArrives(t *testing.T) {
 	}
 }
 
+// The same goes for a message without files. The first one waits until
+// Potluck has looked for other agents in the folder.
+func TestStopOvertakesNoMessage(t *testing.T) {
+	b := window(t, 120, 40, 1)
+	b.write("delete everything")
+	_, sending := b.App.Update(press("enter"))
+	b.keys("esc")
+	b.run(sending)
+	if got := b.agent(0).told(); got != "" || b.panes[0].state != ready || b.edit.String() != "delete everything" {
+		t.Errorf("told %q, state %d, prompt %q", got, b.panes[0].state, b.edit.String())
+	}
+	b.shows("Stopped before Claude got this.")
+	b.keys("enter", "esc")
+	if got := b.agent(0).told(); got != "send delete everything\ninterrupt" {
+		t.Errorf("then told %q", got)
+	}
+}
+
 // A restart stops a message whose files are still on their way, and what becomes
 // of that changes nothing for the tool that runs now.
 func TestRestartBeforeTheMessageArrives(t *testing.T) {
@@ -2720,7 +2831,7 @@ func TestUnsentWordsAreSaved(t *testing.T) {
 	tool, b = &puppet{}, again()
 	b.panes[0].sess, b.panes[0].state = tool, ready
 	b.keys("enter")
-	b.shows("This was in the prompt when the window closed. Press Enter again to send it to Claude.")
+	b.shows("This is from before the window closed. Press Enter again to send it to Claude.")
 	if got := tool.told(); got != "" {
 		t.Fatalf("told %q", got)
 	}
@@ -2959,6 +3070,9 @@ func TestWaitingMessagesAreSaved(t *testing.T) {
 	}
 	if got := again.edit.String(); got != "for the first" {
 		t.Errorf("the prompt holds %q", got)
+	}
+	if !again.oldText {
+		t.Error("one Enter sends it, although it is from before the window closed")
 	}
 	log := again.panes[1].log
 	if n := len(log); n == 0 || !strings.Contains(log[n-1].Text, "Press Up") {

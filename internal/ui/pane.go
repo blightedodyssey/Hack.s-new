@@ -47,6 +47,7 @@ type pane struct {
 	cli    bool // shows the tool's own screen
 	state  state
 	why    string    // one line about the state, when there is more to say
+	login  bool      // its sign-in is about to open, or open
 	note   string    // what the tool waits for while it works
 	since  time.Time // the current work, or loading, began
 	stopAt time.Time // the person asked it to stop
@@ -75,6 +76,7 @@ type pane struct {
 	model    string        // the model in use
 	wanted   string        // want and model before the last choice, in case it is refused
 	had      string
+	choosing bool // the tool has not answered yet about the last choice
 	models   []provider.Model
 	log      []*entry
 	logStart int // where the running session's entries begin
@@ -86,7 +88,7 @@ type pane struct {
 	unsent   []string // messages that went back to the person, who can't see them now
 	asks     []*ask
 	gift     *gift           // work handed over, sent with the next prompt
-	giving   *giving         // a message whose handed-over files are still being placed
+	giving   *giving         // the last message, which can still be on its way
 	coming   *coming         // a start the window has not heard of yet
 	ending   chan struct{}   // closed once all that ran here before has ended
 	behind   []provider.Task // what the tool goes on with although no turn runs
@@ -163,7 +165,7 @@ type (
 func (a *App) start(p *pane) tea.Cmd {
 	p.gen++
 	p.cutOff()
-	p.why, p.bell, p.listening = "", false, false
+	p.why, p.bell, p.listening, p.login, p.choosing = "", false, false, false, false
 	p.logStart = len(p.log)
 	p.mode, p.chosen = p.nextMode(), "" // a new process begins with it
 	if _, err := exec.LookPath(p.command); err != nil {
@@ -562,6 +564,7 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 			p.fail(p.Name + " stayed in " + string(e.Mode) + " mode: " + textsafe.Line(e.Refused))
 		}
 	case provider.ModelChanged:
+		p.choosing = false
 		if e.Refused != "" {
 			p.refused(e.Model, e.Refused)
 			break
@@ -726,9 +729,13 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 	p.scroll = 0
 	p.begin()
 	a.save()
-	s, g := p.sess, m.gift
+	s, g, now := p.sess, m.gift, &giving{}
+	p.giving = now
 	if g == nil {
 		return func() tea.Msg {
+			if !now.finish() {
+				return notGivenMsg{p, now, m, false, nil}
+			}
 			if err := s.Send(m.text, ""); err != nil {
 				return noteMsg{p, "This was not sent: " + err.Error(), true}
 			}
@@ -740,8 +747,6 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 		t := *p.tree
 		to = &t
 	}
-	now := &giving{}
-	p.giving = now
 	return a.errands.do(func() tea.Msg {
 		if now.stopped() {
 			return notGivenMsg{p, now, m, false, nil}
@@ -763,8 +768,8 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 	})
 }
 
-// giving is a message on its way to an agent, while the files that go with it
-// are put into the agent's copy. Until that is done there is no turn that the
+// giving is a message on its way to an agent. The files that go with it are put
+// into the agent's copy first. Until that is done there is no turn that the
 // tool could stop. So a stop is noted here, and either the message or the stop
 // comes first.
 type giving struct{ over atomic.Int32 }

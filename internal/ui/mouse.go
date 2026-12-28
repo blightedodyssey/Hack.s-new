@@ -2,6 +2,7 @@ package ui
 
 import (
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -15,21 +16,18 @@ type selection struct {
 	on, moved      bool
 }
 
+// cameBack is how soon after the window got the focus a click counts as the one
+// that gave it. The terminal reports the two right after each other.
+const cameBack = 50 * time.Millisecond
+
 func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 	e := m.Mouse()
 	if _, ok := m.(tea.MouseClickMsg); ok {
 		a.leader = false // it was for the next key, not for one much later
+		a.pressed = false
 	}
 	if a.dialog != nil {
 		return a.dialogMouse(m)
-	}
-	if a.picking { // the rest of a click that chose something
-		_, done := m.(tea.MouseReleaseMsg)
-		if _, moved := m.(tea.MouseMotionMsg); done || moved {
-			a.picking = !done
-			return nil
-		}
-		a.picking = false
 	}
 	if _, ok := m.(tea.MouseReleaseMsg); ok && a.sel.on {
 		return a.endSelection()
@@ -41,7 +39,6 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 	if w, ok := m.(tea.MouseClickMsg); ok && a.lay.strip.Contains(w.X, w.Y) && w.Button == tea.MouseLeft {
-		a.picking = true
 		return a.stripClick(w.X)
 	}
 	for i, p := range a.panes {
@@ -59,10 +56,13 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 				// press a button by accident.
 				a.setAll(false)
 				a.setFocus(a.focused, i)
-				a.picking = true
 				return nil
 			}
+			if a.clock().Sub(a.back) < cameBack && p.tile != nil {
+				return nil // and so does the one that brings the window back
+			}
 			if inBody && p.tile != nil && p.tile.Mouse(m, x, y) {
+				a.pressed = true
 				return nil
 			}
 			if inBody && m.Button == tea.MouseLeft {
@@ -81,8 +81,8 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 			case tea.MouseWheelDown:
 				a.scroll(p, -3)
 			}
-		default: // moving and letting go
-			if focused && inBody && p.tile != nil {
+		default: // moving and letting go, which belong to the click before them
+			if a.pressed && focused && inBody && p.tile != nil {
 				p.tile.Mouse(m, x, y)
 			}
 		}
@@ -97,9 +97,7 @@ func (a *App) dialogMouse(m tea.MouseMsg) tea.Cmd {
 	case tea.MouseClickMsg:
 		for _, r := range a.dialog.rows {
 			if m.Button == tea.MouseLeft && r.r.Contains(e.X, e.Y) {
-				cmd := a.choose(r.i)
-				a.picking = a.dialog == nil
-				return cmd
+				return a.choose(r.i)
 			}
 		}
 	case tea.MouseWheelMsg:
