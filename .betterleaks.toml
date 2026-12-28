@@ -1,0 +1,24 @@
+# What the check for leaked keys looks for: the scanner's own list, and two kinds
+# of sign-ins that it lacks. It finds those of ChatGPT already.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "claude-sign-in"
+description = "A sign-in of Claude Code: whoever has it can use the account."
+regex = '''\bsk-ant-o[ar]t\d\d-[\w-]{80,}'''
+keywords = ["sk-ant-oat", "sk-ant-ort"]
+
+[[rules]]
+id = "google-sign-in"
+description = "A sign-in of a Google tool such as Antigravity: whoever has it can use the account."
+regex = '''\b(?:ya29\.[\w-]{50,}|1//0[\w-]{50,}|GOCSPX-[\w-]{28})'''
+keywords = ["ya29.", "1//0", "gocspx-"]
+
+# Made-up values in tests, each with the place where it stands. Never a real key:
+# that has to be revoked, since everybody could read it.
+# A "filter" up here would replace the scanner's own instead of adding to it.
+[[allowlists]]
+regexes = [
+  '''^0f8fad5b-d9cb-469f-a165-70867728950e$''', # internal/mcp/mcp_test.go
+]

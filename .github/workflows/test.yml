@@ -10,15 +10,23 @@ permissions:
 # used here has a known problem.
 jobs:
   test:
-    # A branch of this repository was already checked when it was pushed.
+    # A branch of this repository was already checked when it was pushed. The run
+    # that is skipped gets another name: GitHub takes a skipped check for a
+    # passed one, so it must not stand beside the real "test".
+    name: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'checked when pushed' || 'test' }}
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0 # the check for leaked keys reads every commit
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.27.5'
+      # Leaked keys, also in commits that took them out again and in merges. This
+      # comes first, so that a failed test can't hide one.
+      - run: go run github.com/betterleaks/betterleaks@v1.10.1 git -c .betterleaks.toml -v --redact --no-banner --log-opts='--diff-merges=first-parent HEAD' .
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       # Two tests need a disk and a process list of their own. Ubuntu only gives
