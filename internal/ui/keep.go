@@ -87,7 +87,7 @@ func (a *App) onChanges(m changesMsg) {
 	}
 	if len(m.missing) == 0 {
 		said := p.Name + " has not changed any files."
-		if !m.change.Empty() {
+		if !m.change.Empty() || m.change.From != t.Base { // or the work of another agent is in both
 			said = "What " + p.Name + " changed is already in your folder."
 		} else if len(stays) > 0 {
 			said = p.Name + " changed nothing that can be put into your folder."

@@ -74,7 +74,8 @@ func (e *entry) layout(p *pane, w int) []canvas.Line {
 	case "you":
 		lead("›", canvas.Style{Fg: pal.accent, Bold: true}, plainRows(e.Text, w-2, muted))
 	case "from":
-		lead("⤷", canvas.Style{Fg: pal.accent, Bold: true}, plainRows(e.Text, w-2, muted))
+		who, what, _ := strings.Cut(e.Text, "\n")
+		lead("⤷", canvas.Style{Fg: pal.accent, Bold: true}, append(plainRows(who, w-2, muted), markdown(what, w-2, pal)...))
 	case "text":
 		lead("●", canvas.Style{Fg: pal.accent}, markdown(e.Text, w-2, pal))
 	case "tool":
