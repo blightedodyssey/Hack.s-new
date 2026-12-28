@@ -424,3 +424,41 @@ func TestOutForAll(t *testing.T) {
 		t.Errorf("waiting: %v %v", w, err)
 	}
 }
+
+// The undo of another keep in the same file changes nothing for an agent whose
+// work stays. When it takes that out itself, that is a change to offer.
+func TestTakeOutAfterAnUndoOfAnotherOne(t *testing.T) {
+	t.Parallel()
+	root := project(t, "x", toNine)
+	a, b := create(t, root, "a"), create(t, root, "b")
+	line(t, a.Path, "x", "1", "one")
+	line(t, b.Path, "x", "5", "five")
+	a, b = keep(t, a), keep(t, b)
+	undo(t, b, a)
+	if w, err := a.Waiting(); err != nil || len(w) > 0 {
+		t.Errorf("waiting: %v %v", w, err)
+	}
+	line(t, a.Path, "x", "one", "1")
+	keep(t, a)
+	if get(t, root, "x") != toNine {
+		t.Errorf("%q", get(t, root, "x"))
+	}
+}
+
+// Two agents have written a line of the other one by themselves.
+func TestGiveWithALineOfBoth(t *testing.T) {
+	t.Parallel()
+	root := project(t, "x", toNine)
+	a, b := create(t, root, "a"), create(t, root, "b")
+	line(t, a.Path, "x", "3", "3\nlock\ncount++")
+	line(t, b.Path, "x", "3", "3\ncount++\ntell")
+	before := get(t, b.Path, "x")
+	err := b.Give(workOf(t, a))
+	now := get(t, b.Path, "x")
+	if err != nil && now != before {
+		t.Errorf("refused, and yet it is %q", now)
+	}
+	if err == nil && (!strings.Contains(now, "lock\n") || !strings.Contains(now, "count++\n") || !strings.Contains(now, "tell\n")) {
+		t.Errorf("a line is gone: %q", now)
+	}
+}
