@@ -176,7 +176,7 @@ func TestChanges(t *testing.T) {
 // Each approval, with every word of it.
 func TestApprovals(t *testing.T) {
 	const (
-		mayLeave = "If you say yes, Codex may run this without its sandbox. It can then change any file and use the network."
+		mayLeave = "If you say yes, Codex may run this without its sandbox. It can then use the network, change any file and read your keys and sign-ins."
 		edit     = `{"method":"item/started","params":{"threadId":"me","item":{"id":"e","type":"fileChange","changes":[{"path":"a.txt","kind":{"type":"add"},"diff":"x\n"}]}}}
 `
 		shell = `{"method":"item/started","params":{"threadId":"me","item":{"id":"c","type":"commandExecution","command":"bash -i"}}}

@@ -44,9 +44,13 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 
 - Potluck passes the mode every time it starts a tool, and to ChatGPT with every message, so another default in the tool's own settings does not apply. Nor do the network access and the extra folders that `[sandbox_workspace_write]` in Codex's settings can give to every sandbox. If Claude Code changes its mode by itself, Potluck puts it back and tells you.
 - **Rules you saved in a tool's own settings still count**, in both modes. A command that Claude Code or Codex was once told to always allow (for Codex in `~/.codex/rules`) runs without a question here too.
-- **ChatGPT can't open keys and sign-ins**, in no mode and not after a yes either: `~/.ssh`, `~/.gnupg`, the sign-in files of the agents, of Git, `gh`, npm, Docker and the clouds, browsers and password managers. The whole list is in `internal/provider/codex/reads.go`. So it can't push over SSH or use `gh`. You or Claude can. It goes by what is there when ChatGPT starts. What lies in the project itself, such as a `.env`, it can still read, and shared servers run outside of its sandbox.
+- **ChatGPT can't open keys and sign-ins by itself**, in no mode: `~/.ssh`, `~/.gnupg`, the sign-in files of the agents, of Git, `gh`, npm, Docker and the clouds, browsers and password managers. The whole list is in `internal/provider/codex/reads.go`.
+  - A command that you say yes to runs outside of the sandbox. It can read them, so it can push over SSH or use `gh`. In auto, Codex's reviewer can say yes too.
+  - In a folder that holds some of them, such as your home folder, they stay closed after a yes as well. Such a command then has no network either.
+  - It goes by what is there when ChatGPT starts. A new file right beside them, such as one in your home folder, it only sees by itself once it starts again.
+  - What lies in the project, such as a `.env`, it can read. Shared servers run outside of its sandbox.
 - How much ChatGPT thinks is set in Codex, with `/model` in its own CLI. If nothing is set there and the model would think at `low`, its built-in view asks for `medium`. That uses more of your limit than `low`.
-- Claude takes on a new mode at once, ChatGPT with its next turn. Until then the tile shows the old one. After a change to `ask`, ChatGPT can't type into a command that it began in auto. Esc stops the turn. If ChatGPT had just gone on by itself in auto when you send your next message, Potluck stops that and sends the message again. If a helper of ChatGPT still works in auto, changing to `ask` starts ChatGPT again with the same conversation.
+- Claude takes on a new mode at once, ChatGPT with its next turn. Until then the tile shows the old one. Esc stops the turn. If ChatGPT had just gone on by itself in auto when you send your next message, Potluck stops that and sends the message again. If a helper of ChatGPT still works in auto, changing to `ask` starts ChatGPT again with the same conversation.
 
 ## Notifications
 

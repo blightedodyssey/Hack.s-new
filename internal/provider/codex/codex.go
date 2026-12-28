@@ -29,6 +29,7 @@ type Session struct {
 	p     *provider.Pipe
 	o     provider.Options
 	later func(func()) // runs something in a moment
+	shut  bool         // the project holds keys, and Codex can't read them after a yes either
 
 	mu       sync.Mutex
 	seq      int
@@ -140,6 +141,7 @@ func newSession(o provider.Options) *Session {
 // Start runs Codex.
 func Start(o provider.Options) (*Session, error) {
 	s := newSession(o)
+	s.shut = len(closedIn(o.Dir)) > 0
 	p, err := provider.StartPipe(o, slices.Concat([]string{"app-server"}, profiles(rulesFor(provider.Ask), o.Dir), servers(o.Servers), trust(o.Dir, o.Limited)))
 	if err != nil {
 		return nil, err

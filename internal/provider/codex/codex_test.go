@@ -533,7 +533,13 @@ func TestPermissionsNeverHides(t *testing.T) {
 
 func TestCLIArgs(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	both := `permissions={` + AskProfile + `={extends=":read-only",network={enabled=false}},` + AutoProfile + `={extends=":workspace",network={enabled=false}}}`
+	both := profiles(rulesFor(provider.Ask), "/a")[1]
+	for _, part := range []string{AskProfile + `={filesystem={":minimal"="read",`, `":workspace_roots"={"."="read"}},network={enabled=false}},` + AutoProfile + `={`,
+		`,":tmpdir"="write",":slash_tmp"="write",":workspace_roots"={"."="write",".git"="read",".codex"="read",".agents"="read"}},network={enabled=false}}}`} {
+		if !strings.Contains(both, part) {
+			t.Errorf("%s is not in %s", part, both)
+		}
+	}
 	want := `resume --ask-for-approval on-request -c approvals_reviewer="user" -c ` + both + ` -c default_permissions="` + AskProfile + `" --model m -c projects={"/a \"b\""={trust_level="untrusted"}} abc`
 	if a := strings.Join(CLIArgs("abc", "m", provider.Ask, nil, `/a "b"`, true), " "); a != want {
 		t.Error(a)

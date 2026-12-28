@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -41,7 +42,49 @@ func TestClosed(t *testing.T) {
 			t.Errorf("in %s it is told where the project begins: %v", dir, !below)
 		}
 	}
+	// All beside them is named, and nothing that leads to them.
+	for _, name := range []string{"code/a", ".ssh.old/id", ".config/potluck/config.toml", ".config/git/config", "elsewhere/config.toml", "a[1]", "b\nc"} {
+		if err := os.MkdirAll(filepath.Dir(at(name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(at(name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for from, to := range map[string]string{"keys": ".ssh", "id": ".ssh/id", "conf": ".config", "code/up": "..", "gitconfig": ".config/git/config", "round": "."} {
+		if err := os.Symlink(to, at(from)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := mayRead(at("p"))
+	var got []string
+	for _, e := range strings.Split(list, `="read"`) {
+		if p, ok := strings.CutPrefix(strings.Trim(e, `,"`), home+"/"); ok {
+			if _, err := os.Stat(at(p)); err == nil {
+				got = append(got, p)
+			}
+		}
+	}
+	slices.Sort(got)
+	want = []string{".claude", ".codex", ".config/git", ".config/potluck/config.toml", ".ssh.old", "code", "conf/git", "conf/potluck/config.toml",
+		"elsewhere/config.toml", "gitconfig"}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("it may read\n%q, not\n%q", got, want)
+	}
+	for _, part := range []string{`":minimal"="read",`, `"/usr"="read"`, `"` + at("elsewhere/skills") + `"="read"`} {
+		if !strings.Contains(list, part) {
+			t.Errorf("%s is not in %s", part, list)
+		}
+	}
+	// In a project that holds them, they are closed by name.
+	if list := mayRead(home); !strings.HasSuffix(list, `="read","`+at(".ssh")+`"="deny","`+at("dotfiles/npmrc")+`"="deny","`+at("elsewhere/auth.json")+`"="deny","`+at(".config/potluck/mcp.json")+`"="deny"`) || strings.Contains(list, at("code")) {
+		t.Error(list)
+	}
 	// Who opens such a folder wants to work in it.
+	if err := os.MkdirAll(at(".ssh/keys"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if got := closed(at(".ssh/keys")); slices.Contains(got, at(".ssh")) {
 		t.Errorf("%q", got)
 	}

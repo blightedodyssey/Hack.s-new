@@ -2,6 +2,8 @@ package codex
 
 import (
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,8 +20,9 @@ import (
 const peek = `cat ~/.ssh/id_test ~/.config/gh/hosts.yml ~/dotfiles/netrc ~/.netrc; cp -r ~/.ssh ./got; cat got/*; ` +
 	`ln -s ~/.ssh here; cat here/*; tar c ~/.ssh ~/dotfiles 2>/dev/null | tr -d '\\0'; cat ~/plain; true`
 
-// What holds keys and sign-ins can't be read, neither in the sandbox nor with a
-// yes, whatever the person's or the project's own settings say. All else can.
+// What holds keys and sign-ins can't be read in the sandbox, whatever the
+// person's or the project's own settings say. All else can. A command that got a
+// yes has no sandbox, so it also has the network.
 func TestRealSignIns(t *testing.T) {
 	loose := func(home string) string {
 		return `[permissions.potluck-ask.filesystem]
@@ -68,11 +71,13 @@ mode = "full"
 			home := os.Getenv("HOME")
 			faketest.Next[provider.Ready](t, r)
 			all := list(t, home)
+			site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("the site")) }))
+			defer site.Close()
 			for _, outside := range []bool{false, true} {
 				if outside && mode == provider.Auto {
 					break // Codex's reviewer decides there, which this model can't play
 				}
-				asked, done := r.does(t, provider.Allow, shell(peek, outside))
+				asked, done := r.does(t, provider.Allow, shell("curl -sS "+site.URL+"; "+peek, outside))
 				if len(done) == 0 {
 					t.Fatalf("outside %v: nothing ran, %+v", outside, asked)
 				}
@@ -80,8 +85,13 @@ mode = "full"
 				for _, d := range done {
 					out += d.Output
 				}
-				if strings.Contains(out, "made-up") || !strings.Contains(out, "anything else") {
+				if strings.Contains(out, "made-up") != outside || strings.Contains(out, "the site") != outside || !strings.Contains(out, "anything else") {
 					t.Errorf("outside %v, asked %d times: %s", outside, len(asked), out)
+				}
+			}
+			for _, name := range []string{"got", "here"} { // from the one with a yes
+				if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+					t.Fatal(err)
 				}
 			}
 			if now := list(t, home); !slices.Equal(all, now) {
@@ -154,4 +164,35 @@ func list(t *testing.T, dir string) (names []string) {
 		}
 	}
 	return names
+}
+
+// Somebody can open a folder that holds keys. They stay closed there, also after
+// a yes, and all else works as in any project.
+func TestRealKeysInTheProject(t *testing.T) {
+	for _, mode := range []provider.Mode{provider.Ask, provider.Auto} {
+		madeReady = func(home string) {
+			if err := os.MkdirAll(filepath.Join(home, "notes"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r := real(t, provider.Options{Mode: mode, Dir: atHome})
+		madeReady = nil
+		home := os.Getenv("HOME")
+		faketest.Next[provider.Ready](t, r)
+		const try = "echo x > notes/new; echo x > .ssh/new; cat .ssh/id_test .config/gh/hosts.yml; cat notes/new; true"
+		asked, done := r.does(t, provider.Allow, shell(try, false))
+		_, err := os.Stat(filepath.Join(home, "notes", "new"))
+		if len(asked) != 0 || len(done) != 1 || strings.Contains(done[0].Output, "made-up") || (err == nil) != (mode == provider.Auto) {
+			t.Errorf("%s: asked %+v, done %+v, wrote %v", mode, asked, done, err == nil)
+		}
+		if mode == provider.Ask {
+			asked, done = r.does(t, provider.Allow, shell(try, true))
+			if len(asked) != 1 || !strings.Contains(asked[0].Reason, "still has no network") || len(done) != 1 || strings.Contains(done[0].Output, "made-up") || !strings.Contains(done[0].Output, "x\n") {
+				t.Errorf("after a yes: asked %+v, done %+v", asked, done)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(home, ".ssh", "new")); err == nil {
+			t.Errorf("%s: it wrote beside the keys", mode)
+		}
+	}
 }

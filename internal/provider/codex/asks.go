@@ -287,8 +287,12 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 			a.Question, a.Session = "Send this to a running command?", ""
 			why = append(why, "It goes to: "+cmp.Or(about.command, "(Codex did not say which command)"))
 		default:
+			if s.shut {
+				why = append(why, "If you say yes, this can change any file. It still has no network, and can't read your keys and sign-ins, because some of them are in this folder.")
+				break
+			}
 			// Codex doesn't say here if it keeps its sandbox for this one.
-			why = append(why, "If you say yes, Codex may run this without its sandbox. It can then change any file and use the network.")
+			why = append(why, "If you say yes, Codex may run this without its sandbox. It can then use the network, change any file and read your keys and sign-ins.")
 		}
 		if v.Kind == "humanCommand" || v.Can != nil && !slices.Contains(v.Can, any("acceptForSession")) {
 			a.Session = ""

@@ -89,7 +89,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 - What is said there is remembered by the tool, but the built-in view does not show it.
 - Emoji made of several parts, and joined letters as in Hindi and Thai, often don't fit there and show as `…`. The built-in view shows them.
 - Copying with a tool's own shortcut inside a tile does not reach your clipboard. Drag over the text instead.
-- ChatGPT looks around without a question, inside a sandbox that can only read. It has to ask before it changes a file or uses the network, and it can't open your keys and sign-ins. Codex has no setting that asks before every command.
+- ChatGPT looks around without a question, inside a sandbox that can only read. It has to ask before it changes a file or uses the network, and it can't open your keys and sign-ins by itself. Codex has no setting that asks before every command.
 - The built-in view can't ask for a password. So a command that needs one, such as `sudo`, fails right away, and the agent is told why.
 - When a tile closes, everything its tool started ends too, such as a development server in the background. Only a browser stays open, and what you opened from it. If Potluck itself is killed, the tools end with it. What they started ends when you open the session again, or with `potluck clean`.
 - A few programs can't be found, so they go on until you end them yourself: those that overwrite their environment, such as Redis and nginx, and those that can't be looked into, such as `ssh-agent`.

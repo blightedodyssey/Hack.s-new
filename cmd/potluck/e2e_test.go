@@ -701,7 +701,10 @@ func TestSwitchView(t *testing.T) {
 	}
 	s.leader("2")
 	s.leader("v")
-	s.wait("OpenAI Codex (stand-in)", "--ask-for-approval on-request --sandbox read-only")
+	s.wait("OpenAI Codex (stand-in)", "args: --ask-for-approval on-request ")
+	if a := w.sent("codex.args"); !strings.Contains(a, ` -c default_permissions="potluck-ask-`) || strings.Contains(a, "--sandbox") {
+		t.Errorf("it isn't told what it may do: %s", a)
+	}
 	s.leader("v")
 	s.gone("OpenAI Codex (stand-in)")
 	s.wait("ChatGPT ›")
