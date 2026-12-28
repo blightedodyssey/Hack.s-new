@@ -23,10 +23,11 @@ type dialog struct {
 	items []choice
 	sel   int // the marked one, which Enter chooses
 	was   int // the one before a number marked another
-	// typed is set once something was typed into a dialog without find. Only a
-	// single number marks a choice. Everything else is a sentence, and then
-	// Enter was meant for the prompt.
-	typed, sentence bool
+	// typed counts what was typed into a dialog without find. Only a single
+	// number marks a choice. Everything else is a sentence, and then Enter was
+	// meant for the prompt. It stays one until all of it is deleted.
+	typed    int
+	sentence bool
 	// late is for a dialog about something git has to look at first. It opens
 	// without choices, so that what is typed meanwhile clearly belongs to it.
 	// They count from a moment after they came.
@@ -77,25 +78,33 @@ func (a *App) found(d *dialog, say dialog) {
 
 // write takes what is typed or pasted into a dialog without find.
 func (d *dialog) write(s string) {
-	if i := answer.Pick(s, len(d.items), false); i != nil && !d.typed {
-		d.typed, d.was, d.sel = true, d.sel, i[0]
+	n := len(chars(s))
+	if i := answer.Pick(s, len(d.items), false); i != nil && d.typed == 0 {
+		d.typed, d.was, d.sel = n, d.sel, i[0]
 		return
 	}
-	d.erase()
-	d.typed, d.sentence = true, true
+	d.unmark()
+	d.typed, d.sentence = d.typed+n, true
 }
 
-// erase forgets what was typed, and what it marked.
+// erase takes back one character.
 func (d *dialog) erase() {
-	if d.typed && !d.sentence {
+	d.unmark()
+	if d.typed = max(0, d.typed-1); d.typed == 0 {
+		d.sentence = false
+	}
+}
+
+// unmark takes back what a number marked.
+func (d *dialog) unmark() {
+	if d.typed > 0 && !d.sentence {
 		d.sel = d.was
 	}
-	d.typed, d.sentence = false, false
 }
 
 // move marks another choice, or scrolls when there is none.
 func (d *dialog) move(by int) {
-	d.typed, d.sentence = false, false
+	d.typed, d.sentence = 0, false
 	if n := len(d.items); n > 0 {
 		d.sel = (d.sel + n + by) % n
 	} else {

@@ -670,9 +670,21 @@ func TestDialogsAreAnsweredWithEnter(t *testing.T) {
 		b.keys("enter")
 		b.shows(stay)
 		still("1 Keep asking me")
+		for range len(text) - 1 { // what is left is still no answer
+			b.keys("backspace")
+			b.hides(stay)
+			b.keys("enter")
+			b.shows(stay)
+		}
 		b.keys("backspace")
-		b.hides(stay)
 	}
+	b.write("only the top 3")
+	b.keys("backspace")
+	b.write("2")
+	b.keys("enter")
+	b.shows(stay)
+	still("1 Keep asking me")
+	b.keys("up", "down")
 	b.do(tea.PasteMsg{Content: "2 pasted"})
 	b.keys("enter")
 	b.shows(stay)
@@ -863,8 +875,9 @@ func TestNothingToKeep(t *testing.T) {
 		b.do(m)
 		b.shows(want, "Esc closes")
 		b.write("quick")
+		b.keys("enter")
 		b.shows(want)
-		b.keys("backspace", "enter")
+		b.keys("backspace", "backspace", "backspace", "backspace", "backspace", "enter")
 		b.hides(want)
 	}
 }
