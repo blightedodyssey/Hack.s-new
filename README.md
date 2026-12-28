@@ -72,7 +72,8 @@ Hold Alt and press `K` for a list of everything you can do, with the key for eac
 - An agent can work on with what another one handed to it. What your folder has of that already is not new, and keeping the second agent's work puts the rest there too, whoever wrote it.
 - If the second agent takes a part of it back, that is a change like any other: keeping it takes the part out of your folder. But if it was never in your folder, there is nothing to take out, and the first agent still offers it.
 - New files that git ignores stay in the copy. Border-line names them, and does not delete such a copy without a yes. Folders that tools make again, such as `node_modules`, `build`, `out`, `dist`, `target`, `.cache` and `.venv`, don't count, unless the project has files of its own in them. A `.gitkeep` or `.gitignore` is no such file.
-- Git filters are off in the copies, except git-lfs. So an agent sees such files as git stores them: with git-crypt they are encrypted. In your folder everything is as usual.
+- Git filters are off in the copies, except git-lfs. So an agent sees such files as git stores them: with git-crypt they are encrypted. In your folder everything is as usual. git-lfs is off too when it is older than 3.8.1, because a file in the project can make that start a program. And it is off when the project's own git settings name a program for it, such as a transfer agent, an ssh command or a password helper. In your global settings these are fine.
+- After `git clone --filter`, git fetches files as it needs them. Border-line doesn't let it do that by itself. If a copy needs a file that is missing, the tile says so and names the command that gets them all.
 - When Border-line uses git, git has no terminal on which it could ask you for a password or a passphrase. If git-lfs has to fetch files over ssh, add your key to the ssh agent first.
 - Some projects have a git filter that leaves a part of a file out, such as the results in a notebook. Border-line doesn't replace a file of yours that holds more than git sees.
 - Submodules and other git repositories inside your project are empty in the copies. What an agent puts there is named, but stays in the copy too.
@@ -123,3 +124,7 @@ The first line uses stand-ins for the official tools. The others use the real, i
 ## Whose tools these are
 
 This is a personal project. It is not made, checked or endorsed by Anthropic, OpenAI, Google or the makers of the other tools. Claude Code, Codex and Antigravity are their products, and OpenCode, Pi and Hermes those of others. Border-line starts the unchanged official tools you installed, and you sign in to each with your own account, under its own terms.
+
+## Licence
+
+Copyright 2026 blightedodyssey. [Apache License 2.0](LICENSE): you may use, change and share it, also commercially, as long as you keep the licence and the copyright notice and say what you changed. It comes without any warranty. The licence is for Border-line itself. The names and tools of others stay theirs.

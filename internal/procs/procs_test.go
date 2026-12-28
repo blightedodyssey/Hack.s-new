@@ -2,6 +2,7 @@ package procs
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -377,5 +378,56 @@ func TestMarksAdd(t *testing.T) {
 	Mark(cmd)
 	if strings.Contains(strings.Join(cmd.Env, "\n"), string(outer.id)+" ") {
 		t.Error("the outer tile would end what is not its own")
+	}
+}
+
+// A program shows no environment and no command line while it is being loaded.
+// It counts then too, or a command that has only just begun would go on after a
+// stop. So does a browser that an agent drives, which only its command line says.
+func TestAProgramThatIsBeingLoadedIsFound(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(bash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"tool", "chromium"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			program, again := filepath.Join(dir, name), filepath.Join(dir, "again")
+			if err := os.WriteFile(program, b, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(again, []byte(`exec "`+program+`" "$0" --headless`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			tool, done, _ := start(t, 1, `"`+program+`" "`+again+`" --headless & echo $!; wait`)
+			defer tool.Stop(syscall.SIGKILL, done, time.Second)
+			until(t, "the program", func() bool { return len(tool.Helpers()) > 0 })
+			missed := 0
+			for range 500 {
+				if len(tool.Helpers()) == 0 {
+					missed++
+				}
+			}
+			if missed > 0 {
+				t.Errorf("not found in %d of 500 looks", missed)
+			}
+		})
+	}
+}
+
+// What doesn't fit into the room for one read is there too.
+func TestALongEnvironment(t *testing.T) {
+	want, err := os.ReadFile("/proc/self/environ")
+	if err != nil || len(want) < 20 {
+		t.Fatalf("%v, %d bytes", err, len(want))
+	}
+	for _, room := range []int{10, len(want) - 1, len(want), len(want) + 1} {
+		if got := environ("/proc/self", make([]byte, room)); !bytes.Equal(got, want) {
+			t.Errorf("with room for %d of %d bytes it read %d", room, len(want), len(got))
+		}
 	}
 }

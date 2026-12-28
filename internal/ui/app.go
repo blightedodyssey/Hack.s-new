@@ -113,6 +113,7 @@ type App struct {
 	chooser chooser
 	copying sync.Mutex     // only one errand makes copies at a time
 	ending  sync.WaitGroup // tools that were told to end
+	bar     bar            // what the desktop's bar can read, see offer
 
 	orch    *pane   // the orchestrator, or nil
 	leads   []*lead // the agents that can be that
@@ -502,6 +503,7 @@ func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	a.syncSecret()
 	a.relayout()
+	a.offer()
 	a.dirty = true
 	return a, tea.Batch(cmd, news, a.tickIfNeeded())
 }

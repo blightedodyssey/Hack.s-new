@@ -10,6 +10,7 @@ internal/provider/claude    Claude Code: JSON lines on stdin and stdout
 internal/provider/codex     Codex: `codex app-server`, JSON-RPC
 internal/provider/antigravity  one settings file of Antigravity, and nothing else
 internal/omarchy            usage records, menu entry, shortcut, notifications
+internal/feed               what the tiles do, for the panel in the desktop's bar
 internal/provider           events and requests every adapter shares
 internal/mcp                the list of shared MCP servers
 internal/skills             the folder of shared skills
@@ -75,6 +76,13 @@ This is a prototype. [orchestrator.md](orchestrator.md) says how it is used.
 - `lead.go` puts another agent behind the orchestrator's tile. The pane stays, because threads point to it. `story` writes down for the new agent what happened, from the log and the threads. A mark in the log says where an agent stopped to lead, and if it had taken in everything by then, so one that leads again hears only what it missed. `puts` and `gets` do the same for reports and other news. Its conversation is saved as a tile with the role `led`, which has no place in the window.
 - What the person chose in a window is in `choices.json` (`internal/config/choices.go`). `Config.Chosen` puts it over the settings. A damaged file or an unknown agent in it never keeps a window from opening.
 - A session with an orchestrator is saved as version 2, which an older Border-line refuses instead of opening half of it. Threads come back at rest and start when someone writes to them.
+## The desktop's bar
+
+- The panel in the bar (the project Eggentic) can show what each tile does. Every window has a socket for that in `$XDG_RUNTIME_DIR/borderline/sources`, and the panel's service finds it by itself. There is nothing to set up, and without the service nobody reads it.
+- It can only be read. `feed` has no way to reach a tile, so nothing that a reader sends can answer an agent, start one or type anything. That stays so: a click in the bar that does something needs another door, and a decision of the person first.
+- A card has the project, the agent, its state and the app's own words for the reason, as in a notification. What an agent wrote or wants to do is never in it. `doing` in `internal/ui/feed.go` has the list. A thread has a card of its own, with its number but without its title, because an agent chose that.
+- Only a question that an adapter passed on counts as an agent that asks for permission (`trusted_structured_approval`). A tool's own CLI can say that it waits for permission too, but so can any command that prints in it. Those are only blocked.
+- A socket gets its name when it already answers, and loses it before the window hangs up. So a reader that is cut off looks for the name: when it is gone, or nobody answers, the window has closed.
 
 ## Starting and ending tools
 
@@ -113,7 +121,8 @@ This is a prototype. [orchestrator.md](orchestrator.md) says how it is used.
 - When only the folder of a copy is gone, `Again` makes it again with what the agent had committed or staged. What was kept and never committed is not in that. It must not look as if the agent had taken it out, so the copy no longer counts it as in the project. Until `Again` is through, the copy counts as one without a folder.
 - git runs with hooks and `core.fsmonitor` off, because a project can use those to run programs, and never looks into repositories inside the project.
 - git has no terminal. Otherwise ssh, or another program that it starts, could ask there, and the question would stand in the prompt for the agent. Without one it gives up, and what it says is the reason that the window shows. Stopping git also ends what it has started.
-- A git filter can run a script that is in the project, and in a copy that is the agent's version of it. So filters are off in everything Border-line does with a copy, and its files are as git stores them. Only git-lfs stays on. The agent's own git commands still use the filters.
+- A git filter can run a script that is in the project, and in a copy that is the agent's version of it. So filters are off in everything Border-line does with a copy, and its files are as git stores them. Only git-lfs stays on, and only with the commands that it sets itself: a project can give the name `lfs` to any program, and git-lfs starts others that a project can name (`isLFS`). Before 3.8.1 a file in the project was enough for that, so those versions are off too. The agent's own git commands still use the filters.
+- A project that lacks files, as after `git clone --filter`, says itself how git fetches them, also with which program. So git can't fetch anything for Border-line (`offline`).
 - In the person's folder the filters are on. `Put` starts them in that folder, so they run the scripts that are there, and not the ones on their way in.
 - What a saved session says is checked when it is loaded. A conversation id that looks like an option is dropped, and so is a copy that is not in Border-line's own folder or not on one of its branches. `Tile.Dropped` says so to the person.
 - A session with a field that this version of Border-line does not know is not opened, and `clean` leaves its file and its copies alone. Saving it would lose that field. So every field that is added needs a higher `version`, and an older version says what is wrong instead of losing it.

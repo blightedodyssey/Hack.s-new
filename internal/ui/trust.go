@@ -343,6 +343,7 @@ func (a *App) onChanged(c changedMsg) tea.Cmd {
 			again = " Write to it to see them."
 		}
 		p.say(p.Name + " did not get " + c.m.whose() + ", because the settings of the tools in its folder have changed." + again)
+		p.over = ending{why: c.m.missed()}
 		a.takeBack(notGivenMsg{p: p, now: c.now, m: c.m})
 		if c.m.from != nil {
 			a.rests(p)
@@ -364,6 +365,7 @@ func (a *App) onChanged(c changedMsg) tea.Cmd {
 	a.askAgain(p, c.list, c.err, func() tea.Cmd {
 		if p.gen != c.gen || p.sess == nil {
 			p.say(p.Name + " did not get " + c.m.whose() + ", because it has started again.")
+			p.over = ending{why: c.m.missed()}
 			a.takeBack(notGivenMsg{p: p, now: c.now, m: c.m})
 			return nil
 		}

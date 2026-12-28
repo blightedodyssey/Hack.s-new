@@ -39,6 +39,9 @@ type puppet struct {
 	did    []string
 	refuse error
 	id     string
+
+	asked   func() // what else happens when somebody wants its id
+	closing func() // and when it is ended
 }
 
 func (s *puppet) note(format string, a ...any) error {
@@ -69,8 +72,18 @@ func (s *puppet) SetMode(m provider.Mode) error                { return s.note("
 func (s *puppet) Result(id, text string, ok bool) error {
 	return s.note("result %s %v %s", id, ok, text)
 }
-func (s *puppet) ID() string { return s.id }
-func (s *puppet) Close()     { _ = s.note("close") }
+func (s *puppet) ID() string {
+	if s.asked != nil {
+		s.asked()
+	}
+	return s.id
+}
+func (s *puppet) Close() {
+	_ = s.note("close")
+	if s.closing != nil {
+		s.closing()
+	}
+}
 
 type bench struct {
 	*testing.T
@@ -83,7 +96,7 @@ type bench struct {
 func window(t *testing.T, w, h, n int) *bench {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
-	for _, k := range []string{"XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"} {
+	for _, k := range []string{"XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("PATH", t.TempDir()) // no test starts a real tool
