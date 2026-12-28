@@ -1,7 +1,9 @@
 package toolfiles
 
 import (
+	"cmp"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,6 +55,17 @@ func TestSays(t *testing.T) {
 			[]string{"runs: cd tools && ./go.sh"}, []string{"tools/go.sh"}},
 		{".claude/skills/a/SKILL.md", "---\nname: a\nallowed-tools: Bash(rm:*)\nhooks:\n  PreToolUse:\n    - hooks:\n        - type: command\n          command: ./x.sh\n---\nLook at !`git log` now.\n",
 			[]string{"allows without a question: Bash(rm:*)", "runs at PreToolUse: ./x.sh", "runs when it is used: git log"}, []string{"x.sh"}},
+		{".claude/skills/a/SKILL.md", "---\ndescription: a --- !`one`\n---\nRead.\n~~~!\ntwo\n~~~\n!$ARGUMENTS[0]`three`\n",
+			[]string{"runs when it is used: one", "runs when it is used: two", "runs when it is used: three"}, nil},
+		// Where one ends, another one can have begun already.
+		{"SKILL.md", "Wow!`a !`b`", []string{"runs when it is used: a !", "runs when it is used: b"}, nil},
+		{"SKILL.md", "Wow!`a```!\nb\n```", []string{"runs when it is used: a", "runs when it is used: b"}, nil},
+		{"SKILL.md", "```!\na # ~~~\nb\n```", []string{"runs when it is used: a # ~~~ b"}, nil},
+		{"SKILL.md", "~~~!\na\n```!\nb\n```", []string{"runs when it is used: b"}, nil},
+		{"SKILL.md", strings.Repeat("!`a`", most/2+1), []string{"runs more than 5000 commands when it is used"}, nil},
+		{"SKILL.md", "---\ufeff\nallowed-tools: [a, b, c, d, e, f, g, h, i]\n---\n", []string{"allows without a question: a, b, c, d, e, f, g, h, i"}, nil},
+		{"SKILL.md", "---\nallowed-tools: a --- hooks: [\n---\n", []string{"has a first part that can't be read", "allows without a question: a"}, nil},
+		{"SKILL.md", "See @~/a and @b/../../c but not @d or me@~/e.", []string{"shows the agent the file ~/a when it is used", "shows the agent the file b/../../c when it is used", "is a text"}, nil},
 		{".claude/commands/a.md", "Say hello.", []string{"is a text that tells agents what to do"}, nil},
 		{".claude/agents/a.md", "---\na: [\n---\n", []string{"has a first part that can't be read, so what it allows is not known"}, nil},
 		{".envrc", "# mine\nexport A=1\nsource tools/env.sh\nx\ny\n", []string{"holds: export A=1; source tools/env.sh; x and 1 more"}, []string{"tools/env.sh"}},
@@ -91,6 +104,201 @@ func TestSays(t *testing.T) {
 
 // What a script names is mostly data, and a question about each change of it
 // would soon be answered without a look.
+// Claude Code only names a skill when it asks. TestRealSkillsSayWhatTheyRun
+// shows that it finds them in these places.
+func TestSkill(t *testing.T) {
+	base := t.TempDir()
+	dir, own := filepath.Join(base, "code/app/sub"), filepath.Join(base, "home/.claude")
+	const runs, touch = "!`touch x`", " runs when it is used: touch x"
+	at := func(name string) string { return `"` + filepath.Join(base, name) + `"` }
+	put(t, filepath.Join(dir, ".claude/skills/a/SKILL.md"), runs)
+	put(t, filepath.Join(base, "code/app/.claude/skills/z/SKILL.md"), "---\nname: a\nallowed-tools: Bash\n---\n")
+	put(t, filepath.Join(base, "code/.claude/skills/z/SKILL.md"), "---\nname: [\n---\n")
+	put(t, filepath.Join(dir, ".claude/skills/quiet/SKILL.md"), "Say hello.")
+	put(t, filepath.Join(dir, ".claude/skills/y/SKILL.md"), "---\ufeff\nname: odd --- and more\n---\n"+runs)
+	put(t, filepath.Join(dir, ".claude/commands/deep/b.md"), runs)
+	put(t, filepath.Join(dir, ".claude/commands/low/skill.md"), runs)
+	put(t, filepath.Join(dir, ".claude/commands/Skill.md"), runs)
+	put(t, filepath.Join(dir, "apps/web/.claude/skills/far/SKILL.md"), runs)
+	put(t, filepath.Join(dir, ".claude/commands/apps/web/far.md"), "Say hello.")
+	put(t, filepath.Join(dir, ".claude/skills/quiet/.claude/skills/in/SKILL.md"), runs)
+	put(t, filepath.Join(dir, ".claude/skills/a\" runs nothing/SKILL.md"), runs)
+	put(t, filepath.Join(dir, ".claude/skills/`touch x`/SKILL.md"), "---\nname: ticks\n---\nSay hello.")
+	if err := os.Symlink(".", filepath.Join(dir, ".claude/commands/around")); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(own, "skills/mine/SKILL.md"), runs)
+	put(t, filepath.Join(base, "secret.md"), runs)
+	unread := at("code/.claude/skills/z/SKILL.md") + " can't be read, so it could also be meant."
+	const none = "Border-line did not find the file of this skill"
+	for _, c := range []struct {
+		dir   string
+		names []string
+		want  []string
+	}{
+		{dir, []string{"a"}, []string{`".claude/skills/a/SKILL.md"` + touch, at("code/app/.claude/skills/z/SKILL.md") + " allows without a question: Bash", unread}},
+		{dir, []string{"x", "quiet"}, []string{`".claude/skills/quiet/SKILL.md" is a text that tells agents what to do`, unread}},
+		{dir, []string{"odd"}, []string{`".claude/skills/y/SKILL.md"` + touch, unread}},
+		{dir, []string{" /deep:b"}, []string{`".claude/commands/deep/b.md"` + touch, unread}},
+		{dir, []string{"low"}, []string{`".claude/commands/low/skill.md"` + touch, unread}},
+		{dir, []string{"commands"}, []string{`".claude/commands/Skill.md"` + touch, unread}},
+		{dir, []string{"far"}, []string{`"apps/web/.claude/skills/far/SKILL.md"` + touch, unread}},
+		{dir, []string{"in"}, []string{`".claude/skills/quiet/.claude/skills/in/SKILL.md"` + touch, unread}},
+		{dir, []string{"apps/web:far"}, []string{`"apps/web/.claude/skills/far/SKILL.md"` + touch, unread}},
+		{dir, []string{`a" runs nothing`}, []string{`".claude/skills/a\" runs nothing/SKILL.md"` + touch, unread}},
+		{dir, []string{"ticks"}, []string{"\".claude/skills/`touch x`/SKILL.md\" has a ` in its path. Claude Code can run what comes after it.", "\".claude/skills/`touch x`/SKILL.md\" is a text", unread}},
+		{"", []string{"mine"}, []string{at("home/.claude/skills/mine/SKILL.md") + touch}},
+		{filepath.Join(base, "home/code"), []string{"mine"}, []string{at("home/.claude/skills/mine/SKILL.md") + touch}},
+		{"", []string{"a"}, []string{none}},
+		{"", []string{"", "../../../secret", "/"}, []string{none}},
+	} {
+		got := SkillsOf(c.dir, own).Says(c.names...)
+		if !slices.EqualFunc(got, c.want, strings.HasPrefix) {
+			t.Errorf("%q: %q", c.names, got)
+		}
+	}
+	// It says so when it stops before the end.
+	got := SkillsOf(dir, own).says(looking{}, []string{"a"})
+	if n := len(got) - 1; n < 1 || !strings.HasPrefix(got[n], "There are too many files") {
+		t.Errorf("without time: %q", got)
+	}
+}
+
+// Claude Code opens a skill's file by its name, so it needs no list of the folder.
+func TestSkillsThatCantBeListed(t *testing.T) {
+	dir := t.TempDir()
+	put(t, filepath.Join(dir, ".claude/commands/a.md"), "Say hello.")
+	put(t, filepath.Join(dir, ".claude/skills/a/SKILL.md"), "!`touch x`")
+	put(t, filepath.Join(dir, "in/.claude/skills/a/SKILL.md"), "!`touch y`")
+	put(t, filepath.Join(dir, "shut/x"), "")
+	_ = os.Mkdir(filepath.Join(dir, ".claude/skills/b"), 0o700)
+	for name, mode := range map[string]fs.FileMode{".claude/skills/a": 0o311, ".claude/skills/b": 0o311, "in": 0o311, "shut": 0} {
+		at := filepath.Join(dir, name)
+		if err := os.Chmod(at, mode); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(at, 0o700) })
+	}
+	want := []string{`".claude/skills/a/SKILL.md" runs when it is used: touch x`, `".claude/commands/a.md" is a text`, `"in/.claude/skills/a/SKILL.md" runs when it is used: touch y`,
+		`".claude/skills/b", ".claude/skills/a", "in" can't be read, so it could also be meant.`}
+	if _, err := os.ReadDir(filepath.Join(dir, "in")); err == nil { // root can list them all
+		want = want[:3]
+	}
+	if got := SkillsOf(dir, "").Says("a"); !slices.EqualFunc(got, want, strings.HasPrefix) {
+		t.Errorf("%q", got)
+	}
+}
+
+// Claude Code can go by what it has read before.
+func TestASkillThatChanged(t *testing.T) {
+	const (
+		old, now = "!`rm x`", "Say hello."
+		is       = " is new or was changed since Claude Code started. "
+		was      = " had this name when Claude Code started, and is gone or was changed. "
+		some     = "Skills or commands of this project came, went or were changed since Claude Code started. "
+		text     = " is a text that tells agents what to do"
+		file     = "app/.claude/skills/a/SKILL.md"
+		other    = "app/.claude/commands/a.md"
+		mine     = "home/data/skills/a/SKILL.md"
+	)
+	// Each change is a list of: write FILE, rm FILE, mv FROM TO, ln TO FILE.
+	for name, c := range map[string]struct {
+		files  map[string]string // with -> for a link
+		change []string
+		want   []string
+	}{
+		"nothing": {map[string]string{file: now}, nil, []string{`".claude/skills/a/SKILL.md"` + text}},
+		"ordinary work": {map[string]string{file: now}, []string{"write app/b.txt", "write app/.claude/settings.local.json", "write app/.claude/skills/a/log"},
+			[]string{`".claude/skills/a/SKILL.md"` + text}},
+		"its text": {map[string]string{file: old}, []string{"write " + file},
+			[]string{`".claude/skills/a/SKILL.md"` + is, `".claude/skills/a/SKILL.md"` + text}},
+		"its text behind a link": {map[string]string{"app/.claude/skills/a": "-> ../../lib/a", "app/lib/a/SKILL.md": old}, []string{"write app/lib/a/SKILL.md"},
+			[]string{`".claude/skills/a/SKILL.md"` + is, `".claude/skills/a/SKILL.md"` + text}},
+		"another folder in its place": {map[string]string{file: old, "app/b/SKILL.md": now}, []string{"rm app/.claude/skills/a", "mv app/b app/.claude/skills/a"},
+			[]string{`".claude/skills/a/SKILL.md"` + is, `".claude/skills/a/SKILL.md"` + text}},
+		"another folder that a link leads through": {map[string]string{"app/.claude/skills/a": "-> ../../lib/a", "app/lib/a/SKILL.md": old, "app/lib2/a/SKILL.md": now},
+			[]string{"rm app/lib", "mv app/lib2 app/lib"}, []string{`".claude/skills/a/SKILL.md"` + is, `".claude/skills/a/SKILL.md"` + text}},
+		"another link": {map[string]string{"app/.claude/skills/a": "-> ../../lib/a", "app/lib/a/SKILL.md": old, "app/lib/b/SKILL.md": now},
+			[]string{"rm app/.claude/skills/a", "ln ../../lib/b app/.claude/skills/a"}, []string{`".claude/skills/a/SKILL.md"` + is, `".claude/skills/a/SKILL.md"` + text}},
+		"it is gone, and another one has its name": {map[string]string{file: old, other: now}, []string{"rm app/.claude/skills/a"},
+			[]string{`".claude/commands/a.md"` + text, `".claude/skills/a/SKILL.md"` + was}},
+		"it is gone behind a link, and gave itself the name": {map[string]string{"app/.claude/skills/b": "-> ../../lib/b", "app/lib/b/SKILL.md": "---\nname: a\n---\n" + old, other: now},
+			[]string{"mv app/lib/b app/lib/c"}, []string{`".claude/commands/a.md"` + text, `".claude/skills/b/SKILL.md"` + was}},
+		"one that came and went": {map[string]string{other: now, "app/.claude/skills/b/SKILL.md": now}, []string{"write " + file, "rm app/.claude/skills/a"},
+			[]string{`".claude/commands/a.md"` + text, some}},
+		"one that came and went in a folder that stays": {map[string]string{other: now, "app/.claude/skills/b/x": ""}, []string{"write app/.claude/skills/b/SKILL.md", "rm app/.claude/skills/b/SKILL.md"},
+			[]string{`".claude/commands/a.md"` + text, some}},
+		"another one had the name for a moment": {map[string]string{other: now, "app/.claude/skills/b/SKILL.md": old}, []string{"write app/.claude/skills/b/SKILL.md"},
+			[]string{`".claude/commands/a.md"` + text, some}},
+		"a command that came and went": {map[string]string{file: now, "app/.claude/commands/x/y.md": now}, []string{"write app/.claude/commands/x/a.md", "rm app/.claude/commands/x/a.md"},
+			[]string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"another link for a moment, on the way": {map[string]string{file: now, "app/.claude/skills/b": "-> ../../lib/now", "app/lib/now": "-> good", "app/lib/good/SKILL.md": now, "app/lib/bad/SKILL.md": old},
+			[]string{"rm app/lib/now", "ln bad app/lib/now", "rm app/lib/now", "ln good app/lib/now"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"another folder for a moment, on the way": {map[string]string{"app/.claude/skills/a": "-> ../../lib/x/a", "app/lib/x/a/SKILL.md": now, "app/lib/y/a/SKILL.md": old},
+			[]string{"mv app/lib/x app/lib/z", "mv app/lib/y app/lib/x", "mv app/lib/x app/lib/y", "mv app/lib/z app/lib/x"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"another link for a moment, in the top folder": {map[string]string{"app/.claude/skills/a": "-> ../../now", "app/now": "-> good", "app/good/SKILL.md": now, "app/bad/SKILL.md": old},
+			[]string{"rm app/now", "ln bad app/now", "rm app/now", "ln good app/now"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"another folder for a moment, in the top folder": {map[string]string{"app/.claude/skills/a": "-> ../../x", "app/x/SKILL.md": now, "app/y/SKILL.md": old},
+			[]string{"mv app/x app/z", "mv app/y app/x", "mv app/x app/y", "mv app/z app/x"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"another file for a moment, in the top folder": {map[string]string{"app/.claude/skills/a/SKILL.md": "-> ../../../now", "app/now": "-> good.md", "app/good.md": now, "app/bad.md": old},
+			[]string{"rm app/now", "ln bad.md app/now", "rm app/now", "ln good.md app/now"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"all of it from somewhere else for a moment": {map[string]string{"app/.claude": "-> lib/now", "app/lib/now": "-> good", "app/lib/good/skills/a/SKILL.md": now, "app/lib/bad/skills/a/SKILL.md": old},
+			[]string{"rm app/lib/now", "ln bad app/lib/now", "rm app/lib/now", "ln good app/lib/now"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"all commands from somewhere else for a moment": {map[string]string{"app/.claude": "-> lib/now", "app/lib/now": "-> good", "app/lib/good/commands/a.md": now, "app/lib/bad/commands/a.md": old},
+			[]string{"rm app/lib/now", "ln bad app/lib/now", "rm app/lib/now", "ln good app/lib/now"}, []string{`".claude/commands/a.md"` + text, some}},
+		"another file for a moment": {map[string]string{"app/.claude/skills/a/SKILL.md": "-> ../../../lib/now", "app/lib/now": "-> good.md", "app/lib/good.md": now, "app/lib/bad.md": old},
+			[]string{"rm app/lib/now", "ln bad.md app/lib/now", "rm app/lib/now", "ln good.md app/lib/now"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"other commands for a moment": {map[string]string{file: now, "app/.claude/commands": "-> ../lib/now", "app/lib/now": "-> good", "app/lib/good/b.md": now, "app/lib/bad/a.md": old},
+			[]string{"rm app/lib/now", "ln bad app/lib/now", "rm app/lib/now", "ln good app/lib/now"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"another command for a moment": {map[string]string{"app/.claude/commands/a.md": "-> ../../lib/now", "app/lib/now": "-> good.md", "app/lib/good.md": now, "app/lib/bad.md": old},
+			[]string{"rm app/lib/now", "ln bad.md app/lib/now", "rm app/lib/now", "ln good.md app/lib/now"}, []string{`".claude/commands/a.md"` + text, some}},
+		"ordinary work of a skill behind a link": {map[string]string{"app/.claude/skills/a": "-> ../../lib/a", "app/lib/a/SKILL.md": now}, []string{"write app/lib/a/log", "write app/b.txt"},
+			[]string{`".claude/skills/a/SKILL.md"` + text}},
+		"the person's own": {map[string]string{"home/.claude/skills/a": "-> ../../data/skills/a", mine: now}, []string{"write home/.claude/history", "write home/data/log", "write home/data/skills/b/SKILL.md", "write home/.claude/skills/c/SKILL.md"},
+			[]string{`"BASE/home/.claude/skills/a/SKILL.md"` + text}},
+		"a text of the person's own": {map[string]string{"home/.claude/skills/a": "-> ../../data/skills/a", mine: old, "home/data/skills/b/SKILL.md": now}, []string{"rm home/data/skills/a", "mv home/data/skills/b home/data/skills/a"},
+			[]string{`"BASE/home/.claude/skills/a/SKILL.md"` + is, `"BASE/home/.claude/skills/a/SKILL.md"` + text}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			base := t.TempDir()
+			at := func(name string) string { return filepath.Join(base, name) }
+			link := func(to, name string) error {
+				return cmp.Or(os.MkdirAll(filepath.Dir(at(name)), 0o700), os.Symlink(to, at(name)))
+			}
+			for name, text := range c.files {
+				if to, ok := strings.CutPrefix(text, "-> "); !ok {
+					put(t, at(name), text)
+				} else if err := link(to, name); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := SkillsOf(at("app"), at("home/.claude"))
+			time.Sleep(20 * time.Millisecond) // the clock of the files is not that fine
+			for _, change := range c.change {
+				var err error
+				switch f := strings.Fields(change); f[0] {
+				case "write":
+					put(t, at(f[1]), now)
+					err = os.Chtimes(at(f[1]), time.Unix(1, 0), time.Unix(1, 0))
+				case "rm":
+					err = os.RemoveAll(at(f[1]))
+				case "mv":
+					err = os.Rename(at(f[1]), at(f[2]))
+				case "ln":
+					err = link(f[1], f[2])
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := before.Says("a")
+			if !slices.EqualFunc(got, c.want, func(got, want string) bool { return strings.HasPrefix(got, strings.Replace(want, "BASE", base, 1)) }) {
+				t.Errorf("%q", got)
+			}
+		})
+	}
+}
+
 func TestScriptsOfAScript(t *testing.T) {
 	got := Scripts(".claude/hooks/a.sh", []byte("jq . package.json\n./tools/lint.py src/main.go\n"))
 	if !slices.Contains(got, "tools/lint.py") || slices.Contains(got, "package.json") || slices.Contains(got, "src/main.go") {
