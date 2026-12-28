@@ -33,7 +33,7 @@ zoom = "f"              # any name from the table in docs/settings.md
 
 An address such as `ANTHROPIC_BASE_URL` is always passed on to the tools, whatever `use_api_keys` says.
 
-Some settings in your terminal make a tool charge a company or API account instead of your plan. Unless `use_api_keys` is true, Border-line keeps those it knows from the tools and tells you which were set. It can't see what is in the tools' own files. Claude Code can find another account there too (`apiKeyHelper` or `env` in its settings, or a profile in `~/.config/anthropic`). To see which account it uses, type `/status` in Claude's own CLI.
+Some settings in your terminal make a tool charge a company or API account instead of your plan. Unless `use_api_keys` is true, Border-line keeps those it knows from the tools and tells you which were set. It can't see what is in the tools' own files. Claude Code can find another account there too (`apiKeyHelper` or `env` in its settings, or a profile in `~/.config/anthropic`). To see which account it uses, type `/status` in Claude Code's own CLI.
 
 A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The leader needs Ctrl or Alt, or has to be a function key, because plain keys belong to the text you type. A name that no terminal can send, two actions on one key, or an action on the leader key stops Border-line with a message too.
 
