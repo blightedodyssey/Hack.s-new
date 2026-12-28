@@ -143,6 +143,21 @@ func fit(dir string, c Change) (f fitted, err error) {
 
 func (f fitted) like() string { return cmp.Or(f.change.like, f.change.From) }
 
+// ask gives allow those files of the change that differ in the folder.
+func (f fitted) ask(allow func(Change) error) error {
+	if len(f.deltas) == 0 {
+		return nil
+	}
+	there := slices.DeleteFunc(f.change.paths(), func(p string) bool {
+		return slices.ContainsFunc(f.deltas, func(d delta) bool { return d.path == p })
+	})
+	c, err := f.change.without(f.repo, there)
+	if err != nil {
+		return err
+	}
+	return allow(c)
+}
+
 // write puts it there. With an error, w says nothing.
 func (f fitted) write() (w written, err error) {
 	w = written{len(f.deltas), f.was, f.now}

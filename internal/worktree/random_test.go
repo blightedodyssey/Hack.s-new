@@ -488,7 +488,7 @@ func (p *player) keep(i int, between string) (wrong string) {
 		return "" // the window has no such choice then
 	}
 	before := textsOf(p.root)
-	k, err := tr.Keep(c)
+	k, err := tr.Keep(c, all)
 	if wrong, ok := done(p.root, before, c.Patch, err); !ok {
 		return wrong
 	}
@@ -528,7 +528,7 @@ func (p *player) undo(i int, between string) (wrong string, undone bool) {
 		}
 	}
 	before := textsOf(p.root)
-	u, err := l.Undo()
+	u, err := l.Undo(all)
 	if wrong, ok := done(p.root, before, l.Patch, err); !ok {
 		return wrong, false
 	}

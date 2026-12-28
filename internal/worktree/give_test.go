@@ -29,7 +29,7 @@ func give(t *testing.T, to, from Tree) {
 func refused(t *testing.T, tr Tree, inTheWay string) {
 	t.Helper()
 	before := files(t, tr.Root)
-	k, err := tr.Keep(changes(t, tr))
+	k, err := tr.Keep(changes(t, tr), all)
 	if c, ok := errors.AsType[*Conflict](err); !ok || list(c.Files) != inTheWay || k.Tree != tr {
 		t.Errorf("want %q in the way: %v", inTheWay, err)
 	}
@@ -701,7 +701,7 @@ func TestGiveAmongOthers(t *testing.T) {
 		b = keep(t, b)
 		was := run(t, root, "rev-parse", b.hadRef())
 		put(t, root, "x", text("2", "6", "mine"))
-		if _, err := last(t, b).Undo(); err == nil {
+		if _, err := last(t, b).Undo(all); err == nil {
 			t.Fatal("it fits")
 		}
 		if now := run(t, root, "rev-parse", b.hadRef()); now != was {
@@ -754,7 +754,7 @@ func TestGiveAmongOthers(t *testing.T) {
 		a = keep(t, a)
 		c := changes(t, b)
 		undo(t, a, b)
-		if k, err := b.Keep(c); err == nil || k.Tree != b || exists(root, "own.txt") {
+		if k, err := b.Keep(c, all); err == nil || k.Tree != b || exists(root, "own.txt") {
 			t.Errorf("new.txt would count as kept: %v", err)
 		}
 		check(t, b, "A new.txt|A own.txt")
@@ -910,7 +910,7 @@ func TestGiveAmongOthers(t *testing.T) {
 		commitAll(t, b.Path)
 		a = keep(t, a)
 		b = keep(t, b) // which writes nothing
-		u, err := last(t, a, b).Undo()
+		u, err := last(t, a, b).Undo(all)
 		if err != nil || len(u.Trees) != 2 {
 			t.Fatal(u.Trees, err)
 		}
@@ -939,7 +939,7 @@ func TestGiveAmongOthers(t *testing.T) {
 		drop(t, root, "same") // the person does not want it, and keeps it again
 		a = keep(t, a)
 		// The second one kept it before, so with this it is out for both.
-		u, err := last(t, a, b).Undo()
+		u, err := last(t, a, b).Undo(all)
 		if err != nil || exists(root, "same") {
 			t.Fatal(u.Trees, err)
 		}
@@ -1064,7 +1064,7 @@ func TestGiveAmongOthers(t *testing.T) {
 		give(t, b, a)
 		put(t, b.Path, "own", "own\n")
 		a, b = keep(t, a), keep(t, b)
-		u, err := last(t, a, b).Undo()
+		u, err := last(t, a, b).Undo(all)
 		if err != nil || len(u.Trees) != 2 {
 			t.Fatal(u, err)
 		}
@@ -1092,7 +1092,7 @@ func TestGiveAmongOthers(t *testing.T) {
 		put(t, root, "n", text("2", "mine", "B"))
 		put(t, a.Path, "n", text("A", "6", "10"))
 		a = keep(t, a)
-		if u, err := last(t, a, b).Undo(); err != nil || len(u.Trees) != 1 {
+		if u, err := last(t, a, b).Undo(all); err != nil || len(u.Trees) != 1 {
 			t.Fatal(u, err)
 		}
 		if w, err := b.Waiting(); err != nil || len(w) > 0 {
@@ -1126,7 +1126,7 @@ func TestGiveAmongOthers(t *testing.T) {
 		commitAll(t, b.Path)
 		put(t, b.Path, "own", "own\n")
 		a, b = keep(t, a), keep(t, b)
-		if _, err := last(t, a, b).Undo(); err != nil {
+		if _, err := last(t, a, b).Undo(all); err != nil {
 			t.Fatal(err)
 		}
 		put(t, b.Path, "x", began)

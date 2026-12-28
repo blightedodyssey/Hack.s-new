@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -231,10 +232,40 @@ func (p *pane) startsIn() string {
 }
 
 // unasked says that nobody has said yes to these files yet.
-type unasked struct{ files []toolFile }
+type unasked struct {
+	files []toolFile
+	patch []byte // what changes in them
+}
 
 func (unasked) Error() string {
 	return "it has files that set up a tool, and you decide about these first"
+}
+
+// linesOf is what a change does in these files.
+func linesOf(c worktree.Change, files []toolFile) ([]byte, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	c, err := c.Only(toolNames(files))
+	return c.Patch, err
+}
+
+// onlyAsked is for changes to the person's folder: what sets up a tool there now
+// has to be what the box had named, in just that version. sub is as in toolFiles.
+func onlyAsked(named []toolFile, dir, sub string) func(worktree.Change) error {
+	return func(c worktree.Change) error {
+		files, err := toolFiles(c, dir, sub)
+		if err != nil {
+			return err
+		}
+		files = slices.DeleteFunc(files, func(f toolFile) bool {
+			return slices.ContainsFunc(named, func(x toolFile) bool { return x.name == f.name && x.version == f.version })
+		})
+		if len(files) > 0 {
+			return fmt.Errorf("something changed meanwhile, and %s would set up a tool there now. Look at it again", names(toolNames(files)))
+		}
+		return nil
+	}
 }
 
 func toolNames(files []toolFile) (list []string) {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
+	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
@@ -31,12 +32,13 @@ type gift struct {
 
 type giftMsg struct {
 	to     *pane
-	wait   *gift // what the prompt showed until now, or nil for a tool's own screen
+	wait   *gift // what the prompt or a waiting message had until now, or nil for a tool's own screen
 	gift   gift
 	text   string // for a tool's own screen, which the person pastes
 	placed bool
 	why    string     // when the files are not in the other agent's copy
 	tools  []toolFile // files among them that need a yes of their own first
+	patch  []byte     // what changes in these
 	err    error
 }
 
@@ -120,7 +122,10 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 			return m
 		}
 		m.gift = g
-		if m.tools, m.err = toolFiles(g.change.Change, into, g.sub); m.err != nil || len(m.tools) > 0 {
+		if m.tools, m.err = toolFiles(g.change.Change, into, g.sub); m.err == nil {
+			m.patch, m.err = linesOf(g.change.Change, m.tools)
+		}
+		if m.err != nil || len(m.tools) > 0 {
 			return m
 		}
 		return place(m)
@@ -147,7 +152,7 @@ func (a *App) wrap(to *pane, f func(place func(giftMsg) giftMsg) tea.Msg) tea.Cm
 			if cli {
 				m.placed, m.why, m.err = g.place(dst, a.putIn)
 				if u, ok := errors.AsType[unasked](m.err); ok {
-					m.tools, m.err = u.files, nil
+					m.tools, m.patch, m.err = u.files, u.patch, nil
 				} else if m.err == nil {
 					m.text = g.words(m.placed)
 				}
@@ -162,16 +167,7 @@ func (a *App) wrap(to *pane, f func(place func(giftMsg) giftMsg) tea.Msg) tea.Cm
 func (a *App) askTools(m giftMsg) tea.Cmd {
 	g, to := m.gift, m.to
 	names := toolNames(m.tools)
-	stop := func() {
-		if m.wait != nil && to.gift == m.wait {
-			to.gift = nil
-		}
-	}
 	on := func(all bool) tea.Cmd {
-		if a.moving() {
-			stop()
-			return nil
-		}
 		if all {
 			yes := maps.Clone(g.yes)
 			if yes == nil {
@@ -193,29 +189,63 @@ func (a *App) askTools(m giftMsg) tea.Cmd {
 			return place(m)
 		})
 	}
+	if a.dialog != nil && (to.holds(m.wait) || a.unsettled()) {
+		a.later = append(a.later, m)
+		return nil
+	}
 	if a.dialog != nil { // the person is somewhere else by now
 		a.flash("Some files of " + g.name + "'s work were left out. Hand it over again to see them.")
 		return on(false)
+	}
+	rest := "The files are in " + g.name + "'s copy."
+	if t := a.panes[g.from].tree; t != nil {
+		rest = "The files are in " + textsafe.Line(config.Short(t.Path)) + "."
 	}
 	a.open(&dialog{
 		title: g.name + "'s work changes what a tool runs",
 		body: func(w int) []canvas.Line {
 			out := append(a.para(byItself)(w), nil)
-			return append(out, a.aboutTools(m.tools)(w)...)
+			out = append(append(out, a.aboutTools(m.tools)(w)...), nil)
+			return append(out, patchRows(string(m.patch), w, maxPatch, rest, a.colors())...)
 		},
 		items: []choice{
 			{label: "Leave " + these(len(names)) + " out", about: "The rest goes to " + to.Name + "."},
 			{label: "Hand over " + these(len(names)) + " too", about: to.Name + " can run what is named above.", value: "yes", read: true},
 		},
-		from: a.clock().Add(answer.Pause),
-		pick: func(c choice) tea.Cmd { return on(c.value == "yes") },
+		from:  a.clock().Add(answer.Pause),
+		ready: func() bool { return !a.moving() },
+		pick:  func(c choice) tea.Cmd { return on(c.value == "yes") },
 		cancel: func() tea.Cmd {
-			stop()
+			if to.holds(m.wait) {
+				return a.withoutWork(to)
+			}
+			if m.wait != nil && to.gift == m.wait {
+				to.gift = nil
+			}
 			a.flash("Nothing was handed over.")
 			return nil
 		},
 	})
 	return nil
+}
+
+// decided sends the message that waited for a decision about its work.
+func (a *App) decided(p *pane, g *gift) tea.Cmd {
+	m := &p.queue[0]
+	m.shown = strings.TrimSuffix(m.shown, m.gift.label) + g.label
+	m.gift, m.undecided = g, false
+	return a.next(p)
+}
+
+// withoutWork gives that message back to the person instead, without its work.
+// What waits behind it has nothing to do with that and goes on.
+func (a *App) withoutWork(p *pane) tea.Cmd {
+	m := p.queue[0]
+	p.queue = p.queue[1:]
+	p.say(noLonger(m.gift.name + "'s"))
+	a.giveBack(p, m.text, p.gift != nil)
+	a.save()
+	return a.next(p)
 }
 
 func these(n int) string {
@@ -247,7 +277,11 @@ func (g *gift) asked(c worktree.Change, into string) error {
 	}
 	files = slices.DeleteFunc(files, func(f toolFile) bool { return g.yes[f.name] == f.version })
 	if len(files) > 0 {
-		return unasked{files}
+		patch, err := linesOf(c, files)
+		if err != nil {
+			return err
+		}
+		return unasked{files, patch}
 	}
 	return nil
 }
@@ -329,11 +363,18 @@ func limitText(s string, n int) string {
 
 func (a *App) onGift(m giftMsg) tea.Cmd {
 	if m.wait != nil {
-		if m.to.gift != m.wait {
+		held := m.to.holds(m.wait)
+		switch {
+		case !held && m.to.gift != m.wait:
 			return nil // the person took it back
-		}
-		if m.err == nil && len(m.tools) > 0 {
-			return a.askTools(m) // until then it waits in the prompt
+		case m.err == nil && len(m.tools) > 0:
+			return a.askTools(m) // until then it waits where it is
+		case held && m.err == nil:
+			return a.decided(m.to, &m.gift)
+		case held:
+			cmd := a.withoutWork(m.to)
+			a.flash("Nothing was handed over: " + m.err.Error() + ".")
+			return cmd
 		}
 		m.to.gift = nil
 	}

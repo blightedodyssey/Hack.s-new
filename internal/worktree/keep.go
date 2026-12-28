@@ -13,11 +13,14 @@ type Kept struct {
 // the agent did after the change was read still counts as new. The error is
 // that of Put.
 //
+// allow gets what of the change is not in the project yet, as it is now, and with
+// an error of its nothing is written.
+//
 // The files move first. If the computer stops before the copy is marked, its
 // work counts as new, and nothing of it gets deleted.
 //
 // Another copy can have some of this work too, see had.go.
-func (t Tree) Keep(c Change) (Kept, error) {
+func (t Tree) Keep(c Change, allow func(Change) error) (Kept, error) {
 	r, err := open(t.Root)
 	if err != nil {
 		return Kept{Tree: t}, err
@@ -32,7 +35,14 @@ func (t Tree) Keep(c Change) (Kept, error) {
 	if now.Base != c.From {
 		return Kept{Tree: t}, errors.New("other changes were put into your folder or taken out meanwhile. Look at it again")
 	}
-	w, err := deliver(t.Root, c)
+	f, err := fit(t.Root, c)
+	if err == nil {
+		err = f.ask(allow)
+	}
+	if err != nil {
+		return Kept{Tree: t}, err
+	}
+	w, err := f.write()
 	if err != nil {
 		return Kept{Tree: t}, err
 	}

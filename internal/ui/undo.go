@@ -17,6 +17,7 @@ type lastMsg struct {
 	p     *pane
 	trees []worktree.Tree // all copies as they were then, first the one of p
 	last  worktree.Last
+	sub   string     // see startsIn
 	tools []toolFile // what comes back and sets up a tool
 	cut   string     // see cutOffs
 	err   error
@@ -83,7 +84,7 @@ func (a *App) undo(p *pane) tea.Cmd {
 	}
 	sub := p.startsIn()
 	return a.errands.do(func() tea.Msg {
-		m := lastMsg{d: d, p: p, trees: trees, cut: cutOffs(trees[0].Root, trees[0].Root)}
+		m := lastMsg{d: d, p: p, trees: trees, sub: sub, cut: cutOffs(trees[0].Root, trees[0].Root)}
 		if m.last, m.err = trees[0].Last(trees[1:]...); m.err == nil {
 			m.tools, m.err = toolFiles(m.last.Change, trees[0].Root, sub)
 		}
@@ -150,7 +151,7 @@ func (a *App) onLast(m lastMsg) {
 					out.err = fmt.Errorf("the session could not be saved: %w", err)
 					return out
 				}
-				if out.done, out.err = m.last.Undo(); out.err != nil {
+				if out.done, out.err = m.last.Undo(onlyAsked(m.tools, was[0].Root, m.sub)); out.err != nil {
 					out.cut = cutOffs(was[0].Root, was[0].Root)
 				}
 				return out

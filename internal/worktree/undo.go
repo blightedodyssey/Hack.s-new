@@ -305,13 +305,13 @@ type Undone struct {
 
 // Undo takes the last keep out of the project again, in the same way as Put:
 // what the person changed since then stays, and if that does not fit, nothing
-// is written. The error is that of Put.
+// is written. The error is that of Put. allow is as with Keep.
 //
 // Before the files move, the copies get their old starting points back, here
 // and, by the caller, in the session. If the computer stops in between, the
 // work counts as new. The other way round the work would be in no project, but
 // count as kept, and be deleted with the copy.
-func (l Last) Undo() (Undone, error) {
+func (l Last) Undo(allow func(Change) error) (Undone, error) {
 	var was []Tree
 	for _, s := range l.Steps {
 		was = append(was, s.Was)
@@ -329,6 +329,9 @@ func (l Last) Undo() (Undone, error) {
 		return Undone{Trees: was}, err
 	}
 	f, err := fit(l.root, l.Change)
+	if err == nil {
+		err = f.ask(allow)
+	}
 	if err != nil {
 		return Undone{Trees: was}, err
 	}
