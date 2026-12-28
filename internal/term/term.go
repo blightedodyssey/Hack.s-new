@@ -2,7 +2,7 @@
 // terminal multiplexer does: the tool gets its own pseudo-terminal, and what
 // it draws is kept in an emulated screen that the tile copies from.
 //
-// Hard rule: Potluck never types into a tool. The only bytes that reach it
+// Hard rule: Border-line never types into a tool. The only bytes that reach it
 // are the person's own keys, pastes and mouse actions, and the standard
 // replies a terminal gives when a program asks it a question (such as "where
 // is the cursor"). The input methods take Bubble Tea's own message types, not

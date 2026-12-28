@@ -32,7 +32,7 @@ const (
 )
 
 // unreadable is what the person hears of a message that got lost.
-const unreadable = "Potluck could not read a message of this tool. If it seems to wait for something, press Esc and ask again."
+const unreadable = "Border-line could not read a message of this tool. If it seems to wait for something, press Esc and ask again."
 
 // Pipe is an official tool that talks in lines of JSON.
 type Pipe struct {

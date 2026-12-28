@@ -17,7 +17,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/skills"
 )
 
-// hurry makes Potluck wait for a tool only this long.
+// hurry makes Border-line wait for a tool only this long.
 func hurry(t *testing.T, d time.Duration) {
 	was := moment
 	t.Cleanup(func() { moment = was })
@@ -172,7 +172,7 @@ func TestStatusOfWhatIsShared(t *testing.T) {
 	do("n\n", "mcp", "remove", "here")
 	says("Antigravity's settings differ")
 	write(t, filepath.Join(skills.Pool(), "greet/SKILL.md"), greet+"more\n")
-	says("not what you added any more: 1", "potluck mcp update")
+	says("not what you added any more: 1", "borderline mcp update")
 	if err := os.RemoveAll(filepath.Join(skills.Pool(), "greet")); err != nil {
 		t.Fatal(err)
 	}
@@ -181,8 +181,8 @@ func TestStatusOfWhatIsShared(t *testing.T) {
 	says("folder is gone: 1", "is not plain JSON")
 	// What is wrong with the list can be private.
 	for _, bad := range []string{`"command": "x", "projects": ["~/Work/acme"]`, `"command": "KEY=acme npx"`, `"url": "example.com/?key=acme"`} {
-		write(t, filepath.Join(home, ".config/potluck/mcp.json"), `{"servers": {"docs": {`+bad+`}}}`)
-		says("potluck skills", "This says what is wrong with it: potluck mcp")
+		write(t, filepath.Join(home, ".config/borderline/mcp.json"), `{"servers": {"docs": {`+bad+`}}}`)
+		says("borderline skills", "This says what is wrong with it: borderline mcp")
 		if _, err := tell(t, "", "mcp"); err == nil || !strings.Contains(err.Error(), "acme") {
 			t.Error(err)
 		}
@@ -202,7 +202,7 @@ func TestStatusOfAnAgentThatIsNotUsed(t *testing.T) {
 	} {
 		t.Run(c.why, func(t *testing.T) {
 			home, _ := person(t, c.tool)
-			write(t, filepath.Join(home, ".config/potluck/config.toml"), c.config)
+			write(t, filepath.Join(home, ".config/borderline/config.toml"), c.config)
 			settings := filepath.Join(home, ".gemini/config/mcp_config.json")
 			check := func(want string) {
 				t.Helper()
@@ -263,11 +263,11 @@ func TestOlder(t *testing.T) {
 // The question can stay open for long.
 func TestSetupLeavesAFileThatCameMeanwhile(t *testing.T) {
 	home, _ := person(t)
-	path := filepath.Join(home, ".config/potluck/config.toml")
+	path := filepath.Join(home, ".config/borderline/config.toml")
 	const theirs = "worktrees = false\n"
 	var out strings.Builder
 	in := bufio.NewReader(&meanwhile{do: func() { write(t, path, theirs) }})
-	if offerSettings(in, &out) || !strings.Contains(out.String(), "No settings file was made: ~/.config/potluck/config.toml changed in the meantime") {
+	if offerSettings(in, &out) || !strings.Contains(out.String(), "No settings file was made: ~/.config/borderline/config.toml changed in the meantime") {
 		t.Error(out.String())
 	}
 	if b, _ := os.ReadFile(path); string(b) != theirs {

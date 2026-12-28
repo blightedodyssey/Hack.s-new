@@ -66,7 +66,7 @@ func TestTheListOfPartsIsTrue(t *testing.T) {
 }
 
 // Another program with the same name can use the same folders. So the way to
-// remove Potluck names what Potluck itself put there, all of it.
+// remove Border-line names what Border-line itself put there, all of it.
 func TestTheWayToRemoveItNamesAllFiles(t *testing.T) {
 	read := func(name string) string {
 		b, err := os.ReadFile("../../docs/" + name)
@@ -76,11 +76,18 @@ func TestTheWayToRemoveItNamesAllFiles(t *testing.T) {
 		return string(b)
 	}
 	_, step, _ := strings.Cut(read("live-test.md"), "## Remove it again")
-	files := regexp.MustCompile("(?m)^\\| `(~/\\.(?:config|local/share)/potluck)/([^/`]+)").FindAllStringSubmatch(read("settings.md"), -1)
+	files := regexp.MustCompile("(?m)^\\| `(~/\\.(?:config|local/share)/borderline)/([^/`]+)").FindAllStringSubmatch(read("settings.md"), -1)
 	if len(files) < 10 {
 		t.Fatalf("settings.md names only %q", files)
 	}
+	// The copies have a step of their own, which only works when no work is left in them.
+	if !strings.Contains(step, "\n4. Run `rmdir ~/.local/share/borderline/worktrees`. ") {
+		t.Error("live-test.md does not say to delete the folder of the copies only when it is empty")
+	}
 	for _, f := range files {
+		if f[2] == "worktrees" {
+			continue
+		}
 		if !regexp.MustCompile("(?m)^ *- in `" + f[1] + "`:.*`" + regexp.QuoteMeta(f[2]) + "`").MatchString(step) {
 			t.Errorf("live-test.md does not say to delete %s in %s", f[2], f[1])
 		}

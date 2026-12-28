@@ -9,7 +9,7 @@
       "command": "/usr/bin/env",
       "args": [
         "-C",
-        "/home/ada/.local/share/potluck/servers",
+        "/home/ada/.local/share/borderline/servers",
         "npx"
       ]
     },

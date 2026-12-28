@@ -118,7 +118,7 @@ func TestLockWhileOthersLook(t *testing.T) {
 
 // The window that had the session crashed.
 func TestLockAfterACrash(t *testing.T) {
-	if id := os.Getenv("POTLUCK_TEST_LOCK"); id != "" {
+	if id := os.Getenv("BORDERLINE_TEST_LOCK"); id != "" {
 		h, err := Lock(id)
 		fmt.Println(err)
 		time.Sleep(time.Minute)
@@ -127,7 +127,7 @@ func TestLockAfterACrash(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	id := New("/home/me/app").ID
 	cmd := exec.Command(os.Args[0], "-test.run=^TestLockAfterACrash$")
-	cmd.Env = append(os.Environ(), "POTLUCK_TEST_LOCK="+id)
+	cmd.Env = append(os.Environ(), "BORDERLINE_TEST_LOCK="+id)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

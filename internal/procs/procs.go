@@ -58,7 +58,7 @@ func launched(env []string) bool {
 }
 
 // Mark puts a mark into the environment of a command that has not been
-// started yet. It takes the launchers out, because Potluck can have been
+// started yet. It takes the launchers out, because Border-line can have been
 // opened by a desktop too. So what has both a launcher and the mark was opened
 // after the tool was started.
 func Mark(cmd *exec.Cmd) *Tool {
@@ -66,8 +66,9 @@ func Mark(cmd *exec.Cmd) *Tool {
 		cmd.Env = os.Environ()
 	}
 	id := rand.Text()
-	// Potluck can itself run inside a tile. Then the outer mark stays too,
-	// unless the person opened this Potluck from a browser that has the mark.
+	// Border-line can itself run inside a tile. Then the outer mark stays too,
+	// unless the person opened this Border-line from a browser that has the
+	// mark.
 	outer := os.Getenv(Variable)
 	if launched(os.Environ()) {
 		outer = ""
@@ -96,7 +97,7 @@ func InSession(env []string, id string) []string {
 // another window.
 func EndSession(id string) bool {
 	if id == "" || os.Getenv(session) == id {
-		return false // Potluck itself was started from what is left
+		return false // Border-line itself was started from what is left
 	}
 	t := &Tool{&exec.Cmd{}, []byte(session + "=" + id)}
 	if !t.signal(syscall.SIGTERM) {

@@ -26,7 +26,7 @@ var ErrNoDesktop = errors.New("this computer has no program for notifications")
 type Notice struct {
 	Title, Text string
 	Instead     string // the id of an earlier one that this takes the place of
-	Window      string // the title of Potluck's window, which a click goes to; more can follow it after " · "
+	Window      string // the title of Border-line's window, which a click goes to; more can follow it after " · "
 }
 
 var number = regexp.MustCompile(`^[0-9]+$`)
@@ -93,8 +93,8 @@ const focus = `hyprctl dispatch "hl.dsp.focus({ window = \"address:$1\" })" >/de
 
 var address = regexp.MustCompile(`^0x[0-9a-f]+$`)
 
-// windowOf finds the window Potluck runs in, by Hyprland's name for it. It is
-// the one whose program started Potluck, by way of a shell or not. Some
+// windowOf finds the window Border-line runs in, by Hyprland's name for it. It
+// is the one whose program started Border-line, by way of a shell or not. Some
 // terminals are one program for all their windows, so then the title decides.
 // When it can't tell, as in tmux, it returns "". It takes little time, because
 // a notification without a click is better than none.

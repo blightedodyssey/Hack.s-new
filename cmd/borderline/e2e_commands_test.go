@@ -18,7 +18,7 @@ func TestBrokenSettings(t *testing.T) {
 	for args, want := range map[string]string{
 		"help":           "side by side",
 		"--help":         "side by side",
-		"version":        "potluck ",
+		"version":        "borderline ",
 		"sessions":       "No saved sessions.",
 		"clean":          "Nothing is left over.",
 		"clean --help":   "side by side",
@@ -39,7 +39,7 @@ func TestBrokenSettings(t *testing.T) {
 // Without a settings file, every agent of the usual ones has a tile.
 func TestNoSettings(t *testing.T) {
 	w := newWorld(t).project()
-	if err := os.Remove(filepath.Join(w.home, ".config", "potluck", "config.toml")); err != nil {
+	if err := os.Remove(filepath.Join(w.home, ".config", "borderline", "config.toml")); err != nil {
 		t.Fatal(err)
 	}
 	s := w.open(300, 50)
@@ -97,12 +97,12 @@ func TestLoginGoesOn(t *testing.T) {
 	if err == nil {
 		t.Error("it ends as if all had worked")
 	}
-	for _, want := range []string{"did not finish", "ChatGPT: opening its own sign-in", "Signing in with the stand-in", "Antigravity: not installed", "did not work for Claude"} {
+	for _, want := range []string{"did not finish", "Codex: opening its own sign-in", "Signing in with the stand-in", "Antigravity: not installed", "did not work for Claude Code"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in: %s", want, out)
 		}
 	}
-	if strings.Contains(out, "potluck antigravity") {
+	if strings.Contains(out, "borderline antigravity") {
 		t.Errorf("it points to a tool that is not installed: %s", out)
 	}
 }
@@ -110,7 +110,7 @@ func TestLoginGoesOn(t *testing.T) {
 // Asked for by name, an agent is not passed over: a script has to notice.
 func TestLoginOfOneThatCannot(t *testing.T) {
 	person(t, "agy")
-	for key, want := range map[string]string{"claude": "Claude: not installed. Install", "antigravity": "does not do this for agy"} {
+	for key, want := range map[string]string{"claude": "Claude Code: not installed. Install", "antigravity": "does not do this for agy"} {
 		err := sign(config.Default(agents.Rules()), "login", []string{key})
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", key, err)
@@ -130,12 +130,12 @@ func TestLoginGoesOnAfterCtrlC(t *testing.T) {
 	s := w.run(120, 40, "login")
 	s.wait("Waiting for the browser")
 	s.Press("ctrl+c")
-	s.wait("claude did not finish", "ChatGPT: opening its own sign-in")
+	s.wait("claude did not finish", "Codex: opening its own sign-in")
 	s.ended()
 }
 
-// Potluck can get the same Ctrl+C later than the tool, which has ended by then.
-// It must not count for the next agent.
+// Border-line can get the same Ctrl+C later than the tool, which has ended by
+// then. It must not count for the next agent.
 func TestCtrlCThatComesLate(t *testing.T) {
 	w := newWorld(t).project()
 	claude, codex := filepath.Join(w.home, "claude-ends"), filepath.Join(w.home, "codex-waits")
@@ -152,9 +152,9 @@ if [ "$2" = status ]; then
 fi
 : >next
 until [ -e late ]; do sleep 0.01; done`)
-	w.config("[tools.claude]\ncommand = \"" + claude + "\"\n[tools.chatgpt]\ncommand = \"" + codex + "\"\n")
+	w.config("[tools.claude]\ncommand = \"" + claude + "\"\n[tools.codex]\ncommand = \"" + codex + "\"\n")
 	s := w.run(120, 40, "login")
-	s.wait("claude did not finish", "ChatGPT: opening its own sign-in", "did not work for Claude")
+	s.wait("claude did not finish", "Codex: opening its own sign-in", "did not work for Claude Code")
 	s.ended()
 	s.never("cut short")
 }
@@ -171,10 +171,10 @@ exec sleep 600`)
 	s := w.run(120, 40, "login")
 	until(t, "the question to the tool", func() bool { return w.sent("asked") != "" })
 	s.Press("ctrl+c")
-	s.wait("Claude: the question was cut short", "ChatGPT: opening its own sign-in")
+	s.wait("Claude Code: the question was cut short", "Codex: opening its own sign-in")
 	s.ended()
 	if got := w.sent("asked"); got != "status\n" {
-		t.Errorf("Claude was started for %q", got)
+		t.Errorf("Claude Code was started for %q", got)
 	}
 	w.noneLeft()
 }
@@ -188,10 +188,10 @@ func TestHostileNames(t *testing.T) {
 	w.put(filepath.Join(w.app, ".gitignore"), "*.x\n")
 	s := w.open(200, 50)
 	s.wait("ready", "Each agent has its own copy of ~/code/my-app")
-	w.put(filepath.Join(w.copyOf("chatgpt"), "\x1b]52;c;ZXZpbA==\a\x1b]0;owned\a\u202ename.x"), "work\n")
+	w.put(filepath.Join(w.copyOf("codex"), "\x1b]52;c;ZXZpbA==\a\x1b]0;owned\a\u202ename.x"), "work\n")
 	s.quit()
 	out := w.output()
-	if !strings.Contains(out, "ChatGPT has name.x that you have not put into your folder: ~/") {
+	if !strings.Contains(out, "Codex has name.x that you have not put into your folder: ~/") {
 		t.Errorf("%q", out[strings.LastIndex(out, "Saving"):])
 	}
 	out += w.command("sessions") + w.commandIn("n\n", "clean")
@@ -222,11 +222,11 @@ func TestUnknownAgentIsKept(t *testing.T) {
 	s.say("hello")
 	s.wait("You said: hello")
 	s.quit()
-	file, _ := filepath.Glob(filepath.Join(w.home, ".local/share/potluck/sessions/*.json"))
+	file, _ := filepath.Glob(filepath.Join(w.home, ".local/share/borderline/sessions/*.json"))
 	if len(file) != 1 {
 		t.Fatalf("%v", file)
 	}
-	text := strings.Replace(w.read(file[0]), `"provider":"chatgpt"`, `"provider":"goose"`, 1)
+	text := strings.Replace(w.read(file[0]), `"provider":"codex"`, `"provider":"goose"`, 1)
 	if !strings.Contains(text, "goose") {
 		t.Fatalf("%s", text)
 	}
@@ -251,7 +251,7 @@ func TestUnknownAgentIsKept(t *testing.T) {
 	}
 	// It may be the one that the person wants, when they open the last one.
 	w.put(file[0], "")
-	if out := w.command("resume"); !strings.Contains(out, "there is a session that can't be read, and it may be the one of this folder; potluck sessions names it") {
+	if out := w.command("resume"); !strings.Contains(out, "there is a session that can't be read, and it may be the one of this folder; borderline sessions names it") {
 		t.Errorf("%s", out)
 	}
 	w.put(file[0], "{ half")

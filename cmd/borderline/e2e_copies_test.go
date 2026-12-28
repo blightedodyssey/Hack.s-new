@@ -20,12 +20,12 @@ import (
 const (
 	where = "Each agent has its own copy of ~/code/my-app"
 	first = "one\ntwo\n"
-	after = first + "A line from Claude\n"
+	after = first + "A line from Claude Code\n"
 )
 
 // copies returns the folders of the agents' copies.
 func (w *world) copies() []string {
-	out, _ := filepath.Glob(filepath.Join(w.home, ".local/share/potluck/worktrees/*/*/*"))
+	out, _ := filepath.Glob(filepath.Join(w.home, ".local/share/borderline/worktrees/*/*/*"))
 	return out
 }
 
@@ -54,7 +54,7 @@ func (w *world) is(name, want string) {
 }
 
 func (w *world) branches() string {
-	return w.git(w.app, "branch", "--list", "--format=%(refname:short)", "potluck/*")
+	return w.git(w.app, "branch", "--list", "--format=%(refname:short)", "borderline/*")
 }
 
 func TestCopiesAreSaid(t *testing.T) {
@@ -83,7 +83,7 @@ func TestCopiesAreSaid(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	end2 := s.quit()
-	if strings.Count(end2, "that you have not put into your folder") != 2 || !strings.Contains(end2, "Open this again with: potluck resume ") {
+	if strings.Count(end2, "that you have not put into your folder") != 2 || !strings.Contains(end2, "Open this again with: borderline resume ") {
 		t.Errorf("%s", end2)
 	}
 	if n := len(w.copies()); n != 2 {
@@ -101,7 +101,7 @@ func TestKeepTakesWhatWasShown(t *testing.T) {
 	s.wait("I wrote first.txt")
 	s.settled()
 	s.leader("k")
-	s.wait("Put Claude's changes into ~/code/my-app?", "A first.txt")
+	s.wait("Put Claude Code's changes into ~/code/my-app?", "A first.txt")
 	w.put(filepath.Join(w.copyOf("claude"), "second.txt"), "late\n")
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app, not committed.", "1 file not in your folder yet")
@@ -109,7 +109,7 @@ func TestKeepTakesWhatWasShown(t *testing.T) {
 		t.Fatal("the folder does not hold exactly what was shown")
 	}
 	end := s.quit()
-	if !strings.Contains(end, "Claude has ") || w.read(filepath.Join(w.copyOf("claude"), "second.txt")) != "late\n" {
+	if !strings.Contains(end, "Claude Code has ") || w.read(filepath.Join(w.copyOf("claude"), "second.txt")) != "late\n" {
 		t.Errorf("the later file is not safe:\n%s", end)
 	}
 }
@@ -121,7 +121,7 @@ func TestUndo(t *testing.T) {
 	s := w.open(200, 50)
 	s.wait("ready", where)
 	s.leader("x")
-	s.wait("There is no change of Claude's that Potluck can take back out.")
+	s.wait("There is no change of Claude Code's that Border-line can take back out.")
 	s.Press("esc")
 	s.say("write new.txt")
 	s.wait("I wrote new.txt")
@@ -138,20 +138,20 @@ func TestUndo(t *testing.T) {
 	s.say("slow")
 	s.wait("Working on it.")
 	s.leader("x")
-	s.wait("Take Claude's last changes back out of ~/code/my-app?", "D new.txt", "You put them there 1 minute ago.")
+	s.wait("Take Claude Code's last changes out of ~/code/my-app?", "D new.txt", "You put them there 1 minute ago.")
 	s.answer("1")
-	s.gone("back out of ~/code/my-app?")
+	s.gone("last changes out of ~/code/my-app?")
 	w.is("new.txt", written)
 	s.leader("x")
 	s.wait("Change 1 file back")
 	s.answer("2")
-	s.wait("Took Claude's last changes back out of ~/code/my-app, 1 file.")
+	s.wait("Took Claude Code's last changes back out of ~/code/my-app, 1 file.")
 	if w.exists(filepath.Join(w.app, "new.txt")) || w.read(filepath.Join(w.copyOf("claude"), "new.txt")) != written {
 		t.Error("the file is not in the copy alone")
 	}
 	w.is("notes.txt", first+"my own line\n")
 	s.leader("x")
-	s.wait("There is no change of Claude's that Potluck can take back out.")
+	s.wait("There is no change of Claude Code's that Border-line can take back out.")
 	s.Press("esc")
 	s.leader("s")
 	s.settled()
@@ -163,7 +163,7 @@ func TestUndo(t *testing.T) {
 	s.leader("x")
 	s.wait("Change 1 file back")
 	s.answer("2")
-	s.wait("Nothing was written. See Claude's tile.", "Otherwise edit the file")
+	s.wait("Nothing was written. See Claude Code's tile.", "Otherwise edit the file")
 	w.is("new.txt", "mine\n")
 	w.put(filepath.Join(w.app, "new.txt"), written)
 	s.leader("u")
@@ -173,7 +173,7 @@ func TestUndo(t *testing.T) {
 	s.wait("Change 1 file back")
 	s.answer("2")
 	s.wait("1 file not in your folder yet")
-	if end := s.quit(); !strings.Contains(end, "Claude has 1 changed file that you have not put into your folder") {
+	if end := s.quit(); !strings.Contains(end, "Claude Code has 1 changed file that you have not put into your folder") {
 		t.Errorf("%s", end)
 	}
 	s = w.run(200, 50, "resume")
@@ -201,23 +201,23 @@ func TestKeepConflict(t *testing.T) {
 	s.wait("Put 1 file there")
 	s.answer("2")
 	s.wait("Nothing was written, because notes.txt changed in your folder too")
-	s.wait("Two ways to go on", "still in its copy", "~/.local/share/potluck/worktrees/my-app-")
+	s.wait("Two ways to go on", "still in its copy", "~/.local/share/borderline/worktrees/my-app-")
 	w.is("notes.txt", mine)
 	if got := w.git(w.app, "status", "--porcelain"); got != " M notes.txt\n" {
 		t.Errorf("status %q", got)
 	}
 	// A fresh copy says what goes with the old one, and only then does it.
 	s.leader("u")
-	s.wait("Start Claude from your folder as it is now?", "This would be deleted for good")
+	s.wait("Start Claude Code from your folder as it is now?", "This would be deleted for good")
 	s.answer("")
-	s.gone("Start Claude from")
+	s.gone("Start Claude Code from")
 	if got := w.read(filepath.Join(w.copyOf("claude"), "notes.txt")); got != after {
 		t.Fatalf("the copy is %q", got)
 	}
 	s.leader("u")
 	s.wait("Delete that and make a fresh copy")
 	s.answer("2")
-	s.wait("Claude has a fresh copy of your folder.")
+	s.wait("Claude Code has a fresh copy of your folder.")
 	if got := w.read(filepath.Join(w.copyOf("claude"), "notes.txt")); got != mine {
 		t.Fatalf("the copy is %q", got)
 	}
@@ -229,11 +229,12 @@ func TestKeepConflict(t *testing.T) {
 	s.wait("Put 1 file there")
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app")
-	w.is("notes.txt", mine+"A line from Claude\n")
+	w.is("notes.txt", mine+"A line from Claude Code\n")
 	s.quit()
 }
 
-// After Claude's work was kept, it can still be handed over, files included.
+// After Claude Code's work was kept, it can still be handed over, files
+// included.
 func TestHandOffAfterKeep(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(200, 50)
@@ -246,12 +247,12 @@ func TestHandOffAfterKeep(t *testing.T) {
 	s.answer("2")
 	s.wait("Put 1 file into")
 	s.leader("h")
-	s.wait("Hand Claude's work to")
+	s.wait("Hand Claude Code's work to")
 	s.Press("enter")
-	s.wait("⤷ Claude's work, 1 file")
+	s.wait("⤷ Claude Code's work, 1 file")
 	s.say("go on")
 	s.wait("› go on")
-	until(t, "the file in ChatGPT's copy", func() bool { return w.exists(filepath.Join(w.copyOf("chatgpt"), "new.txt")) })
+	until(t, "the file in Codex's copy", func() bool { return w.exists(filepath.Join(w.copyOf("codex"), "new.txt")) })
 	s.settled()
 	s.quit()
 }
@@ -272,7 +273,7 @@ func TestIgnoredFilesAreNamed(t *testing.T) {
 	s.leader("k")
 	s.wait("git ignores .env, so that stays in the copy.")
 	s.Press("esc")
-	if end := s.quit(); !strings.Contains(end, "Claude has ") {
+	if end := s.quit(); !strings.Contains(end, "Claude Code has ") {
 		t.Errorf("%s", end)
 	}
 	if w.read(filepath.Join(w.copyOf("claude"), ".env")) == "" {
@@ -296,7 +297,7 @@ func TestCommitsAreKept(t *testing.T) {
 	w.put(filepath.Join(at, "deep.txt"), "work\n")
 	w.git(at, "add", "-A")
 	w.git(at, "commit", "-qm", "work")
-	if end := s.quit(); !strings.Contains(end, "Claude has ") {
+	if end := s.quit(); !strings.Contains(end, "Claude Code has ") {
 		t.Errorf("%s", end)
 	}
 	if w.read(filepath.Join(at, "deep.txt")) != "work\n" {
@@ -334,18 +335,18 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 		w := newWorld(t)
 		w.git(w.app, "init", "-q")
 		s := w.open(200, 50)
-		s.wait("Claude works directly in ~/code/my-app", "This git project has no commit yet", "waiting for you")
+		s.wait("Claude Code works directly in ~/code/my-app", "This git project has no commit yet", "waiting for you")
 		s.never("This is not a git project")
 		// What the tile promises is there after the first commit.
 		w.git(w.app, "commit", "-q", "--allow-empty", "-m", "first")
 		s.leader("2")
 		s.Press("enter")
-		s.wait("Claude works directly in ~/code/my-app, the others in copies of it")
+		s.wait("Claude Code works directly in ~/code/my-app, the others in copies of it")
 		s.settled()
 		s.say("write b.txt")
 		s.wait("I wrote b.txt", "1 file not in your folder yet")
-		if w.read(filepath.Join(w.app, "b.txt")) != "" || w.read(filepath.Join(w.copyOf("chatgpt"), "b.txt")) == "" {
-			t.Error("ChatGPT worked in the person's folder")
+		if w.read(filepath.Join(w.app, "b.txt")) != "" || w.read(filepath.Join(w.copyOf("codex"), "b.txt")) == "" {
+			t.Error("Codex worked in the person's folder")
 		}
 		s.quit()
 	})
@@ -354,13 +355,13 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 		w.put(filepath.Join(w.app, ".gitignore"), "build/\n")
 		w.put(filepath.Join(w.app, "build", "x"), "x")
 		s := w.open(200, 50, filepath.Join(w.app, "build"))
-		s.wait("Claude works directly in ~/code/my-app/build", "git ignores this folder", "waiting for you")
+		s.wait("Claude Code works directly in ~/code/my-app/build", "git ignores this folder", "waiting for you")
 		s.quit()
 	})
 	t.Run("a failure", func(t *testing.T) {
 		w := newWorld(t).project()
-		w.put(filepath.Join(w.home, ".local/share/potluck/worktrees"), "in the way")
-		s := w.open(200, 50)
+		w.put(filepath.Join(w.home, ".local/share/borderline/worktrees"), "in the way")
+		s := w.open(260, 50) // the long path is there twice, and what follows is to stay in one row
 		s.wait("The copy could not be made: ", "Enter tries again and asks first")
 		s.leader("z")
 		// The reason before it names a path of any length, so it can go over two
@@ -375,9 +376,9 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 			t.Errorf("agents started in the folder without asking: %s", got)
 		}
 		s.Press("enter") // the person can still say yes
-		s.wait("Let Claude work directly in your folder?")
+		s.wait("Let Claude Code work directly in your folder?")
 		s.answer("2")
-		s.wait("Claude works directly in ~/code/my-app")
+		s.wait("Claude Code works directly in ~/code/my-app")
 		s.quit()
 	})
 }
@@ -474,10 +475,10 @@ func TestFilesThatCannotBeDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	disks, all := filepath.Join(w.home, "disks"), "PATH='"+os.Getenv("PATH")+"' "
-	w.program(disks, "for d in $("+all+"find \"$HOME/.local/share/potluck/worktrees\" -path '*/node_modules/x'); do "+all+"mount -t tmpfs tmpfs \"$d\" || exit; done\nexec "+w.binary+" \"$@\"")
+	w.program(disks, "for d in $("+all+"find \"$HOME/.local/share/borderline/worktrees\" -path '*/node_modules/x'); do "+all+"mount -t tmpfs tmpfs \"$d\" || exit; done\nexec "+w.binary+" \"$@\"")
 	w.binary = filepath.Join(w.home, "with-disks")
 	w.program(w.binary, "exec \"$("+all+"command -v unshare)\" --user --map-root-user --mount "+disks+" \"$@\"")
-	if out := w.command("version"); !strings.HasPrefix(out, "potluck") {
+	if out := w.command("version"); !strings.HasPrefix(out, "borderline") {
 		testkit.Skip(t, "this system does not allow a disk of one's own: %s", out)
 	}
 	s = w.run(200, 50, "resume")
@@ -487,9 +488,9 @@ func TestFilesThatCannotBeDeleted(t *testing.T) {
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app")
 	s.leader("q")
-	said := "Some files of a deleted copy can't be deleted (device or resource busy). Nothing in them is needed any more: ~/.local/share/potluck/worktrees/my-app-"
+	said := "Some files of a deleted copy can't be deleted (device or resource busy). Nothing in them is needed any more: ~/.local/share/borderline/worktrees/my-app-"
 	out := s.ended()
-	w.contains("quit", out, said, "potluck resume ")
+	w.contains("quit", out, said, "borderline resume ")
 	w.contains("clean", w.command("clean"), said)
 	if strings.Contains(out, "was kept") || w.branches() != "" {
 		t.Errorf("the copy is still there: %s", out)
@@ -500,7 +501,7 @@ func TestFilesThatCannotBeDeleted(t *testing.T) {
 	s.quit()
 	w.binary = binary
 	w.contains("clean without the disk", w.command("clean"), "Nothing is left over")
-	if left, _ := filepath.Glob(filepath.Join(w.home, ".local/share/potluck/worktrees/*")); len(left) != 0 {
+	if left, _ := filepath.Glob(filepath.Join(w.home, ".local/share/borderline/worktrees/*")); len(left) != 0 {
 		t.Errorf("left: %v", left)
 	}
 }
@@ -514,7 +515,7 @@ func TestQuitWhileCopiesAreMade(t *testing.T) {
 		s := w.run(200, 50, ".")
 		s.Wait(time.Second, "Do you trust this folder?")
 		if strings.Contains(s.Text(), "Do you trust") {
-			s.Press("2", "enter")
+			s.answer("2")
 		}
 		until(t, "the first copy", func() bool { return len(w.copies()) > 0 })
 		_ = s.cmd.Process.Signal(sig)
@@ -588,7 +589,7 @@ func TestCleanTakesNoEarlyAnswer(t *testing.T) {
 	s := w.open(200, 50, ".")
 	s.wait("ready", "Each agent")
 	w.put(filepath.Join(w.copyOf("claude"), "one.txt"), "work\n")
-	w.put(filepath.Join(w.copyOf("chatgpt"), "two.txt"), "work\n")
+	w.put(filepath.Join(w.copyOf("codex"), "two.txt"), "work\n")
 	s.quit()
 	s = w.run(200, 50, "clean")
 	s.wait("Delete this work for good? [y/N]")
@@ -699,7 +700,7 @@ func TestCrashInTheFirstTurn(t *testing.T) {
 	}
 	s = w.run(200, 50, "resume")
 	s.wait("› slow", "args: --continue")
-	until(t, "Claude to start with its conversation", func() bool { return strings.Contains(w.sent("claude.args"), "--resume ") })
+	until(t, "Claude Code to start with its conversation", func() bool { return strings.Contains(w.sent("claude.args"), "--resume ") })
 	s.quit()
 }
 
@@ -724,7 +725,7 @@ func TestMovedProject(t *testing.T) {
 	}
 	s = w.run(200, 50, "resume", id, at)
 	s.wait("Do you trust this folder?", "~/code/elsewhere") // it is another folder now
-	s.Press("2", "enter")
+	s.answer("2")
 	s.wait("ready", "Each agent has its own copy of ~/code/elsewhere", "1 file not in your folder yet")
 	s.leader("k")
 	s.wait("Put 1 file there")

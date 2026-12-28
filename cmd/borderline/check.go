@@ -49,9 +49,9 @@ func (f *finding) does(line, todo string) {
 	}
 }
 
-// status shows what Potluck needs and what of it is there. It changes nothing.
-// It names no projects, and writes the home folder as ~, so it can be shown to
-// others.
+// status shows what Border-line needs and what of it is there. It changes
+// nothing. It names no projects, and writes the home folder as ~, so it can be
+// shown to others.
 func status(out io.Writer) {
 	cfg, err := readSettings()
 	found := look(cfg, err)
@@ -259,7 +259,7 @@ func bindingEdit() (*edit.Edit, string, error) {
 }
 
 // shortcut names a shortcut that is there. The person can have written it in a
-// way that Potluck can't read.
+// way that Border-line can't read.
 func shortcut(key string) string {
 	if key == "" {
 		return "a shortcut"
@@ -285,7 +285,7 @@ func repositories(f *finding) {
 	}
 }
 
-// checkTool checks one agent. Of a tool that Potluck must not drive it only
+// checkTool checks one agent. Of a tool that Border-line must not drive it only
 // looks whether it is there.
 func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 	set := cfg.Tools[ag.Key].Command
@@ -304,7 +304,7 @@ func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 	case ag.Status == nil:
 		f.does("installed. "+brand.Title+" does not ask it if you are signed in. Its own CLI shows that.", "")
 	case err != nil:
-		f.does(plainly(err), "Find out what is wrong with "+ag.Name+"'s tool. Try: "+config.Short(set)+" "+strings.Join(ag.Status, " "))
+		f.does(plainly(err), "Find out what is wrong with "+ag.Name+". Try: "+config.Short(set)+" "+strings.Join(ag.Status, " "))
 		f.does(where, "")
 		return
 	case in:
@@ -325,7 +325,7 @@ func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 		f.does(where+". It does not say its version", "")
 	case older(v, first):
 		f.does(where+", "+v+". That is older than anything "+brand.Title+" was tested with",
-			"Update "+ag.Name+"'s tool. "+brand.Title+" was tested with "+first+" to "+last+".")
+			"Update "+ag.Name+". "+brand.Title+" was tested with "+first+" to "+last+".")
 	case older(last, v):
 		f.does(where+", "+v+". "+brand.Title+" was last tested with "+last, "")
 	default:
@@ -439,9 +439,9 @@ var (
 // The error is errNo when the command says no, by the code it ends with, and
 // otherwise why there is no answer: errCut when a signal ended the question.
 //
-// When Potluck is told to end meanwhile, what the tool has started would stay
-// behind. So that ends first, and then Potluck as it would have. What it ignores,
-// as with nohup, it goes on ignoring.
+// When Border-line is told to end meanwhile, what the tool has started would
+// stay behind. So that ends first, and then Border-line as it would have. What
+// it ignores, as with nohup, it goes on ignoring.
 func ask(cmd *exec.Cmd, limit time.Duration) (said string, err error) {
 	told := make(chan os.Signal, 1)
 	for _, sig := range []os.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM} {
@@ -457,8 +457,9 @@ func ask(cmd *exec.Cmd, limit time.Duration) (said string, err error) {
 		default:
 		}
 		if sig != nil {
-			// Several questions can be open. Potluck ends with the last of them. The
-			// system can take a moment, and until then nothing may go on.
+			// Several questions can be open. Border-line ends with the last of
+			// them. The system can take a moment, and until then nothing may go
+			// on.
 			_ = syscall.Kill(os.Getpid(), sig.(syscall.Signal))
 			time.Sleep(time.Second)
 			err = errCut // for who takes Ctrl+C itself, also when the tool ended first

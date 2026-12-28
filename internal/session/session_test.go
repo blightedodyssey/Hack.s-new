@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -85,10 +86,10 @@ func TestSaveAndLoad(t *testing.T) {
 	}
 }
 
-// A session that was saved by an earlier Potluck opens with all it holds. The
-// files stay as they are when the format changes, and the new version gets one.
-// They say potluck where they once had the old name of the program. Nothing looks
-// for sessions under that.
+// A session that was saved by an earlier Border-line opens with all it holds.
+// The files stay as they are when the format changes, and the new version gets
+// one. They say borderline where they once had the old name of the program.
+// Nothing looks for sessions under that.
 func TestVersions(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	const id, root = "20261227-120000-abcd", "/home/me/code/my-app"
@@ -99,7 +100,7 @@ func TestVersions(t *testing.T) {
 		Version: 1, ID: id, Dir: root, Created: at(0), Updated: at(30), Title: "Add a greeting",
 		Tiles: []Tile{{
 			Provider: "claude", View: "built-in", ID: "0a1b2c3d-0000-4000-8000-0123456789ab", Model: "opus",
-			Tree: &worktree.Tree{Root: root, Path: copies + "/claude", Branch: "potluck/" + id + "/claude", Base: base, First: first},
+			Tree: &worktree.Tree{Root: root, Path: copies + "/claude", Branch: "borderline/" + id + "/claude", Base: base, First: first},
 			Log: []Entry{
 				{Kind: "you", Text: "Add a greeting", At: at(1)},
 				{Kind: "text", Text: "I add it to main.go.", At: at(2)},
@@ -108,8 +109,8 @@ func TestVersions(t *testing.T) {
 			},
 			Waiting: []string{"Now test it", "And commit"},
 		}, {
-			Provider: "chatgpt", View: "cli", Used: true,
-			Tree: &worktree.Tree{Root: root, Path: copies + "/chatgpt", Branch: "potluck-copy/" + id + "/chatgpt", Base: base},
+			Provider: "codex", View: "cli", Used: true,
+			Tree: &worktree.Tree{Root: root, Path: copies + "/codex", Branch: "borderline-copy/" + id + "/codex", Base: base},
 		}},
 	}
 	two := want
@@ -214,7 +215,7 @@ func TestTidy(t *testing.T) {
 			left = append(left, f.Name())
 		}
 	}
-	// The last two are of another program that is called Potluck too.
+	// The last two are of another program that is called Border-line too.
 	want := []string{"sessions", config.Unfinished + "new", ".tmp-other", "auth.lock", kept.ID + ".json", kept.ID + ".lock", open.ID + ".lock"}
 	slices.Sort(want)
 	slices.Sort(left)
@@ -255,7 +256,7 @@ func TestFilesThatCannotBeRead(t *testing.T) {
 	if len(list) != 2 || list[0].ID != good.ID || list[1].Dir != "/old" {
 		t.Errorf("%+v", list)
 	}
-	want := map[string]string{"bbbb": "newer version of Potluck", "cccc": "damaged", "dddd": "names no folder", "eeee": "damaged",
+	want := map[string]string{"bbbb": "newer version of Border-line", "cccc": "damaged", "dddd": "names no folder", "eeee": "damaged",
 		"ffff": `something that this one would lose (json: unknown field "role")`, "gggg": `unknown field "other"`, "hhhh": "damaged"}
 	for _, b := range bad {
 		id := strings.TrimSuffix(filepath.Base(b.Path), ".json")
@@ -422,9 +423,9 @@ func TestLatestWhileOthersDelete(t *testing.T) {
 	}
 }
 
-// A newer Potluck can write its sessions in another way. What is in them can't
-// be told here, so one is not passed over without a word.
-func TestLatestIsOfANewerPotluck(t *testing.T) {
+// A newer Border-line can write its sessions in another way. What is in them
+// can't be told here, so one is not passed over without a word.
+func TestLatestIsOfANewerBorderline(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	old := New("/home/me/app")
 	old.Draft = "words"
@@ -465,7 +466,7 @@ func TestTrustAtOnce(t *testing.T) {
 	// Another window has read the list, and has not written it yet.
 	err := config.Locked(func() error {
 		wg.Go(func() {
-			if err := Trust("/here"); err != nil {
+			if err := Remember("/here", Trust{}); err != nil {
 				t.Error(err)
 			}
 		})
@@ -473,7 +474,7 @@ func TestTrustAtOnce(t *testing.T) {
 		return os.WriteFile(trustPath(), []byte(`{"/there":"2026-01-02T15:04:05Z"}`), 0o600)
 	})
 	wg.Wait()
-	if err != nil || !Trusted("/here") || !Trusted("/there") {
+	if err != nil || !yes("/here") || !yes("/there") {
 		t.Errorf("one of the two is lost: %v %v", trusted(), err)
 	}
 	if err := os.Remove(trustPath()); err != nil {
@@ -483,7 +484,7 @@ func TestTrustAtOnce(t *testing.T) {
 	for i := range windows {
 		wg.Go(func() {
 			for n := range times {
-				if err := Trust(fmt.Sprint("/", i, "/", n)); err != nil {
+				if err := Remember(fmt.Sprint("/", i, "/", n), Trust{}); err != nil {
 					t.Error(err)
 				}
 			}
@@ -495,23 +496,57 @@ func TestTrustAtOnce(t *testing.T) {
 	}
 }
 
-func TestTrust(t *testing.T) {
+func yes(dir string) bool { _, ok := Trusted(dir); return ok }
+
+// A yes covers the files as the person saw them, and what two windows agreed to.
+func TestTrustCoversFiles(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	if Trusted("/a") {
-		t.Error("trusted before asking")
-	}
-	if err := Trust("/a"); err != nil {
+	if err := config.WriteFile(trustPath(), []byte(`{"/a":"2026-01-02T15:04:05Z"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if !Trusted("/a") || Trusted("/a/b") || Trusted("/") {
+	old, ok := Trusted("/a")
+	if !ok || old.At.Year() != 2026 || old.Limited || old.Agreed("x", "1") {
+		t.Errorf("an answer from before is read as %+v, %v", old, ok)
+	}
+	one, two := old, old
+	one.Agree("x", "1")
+	two.Agree("x", "2")
+	two.Agree("x", "2")
+	if err := errors.Join(Remember("/a", one), Remember("/a", two)); err != nil {
+		t.Fatal(err)
+	}
+	now, _ := Trusted("/a")
+	if !now.Agreed("x", "1") || !now.Agreed("x", "2") || now.Agreed("x", "3") || now.Agreed("y", "1") || len(now.Files["x"]) != 2 {
+		t.Errorf("%+v", now)
+	}
+	if one.Agreed("x", "2") || old.Files != nil {
+		t.Error("an earlier copy changed too")
+	}
+	if err := Remember("/a", Trust{Limited: true}); err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := Trusted("/a"); !now.Limited || len(now.Files) != 0 {
+		t.Errorf("after the other answer: %+v", now)
+	}
+}
+
+func TestTrust(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	if yes("/a") {
+		t.Error("trusted before asking")
+	}
+	if err := Remember("/a", Trust{}); err != nil {
+		t.Fatal(err)
+	}
+	if !yes("/a") || yes("/a/b") || yes("/") {
 		t.Error("trust must cover exactly the folder that was asked about")
 	}
 	for _, text := range []string{"garbage", "null", "", `{"/a": 5}`} {
 		_ = os.WriteFile(trustPath(), []byte(text), 0o600)
-		if Trusted("/a") {
+		if yes("/a") {
 			t.Errorf("a file with %q must not grant trust", text)
 		}
-		if err := Trust("/b"); err != nil || !Trusted("/b") {
+		if err := Remember("/b", Trust{}); err != nil || !yes("/b") {
 			t.Errorf("a file with %q is in the way: %v", text, err)
 		}
 	}

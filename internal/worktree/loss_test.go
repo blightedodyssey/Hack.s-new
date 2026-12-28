@@ -52,14 +52,14 @@ func TestRemove(t *testing.T) {
 	if err := tr.Remove(Loss{}); err != nil || tr.Exists() {
 		t.Fatalf("not removed: %v", err)
 	}
-	if out := run(t, root, "for-each-ref"); strings.Contains(out, "potluck") {
+	if out := run(t, root, "for-each-ref"); strings.Contains(out, "borderline") {
 		t.Errorf("something was left behind:\n%s", out)
 	}
 	if out := run(t, root, "worktree", "list"); strings.Count(out, "\n") != 1 {
 		t.Errorf("%s", out)
 	}
 	// Removing twice, or after the folder was deleted by hand, is fine.
-	tr = create(t, root, "chatgpt")
+	tr = create(t, root, "codex")
 	_ = os.RemoveAll(tr.Path)
 	for range 2 {
 		if err := tr.Remove(Loss{}); err != nil {
@@ -67,7 +67,7 @@ func TestRemove(t *testing.T) {
 		}
 	}
 	// But commits on the branch must survive that.
-	tr = create(t, root, "chatgpt")
+	tr = create(t, root, "codex")
 	run(t, tr.Path, "commit", "-q", "--allow-empty", "-m", "work")
 	_ = os.RemoveAll(tr.Path)
 	if err := tr.Remove(Loss{}); !isLoss(err) {
@@ -78,7 +78,7 @@ func TestRemove(t *testing.T) {
 	}
 	// With the project gone there is only the folder left to delete, also when
 	// another folder has its name.
-	for i, tr := range []Tree{create(t, root, "chatgpt"), create(t, root, "antigravity")} {
+	for i, tr := range []Tree{create(t, root, "codex"), create(t, root, "antigravity")} {
 		_ = os.RemoveAll(root + []string{"/.git", ""}[i])
 		if err := tr.Remove(Loss{}); !isLoss(err) || !strings.Contains(err.Error(), "there is no git project in "+root+" any more") {
 			t.Errorf("%v", err)
@@ -307,7 +307,7 @@ func TestCommitsCount(t *testing.T) {
 		}, 0},
 		{"in another copy, which can go away too", func(t *testing.T, root string, tr Tree) {
 			work(t, tr)
-			other := create(t, root, "chatgpt")
+			other := create(t, root, "codex")
 			run(t, other.Path, "merge", "-q", tr.Branch)
 			run(t, tr.Path, "reset", "-q", "--hard", tr.Branch)
 			_ = os.Remove(filepath.Join(tr.Path, "work.txt"))
@@ -359,12 +359,35 @@ func TestStagedWorkCounts(t *testing.T) {
 	}
 }
 
+// What is in the project too is not mentioned to the person. It can leave the
+// project before the answer, and then only the copy has it.
+func TestRemoveWhatHasLeftTheProject(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "new.txt", "work\n")
+	put(t, root, "new.txt", "work\n")
+	l := tr.Loss()
+	if m := tr.Missing(l.Files); list(l.Files) != "A new.txt" || len(m) > 0 {
+		t.Fatal(l.Files, m)
+	}
+	if err := os.Remove(filepath.Join(root, "new.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.Remove(l); !isLoss(err) || !tr.Exists() {
+		t.Errorf("deleted, and nobody was told: %v", err)
+	}
+	if err := tr.Remove(tr.Loss()); err != nil {
+		t.Error(err)
+	}
+}
+
 // git was told to keep no list of where a folder has been.
 func TestCommitsCountWithoutReflog(t *testing.T) {
 	t.Parallel()
 	root := project(t)
 	run(t, root, "config", "core.logAllRefUpdates", "false")
-	made, again := create(t, root, "claude"), create(t, root, "chatgpt")
+	made, again := create(t, root, "claude"), create(t, root, "codex")
 	_ = os.RemoveAll(again.Path)
 	run(t, root, "worktree", "prune")
 	if err := again.Again(); err != nil {
@@ -384,11 +407,14 @@ func TestNotSureIsALoss(t *testing.T) {
 	t.Parallel()
 	root := project(t)
 	for name, spoil := range map[string]func(*Tree){
-		"no such commit": func(tr *Tree) { tr.Base = strings.Repeat("0", 40) },
-		"no commit":      func(tr *Tree) { tr.Base = "" },
-		"not a copy":     func(tr *Tree) { run(t, root, "worktree", "remove", tr.Path); put(t, tr.Path, "x", "x") },
-		"no project":     func(tr *Tree) { tr.Root = t.TempDir() },
-		"broken index":   func(tr *Tree) { put(t, root, ".git/worktrees/claude/index", "garbage") },
+		"no such commit": func(tr *Tree) {
+			run(t, root, "update-ref", "-d", tr.ref()) // or that one is right
+			tr.Base = strings.Repeat("0", 40)
+		},
+		"no commit":    func(tr *Tree) { tr.Base = "" },
+		"not a copy":   func(tr *Tree) { run(t, root, "worktree", "remove", tr.Path); put(t, tr.Path, "x", "x") },
+		"no project":   func(tr *Tree) { tr.Root = t.TempDir() },
+		"broken index": func(tr *Tree) { put(t, root, ".git/worktrees/claude/index", "garbage") },
 	} {
 		tr := create(t, root, "claude")
 		real := tr
@@ -420,7 +446,7 @@ func TestABranchStaysWhenNotSure(t *testing.T) {
 }
 
 // A damaged session file must not delete a branch or a folder of the person.
-func TestOnlyWhatPotluckMade(t *testing.T) {
+func TestOnlyWhatBorderlineMade(t *testing.T) {
 	t.Parallel()
 	root := project(t, "docs/x", "x")
 	run(t, root, "switch", "-qc", "feature")
@@ -462,8 +488,8 @@ func TestOnlyWhatPotluckMade(t *testing.T) {
 	run(t, root, "rev-parse", "--verify", "HEAD")
 }
 
-// Potluck can be stopped while it deletes a copy. What is left is no copy with
-// deleted files, and the next one who comes along finishes the removal.
+// Border-line can be stopped while it deletes a copy. What is left is no copy
+// with deleted files, and the next one who comes along finishes the removal.
 func TestRemovalThatWasCutOff(t *testing.T) {
 	t.Parallel()
 	root := project(t, "b.txt", "b\n")
@@ -498,7 +524,7 @@ func TestRemovalThatWasCutOff(t *testing.T) {
 	if err := strays[0].Remove(Loss{}); err != nil || tr.Left() || len(Strays(data, "*", nil)) != 0 {
 		t.Errorf("not finished: %v", err)
 	}
-	if out := run(t, root, "for-each-ref"); strings.Contains(out, "potluck") {
+	if out := run(t, root, "for-each-ref"); strings.Contains(out, "borderline") {
 		t.Errorf("left behind:\n%s", out)
 	}
 }
@@ -544,7 +570,7 @@ func TestCopiesOfThePersonStay(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr := create(t, root, "claude")
-	for range 2 { // once when Potluck ends, once when it opens again
+	for range 2 { // once when Border-line ends, once when it opens again
 		if err := tr.Remove(Loss{}); err != nil {
 			t.Error(err)
 		}

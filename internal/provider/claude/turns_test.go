@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,7 +22,7 @@ func count[E provider.Event](events []provider.Event) (n int) {
 	return n
 }
 
-// said waits until Claude has said something, whole or in parts.
+// said waits until Claude Code has said something, whole or in parts.
 func (r run) said(t *testing.T, text string) []provider.Event {
 	t.Helper()
 	all := ""
@@ -63,7 +64,7 @@ func TestWorkInTheBackground(t *testing.T) {
 		t.Errorf("still in the background: %+v", got)
 	}
 	if count[provider.TurnStarted](ev) != 1 {
-		t.Errorf("the turn that Claude started by itself has %d beginnings", count[provider.TurnStarted](ev))
+		t.Errorf("the turn that Claude Code started by itself has %d beginnings", count[provider.TurnStarted](ev))
 	}
 	if last(ev) != "The background work is fine." || end != (provider.TurnEnded{}) {
 		t.Errorf("%q, %+v", last(ev), end)
@@ -224,7 +225,7 @@ func TestPromptThatNoResultNames(t *testing.T) {
 func scripted(t *testing.T, cases string) run {
 	t.Helper()
 	tool := filepath.Join(t.TempDir(), "claude")
-	script := "#!/bin/sh\n[ \"$1\" = auth ] && exit\nwhile read -r l; do id=${l#*potluck-}; id=${id%%\\\"*}\ncase $l in\n" + cases + "\nesac; done\n"
+	script := "#!/bin/sh\n[ \"$1\" = auth ] && exit\nwhile read -r l; do id=${l#*borderline-}; id=${id%%\\\"*}\ncase $l in\n" + cases + "\nesac; done\n"
 	if err := os.WriteFile(tool, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +238,7 @@ const begins = `echo '{"type":"system","subtype":"init","session_id":"x"}'`
 func TestEndThatGotLost(t *testing.T) {
 	r := scripted(t, `*'"type":"user"'*) `+begins+`
 		echo 'a hook {"a": {"type":"result","subtype":"success"}' ;;
-	*'"interrupt"'*) echo '{"type":"control_response","response":{"subtype":"success","request_id":"potluck-'$id'","response":{}}}' ;;`)
+	*'"interrupt"'*) echo '{"type":"control_response","response":{"subtype":"success","request_id":"borderline-'$id'","response":{}}}' ;;`)
 	r.later = func(f func()) { f() }
 	_ = r.Send("hello", "")
 	faketest.Next[provider.Notice](t, r)
@@ -247,14 +248,14 @@ func TestEndThatGotLost(t *testing.T) {
 	}
 }
 
-// What got lost before a turn began says nothing about its end. Claude can need
-// longer to stop.
+// What got lost before a turn began says nothing about its end. Claude Code can
+// need longer to stop.
 func TestLostBeforeTheTurn(t *testing.T) {
 	r := scripted(t, `*'"first"'*'"type":"user"'*) `+begins+`
 		echo 'a hook {"a": {"b":"c"}'
 		echo '{"type":"result","subtype":"success"}' ;;
 	*'"type":"user"'*) `+begins+` ;;
-	*'"interrupt"'*) echo '{"type":"control_response","response":{"subtype":"success","request_id":"potluck-'$id'","response":{}}}' ;;`)
+	*'"interrupt"'*) echo '{"type":"control_response","response":{"subtype":"success","request_id":"borderline-'$id'","response":{}}}' ;;`)
 	moment := make(chan func(), 1)
 	r.later = func(f func()) { moment <- f }
 	_ = r.Send("first", "")
@@ -278,7 +279,7 @@ func TestLostBeforeTheTurn(t *testing.T) {
 func TestPromptAfterAStop(t *testing.T) {
 	r := scripted(t, `*'"interrupt"'*) stop=$id; echo '{"type":"result","subtype":"success"}' ;;
 	*'"first"'*'"type":"user"'*) `+begins+` ;;
-	*'"type":"user"'*) echo '{"type":"control_response","response":{"subtype":"success","request_id":"potluck-'$stop'","response":{}}}' ;;`)
+	*'"type":"user"'*) echo '{"type":"control_response","response":{"subtype":"success","request_id":"borderline-'$stop'","response":{}}}' ;;`)
 	moment := make(chan func(), 1)
 	r.later = func(f func()) { moment <- f }
 	_ = r.Send("first", "")
@@ -296,7 +297,45 @@ func TestPromptAfterAStop(t *testing.T) {
 	}
 }
 
-// Claude may have begun something that Potluck does not know about yet.
+// Claude Code can be slow to take a question back. Until then only a no gets
+// through.
+func TestNoYesAfterAStop(t *testing.T) {
+	r := open(t, provider.Options{})
+	r.Session.mu.Lock()
+	r.pending["7"] = pending{}
+	r.Session.mu.Unlock()
+	_ = r.Interrupt()
+	for _, d := range []provider.Decision{provider.Allow, provider.AllowSession} {
+		if err := r.Approve("7", d); !errors.Is(err, provider.ErrStale) {
+			t.Errorf("%d gives %v", d, err)
+		}
+	}
+	if err := r.Reply("7", nil); !errors.Is(err, provider.ErrStale) {
+		t.Errorf("a reply gives %v", err)
+	}
+	if err := r.Approve("7", provider.Deny); err != nil {
+		t.Error(err)
+	}
+}
+
+// What the stopped turn asks after the stop takes no yes either.
+func TestNoYesToWhatComesAfterAStop(t *testing.T) {
+	r := open(t, provider.Options{})
+	r.change(func(w *work) { w.running = true }, provider.TurnEnded{})
+	_ = r.Interrupt()
+	r.wait("7", pending{})
+	if err := r.Approve("7", provider.Allow); !errors.Is(err, provider.ErrStale) {
+		t.Errorf("a yes gives %v", err)
+	}
+	r.change(func(w *work) { w.running = false }, provider.TurnEnded{Interrupted: true})
+	r.wait("8", pending{})
+	if err := r.Approve("8", provider.Allow); err != nil {
+		t.Errorf("after the turn: %v", err)
+	}
+}
+
+// Claude Code may have begun something that Border-line does not know about
+// yet.
 func TestStopIsAlwaysSent(t *testing.T) {
 	r := open(t, provider.Options{})
 	if err := r.Interrupt(); err != nil {
@@ -348,7 +387,7 @@ func TestHelpersWordsAreNotTheReply(t *testing.T) {
 		return ok
 	})
 	if !nested {
-		t.Error("the helper's step looks like one of Claude's own")
+		t.Error("the helper's step looks like one of Claude Code's own")
 	}
 	if n := count[provider.TextDone](ev) + count[provider.Text](ev); n != 0 {
 		t.Errorf("the helper's words were shown as the reply: %#v", ev)
@@ -383,13 +422,13 @@ func TestWaitingIsShown(t *testing.T) {
 
 	_ = r.Send("/compact", "")
 	ev, end = r.end(t)
-	want = []string{"Claude is shortening the conversation to make room", ""}
+	want = []string{"Claude Code is shortening the conversation to make room", ""}
 	if got := statuses(ev); !slices.Equal(got, want) || count[provider.Notice](ev) != 1 || end != (provider.TurnEnded{}) {
 		t.Errorf("shortening: %q, %d notices, %+v", got, count[provider.Notice](ev), end)
 	}
 
 	_ = r.Send(`raw {"type":"system","subtype":"status","status":null,"compact_error":"No room"}`, "")
-	if n := faketest.Next[provider.Notice](t, r); n != (provider.Notice{Text: "Claude could not shorten the conversation: No room", Bad: true}) {
+	if n := faketest.Next[provider.Notice](t, r); n != (provider.Notice{Text: "Claude Code could not shorten the conversation: No room", Bad: true}) {
 		t.Errorf("%+v", n)
 	}
 	r.end(t)

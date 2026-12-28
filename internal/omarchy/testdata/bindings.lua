@@ -1,4 +1,4 @@
 o.bind("SUPER + N", "Notes", "notes")
 
--- potluck (added by potluck setup)
-o.bind("SUPER + SHIFT + P", "Potluck", "omarchy-launch-or-focus-tui potluck")
+-- borderline (added by borderline setup)
+o.bind("SUPER + SHIFT + P", "Border-line", "omarchy-launch-or-focus-tui borderline")
