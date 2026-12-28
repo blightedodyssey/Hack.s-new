@@ -138,7 +138,7 @@ func (t *Tool) Stop(sig syscall.Signal, done <-chan struct{}, grace time.Duratio
 // moment.
 func (t *Tool) wait(limit time.Duration, sig syscall.Signal) bool {
 	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
-		// Look twice: while a program is being loaded it shows no environment.
+		// Look twice: one can start another and end while the list is read.
 		if !t.signal(sig) && !t.signal(sig) {
 			return true
 		}

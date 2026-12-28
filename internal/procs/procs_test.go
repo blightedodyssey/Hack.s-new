@@ -379,3 +379,24 @@ func TestMarksAdd(t *testing.T) {
 		t.Error("the outer tile would end what is not its own")
 	}
 }
+
+// A program shows no environment while it is being loaded. It counts then too,
+// or a command that has only just begun would go on after a stop.
+func TestAProgramThatIsBeingLoadedIsFound(t *testing.T) {
+	again := filepath.Join(t.TempDir(), "again")
+	if err := os.WriteFile(again, []byte("#!/bin/sh\nexec \"$0\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tool, done, _ := start(t, 1, `"`+again+`" & echo $!; wait`)
+	defer tool.Stop(syscall.SIGKILL, done, time.Second)
+	until(t, "the program", func() bool { return len(tool.Helpers()) > 0 })
+	missed := 0
+	for range 500 {
+		if len(tool.Helpers()) == 0 {
+			missed++
+		}
+	}
+	if missed > 0 {
+		t.Errorf("not found in %d of 500 looks", missed)
+	}
+}
