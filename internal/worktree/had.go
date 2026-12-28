@@ -176,17 +176,34 @@ func (t Tree) movesOn(r repo, w written) (refs, error) {
 	if err != nil {
 		return nil, err
 	}
+	mine, err := t.had(r)
+	if err != nil {
+		return nil, err
+	}
 	now := refs{}
 	for _, x := range others {
 		had, err := x.had(r)
 		if err != nil {
 			return nil, err
 		}
-		if now[x.ref()], err = r.onTo(x.Base, had, w.then, w.was); err != nil {
+		if now[x.ref()], err = r.onTo(x.Base, givenBy(had, mine), w.then, w.was); err != nil {
 			return nil, err
 		}
 	}
 	return now, nil
+}
+
+// givenBy returns what a copy had, with the hand-overs marked that came from the
+// copy which had by. What that one puts into the project can be something that it
+// had taken back since. What another one puts there is no such second thought.
+func givenBy(had, by []moment) []moment {
+	had = slices.Clone(had)
+	for i, m := range had {
+		if !slices.ContainsFunc(by, func(b moment) bool { return b.at == m.given }) {
+			had[i].given = 0
+		}
+	}
+	return had
 }
 
 // onTo returns a starting point with what a copy had and the project has.
