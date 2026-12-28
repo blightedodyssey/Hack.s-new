@@ -70,7 +70,7 @@ func Gone(t testing.TB, text string) {
 // that work has started, and waits until the command has ended too.
 func Killed(t *testing.T, command string, work func()) {
 	t.Helper()
-	const inside = "HARNESS_TEST_KILLED"
+	const inside = "POTLUCK_TEST_KILLED"
 	if os.Getenv(inside) != "" {
 		work()
 		time.Sleep(time.Minute)

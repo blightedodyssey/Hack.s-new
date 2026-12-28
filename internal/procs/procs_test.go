@@ -144,7 +144,7 @@ func TestTheBrowserIsLeftAlone(t *testing.T) {
 	if err := os.WriteFile(chromium, b, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// harness itself was opened from the desktop too. That says nothing about
+	// Potluck itself was opened from the desktop too. That says nothing about
 	// what an agent starts.
 	t.Setenv("GIO_LAUNCHED_DESKTOP_FILE", "terminal.desktop")
 	t.Setenv("BROWSER", chromium)
@@ -217,9 +217,9 @@ func TestSession(t *testing.T) {
 	}
 }
 
-// A killed harness can't end anything, so the system has to.
+// A killed Potluck can't end anything, so the system has to.
 func TestToolEndsWithItsStarter(t *testing.T) {
-	const inside = "HARNESS_TEST_STARTER"
+	const inside = "POTLUCK_TEST_STARTER"
 	if os.Getenv(inside) != "" {
 		cmd := exec.Command("sleep", "987")
 		if err := Mark(cmd).Start(); err != nil {
@@ -249,7 +249,7 @@ func TestToolEndsWithItsStarter(t *testing.T) {
 // sudo and ssh ask for a password on the terminal itself. That is the window,
 // where the question could not be answered.
 func TestToolHasNoTerminal(t *testing.T) {
-	const inside, asks = "HARNESS_TEST_TERMINAL", `: 2>/dev/null >/dev/tty && echo reached || echo none`
+	const inside, asks = "POTLUCK_TEST_TERMINAL", `: 2>/dev/null >/dev/tty && echo reached || echo none`
 	if os.Getenv(inside) != "" {
 		own, _ := exec.Command("bash", "-c", asks).Output()
 		cmd := exec.Command("bash", "-c", asks)
@@ -259,7 +259,7 @@ func TestToolHasNoTerminal(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = cmd.Wait()
-		fmt.Printf("harness: %sthe tool: %s", own, tool.String())
+		fmt.Printf("potluck: %sthe tool: %s", own, tool.String())
 		return
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
@@ -271,7 +271,7 @@ func TestToolHasNoTerminal(t *testing.T) {
 	defer terminal.Close()
 	out, _ := io.ReadAll(terminal) // ends with an error when the program does
 	_ = cmd.Wait()
-	if !strings.HasPrefix(string(out), "harness: reached\r\nthe tool: none\r\n") {
+	if !strings.HasPrefix(string(out), "potluck: reached\r\nthe tool: none\r\n") {
 		t.Errorf("%q", out)
 	}
 }
@@ -302,7 +302,7 @@ func TestNothingElseIsStopped(t *testing.T) {
 // runs in a process namespace of its own, where the next number can be chosen
 // without touching anything else on the computer.
 func TestAReusedNumberIsLeftAlone(t *testing.T) {
-	const inside, last = "HARNESS_TEST_NAMESPACE", "/proc/sys/kernel/ns_last_pid"
+	const inside, last = "POTLUCK_TEST_NAMESPACE", "/proc/sys/kernel/ns_last_pid"
 	if os.Getenv(inside) == "" {
 		apart := []string{"--user", "--map-root-user", "--pid", "--fork", "--mount-proc"}
 		if out, err := exec.Command("unshare", append(apart, "true")...).CombinedOutput(); err != nil {
@@ -340,7 +340,7 @@ func TestAReusedNumberIsLeftAlone(t *testing.T) {
 	}
 }
 
-// harness can run in a tile itself. Then the outer one must still find all.
+// Potluck can run in a tile itself. Then the outer one must still find all.
 // Tiles that start together are given one list of variables.
 func TestEachToolHasItsOwnMark(t *testing.T) {
 	env := append(make([]string, 0, 8), "A=1")

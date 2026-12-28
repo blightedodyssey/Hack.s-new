@@ -114,7 +114,7 @@ func (r run) sentNoMode(t *testing.T) {
 	t.Helper()
 	for _, no := range []string{"setMode", "acceptEdits", "addDirectories", "localSettings"} {
 		if strings.Contains(r.read(t, "claude.in"), no) {
-			t.Errorf("harness sent %s", no)
+			t.Errorf("Potluck sent %s", no)
 		}
 	}
 }
@@ -332,7 +332,7 @@ func TestTwoRequestsWithOneID(t *testing.T) {
 		t.Error(err)
 	}
 	r.unasked(t, "hello") // so all before it has arrived
-	if n := strings.Count(r.read(t, "claude.in"), `"error":"harness got two requests with this id","request_id":"`+a.ID+`"`); n != 2 {
+	if n := strings.Count(r.read(t, "claude.in"), `"error":"Potluck got two requests with this id","request_id":"`+a.ID+`"`); n != 2 {
 		t.Errorf("%d of 2 were refused", n)
 	}
 }

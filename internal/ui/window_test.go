@@ -737,7 +737,7 @@ func TestTheLeaderIsTakenBack(t *testing.T) {
 	}
 }
 
-// A click that harness acts on lasts until the button is let go. A tool that
+// A click that Potluck acts on lasts until the button is let go. A tool that
 // asked for the mouse hears nothing of it.
 func TestClicksThatAreNotForTheTool(t *testing.T) {
 	b := window(t, 160, 40, 2)
@@ -1823,7 +1823,7 @@ func TestNoCopies(t *testing.T) {
 		{errors.New("disk full"), false, false, "disk full"},
 	} {
 		b := window(t, 200, 50, 3)
-		old := worktree.Tree{Root: "/gone", Path: "/gone/copy", Branch: "harness/x", Base: "abc"}
+		old := worktree.Tree{Root: "/gone", Path: "/gone/copy", Branch: "potluck/x", Base: "abc"}
 		for _, p := range b.panes {
 			p.sess, p.state, p.command = nil, waiting, "/nowhere/tool"
 			if c.had {
@@ -1958,7 +1958,7 @@ func TestHandedOverWorkAndTheOwnCLI(t *testing.T) {
 // The advice for keeping what a fresh copy would delete helps with all of it.
 func TestAdviceBeforeAFreshCopy(t *testing.T) {
 	const press, rest, only = "To keep the changed files instead, close this and press Ctrl+] k.",
-		"That does not bring the rest. To keep that, copy it yourself from /c.", "harness can't put that into your folder. To keep it, copy it yourself from /c."
+		"That does not bring the rest. To keep that, copy it yourself from /c.", "Potluck can't put that into your folder. To keep it, copy it yourself from /c."
 	for _, c := range []struct {
 		loss worktree.Loss
 		want []string
@@ -1980,7 +1980,7 @@ func TestAdviceBeforeAFreshCopy(t *testing.T) {
 	}
 }
 
-// A tile that shows the agent's own CLI can't show what harness has to say, so
+// A tile that shows the agent's own CLI can't show what Potluck has to say, so
 // that is in a box. Without such a need there is none.
 func TestWhatAToolsOwnScreenCovers(t *testing.T) {
 	b := window(t, 160, 50, 2)
@@ -2514,7 +2514,7 @@ func TestWhatTheCopiesLack(t *testing.T) {
 func TestCopyThatIsNotReady(t *testing.T) {
 	b := window(t, 200, 50, 2)
 	p := b.panes[0]
-	p.tree = &worktree.Tree{Root: "/gone", Path: "/gone/copy", Branch: "harness/x", Base: "abc"}
+	p.tree = &worktree.Tree{Root: "/gone", Path: "/gone/copy", Branch: "potluck/x", Base: "abc"}
 	b.keys("ctrl+]")
 	b.write("u")
 	b.later(answer.Pause)

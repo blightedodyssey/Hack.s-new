@@ -91,7 +91,7 @@ func TestOneFolderForAllAgents(t *testing.T) {
 	if err != nil || len(list) != 1 || !list[0].Ours || !list[0].Claude || list[0].Changed || list[0].Tokens == 0 {
 		t.Errorf("%+v %v", list, err)
 	}
-	if left, _ := filepath.Glob(filepath.Join(h, ".agents/.harness-skill-*")); left != nil {
+	if left, _ := filepath.Glob(filepath.Join(h, ".agents/.potluck-skill-*")); left != nil {
 		t.Errorf("left behind: %v", left)
 	}
 
@@ -403,7 +403,7 @@ func TestChangesAreNoticed(t *testing.T) {
 	if to, _ := os.Readlink(link); to != at {
 		t.Errorf("Claude does not see the shared one, but %q", to)
 	}
-	// Without its list, harness can't tell.
+	// Without its list, Potluck can't tell.
 	if err := os.WriteFile(manifestPath(), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -676,7 +676,7 @@ func TestLinks(t *testing.T) {
 	if _, err := Remove("say-hello"); err != nil || seen("say-hello") != nothing {
 		t.Errorf("a dead link is left: %v", err)
 	}
-	// What a harness that was killed left in the set is no skill.
+	// What a Potluck that was killed left in the set is no skill.
 	left := filepath.Join(Pool(), unfinished+"1")
 	if err := os.CopyFS(left, os.DirFS(src)); err != nil {
 		t.Fatal(err)
@@ -691,7 +691,7 @@ func TestLinks(t *testing.T) {
 	if _, err := Remove("say-hello"); err != nil {
 		t.Fatal(err)
 	}
-	// A link that never was harness's is no place for one, even if it is dead.
+	// A link that never was Potluck's is no place for one, even if it is dead.
 	remove(link)
 	if err := os.Symlink("/nowhere", link); err != nil {
 		t.Fatal(err)
@@ -707,7 +707,7 @@ func TestLinks(t *testing.T) {
 
 func TestFromAnotherDisk(t *testing.T) {
 	h := home(t)
-	far, err := os.MkdirTemp("/dev/shm", "harness-test-")
+	far, err := os.MkdirTemp("/dev/shm", "potluck-test-")
 	if err != nil {
 		t.Skip(err)
 	}
@@ -800,7 +800,7 @@ func TestManyAtOnce(t *testing.T) {
 	}
 }
 
-// A skill that harness does not know as its own could never be removed.
+// A skill that Potluck does not know as its own could never be removed.
 func TestNoSkillWithoutARecord(t *testing.T) {
 	h := home(t)
 	s, err := Read(folder(t, map[string]string{"SKILL.md": good}))
@@ -831,7 +831,7 @@ func TestNoSkillWithoutARecord(t *testing.T) {
 		t.Error("no error")
 	}
 	if _, err := Remove("say-hello"); err == nil {
-		t.Error("harness would remove what is not its own")
+		t.Error("Potluck would remove what is not its own")
 	}
 }
 
@@ -847,8 +847,8 @@ func TestAnUpdateThatFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// What a harness that was killed has left goes too.
-	if err := os.Mkdir(filepath.Join(h, ".agents/.harness-skill-1"), 0o700); err != nil {
+	// What a Potluck that was killed has left goes too.
+	if err := os.Mkdir(filepath.Join(h, ".agents/.potluck-skill-1"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	// Here the old one would go.
@@ -859,9 +859,9 @@ func TestAnUpdateThatFails(t *testing.T) {
 		t.Fatal("no error")
 	}
 	if l, err := List(); err != nil || len(l) != 1 || !l[0].Ours || l[0].Changed {
-		t.Errorf("harness lost track of the one that is still there: %+v %v", l, err)
+		t.Errorf("Potluck lost track of the one that is still there: %+v %v", l, err)
 	}
-	if left, _ := filepath.Glob(filepath.Join(h, ".agents/.harness-skill-*")); left != nil {
+	if left, _ := filepath.Glob(filepath.Join(h, ".agents/.potluck-skill-*")); left != nil {
 		t.Errorf("left behind: %v", left)
 	}
 	if err := os.WriteFile(manifestPath(), []byte("{"), 0o600); err != nil {

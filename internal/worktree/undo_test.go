@@ -413,7 +413,7 @@ func TestUndoLeavesACommitOfAnotherAgent(t *testing.T) {
 			if l := b.Loss(); l.Any() {
 				t.Errorf("%v would be lost after another keep", l)
 			}
-			// Nothing comes back of a copy that harness has deleted.
+			// Nothing comes back of a copy that Potluck has deleted.
 			if err := b.Remove(Loss{}); err != nil {
 				t.Fatal(err)
 			}
@@ -746,18 +746,18 @@ func TestUndoThatCannotGoBack(t *testing.T) {
 	}
 }
 
-// harness is killed in one of the steps of an undo. The session has the old
+// Potluck is killed in one of the steps of an undo. The session has the old
 // starting point by then, so the work counts as new and stays in the copy, and
 // git has the files of the person as they were.
 func TestUndoKilledInTheMiddle(t *testing.T) {
 	const many = 40
 	name := func(i int) string { return fmt.Sprintf("src/%02d.txt", i) }
-	if s := os.Getenv("HARNESS_TEST_UNDO"); s != "" {
+	if s := os.Getenv("POTLUCK_TEST_UNDO"); s != "" {
 		var tr Tree
 		if err := json.Unmarshal([]byte(s), &tr); err != nil {
 			t.Fatal(err)
 		}
-		at, _ := strconv.Atoi(os.Getenv("HARNESS_TEST_STEP"))
+		at, _ := strconv.Atoi(os.Getenv("POTLUCK_TEST_STEP"))
 		step = func(n int) {
 			if n == at {
 				_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
@@ -791,7 +791,7 @@ func TestUndoKilledInTheMiddle(t *testing.T) {
 				t.Fatal(err)
 			}
 			cmd := exec.Command(os.Args[0], "-test.run=^TestUndoKilledInTheMiddle$")
-			cmd.Env = append(os.Environ(), "HARNESS_TEST_UNDO="+string(b), "HARNESS_TEST_STEP="+strconv.Itoa(at))
+			cmd.Env = append(os.Environ(), "POTLUCK_TEST_UNDO="+string(b), "POTLUCK_TEST_STEP="+strconv.Itoa(at))
 			out, err := cmd.CombinedOutput()
 			if s, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); !ok || s.Signal() != syscall.SIGKILL {
 				t.Fatalf("it was not killed: %v\n%s", err, out)
@@ -816,7 +816,7 @@ func TestUndoKilledInTheMiddle(t *testing.T) {
 			if now := changes(t, tr); list(now.Files) != list(shown.Files) || tr.Remove(Loss{}) == nil {
 				t.Errorf("only %v count as new", now.Files)
 			}
-			ref := strings.TrimSpace(run(t, root, "for-each-ref", "--format=%(refname)", "refs/harness/before-keep"))
+			ref := strings.TrimSpace(run(t, root, "for-each-ref", "--format=%(refname)", "refs/potluck/before-keep"))
 			run(t, root, "restore", "--source="+ref, "--worktree", "--", ".")
 			same(t, "after getting the files back", before, files(t, root))
 		})

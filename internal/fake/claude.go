@@ -222,7 +222,7 @@ func (c *claude) control(id string, r obj) {
 		}})
 	case "get_context_usage":
 		if r["detail"] != "summary" {
-			refuse("the full count costs dozens of requests, and harness must not ask for it", obj{})
+			refuse("the full count costs dozens of requests, and Potluck must not ask for it", obj{})
 			return
 		}
 		if c.full < 0 {

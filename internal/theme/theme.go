@@ -25,7 +25,7 @@ type Pane struct {
 	Touches []color.Color
 	Mascot  Art
 	// Omarchy names the color of an Omarchy theme that stands for this agent
-	// when harness follows that theme, such as "green".
+	// when Potluck follows that theme, such as "green".
 	Omarchy string
 	// ANSI is the 16-color palette given to a real CLI in this pane, so
 	// anything it draws with the terminal's own colors matches the pane.

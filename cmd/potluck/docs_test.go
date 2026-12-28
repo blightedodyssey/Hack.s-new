@@ -66,7 +66,7 @@ func TestTheListOfPartsIsTrue(t *testing.T) {
 }
 
 // Another program with the same name can use the same folders. So the way to
-// remove harness names what harness itself put there, all of it.
+// remove Potluck names what Potluck itself put there, all of it.
 func TestTheWayToRemoveItNamesAllFiles(t *testing.T) {
 	read := func(name string) string {
 		b, err := os.ReadFile("../../docs/" + name)
@@ -76,7 +76,7 @@ func TestTheWayToRemoveItNamesAllFiles(t *testing.T) {
 		return string(b)
 	}
 	_, step, _ := strings.Cut(read("live-test.md"), "## Remove it again")
-	files := regexp.MustCompile("(?m)^\\| `(~/\\.(?:config|local/share)/harness)/([^/`]+)").FindAllStringSubmatch(read("settings.md"), -1)
+	files := regexp.MustCompile("(?m)^\\| `(~/\\.(?:config|local/share)/potluck)/([^/`]+)").FindAllStringSubmatch(read("settings.md"), -1)
 	if len(files) < 10 {
 		t.Fatalf("settings.md names only %q", files)
 	}

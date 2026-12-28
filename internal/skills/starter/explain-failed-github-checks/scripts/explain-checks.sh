@@ -20,7 +20,7 @@ runs=$(ask 'repos/{owner}/{repo}/actions/runs' -f branch="$branch" -f per_page=3
 [ -n "$runs" ] || { echo "No checks have run for the branch $branch."; exit 0; }
 
 tmp=${TMPDIR:-/tmp}
-find "$tmp" -maxdepth 1 -type f -user "$(id -u)" -name 'harness-checks.*' -mmin +1440 -delete 2>/dev/null
+find "$tmp" -maxdepth 1 -type f -user "$(id -u)" -name 'potluck-checks.*' -mmin +1440 -delete 2>/dev/null
 bad=0
 while IFS=$'\t' read -r id result sha when name; do
 	echo "$name: $result ($sha, $when)"
@@ -32,7 +32,7 @@ while IFS=$'\t' read -r id result sha when name; do
 	while IFS=$'\t' read -r job title step; do
 		[ -n "$job" ] || continue
 		echo "  failed: $title, step \"$step\""
-		log=$(mktemp "$tmp/harness-checks.XXXXXXXX" 2>/dev/null) || log=/dev/null
+		log=$(mktemp "$tmp/potluck-checks.XXXXXXXX" 2>/dev/null) || log=/dev/null
 		# Without the time stamps, colors and marks of GitHub.
 		if ! text=$(ask "repos/{owner}/{repo}/actions/jobs/$job/logs" 2>&1 | tr -d '\000' | sed -E 's/^\xEF\xBB\xBF//; s/^[0-9TZ:.-]+ //; s/\x1b\[[0-9;]*[A-Za-z]//g' | sed '/^Post job cleanup\.$/,$d' | tee "$log"); then
 			echo "    GitHub did not give its log: $(tail -n 1 <<<"$text" | cut -c 1-300)"

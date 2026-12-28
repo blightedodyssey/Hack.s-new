@@ -25,7 +25,7 @@ const (
 
 // copies returns the folders of the agents' copies.
 func (w *world) copies() []string {
-	out, _ := filepath.Glob(filepath.Join(w.home, ".local/share/harness/worktrees/*/*/*"))
+	out, _ := filepath.Glob(filepath.Join(w.home, ".local/share/potluck/worktrees/*/*/*"))
 	return out
 }
 
@@ -54,7 +54,7 @@ func (w *world) is(name, want string) {
 }
 
 func (w *world) branches() string {
-	return w.git(w.app, "branch", "--list", "--format=%(refname:short)", "harness/*")
+	return w.git(w.app, "branch", "--list", "--format=%(refname:short)", "potluck/*")
 }
 
 func TestCopiesAreSaid(t *testing.T) {
@@ -83,7 +83,7 @@ func TestCopiesAreSaid(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	end2 := s.quit()
-	if strings.Count(end2, "that you have not put into your folder") != 2 || !strings.Contains(end2, "Open this again with: harness resume ") {
+	if strings.Count(end2, "that you have not put into your folder") != 2 || !strings.Contains(end2, "Open this again with: potluck resume ") {
 		t.Errorf("%s", end2)
 	}
 	if n := len(w.copies()); n != 2 {
@@ -121,7 +121,7 @@ func TestUndo(t *testing.T) {
 	s := w.open(200, 50)
 	s.wait("ready", where)
 	s.leader("x")
-	s.wait("There is no change of Claude's that harness can take back out.")
+	s.wait("There is no change of Claude's that Potluck can take back out.")
 	s.Press("esc")
 	s.say("write new.txt")
 	s.wait("I wrote new.txt")
@@ -151,7 +151,7 @@ func TestUndo(t *testing.T) {
 	}
 	w.is("notes.txt", first+"my own line\n")
 	s.leader("x")
-	s.wait("There is no change of Claude's that harness can take back out.")
+	s.wait("There is no change of Claude's that Potluck can take back out.")
 	s.Press("esc")
 	s.leader("s")
 	s.settled()
@@ -201,7 +201,7 @@ func TestKeepConflict(t *testing.T) {
 	s.wait("Put 1 file there")
 	s.answer("2")
 	s.wait("Nothing was written, because notes.txt changed in your folder too")
-	s.wait("Two ways to go on", "still in its copy", "~/.local/share/harness/worktrees/my-app-")
+	s.wait("Two ways to go on", "still in its copy", "~/.local/share/potluck/worktrees/my-app-")
 	w.is("notes.txt", mine)
 	if got := w.git(w.app, "status", "--porcelain"); got != " M notes.txt\n" {
 		t.Errorf("status %q", got)
@@ -359,7 +359,7 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 	})
 	t.Run("a failure", func(t *testing.T) {
 		w := newWorld(t).project()
-		w.put(filepath.Join(w.home, ".local/share/harness/worktrees"), "in the way")
+		w.put(filepath.Join(w.home, ".local/share/potluck/worktrees"), "in the way")
 		s := w.open(200, 50)
 		s.wait("The copy could not be made: ", "Enter tries again and asks first")
 		s.leader("z")
@@ -469,10 +469,10 @@ func TestFilesThatCannotBeDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	disks, all := filepath.Join(w.home, "disks"), "PATH='"+os.Getenv("PATH")+"' "
-	w.program(disks, "for d in $("+all+"find \"$HOME/.local/share/harness/worktrees\" -path '*/node_modules/x'); do "+all+"mount -t tmpfs tmpfs \"$d\" || exit; done\nexec "+w.binary+" \"$@\"")
+	w.program(disks, "for d in $("+all+"find \"$HOME/.local/share/potluck/worktrees\" -path '*/node_modules/x'); do "+all+"mount -t tmpfs tmpfs \"$d\" || exit; done\nexec "+w.binary+" \"$@\"")
 	w.binary = filepath.Join(w.home, "with-disks")
 	w.program(w.binary, "exec \"$("+all+"command -v unshare)\" --user --map-root-user --mount "+disks+" \"$@\"")
-	if out := w.command("version"); !strings.HasPrefix(out, "harness") {
+	if out := w.command("version"); !strings.HasPrefix(out, "potluck") {
 		testkit.Skip(t, "this system does not allow a disk of one's own: %s", out)
 	}
 	s = w.run(200, 50, "resume")
@@ -482,9 +482,9 @@ func TestFilesThatCannotBeDeleted(t *testing.T) {
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app")
 	s.leader("q")
-	said := "Some files of a deleted copy can't be deleted (device or resource busy). Nothing in them is needed any more: ~/.local/share/harness/worktrees/my-app-"
+	said := "Some files of a deleted copy can't be deleted (device or resource busy). Nothing in them is needed any more: ~/.local/share/potluck/worktrees/my-app-"
 	out := s.ended()
-	w.contains("quit", out, said, "harness resume ")
+	w.contains("quit", out, said, "potluck resume ")
 	w.contains("clean", w.command("clean"), said)
 	if strings.Contains(out, "was kept") || w.branches() != "" {
 		t.Errorf("the copy is still there: %s", out)
@@ -495,7 +495,7 @@ func TestFilesThatCannotBeDeleted(t *testing.T) {
 	s.quit()
 	w.binary = binary
 	w.contains("clean without the disk", w.command("clean"), "Nothing is left over")
-	if left, _ := filepath.Glob(filepath.Join(w.home, ".local/share/harness/worktrees/*")); len(left) != 0 {
+	if left, _ := filepath.Glob(filepath.Join(w.home, ".local/share/potluck/worktrees/*")); len(left) != 0 {
 		t.Errorf("left: %v", left)
 	}
 }

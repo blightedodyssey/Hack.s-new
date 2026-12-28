@@ -43,14 +43,14 @@ func desk(t *testing.T) (put func(name, does string), given func() string) {
 
 func TestNotice(t *testing.T) {
 	put, given := desk(t)
-	n := Notice{Title: "Claude is done", Text: "Its turn is over · <b>a & b</b>", Window: "harness · app"}
+	n := Notice{Title: "Claude is done", Text: "Its turn is over · <b>a & b</b>", Window: "Potluck · app"}
 	if id, err := n.Send(); !errors.Is(err, ErrNoDesktop) || id != "" {
 		t.Errorf("%q %v", id, err)
 	}
 
 	put("notify-send", "echo 41")
 	id, err := n.Send()
-	if want := "notify-send\n-p\n-a\nharness\n--\nClaude is done\nIts turn is over · &lt;b&gt;a &amp; b&lt;/b&gt;"; err != nil || id != "41" || given() != want {
+	if want := "notify-send\n-p\n-a\nPotluck\n--\nClaude is done\nIts turn is over · &lt;b&gt;a &amp; b&lt;/b&gt;"; err != nil || id != "41" || given() != want {
 		t.Errorf("%q %v", id, err)
 	}
 
@@ -58,7 +58,7 @@ func TestNotice(t *testing.T) {
 	put("omarchy-notification-send", "echo 42")
 	n.Instead = "41"
 	id, err = n.Send()
-	if got, want := given(), "omarchy-notification-send\n-r\n41\n-p\n--app-name\nharness\n-u\nnormal\nClaude is done\nIts turn is over · &lt;b&gt;a &amp; b&lt;/b&gt;"; err != nil || id != "42" || got != want {
+	if got, want := given(), "omarchy-notification-send\n-r\n41\n-p\n--app-name\nPotluck\n-u\nnormal\nClaude is done\nIts turn is over · &lt;b&gt;a &amp; b&lt;/b&gt;"; err != nil || id != "42" || got != want {
 		t.Errorf("%q %v\n%s", id, err, got)
 	}
 
@@ -73,19 +73,19 @@ func TestNotice(t *testing.T) {
 	}
 }
 
-// A click goes to the window harness is in, and to no other one.
+// A click goes to the window Potluck is in, and to no other one.
 func TestClickOnANotice(t *testing.T) {
 	put, given := desk(t)
 	put("omarchy-notification-send", "echo 1")
 	me, up := os.Getpid(), os.Getppid()
 	for _, x := range []struct{ name, windows, want string }{
-		{"its terminal", fmt.Sprintf(`[{"address":"0xa","pid":1,"title":"harness · app"},{"address":"0xb1","pid":%d,"title":"x"}]`, up), "0xb1"},
+		{"its terminal", fmt.Sprintf(`[{"address":"0xa","pid":1,"title":"Potluck · app"},{"address":"0xb1","pid":%d,"title":"x"}]`, up), "0xb1"},
 		{"the closest one", fmt.Sprintf(`[{"address":"0xa","pid":%d,"title":"x"},{"address":"0xb","pid":%d,"title":"x"}]`, up, me), "0xb"},
-		{"one program for all windows", fmt.Sprintf(`[{"address":"0xa","pid":%d,"title":"x"},{"address":"0xb","pid":%d,"title":"● harness · app · Claude needs you"}]`, up, up), "0xb"},
-		{"two that could be it", fmt.Sprintf(`[{"address":"0xa","pid":%d,"title":"harness · app"},{"address":"0xb","pid":%d,"title":"harness · app"}]`, up, up), ""},
-		{"another project in front of ours", fmt.Sprintf(`[{"address":"0xa","pid":%d,"title":"harness · app2"},{"address":"0xb","pid":%d,"title":"vim"}]`, up, up), ""},
-		{"another project beside ours", fmt.Sprintf(`[{"address":"0xa","pid":%d,"title":"● harness · app2 · Claude needs you"},{"address":"0xb","pid":%d,"title":"harness · app"}]`, up, up), "0xb"},
-		{"none", `[{"address":"0xa","pid":1,"title":"harness · app"}]`, ""},
+		{"one program for all windows", fmt.Sprintf(`[{"address":"0xa","pid":%d,"title":"x"},{"address":"0xb","pid":%d,"title":"● Potluck · app · Claude needs you"}]`, up, up), "0xb"},
+		{"two that could be it", fmt.Sprintf(`[{"address":"0xa","pid":%d,"title":"Potluck · app"},{"address":"0xb","pid":%d,"title":"Potluck · app"}]`, up, up), ""},
+		{"another project in front of ours", fmt.Sprintf(`[{"address":"0xa","pid":%d,"title":"Potluck · app2"},{"address":"0xb","pid":%d,"title":"vim"}]`, up, up), ""},
+		{"another project beside ours", fmt.Sprintf(`[{"address":"0xa","pid":%d,"title":"● Potluck · app2 · Claude needs you"},{"address":"0xb","pid":%d,"title":"Potluck · app"}]`, up, up), "0xb"},
+		{"none", `[{"address":"0xa","pid":1,"title":"Potluck · app"}]`, ""},
 		{"an odd address", fmt.Sprintf(`[{"address":"0xa\"; x","pid":%d}]`, up), ""},
 		{"no list", `nothing`, ""},
 	} {
@@ -93,7 +93,7 @@ func TestClickOnANotice(t *testing.T) {
 		if cat, err := exec.LookPath("/bin/cat"); err == nil {
 			_ = os.Symlink(cat, filepath.Join(os.Getenv("PATH"), "cat"))
 		}
-		if _, err := (Notice{Title: "t", Text: "x", Window: "harness · app"}).Send(); err != nil {
+		if _, err := (Notice{Title: "t", Text: "x", Window: "Potluck · app"}).Send(); err != nil {
 			t.Fatal(err)
 		}
 		_, click, _ := strings.Cut(given(), "\n--exec\n")

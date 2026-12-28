@@ -1,4 +1,4 @@
-// Package config finds harness's folders and reads its settings.
+// Package config finds Potluck's folders and reads its settings.
 package config
 
 import (
@@ -29,7 +29,7 @@ type Tool struct {
 // Config is the whole settings file.
 type Config struct {
 	Leader     string            `toml:"leader"`
-	Theme      string            `toml:"theme"` // "harness" or "omarchy"
+	Theme      string            `toml:"theme"` // "potluck" or "omarchy"
 	Tiles      []string          `toml:"tiles"`
 	UseAPIKeys bool              `toml:"use_api_keys"`
 	Worktrees  bool              `toml:"worktrees"`
@@ -58,7 +58,7 @@ var Sample string
 // Default is what applies without a settings file.
 func Default(rules []Rule) Config {
 	c := Config{
-		Leader: "ctrl+]", Theme: "harness", Worktrees: true, Notify: "all",
+		Leader: "ctrl+]", Theme: "potluck", Worktrees: true, Notify: "all",
 		Projects: []string{"~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"},
 		Keys:     map[string]string{}, Tools: map[string]Tool{},
 	}
@@ -86,7 +86,7 @@ func Path() string { return filepath.Join(dir("XDG_CONFIG_HOME", ".config"), "co
 func DataDir() string { return dir("XDG_DATA_HOME", filepath.Join(".local", "share")) }
 
 // Home is an error when there is no home folder. Without one, everything
-// harness and the tools save would end up in the project.
+// Potluck and the tools save would end up in the project.
 func Home() error {
 	if h := os.Getenv("HOME"); !filepath.IsAbs(h) {
 		return fmt.Errorf("there is no home folder: HOME is %q, and it has to be a full path", h)
@@ -172,8 +172,8 @@ func (c *Config) check(path string, rules []Rule) error {
 	bad := func(name, got string, want ...string) error {
 		return fmt.Errorf("%s: %s is %q, but it can only be %s", path, name, got, strings.Join(want, " or "))
 	}
-	if c.Theme != "harness" && c.Theme != "omarchy" {
-		return bad("theme", c.Theme, "harness", "omarchy")
+	if c.Theme != "potluck" && c.Theme != "omarchy" {
+		return bad("theme", c.Theme, "potluck", "omarchy")
 	}
 	if c.Notify != "all" && c.Notify != "needs-you" && c.Notify != "off" {
 		return bad("notify", c.Notify, "all", "needs-you", "off")
@@ -196,7 +196,7 @@ func (c *Config) check(path string, rules []Rule) error {
 		t := c.Tools[r.Key]
 		if r.CLIOnly {
 			if t.View != "cli" {
-				return fmt.Errorf("%s: tools.%s.view can only be cli, because harness never drives this agent", path, r.Key)
+				return fmt.Errorf("%s: tools.%s.view can only be cli, because Potluck never drives this agent", path, r.Key)
 			}
 			if t.Model != "" || t.Mode != "" {
 				return fmt.Errorf("%s: set the model and mode of %s in its own CLI, not here", path, r.Key)
@@ -234,8 +234,8 @@ func Short(p string) string {
 	return p
 }
 
-// Locked runs a change to files that several harness commands could make at
-// the same time. The lock is on harness's data folder, so it leaves no file.
+// Locked runs a change to files that several Potluck commands could make at
+// the same time. The lock is on Potluck's data folder, so it leaves no file.
 func Locked(change func() error) error {
 	if err := os.MkdirAll(DataDir(), 0o700); err != nil {
 		return err
@@ -257,9 +257,9 @@ func Locked(change func() error) error {
 }
 
 // Unfinished is what the name of a file begins with until all of it is written.
-// harness deletes old ones, and another program can use the same folder. So it
+// Potluck deletes old ones, and another program can use the same folder. So it
 // is a name that nobody else gives.
-const Unfinished = ".harness-unfinished-"
+const Unfinished = ".potluck-unfinished-"
 
 // ShortIn writes the home folder as ~ wherever a text names it.
 func ShortIn(text string) string {

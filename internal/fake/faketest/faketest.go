@@ -36,7 +36,7 @@ func Tools(t testing.TB) string {
 func folder() (string, error) {
 	mod, err := exec.Command("go", "env", "GOMOD").Output()
 	id := sha256.Sum256(bytes.TrimSpace(mod))
-	return filepath.Join(os.TempDir(), fmt.Sprintf("harness-fake-tools-%d-%x", os.Getuid(), id[:6])), err
+	return filepath.Join(os.TempDir(), fmt.Sprintf("potluck-fake-tools-%d-%x", os.Getuid(), id[:6])), err
 }
 
 var tools = sync.OnceValues(func() (string, error) {

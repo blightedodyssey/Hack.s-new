@@ -249,7 +249,7 @@ func (t *codexTurn) ask(method string, p obj) obj {
 	select {
 	case raw := <-ch:
 		t.tell("serverRequest/resolved", obj{"requestId": id})
-		a := obj{} // stays empty when harness answered with an error
+		a := obj{} // stays empty when Potluck answered with an error
 		_ = json.Unmarshal(raw, &a)
 		return a
 	case <-t.stop:

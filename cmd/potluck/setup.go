@@ -119,7 +119,7 @@ func undoSetup(stdin io.Reader, out io.Writer) error {
 		}
 	}
 	if len(edits) == 0 && problem == nil {
-		say(out, "There is nothing of %s in your Omarchy files.\n", brand.Name)
+		say(out, "There is nothing of %s in your Omarchy files.\n", brand.Title)
 	}
 	return problem
 }

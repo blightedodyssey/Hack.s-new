@@ -1,5 +1,5 @@
 // Command fake stands in for the official tools in tests and demos, so
-// harness can be worked on without any account. Call it under the name of
+// Potluck can be worked on without any account. Call it under the name of
 // the tool it should play: claude, codex or agy, or mcp-server.
 package main
 

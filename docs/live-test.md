@@ -1,6 +1,6 @@
 # Your own audit and live test
 
-This is for trying harness on your laptop, with your own accounts, and for looking at the code.
+This is for trying Potluck on your laptop, with your own accounts, and for looking at the code.
 
 It starts with what is known to be missing or weak. Then come installing, a test for each feature, and how to remove everything again.
 
@@ -12,7 +12,7 @@ It starts with what is known to be missing or weak. Then come installing, a test
 - The real Antigravity CLI. Its tile has only been tried with a stand-in and with other programs that fill the screen.
 - Your laptop, Omarchy and Alacritty: the size of the text, the menu entry, the shortcut and the drag to copy.
 - ChatGPT's own CLI with a conversation from the built-in view. It needs a signed-in account.
-- A power cut while harness writes. A program that is killed at that moment was tried.
+- A power cut while Potluck writes. A program that is killed at that moment was tried.
 
 **Work that can get lost or stay behind**
 
@@ -24,37 +24,37 @@ It starts with what is known to be missing or weak. Then come installing, a test
 
 **Weak spots**
 
-- When harness itself was killed, it finds what an agent had started by a mark in the program's environment. A few servers hide theirs, such as Redis and nginx. These go on running then, and also when a tile closes.
+- When Potluck itself was killed, it finds what an agent had started by a mark in the program's environment. A few servers hide theirs, such as Redis and nginx. These go on running then, and also when a tile closes.
 - The built-in view has no place for a password. A command that asks for one, such as `sudo` or `ssh`, fails at once. The agent hears why.
-- Another Claude Code session on your computer can write to the one in a tile, and so begin a turn there. That is a feature of Claude Code, and harness leaves it on.
+- Another Claude Code session on your computer can write to the one in a tile, and so begin a turn there. That is a feature of Claude Code, and Potluck leaves it on.
 - When you paste another agent's work into Claude Code's own CLI, it takes a name after an `@` in that text as a file to read. Codex's own CLI takes a name after a `$` as a skill to load. The built-in views do neither.
-- Codex can't end a command that it left running. To end one, harness starts Codex again with the same conversation.
+- Codex can't end a command that it left running. To end one, Potluck starts Codex again with the same conversation.
 - There is one tile for each agent. Two Claude tiles in one window are not possible.
-- harness depends on the way the official tools talk to it. An update of one of them can break its tile. `HARNESS_REAL_TOOLS`, below, shows that without an account.
+- Potluck depends on the way the official tools talk to it. An update of one of them can break its tile. `POTLUCK_REAL_TOOLS`, below, shows that without an account.
 
 ## Install
 
-Other programs are called harness too. If `~/.local/bin/harness`, `~/.config/harness` or `~/.local/share/harness` is there before you install this one for the first time, stop here. They would get in each other's way.
+If `~/.local/bin/potluck`, `~/.config/potluck` or `~/.local/share/potluck` is there before you install this one for the first time, stop here. It is from another program with this name, and they would get in each other's way.
 
-In the folder where you keep the project, such as `~/.agentop/harness`:
+In the folder where you keep the project, such as `~/.agentop/potluck`:
 
 ```
-git clone https://github.com/blightedodyssey/Hack.s-new ~/.agentop/harness
-cd ~/.agentop/harness
+git clone https://github.com/blightedodyssey/Hack.s-new ~/.agentop/potluck
+cd ~/.agentop/potluck
 go test ./...
-go build -o ~/.local/bin/harness ./cmd/harness
-harness status
+go build -o ~/.local/bin/potluck ./cmd/potluck
+potluck status
 ```
 
 - `go test` needs no account. It uses stand-ins and takes a few minutes.
-- `harness status` shows what it finds, and what to do about what is missing.
-- `HARNESS_REAL_TOOLS=PATH go test -count=1 ./internal/agents ./internal/provider/...` tries your installed Claude Code and Codex with a small model inside the test. It uses no account.
+- `potluck status` shows what it finds, and what to do about what is missing.
+- `POTLUCK_REAL_TOOLS=PATH go test -count=1 ./internal/agents ./internal/provider/...` tries your installed Claude Code and Codex with a small model inside the test. It uses no account.
 
-Leave `harness setup` for the end, because it asks to change two of your Omarchy files. Nothing else does that.
+Leave `potluck setup` for the end, because it asks to change two of your Omarchy files. Nothing else does that.
 
 ## Try it
 
-Use a small project you could lose, with git and something not committed in it. Start with `harness` in that folder.
+Use a small project you could lose, with git and something not committed in it. Start with `potluck` in that folder.
 
 `Ctrl+]` is the key before all others. Press it, let go, then press the next key.
 
@@ -82,20 +82,20 @@ Use a small project you could lose, with git and something not committed in it. 
 | `Ctrl+]` `x` after that | Shows what it takes out again. `2`, then Enter, does it. What you changed elsewhere stays |
 | Change the same line yourself, then `Ctrl+]` `k` | Nothing is written. It says which file, where the agent's version is, and how to go on |
 | `Ctrl+]` `u` | The agent gets a fresh copy, after a question if that deletes work |
-| `harness clean` and `harness resume` in a second window | Both leave the open session alone |
-| `Ctrl+]` `q`, then `harness resume` | The same conversations are back. A half-written message is in the prompt again |
+| `potluck clean` and `potluck resume` in a second window | Both leave the open session alone |
+| `Ctrl+]` `q`, then `potluck resume` | The same conversations are back. A half-written message is in the prompt again |
 | `Ctrl+]` `m` and `o` | Choose a model. Switch between asking first and auto |
-| `harness skills starter`, then ask each agent to run the project's tests | You see all of each skill before you say yes. The agents use the script, and show only what failed. With Antigravity this was never tried |
-| Add a line to `~/.agents/skills/write-a-shared-skill/SKILL.md`, then open harness | Before any agent starts, it says that the skill was changed, names both ways out and asks |
-| `harness mcp add` with a server you know, then ask Claude and ChatGPT to use it | Both ask before each use. In another project the server is off |
-| `harness mcp on NAME --everywhere` | It shows the change to Antigravity's settings and asks. Afterwards Antigravity has the server. This was never tried with the real tool |
-| Go to another window while an agent works | A notification says that it is done, needs you or has stopped. A click on it goes back to harness |
+| `potluck skills starter`, then ask each agent to run the project's tests | You see all of each skill before you say yes. The agents use the script, and show only what failed. With Antigravity this was never tried |
+| Add a line to `~/.agents/skills/write-a-shared-skill/SKILL.md`, then open Potluck | Before any agent starts, it says that the skill was changed, names both ways out and asks |
+| `potluck mcp add` with a server you know, then ask Claude and ChatGPT to use it | Both ask before each use. In another project the server is off |
+| `potluck mcp on NAME --everywhere` | It shows the change to Antigravity's settings and asks. Afterwards Antigravity has the server. This was never tried with the real tool |
+| Go to another window while an agent works | A notification says that it is done, needs you or has stopped. A click on it goes back to Potluck |
 | Give Antigravity some work in its tile | The top of the tile says "working", "needs you" when it asks something, and "ready" at the end. This has never been tried with the real Antigravity |
 | Limits at the bottom of each tile | How much of your plan you have used, the same numbers as in Omarchy's panel |
 | `context` at the bottom of a tile after an answer, then `Ctrl+]` `v`, one more answer, and `/context` for Claude or `/status` for ChatGPT | About the same number in its own CLI. ChatGPT says how much is left instead |
 | Drag over text in a tile, wheel, click | Copies, scrolls, moves the focus |
-| `harness setup`, and a second time | It asks only for what is missing. The menu entry and the shortcut open harness. The second time it asks nothing |
-| Leave three agents working and look at `btop` | harness itself should need little: here it was 24 MB and 0% when idle |
+| `potluck setup`, and a second time | It asks only for what is missing. The menu entry and the shortcut open Potluck. The second time it asks nothing |
+| Leave three agents working and look at `btop` | Potluck itself should need little: here it was 24 MB and 0% when idle |
 
 Please note for each problem: what you pressed, what you saw, and the size of the window. A screenshot helps most.
 
@@ -106,21 +106,21 @@ Start with [architecture.md](architecture.md). The parts where a mistake would h
 | Question | Where |
 |---|---|
 | Can something be approved by accident or unseen? | `internal/answer`, `internal/ui/ask.go` |
-| Can harness type into a tool's own CLI? | `internal/term/term.go`, `internal/ui/keys.go`, `internal/term/guard_test.go` |
-| Can work be lost? | `keep.go`, `undo.go`, `put.go`, `loss.go` and `snapshot.go` in `internal/worktree`, `internal/session/lock.go`, `internal/ui/save.go`, `internal/ui/errands.go`, `cmd/harness/house.go` |
+| Can Potluck type into a tool's own CLI? | `internal/term/term.go`, `internal/ui/keys.go`, `internal/term/guard_test.go` |
+| Can work be lost? | `keep.go`, `undo.go`, `put.go`, `loss.go` and `snapshot.go` in `internal/worktree`, `internal/session/lock.go`, `internal/ui/save.go`, `internal/ui/errands.go`, `cmd/potluck/house.go` |
 | What do the tools get told about asking first? | `internal/provider/claude`, `internal/provider/codex` |
 | Can a shared skill or MCP server do something unasked? | `internal/skills/skills.go`, `internal/mcp/mcp.go`, `servers.go` in both adapters |
 | What is changed in Antigravity's settings? | `internal/provider/antigravity`, `internal/edit` |
 
 ## Remove it again
 
-1. `harness clean` removes the agents' copies. It asks before it deletes work you have not put into your folder.
-2. If you ran `harness setup`: run `harness setup --undo`. It shows what it takes out of your two Omarchy files. Backups of them are next to them, with `harness-backup` in the name.
-3. `harness skills` and `harness mcp` list what is shared. Take out each with `harness skills remove NAME` and `harness mcp remove NAME`, and say yes to the change of Antigravity's settings. A backup of those is next to them. Do this before the next step, because afterwards nothing knows any more what harness added.
-4. Delete what is left of harness, and nothing else. Another program with this name can keep its own things in the same folders, also its sign-ins. [settings.md](settings.md) says what each of these is:
-   - `~/.local/bin/harness`
-   - in `~/.config/harness`: `config.toml` and `mcp.json`
-   - in `~/.local/share/harness`: `sessions`, `worktrees`, `servers`, `removed-skills`, `to-read`, `skills.json`, `antigravity-servers.json` and `trusted.json`
+1. `potluck clean` removes the agents' copies. It asks before it deletes work you have not put into your folder.
+2. If you ran `potluck setup`: run `potluck setup --undo`. It shows what it takes out of your two Omarchy files. Backups of them are next to them, with `potluck-backup` in the name.
+3. `potluck skills` and `potluck mcp` list what is shared. Take out each with `potluck skills remove NAME` and `potluck mcp remove NAME`, and say yes to the change of Antigravity's settings. A backup of those is next to them. Do this before the next step, because afterwards nothing knows any more what Potluck added.
+4. Delete what is left of Potluck, and nothing else. Another program with this name can keep its own things in the same folders, also its sign-ins. [settings.md](settings.md) says what each of these is:
+   - `~/.local/bin/potluck`
+   - in `~/.config/potluck`: `config.toml` and `mcp.json`
+   - in `~/.local/share/potluck`: `sessions`, `worktrees`, `servers`, `removed-skills`, `to-read`, `skills.json`, `antigravity-servers.json` and `trusted.json`
    - these two folders, if they are empty then
 
 Your sign-ins belong to the official tools and stay as they are.

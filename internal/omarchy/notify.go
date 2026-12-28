@@ -26,7 +26,7 @@ var ErrNoDesktop = errors.New("this computer has no program for notifications")
 type Notice struct {
 	Title, Text string
 	Instead     string // the id of an earlier one that this takes the place of
-	Window      string // the title of harness's window, which a click goes to; more can follow it after " · "
+	Window      string // the title of Potluck's window, which a click goes to; more can follow it after " · "
 }
 
 var number = regexp.MustCompile(`^[0-9]+$`)
@@ -49,12 +49,12 @@ func (n Notice) Send() (id string, err error) {
 	if err == nil {
 		// Without a name of our own it would count as one of Omarchy's, and
 		// low is for news that can be missed.
-		args = append(args, "-p", "--app-name", brand.Name, "-u", "normal", n.Title, text)
+		args = append(args, "-p", "--app-name", brand.Title, "-u", "normal", n.Title, text)
 		if w := windowOf(n.Window); w != "" {
 			args = append(args, "--exec", "sh", "-c", focus, "focus", w)
 		}
 	} else if tool, err = exec.LookPath("notify-send"); err == nil {
-		args = append(args, "-p", "-a", brand.Name, "--", n.Title, text)
+		args = append(args, "-p", "-a", brand.Title, "--", n.Title, text)
 	} else {
 		return "", ErrNoDesktop
 	}
@@ -93,8 +93,8 @@ const focus = `hyprctl dispatch "hl.dsp.focus({ window = \"address:$1\" })" >/de
 
 var address = regexp.MustCompile(`^0x[0-9a-f]+$`)
 
-// windowOf finds the window harness runs in, by Hyprland's name for it. It is
-// the one whose program started harness, by way of a shell or not. Some
+// windowOf finds the window Potluck runs in, by Hyprland's name for it. It is
+// the one whose program started Potluck, by way of a shell or not. Some
 // terminals are one program for all their windows, so then the title decides.
 // When it can't tell, as in tmux, it returns "". It takes little time, because
 // a notification without a click is better than none.

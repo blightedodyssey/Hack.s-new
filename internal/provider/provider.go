@@ -228,7 +228,7 @@ var ErrStale = errors.New("this question was already answered or withdrawn")
 var ErrSignedOut = errors.New("signed out")
 
 // NoForm is what to say when an MCP server wanted something from the person
-// that harness has no place for: values in a form, or a visit to an address.
+// that Potluck has no place for: values in a form, or a visit to an address.
 func NoForm(server, message, url string) string {
 	what := "asked for details in a form"
 	if url != "" {
@@ -237,13 +237,13 @@ func NoForm(server, message, url string) string {
 	if message != "" {
 		message = " It said: " + message
 	}
-	return "The MCP server " + server + " " + what + "." + message + "\nharness can't do that, so it said no. Switch this tile to its own CLI for it."
+	return "The MCP server " + server + " " + what + "." + message + "\nPotluck can't do that, so it said no. Switch this tile to its own CLI for it."
 }
 
-// NotShown is what to say when a tool asked for something that harness does
+// NotShown is what to say when a tool asked for something that Potluck does
 // not know.
 func NotShown(tool, what string) string {
-	return tool + " asked for something that harness can't show (" + what + "), so it was told no. Switch this tile to its own CLI for that."
+	return tool + " asked for something that Potluck can't show (" + what + "), so it was told no. Switch this tile to its own CLI for that."
 }
 
 // Options start a session.
@@ -262,7 +262,7 @@ type Options struct {
 	Servers []mcp.Server
 }
 
-// outer describes the terminal harness itself runs in. A tile is another one.
+// outer describes the terminal Potluck itself runs in. A tile is another one.
 func outer(k string) bool {
 	switch k {
 	case "TMUX", "TMUX_PANE", "STY", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "WINDOWID", "COLUMNS", "LINES", "OSC7577_TOKEN":

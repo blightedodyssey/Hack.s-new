@@ -128,9 +128,9 @@ func model(w http.ResponseWriter, r *http.Request) {
 // lines for its config.
 func real(t *testing.T, o provider.Options, settings ...string) run {
 	t.Helper()
-	tools := os.Getenv("HARNESS_REAL_TOOLS")
+	tools := os.Getenv("POTLUCK_REAL_TOOLS")
 	if tools == "" {
-		t.Skip("set HARNESS_REAL_TOOLS to test against the real tools")
+		t.Skip("set POTLUCK_REAL_TOOLS to test against the real tools")
 	}
 	o.Command = "codex"
 	if tools != "PATH" {

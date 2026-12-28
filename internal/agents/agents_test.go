@@ -24,10 +24,10 @@ func TestEveryAgentIsComplete(t *testing.T) {
 		}
 		seen[a.Key], seen[a.Command] = true, true
 		if a.Start != nil && (a.Login == nil || a.Status == nil) {
-			t.Errorf("%s has a built-in view, so harness must be able to open its sign-in and check it", a.Name)
+			t.Errorf("%s has a built-in view, so Potluck must be able to open its sign-in and check it", a.Name)
 		}
 		if a.Start != nil && len(a.APIKeys) == 0 {
-			t.Errorf("%s has a built-in view and no APIKeys, so harness can't keep it from billing an API account", a.Name)
+			t.Errorf("%s has a built-in view and no APIKeys, so Potluck can't keep it from billing an API account", a.Name)
 		}
 		if _, ok := theme.Warm().Panes[a.Key]; !ok {
 			t.Errorf("%s has no look of its own in internal/theme", a.Name)
@@ -42,7 +42,7 @@ func TestAntigravityIsNeverDriven(t *testing.T) {
 		t.Fatal("Antigravity is gone")
 	}
 	if a.Start != nil || a.Login != nil || a.Logout != nil || a.Status != nil || a.NewID != nil {
-		t.Error("harness can run Antigravity by itself")
+		t.Error("Potluck can run Antigravity by itself")
 	}
 	for _, used := range []bool{false, true} {
 		for _, m := range []provider.Mode{"", provider.Ask, provider.Auto} {

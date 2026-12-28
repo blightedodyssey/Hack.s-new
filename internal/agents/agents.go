@@ -1,4 +1,4 @@
-// Package agents is the list of agents harness knows. It is the only place
+// Package agents is the list of agents Potluck knows. It is the only place
 // that ties an agent's name to its adapter, its commands and its rules, so
 // adding an agent means adding an entry here. See docs/adding-an-agent.md.
 package agents
@@ -33,7 +33,7 @@ type Agent struct {
 	// Default agents open when the settings don't name the tiles.
 	Default bool
 
-	// Start opens the built-in view. It is nil for an agent that harness must
+	// Start opens the built-in view. It is nil for an agent that Potluck must
 	// not drive; such an agent only ever runs in its own screen.
 	Start func(provider.Options) (provider.Session, error)
 	// Args are the arguments for the agent's own screen.
@@ -65,12 +65,12 @@ type Agent struct {
 	SignIn func(mcp.Server) []string
 
 	// Login, Logout and Status are arguments of the official tool. They are
-	// nil for an agent that harness must not run by itself. Status must end
+	// nil for an agent that Potluck must not run by itself. Status must end
 	// with code 0 when signed in.
 	Login, Logout, Status []string
 
 	// Gone is what the tool says when a conversation to resume does not
-	// exist, so harness can start a new one instead.
+	// exist, so Potluck can start a new one instead.
 	Gone string
 	// APIKeys are the variables that would make the tool bill an API or cloud
 	// account instead of using the plan the person signed in with. No tool
@@ -85,7 +85,7 @@ type Agent struct {
 	Inside []string
 	// Missing tells the person how to install the tool.
 	Missing string
-	// Tested are the versions harness was tested with, the oldest first. It is
+	// Tested are the versions Potluck was tested with, the oldest first. It is
 	// empty when that never happened with the real tool. A tool that has them
 	// is asked for its own version with --version.
 	Tested []string
@@ -153,7 +153,7 @@ var All = []Agent{
 	},
 	{
 		// Google suspends accounts for driving Antigravity from other
-		// programs. So this one has no Start, no commands harness could run
+		// programs. So this one has no Start, no commands Potluck could run
 		// by itself, and nothing here may ever send it a prompt.
 		Key: "antigravity", Name: "Antigravity", Command: "agy", Usage: "agy", Default: true,
 		Args: func(c CLI) []string {
@@ -166,7 +166,7 @@ var All = []Agent{
 		// a yes. It runs nothing.
 		Shared: antigravity.Shared,
 		// It then says whether it works, waits or is done. Otherwise it asks the
-		// terminal first, and harness never answers. "brief" leaves out what it
+		// terminal first, and Potluck never answers. "brief" leaves out what it
 		// works on.
 		Env:     []string{"AGY_CLI_OSC7501=on", "AGY_CLI_OSC7501_MESSAGES=brief"},
 		APIKeys: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"},

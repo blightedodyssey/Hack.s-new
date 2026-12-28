@@ -16,7 +16,7 @@ func TestBrokenSettings(t *testing.T) {
 	for args, want := range map[string]string{
 		"help":           "side by side",
 		"--help":         "side by side",
-		"version":        "harness ",
+		"version":        "potluck ",
 		"sessions":       "No saved sessions.",
 		"clean":          "Nothing is left over.",
 		"clean --help":   "side by side",
@@ -37,7 +37,7 @@ func TestBrokenSettings(t *testing.T) {
 // Without a settings file, every agent of the usual ones has a tile.
 func TestNoSettings(t *testing.T) {
 	w := newWorld(t).project()
-	if err := os.Remove(filepath.Join(w.home, ".config", "harness", "config.toml")); err != nil {
+	if err := os.Remove(filepath.Join(w.home, ".config", "potluck", "config.toml")); err != nil {
 		t.Fatal(err)
 	}
 	s := w.open(300, 50)
@@ -100,7 +100,7 @@ func TestLoginGoesOn(t *testing.T) {
 			t.Errorf("no %q in: %s", want, out)
 		}
 	}
-	if strings.Contains(out, "harness antigravity") {
+	if strings.Contains(out, "potluck antigravity") {
 		t.Errorf("it points to a tool that is not installed: %s", out)
 	}
 }
@@ -164,7 +164,7 @@ func TestUnknownAgentIsKept(t *testing.T) {
 	s.say("hello")
 	s.wait("You said: hello")
 	s.quit()
-	file, _ := filepath.Glob(filepath.Join(w.home, ".local/share/harness/sessions/*.json"))
+	file, _ := filepath.Glob(filepath.Join(w.home, ".local/share/potluck/sessions/*.json"))
 	if len(file) != 1 {
 		t.Fatalf("%v", file)
 	}

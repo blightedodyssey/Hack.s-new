@@ -29,7 +29,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
-// skill runs "harness skills ...".
+// skill runs "potluck skills ...".
 func skill(args []string, stdin io.Reader, out io.Writer) error {
 	in := bufio.NewReader(stdin)
 	what := ""
@@ -76,7 +76,7 @@ func skill(args []string, stdin io.Reader, out io.Writer) error {
 		}
 		say(out, "%s is not shared any more.\n", args[1])
 		if own := skills.Own(args[1]); own != "" {
-			say(out, "Claude still has one with this name, which %s did not put there: %s\n", brand.Name, config.Short(own))
+			say(out, "Claude still has one with this name, which %s did not put there: %s\n", brand.Title, config.Short(own))
 		}
 		return nil
 	}
@@ -89,7 +89,7 @@ func listSkills(out io.Writer) error {
 		return err
 	}
 	if len(list) == 0 {
-		say(out, "No skills are shared yet. Add those that come with %[1]s with: %[1]s skills starter\n", brand.Name)
+		say(out, "No skills are shared yet. Add those that come with %s with: %s skills starter\n", brand.Title, brand.Name)
 		return nil
 	}
 	sum := 0
@@ -114,7 +114,7 @@ func listSkills(out io.Writer) error {
 		case e.Gone:
 			say(out, "  Its folder is gone. Add it again, or forget it with: %s skills remove %s\n", brand.Name, e.Name)
 		case !e.Ours:
-			say(out, "  Not added by %s, so it was not checked.\n", brand.Name)
+			say(out, "  Not added by %s, so it was not checked.\n", brand.Title)
 		}
 	}
 	say(out, "\nIn %s. Listing them costs each new session up to about %d tokens.\n", config.Short(skills.Pool()), sum)
@@ -262,7 +262,7 @@ func toRead(text string) (name string, done func(), err error) {
 	return f.Name(), done, err
 }
 
-// server runs "harness mcp ...".
+// server runs "potluck mcp ...".
 func server(cfg config.Config, args []string, stdin io.Reader, out io.Writer) error {
 	in := bufio.NewReader(stdin)
 	list, err := mcp.Load()

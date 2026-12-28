@@ -49,8 +49,8 @@ func TestNotifications(t *testing.T) {
 		told(want)
 		s.T.Focus(true)
 	}
-	away("says state=blocked:kind=permission:message=secret", "-p|--app-name|harness|-u|normal|Antigravity needs you|It asks for permission · my-app")
-	away("says state=done", "-r|7|-p|--app-name|harness|-u|normal|Antigravity is done|Its turn is over · my-app")
+	away("says state=blocked:kind=permission:message=secret", "-p|--app-name|Potluck|-u|normal|Antigravity needs you|It asks for permission · my-app")
+	away("says state=done", "-r|7|-p|--app-name|Potluck|-u|normal|Antigravity is done|Its turn is over · my-app")
 	s.gone("Antigravity needs you")
 	s.leader("1")
 	s.say("wait " + filepath.Join(w.log, "go"))
