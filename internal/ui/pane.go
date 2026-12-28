@@ -639,11 +639,11 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 	p.giving = now
 	return a.errands.do(func() tea.Msg {
 		if now.stopped() {
-			return notGivenMsg{p, now, m, false}
+			return notGivenMsg{p, now, m, false, nil}
 		}
-		placed := g.place(to)
-		if !now.finish() {
-			return notGivenMsg{p, now, m, placed}
+		placed, why, err := g.place(to)
+		if err != nil || !now.finish() {
+			return notGivenMsg{p, now, m, placed, err}
 		}
 		if err := s.Send(m.text + "\n\n" + g.words(placed)); err != nil {
 			return noteMsg{p, "This was not sent: " + err.Error(), true}
@@ -651,8 +651,8 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 		switch {
 		case placed:
 			return noteMsg{p, g.name + "'s files are in " + p.Name + "'s copy now.", false}
-		case !g.change.Empty():
-			return noteMsg{p, p.Name + " got " + g.name + "'s changes as text, because they don't fit where it works.", false}
+		case why != "":
+			return noteMsg{p, p.Name + " got " + g.name + "'s changes as text, because " + why + ".", false}
 		}
 		return nil
 	})
@@ -673,17 +673,23 @@ func (g *giving) finish() bool  { return g.over.CompareAndSwap(0, givingSent) }
 func (g *giving) stop() bool    { return g.over.CompareAndSwap(0, givingStopped) }
 func (g *giving) stopped() bool { return g.over.Load() == givingStopped }
 
-// notGivenMsg says that the person stopped a message before the agent had it.
+// notGivenMsg says that an agent did not get a message, because the person
+// stopped it or because its files are only partly there.
 type notGivenMsg struct {
 	p      *pane
 	now    *giving
 	m      message
 	placed bool // its files are in the copy already
+	err    error
 }
 
 func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 	p := m.p
-	p.say("Stopped before " + p.Name + " got this.")
+	if m.err != nil {
+		p.fail(p.Name + " did not get this: " + m.err.Error())
+	} else {
+		p.say("Stopped before " + p.Name + " got this.")
+	}
 	if m.placed {
 		p.say(m.m.gift.name + "'s files are in " + p.Name + "'s copy already.")
 	}

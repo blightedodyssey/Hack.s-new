@@ -2024,6 +2024,52 @@ func TestStopBeforeTheMessageArrives(t *testing.T) {
 	}
 }
 
+// The person hears why another agent did not get the files, and an agent whose
+// copy is half changed does not go on.
+func TestWhatBecameOfHandedOverFiles(t *testing.T) {
+	work := &gift{name: "ChatGPT", label: "ChatGPT's work", change: worktree.Change{Files: []string{"M a.go"}, Patch: []byte("+x")}}
+	for _, c := range []struct {
+		err         error
+		placed      bool
+		why, failed string
+	}{
+		{err: nil, placed: true},
+		{err: &worktree.Conflict{Files: []string{"a.go"}}, why: "they don't fit the files there"},
+		{err: errors.New("the disk is full"), why: "they could not be put into its copy: the disk is full"},
+		{err: worktree.Halfway{Err: errors.New("the disk is gone")}, failed: "went wrong in the middle, so the copy is not as it was before: the disk is gone"},
+	} {
+		placed, why, err := work.came(c.err)
+		if placed != c.placed || why != c.why || (err != nil) != (c.failed != "") || err != nil && !strings.Contains(err.Error(), c.failed) {
+			t.Errorf("%v: %v, %q, %v", c.err, placed, why, err)
+		}
+	}
+
+	b := window(t, 160, 40, 2)
+	p := b.panes[0]
+	says := func(want string) {
+		t.Helper()
+		if !slices.ContainsFunc(p.log, func(e *entry) bool { return strings.HasPrefix(e.Text, want) }) {
+			t.Errorf("it does not say %q", want)
+		}
+	}
+	p.gift = work
+	b.write("go on")
+	b.keys("enter")
+	says("Claude got ChatGPT's changes as text, because it has no copy to put them into now.")
+	b.event(0, provider.TurnEnded{})
+	p.gift, p.tree = work, &worktree.Tree{Root: "/nowhere", Path: "/nowhere/copy"}
+	b.write("and on")
+	b.keys("enter")
+	says("Claude got ChatGPT's changes as text, because they could not be put into its copy: ")
+
+	b.write("one more")
+	b.do(notGivenMsg{p: p, m: message{shown: "x", text: "again", gift: work}, err: errors.New("half of it")})
+	says("Claude did not get this: half of it")
+	if p.gift != work {
+		t.Error("the work does not wait for the next message")
+	}
+}
+
 // What was written and not sent is there again when the session is opened.
 func TestUnsentWordsAreSaved(t *testing.T) {
 	b := window(t, 200, 50, 2)
