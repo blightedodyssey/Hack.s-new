@@ -1,0 +1,29 @@
+# harness reads this file when it starts. To use a line, take the # off its front
+# and change what it says. The project's docs/settings.md explains more.
+
+#leader = "ctrl+]"       # the key before all others
+#theme = "harness"       # or "omarchy", to follow your Omarchy theme
+#tiles = ["claude", "chatgpt", "antigravity"]
+#worktrees = true        # false: all agents work in your folder itself
+#notify = "all"          # "needs-you": not when an agent is just done. "off": never
+#use_api_keys = false    # true: tools see API keys such as ANTHROPIC_API_KEY, and may bill them
+
+# Where to look when no folder is given.
+#projects = ["~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"]
+
+[tools.claude]
+#command = "claude"      # a name or a path
+#view = "built-in"       # or "cli"
+#model = ""              # empty: the tool's own default
+#mode = "ask"            # or "auto"
+
+[tools.chatgpt]
+#command = "codex"
+#view = "built-in"
+#mode = "ask"
+
+[tools.antigravity]
+#command = "agy"         # this one only has its own CLI, so it has no view, model or mode
+
+[keys]
+#zoom = "f"              # any name from the table in docs/settings.md

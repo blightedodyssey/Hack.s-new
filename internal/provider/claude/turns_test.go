@@ -296,6 +296,50 @@ func TestWaitingIsShown(t *testing.T) {
 	}
 }
 
+// The count comes with each answer, and when the conversation got shorter.
+func TestContext(t *testing.T) {
+	r := open(t, provider.Options{})
+	is := func(want float64) {
+		t.Helper()
+		if c := faketest.Next[provider.Context](t, r); c.Used != want {
+			t.Errorf("%v is used, want %v", c.Used, want)
+		}
+	}
+	faketest.Next[provider.Ready](t, r) // before that it is not known if a count is free
+	_ = r.Send("hello")
+	is(0.04)
+	_ = r.Send("full 87")
+	is(0.87)
+	_ = r.SetModel("haiku")
+	is(0.87)
+	_ = r.Send("/compact")
+	is(0.02)
+	_ = r.Send("full unknown") // no count is not the same as empty
+	_ = r.Send("full 30")
+	is(0.3)
+
+	// Before the first answer an opened conversation has a wrong count.
+	r = open(t, provider.Options{Resume: "before"})
+	faketest.Next[provider.Ready](t, r)
+	_ = r.SetModel("haiku")
+	faketest.Next[provider.ModelChanged](t, r)
+	_ = r.Send("hello")
+	is(0.54)
+}
+
+// An old version would count every token with a request of its own.
+func TestNoCountFromAnOldVersion(t *testing.T) {
+	r := open(t, provider.Options{}, "FAKE_OLD=1")
+	faketest.Next[provider.Ready](t, r)
+	for range 2 { // the second time everything from the first one is written down
+		_ = r.Send("hello")
+		r.end(t)
+	}
+	if strings.Contains(r.read(t, "claude.in"), "get_context_usage") {
+		t.Error("it was asked for a count")
+	}
+}
+
 func TestWhyClaudeTriesAgain(t *testing.T) {
 	for in, want := range map[string]string{
 		`{"attempt":7,"max_retries":10,"error_status":529,"error":"overloaded"}`:                   "Claude is overloaded, trying again (7 of 10)",

@@ -6,6 +6,8 @@
 //	"serve"        starts a command that goes on after the turn
 //	"crash"        writes "crashed on purpose" to its error output and ends
 //	anything else  gives a plain answer
+//
+// With each plain answer it has to say that the conversation is fuller.
 package contracttest
 
 import (
@@ -51,8 +53,21 @@ func Run(t *testing.T, command string, start func(provider.Options) (provider.Se
 		k.ready()
 		return k
 	}
+	// These are written before anything runs at the same time. A program that
+	// starts in that moment would hold the file open too, and then the system
+	// refuses to run it.
+	script := func(text string, args ...any) string {
+		file := filepath.Join(t.TempDir(), command)
+		if err := os.WriteFile(file, fmt.Appendf(nil, text, args...), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	now := filepath.Join(t.TempDir(), "now")
+	goesOn, hearsNothing := script(stubborn, tool), script(deaf, tool, now)
 	for name, check := range map[string]func(*talk){
 		"one end for each prompt":       (*talk).prompts,
+		"it says how full it is":        (*talk).context,
 		"a mode is confirmed":           (*talk).modes,
 		"an answer counts once":         (*talk).answers,
 		"a stop ends the turn":          (*talk).stop,
@@ -62,21 +77,13 @@ func Run(t *testing.T, command string, start func(provider.Options) (provider.Se
 	} {
 		t.Run(name, func(t *testing.T) { t.Parallel(); check(open(t, tool)) })
 	}
-	script := func(t *testing.T, text string, args ...any) string {
-		file := filepath.Join(t.TempDir(), command)
-		if err := os.WriteFile(file, fmt.Appendf(nil, text, args...), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		return file
-	}
 	t.Run("closing leaves nothing", func(t *testing.T) {
 		t.Parallel()
-		open(t, script(t, stubborn, tool)).close()
+		open(t, goesOn).close()
 	})
 	t.Run("a prompt that can't be sent", func(t *testing.T) {
 		t.Parallel()
-		now := filepath.Join(t.TempDir(), "now")
-		open(t, script(t, deaf, tool, now)).unheard(now)
+		open(t, hearsNothing).unheard(now)
 	})
 }
 
@@ -179,7 +186,7 @@ func (k *talk) ready() {
 	wait[provider.Ready](k)
 	for _, e := range k.said {
 		switch e.(type) {
-		case provider.Ready, provider.Limits, provider.Notice, provider.Status, provider.ModeChanged, provider.ModelChanged:
+		case provider.Ready, provider.Limits, provider.Context, provider.Notice, provider.Status, provider.ModeChanged, provider.ModelChanged:
 		default:
 			k.Errorf("%#v came before Ready", e)
 		}
@@ -199,6 +206,21 @@ func (k *talk) prompts() {
 	k.Close()
 	k.rest()
 	k.turns(2)
+}
+
+// context checks that the conversation fills up. An adapter may only find out
+// once a turn has ended.
+func (k *talk) context() {
+	k.send("hello")
+	first := wait[provider.Context](k)
+	k.send("hello")
+	second := k.next("a higher count", func(e provider.Event) bool {
+		c, ok := e.(provider.Context)
+		return ok && c != first
+	}).(provider.Context)
+	if first.Used <= 0 || second.Used <= first.Used || second.Used > 1 {
+		k.Errorf("%v, then %v", first, second)
+	}
 }
 
 func (k *talk) modes() {

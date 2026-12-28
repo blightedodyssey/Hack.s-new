@@ -18,7 +18,7 @@ func TestLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Lock(s.ID); err != ErrOpen {
+	if _, err := Lock(s.ID); err != ErrOpen || !Open(s.ID) {
 		t.Errorf("two windows have the same session: %v", err)
 	}
 	if other, err := Lock(New("/home/me/app").ID); err != nil {
@@ -27,6 +27,12 @@ func TestLock(t *testing.T) {
 		other.Release()
 	}
 	first.Release()
+	if Open(s.ID) || Open("20260102-150405-gone") {
+		t.Error("open without a window")
+	}
+	if left, _ := os.ReadDir(folder()); len(left) != 2 {
+		t.Errorf("looking left something behind: %v", left)
+	}
 	again, err := Lock(s.ID)
 	if err != nil {
 		t.Fatal(err)

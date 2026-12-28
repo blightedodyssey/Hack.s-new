@@ -122,6 +122,7 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 			Status string `json:"status"`
 		} `json:"plan"`
 		RateLimits json.RawMessage `json:"rateLimits"`
+		Usage      tokenUsage      `json:"tokenUsage"`
 		Review     struct {
 			Status    string `json:"status"`
 			Rationale string `json:"rationale"`
@@ -181,6 +182,10 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 		}
 	case "account/rateLimits/updated":
 		s.limits(v.RateLimits)
+	case "thread/tokenUsage/updated":
+		if used, ok := v.Usage.used(); ok && !nested {
+			s.p.Emit(provider.Context{Used: used})
+		}
 	case "account/updated":
 		var a struct {
 			AuthMode *string `json:"authMode"`
@@ -538,4 +543,25 @@ func (s *Session) limits(raw json.RawMessage) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	s.p.Emit(provider.Limits{Windows: out})
+}
+
+// tokenUsage is what Codex says after each answer of the model.
+type tokenUsage struct {
+	Last struct { // the last request, which held the whole conversation
+		Total float64 `json:"totalTokens"`
+	} `json:"last"`
+	Window *float64 `json:"modelContextWindow"` // null when Codex does not know it
+}
+
+// fixed is what Codex's own instructions take up. Its own screen leaves that
+// out of the count, so that a new conversation begins at zero.
+const fixed = 12000
+
+// used is how full the conversation is, by the same count as in Codex's own
+// screen.
+func (u tokenUsage) used() (part float64, ok bool) {
+	if u.Window == nil || *u.Window <= fixed || u.Last.Total <= 0 {
+		return 0, false
+	}
+	return math.Min(1, math.Max(0, (u.Last.Total-fixed)/(*u.Window-fixed))), true
 }

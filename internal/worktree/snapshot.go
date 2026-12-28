@@ -176,8 +176,7 @@ func (r repo) align(like string) ([]entry, error) {
 	fix := ""
 	for _, d := range ds {
 		if d.status == 'D' || d.new == ownRepo {
-			// Without an old file this takes the entry out.
-			fix += d.old + " " + d.oldID + "\t" + d.path + "\x00"
+			fix += d.entry()
 		}
 	}
 	if fix != "" {

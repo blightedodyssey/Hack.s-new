@@ -114,15 +114,27 @@ func hash(files []File) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// onDisk is the hash of an installed skill, with every file that is there. A
-// file more, a link or anything unreadable makes it a different one.
-//
-// What Python compiled does not count, because it comes back when a script
-// runs. It could hide a change, so it is thrown away, but only from a skill
+// onDisk is the hash of an installed skill as measure gives it. What Python
+// compiled could hide a change, so it is thrown away, but only from a skill
 // that is one of the known ones otherwise. Else it may be the person's.
 func onDisk(dir string, known ...string) string {
+	now, compiled := measure(dir)
+	if slices.Contains(known, now) {
+		for _, p := range compiled {
+			if os.RemoveAll(p) != nil {
+				return "" // then it counts
+			}
+		}
+	}
+	return now
+}
+
+// measure returns the hash of an installed skill, with every file that is
+// there. A file more, a link or anything unreadable makes it a different one.
+// What Python compiled does not count, because it comes back when a script
+// runs. Those folders are returned.
+func measure(dir string) (now string, compiled []string) {
 	var files []File
-	var compiled []string
 	size := int64(0)
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -151,18 +163,10 @@ func onDisk(dir string, known ...string) string {
 		return err
 	})
 	if err != nil {
-		return ""
+		return "", nil
 	}
 	slices.SortStableFunc(files, order)
-	now := hash(files)
-	if slices.Contains(known, now) {
-		for _, p := range compiled {
-			if os.RemoveAll(p) != nil {
-				return "" // then it counts
-			}
-		}
-	}
-	return now
+	return hash(files), compiled
 }
 
 // Plan is what adding a skill would do.
@@ -522,8 +526,19 @@ type Entry struct {
 	Tokens            int  // roughly what listing it costs a session
 }
 
-// List is every skill in the set, and those harness added that are gone.
-func List() ([]Entry, error) {
+// List is every skill in the set, and those harness added that are gone. It
+// throws away what Python compiled.
+func List() ([]Entry, error) { return list(onDisk) }
+
+// Look is List for somebody who only looks: it changes nothing.
+func Look() ([]Entry, error) {
+	return list(func(dir string, _ ...string) string {
+		now, _ := measure(dir)
+		return now
+	})
+}
+
+func list(onDisk func(dir string, known ...string) string) ([]Entry, error) {
 	m, err := load()
 	if err != nil {
 		return nil, err

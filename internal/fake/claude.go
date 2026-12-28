@@ -29,6 +29,8 @@ type claude struct {
 	allowed     []string // rules for this session, such as "Bash touch a"
 	pending     map[string]chan json.RawMessage
 	seq         int
+	full        int  // how much of the conversation's room is used, in percent
+	heard       bool // the model has answered since the start
 	queue       []prompt
 	more        chan struct{} // there may be something new for next
 
@@ -78,8 +80,10 @@ func (c *claude) run(args []string) int {
 	for i, a := range args {
 		if i+1 < len(args) {
 			switch a {
-			case "--session-id", "--resume":
+			case "--session-id":
 				c.id = args[i+1]
+			case "--resume":
+				c.id, c.full = args[i+1], 50
 			case "--model":
 				c.model = args[i+1]
 				if m := claudeModel(c.model); m != "" {
@@ -194,13 +198,31 @@ func (c *claude) control(id string, r obj) {
 		ok(obj{})
 		c.over(fmt.Sprint(r["task_id"]))
 	case "initialize":
-		ok(obj{"models": claudeModels, "account": obj{"subscriptionType": "Claude Max"}})
+		hello := obj{"models": claudeModels, "account": obj{"subscriptionType": "Claude Max"}}
+		if os.Getenv("FAKE_OLD") == "" {
+			hello["claude_code_version"] = "2.1.358"
+		}
+		ok(hello)
 	case "get_usage":
 		ok(obj{"rate_limits": obj{
 			"five_hour":    obj{"utilization": 6, "resets_at": time.Now().Add(3 * time.Hour).Format(time.RFC3339)},
 			"seven_day":    obj{"utilization": 5, "resets_at": time.Now().Add(80 * time.Hour).Format(time.RFC3339)},
 			"model_scoped": []any{},
 		}})
+	case "get_context_usage":
+		if r["detail"] != "summary" {
+			refuse("the full count costs dozens of requests, and harness must not ask for it", obj{})
+			return
+		}
+		if c.full < 0 {
+			ok(obj{})
+			return
+		}
+		room := 400_000
+		if !c.heard {
+			room = 1_000_000 // it only learns the true size with the first answer
+		}
+		ok(obj{"totalTokens": c.full * 4000, "maxTokens": room, "percentage": c.full * 400_000 / room})
 	case "set_model":
 		name, _ := r["model"].(string)
 		m := claudeModel(name)
@@ -299,6 +321,10 @@ func (c *claude) say(text string) {
 	}
 	c.assistant("", obj{"type": "text", "text": text})
 	c.event(obj{"type": "content_block_stop", "index": 0})
+	c.mu.Lock()
+	c.heard = true
+	c.mu.Unlock()
+	c.event(obj{"type": "message_stop"})
 }
 
 // assistant sends a message. A helper's messages name the step that began it.
@@ -484,6 +510,9 @@ func duration(s string, def time.Duration) time.Duration {
 
 func (c *claude) turn(p prompt) int {
 	c.now = p
+	c.mu.Lock()
+	c.full = min(100, c.full+4)
+	c.mu.Unlock()
 	if signedOut("claude") || strings.Contains(p.text, "signout") {
 		return c.failed("authentication_failed", "Not logged in")
 	}
@@ -491,6 +520,9 @@ func (c *claude) turn(p prompt) int {
 	if first == "/compact" { // commands of Claude Code itself have no init
 		c.system("status", obj{"status": "compacting"})
 		c.wait(300 * time.Millisecond)
+		c.mu.Lock()
+		c.full = 2
+		c.mu.Unlock()
 		c.system("status", obj{"status": nil, "compact_result": "success"})
 		c.system("compact_boundary", obj{"compact_metadata": obj{"trigger": "manual"}})
 		return c.result("success", "", "", false)
@@ -570,6 +602,14 @@ func (c *claude) turn(p prompt) int {
 		c.say("Working on it.")
 		<-c.turnOn.Done()
 		return c.stopped()
+	case "wait":
+		c.say("I wait for it.")
+		for !there(rest) {
+			if !c.wait(20 * time.Millisecond) {
+				return c.stopped()
+			}
+		}
+		c.say("There it is.")
 	case "background":
 		id := c.tool("", "Bash", obj{"command": "make all", "run_in_background": true})
 		c.begin(task{id: "b1", kind: "local_bash", about: "Build it"})
@@ -699,6 +739,13 @@ func (c *claude) turn(p prompt) int {
 	case "limits":
 		c.send(obj{"type": "rate_limit_event", "rate_limit_info": obj{"unifiedWindows": obj{"five_hour": obj{"utilization": 0.42, "resetsAt": time.Now().Add(time.Hour).Unix()}}}})
 		c.say("Noted.")
+	case "full":
+		c.mu.Lock()
+		if _, err := fmt.Sscan(rest, &c.full); err != nil {
+			c.full = -1
+		}
+		c.mu.Unlock()
+		c.say("That is a lot to keep in mind.")
 	case "fail":
 		return c.failed("server_error", "API Error: Connection error.")
 	default:

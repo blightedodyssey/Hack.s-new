@@ -11,6 +11,7 @@ The command is `harness`.
 - **A copy of the project for each agent** (a git worktree), so they can't overwrite each other. You choose what goes into your folder.
 - **Send one message to all, hand work over, resume later.**
 - **One set of skills for all three, and one list of MCP servers**, each on only in the projects that need it. [docs/sharing.md](docs/sharing.md) says how, and what each costs.
+- **You can look away.** A notification says when an agent is done or needs you.
 - **You approve.** Agents ask before they change files or run commands, unless you turn on auto for one of them. An answer is typed and sent with Enter, and a yes only counts when you have had all of the command or change on your screen.
 
 ## What it never does
@@ -33,7 +34,9 @@ go build -o ~/.local/bin/harness ./cmd/harness
 harness setup
 ```
 
-`setup` offers a menu entry and a shortcut in Omarchy. It shows both edits first and keeps a backup of each file. `harness setup --undo` takes them out again.
+`setup` first shows what is there and what is missing. Then it asks, one question after the other: to sign in to Claude and ChatGPT, to add a menu entry and a shortcut to Omarchy, and to make a settings file. It shows both edits of your Omarchy files first and keeps a backup of each. What is there already it skips, so you can run it again at any time. `harness setup --undo` takes the menu entry and the shortcut out again.
+
+If something does not work, `harness status` shows the same check, with what to do about it. It names none of your projects, so you can show it to someone who helps you.
 
 ## Use
 
@@ -44,10 +47,11 @@ harness setup
 | `harness resume` | Open the last session of this folder again |
 | `harness resume ID FOLDER` | The same after you moved the project |
 | `harness sessions` | List saved sessions, and which are open |
-| `harness login`, `logout`, `status` | Sign in and out with the official tools, and see where you stand |
+| `harness status` | See what is installed, signed in and set up, and what to do about the rest |
+| `harness login`, `logout` | Sign in and out with the official tools |
 | `harness skills` | List the skills all agents share. `skills starter` adds three to begin with, `skills add FOLDER` and `skills remove NAME` do the rest |
 | `harness mcp` | List the MCP servers all agents share, and where they are on. `mcp add NAME` shares one in this project, and `mcp on`, `off`, `remove` and `login` do the rest |
-| `harness clean` | Remove copies that are left over, and what is left of putting changes into a folder. End programs that a killed harness left behind. Asks before it deletes work or something it can't check, and leaves open windows alone |
+| `harness clean` | Remove copies that are left over, and what is left when changing files in a folder was cut off. End programs that a killed harness left behind. Asks before it deletes work or something it can't check, and leaves open windows alone |
 
 Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.md](docs/settings.md).
 
@@ -57,16 +61,19 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 
 - A copy starts with your files as they are, including edits you have not committed. Files that git ignores, such as `.env` and installed packages, are not in it. A folder that can't be read isn't either, and harness says so.
 - `Ctrl+]` `k` puts an agent's changes into your folder as edits that are not committed. If something doesn't fit, nothing is written.
+- `Ctrl+]` `x` takes an agent's last changes back out, also while it works. Pressed again, it goes one step further back. What you changed since then stays, and if something doesn't fit, nothing is written. It works for as long as that copy is there: until the agent gets a fresh one, or you quit and the copy holds nothing new.
+- If two agents made the same change and you take it back for one, it counts as new for the other again too.
 - New files that git ignores stay in the copy. harness names them, and does not delete such a copy without a yes. Folders that tools make again, such as `node_modules`, `build`, `dist`, `target` and `.venv`, don't count.
 - Git filters are off in the copies, except git-lfs. So an agent sees such files as git stores them: with git-crypt they are encrypted. In your folder everything is as usual.
+- Some projects have a git filter that leaves a part of a file out, such as the results in a notebook. harness doesn't replace a file of yours that holds more than git sees.
 - Submodules and other git repositories inside your project are empty in the copies. What an agent puts there is named, but stays in the copy too.
 - After you kept one agent's work, the others don't have it. `Ctrl+]` `u` gives an agent a fresh copy.
 - When you quit, a copy that holds nothing new is removed. One with work stays, and harness says where.
 - Commits that an agent made in its copy are work too, also when it went to another branch or threw them away with `git reset`. Not noticed are commits that it replaced itself, by amending or with a rebase, and commits that it left more than a month ago, because git forgets those. Once you have put a file into your folder, older versions of it in those commits don't count. What an agent stashes is in your own `git stash list`.
 - Without git, or before the first commit, there are no copies. Then one agent works in your folder, and the others wait until you start them. Once there is a commit, starting one gives it its own copy.
-- Copies are stored as git worktrees with branches called `harness/…`. To make them, harness stores your uncommitted and new files in the project's `.git`, but not files that git ignores. git clears them away about two weeks after they are no longer needed.
-- **Pushing such a branch publishes your files as they were when the copy was made**, also new ones that you never committed. A push of your own branch doesn't send them. `git push --all`, `git push --mirror` and a push that an agent makes from its copy do.
-- If the computer stops in the middle of putting changes into your folder, your files as they were are still in git. harness says so the next time and names the command that brings them back: `git restore --source=<name> --worktree -- .`, where `git for-each-ref refs/harness/before-keep` shows the name. New files that were already added stay. `harness clean` deletes the old files when you don't need them any more.
+- Copies are stored as git worktrees with branches called `harness/…`. To make them, harness stores your uncommitted and new files in the project's `.git`, but not files that git ignores. It does the same each time you put changes into your folder, so that you can take them out again. git clears all of that away about two weeks after the copy is gone.
+- **Pushing such a branch publishes your files as they were when the copy was made**, also new ones that you never committed. A push of your own branch doesn't send them. `git push --all`, `git push --mirror` and a push that an agent makes from its copy do. `git push --mirror` also sends your files as they were each time you put changes into your folder.
+- If the computer stops in the middle of putting changes into your folder or taking them out, your files as they were are still in git. harness says so the next time and names the command that brings them back: `git restore --source=<name> --worktree -- .`, where `git for-each-ref refs/harness/before-keep` shows the name. New files that were already added stay. Do this before you put the changes there again, because `Ctrl+]` `x` only knows what was moved after the stop. `harness clean` deletes the old files when you don't need them any more.
 - If the folder of a copy was deleted, what the agent committed is still on its branch. `harness resume` makes the copy again from there.
 
 **The tools' own CLIs**
@@ -82,7 +89,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 **Keys and numbers**
 
 - Ctrl+C empties the prompt. When it is empty, it stops the agent, or quits when you press it twice. In a tool's own CLI it goes to the tool.
-- `5h 6% · 7d 5%` at the bottom of a tile means that you have used 6% of your plan's limit for 5 hours, and 5% of the one for 7 days.
+- `context 62% · 5h 6% · 7d 5%` at the bottom of a tile means that the conversation is 62% full, and that you have used 6% of your plan's limit for 5 hours, and 5% of the one for 7 days.
 
 ## For developers
 

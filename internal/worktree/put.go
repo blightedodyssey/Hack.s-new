@@ -49,93 +49,111 @@ func (h Halfway) Error() string { return h.Err.Error() }
 // The error is a *Conflict when the change does not fit, and Halfway when the
 // folder is not as it was. With every other error nothing was written.
 func Put(dir string, c Change) error {
+	_, err := deliver(dir, c)
+	return err
+}
+
+// written is what putting a change somewhere did to the files there.
+type written struct {
+	files     int    // how many, or 0 when they were like that already
+	was, then string // git trees with all files before and after it
+}
+
+func deliver(dir string, c Change) (w written, err error) {
 	if c.Empty() {
-		return nil
+		return w, nil
 	}
 	if err := checkVersion(); err != nil {
-		return err
+		return w, err
 	}
 	r, err := open(c.root)
 	if err != nil {
-		return err
+		return w, err
 	}
 	if dir != c.root {
 		if r, err = r.copyAt(dir); err != nil {
-			return err
+			return w, err
 		}
 		if err := r.whole(); err != nil {
-			return err
+			return w, err
 		}
 	}
 	before, err := r.snapshot(c.From)
 	if err != nil {
-		return err
+		return w, err
 	}
 	files, err := r.asKept(before.tree, c)
 	if err != nil {
-		return err
+		return w, err
 	}
 	head, err := r.resolve("HEAD")
 	if err != nil {
-		return err
+		return w, err
 	}
 	mine, err := r.commit(files, beforeSaid+dir, head)
 	if err != nil {
-		return err
+		return w, err
 	}
 	theirs, err := r.commit(c.To, "The changes")
 	if err != nil {
-		return err
+		return w, err
 	}
-	merged, err := r.merge(c.From, mine, theirs)
+	with := r
+	if c.back {
+		with = r.takesOut()
+	}
+	merged, err := with.merge(c.From, mine, theirs)
 	if err != nil {
-		return err
+		return w, err
 	}
 	ds, err := r.diff(files, merged)
 	if err != nil || len(ds) == 0 {
-		return err
+		return w, err
 	}
 	bad, err := r.elsewhere(ds, c, files)
 	if err != nil {
-		return err
+		return w, err
 	}
 	if bad = append(bad, r.inTheWay(ds, before.nested)...); len(bad) > 0 {
-		return &Conflict{bad}
+		return w, &Conflict{bad}
 	}
 
 	s, err := r.newSwap(ds)
 	if err != nil {
-		return err
+		return w, err
 	}
 	defer s.close()
+	if err := s.unseen(r, files); err != nil {
+		return w, err
+	}
 	if err := s.prepare(r, merged); err != nil {
-		return err
+		return w, err
 	}
 	// Preparing can take a while, and the person can save a file meanwhile.
 	after, err := r.snapshot(c.From)
 	if err != nil {
-		return err
+		return w, err
 	}
 	edits, err := r.diff(before.tree, after.tree)
 	if err != nil {
-		return err
+		return w, err
 	}
 	for _, e := range edits {
 		if _, ok := s.was[e.path]; ok {
-			return changedNow(e.path)
+			return w, changedNow(e.path)
 		}
 	}
 	writing.RLock()
 	defer writing.RUnlock()
 	ref := beforeKeep + strings.TrimPrefix(path.Base(s.stage), stagePrefix)
 	if _, err := r.do("", "update-ref", ref, mine); err != nil {
-		return err
+		return w, err
 	}
 	err = s.all()
 	if !s.keep {
 		_, _ = r.do("", "update-ref", "-d", ref)
 	}
-	return err
+	return written{len(ds), files, merged}, err
 }
 
 // asKept returns the person's files, with those that are still as the last
@@ -164,7 +182,11 @@ func (r repo) asKept(files string, c Change) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(tmp)
-	if err := r.write(tmp, c.From, differ); err != nil {
+	var paths []string
+	for _, d := range differ {
+		paths = append(paths, d.path)
+	}
+	if err := r.write(tmp, c.From, paths); err != nil {
 		return "", err
 	}
 	fix := ""
@@ -178,15 +200,7 @@ func (r repo) asKept(files string, c Change) (string, error) {
 	if fix == "" {
 		return files, nil
 	}
-	r = r.with("GIT_INDEX_FILE=" + filepath.Join(tmp, ".git"))
-	if _, err := r.do("", "read-tree", files); err != nil {
-		return "", err
-	}
-	if _, err := r.do(fix, "update-index", "-z", "--index-info"); err != nil {
-		return "", err
-	}
-	out, err := r.do("", "write-tree")
-	return strings.TrimSpace(out), err
+	return r.edited(files, fix)
 }
 
 // write puts files of a tree into an empty folder. git does it, so line
@@ -196,7 +210,7 @@ func (r repo) asKept(files string, c Change) (string, error) {
 // can be in there. It must be the one the person has now, and not one that is
 // only on its way in. The index gets the one name that no file in a tree can
 // have.
-func (r repo) write(dir, tree string, ds []delta) error {
+func (r repo) write(dir, tree string, files []string) error {
 	programs, err := r.settings(`^filter\..*\.(smudge|process)$`)
 	if err != nil {
 		return err
@@ -211,18 +225,27 @@ func (r repo) write(dir, tree string, ds []delta) error {
 	if _, err := r.do("", "read-tree", tree); err != nil {
 		return err
 	}
-	list := ""
-	for _, d := range ds {
-		if d.new != absent {
-			list += d.path + "\x00"
-		}
-	}
-	_, err = r.do(list, "checkout-index", "-z", "--stdin")
+	_, err = r.do(zeroed(files), "checkout-index", "-z", "--stdin")
 	return err
 }
 
+// zeroed is a list of names the way git reads it.
+func zeroed(names []string) string {
+	list := ""
+	for _, n := range names {
+		list += n + "\x00"
+	}
+	return list
+}
+
+// takesOut makes merge fit for a change that takes something out. For files
+// with merge=union, git keeps the lines of both sides. That can add lines, but
+// never take any out.
+func (r repo) takesOut() repo { return r.set("merge.union.driver", "false") }
+
 // merge works out what the files are when both sides changed them, without
-// touching a folder. It returns the tree, or a *Conflict.
+// touching a folder. It returns the tree. When something does not fit, the
+// error is a *Conflict, and only the other files of the tree are any good.
 func (r repo) merge(from, mine, theirs string) (string, error) {
 	// A project can name programs for merging some files. One that always
 	// takes its own side would drop the agent's work without a word, so with
@@ -248,7 +271,7 @@ func (r repo) merge(from, mine, theirs string) (string, error) {
 			bad.Files = append(bad.Files, p)
 		}
 	}
-	return "", bad
+	return tree, bad
 }
 
 // elsewhere lists the files of a change that the person has renamed. git
@@ -411,6 +434,58 @@ func (s *swap) at(p string) string      { return path.Join(s.in, p) }
 func (s *swap) newFile(p string) string { return path.Join(s.stage, "new", p) }
 func (s *swap) oldFile(p string) string { return path.Join(s.stage, "old", p) }
 
+// unseen refuses to replace a file that holds more than git sees. A filter of
+// the project can leave things out, such as the results in a notebook, and
+// then git has no copy of them and does not know that they are new. The
+// filter of git-lfs leaves nothing out.
+func (s *swap) unseen(r repo, tree string) error {
+	var there []string
+	for _, d := range s.ds {
+		// A sparse checkout does not have every file.
+		if fi := s.was[d.path]; fi != nil && fi.Mode().IsRegular() {
+			there = append(there, d.path)
+		}
+	}
+	if len(there) == 0 {
+		return nil
+	}
+	out, err := r.do(zeroed(there), "check-attr", "-z", "--stdin", "filter")
+	if err != nil {
+		return err
+	}
+	var filtered, filters []string
+	for f := strings.Split(out, "\x00"); len(f) > 3; f = f[3:] {
+		if !slices.Contains([]string{"unspecified", "unset", "set", "lfs"}, f[2]) {
+			filtered, filters = append(filtered, f[0]), append(filters, f[2])
+		}
+	}
+	if len(filtered) == 0 {
+		return nil
+	}
+	known := path.Join(s.stage, "known")
+	if err := s.top.Mkdir(known, 0o700); err != nil {
+		return err
+	}
+	if err := r.write(filepath.Join(s.top.Name(), known), tree, filtered); err != nil {
+		return fmt.Errorf("the files could not be compared with those that git knows: %w", err)
+	}
+	even := strings.NewReplacer("\r\n", "\n")
+	for i, p := range filtered {
+		there, err := s.top.ReadFile(s.at(p))
+		if err != nil {
+			return because(p, err)
+		}
+		seen, err := s.top.ReadFile(path.Join(known, p))
+		if err != nil {
+			return because(p, err)
+		}
+		if even.Replace(string(there)) != even.Replace(string(seen)) {
+			return fmt.Errorf("%s holds more than git sees, because the filter %q of the project leaves something out. That would be lost", p, filters[i])
+		}
+	}
+	return s.top.RemoveAll(known)
+}
+
 // prepare writes the new files.
 func (s *swap) prepare(r repo, tree string) error {
 	for _, d := range []string{"new", "old"} {
@@ -418,7 +493,13 @@ func (s *swap) prepare(r repo, tree string) error {
 			return err
 		}
 	}
-	if err := r.write(filepath.Join(s.top.Name(), s.stage, "new"), tree, s.ds); err != nil {
+	var files []string
+	for _, d := range s.ds {
+		if d.new != absent {
+			files = append(files, d.path)
+		}
+	}
+	if err := r.write(filepath.Join(s.top.Name(), s.stage, "new"), tree, files); err != nil {
 		// git does not say why.
 		return fmt.Errorf("the new files could not be prepared, maybe because the disk is full: %w", err)
 	}

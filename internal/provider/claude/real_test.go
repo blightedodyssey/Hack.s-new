@@ -30,6 +30,7 @@ type line struct {
 	args   map[string]any
 	status int
 	slow   bool // about ten words in a second
+	used   int  // the size of the conversation in tokens, as the answer reports it
 }
 
 // model plays the model for the real Claude Code. It gives its lines one after
@@ -39,6 +40,7 @@ type model struct {
 	mu    sync.Mutex
 	lines []line
 	last  string // the last request of the conversation
+	asked int    // how many requests came, of any kind
 }
 
 // heard counts a text in the last request, which holds the conversation.
@@ -62,6 +64,9 @@ func (m *model) answer(w http.ResponseWriter, r *http.Request) {
 	}
 	b, _ := io.ReadAll(r.Body)
 	_ = json.Unmarshal(b, &body)
+	m.mu.Lock()
+	m.asked++
+	m.mu.Unlock()
 	fail := func(status int, kind string) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
@@ -99,7 +104,7 @@ func (m *model) answer(w http.ResponseWriter, r *http.Request) {
 		delta = map[string]any{"type": "input_json_delta", "partial_json": string(args)}
 	}
 	message := map[string]any{"id": "msg_" + id, "type": "message", "role": "assistant", "model": body.Model, "content": []any{},
-		"stop_reason": nil, "stop_sequence": nil, "usage": map[string]any{"input_tokens": 1, "output_tokens": 1}}
+		"stop_reason": nil, "stop_sequence": nil, "usage": map[string]any{"input_tokens": max(1, l.used), "output_tokens": 1}}
 	if !body.Stream {
 		message["content"], message["stop_reason"] = []any{map[string]any{"type": "text", "text": l.text}}, stop
 		w.Header().Set("Content-Type", "application/json")
@@ -207,6 +212,60 @@ func TestRealSessionYes(t *testing.T) {
 	if _, err := os.Stat(notes); err != nil {
 		t.Error("the file is gone although the person said no")
 	}
+}
+
+// Claude Code tells how full the conversation is after each answer, without
+// asking the model or Anthropic anything. Opened again, the conversation is as
+// full as before, and when Claude Code makes room, the count goes down.
+func TestRealContextIsFree(t *testing.T) {
+	r, m := realClaude(t)
+	is := func(r run, want ...float64) {
+		t.Helper()
+		for _, w := range want {
+			if c := faketest.Next[provider.Context](t, r); c.Used < w-0.01 || c.Used > w+0.01 {
+				t.Fatalf("it is %v full, want %v", c.Used, w)
+			}
+		}
+	}
+	asked := func() int {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.asked
+	}
+	step := func(tokens int) line {
+		l := bash("true")
+		l.used = tokens
+		return l
+	}
+	faketest.Next[provider.Ready](t, r)
+	m.will(step(100_000), step(200_000), line{text: "fine", used: 300_000})
+	_ = r.Send("hello")
+	is(r, 0.25, 0.5, 0.75)
+	time.Sleep(2 * time.Second) // it may still ask for a title
+	before := asked()
+	for range 5 {
+		r.askContext()
+		is(r, 0.75)
+	}
+	if n := asked() - before; n != 0 {
+		t.Errorf("it sent %d requests for that", n)
+	}
+
+	o := r.o
+	o.Resume = r.ID()
+	r.Close()
+	r = open(t, o)
+	faketest.Next[provider.Ready](t, r)
+	m.will(step(320_000), step(390_000))
+	_ = r.Send("go on")
+	is(r, 0.8, 0.97)
+	ev, _ := r.end(t)
+	for _, e := range ev {
+		if c, ok := e.(provider.Context); ok && c.Used < 0.2 {
+			return
+		}
+	}
+	t.Errorf("no lower count before the end of the turn: %+v", ev)
 }
 
 // Whatever brings Claude Code into a mode that allows more, it does not stay.
