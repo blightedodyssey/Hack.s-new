@@ -768,6 +768,15 @@ func (a *App) goOn() {
 	}})
 }
 
+// heardFrom notes that the person wrote something or said yes. So the agents may
+// send each other messages again, and need not ask for that.
+func (a *App) heardFrom() {
+	a.alone = 0
+	if p := a.orch; p != nil {
+		p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool { return k.id == goOnID })
+	}
+}
+
 // calm lets an agent finish what it is at, but nothing after that.
 func (a *App) calm(p *pane) {
 	p.rest = max(p.rest, finishing)

@@ -137,7 +137,7 @@ func (a *App) answerWith(p *pane, k *ask, text string) (tea.Cmd, bool) {
 func (a *App) decide(p *pane, k *ask, d provider.Decision) tea.Cmd {
 	p.answered(k)
 	if d != provider.Deny {
-		a.alone = 0
+		a.heardFrom()
 	}
 	said := map[provider.Decision]string{provider.Allow: "You said yes: ", provider.Deny: "You said no: ", provider.AllowSession: "You said yes for this session: "}[d]
 	what := cmp.Or(k.about, k.approval.Subject)

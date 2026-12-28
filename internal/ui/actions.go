@@ -46,7 +46,7 @@ func (a *App) submit() tea.Cmd {
 		a.flash(p.gift.name + "'s work is still being collected. Press Enter again in a moment.")
 		return nil
 	}
-	a.alone = 0
+	a.heardFrom()
 	a.edit.Remember(text)
 	a.edit.Clear()
 	return a.give(p, message{shown: text, text: text, gift: p.gift})
@@ -87,7 +87,7 @@ func (a *App) submitAll(text string) tea.Cmd {
 		cmds = append(cmds, a.give(p, message{shown: text, text: text}))
 		got = p
 	}
-	a.alone = 0
+	a.heardFrom()
 	a.edit.Remember(text)
 	a.edit.Clear()
 	a.setAll(false)

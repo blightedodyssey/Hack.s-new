@@ -257,9 +257,6 @@ func TestAnOlderAnswer(t *testing.T) {
 			b.turn(b.orch, announced)
 			writes(b, "Something else")
 			b.turn(b.orch, "Fine.")
-			if len(b.orch.asks) == 1 {
-				b.answer(b.orch, "y")
-			}
 		}, 0},
 		"a no to going on by themselves": {func(b *orchestra) {
 			b.say(b.orch, provider.TurnStarted{})
