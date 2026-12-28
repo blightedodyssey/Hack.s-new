@@ -110,7 +110,7 @@ func TestCutOffKeep(t *testing.T) {
 func TestLeaveWhileFilesArrive(t *testing.T) {
 	w := newWorld(t).project()
 	busy, goOn := filepath.Join(w.home, "busy"), filepath.Join(w.home, "go-on")
-	w.wrapGit("case \"$*\" in *'update-ref refs/harness/before-keep'*) touch " + busy + "; while [ ! -e " + goOn + " ]; do sleep 0.05; done;; esac")
+	w.wrapGit("case \"$*\" in *'update-ref refs/harness/before-keep'*) : > " + busy + "; while [ ! -e " + goOn + " ]; do sleep 0.05; done;; esac")
 	s := w.open(200, 50)
 	s.wait("ready", where)
 	s.say("write new.txt")
@@ -249,6 +249,7 @@ func TestFolderOfAnAgent(t *testing.T) {
 	at := w.copyOf("claude")
 	w.git(at, "worktree", "add", "-q", "../feature")
 	w.put(filepath.Join(filepath.Dir(at), "feature", "x.txt"), "work\n")
+	hasNot(t, w.command("status"), "Copies") // it is in use, and clean leaves it alone
 	w.contains("quit", s.quit(), "An agent made a folder itself", "/feature")
 	out := w.commandIn("\n", "clean")
 	w.contains("clean", out, "/feature", "an agent made this folder, not harness", "Delete it anyway, for good?")

@@ -34,7 +34,9 @@ go build -o ~/.local/bin/harness ./cmd/harness
 harness setup
 ```
 
-`setup` offers a menu entry and a shortcut in Omarchy. It shows both edits first and keeps a backup of each file. `harness setup --undo` takes them out again.
+`setup` first shows what is there and what is missing. Then it asks, one question after the other: to sign in to Claude and ChatGPT, to add a menu entry and a shortcut to Omarchy, and to make a settings file. It shows both edits of your Omarchy files first and keeps a backup of each. What is there already it skips, so you can run it again at any time. `harness setup --undo` takes the menu entry and the shortcut out again.
+
+If something does not work, `harness status` shows the same check, with what to do about it. It names none of your projects, so you can show it to someone who helps you.
 
 ## Use
 
@@ -45,10 +47,11 @@ harness setup
 | `harness resume` | Open the last session of this folder again |
 | `harness resume ID FOLDER` | The same after you moved the project |
 | `harness sessions` | List saved sessions, and which are open |
-| `harness login`, `logout`, `status` | Sign in and out with the official tools, and see where you stand |
+| `harness status` | See what is installed, signed in and set up, and what to do about the rest |
+| `harness login`, `logout` | Sign in and out with the official tools |
 | `harness skills` | List the skills all agents share. `skills starter` adds three to begin with, `skills add FOLDER` and `skills remove NAME` do the rest |
 | `harness mcp` | List the MCP servers all agents share, and where they are on. `mcp add NAME` shares one in this project, and `mcp on`, `off`, `remove` and `login` do the rest |
-| `harness clean` | Remove copies that are left over, and what is left of putting changes into a folder. End programs that a killed harness left behind. Asks before it deletes work or something it can't check, and leaves open windows alone |
+| `harness clean` | Remove copies that are left over, and what is left when changing files in a folder was cut off. End programs that a killed harness left behind. Asks before it deletes work or something it can't check, and leaves open windows alone |
 
 Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.md](docs/settings.md).
 

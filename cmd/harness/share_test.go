@@ -616,7 +616,12 @@ func TestOff(t *testing.T) {
 	if err := os.Remove(filepath.Join(home, "bin/agy")); err != nil {
 		t.Fatal(err)
 	}
+	do("y\n", "add", "other", "--everywhere", "https://example.com/other")
 	want(t, do("y\n", "remove", "docs"), "This takes out of ~/.gemini")
+	if b, _ := os.ReadFile(agy); strings.Contains(string(b), "docs") {
+		t.Errorf("Antigravity still has it: %s", b)
+	}
+	do("y\n", "remove", "other")
 	t.Chdir("/")
 	do("y\n", "add", "docs", "--everywhere", "https://example.com")
 	do("", "off", "docs", "--everywhere")

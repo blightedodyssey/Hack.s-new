@@ -78,6 +78,7 @@ func (s *Screen) Gone(d time.Duration, text string) error {
 func (s *Screen) until(d time.Duration, what string, ok func(string) bool) error {
 	end := time.Now().Add(d)
 	for {
+		over := s.T.Exited() // asked first, because it can still write until then
 		txt := s.Text()
 		if ok(txt) {
 			return nil
@@ -85,7 +86,7 @@ func (s *Screen) until(d time.Duration, what string, ok func(string) bool) error
 		if time.Now().After(end) {
 			return fmt.Errorf("waited %s for %s, but the screen is:\n%s", d, what, txt)
 		}
-		if s.T.Exited() {
+		if over {
 			return fmt.Errorf("the program ended (code %d) before %s; last screen:\n%s", s.T.ExitCode(), what, txt)
 		}
 		time.Sleep(15 * time.Millisecond)

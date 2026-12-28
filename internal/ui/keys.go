@@ -45,6 +45,15 @@ var actions = []action{
 	{"quit", "q", "Quit"},
 }
 
+// CheckKeys says what is wrong with the keys in the settings, if anything.
+func CheckKeys(c config.Config) error {
+	if _, err := leaderKey(c.Leader); err != nil {
+		return err
+	}
+	_, err := bindings(c)
+	return err
+}
+
 func bindings(c config.Config) (map[string]string, error) {
 	out := map[string]string{}
 	for name := range c.Keys {

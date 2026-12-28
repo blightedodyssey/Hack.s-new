@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,15 +11,10 @@ import (
 func TestNotifications(t *testing.T) {
 	w := newWorld(t, "SSH_TTY=").project().config(allThree)
 	bin := filepath.Join(w.home, "bin")
-	w.put(filepath.Join(bin, "omarchy-notification-send"), "#!/bin/sh\nprintf '%s|' \"$@\" >> \"$FAKE_LOG/news\"\necho >> \"$FAKE_LOG/news\"\necho 7\n")
-	if err := os.Chmod(filepath.Join(bin, "omarchy-notification-send"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for i, e := range w.env {
-		if path, ok := strings.CutPrefix(e, "PATH="); ok {
-			w.env[i] = "PATH=" + bin + ":" + path
-		}
-	}
+	w.program(filepath.Join(bin, "omarchy-notification-send"), `printf '%s|' "$@" >> "$FAKE_LOG/news"
+echo >> "$FAKE_LOG/news"
+echo 7`)
+	w.first(bin)
 	told := func(want string) {
 		t.Helper()
 		until(t, want, func() bool { return strings.HasSuffix(w.sent("news"), want+"|\n") })

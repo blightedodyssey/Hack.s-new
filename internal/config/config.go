@@ -2,6 +2,7 @@
 package config
 
 import (
+	_ "embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -48,6 +49,11 @@ type Rule struct {
 	// to their own screen.
 	CLIOnly bool
 }
+
+// Sample is a settings file with every setting switched off.
+//
+//go:embed sample.toml
+var Sample string
 
 // Default is what applies without a settings file.
 func Default(rules []Rule) Config {
@@ -104,6 +110,9 @@ func Load(path string, rules []Rule) (Config, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		if m := wrongKind.FindStringSubmatch(err.Error()); m != nil {
 			return wrong(m[1])
+		}
+		if e, ok := errors.AsType[*fs.PathError](err); ok {
+			err = e.Err // without the path, which is there already
 		}
 		return Default(rules), fmt.Errorf("%s: %w", path, err)
 	}
@@ -215,14 +224,12 @@ func Expand(p string) string {
 
 // Short writes the home folder as ~.
 func Short(p string) string {
-	home, _ := os.UserHomeDir()
-	if home != "" && home != "/" {
-		if p == home {
-			return "~"
-		}
-		if rest, ok := strings.CutPrefix(p, home+"/"); ok {
-			return "~/" + rest
-		}
+	home, ok := homeDir()
+	if ok && p == home {
+		return "~"
+	}
+	if rest, in := strings.CutPrefix(p, home+"/"); ok && in {
+		return "~/" + rest
 	}
 	return p
 }
@@ -251,6 +258,25 @@ func Locked(change func() error) error {
 
 // Unfinished is what the name of a file begins with until all of it is written.
 const Unfinished = ".tmp-"
+
+// ShortIn writes the home folder as ~ wherever a text names it.
+func ShortIn(text string) string {
+	home, ok := homeDir()
+	if !ok {
+		return text
+	}
+	// Not in the middle of another path, and not another folder that only
+	// begins like it.
+	is := regexp.MustCompile(`(^|[^\w./~-])` + regexp.QuoteMeta(home) + `($|\.?\s|\.$|[^\w.-])`)
+	return is.ReplaceAllString(text, "${1}~${2}")
+}
+
+// homeDir returns the home folder, and whether it is one of a person.
+func homeDir() (string, bool) {
+	home, _ := os.UserHomeDir()
+	home = filepath.Clean(home)
+	return home, filepath.IsAbs(home) && home != "/"
+}
 
 // WriteFile replaces a file in one step, so a crash never leaves half of it.
 func WriteFile(path string, data []byte, perm os.FileMode) error {

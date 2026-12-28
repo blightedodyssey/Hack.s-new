@@ -1,6 +1,6 @@
 # Settings and keys
 
-The settings file is `~/.config/harness/config.toml`. It does not exist until you make it. A mistake in it stops harness with a message, so a typo in a safety setting can't go unnoticed.
+The settings file is `~/.config/harness/config.toml`. You don't need one. `harness setup` offers to make it, with every line below switched off. A mistake in it stops harness with a message, so a typo in a safety setting can't go unnoticed.
 
 ```toml
 leader = "ctrl+]"       # the key before all others
@@ -9,8 +9,9 @@ tiles = ["claude", "chatgpt", "antigravity"]
 worktrees = true        # false: all agents work in your folder itself
 notify = "all"          # "needs-you": not when an agent is just done. "off": never
 use_api_keys = false    # true: tools see API keys such as ANTHROPIC_API_KEY, and may bill them
-                        # An address such as ANTHROPIC_BASE_URL is always passed on
-projects = ["~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"]  # where to look when no folder is given
+
+# Where to look when no folder is given.
+projects = ["~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"]
 
 [tools.claude]
 command = "claude"      # a name or a path
@@ -27,8 +28,10 @@ mode = "ask"
 command = "agy"         # this one only has its own CLI, so it has no view, model or mode
 
 [keys]
-zoom = "f"              # any name from the table below
+zoom = "f"              # any name from the table in docs/settings.md
 ```
+
+An address such as `ANTHROPIC_BASE_URL` is always passed on to the tools, whatever `use_api_keys` says.
 
 A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The leader needs Ctrl or Alt, or has to be a function key, because plain keys belong to the text you type. A name that no terminal can send, two actions on one key, or an action on the leader key stops harness with a message too.
 

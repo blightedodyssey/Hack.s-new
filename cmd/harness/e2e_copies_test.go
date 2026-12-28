@@ -410,15 +410,8 @@ func TestResumeWithoutCopies(t *testing.T) {
 func (w *world) wrapGit(line string) {
 	w.t.Helper()
 	dir := filepath.Join(w.home, "wrapped")
-	w.put(filepath.Join(dir, "git"), "#!/bin/sh\n"+line+"\nPATH=${PATH#*:} exec git \"$@\"\n")
-	if err := os.Chmod(filepath.Join(dir, "git"), 0o755); err != nil {
-		w.t.Fatal(err)
-	}
-	for i, e := range w.env {
-		if strings.HasPrefix(e, "PATH=") {
-			w.env[i] = "PATH=" + dir + ":" + e[5:]
-		}
-	}
+	w.program(filepath.Join(dir, "git"), line+"\nPATH=${PATH#*:} exec git \"$@\"")
+	w.first(dir)
 }
 
 // Everything that is made for a session is found again by clean, also when

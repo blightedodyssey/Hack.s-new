@@ -57,12 +57,14 @@
 // everything it was sent. FAKE_SIGNED_OUT makes it start signed out until its
 // sign-in command has run. FAKE_SIGN_IN is how long that takes. FAKE_NO_AUTO
 // makes Claude refuse auto mode, and FAKE_OLD makes it a version that does not
-// say which one it is. The MCP server, mcp-server, keeps its notes in the file
-// FAKE_NOTES, with the value of NOTES_KEY.
+// say which one it is. FAKE_VERSION is what it prints for --version. The MCP
+// server, mcp-server, keeps its notes in the file FAKE_NOTES, with the value of
+// NOTES_KEY.
 package fake
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -131,6 +133,9 @@ func Main(args []string) int {
 	case has("mcp", "get"):
 		fmt.Println("No MCP server named that.")
 		return 1
+	case has("--version"):
+		fmt.Println(cmp.Or(os.Getenv("FAKE_VERSION"), map[string]string{"claude": "2.1.358 (Claude Code)", "codex": "codex-cli 0.180.0", "agy": "1.5.28"}[name]))
+		return 0
 	}
 	switch name {
 	case "claude":

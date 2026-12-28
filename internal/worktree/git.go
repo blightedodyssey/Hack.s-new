@@ -126,6 +126,9 @@ func reason(said string) string {
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
+// OldestGit is the first version that has all the copies need.
+const OldestGit = "2.40"
+
 // checkVersion reports a git that is too old to make copies and to bring
 // their changes back.
 func checkVersion() error {
@@ -133,9 +136,10 @@ func checkVersion() error {
 	if err != nil {
 		return err
 	}
-	var major, minor int
-	if n, _ := fmt.Sscanf(out, "git version %d.%d", &major, &minor); n == 2 && (major < 2 || major == 2 && minor < 40) {
-		return fmt.Errorf("the copies need git 2.40 or newer, and this is %d.%d", major, minor)
+	var is, needed [2]int
+	_, _ = fmt.Sscanf(OldestGit, "%d.%d", &needed[0], &needed[1])
+	if n, _ := fmt.Sscanf(out, "git version %d.%d", &is[0], &is[1]); n == 2 && slices.Compare(is[:], needed[:]) < 0 {
+		return fmt.Errorf("the copies need git %s or newer, and this is %d.%d", OldestGit, is[0], is[1])
 	}
 	return nil
 }

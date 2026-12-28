@@ -434,7 +434,8 @@ func installed(cfg config.Config, ag agents.Agent) bool {
 // servers nowhere else, or nil. notes are for the person.
 func settings(cfg config.Config, ag agents.Agent, list mcp.List) (e *edit.Edit, notes []string, err error) {
 	e, notes, err = ag.Shared(list.Everywhere())
-	if e != nil && e.Added != "" && !installed(cfg, ag) {
+	// What has to go out goes out anyway: the agent could come back.
+	if e != nil && e.Removed == "" && !installed(cfg, ag) {
 		return nil, append(notes, ag.Name+" is not installed, so its settings stay as they are."), err
 	}
 	return e, notes, err

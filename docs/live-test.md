@@ -21,10 +21,10 @@ harness status
 ```
 
 - `go test` needs no account. It uses stand-ins and takes a few minutes.
-- `harness status` shows which tools it finds and whether you are signed in.
+- `harness status` shows what it finds, and what to do about what is missing.
 - `HARNESS_REAL_TOOLS=PATH go test -count=1 ./internal/agents ./internal/provider/...` tries your installed Claude Code and Codex with a small model inside the test. It uses no account.
 
-Leave `harness setup` for the end. Nothing else changes your Omarchy files.
+Leave `harness setup` for the end, because it asks to change two of your Omarchy files. Nothing else does that.
 
 ## Try it
 
@@ -68,6 +68,7 @@ Use a small project you could lose, with git and something not committed in it. 
 | Limits at the bottom of each tile | How much of your plan you have used, the same numbers as in Omarchy's panel |
 | `context` at the bottom of a tile after an answer, then `Ctrl+]` `v`, one more answer, and `/context` for Claude or `/status` for ChatGPT | About the same number in its own CLI. ChatGPT says how much is left instead |
 | Drag over text in a tile, wheel, click | Copies, scrolls, moves the focus |
+| `harness setup`, and a second time | It asks only for what is missing. The menu entry and the shortcut open harness. The second time it asks nothing |
 | Leave three agents working and look at `btop` | harness itself should need little: here it was 24 MB and 0% when idle |
 
 Please note for each problem: what you pressed, what you saw, and the size of the window. A screenshot helps most.
