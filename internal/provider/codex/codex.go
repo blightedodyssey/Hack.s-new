@@ -15,6 +15,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
@@ -23,8 +24,9 @@ import (
 
 // Session is a running Codex conversation.
 type Session struct {
-	p *provider.Pipe
-	o provider.Options
+	p     *provider.Pipe
+	o     provider.Options
+	later func(func()) // runs something in a moment
 
 	mu       sync.Mutex
 	seq      int
@@ -98,6 +100,7 @@ func newSession(o provider.Options) *Session {
 	}
 	return &Session{
 		o: o, mode: o.Mode, told: o.Mode, model: o.Model,
+		later: func(f func()) { time.AfterFunc(2*time.Second, f) },
 		calls: map[int]func(json.RawMessage, string){}, turns: map[string]string{}, halted: map[string]bool{},
 		pending: map[string]pending{}, steps: map[string]step{}, windows: map[string]provider.Window{},
 	}
@@ -259,9 +262,7 @@ func (s *Session) call(method string, params any, then func(json.RawMessage, str
 	s.mu.Lock()
 	s.seq++
 	id := s.seq
-	if then != nil {
-		s.calls[id] = then
-	}
+	s.calls[id] = then
 	s.mu.Unlock()
 	m := map[string]any{"method": method, "id": id}
 	if params != nil {
@@ -374,7 +375,21 @@ func (s *Session) stop(thread, turn string) error {
 	s.mu.Lock()
 	s.halted[turn] = true
 	s.mu.Unlock()
-	return s.call("turn/interrupt", map[string]any{"threadId": thread, "turnId": turn}, nil)
+	return s.call("turn/interrupt", map[string]any{"threadId": thread, "turnId": turn}, func(_ json.RawMessage, e string) {
+		if e == "" {
+			return
+		}
+		// Codex also refuses when the turn has just ended. The news of that
+		// can come after the refusal.
+		s.later(func() {
+			s.mu.Lock()
+			runs := s.turns[thread] == turn
+			s.mu.Unlock()
+			if runs {
+				s.p.Emit(provider.Notice{Text: "Codex did not stop: " + e, Bad: true})
+			}
+		})
+	})
 }
 
 // Interrupt stops everything Codex works on, helpers too, and takes back what

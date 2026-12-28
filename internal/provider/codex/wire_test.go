@@ -496,6 +496,29 @@ func TestStop(t *testing.T) {
 	w.expect(provider.Behind{})
 }
 
+// Codex also refuses a stop when the turn has just ended, and can say that
+// before it tells of the end.
+func TestRefusedStop(t *testing.T) {
+	w := wire(t, provider.Ask)
+	var checks []func()
+	w.later = func(check func()) { checks = append(checks, check) }
+	refused := func(id string) {
+		w.hear(`{"method":"turn/started","params":{"threadId":"me","turn":{"id":"t` + id + `"}}}`)
+		_ = w.Interrupt()
+		w.hear(`{"id":` + id + `,"error":{"message":"no active turn to interrupt"}}`)
+	}
+	refused("1")
+	w.hear(`{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"t1","status":"completed"}}}`)
+	checks[0]()
+	w.expect(provider.TurnStarted{}, provider.TurnEnded{})
+
+	w.stopping = false
+	refused("2")
+	w.expect(provider.TurnStarted{})
+	checks[1]()
+	w.expect(provider.Notice{Text: "Codex did not stop: no active turn to interrupt", Bad: true})
+}
+
 // Neither a stop nor the end of a turn ends the commands that it began. The
 // window has to hear what goes on, and a stop has to end it.
 func TestStopEndsCommands(t *testing.T) {
