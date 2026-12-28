@@ -200,10 +200,12 @@ func TestPlannedIsWhatCreateMakes(t *testing.T) {
 }
 
 func TestCreateLeavesNothingBehind(t *testing.T) {
-	t.Parallel()
+	// git-lfs is the only filter that is on in a copy.
+	works := filepath.Join(t.TempDir(), "works")
+	standIn(t, "[ $1 = clean ] || [ -e '"+works+"' ] && cat")
 	root := project(t, "big.bin", strings.Repeat("x", 1<<20))
-	run(t, root, "config", "filter.lfs.clean", "cat")
-	run(t, root, "config", "filter.lfs.smudge", "false") // the only one that is on in a copy
+	run(t, root, "config", "filter.lfs.clean", "git-lfs clean -- %f")
+	run(t, root, "config", "filter.lfs.smudge", "git-lfs smudge -- %f")
 	run(t, root, "config", "filter.lfs.required", "true")
 	put(t, root, ".gitattributes", "*.bin filter=lfs\n")
 	base, err := Start(root)
@@ -220,7 +222,7 @@ func TestCreateLeavesNothingBehind(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(data, "worktrees/*")); len(left) > 0 {
 		t.Errorf("left behind: %v", left)
 	}
-	run(t, root, "config", "filter.lfs.smudge", "cat")
+	put(t, "/", works, "")
 	if _, err := Create(root, base, data, session, "claude"); err != nil {
 		t.Errorf("the next try does not work: %v", err)
 	}

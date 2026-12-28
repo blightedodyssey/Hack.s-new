@@ -43,6 +43,13 @@ var always = []string{
 	"core.fsync=committed,reference", "core.fsyncMethod=batch",
 }
 
+// offline keeps git from fetching what a project lacks. It would do so by
+// itself, and the project's settings say from where and with which program.
+var offline = []string{
+	"GIT_NO_LAZY_FETCH=1", // the oldest versions don't know it
+	"GIT_ALLOW_PROTOCOL=", // for all of them: there is no way to another repository
+}
+
 // foreign are variables that point git at another repository or other settings,
 // or change what names and changes mean. Some are set when Border-line is
 // started from a hook.
@@ -86,6 +93,7 @@ func git(ctx context.Context, dir string, env []string, stdin string, args ...st
 		return slices.Contains(foreign, k)
 	})
 	cmd.Env = append(cmd.Env, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Env = append(cmd.Env, offline...)
 	cmd.Env = append(cmd.Env, env...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -114,10 +122,16 @@ func git(ctx context.Context, dir string, env []string, stdin string, args ...st
 // notRead finds the warnings about folders. git goes on as if they were empty.
 var notRead = regexp.MustCompile(`(?ms)^warning: could not open directory '(.*?)/?': ([^\n]*)$`)
 
+// lacks is said about a project that was cloned with a filter.
+const lacks = "git doesn't have all files of this project, and Border-line fetches none. This gets them: git fetch --refetch --no-filter"
+
 // reason takes the errors out of what git said. There can be one line for
 // each file, so it stops after a few.
 func reason(said string) string {
 	var lines []string
+	if strings.Contains(said, "lazy fetching disabled") || strings.Contains(said, "fatal: transport '") {
+		lines = append(lines, lacks)
+	}
 	for l := range strings.Lines(said) {
 		if !strings.HasPrefix(l, "warning: ") && !strings.HasPrefix(l, "hint: ") {
 			lines = append(lines, strings.TrimSpace(l))
@@ -211,14 +225,52 @@ func (r repo) settings(pattern string) (map[string]string, error) {
 const (
 	hooks   = `^hook\..*\.event$` // git 2.54 and newer, besides the files for core.hooksPath
 	filters = `^filter\..*\.(clean|smudge|process|required)$`
+	// Programs that git-lfs starts, to change a file or to fetch it.
+	helpers = `^lfs\.(extension|customtransfer)\.|^core\.(sshcommand|askpass)$|^credential\.(.*\.)?helper$`
 )
+
+// gitLFS are the settings of git-lfs, with all commands that it sets there
+// itself. git runs them in a shell, so nothing else may be in them.
+var gitLFS = map[string][]string{
+	"filter.lfs.clean":    {"git-lfs clean -- %f", "git-lfs clean %f"},
+	"filter.lfs.smudge":   {"git-lfs smudge -- %f", "git-lfs smudge %f", "git-lfs smudge --skip -- %f", "git-lfs smudge --skip %f"},
+	"filter.lfs.process":  {"git-lfs filter-process", "git-lfs filter-process --skip"},
+	"filter.lfs.required": nil, // is no command
+}
+
+// isLFS reports whether the filter called lfs is git-lfs, and starts nothing
+// that the project names. A project can give that name to any program.
+func (r repo) isLFS(set map[string]string) (bool, error) {
+	there := false
+	for name, commands := range gitLFS {
+		is, ok := set[name]
+		if ok && commands != nil && !slices.Contains(commands, is) {
+			return false, nil
+		}
+		there = there || ok
+	}
+	if !there {
+		return false, nil
+	}
+	// What the person has set for all projects is their own.
+	out, err := r.ask("config", "-z", "--show-scope", "--name-only", "--get-regexp", helpers)
+	if err != nil && code(err) != 1 {
+		return false, err
+	}
+	scopes := strings.Split(out, "\x00")
+	return !slices.Contains(scopes, "local") && !slices.Contains(scopes, "worktree"), nil
+}
 
 // without empties the settings whose name matches, so that git does not start
 // the programs they are about. git-lfs stays, because it is not in the project.
 func (r repo) without(pattern string) (repo, error) {
 	found, err := r.settings(pattern)
+	if err != nil {
+		return r, err
+	}
+	stays, err := r.isLFS(found)
 	for name := range found {
-		if !strings.HasPrefix(name, "filter.lfs.") {
+		if _, own := gitLFS[name]; !own || !stays {
 			r = r.set(name, "")
 			r.filtered = r.filtered || strings.HasPrefix(name, "filter.")
 		}

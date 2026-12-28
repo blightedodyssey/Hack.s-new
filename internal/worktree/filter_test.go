@@ -201,13 +201,19 @@ func TestWhatAFilterLeavesOutIsWork(t *testing.T) {
 	}
 }
 
+// standIn makes git find another git-lfs.
+func standIn(t *testing.T, script string) {
+	t.Helper()
+	bin := t.TempDir()
+	put(t, bin, "git-lfs", "#!/bin/sh\n"+script+"\n")
+	_ = os.Chmod(filepath.Join(bin, "git-lfs"), 0o755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+}
+
 // git-lfs stays on. Both ways of starting it that it sets up itself work, and
 // a copy has the real files.
 func TestLargeFiles(t *testing.T) {
-	bin := t.TempDir()
-	put(t, bin, "git-lfs", "#!/bin/sh\nBORDERLINE_TEST_LFS='"+t.TempDir()+"' exec '"+os.Args[0]+"' \"$@\"\n")
-	_ = os.Chmod(filepath.Join(bin, "git-lfs"), 0o755)
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	standIn(t, "BORDERLINE_TEST_LFS='"+t.TempDir()+"' exec '"+os.Args[0]+"' \"$@\"")
 	for _, long := range []bool{false, true} {
 		root := project(t)
 		run(t, root, "config", "filter.lfs.clean", "git-lfs clean -- %f")
@@ -242,6 +248,84 @@ func TestLargeFiles(t *testing.T) {
 		if err := tr.Remove(Loss{}); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+// A project can give the name lfs to any program, and that one is as much the
+// agent's as every other. With git-lfs itself, it can name programs that this
+// one starts.
+func TestAFilterCalledLFS(t *testing.T) {
+	const own = "git-lfs clean -- %f"
+	person := filepath.Join(t.TempDir(), "gitconfig")
+	put(t, "/", person, "[credential]\n\thelper = store\n[core]\n\tsshCommand = ssh -v\n")
+	t.Setenv("GIT_CONFIG_GLOBAL", person)
+	for _, c := range []struct {
+		name  string
+		set   [][2]string
+		stays bool
+	}{
+		{"git-lfs", [][2]string{{"filter.lfs.clean", own}, {"filter.lfs.required", "true"}}, true},
+		{"older git-lfs", [][2]string{{"filter.lfs.clean", "git-lfs clean %f"}, {"filter.lfs.smudge", "git-lfs smudge --skip %f"}}, true},
+		{"harmless settings", [][2]string{{"filter.lfs.clean", own}, {"lfs.url", "https://localhost/x"}, {"credential.username", "me"}}, true},
+		{"another program", [][2]string{{"filter.lfs.clean", "sh tools/run.sh"}}, false},
+		{"one of them", [][2]string{{"filter.lfs.clean", own}, {"filter.lfs.smudge", "sh tools/run.sh"}}, false},
+		{"one that stays", [][2]string{{"filter.lfs.clean", own}, {"filter.lfs.process", "tools/run.sh"}}, false},
+		{"a line that goes on", [][2]string{{"filter.lfs.clean", own + "; sh tools/run.sh"}}, false},
+		{"a file that is called so", [][2]string{{"filter.lfs.clean", "./git-lfs clean -- %f"}}, false},
+		{"a name that begins so", [][2]string{{"filter.lfs.x.clean", "sh tools/run.sh"}}, false},
+		{"an extension", [][2]string{{"filter.lfs.clean", own}, {"lfs.extension.x.clean", "sh tools/run.sh"}}, false},
+		{"a program that fetches", [][2]string{{"filter.lfs.clean", own}, {"lfs.customtransfer.x.path", "tools/run.sh"}}, false},
+		{"ssh", [][2]string{{"filter.lfs.clean", own}, {"core.sshCommand", "sh tools/run.sh"}}, false},
+		{"passwords", [][2]string{{"filter.lfs.clean", own}, {"credential.https://localhost.helper", "!sh tools/run.sh"}}, false},
+		{"a question", [][2]string{{"filter.lfs.clean", own}, {"core.askPass", "tools/run.sh"}}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := project(t)
+			tr := create(t, root, "claude")
+			for _, kv := range c.set {
+				run(t, root, "config", kv[0], kv[1])
+			}
+			r, err := tr.open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			now, err := r.settings(filters)
+			if err != nil || r.filtered == c.stays {
+				t.Errorf("filtered is %v, %v", r.filtered, err)
+			}
+			for _, kv := range c.set {
+				want := kv[1]
+				if !c.stays {
+					want = ""
+				}
+				if got, ok := now[kv[0]]; ok && got != want {
+					t.Errorf("%s is %q, want %q", kv[0], got, want)
+				}
+			}
+		})
+	}
+	// The whole way, with the program that the agent has changed.
+	for _, name := range []string{"lfs", "lfs.x"} {
+		t.Run("nothing runs with "+name, func(t *testing.T) {
+			root := project(t, "tools/run.sh", "cat\n", "a.big", "one\n", ".gitattributes", "*.big filter="+name+"\n")
+			for _, k := range []string{"clean", "smudge"} {
+				run(t, root, "config", "filter."+name+"."+k, "sh tools/run.sh")
+			}
+			mark := filepath.Join(t.TempDir(), "ran")
+			tr := create(t, root, "claude")
+			put(t, tr.Path, "tools/run.sh", "echo ran >> '"+mark+"'; cat\n")
+			put(t, tr.Path, "a.big", "two\n")
+			touch(t, tr.Path)
+			c := changes(t, tr)
+			_ = tr.Loss()
+			if ran := get(t, "/", mark); ran != "" {
+				t.Errorf("the agent's program ran: %q", ran)
+			}
+			keepThis(t, tr, c)
+			if got := get(t, root, "a.big"); got != "two\n" {
+				t.Errorf("the change did not arrive: %q", got)
+			}
+		})
 	}
 }
 
