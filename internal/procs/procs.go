@@ -6,7 +6,8 @@
 // mark there that nothing else has, and whatever carries the mark ends with
 // the tool. A program that was given an empty environment has no mark, and is
 // left alone. So is a web browser: a tool opens it to sign the person in, and
-// from then on it is theirs, with everything else they have open in it.
+// from then on it is theirs, with everything else they have open in it and all
+// that they open from it.
 package procs
 
 import (
@@ -47,19 +48,46 @@ type Tool struct {
 	id  []byte
 }
 
+// launchers are variables that a program gets when a desktop or a browser opens
+// it for the person: from GLib, from any desktop for the new window, and from
+// Chromium. CHROME_DESKTOP is not one of them. Every Electron app has it, and
+// an agent can be working on one.
+var launchers = []string{"GIO_LAUNCHED_DESKTOP_FILE", "DESKTOP_STARTUP_ID", "XDG_ACTIVATION_TOKEN", "MM_NOTTTY"}
+
+func launched(env []string) bool {
+	return slices.ContainsFunc(env, func(kv string) bool {
+		k, v, _ := strings.Cut(kv, "=")
+		return v != "" && slices.Contains(launchers, k)
+	})
+}
+
 // Mark puts a mark into the environment of a command that has not been
-// started yet.
+// started yet. It takes the launchers out, because harness can have been
+// opened by a desktop too. So what has both a launcher and the mark was opened
+// after the tool was started.
 func Mark(cmd *exec.Cmd) *Tool {
 	if cmd.Env == nil {
 		cmd.Env = os.Environ()
 	}
 	id := rand.Text()
-	// harness can itself run inside a tile. Then the outer mark stays too.
+	// harness can itself run inside a tile. Then the outer mark stays too,
+	// unless the person opened this harness from a browser that has the mark.
 	outer := os.Getenv(Variable)
-	// Clip, because tiles that start together are given the same list. Without
-	// it each would write its mark over the one before.
-	cmd.Env = append(slices.Clip(cmd.Env), Variable+"="+strings.TrimSpace(outer+" "+id))
+	if launched(os.Environ()) {
+		outer = ""
+	}
+	env := slices.DeleteFunc(slices.Clone(cmd.Env), func(kv string) bool { return launched([]string{kv}) })
+	cmd.Env = append(env, Variable+"="+strings.TrimSpace(outer+" "+id))
 	return &Tool{cmd, []byte(id)}
+}
+
+// Unmarked is an environment for a program that must not end with a tool or a
+// session.
+func Unmarked(env []string) []string {
+	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
+		k, _, _ := strings.Cut(kv, "=")
+		return k == Variable || k == session
+	})
 }
 
 // starter runs the starts of all tools on one thread that never ends. Linux
@@ -185,7 +213,8 @@ func (t *Tool) helpers() iter.Seq[*os.Process] {
 			// Read this after the handle was made: if the number has changed
 			// hands in between, the mark is not there.
 			env, _ := os.ReadFile(dir + "/environ")
-			more := !bytes.Contains(env, t.id) || t.inBrowser(pid) || yield(p)
+			ends := bytes.Contains(env, t.id) && !launched(strings.Split(string(env), "\x00")) && !t.inBrowser(pid)
+			more := !ends || yield(p)
 			_ = p.Release()
 			if !more {
 				return

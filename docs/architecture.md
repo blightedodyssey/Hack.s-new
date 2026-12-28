@@ -53,7 +53,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 
 - `procs.Mark` gives a tool an id in its environment. What the tool starts inherits it, also in the background, with `nohup` or in a session of its own.
 - When a tile closes or its tool ends, everything with that id ends too. So a server that an agent started does not outlive its tile.
-- A browser is the exception. When none was running, a sign-in makes the tool start one, and from then on it is the person's. One that a program drives, such as a headless one, ends like the rest.
+- A browser is the exception. When none was running, a sign-in makes the tool start one, and from then on it is the person's. So is what they open from it, such as a document. `procs` knows that by the variables that GLib, Chromium and most desktops give to a program they open. A browser that a program drives, such as a headless one, ends like the rest. A sign-in that harness starts itself gets no id at all.
 - When harness is killed, Linux tells each tool that its terminal has closed (`Pdeathsig`). That goes by the thread that started the tool, so one thread starts all of them and never ends. What the tools had started hears nothing. It carries the id of the session too, and `procs.EndSession` ends it when that session is opened again, or with `harness clean`.
 - Nothing is ended by its number alone, because the number of an ended program can go to a new one.
 - A program that was started with an empty environment has no id. Codex starts its MCP servers like that. They end when Codex closes their input. One that ignores this is only left running if Codex itself was killed.

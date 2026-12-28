@@ -736,6 +736,20 @@ func TestCancelASignIn(t *testing.T) {
 	s.wait("Enter opens Claude's own sign-in")
 	s.Press("enter")
 	s.wait("Signing in with the stand-in")
+	signsIn := 0
+	for _, pid := range w.left() {
+		if line := w.read(fmt.Sprintf("/proc/%d/cmdline", pid)); !strings.Contains(line, "\x00login\x00") {
+			continue
+		}
+		signsIn++
+		// It opens a browser, which the person goes on using.
+		if env := w.read(fmt.Sprintf("/proc/%d/environ", pid)); strings.Contains(env, "HARNESS_SESSION=") || strings.Contains(env, "HARNESS_TILE=") {
+			t.Error("what the sign-in opens would end with the window")
+		}
+	}
+	if signsIn != 1 {
+		t.Errorf("%d sign-ins run, want 1", signsIn)
+	}
 	s.Press("ctrl+c")
 	s.wait("Enter opens Claude's own sign-in", "Antigravity CLI (stand-in)")
 	s.quit()

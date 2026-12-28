@@ -80,7 +80,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 - Copying with a tool's own shortcut inside a tile does not reach your clipboard. Drag over the text instead.
 - ChatGPT looks around without a question, inside a sandbox that can only read. It has to ask before it changes a file or uses the network. Codex has no setting that asks before every command.
 - The built-in view can't ask for a password. So a command that needs one, such as `sudo`, fails right away, and the agent is told why.
-- When a tile closes, everything its tool started ends too, such as a development server in the background. Only a browser stays open. If harness itself is killed, the tools end with it. What they started ends when you open the session again, or with `harness clean`.
+- When a tile closes, everything its tool started ends too, such as a development server in the background. Only a browser stays open, and what you opened from it. If harness itself is killed, the tools end with it. What they started ends when you open the session again, or with `harness clean`.
 - In a tile, the tools don't use the background services that all their windows can share. Codex runs with `--no-daemon`, and Claude Code without its agent view.
 
 **Keys and numbers**

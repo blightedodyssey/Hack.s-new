@@ -144,23 +144,39 @@ func TestTheBrowserIsLeftAlone(t *testing.T) {
 	if err := os.WriteFile(chromium, b, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// harness itself was opened from the desktop too. That says nothing about
+	// what an agent starts.
+	t.Setenv("GIO_LAUNCHED_DESKTOP_FILE", "terminal.desktop")
 	t.Setenv("BROWSER", chromium)
-	tool, done, pids := start(t, 5, `
-		page='sleep 987 & echo $!; echo $$; wait'
-		"$BROWSER" -c "$page" page &
-		"$BROWSER" -c "$page" page --headless &
-		sleep 987 & echo $!
-		wait`)
-	tool.Stop(syscall.SIGTERM, done, time.Second)
-	var left []string
-	for _, pid := range pids {
-		if running(pid) {
-			line, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
-			left = append(left, string(line))
-		}
-	}
-	if all := strings.Join(left, "\n"); len(left) != 2 || !strings.Contains(all, chromium) || strings.Contains(all, "headless") {
-		t.Errorf("these are left, not the browser and its page: %q", left)
+	const id = "20260102-030405-aaac"
+	for name, end := range map[string]func(*Tool, chan struct{}){
+		"the tile closes":  func(tool *Tool, done chan struct{}) { tool.Stop(syscall.SIGTERM, done, time.Second) },
+		"the session ends": func(*Tool, chan struct{}) { EndSession(id) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			tool, done, pids := start(t, 6, "export "+session+"="+id+`
+				run() { NAME=$1 setsid bash -c 'echo $$; exec sleep 987' & }
+				export -f run
+				NAME=browser "$BROWSER" -c 'run page; (export MM_NOTTTY=1; run document); echo $$; wait' browser &
+				NAME=driven "$BROWSER" -c 'run driven; echo $$; wait' browser --headless &
+				(run server)
+				wait`)
+			end(tool, done)
+			var left []string
+			for _, pid := range pids {
+				if running(pid) {
+					env, _ := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
+					_, name, _ := strings.Cut("\x00"+string(env), "\x00NAME=")
+					name, _, _ = strings.Cut(name, "\x00")
+					left = append(left, name)
+				}
+			}
+			slices.Sort(left)
+			// The document has lost its parent, as with the opener of a desktop.
+			if !slices.Equal(left, []string{"browser", "document", "page"}) {
+				t.Errorf("these are left: %q", left)
+			}
+		})
 	}
 }
 
@@ -348,5 +364,12 @@ func TestMarksAdd(t *testing.T) {
 	outer.Stop(syscall.SIGTERM, done, 0)
 	if running(pids[0]) {
 		t.Error("the outer tile left a helper of the inner one")
+	}
+	// The person's browser has the mark, and they opened a terminal from it.
+	t.Setenv("GIO_LAUNCHED_DESKTOP_FILE", "terminal.desktop")
+	cmd := exec.Command("true")
+	Mark(cmd)
+	if strings.Contains(strings.Join(cmd.Env, "\n"), string(outer.id)+" ") {
+		t.Error("the outer tile would end what is not its own")
 	}
 }

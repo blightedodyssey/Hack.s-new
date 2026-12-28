@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
@@ -194,7 +195,8 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 			return nil
 		}
 		cmd := exec.Command(p.command, p.Login...)
-		cmd.Dir, cmd.Env = p.dir, a.env
+		// The browser that a sign-in opens is the person's.
+		cmd.Dir, cmd.Env = p.dir, procs.Unmarked(a.env)
 		stop := a.stop(p)
 		gen := p.gen
 		return tea.Sequence(stop, tea.ExecProcess(cmd, func(err error) tea.Msg {
