@@ -101,7 +101,7 @@ A click, a paste or going to another window takes the leader back, and the next 
 
 The agent gets what you typed or pasted, also tabs and joined emoji. Only escape sequences and control characters are taken out. In the prompt a tab is four spaces wide, and a hidden character shows as a code such as `\u202e`.
 
-In a tool's own CLI, all keys but the leader go to the tool, also Ctrl+C. In a window that is too small to show a tile, keys, pastes and clicks do nothing, and the window says so.
+In a tool's own CLI, all keys but the leader go to the tool, also Ctrl+C. In a window that is too small to show a tile, keys, pastes and clicks do nothing, and the window says so. Only pressing Ctrl+C twice still quits.
 
 ## What a tile shows
 

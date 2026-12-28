@@ -447,8 +447,13 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		}
 	}
 	if a.lay.small { // nobody can see what one of these would do
-		switch m.(type) {
-		case tea.KeyPressMsg, tea.PasteMsg, tea.MouseMsg:
+		switch m := m.(type) {
+		case tea.KeyPressMsg:
+			if keyName(m) == "ctrl+c" {
+				return a.quitSmall()
+			}
+			return nil
+		case tea.PasteMsg, tea.MouseMsg:
 			return nil
 		}
 	}

@@ -1218,7 +1218,7 @@ func TestNothingHappensUnseen(t *testing.T) {
 	b.shows("Two")
 	row := b.dialog.rows[1].r
 	b.do(tea.WindowSizeMsg{Width: 60, Height: 10})
-	b.shows("Make this window larger. Until then, keys, pastes and", "clicks do nothing.")
+	b.shows("Make this window larger. Until then, keys, pastes and", "clicks do nothing, but Ctrl+C twice quits.")
 	all := func() {
 		b.do(tea.PasteMsg{Content: "x"})
 		b.write("y")
@@ -1242,6 +1242,32 @@ func TestNothingHappensUnseen(t *testing.T) {
 	b.waitFor("z", sent)
 	if got := sent(); got != "z" {
 		t.Errorf("the tool was sent %q", got)
+	}
+}
+
+// Ctrl+C quits there too, and does nothing else: the tool does not get it, no
+// agent is stopped and the prompt stays.
+func TestQuitInASmallWindow(t *testing.T) {
+	for i, name := range []string{"its own CLI", "a working agent"} {
+		b := window(t, 160, 40, 2)
+		sent := b.ownCLI(0, "")
+		b.event(1, provider.TurnStarted{})
+		b.setFocus(true, 1)
+		b.write("a draft")
+		b.setFocus(true, i)
+		b.do(tea.WindowSizeMsg{Width: 60, Height: 10})
+		b.keys("ctrl+c")
+		b.shows("Press Ctrl+C again to quit.", "ChatGPT is still working.")
+		if cmd := b.update(press("ctrl+c")); cmd == nil || cmd() != (tea.QuitMsg{}) {
+			t.Errorf("%s: it does not quit", name)
+		}
+		b.do(tea.WindowSizeMsg{Width: 160, Height: 40})
+		b.setFocus(true, 0)
+		b.write("z")
+		b.waitFor("z", sent)
+		if sent() != "z" || b.agent(1).told() != "" || b.edit.String() != "a draft" {
+			t.Errorf("%s: sent %q, told %q, prompt %q", name, sent(), b.agent(1).told(), b.edit.String())
+		}
 	}
 }
 
@@ -2423,6 +2449,53 @@ func TestOneToolAtATime(t *testing.T) {
 			t.Errorf("%v: state %d, told %q", keys, p.state, old.told())
 		}
 	}
+}
+
+// That holds also for a tool that is only being started, which the window has
+// not heard of yet. One whose start has not begun never starts.
+func TestOneToolAtATimeWhileItStarts(t *testing.T) {
+	for _, keys := range [][]string{{"r"}, {"u", "2", "enter"}} {
+		b := copies(t, 160, 45, 1)
+		p := b.panes[0]
+		first, begun, free := &puppet{}, make(chan struct{}), make(chan struct{})
+		p.command = "/bin/sh"
+		p.Start = func(provider.Options) (provider.Session, error) { close(begun); <-free; return first, nil }
+		p.sess = nil
+		starting := b.start(p)
+		heard := make(chan tea.Msg, 1)
+		go func() { heard <- starting() }()
+		<-begun
+		p.command = "/nowhere/tool"
+		b.put(b.dir, "text", "4\n")
+		var then tea.Cmd
+		for _, k := range append([]string{"ctrl+]"}, keys...) {
+			b.run(then)
+			b.later(time.Second)
+			_, then = b.App.Update(press(k))
+			b.View()
+		}
+		start, done := p.tree.Base, make(chan struct{})
+		go func() { b.run(then); close(done) }()
+		select {
+		case <-done:
+			t.Errorf("%v: it did not wait for the tool that starts", keys)
+		case <-time.After(300 * time.Millisecond):
+		}
+		close(free)
+		<-done
+		if first.told() != "close" || p.state != missing || (p.tree.Base != start) != (keys[0] == "u") {
+			t.Errorf("%v: told %q, state %d", keys, first.told(), p.state)
+		}
+		b.do(<-heard)
+	}
+
+	b := window(t, 120, 40, 1)
+	p := b.panes[0]
+	p.command = "/bin/sh"
+	p.Start = func(provider.Options) (provider.Session, error) { t.Error("it starts"); return &puppet{}, nil }
+	starting := b.start(p)
+	b.run(b.App.stop(p))
+	b.run(starting)
 }
 
 // After a restart nothing is sent by itself.
