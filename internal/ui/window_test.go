@@ -619,6 +619,21 @@ func TestStillRuns(t *testing.T) {
 	b.hides("till run")
 }
 
+// A stop can come when the turn is just over, and then the tool doesn't call it
+// interrupted. What waits must not be sent after a stop in either case.
+func TestStopHoldsBackWhatWaits(t *testing.T) {
+	for _, interrupted := range []bool{true, false} {
+		b := window(t, 130, 44, 1)
+		b.event(0, provider.TurnStarted{})
+		b.write("later")
+		b.keys("enter", "esc")
+		b.event(0, provider.TurnEnded{Interrupted: interrupted})
+		if got := b.agent(0).told(); got != "interrupt" || b.edit.String() != "later" {
+			t.Errorf("interrupted %v: told %q, and the prompt holds %q", interrupted, got, b.edit.String())
+		}
+	}
+}
+
 // Some choices only count once the tool has started again. That happens when
 // the turn is over, with the same conversation, and the reason is said.
 func TestStartsAgainForATool(t *testing.T) {

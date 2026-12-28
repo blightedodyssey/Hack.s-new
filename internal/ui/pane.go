@@ -651,6 +651,8 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 		// What waited may build on this turn. And when a limit is used up,
 		// each of the messages would fail as well.
 		a.unqueue(p)
+	case !p.stopAt.IsZero():
+		a.unqueue(p) // the turn was over before the stop arrived
 	}
 	a.save()
 	if p.state != ready {

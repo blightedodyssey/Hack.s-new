@@ -261,17 +261,33 @@ func TestPlace(t *testing.T) {
 	os.Mkdir(out, 0o755)
 	os.Symlink(out, filepath.Join(in, "link"))
 	os.Symlink(in, filepath.Join(dir, "home"))
+	for link, to := range map[string]string{
+		"in/new": out + "/new", "in/newer": "new", "in/away": "../gone",
+		"out/back": "../in/b.txt", "in/sub/up": "../up", "out/up": "..",
+		"in/round": "sub/round", "in/sub/round": "../round",
+	} {
+		os.Symlink(to, filepath.Join(dir, link))
+	}
 	t.Setenv("HOME", out)
 	for file, want := range map[string]string{
-		".":                          in,
-		"a.txt":                      "a.txt",
-		in + "/a.txt":                "a.txt",
-		in + "/sub/new/b.txt":        "sub/new/b.txt",
-		dir + "/home/a.txt":          "a.txt",
-		in + "/../out/x":             out + "/x|outside",
-		"../out/x":                   out + "/x|outside",
-		"/etc/passwd":                "/etc/passwd|outside",
-		in + "/link/x":               in + "/link/x|link",
+		".":                   in,
+		"a.txt":               "a.txt",
+		in + "/a.txt":         "a.txt",
+		in + "/sub/new/b.txt": "sub/new/b.txt",
+		dir + "/home/a.txt":   "a.txt",
+		in + "/../out/x":      out + "/x|outside",
+		"../out/x":            out + "/x|outside",
+		"/etc/passwd":         "/etc/passwd|outside",
+		in + "/link/x":        in + "/link/x|link to " + out + "/x,",
+		// What these lead to is only made by writing to it.
+		in + "/new":                  in + "/new|link to " + out + "/new,",
+		in + "/newer":                in + "/newer|link to " + out + "/new,",
+		in + "/away/x":               in + "/away/x|link to " + dir + "/gone/x,",
+		in + "/link/back":            "b.txt",
+		in + "/sub/up/x":             "up/x", // it leads back into the folder
+		in + "/link/up/x":            in + "/link/up/x|link to " + dir + "/x,",
+		in + "/round/x":              in + "/round/x|circle",
+		in + "/sub/round/x":          in + "/sub/round/x|circle",
 		in + "/sub/../../in2/file.x": dir + "/in2/file.x|outside",
 		"~/x":                        out + "/x|outside",
 		"~":                          out + "|outside",

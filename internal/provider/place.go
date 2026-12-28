@@ -15,7 +15,11 @@ func Place(dir, file string) (name, remark string) {
 		return "", ""
 	}
 	full := whole(dir, file)
-	real, root := follow(full), follow(dir)
+	root, _ := follow(dir)
+	real, ok := follow(full)
+	if !ok {
+		return filepath.Clean(full), "It leads through too many links to tell which file it means. They may go round in a circle."
+	}
 	if real == root {
 		return real, ""
 	}
@@ -62,19 +66,26 @@ func whole(dir, file string) string {
 	return filepath.Join(dir, file)
 }
 
-// follow resolves the links in the part of a path that exists.
-func follow(path string) string {
-	path = filepath.Clean(path)
-	rest := ""
-	for p := path; ; {
-		if r, err := filepath.EvalSymlinks(p); err == nil {
-			return filepath.Join(r, rest)
+// follow resolves the links in a path. filepath.EvalSymlinks fails when
+// something is not there yet, but a link can lead to a file that is only made by
+// writing to it. It is false after more links than Linux follows.
+func follow(path string) (real string, ok bool) {
+	real, left := "/", strings.Split(filepath.Clean(path), "/")
+	for links := 0; len(left) > 0; {
+		next := filepath.Join(real, left[0]) // real has no links, so ".." is right too
+		left = left[1:]
+		to, err := os.Readlink(next)
+		if err != nil {
+			real = next // no link, or not there
+			continue
 		}
-		up := filepath.Dir(p)
-		if up == p {
-			return path
+		if links++; links > 40 {
+			return "", false
 		}
-		rest = filepath.Join(filepath.Base(p), rest)
-		p = up
+		if filepath.IsAbs(to) {
+			real = "/"
+		}
+		left = append(strings.Split(to, "/"), left...)
 	}
+	return real, true
 }

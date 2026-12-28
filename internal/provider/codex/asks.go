@@ -16,6 +16,9 @@ import (
 // on working, so there is no request that waits for the answer.
 const asyncAsk = "async question"
 
+// editAsk is the method of a question about an edit. It only names the step.
+const editAsk = "item/fileChange/requestApproval"
+
 // pending is something the person was asked and has not answered yet.
 type pending struct {
 	id     json.RawMessage
@@ -24,6 +27,8 @@ type pending struct {
 	items  []provider.QuestionItem // of an async question
 	noAll  bool                    // "for this session" is not a valid answer
 	onlyNo bool
+	about  step // what a question about an edit has shown
+	itemID string
 }
 
 func (s *Session) take(id string) (pending, bool) {
@@ -284,7 +289,7 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 			a.OnlyNo = true
 			why = append(why, "Potluck does not know this kind of request: "+v.Kind)
 		}
-	case method == "item/fileChange/requestApproval":
+	case method == editAsk:
 		a.Question, a.Subject, a.Diff, a.Session = "Make these edits?", about.files, about.diff, "edits to these files"
 		if about.files == "" {
 			a.Subject, a.OnlyNo = "(Codex did not say which files)", true
@@ -338,7 +343,7 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		a.Session = ""
 	}
 	a.Reason = strings.Join(slices.DeleteFunc(why, func(l string) bool { return l == "" }), "\n")
-	s.keep(key, pending{id: id, method: method, perms: v.Perms, noAll: a.Session == "", onlyNo: a.OnlyNo})
+	s.keep(key, pending{id: id, method: method, perms: v.Perms, noAll: a.Session == "", onlyNo: a.OnlyNo, about: about, itemID: v.ItemID})
 	s.p.Emit(a)
 }
 
