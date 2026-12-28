@@ -24,7 +24,7 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 	e := m.Mouse()
 	if _, ok := m.(tea.MouseClickMsg); ok {
 		a.leader = false // it was for the next key, not for one much later
-		a.pressed = false
+		a.pressed = nil
 	}
 	if a.dialog != nil {
 		return a.dialogMouse(m)
@@ -62,7 +62,7 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 				return nil // and so does the one that brings the window back
 			}
 			if inBody && p.tile != nil && p.tile.Mouse(m, x, y) {
-				a.pressed = true
+				a.pressed = p
 				return nil
 			}
 			if inBody && m.Button == tea.MouseLeft {
@@ -82,7 +82,7 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 				a.scroll(p, -3)
 			}
 		default: // moving and letting go, which belong to the click before them
-			if a.pressed && focused && inBody && p.tile != nil {
+			if a.pressed == p && focused && inBody && p.tile != nil {
 				p.tile.Mouse(m, x, y)
 			}
 		}

@@ -76,7 +76,7 @@ type pane struct {
 	model    string        // the model in use
 	wanted   string        // want and model before the last choice, in case it is refused
 	had      string
-	choosing bool // the tool has not answered yet about the last choice
+	choosing time.Time // when that was, until the tool has answered
 	models   []provider.Model
 	log      []*entry
 	logStart int // where the running session's entries begin
@@ -165,7 +165,7 @@ type (
 func (a *App) start(p *pane) tea.Cmd {
 	p.gen++
 	p.cutOff()
-	p.why, p.bell, p.listening, p.login, p.choosing = "", false, false, false, false
+	p.why, p.bell, p.listening, p.login, p.choosing = "", false, false, false, time.Time{}
 	p.logStart = len(p.log)
 	p.mode, p.chosen = p.nextMode(), "" // a new process begins with it
 	if _, err := exec.LookPath(p.command); err != nil {
@@ -564,7 +564,7 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 			p.fail(p.Name + " stayed in " + string(e.Mode) + " mode: " + textsafe.Line(e.Refused))
 		}
 	case provider.ModelChanged:
-		p.choosing = false
+		p.choosing = time.Time{}
 		if e.Refused != "" {
 			p.refused(e.Model, e.Refused)
 			break

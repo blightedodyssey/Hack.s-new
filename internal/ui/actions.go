@@ -397,10 +397,14 @@ func (a *App) switchMode(p *pane) tea.Cmd {
 	return nil
 }
 
+// patience is how long a tool may take to answer about a model before the person
+// can choose again.
+const patience = 10 * time.Second
+
 // refused goes back to the model from before, so neither the screen nor the
 // next start claims one that is not in use.
 func (p *pane) refused(model, why string) {
-	p.want, p.model, p.choosing = p.wanted, p.had, false
+	p.want, p.model, p.choosing = p.wanted, p.had, time.Time{}
 	if model != "" {
 		p.model = model
 	}
@@ -416,7 +420,8 @@ func (a *App) pickModel(p *pane) {
 		a.flash(p.Name + " has not said which models it has.")
 		return
 	}
-	if p.choosing { // its answer does not say which of two it refuses
+	// Its answer does not say which of two it refuses. But an answer can get lost.
+	if a.clock().Sub(p.choosing) < patience {
 		a.flash("One moment, " + p.Name + " has not answered about the last choice yet.")
 		return
 	}
@@ -435,8 +440,10 @@ func (a *App) pickModel(p *pane) {
 		if s == nil {
 			return nil
 		}
-		p.wanted, p.had = p.want, p.model
-		p.want, p.model, p.choosing = c.value, c.value, true
+		if p.choosing.IsZero() { // or nobody knows if the last one holds
+			p.wanted, p.had = p.want, p.model
+		}
+		p.want, p.model, p.choosing = c.value, c.value, a.clock()
 		return refusal(p, noModel, func() error { return s.SetModel(c.value) })
 	}
 	a.open(d)

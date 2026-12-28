@@ -20,6 +20,7 @@ type work struct {
 	mu      sync.Mutex
 	running bool
 	turns   int      // how many have begun
+	lost    int64    // messages that were lost before this one began
 	prompts []string // ids of the prompts that no turn has answered yet
 }
 
@@ -94,7 +95,7 @@ func (s *Session) Interrupt() error {
 		s.later(func() {
 			s.change(func(w *work) {
 				w.forget(left)
-				w.running = w.running && (w.turns != turn || !s.p.Lost())
+				w.running = w.running && (w.turns != turn || s.p.Lost() == w.lost)
 			}, provider.TurnEnded{Interrupted: true})
 		})
 	})
@@ -102,7 +103,7 @@ func (s *Session) Interrupt() error {
 
 func (s *Session) began() {
 	s.tasks.turn()
-	s.change(func(w *work) { w.running, w.turns = true, w.turns+1 }, provider.TurnEnded{})
+	s.change(func(w *work) { w.running, w.turns, w.lost = true, w.turns+1, s.p.Lost() }, provider.TurnEnded{})
 }
 
 // result ends a turn. It names the prompts that the turn answered. A turn that

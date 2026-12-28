@@ -134,6 +134,26 @@ func TestLoginGoesOnAfterCtrlC(t *testing.T) {
 	s.ended()
 }
 
+// It can also come while the tool is still asked whether it is signed in. Then
+// there is no answer, and the sign-in must not open all the same.
+func TestCtrlCBeforeTheSignIn(t *testing.T) {
+	w := newWorld(t, "FAKE_SIGNED_OUT=1").project()
+	slow := filepath.Join(w.home, "slow-claude")
+	w.program(slow, `trap '' INT
+echo "$2" >> "$FAKE_LOG/asked"
+exec sleep 600`)
+	w.config("[tools.claude]\ncommand = \"" + slow + "\"\n")
+	s := w.run(120, 40, "login")
+	until(t, "the question to the tool", func() bool { return w.sent("asked") != "" })
+	s.Press("ctrl+c")
+	s.wait("Claude: the question was cut short", "ChatGPT: opening its own sign-in")
+	s.ended()
+	if got := w.sent("asked"); got != "status\n" {
+		t.Errorf("Claude was started for %q", got)
+	}
+	w.noneLeft()
+}
+
 // Names of files and folders can hold codes for the terminal. An agent can
 // choose them, and they are also printed when no window is open.
 func TestHostileNames(t *testing.T) {

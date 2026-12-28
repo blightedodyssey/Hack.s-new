@@ -467,8 +467,14 @@ func sign(cfg config.Config, what string, args []string) error {
 			continue
 		}
 		if len(args) == 0 {
-			if in, _ := signedIn(cfg, ag); in {
+			in, err := signedIn(cfg, ag)
+			if in {
 				say(os.Stdout, "%s: already signed in.\n", ag.Name)
+				continue
+			}
+			if errors.Is(err, errCut) { // by Ctrl+C, so not this one
+				say(os.Stdout, "%s: %v\n", ag.Name, err)
+				failed = append(failed, ag.Name)
 				continue
 			}
 		}

@@ -40,7 +40,7 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 - Send events with `Emit`. It waits when the window is behind. The window asks for the `ID` between two events, so never hold a lock that `ID` needs while you call `Emit`.
 - The window calls your other functions from goroutines of their own. They can run at the same time as each other and as the two functions of `Listen`, so protect what they share. `SetMode`, `SetModel` and `Interrupt` can come before `Ready`. They may wait for a lock that is held during `Emit`, as `change` in the Claude adapter does to send the beginning and the end of a turn in the right order.
 - Return `provider.ErrSignedOut` from `Start` if you can tell that early.
-- Open the conversation `Options.Resume`. If it is gone, start a new one and say so with a `Notice`. With `Latest` and no `Resume`, open the newest one in this folder, if the tool can look that up.
+- Open the conversation `Options.Resume`. If it is gone, start a new one and say so with a `Notice`. Any other error is a `Notice` with `Bad` set: the conversation may open the next time, and with a new one its id would be lost. With `Latest` and no `Resume`, open the newest one in this folder, if the tool can look that up.
 
 ### Events
 

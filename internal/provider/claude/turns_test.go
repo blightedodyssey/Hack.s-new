@@ -247,16 +247,46 @@ func TestEndThatGotLost(t *testing.T) {
 	}
 }
 
+// What got lost before a turn began says nothing about its end. Claude can need
+// longer to stop.
+func TestLostBeforeTheTurn(t *testing.T) {
+	r := scripted(t, `*'"first"'*'"type":"user"'*) `+begins+`
+		echo 'a hook {"a": {"b":"c"}'
+		echo '{"type":"result","subtype":"success"}' ;;
+	*'"type":"user"'*) `+begins+` ;;
+	*'"interrupt"'*) echo '{"type":"control_response","response":{"subtype":"success","request_id":"potluck-'$id'","response":{}}}' ;;`)
+	moment := make(chan func(), 1)
+	r.later = func(f func()) { moment <- f }
+	_ = r.Send("first", "")
+	r.end(t)
+	_ = r.Send("second", "")
+	for began := false; !began; time.Sleep(time.Millisecond) {
+		r.work.mu.Lock()
+		began = r.work.turns == 2
+		r.work.mu.Unlock()
+	}
+	_ = r.Interrupt()
+	(<-moment)()
+	r.work.mu.Lock()
+	defer r.work.mu.Unlock()
+	if r.p.Lost() != 1 || !r.work.running {
+		t.Errorf("%d lost, the turn runs: %v", r.p.Lost(), r.work.running)
+	}
+}
+
 // The answer to a stop can come after the next prompt was sent.
 func TestPromptAfterAStop(t *testing.T) {
 	r := scripted(t, `*'"interrupt"'*) stop=$id; echo '{"type":"result","subtype":"success"}' ;;
-	*'"type":"user"'*'"first"'*) `+begins+` ;;
+	*'"first"'*'"type":"user"'*) `+begins+` ;;
 	*'"type":"user"'*) echo '{"type":"control_response","response":{"subtype":"success","request_id":"potluck-'$stop'","response":{}}}' ;;`)
 	moment := make(chan func(), 1)
 	r.later = func(f func()) { moment <- f }
 	_ = r.Send("first", "")
 	_ = r.Interrupt()
 	r.end(t)
+	if r.work.turns != 1 {
+		t.Fatal("the first prompt began no turn")
+	}
 	_ = r.Send("second", "")
 	(<-moment)()
 	r.work.mu.Lock()

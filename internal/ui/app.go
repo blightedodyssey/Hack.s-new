@@ -80,7 +80,7 @@ type App struct {
 	last      *canvas.Canvas
 	sel       selection
 	back      time.Time // the person came back to this window
-	pressed   bool      // the mouse button that is down was pressed for a tool's own CLI
+	pressed   *pane     // where the mouse button that is down was pressed for a tool's own CLI
 
 	sess    *session.Session
 	held    *session.Held

@@ -813,6 +813,36 @@ func TestTheToolHearsOfWholeClicks(t *testing.T) {
 	}
 }
 
+// The button can be let go over another tool than the one it was pressed for.
+func TestADragIntoAnotherTile(t *testing.T) {
+	b := window(t, 160, 40, 2)
+	const mouse = `printf '\033[?1002h\033[?1006h'`
+	b.ownCLI(0, mouse)
+	sent := b.ownCLI(1, mouse)
+	from, to := b.panes[0].body, b.panes[1].body
+	b.click(from.X+3, from.Y+3)
+	b.keys("ctrl+]")
+	b.write("2")
+	b.do(tea.MouseMotionMsg{X: to.X + 4, Y: to.Y + 4, Button: tea.MouseLeft})
+	b.do(tea.MouseReleaseMsg{X: to.X + 4, Y: to.Y + 4, Button: tea.MouseLeft})
+	b.write("z")
+	b.waitFor("z", sent)
+	if got := sent(); got != "z" {
+		t.Errorf("the second tool was sent %q", got)
+	}
+}
+
+// A conversation that never opens again must not hold up the tile for ever.
+func TestTheWayOutOfAConversation(t *testing.T) {
+	b := window(t, 120, 40, 1)
+	p := b.panes[0]
+	p.id, p.state, p.wasReady = "old", starting, false
+	b.event(0, provider.Notice{Text: "It could not open the earlier conversation", Bad: true})
+	b.shows("Claude stopped", "Enter starts it again. Ctrl+] n begins a new conversation")
+	p.wasReady = true
+	b.hides("begins a new conversation")
+}
+
 // Enter alone never trusts a folder, writes, deletes, quits or turns on auto.
 func TestTheFirstChoiceDoesNoHarm(t *testing.T) {
 	b := window(t, 120, 40, 1)
@@ -1522,8 +1552,17 @@ func TestOneModelAtATime(t *testing.T) {
 	if p.want != "c" || p.model != "c" {
 		t.Errorf("want %q, model %q", p.want, p.model)
 	}
-	b.keys("ctrl+]", "m")
-	b.shows("Model for Claude")
+	// The answer can get lost. What holds then is what the tool said last.
+	b.keys("ctrl+]", "m", "up", "enter")
+	b.later(patience)
+	b.keys("ctrl+]", "m", "up", "enter")
+	if p.want != "a" || p.choosing.IsZero() {
+		t.Fatalf("no new choice: want %q", p.want)
+	}
+	b.event(0, provider.ModelChanged{Refused: "no such model"})
+	if p.want != "c" || p.model != "c" {
+		t.Errorf("want %q, model %q", p.want, p.model)
+	}
 }
 
 // A tool can take on a mode later than it was chosen. The tile shows the one
