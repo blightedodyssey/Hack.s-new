@@ -227,6 +227,7 @@ func (a *App) restart(p *pane) tea.Cmd {
 		return a.wakeUp(p)
 	}
 	a.unqueue(p)
+	p.once = nil // the person may have mended what it was about
 	return a.again(p)
 }
 

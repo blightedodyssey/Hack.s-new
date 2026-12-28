@@ -12,6 +12,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/edit"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/session"
@@ -186,11 +187,12 @@ func tidy(in *bufio.Reader, out io.Writer, t worktree.Tree, about block) bool {
 	return false
 }
 
-// edit shows a change to one of the person's files, and makes it after a yes.
-func edit(in *bufio.Reader, out io.Writer, what string, e *omarchy.Edit) error {
+// offer shows a change to one of the person's files, and makes it after a yes.
+func offer(in *bufio.Reader, out io.Writer, what string, e *edit.Edit) error {
 	if e.Removed != "" {
 		say(out, "This takes out of %s:\n\n%s\n\n", config.Short(e.Path), block(e.Removed))
-	} else {
+	}
+	if e.Added != "" {
 		say(out, "This adds to %s:\n\n%s\n\n", config.Short(e.Path), block(e.Added))
 	}
 	if !yes(in, out, what) {
@@ -198,14 +200,13 @@ func edit(in *bufio.Reader, out io.Writer, what string, e *omarchy.Edit) error {
 		return nil
 	}
 	backup, err := e.Apply()
-	if err != nil {
-		return err
+	if err == nil {
+		say(out, "Done.\n")
 	}
-	say(out, "Done.\n")
 	if backup != "" {
 		say(out, "The file as it was: %s\n", config.Short(backup))
 	}
-	return nil
+	return err
 }
 
 // undoSetup takes out what setup added, and nothing else.
@@ -213,7 +214,7 @@ func undoSetup(stdin io.Reader, out io.Writer) error {
 	in := bufio.NewReader(stdin)
 	edits, problem := omarchy.Undo()
 	for _, e := range edits {
-		if err := edit(in, out, "Take it out?", e); err != nil {
+		if err := offer(in, out, "Take it out?", e); err != nil {
 			return err
 		}
 	}
@@ -243,7 +244,7 @@ func setup(stdin io.Reader, out io.Writer) error {
 	case menu == nil:
 		say(out, "The Omarchy menu already has an entry.\n")
 	default:
-		if err := edit(in, out, "Add the menu entry?", menu); err != nil {
+		if err := offer(in, out, "Add the menu entry?", menu); err != nil {
 			return err
 		}
 	}
@@ -259,7 +260,7 @@ func setup(stdin io.Reader, out io.Writer) error {
 	case bind == nil:
 		say(out, "There is already a shortcut: %s\n", key)
 	default:
-		return edit(in, out, "Add the shortcut "+key+"?", bind)
+		return offer(in, out, "Add the shortcut "+key+"?", bind)
 	}
 	return nil
 }

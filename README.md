@@ -10,6 +10,7 @@ The command is `harness`.
 - **Two kinds of view.** The built-in view is drawn by harness. The other is the tool's own CLI, running for real inside the tile. One key switches Claude or ChatGPT between them without losing the conversation.
 - **A copy of the project for each agent** (a git worktree), so they can't overwrite each other. You choose what goes into your folder.
 - **Send one message to all, hand work over, resume later.**
+- **One set of skills for all three, and one list of MCP servers**, each on only in the projects that need it. [docs/sharing.md](docs/sharing.md) says how, and what each costs.
 - **You approve.** Agents ask before they change files or run commands, unless you turn on auto for one of them. An answer is typed and sent with Enter, and a yes only counts when you have had all of the command or change on your screen.
 
 ## What it never does
@@ -44,6 +45,8 @@ harness setup
 | `harness resume ID FOLDER` | The same after you moved the project |
 | `harness sessions` | List saved sessions, and which are open |
 | `harness login`, `logout`, `status` | Sign in and out with the official tools, and see where you stand |
+| `harness skills` | List the skills all agents share. `skills starter` adds three to begin with, `skills add FOLDER` and `skills remove NAME` do the rest |
+| `harness mcp` | List the MCP servers all agents share, and where they are on. `mcp add NAME` shares one in this project, and `mcp on`, `off`, `remove` and `login` do the rest |
 | `harness clean` | Remove copies that are left over, and what is left of putting changes into a folder. End programs that a killed harness left behind. Asks before it deletes work or something it can't check, and leaves open windows alone |
 
 Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.md](docs/settings.md).
@@ -86,9 +89,10 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 - [docs/architecture.md](docs/architecture.md): the parts and the rules between them
 - [docs/adding-an-agent.md](docs/adding-an-agent.md): how to add a fourth one
 - [docs/settings.md](docs/settings.md): settings and keys
+- [docs/sharing.md](docs/sharing.md): shared skills and MCP servers
 
 ```
-go test -race ./...
+go test -race -count=1 ./...
 HARNESS_REAL_TOOLS=PATH go test -count=1 ./internal/agents ./internal/provider/...
 ```
 

@@ -116,6 +116,13 @@ harness has questions of its own, such as whether to put changes into your folde
 | Where | What |
 |---|---|
 | `~/.config/harness/config.toml` | Settings |
+| `~/.config/harness/mcp.json` | The MCP servers all agents share, and where they are on. `harness mcp` changes it |
+| `~/.agents/skills` | The skills all agents share, with a link to each in `~/.claude/skills` |
+| `~/.local/share/harness/skills.json` | Which of those skills harness added, and what they were |
+| `~/.local/share/harness/removed-skills` | Skills you removed or replaced. Delete them when you like |
+| `~/.local/share/harness/to-read` | A long skill, while harness asks you about it |
+| `~/.local/share/harness/servers` | Where the shared MCP servers run. What is in it, they put there |
+| `~/.local/share/harness/antigravity-servers.json` | What harness put into Antigravity's settings |
 | `~/.local/share/harness/sessions` | Saved sessions, readable only by you. They hold your conversations. To forget one, run `harness clean` for its copies, and then delete its file. `harness sessions` shows its name. The official tools keep their own records of the same conversations |
 | `~/.local/share/harness/worktrees` | The agents' copies of your projects |
 | `~/.local/share/harness/sessions/ID.lock` | Shows that a window has the session open. It is empty |

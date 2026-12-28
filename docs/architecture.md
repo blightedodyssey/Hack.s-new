@@ -8,8 +8,12 @@ internal/ui                 the window: tiles, prompt, actions
 internal/agents             the list of agents: names, commands, rules, adapters
 internal/provider/claude    Claude Code: JSON lines on stdin and stdout
 internal/provider/codex     Codex: `codex app-server`, JSON-RPC
+internal/provider/antigravity  one settings file of Antigravity, and nothing else
 internal/omarchy            usage records, menu entry, shortcut
 internal/provider           events and requests every adapter shares
+internal/mcp                the list of shared MCP servers
+internal/skills             the folder of shared skills
+internal/edit               writes a change to one of the person's files, and keeps the old one
 internal/term               a tool's own CLI: a pseudo-terminal and an emulator
 internal/theme              colors and mascots
 internal/canvas             drawing on a grid of cells
@@ -29,18 +33,19 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 ## Rules to keep
 
 1. **Never type into a tool's own CLI.** Only `ui` hands keys, pastes and mouse events to `term`, and only ones that came from the person's terminal. `internal/term/guard_test.go` lists every place in the program that can do this, and fails when there is a new one, until a person has looked at it. The tests of `internal/term` and `cmd/harness` compare the bytes that arrive, also after a tile was closed.
-2. **Never touch tokens.** Sign-in is a command of the official tool, run in the person's terminal. Nothing opens the tools' own config or credential files.
+2. **Never touch tokens.** Sign-in is a command of the official tool, run in the person's terminal. Nothing opens the tools' own config or credential files. The one exception is Antigravity's file for MCP servers, because Antigravity takes them nowhere else. It holds no sign-in to Antigravity. harness changes it only after showing the change and a yes, and takes out only what it put there.
 3. **Show what would run.** An approval shows the whole command or change, with hidden characters made visible (`textsafe.Reveal`). A yes needs Enter and only counts when all of it was on screen: `internal/answer` decides that, without knowing about the window. Anything an adapter does not understand is shown as it came, or refused, never approved.
 4. **Text from an agent is hostile.** It goes through `textsafe.Clean` before it is drawn, and through `Reveal` when it is something to approve. What is printed without a window goes through `say` in `cmd/harness`, which cleans it. That holds for names of files and folders too.
 5. **Say the mode every time.** The defaults of the tools change. Both tools have started to approve things by themselves in some versions.
 6. **Never lose work.** A copy that holds anything new is not deleted without a yes. "Keep" writes all files or none.
 7. **A question can open while the person types.** So no single key, and no sentence, answers one: only Enter does, on what is marked, and the first choice does no harm. A box that needs git opens at once and gets its choices later. They count from a moment after they came. What ends in the background never moves the keyboard to another tile.
+8. **Sharing gives no permission.** A shared skill loses everything that would let an agent skip a question, and one that makes Claude Code run commands or read files outside the project while it loads is refused, in every form that is known. Every use of a shared server's tool asks in Claude Code and Codex, or goes to their reviewer in auto. A server never runs in a folder where an agent works. Keys are only ever named: no value goes into a file or onto a command line.
 
 ## The window
 
 - One goroutine owns all state in `ui` (Bubble Tea's). Starting and ending tools, git, and everything said to a tool run in commands and report back with a message. Sessions are saved in the background, less often the longer that takes.
 - What uses git goes through `errands`. Quitting waits for those, because git leaves files behind when it is stopped.
-- Small files are read right there: the trusted folders, and the saved sessions and project folders for "Which project?".
+- Small files are read right there: the trusted folders, the list of shared MCP servers, and the saved sessions and project folders for "Which project?".
 - Every start of a tool raises `pane.gen`. Messages carry it, so whatever a stopped tool still says is ignored.
 - Events are collected for 25 ms before a redraw. A clock only ticks while something moves, and the usage records are read once a minute, so an idle window uses next to no CPU.
 
@@ -80,6 +85,20 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - Tiles show no pictures, and tell the tools so.
 - A tool can't set the window's title or clipboard from a tile. Its links are not clickable.
 - Pastes lose Esc and Ctrl+C, as in Alacritty, so a paste can't pretend to be typing.
+
+## Shared skills and MCP servers
+
+[docs/sharing.md](sharing.md) says what they are for and what they cost.
+
+- The skills are real folders in `~/.agents/skills`, because Antigravity did not follow links in some versions. Claude Code doesn't read that folder, so each skill gets a link in its own.
+- A skill is read once, into memory. What is shown is what gets written, and when a window opens, no agent starts before the person was told of one that changed later. The hashes for that are in harness's own data folder. Whoever can write there, and not only in the folder of skills, can hide a change. Codex's sandbox keeps ChatGPT out of there. Claude Code asks before it writes there, and in auto its reviewer decides.
+- All agents get the same skill. When Claude had one of its own, that one is moved away for the link. Otherwise something that is left out of the shared one, such as `hooks`, would still work in Claude.
+- Claude Code ends the first part of a `SKILL.md` at the first `---`, also in the middle of a line. So the whole file is checked for what Claude does by itself, not only the text below.
+- What Claude Code does with a skill by itself is only known from trying. `TestRealSkillsThatRunCommands` and `TestRealSkillsThatReadFiles` try many forms with the real tool, used by Claude and typed by the person, and fail for one that would be shared.
+- Claude Code and Codex get the shared servers as options, each time a tile starts: `--mcp-config` and `-c mcp_servers.…`. So nothing is left behind in their settings, and one project can have other servers than the next.
+- Codex can read the documents of a server without a question, as soon as any server is on. No setting of Codex 0.180.0 changes that. Claude Code does the same unless it is told to ask, which harness does with `--settings`.
+- `mcp.Change` and `skills.Apply` hold a lock while they read, change and write a list, because several windows and commands can do so at once.
+- There is no service in between that all agents would use. It would save memory when several heavy servers are on, but no context, and one fault in it would stop all three. It would also show the agents, and the approvals, its own tools instead of the real ones.
 
 ## Tests
 

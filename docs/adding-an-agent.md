@@ -10,6 +10,8 @@ This is enough for any tool that runs in a terminal.
    - `Default: true` opens its tile for everyone who has no `tiles` in the settings. Without it, `harness <key>` or `tiles` opens it.
    - If the tool can hand its work to a background service that all its windows share, turn that off in `Args` or `Env`. Otherwise closing a tile can end work in other windows.
    - Set `Login`, `Logout` and `Status` if the tool has such commands. `Status` must end with code 0 only when signed in.
+   - `Servers` in `CLI` are the shared MCP servers. Turn them into options in `Args`, in a form that makes the tool ask before each use. If the tool takes none that way, set `Shared`, as Antigravity does. If it takes them, set `Has` too, so that a name is never used twice.
+   - Shared skills need nothing if the tool reads `~/.agents/skills`. If it doesn't, it needs a link to each skill, as Claude has: see `internal/skills/pool.go`, and `listSkills` in `cmd/harness/share.go`.
 2. Add its look to `Warm` in `internal/theme/theme.go` under the same key. A test asks for the entry. What it leaves out comes from the window, so you can start with `{}` and add:
    - `Glyph`, `Greeting`, the six colors from `Bg` to `Accent`, and a `Mascot` (see `mascot.go`)
    - `Touches`: small bright colors for lists and marks
@@ -61,6 +63,7 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 
 ### Rules that tests can't check for you
 
+- Give the tool `Options.Servers`, the shared MCP servers, and make sure that it asks before each use, also when the server says that a tool only reads, and before it reads a document of a server. Start them in `mcp.Folder`.
 - Pass the mode on every start, and make `ask` really ask. Find out what the tool allows without a question in that mode, and write it in `docs/settings.md`.
 - Every request from the tool needs an answer. Refuse what you don't know, and say so with `provider.NotShown`. Never approve it.
 - Look at what is still running after a stop. Tools leave commands behind, and some don't say so.

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/provider/claude"
 	"github.com/blightedodyssey/hack.s/internal/term"
@@ -65,6 +66,10 @@ func real(t *testing.T, name string) func(args ...string) (string, error) {
 }
 
 func TestRealToolsTakeOurOptions(t *testing.T) {
+	shared := []mcp.Server{
+		{Name: "files", Command: "x", Args: []string{"-y", `a "b"`}, Env: map[string]string{"A": "1"}, Pass: []string{"B"}},
+		{Name: "docs", URL: "https://example.com/mcp", Bearer: "C"},
+	}
 	for _, a := range All {
 		if a.Start == nil {
 			continue // harness must not run this one by itself, not even here
@@ -78,13 +83,21 @@ func TestRealToolsTakeOurOptions(t *testing.T) {
 				}
 			}
 			for _, mode := range []provider.Mode{provider.Ask, provider.Auto} {
-				for _, c := range []CLI{{}, {Model: "m"}, {Used: true}, {Resume: "3f1c1a52-5c1e-4a53-9a43-5e0f4a3a0c11"}, {New: "3f1c1a52-5c1e-4a53-9a43-5e0f4a3a0c11"}} {
+				for _, c := range []CLI{{}, {Model: "m"}, {Used: true}, {Resume: "3f1c1a52-5c1e-4a53-9a43-5e0f4a3a0c11"}, {New: "3f1c1a52-5c1e-4a53-9a43-5e0f4a3a0c11"}, {Servers: shared, Resume: "3f1c1a52-5c1e-4a53-9a43-5e0f4a3a0c11"}} {
 					c.Mode = mode
 					check(a.Args(c))
 				}
 			}
 			for _, args := range [][]string{a.Login, a.Logout, a.Status} {
 				check(args)
+			}
+			check(a.Has("files"))
+			// harness takes a failure for "there is none".
+			if out, err := run(a.Has("files")...); err == nil {
+				t.Errorf("%s says it has a server that is not there: %s", a.Command, out)
+			}
+			if a.SignIn != nil {
+				check(a.SignIn(shared[1]))
 			}
 			// Make sure this test can fail at all.
 			bad := []string{a.Modes[provider.Ask][0], "nonsense"}
@@ -95,7 +108,7 @@ func TestRealToolsTakeOurOptions(t *testing.T) {
 	}
 	t.Run("claude built-in view", func(t *testing.T) {
 		run := real(t, "claude")
-		if out, err := run(append(claude.Args(provider.Options{Model: "haiku"}, claude.NewID()), "--help")...); err != nil {
+		if out, err := run(append(claude.Args(provider.Options{Model: "haiku", Servers: shared}, claude.NewID()), "--help")...); err != nil {
 			t.Errorf("%v\n%.400s", err, out)
 		}
 	})

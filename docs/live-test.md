@@ -58,6 +58,10 @@ Use a small project you could lose, with git and something not committed in it. 
 | `harness clean` and `harness resume` in a second window | Both leave the open session alone |
 | `Ctrl+]` `q`, then `harness resume` | The same conversations are back |
 | `Ctrl+]` `m` and `o` | Choose a model. Switch between asking first and auto |
+| `harness skills starter`, then ask each agent to run the project's tests | You see all of each skill before you say yes. The agents use the script, and show only what failed. With Antigravity this was never tried |
+| Add a line to `~/.agents/skills/write-a-shared-skill/SKILL.md`, then open harness | Before any agent starts, it says that the skill was changed, names both ways out and asks |
+| `harness mcp add` with a server you know, then ask Claude and ChatGPT to use it | Both ask before each use. In another project the server is off |
+| `harness mcp on NAME --everywhere` | It shows the change to Antigravity's settings and asks. Afterwards Antigravity has the server. This was never tried with the real tool |
 | Limits at the bottom of each tile | How much of your plan you have used, the same numbers as in Omarchy's panel |
 | Drag over text in a tile, wheel, click | Copies, scrolls, moves the focus |
 | Leave three agents working and look at `btop` | harness itself should need little: here it was 24 MB and 0% when idle |
@@ -74,11 +78,14 @@ Start with [architecture.md](architecture.md). The parts where a mistake would h
 | Can harness type into a tool's own CLI? | `internal/term/term.go`, `internal/ui/keys.go`, `internal/term/guard_test.go` |
 | Can work be lost? | `put.go`, `loss.go` and `snapshot.go` in `internal/worktree`, `internal/session/lock.go`, `internal/ui/save.go`, `internal/ui/errands.go`, `cmd/harness/house.go` |
 | What do the tools get told about asking first? | `internal/provider/claude`, `internal/provider/codex` |
+| Can a shared skill or MCP server do something unasked? | `internal/skills/skills.go`, `internal/mcp/mcp.go`, `servers.go` in both adapters |
+| What is changed in Antigravity's settings? | `internal/provider/antigravity`, `internal/edit` |
 
 ## Remove it again
 
 1. `harness clean` removes the agents' copies. It asks before it deletes work you have not put into your folder.
 2. If you ran `harness setup`: run `harness setup --undo`. It shows what it takes out of your two Omarchy files. Backups of them are next to them, with `harness-backup` in the name.
-3. Delete `~/.local/bin/harness`, `~/.config/harness` and `~/.local/share/harness`.
+3. `harness skills` and `harness mcp` list what is shared. Take out each with `harness skills remove NAME` and `harness mcp remove NAME`, and say yes to the change of Antigravity's settings. A backup of those is next to them. Do this before the next step, because afterwards nothing knows any more what harness added.
+4. Delete `~/.local/bin/harness`, `~/.config/harness` and `~/.local/share/harness`.
 
 Your sign-ins belong to the official tools and stay as they are.

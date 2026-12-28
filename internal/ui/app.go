@@ -35,6 +35,7 @@ type Options struct {
 	Session *session.Session // to open again, or nil
 	Held    *session.Held    // the mark that Session is open, which the window gives back
 	Notices []string         // to show at the start
+	Warning string           // to agree to before any agent starts
 }
 
 // App is the window.
@@ -204,6 +205,22 @@ func (a *App) enter() tea.Cmd {
 
 // begin starts the agents, first making each one a copy of the project.
 func (a *App) begin() tea.Cmd {
+	if a.opt.Warning != "" {
+		a.open(&dialog{
+			title: "Start the agents anyway?",
+			body:  a.para(a.opt.Warning),
+			items: []choice{{label: "No, close"}, {label: "Yes, start them", value: "yes"}},
+			pick: func(c choice) tea.Cmd {
+				if c.value == "" {
+					return tea.Quit
+				}
+				a.opt.Warning = ""
+				return a.begin()
+			},
+			cancel: func() tea.Cmd { return tea.Quit },
+		})
+		return nil
+	}
 	if a.sess == nil {
 		a.sess = session.New(a.dir)
 		var err error

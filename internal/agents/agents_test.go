@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/theme"
 )
@@ -123,6 +124,16 @@ func TestNamesOfOthers(t *testing.T) {
 	} {
 		if a, _ := Find(key); a.Command != want.command || a.Usage != want.usage || a.Gone != want.gone {
 			t.Errorf("%s: %q %q %q, want %+v", key, a.Command, a.Usage, a.Gone, want)
+		}
+	}
+}
+
+// Who takes them nowhere else has a file for them.
+func TestSharedServersInTheOwnCLI(t *testing.T) {
+	for _, a := range All {
+		args := strings.Join(a.Args(CLI{Servers: []mcp.Server{{Name: "files", Command: "x"}}}), " ")
+		if strings.Contains(args, "files") != (a.Shared == nil) {
+			t.Errorf("%s: %s", a.Name, args)
 		}
 	}
 }
