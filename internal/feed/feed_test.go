@@ -152,6 +152,71 @@ func TestManyChanges(t *testing.T) {
 }
 
 // Nobody can do anything here but read.
+func waits(t *testing.T, d time.Duration) {
+	was := patience
+	t.Cleanup(func() { patience = was })
+	patience = d
+}
+
+var huge = []Card{{ID: "1", Summary: strings.Repeat("x", 4<<20)}} // more than a socket holds
+
+// Nobody waits for a reader that takes nothing, least of all the window.
+func TestStuckReader(t *testing.T) {
+	waits(t, time.Hour)
+	place(t)
+	f := open(t, "a")
+	f.Show(huge)
+	r := dial(t, f)
+	r.ask("hello")
+	r.ask("watch")
+	if _, err := r.Read(make([]byte, len(ack)+2)); err != nil { // so the feed is about to send all of that, or does already
+		t.Fatal(err)
+	}
+	if _, err := r.Read(make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		for i := range 3 {
+			f.Show([]Card{{ID: fmt.Sprint(i)}})
+		}
+		f.Close()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		_ = r.Close()
+		t.Fatal("it waits for the reader")
+	}
+}
+
+// Such a reader is cut off, and so is one that says nothing.
+func TestSilentReaders(t *testing.T) {
+	waits(t, 50*time.Millisecond)
+	place(t)
+	f := open(t, "a")
+	f.Show(huge)
+	dial(t, f) // says nothing
+	r := dial(t, f)
+	r.ask("hello")
+	r.ask("watch") // takes nothing
+	b := make([]byte, len(ack)+2)
+	if _, err := r.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	for range 400 {
+		f.mu.Lock()
+		n := len(f.open)
+		f.mu.Unlock()
+		if n == 0 {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("somebody is still there")
+}
+
 func TestOnlyReading(t *testing.T) {
 	place(t)
 	f := open(t, "a")
@@ -314,5 +379,15 @@ func TestNowhere(t *testing.T) {
 	}
 	if _, err := Open("a"); err == nil {
 		t.Fatal("others could look into this folder")
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	if err := errors.Join(os.Chmod(filepath.Dir(dir), 0o700), os.Chmod(other, 0o700), os.Symlink(other, dir)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open("a"); err == nil {
+		t.Fatal("it follows a link")
 	}
 }

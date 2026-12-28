@@ -3,6 +3,7 @@ package ui
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -114,6 +115,14 @@ func TestBarShowsTheTiles(t *testing.T) {
 	if got := now(); !strings.Contains(got, "done The 5-hour limit is used up until ") {
 		t.Fatal(got)
 	}
+	b.later(time.Hour)
+	b.do(nil)
+	is(claude + " done A limit was used up, and has started again\n" + other + " idle")
+	b.panes[0].begin()
+	if b.panes[0].over != (ending{}) {
+		t.Fatal("the turn before still counts")
+	}
+	b.panes[0].state = ready
 
 	p := b.panes[1]
 	for _, x := range []struct {
@@ -157,7 +166,7 @@ func TestBarShowsTheTiles(t *testing.T) {
 		t.Fatal(got)
 	}
 	// What an agent did before it was started again is over.
-	p.tile, p.cli, p.over = nil, false, "Its turn is over"
+	p.tile, p.cli, p.over = nil, false, ending{why: "Its turn is over"}
 	p.loading()
 	p.state = ready
 	b.do(nil)
@@ -192,9 +201,68 @@ func TestBarShowsAQuestionOfTheWindow(t *testing.T) {
 		t.Fatal(got)
 	}
 	b.later(answer.Pause)
-	b.keys("down", "enter")
-	if got := now(); strings.Contains(got, "blocked") || !strings.Contains(got, " working") {
+	b.keys("enter") // not now
+	if got := now(); got != b.panes[0].Name+" done It did not get your message\n"+b.panes[1].Name+" blocked It could not start" {
 		t.Fatal(got)
+	}
+	b.keys("enter")
+	b.later(answer.Pause)
+	b.keys("down", "enter")
+	if got := now(); !strings.HasPrefix(got, b.panes[0].Name+" working") {
+		t.Fatal(got)
+	}
+}
+
+// So does a message that goes along with work whose tool settings nobody has
+// decided about.
+func TestBarShowsAQuestionAboutWork(t *testing.T) {
+	const set = ".claude/settings.json"
+	b := copies(t, 160, 50, 2)
+	now := barOf(b)
+	from := b.panes[0].tree.Path
+	if err := os.Mkdir(filepath.Join(from, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b.put(from, set, runsIt)
+	b.put(from, "own", "x\n")
+	b.hand(0, "1")
+	b.later(answer.Pause)
+	b.keys("2", "enter")
+	b.write("go on")
+	b.keys("enter")
+	b.event(1, provider.TurnEnded{})
+	if err := os.Remove(filepath.Join(from, set)); err != nil {
+		t.Fatal(err)
+	}
+	b.put(from, "own", "y\n")
+	b.hand(0, "1")
+	b.write("again")
+	b.keys("enter")
+	b.shows("Claude Code's work changes what a tool runs")
+	if got := now(); !strings.Contains(got, "\n"+b.panes[1].Name+" blocked It waits for you") {
+		t.Fatal(got)
+	}
+	b.later(answer.Pause)
+	b.keys("1", "enter")
+	b.keys("enter")
+	if got := now(); !strings.Contains(got, "\n"+b.panes[1].Name+" working") {
+		t.Fatal(got)
+	}
+	b.event(1, provider.TurnEnded{})
+	b.do(notGivenMsg{p: b.panes[1], m: message{text: "x"}, err: errors.New("half of it")})
+	if got := now(); !strings.Contains(got, " done It did not get your message") {
+		t.Fatal(got)
+	}
+}
+
+// The name of a folder can be anything.
+func TestBarGetsNoControlCharacters(t *testing.T) {
+	b := window(t, 160, 40, 2)
+	now := barOf(b)
+	b.dir = filepath.Join(b.dir, "a\x1b[31mb\nc")
+	b.do(nil)
+	if got := now(); strings.Contains(got, "\x1b") || strings.Count(got, "\n") != 1 || !strings.Contains(got, "a") {
+		t.Fatalf("%q", got)
 	}
 }
 

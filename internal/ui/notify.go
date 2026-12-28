@@ -83,23 +83,24 @@ func (a *App) tellEnd(p *pane, failed bool) {
 		a.tell(p, false, "is done", "Its turn is over")
 		return
 	}
-	a.tell(p, true, "has stopped", a.whyFailed(p))
+	why, _ := a.whyFailed(p)
+	a.tell(p, true, "has stopped", why)
 }
 
-// whyFailed says why a turn ended with an error. Of two limits that are used
-// up, the one that lasts longer counts.
-func (a *App) whyFailed(p *pane) string {
-	why, last, now := "There was an error", time.Time{}, a.clock()
+// whyFailed says why a turn ended with an error. If a limit is used up, last is
+// when it starts again. Of two such limits the one that lasts longer counts.
+func (a *App) whyFailed(p *pane) (why string, last time.Time) {
+	why, now := "There was an error", a.clock()
 	for _, w := range p.limits {
 		switch {
 		case w.Used < 1, w.Resets.IsZero() && p.oldLimits(now):
 		case w.Resets.IsZero(): // nobody knows how long it lasts
-			return "The " + w.Name + " limit is used up"
+			return "The " + w.Name + " limit is used up", time.Time{}
 		case w.Resets.After(now) && w.Resets.After(last):
 			why, last = "The "+w.Name+" limit is used up until "+clockTime(w.Resets, now), w.Resets
 		}
 	}
-	return why
+	return why, last
 }
 
 // tellLate says that an agent is done, if only a question held that back.
@@ -130,7 +131,7 @@ func (a *App) reported(p *pane, s term.Status) tea.Cmd {
 	if s.State == was.State && s.Kind == was.Kind {
 		return nil
 	}
-	p.over = ""
+	p.over = ending{}
 	switch s.State {
 	case term.Blocked:
 		a.tell(p, true, "needs you", whyBlocked(s.Kind))

@@ -57,11 +57,13 @@ const (
 	protocol   = "borderline.ipc.v1"
 	maxRequest = 1 << 10 // bytes; a request has two short words
 	maxReaders = 16
-	patience   = 2 * time.Second // with a reader that says nothing, or takes nothing
 	// breath is the shortest time between two states for one reader. An agent
 	// that changes its mind a thousand times a second must not keep the bar busy.
 	breath = 100 * time.Millisecond
 )
+
+// patience is for a reader that says nothing, or takes nothing.
+var patience = 2 * time.Second
 
 type (
 	request struct {
