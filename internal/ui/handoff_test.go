@@ -311,6 +311,21 @@ func TestToolFilesOnTheWayIntoTheFolder(t *testing.T) {
 	}
 }
 
+// An undo can bring one back as it was before, so its box says so too.
+func TestToolFilesThatAnUndoBringsBack(t *testing.T) {
+	b := copies(t, 160, 50, 1)
+	at := b.panes[0].tree.Path
+	if err := os.Mkdir(filepath.Join(at, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b.put(at, ".claude/settings.json", runsIt)
+	b.yes("k")
+	b.put(at, ".claude/settings.json", "{}")
+	b.yes("k")
+	b.keys("ctrl+]", "x")
+	b.shows("Take Claude's last changes back out", byItself, "sh run.sh")
+}
+
 // It does not matter how a tool gets to a file.
 func TestWhatAToolReadsAndRuns(t *testing.T) {
 	names := func(sub string, c worktree.Change, into string) string {
