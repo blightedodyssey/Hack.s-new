@@ -3,6 +3,7 @@ package worktree
 import (
 	"bytes"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -734,6 +735,67 @@ func TestTheCopysGitFileIsNotTrusted(t *testing.T) {
 	}
 }
 
+// Whatever happens to the files, the staging area and the history of a copy,
+// and to the project meanwhile: the number under a tile is of the same files
+// that a keep brings. The check for that is in changes.
+func TestWaitingIsWhatAKeepBrings(t *testing.T) {
+	t.Parallel()
+	for seed := range uint64(4) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			r := rand.New(rand.NewPCG(seed, 1))
+			names := []string{"a.txt", "b.txt", "dir/c.txt", "dir/d.txt", "new.txt", "dir/new.txt"}
+			root := project(t, "b.txt", "b\n", "dir/c.txt", "c\n", "dir/d.txt", "d\n")
+			tr := create(t, root, "claude")
+			var did []string
+			for range 15 {
+				name, text := names[r.IntN(len(names))], strings.Repeat("x\n", r.IntN(3))
+				in, file := tr.Path, filepath.Join(tr.Path, name)
+				what := []string{"write", "write", "write in the project", "delete", "add", "commit", "take back", "forget", "mode", "link", "touch", "keep"}[r.IntN(12)]
+				switch what {
+				case "write in the project":
+					in = root
+					fallthrough
+				case "write":
+					_ = os.Remove(filepath.Join(in, name)) // it can be a link
+					put(t, in, name, text)
+				case "delete":
+					_ = os.Remove(file)
+				case "add":
+					_, _ = try(tr.Path, "add", "-A", name)
+				case "commit":
+					_, _ = try(tr.Path, "commit", "-qm", "x")
+				case "take back":
+					_, _ = try(tr.Path, "checkout", tr.First, "--", name)
+				case "forget":
+					_, _ = try(tr.Path, "rm", "-q", "--cached", name)
+				case "mode":
+					if fi, err := os.Lstat(file); err == nil && fi.Mode().IsRegular() {
+						_ = os.Chmod(file, fi.Mode()^0o111)
+					}
+				case "link":
+					if os.Remove(file) == nil {
+						_ = os.Symlink("elsewhere", file)
+					}
+				case "touch":
+					_ = os.Chtimes(file, time.Now(), time.Now().Add(-time.Hour))
+				case "keep":
+					c := changes(t, tr)
+					if err := Put(root, c); err != nil {
+						what += " (refused)"
+					} else if tr, err = tr.Kept(c); err != nil {
+						t.Fatal(err)
+					}
+				}
+				did = append(did, what+" "+name)
+				if changes(t, tr); t.Failed() {
+					t.Fatal("after: " + strings.Join(did, ", "))
+				}
+			}
+		})
+	}
+}
+
 // What the project has already, from another copy or by hand, is not missing.
 func TestMissing(t *testing.T) {
 	t.Parallel()
@@ -759,5 +821,18 @@ func TestMissing(t *testing.T) {
 	}
 	if got := list(tr.Missing(all)); got != "M a.txt|A link|A new.txt|D old.txt|M tool.sh" {
 		t.Errorf("missing: %s", got)
+	}
+}
+
+// The person goes on with a file that was kept. Nothing waits then.
+func TestKeptAndChangedInTheProject(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "a.txt", "kept\n")
+	tr = keep(t, tr)
+	put(t, root, "a.txt", "kept\nand more\n")
+	if c := changes(t, tr); len(c.Files) != 0 {
+		t.Errorf("%v", c.Files)
 	}
 }

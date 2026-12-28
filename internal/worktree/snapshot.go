@@ -76,11 +76,34 @@ func (r repo) changed(from string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Otherwise a file with a new date and nothing else counts as changed.
-	if _, err := r.do("", "update-index", "-q", "--unmerged", "--refresh"); err != nil {
+	compare := func() ([]delta, error) {
+		// Otherwise a file with a new date and nothing else counts as changed.
+		if _, err := r.do("", "update-index", "-q", "--unmerged", "--refresh"); err != nil {
+			return nil, err
+		}
+		return raw(r.ask("diff-index", "-z", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=all", from))
+	}
+	ds, err := compare()
+	if err != nil {
 		return nil, err
 	}
-	ds, err := raw(r.ask("diff-index", "-z", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=all", from))
+	// git compares a file only with the staging area. One that differs from
+	// that gets an id of zeros, and can still be as it is in the commit. So
+	// look again, with the commit's version of it in the staging area.
+	again := ""
+	for _, d := range ds {
+		if d.status != 'D' && d.old != absent && strings.Trim(d.newID, "0") == "" {
+			again += d.old + " " + d.oldID + "\t" + d.path + "\x00"
+		}
+	}
+	if again != "" {
+		if _, err := r.do(again, "update-index", "-z", "--replace", "--index-info"); err != nil {
+			return nil, err
+		}
+		if ds, err = compare(); err != nil {
+			return nil, err
+		}
+	}
 	for _, p := range others {
 		ds = append(ds, delta{status: 'A', path: p})
 	}
@@ -90,7 +113,7 @@ func (r repo) changed(from string) ([]string, error) {
 			names[d.path] = string(d.status) + " " + d.path
 		}
 	}
-	return slices.SortedFunc(maps.Values(names), func(a, b string) int { return strings.Compare(a[2:], b[2:]) }), err
+	return slices.SortedFunc(maps.Values(names), func(a, b string) int { return strings.Compare(a[2:], b[2:]) }), nil
 }
 
 const stagingPrefix = "harness-index-"
