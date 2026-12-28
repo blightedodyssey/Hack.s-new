@@ -64,3 +64,25 @@ func TestTheListOfPartsIsTrue(t *testing.T) {
 		}
 	}
 }
+
+// Another program with the same name can use the same folders. So the way to
+// remove harness names what harness itself put there, all of it.
+func TestTheWayToRemoveItNamesAllFiles(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile("../../docs/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	_, step, _ := strings.Cut(read("live-test.md"), "## Remove it again")
+	files := regexp.MustCompile("(?m)^\\| `(~/\\.(?:config|local/share)/harness)/([^/`]+)").FindAllStringSubmatch(read("settings.md"), -1)
+	if len(files) < 10 {
+		t.Fatalf("settings.md names only %q", files)
+	}
+	for _, f := range files {
+		if !regexp.MustCompile("(?m)^ *- in `" + f[1] + "`:.*`" + regexp.QuoteMeta(f[2]) + "`").MatchString(step) {
+			t.Errorf("live-test.md does not say to delete %s in %s", f[2], f[1])
+		}
+	}
+}

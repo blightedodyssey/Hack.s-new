@@ -181,7 +181,8 @@ func TestTidy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Release()
-	for _, f := range []string{filepath.Join(config.DataDir(), ".tmp-1"), filepath.Join(folder(), ".tmp-2"), filepath.Join(folder(), ".tmp-new")} {
+	for _, f := range []string{filepath.Join(config.DataDir(), config.Unfinished+"1"), filepath.Join(folder(), config.Unfinished+"2"), filepath.Join(folder(), config.Unfinished+"new"),
+		filepath.Join(config.DataDir(), ".tmp-other"), filepath.Join(config.DataDir(), "auth.lock")} {
 		if err := os.WriteFile(f, []byte("half"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -197,7 +198,8 @@ func TestTidy(t *testing.T) {
 			left = append(left, f.Name())
 		}
 	}
-	want := []string{"sessions", ".tmp-new", kept.ID + ".json", kept.ID + ".lock", open.ID + ".lock"}
+	// The last two are of another program that is called harness too.
+	want := []string{"sessions", config.Unfinished + "new", ".tmp-other", "auth.lock", kept.ID + ".json", kept.ID + ".lock", open.ID + ".lock"}
 	slices.Sort(want)
 	slices.Sort(left)
 	if !slices.Equal(left, want) {

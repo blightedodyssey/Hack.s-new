@@ -29,6 +29,8 @@ The command is `harness`.
 
 ## Install
 
+Other programs are called harness too. If you have one, with files at `~/.local/bin/harness`, `~/.config/harness` or `~/.local/share/harness`, don't install this one next to it. They would get in each other's way.
+
 ```
 go build -o ~/.local/bin/harness ./cmd/harness
 harness setup

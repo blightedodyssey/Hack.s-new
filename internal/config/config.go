@@ -257,7 +257,9 @@ func Locked(change func() error) error {
 }
 
 // Unfinished is what the name of a file begins with until all of it is written.
-const Unfinished = ".tmp-"
+// harness deletes old ones, and another program can use the same folder. So it
+// is a name that nobody else gives.
+const Unfinished = ".harness-unfinished-"
 
 // ShortIn writes the home folder as ~ wherever a text names it.
 func ShortIn(text string) string {

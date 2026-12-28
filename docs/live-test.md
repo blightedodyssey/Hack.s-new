@@ -34,6 +34,8 @@ It starts with what is known to be missing or weak. Then come installing, a test
 
 ## Install
 
+Other programs are called harness too. If `~/.local/bin/harness`, `~/.config/harness` or `~/.local/share/harness` is there before you install this one for the first time, stop here. They would get in each other's way.
+
 In the folder where you keep the project, such as `~/.agentop/harness`:
 
 ```
@@ -115,6 +117,10 @@ Start with [architecture.md](architecture.md). The parts where a mistake would h
 1. `harness clean` removes the agents' copies. It asks before it deletes work you have not put into your folder.
 2. If you ran `harness setup`: run `harness setup --undo`. It shows what it takes out of your two Omarchy files. Backups of them are next to them, with `harness-backup` in the name.
 3. `harness skills` and `harness mcp` list what is shared. Take out each with `harness skills remove NAME` and `harness mcp remove NAME`, and say yes to the change of Antigravity's settings. A backup of those is next to them. Do this before the next step, because afterwards nothing knows any more what harness added.
-4. Delete `~/.local/bin/harness`, `~/.config/harness` and `~/.local/share/harness`.
+4. Delete what is left of harness, and nothing else. Another program with this name can keep its own things in the same folders, also its sign-ins. [settings.md](settings.md) says what each of these is:
+   - `~/.local/bin/harness`
+   - in `~/.config/harness`: `config.toml` and `mcp.json`
+   - in `~/.local/share/harness`: `sessions`, `worktrees`, `servers`, `removed-skills`, `to-read`, `skills.json`, `antigravity-servers.json` and `trusted.json`
+   - these two folders, if they are empty then
 
 Your sign-ins belong to the official tools and stay as they are.
