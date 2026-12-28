@@ -1002,6 +1002,51 @@ func TestQuestionsOutliveTheTurn(t *testing.T) {
 	}
 }
 
+// A number stands for what the option says, so all of that must have been on
+// the screen. Own words need no option.
+func TestOptionsMustBeSeen(t *testing.T) {
+	var options []provider.Option
+	for i := range 9 {
+		options = append(options, provider.Option{Label: fmt.Sprintf("Option-%d", i+1), Preview: "one\ntwo"})
+	}
+	question := provider.Question{ID: "7", Items: []provider.QuestionItem{{ID: "a", Text: "Which?", Options: options}}}
+	begin := func(w, h int, text string) *bench {
+		b := window(t, w, h, 1)
+		b.event(0, question)
+		b.later(time.Second)
+		b.write(text)
+		b.keys("enter")
+		return b
+	}
+	for text, want := range map[string]string{"1": "Option-1", "the last": "the last"} {
+		if got := begin(60, 24, text).agent(0).told(); got != "reply 7 map[a:["+want+"]]" {
+			t.Errorf("%q: told %q", text, got)
+		}
+	}
+
+	b := begin(60, 24, "9")
+	b.shows("Scroll to your choice first (PgDn), then press Enter.", "PgDn shows your choice, then Enter")
+	b.hides("Option-9")
+	for range 20 {
+		if got := b.agent(0).told(); got != "" {
+			t.Fatalf("told %q", got)
+		}
+		b.do(tea.KeyPressMsg{Code: tea.KeyPgDown})
+	}
+	b.shows("Option-9", "Enter answers")
+	b.keys("enter")
+	if got := b.agent(0).told(); got != "reply 7 map[a:[Option-9]]" {
+		t.Errorf("told %q", got)
+	}
+
+	b = begin(10, 5, "1") // too small for any tile
+	b.later(time.Second)
+	b.keys("enter")
+	if got := b.agent(0).told(); got != "" {
+		t.Errorf("told %q, although nothing is on the screen", got)
+	}
+}
+
 // An answer to a question that is gone is not a message until the person says
 // so. Anything else they wrote meanwhile is.
 func TestAnswerWithoutItsQuestion(t *testing.T) {

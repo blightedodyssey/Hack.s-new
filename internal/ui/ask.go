@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -87,12 +88,20 @@ func (a *App) answerWith(p *pane, k *ask, text string) (tea.Cmd, bool) {
 			a.flash("Type a number or an answer first.")
 			return nil, true
 		}
-		if k.gate.Enter(now, a.begun, answer.No) == answer.Early {
+		picked := answer.Pick(text, len(it.Options), it.Many)
+		switch k.gate.Choose(now, a.begun, k.laid.rowsOf(picked)) {
+		case answer.Early:
 			a.flash("This question only just appeared. Press Enter again to answer it with your text.")
+			return nil, true
+		case answer.Unread:
+			a.flash("Scroll to your choice first (PgDn), then press Enter.")
+			if k.visible == 0 {
+				a.flash("Zoom this tile or enlarge the window to see what you are choosing.")
+			}
 			return nil, true
 		}
 		with := []string{text}
-		if picked := answer.Pick(text, len(it.Options), it.Many); picked != nil {
+		if picked != nil {
 			with = nil
 			for _, i := range picked {
 				with = append(with, it.Options[i].Label)
@@ -217,7 +226,12 @@ func (a *App) keysFor(p *pane, k *ask, w int) canvas.Line {
 		return first("Click here to answer", "Click to answer")
 	case k.now() != nil:
 		it := k.now()
+		seen := k.gate.SeenTo(k.laid.rowsOf(answer.Pick(text, len(it.Options), it.Many)))
 		switch {
+		case !seen && k.visible == 0:
+			return first("Zoom this tile or enlarge the window to answer", "Zoom this tile to answer", "Zoom to answer")
+		case !seen:
+			return first("*PgDn* shows your choice, then *Enter*", "*PgDn*, then *Enter*")
 		case text != "":
 			return first("*Enter* answers", "*Enter*")
 		case len(it.Options) == 0:
@@ -255,7 +269,8 @@ func (a *App) keysFor(p *pane, k *ask, w int) canvas.Line {
 }
 
 // askRows lays out a question: a title that stays, and a body that scrolls.
-func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line) {
+// ends has the row of the body after each option.
+func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line, ends []int) {
 	pal := p.colors
 	head := canvas.Style{Fg: pal.warn, Bold: true}
 	text := canvas.Style{Fg: pal.text}
@@ -285,7 +300,7 @@ func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line) {
 			add(nil)
 			add(wrap(canvas.Line{{Text: "Yes for this session allows: ", Style: muted}, {Text: line(q.Session), Style: muted}}, w, 0)...)
 		}
-		return title, body
+		return title, body, nil
 	}
 	it := k.now()
 	if n := len(k.question.Items); n > 1 {
@@ -323,21 +338,35 @@ func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line) {
 				add(append(canvas.Line{{Text: "  "}}, r...))
 			}
 		}
+		ends = append(ends, len(body))
 	}
-	return title, body
+	return title, body, ends
 }
 
 // askBox is a question laid out for a place in its tile.
 type askBox struct {
 	title, body []canvas.Line
+	ends        []int
 	h           int
 	bare        bool // no border, because the tile is too short for one
+}
+
+// rowsOf is how many rows of the body, from the first, have all of these
+// options on them.
+func (b askBox) rowsOf(options []int) (rows int) {
+	for _, i := range options {
+		if i >= len(b.ends) {
+			return math.MaxInt // it was never laid out
+		}
+		rows = max(rows, b.ends[i])
+	}
+	return rows
 }
 
 func (a *App) layoutAsk(p *pane, k *ask, r canvas.Rect) askBox {
 	b := k.laid
 	if k.approval == nil || k.laidW != r.W || k.of != len(p.asks) {
-		b.title, b.body = a.askRows(p, k, r.W-4)
+		b.title, b.body, b.ends = a.askRows(p, k, r.W-4)
 		if k.laidW != r.W || len(k.laid.body) != len(b.body) {
 			// None of these rows count as read, so reading begins at the top.
 			k.scroll = 0
