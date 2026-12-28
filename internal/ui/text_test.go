@@ -239,7 +239,7 @@ func TestEditorHistory(t *testing.T) {
 func TestEditorNeverBreaks(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 4))
 	keys := []string{"left", "right", "up", "down", "home", "end", "backspace", "delete", "ctrl+w", "ctrl+u", "ctrl+k", "alt+left", "alt+right", "shift+enter", "ctrl+p", "ctrl+n", "x", "é", "日", "\u0301", "\u200d", "👩", "🇫"}
-	e := &editor{}
+	e, w := &editor{}, 2
 	for i := range 20000 {
 		if r.IntN(12) == 0 {
 			e.Insert(jumble(r, 3))
@@ -253,8 +253,13 @@ func TestEditorNeverBreaks(t *testing.T) {
 		if e.cur < 0 || e.cur > len(e.text) {
 			t.Fatalf("step %d: the cursor is at %d of %d", i, e.cur, len(e.text))
 		}
-		w := 2 + r.IntN(40)
+		if r.IntN(4) == 0 {
+			w = 2 + r.IntN(40)
+		}
 		rows, x, y := e.Rows(w)
+		if now, nx, ny := (&editor{text: e.text, cur: e.cur}).Rows(w); !slices.Equal(rows, now) || x != nx || y != ny {
+			t.Fatalf("step %d: it still shows an earlier text or place of the cursor", i)
+		}
 		if y < 0 || y >= len(rows) || x < 0 || x > w {
 			t.Fatalf("step %d: the cursor is drawn at %d,%d in %d rows of %d", i, x, y, len(rows), w)
 		}
@@ -301,7 +306,10 @@ func TestWhereTheCursorIs(t *testing.T) {
 func TestSecretsAreNotDrawn(t *testing.T) {
 	e := &editor{secret: true}
 	e.Insert("hunter2")
-	if rows, _, _ := e.Rows(40); strings.Join(rows, "") != "•••••••" {
-		t.Errorf("%q", rows)
+	for _, want := range []string{"•••••••", "hunter2", "•••••••"} {
+		if rows, _, _ := e.Rows(40); strings.Join(rows, "") != want {
+			t.Errorf("%q, want %q", rows, want)
+		}
+		e.secret = !e.secret
 	}
 }
