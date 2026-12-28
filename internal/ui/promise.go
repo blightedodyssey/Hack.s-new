@@ -74,9 +74,9 @@ func (a *App) leaveIt(p *pane, ids ...string) (tea.Cmd, bool) {
 func (a *App) sendBack(p *pane) tea.Cmd {
 	return a.pass(p, message{
 		from: p, back: true,
-		shown:  "harness sent this back:\nThe answer above announces work, but no thread was started.",
-		others: a.reminder() + "\n\nYour last answer announces work, but you started no thread, and nothing goes on by itself when your turn is over. If the person only wants a plan or told you to wait, say so in one line and start nothing. Otherwise do now what you announced. Don't ask whether to start: harness asks the person where that is needed.",
-		text:   "This is from harness, not from the person. Do now what you announced, or say in one line why not.",
+		shown: "harness sent this back:\nThe answer above announces work, but no thread was started.",
+		note:  a.reminder() + "\n\nYour last answer announces work, but you started no thread, and nothing goes on by itself when your turn is over. If the person only wants a plan or told you to wait, say so in one line and start nothing. Otherwise do now what you announced. Don't ask whether to start: harness asks the person where that is needed.",
+		text:  "This is from harness, not from the person. Do now what you announced, or say in one line why not.",
 	})
 }
 

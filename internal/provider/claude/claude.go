@@ -8,7 +8,6 @@
 package claude
 
 import (
-	"cmp"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
@@ -658,9 +657,11 @@ func (s *Session) assistant(raw json.RawMessage, nested bool, fail string) {
 			title, diff := Describe(b.Name, b.Input)
 			own := ""
 			if name, ok := strings.CutPrefix(b.Name, "mcp__"+server+"__"); ok {
-				own = provider.Titled(s.o.Tools, name, b.Input)
+				if t := provider.Titled(s.o.Tools, name, b.Input); t != "" {
+					own, title = name, t
+				}
 			}
-			s.p.Emit(provider.ToolStarted{ID: b.ID, Title: cmp.Or(own, title), Diff: diff, Nested: nested, Own: own != ""})
+			s.p.Emit(provider.ToolStarted{ID: b.ID, Title: title, Diff: diff, Nested: nested, Own: own})
 		}
 	}
 }

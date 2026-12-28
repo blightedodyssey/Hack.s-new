@@ -505,8 +505,12 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 		again := t.State != ""
 		t.Text, t.Diff, t.Nested, t.State, t.Output = e.Title, e.Diff, e.Nested, "running", ""
 		t.changed()
-		if !again && !e.Own && !e.Nested {
+		switch {
+		case again || e.Nested:
+		case e.Own == "":
 			return a.looksAt(p)
+		case e.Own == "start_threads" || e.Own == "message_thread":
+			p.looks.n = 0 // it is about to hand out work, so what it looks at besides has time
 		}
 	case provider.ToolOutput:
 		if t := p.find("tool", e.ID); t != nil {
@@ -685,8 +689,8 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 	if e.Interrupted && !wasCut && !p.took {
 		// It may not know of this at all.
 		p.untold, p.took = slices.Concat(p.went, p.untold), true
-		if m := p.sent; m.from != nil && !m.back {
-			p.leave(m.others)
+		if p.sent.others != "" {
+			p.leave(p.sent.others)
 		}
 	}
 	if !wasCut && (e.Interrupted || e.Err != "") {
@@ -705,8 +709,7 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 		if len(p.queue) > 0 && p.queue[0].from == nil {
 			p.say("harness ended this turn, so that your message goes in now.")
 			why := "harness ended your turn, so that this message of the person reaches you at once. What they asked before still counts, unless this message changes it."
-			if !p.took {
-				p.resend()
+			if !p.took && p.resend() {
 				why += " The turn had hardly begun, so what it was about is in here once more."
 			}
 			p.leave(why)
@@ -788,12 +791,14 @@ func (a *App) unqueue(p *pane) {
 type message struct {
 	shown, text string
 	others      string // what other agents wrote, see provider.Session.Send
+	note        string // what harness adds for this one prompt, and never sends again
 	gift        *gift
 	from        *pane // the agent that sent it, or nil for the person
 	task        bool  // the first message to a thread
 	report      bool  // what a thread did
 	back        bool  // harness sends the orchestrator back to work
 	looked      bool  // and that because it only looked at files, not for its answer
+	free        bool  // the person lets it look at files as long as it likes
 }
 
 // next sends a message that waited for the agent to be ready.
@@ -816,7 +821,7 @@ func (a *App) next(p *pane) tea.Cmd {
 		case m.from == nil:
 			m.text += "\n\n" + x.text
 		case x.back:
-			m.text, m.back, m.looked = x.text, true, x.looked
+			m.text, m.note, m.back, m.looked, m.free = x.text, x.note, true, x.looked, x.free
 		}
 		p.queue = p.queue[1:]
 	}
@@ -838,7 +843,7 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 		p.rest = active
 	}
 	p.did, p.sentBack = false, m.back && !m.looked
-	p.looks = looks{on: p.role == planner && (m.from == nil || m.back), again: m.back}
+	p.looks = looks{on: p.role == planner && (m.from == nil || m.back) && !m.free, again: m.back}
 	if p.role == worker {
 		p.th.begun, p.th.later = true, nil
 		p.th.off = p.th.off && m.from != nil
@@ -851,6 +856,7 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 	if p.role == planner && m.from == nil {
 		m.others = strings.TrimSpace(a.reminder() + "\n\n" + m.others)
 	}
+	m.others = strings.TrimSpace(m.others + "\n\n" + m.note)
 	p.scroll = 0
 	p.begin()
 	a.save()

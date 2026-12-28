@@ -58,18 +58,16 @@ func (a *App) wasCut(m cutMsg) tea.Cmd {
 }
 
 // resend puts what the turn that harness ended was about in front of the next
-// message. Claude Code forgets a prompt that is stopped before it has taken it
-// in, and does not always say so.
-func (p *pane) resend() {
+// message, and reports whether there was something. Claude Code forgets a prompt
+// that is stopped before it has taken it in, and does not always say so.
+func (p *pane) resend() bool {
 	m, next := p.sent, &p.queue[0]
 	p.untold = slices.Concat(p.went, p.untold)
-	switch {
-	case m.back:
-		return // there is something newer
-	case m.from == nil:
+	if m.from == nil {
 		next.text = m.text + "\n\n" + next.text
 	}
 	next.others = strings.TrimSpace(m.others + "\n\n" + next.others)
+	return m.from == nil || m.others != "" || len(p.went) > 0
 }
 
 // An orchestrator that reads the whole project before it hands out any of the
@@ -89,10 +87,14 @@ type looks struct {
 }
 
 // looksAt counts one more thing. At the limit the orchestrator hears that it is
-// time to hand out work or to answer. The next time the person decides.
+// time to hand out work or to answer. The next time the person decides, unless
+// something waits for it: that goes in then, and may be what it needs.
 func (a *App) looksAt(p *pane) tea.Cmd {
+	if p.cut.turn {
+		return a.cutIn(p) // it goes on, so it may not have heard the stop
+	}
 	l := &p.looks
-	if !l.on || p.did || p.cut.turn || p.asleep() || !p.stopAt.IsZero() || len(p.asks) > 0 || a.waitsFor(p) {
+	if !l.on || p.did || p.asleep() || !p.stopAt.IsZero() || len(p.asks) > 0 || a.waitsFor(p) {
 		return nil
 	}
 	if l.n == 0 { // the time to think before it does not count
@@ -105,11 +107,11 @@ func (a *App) looksAt(p *pane) tea.Cmd {
 	if slices.ContainsFunc(p.queue, func(m message) bool { return m.from == nil }) {
 		return a.cutIn(p) // it could not be stopped for that before
 	}
-	if !l.again {
+	if !l.again || len(p.queue) > 0 {
 		p.queue = append(p.queue, message{
 			from: p, back: true, looked: true,
 			shown: "harness cut in:\nIt has only looked at files so far, and has given no work to a thread.",
-			others: a.reminder() + "\n\nharness ended your turn, because you have only looked at files so far. The person waits, and each look uses up your conversation. " +
+			note: a.reminder() + "\n\nharness ended your turn, because you have only looked at files so far. The person waits, and each look uses up your conversation. " +
 				"If they want something done, call start_threads now with what you know. The threads can read the project themselves, so tell them what to find out. " +
 				"If they asked you something, answer now from what you have seen, and say what you did not look at. If they only want a plan or told you to wait, say so in one line and start nothing. If you don't know what they want, ask them in one line.",
 			text: "This is from harness, not from the person. Hand out the work now, or answer.",
@@ -126,10 +128,10 @@ func (a *App) looksAt(p *pane) tea.Cmd {
 		}
 		a.alone = 0
 		return a.pass(p, message{
-			from:   p,
-			shown:  "Go on looking.",
-			others: a.reminder(),
-			text:   "This is from harness: the person lets you go on looking. Do that, and then hand out the work or answer.",
+			from: p, back: true, looked: true, free: true,
+			shown: "Go on looking.",
+			note:  a.reminder(),
+			text:  "This is from harness: the person lets you go on looking. Do that, and then hand out the work or answer.",
 		})
 	}})
 	return a.cutIn(p)

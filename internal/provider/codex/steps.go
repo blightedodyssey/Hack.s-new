@@ -164,9 +164,11 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 		if title, diff := describe(s.o.Dir, v.Item); title != "" {
 			own := ""
 			if v.Item.Type == "dynamicToolCall" {
-				own = provider.Titled(s.o.Tools, v.Item.Tool, v.Item.Arguments)
+				if t := provider.Titled(s.o.Tools, v.Item.Tool, v.Item.Arguments); t != "" {
+					own, title = v.Item.Tool, t
+				}
 			}
-			s.p.Emit(provider.ToolStarted{ID: v.Item.ID, Title: cmp.Or(own, title), Diff: diff, Nested: nested || v.Item.Type == "subAgentActivity", Own: own != ""})
+			s.p.Emit(provider.ToolStarted{ID: v.Item.ID, Title: title, Diff: diff, Nested: nested || v.Item.Type == "subAgentActivity", Own: own})
 		}
 	case "item/fileChange/patchUpdated":
 		s.remember(item{ID: v.ItemID, Type: "fileChange", Changes: v.Changes}, v.TurnID)

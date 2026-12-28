@@ -301,7 +301,7 @@ func (k *talk) calls() {
 		steps := 0
 		for _, e := range k.said {
 			if s, is := e.(provider.ToolStarted); is {
-				if steps++; s.Title != `Say it again: {"text":"hi"}` || !s.Own {
+				if steps++; s.Title != `Say it again: {"text":"hi"}` || s.Own != "echo" {
 					k.Errorf("the step is %+v", s)
 				}
 			}

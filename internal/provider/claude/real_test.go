@@ -480,23 +480,32 @@ func TestRealDetour(t *testing.T) {
 
 // Harness ends a turn of the orchestrator when the person writes something. The
 // new message goes right behind the stop, gets a turn of its own, and Claude
-// still knows what was said before.
+// still knows what was said before. It can forget a prompt that it had hardly
+// got, but then it has shown nothing of that turn, so harness sends it again.
 func TestRealCutIn(t *testing.T) {
 	r, m := realClaude(t)
 	faketest.Next[provider.Ready](t, r)
+	began := 0
 	for i := range 20 {
 		word := fmt.Sprintf("plugh%d.", i)
 		m.will(line{text: strings.Repeat("word ", 90), slow: true})
 		_ = r.Send(word, "")
-		time.Sleep(time.Duration(5+i*i) * time.Millisecond)
+		time.Sleep(time.Duration(i*i) * time.Millisecond)
 		_ = r.Interrupt()
-		_, end := r.end(t)
+		cut, end := r.end(t)
 		m.will(line{text: "fine"})
 		_ = r.Send("next", "")
 		ev, after := r.end(t)
-		if m.heard(word) != 1 || last(ev) != "fine" || after != (provider.TurnEnded{}) || count[provider.TurnStarted](ev) != 1 {
-			t.Errorf("cut off after %d ms (%+v): it knows of it %d times, says %q, %+v", 5+i*i, end, m.heard(word), last(ev), after)
+		shown := count[provider.Text](cut)+count[provider.TextDone](cut) > 0
+		if shown {
+			began++
 		}
+		if n := m.heard(word); n > 1 || n == 0 && shown || last(ev) != "fine" || after != (provider.TurnEnded{}) || count[provider.TurnStarted](ev) != 1 {
+			t.Errorf("cut off after %d ms (%+v, shown %v): it knows of it %d times, says %q, %+v", i*i, end, shown, n, last(ev), after)
+		}
+	}
+	if began == 0 {
+		t.Error("no turn had begun before it was cut off")
 	}
 }
 

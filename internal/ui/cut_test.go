@@ -430,7 +430,7 @@ func TestLooksThatDoNotCount(t *testing.T) {
 	for name, do := range map[string]func(b *orchestra, o *pane){
 		"harness's own tools": func(b *orchestra, o *pane) {
 			for i := range 2 * maxLooks {
-				b.say(o, provider.ToolStarted{ID: fmt.Sprint("own", i), Title: "Look at the threads", Own: true})
+				b.say(o, provider.ToolStarted{ID: fmt.Sprint("own", i), Title: "Look at the threads", Own: "read_thread"})
 			}
 		},
 		"steps of a helper": func(b *orchestra, o *pane) {
@@ -660,6 +660,17 @@ func TestThePersonAndTheLooks(t *testing.T) {
 		b.turn(o, "Fine.")
 		hasNot(t, b.told(o), limitHit)
 	})
+	t.Run("writes when only the note is there", func(t *testing.T) {
+		b, o := limit(t)
+		b.say(o, provider.TurnEnded{Interrupted: true}, provider.TurnStarted{})
+		b.ask("Give it to ChatGPT")
+		b.say(o, provider.TurnEnded{Interrupted: true})
+		has(t, b.told(o), "Give it to ChatGPT", "harness ended your turn, so that this message of the person reaches you at once.")
+		hasNot(t, b.told(o), "in here once more") // the note was for that turn
+		if n := strings.Count(b.told(o), limitHit); n != 1 {
+			t.Errorf("the note is in there %d times", n)
+		}
+	})
 	t.Run("stops", func(t *testing.T) {
 		b, o := limit(t)
 		b.keys("esc")
@@ -677,6 +688,221 @@ func TestThePersonAndTheLooks(t *testing.T) {
 		if len(o.queue) != 0 || o.state != ready {
 			t.Errorf("%d in line, %v", len(o.queue), o.state)
 		}
+	})
+}
+
+// A stop that a tool lets pass is asked for again when it goes on.
+func TestAStopThatWasNotHeard(t *testing.T) {
+	b := orchestraFor(t, 200, 58)
+	o := b.orch
+	b.ask("Look at the notes")
+	b.say(o, provider.TurnStarted{})
+	b.ask("Give it to ChatGPT")
+	b.look(o)
+	if n := strings.Count(b.told(o), "interrupt"); n != 1 {
+		t.Errorf("%d stops at once", n)
+	}
+	b.later(patience)
+	b.look(o)
+	if n := strings.Count(b.told(o), "interrupt"); n != 2 {
+		t.Errorf("%d stops after it went on", n)
+	}
+	b.say(o, provider.TurnEnded{Interrupted: true})
+	has(t, b.told(o), "Give it to ChatGPT")
+}
+
+// What it looks at next to handing out work has time. Else harness would refuse
+// the very thing that it wants.
+func TestLooksNextToAStart(t *testing.T) {
+	b := orchestraFor(t, 200, 58)
+	o := b.orch
+	b.ask("Improve the notes")
+	b.say(o, provider.TurnStarted{})
+	for range maxLooks {
+		b.look(o)
+	}
+	b.say(o, provider.ToolStarted{ID: "start", Title: "Start 1 thread: Improve them", Own: "start_threads"})
+	b.look(o)
+	hasNot(t, b.told(o), "interrupt")
+	b.call(o, "start_threads", one("Improve them", "haiku"))
+	b.reads("Start 1 thread?")
+	b.answer(o, "n")
+
+	// To announce a start is not to do it.
+	b.ask("Improve the docs")
+	b.say(o, provider.TurnStarted{}, provider.ToolStarted{ID: "again", Title: "Start 1 thread: Improve them", Own: "start_threads"})
+	for range maxLooks + 1 {
+		b.look(o)
+	}
+	has(t, b.told(o), "interrupt")
+}
+
+// A thread's report that waits goes in when the orchestrator looks at files for
+// too long a second time. A card would vanish with it.
+func TestTheLooksAndAReportTheSecondTime(t *testing.T) {
+	b := orchestraFor(t, 200, 58)
+	o := b.orch
+	b.ask("Improve the notes")
+	b.say(o, provider.TurnStarted{})
+	t1 := b.start(o, "Improve them", "haiku")
+	b.turn(o, "Started.")
+	b.say(t1, provider.TurnStarted{})
+	b.ask("Improve the docs too")
+	b.turn(o, announced)
+	b.say(o, provider.TurnStarted{})
+	b.turn(t1, "I made them better.")
+	limit := func() {
+		for range maxLooks + 1 {
+			b.look(o)
+		}
+		b.say(o, provider.TurnEnded{Interrupted: true})
+	}
+	limit()
+	if len(o.asks) != 0 {
+		t.Errorf("it asks %q", o.asks[0].approval.Question)
+	}
+	has(t, b.told(o), "I made them better.", limitHit)
+	b.say(o, provider.TurnStarted{})
+	limit()
+	b.reads(goingOn)
+}
+
+// What harness wants from the orchestrator ends when the person starts it again.
+// After Esc, what threads sent waits for the person as well.
+func TestStartingAgainWhileCuttingIn(t *testing.T) {
+	for _, esc := range []bool{false, true} {
+		b := orchestraFor(t, 200, 58)
+		o := b.orch
+		b.ask("Improve the notes")
+		b.say(o, provider.TurnStarted{})
+		t1 := b.start(o, "Improve them", "haiku")
+		b.turn(o, "Started.")
+		b.say(t1, provider.TurnStarted{})
+		b.ask("What else is there?")
+		b.say(o, provider.TurnStarted{})
+		b.turn(t1, "I made them better.")
+		for range maxLooks + 1 {
+			b.look(o)
+		}
+		b.goTo(o)
+		if esc {
+			b.keys("esc")
+		}
+		was := o.sess
+		b.keys("ctrl+]", "r")
+		if o.sess == was {
+			t.Fatalf("Esc %v: not started again, %v", esc, o.state)
+		}
+		b.ready(o)
+		hasNot(t, b.told(o), limitHit)
+		if went := strings.Contains(b.told(o), "I made them better."); went == esc {
+			t.Errorf("Esc %v: the report went in: %v", esc, went)
+		}
+		b.ask("Go on")
+		b.say(o, provider.TurnEnded{Interrupted: true})
+		has(t, b.told(o), "I made them better.")
+	}
+}
+
+// A report counts as heard only when something came of the prompt it was in,
+// also when that had harness's own note or a message of the person in it.
+func TestReportsThatWereCutOff(t *testing.T) {
+	const report = "I made them better."
+	for name, do := range map[string]func(b *orchestra, o *pane){
+		"with the note, and the person writes": func(b *orchestra, o *pane) {
+			b.ask("What now?")
+			b.say(o, provider.TurnEnded{Interrupted: true})
+			has(b.T, b.told(o), "what it was about is in here once more")
+			if n := strings.Count(b.told(o), limitHit); n != 1 {
+				b.Errorf("the note is in there %d times", n) // it only holds for that one turn
+			}
+		},
+		"with the note, and Esc": func(b *orchestra, o *pane) {
+			b.goTo(o)
+			b.keys("esc")
+			b.say(o, provider.TurnEnded{Interrupted: true})
+			b.ask("What now?")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := orchestraFor(t, 200, 58)
+			o := b.orch
+			b.ask("Improve the notes")
+			b.say(o, provider.TurnStarted{})
+			t1 := b.start(o, "Improve them", "haiku")
+			b.turn(o, "Started.")
+			b.say(t1, provider.TurnStarted{})
+			b.ask("What else is there?")
+			b.say(o, provider.TurnStarted{})
+			b.turn(t1, report)
+			for range maxLooks + 1 {
+				b.look(o)
+			}
+			b.say(o, provider.TurnEnded{Interrupted: true}, provider.TurnStarted{})
+			do(b, o)
+			if n := strings.Count(b.told(o), report); n != 2 {
+				t.Errorf("the report is in there %d times:\n%s", n, b.told(o))
+			}
+		})
+	}
+
+	b := orchestraFor(t, 200, 58)
+	o := b.orch
+	b.ask("Improve the notes")
+	b.say(o, provider.TurnStarted{})
+	t1 := b.start(o, "Improve them", "haiku")
+	b.turn(o, "Started.")
+	b.turn(t1, report)
+	b.say(o, provider.TurnStarted{})
+	b.ask("What now?")
+	b.say(o, provider.TurnEnded{Interrupted: true}, provider.TurnStarted{})
+	b.goTo(o)
+	b.keys("esc")
+	b.say(o, provider.TurnEnded{Interrupted: true})
+	b.ask("Go on")
+	if n := strings.Count(b.told(o), report); n != 3 {
+		t.Errorf("after a message and Esc the report is in there %d times:\n%s", n, b.told(o))
+	}
+}
+
+// The person's yes to more looks only counts for the turn it was about.
+func TestAYesToLooksThatComesTooLate(t *testing.T) {
+	const yes = "the person lets you go on looking"
+	asked := func(t *testing.T) (*orchestra, *pane) {
+		b := orchestraFor(t, 200, 58)
+		b.ask("How do the notes work?")
+		for i := range 2 {
+			b.say(b.orch, provider.TurnStarted{})
+			for range maxLooks + 1 {
+				b.look(b.orch)
+			}
+			if i == 0 {
+				b.say(b.orch, provider.TurnEnded{Interrupted: true})
+			}
+		}
+		b.answer(b.orch, "y") // the tool has not stopped yet
+		return b, b.orch
+	}
+	t.Run("it stops", func(t *testing.T) {
+		b, o := asked(t)
+		b.say(o, provider.TurnEnded{Interrupted: true})
+		has(t, b.told(o), yes)
+	})
+	t.Run("it answers", func(t *testing.T) {
+		b, o := asked(t)
+		b.say(o, provider.TextDone{ID: "x", Text: "They are a list."}, provider.TurnEnded{})
+		hasNot(t, b.told(o), yes)
+		if o.state != ready || len(o.queue) != 0 {
+			t.Errorf("%v, %d in line", o.state, len(o.queue))
+		}
+	})
+	t.Run("the person says no to more messages", func(t *testing.T) {
+		b, o := asked(t)
+		b.alone = maxAlone
+		b.goOn()
+		b.answer(o, "n")
+		b.say(o, provider.TurnEnded{Interrupted: true})
+		hasNot(t, b.told(o), yes)
 	})
 }
 

@@ -99,7 +99,7 @@ type (
 		ID, Title string
 		Diff      string // unified-style lines, for file changes
 		Nested    bool   // done by a helper agent
-		Own       bool   // it uses one of harness's own tools
+		Own       string // which of harness's own tools it uses, if it does
 	}
 	// ToolOutput adds to a step's output.
 	ToolOutput struct{ ID, Delta string }
