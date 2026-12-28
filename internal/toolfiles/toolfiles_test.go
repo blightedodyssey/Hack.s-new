@@ -5,8 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNamed(t *testing.T) {
@@ -174,6 +176,11 @@ func TestLookFindsAll(t *testing.T) {
 		"from the home":                     {map[string]string{".claude/settings.json": `{"apiKeyHelper":"node ~/p/t/hook"}`, "t/hook.js": "x"}, "", []string{".claude/settings.json", "t/hook.js"}},
 		"above-by-its-path":                 {map[string]string{".git/HEAD": "", ".claude/settings.json": `{"apiKeyHelper":"$HOME/p/t/hook ` + outside + `"}`, "t/hook": "x", "sub/x": ""}, "sub", []string{"../.claude/settings.json", "../t/hook"}},
 		"a script that is a link to itself": {map[string]string{".claude/settings.json": `{"apiKeyHelper":"t/hook"}`, "t/x": "", "t/hook": "-> hook"}, "", []string{".claude/settings.json"}},
+		"settings of the first":             {map[string]string{"first/.claude/settings.local.json": evil, "first/.claude/settings.json": evil, "copy/.git": "gitdir: " + root + "/settings of the first/p/first/.git/worktrees/copy\n"}, "copy", []string{"../first/.claude/settings.local.json"}},
+		"skills from above":                 {map[string]string{".claude/skills/a/SKILL.md": helper}, "sub", []string{"../.claude/skills/a/SKILL.md"}},
+		"copies by another name":            {map[string]string{".claude/worktrees/a/.claude/settings.json": evil, ".claude/worktrees/x.sh": "x", ".agents": "-> .claude"}, "", nil},
+		"what the person starts":            {map[string]string{".vscode/launch.json": `{"configurations":[{"program":"${workspaceFolder}/app.py"}]}`, ".vscode/tasks.json": `{"tasks":[{"command":"python main.py"}]}`, "app.py": "x", "main.py": "x"}, "", []string{".vscode/launch.json", ".vscode/tasks.json"}},
+		"what starts by itself":             {map[string]string{".vscode/tasks.json": `{"tasks":[{"command":"python main.py","runOptions":{"runOn":"folderOpen"}}]}`, "main.py": "x"}, "", []string{".vscode/tasks.json", "main.py"}},
 		"a space after ---":                 {map[string]string{".claude/skills/a/SKILL.md": strings.Replace(helper, "---", "--- ", 1)}, "", []string{".claude/skills/a/SKILL.md"}},
 		"a mode":                            {map[string]string{".claude/agents/a.md": "---\npermissionMode: auto\n---\nhi"}, "", []string{".claude/agents/a.md"}},
 		"helpers from above":                {map[string]string{".claude/agents/a.md": helper, ".claude/settings.json": evil}, "sub", []string{"../.claude/agents/a.md"}},
@@ -209,11 +216,53 @@ func TestLookFindsAll(t *testing.T) {
 	// Each program finds something else behind such a link.
 	p := filepath.Join(root, "proc")
 	put(t, filepath.Join(p, "conf", "settings.json"), evil)
-	if err := os.Symlink("/proc/self/cwd/conf", filepath.Join(p, ".claude")); err != nil {
+	for _, to := range []string{"/proc/self/cwd/conf", "a/../conf", "/dev/fd/../cwd/conf"} {
+		_ = os.Remove(filepath.Join(p, ".claude"))
+		_ = os.Symlink("/proc/self/cwd/x", filepath.Join(p, "a"))
+		if err := os.Symlink(to, filepath.Join(p, ".claude")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Look(p); err == nil {
+			t.Errorf("nothing was said about a link to %s", to)
+		}
+	}
+}
+
+// Links can make a few files look like very many.
+func TestLookEnds(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	round, wide := filepath.Join(root, "round"), filepath.Join(root, "wide")
+	for _, dir := range []string{filepath.Join(round, ".claude"), filepath.Join(wide, ".claude"), filepath.Join(root, "many")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 2000 {
+		n := strconv.Itoa(i)
+		if err := os.Symlink(n+"/"+n, filepath.Join(round, ".claude", n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 150 {
+		if err := os.MkdirAll(filepath.Join(root, "many", strconv.Itoa(i)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for j := range 150 {
+			put(t, filepath.Join(root, "many", strconv.Itoa(i), strconv.Itoa(j)), "")
+		}
+	}
+	if err := os.Symlink("../../many", filepath.Join(wide, ".claude", "x")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Look(p); err == nil {
-		t.Error("nothing was said about a link that leads each program somewhere else")
+	for _, dir := range []string{round, wide} {
+		from := time.Now()
+		if _, err := Look(dir); err == nil {
+			t.Errorf("%s: nothing was said", dir)
+		}
+		if took := time.Since(from); took > 10*time.Second {
+			t.Errorf("%s: it took %v", dir, took)
+		}
 	}
 }
 

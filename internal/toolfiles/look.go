@@ -58,7 +58,9 @@ func Look(dir string) ([]File, error) {
 				// The home folder holds the person's own settings there.
 				continue
 			case !inside && n == ".claude" && top == "":
-				n += "/agents" // and helpers, unless it is in a repository
+				// Nor does it stop at once for these when there is no repository.
+				l.some(up + n)
+				continue
 			case !inside:
 				continue
 			}
@@ -69,9 +71,10 @@ func Look(dir string) ([]File, error) {
 			break
 		}
 	}
-	// A copy that has no helpers takes those of the repository it belongs to.
-	if rel, err := filepath.Rel(dir, filepath.Join(main, ".claude", "agents")); main != "" && err == nil {
-		l.add(filepath.ToSlash(rel))
+	// In a copy, Claude Code also takes these of the repository it belongs to.
+	if rel, err := filepath.Rel(dir, filepath.Join(main, ".claude")); main != "" && err == nil {
+		l.some(filepath.ToSlash(rel))
+		l.add(filepath.ToSlash(rel) + "/settings.local.json")
 	}
 	// They come last: a script can also lie next to the settings, where nothing
 	// else shows that it is started.
@@ -164,7 +167,16 @@ type looker struct {
 	named  []string        // what these files name
 	files  []File
 	unread Unread
+	steps  int // the names that were looked at
 	full   bool
+}
+
+// some takes in what counts of a .claude folder that is not in the project's own
+// folder.
+func (l *looker) some(claude string) {
+	for _, n := range []string{"agents", "commands", "skills"} {
+		l.add(claude + "/" + n)
+	}
 }
 
 func (l *looker) fail(err error) { l.unread = append(l.unread, err) }
@@ -175,6 +187,10 @@ func (l *looker) add(name string) {
 		return
 	}
 	l.seen[name] = true
+	if l.steps++; l.steps > 4*most {
+		l.tooMany()
+		return
+	}
 	at := filepath.Join(l.dir, filepath.FromSlash(name))
 	fi, err := l.stat(at)
 	switch {
@@ -183,14 +199,15 @@ func (l *looker) add(name string) {
 	case err != nil:
 		l.fail(err)
 	case fi.IsDir():
-		if path.Base(name) == "worktrees" && path.Base(path.Dir(name)) == ".claude" {
+		real, err := filepath.EvalSymlinks(at)
+		if err != nil || strings.HasSuffix(real, "/.claude/worktrees") {
 			return // whole copies of the project, where Claude Code starts nothing
 		}
 		// A link to a folder above would go round for ever.
-		if real, err := filepath.EvalSymlinks(at); err != nil || l.seen["in "+real+" as "+root(name)] {
+		if as := "in " + real + " as " + root(name); l.seen[as] {
 			return
 		} else {
-			l.seen["in "+real+" as "+root(name)] = true
+			l.seen[as] = true
 		}
 		in, err := os.ReadDir(at)
 		if err != nil {
@@ -215,29 +232,42 @@ func root(name string) string {
 // stat follows links, as the tools do. A link through /proc leads each program
 // somewhere else, so nobody can say what a tool finds there.
 func (l *looker) stat(at string) (os.FileInfo, error) {
-	for p, steps := at, 0; steps < 100; steps++ {
-		link, to := "", ""
-		for q := p; q != filepath.Dir(q); q = filepath.Dir(q) { // the topmost link on the way
-			if t, err := os.Readlink(q); err == nil {
-				link, to = q, t
-			}
+	real, links, rest := "/", 0, strings.Split(filepath.ToSlash(at), "/")
+	for len(rest) > 0 && links <= 40 { // as many as the system follows
+		part := rest[0]
+		rest = rest[1:]
+		switch part {
+		case "", ".":
+			continue
+		case "..": // from where the links have led, which is not always the name before
+			real = filepath.Dir(real)
+			continue
 		}
-		if link == "" {
-			break
+		next := filepath.Join(real, part)
+		to, err := os.Readlink(next)
+		if err != nil {
+			real = next
+			continue
 		}
-		if !filepath.IsAbs(to) {
-			to = filepath.Join(filepath.Dir(link), to)
-		}
-		if p = filepath.Join(to, strings.TrimPrefix(p, link)); strings.HasPrefix(p, "/proc/") {
+		links++
+		if real == "/proc" || strings.HasPrefix(real, "/proc/") {
 			return nil, &fs.PathError{Op: "look at", Path: at, Err: errors.New("it is a link that leads each program somewhere else")}
 		}
+		if filepath.IsAbs(to) {
+			real = "/"
+		}
+		rest = append(strings.Split(to, "/"), rest...)
 	}
 	return os.Stat(at)
 }
 
 func (l *looker) file(name, at string, exec bool) {
 	var f *found
-	sum, err := peek(at, func(b []byte) bool { f = read(name, b); return counts(name, b, exec, f) })
+	byItself := !strings.Contains("/"+name, "/.vscode/")
+	sum, err := peek(at, func(b []byte) bool {
+		f, byItself = read(name, b), byItself || bytes.Contains(b, []byte("folderOpen"))
+		return counts(name, b, exec, f)
+	})
 	if err != nil {
 		l.fail(err)
 	}
@@ -245,6 +275,9 @@ func (l *looker) file(name, at string, exec bool) {
 		return
 	}
 	l.keep(File{Name: name, Hash: sum, Says: f.lines()})
+	if !byItself {
+		return // the person starts these programs, and mostly they are what is worked on
+	}
 	// The names in it are relative to the folder that it was found in, or to the
 	// one that the tool is started in.
 	up, below := "", name
@@ -316,12 +349,16 @@ func (l *looker) script(name string) {
 	}
 }
 
+func (l *looker) tooMany() {
+	if !l.full {
+		l.fail(ErrTooMany)
+	}
+	l.full = true
+}
+
 func (l *looker) keep(f File) {
 	if len(l.files) >= most {
-		if !l.full {
-			l.fail(ErrTooMany)
-		}
-		l.full = true
+		l.tooMany()
 		return
 	}
 	l.kept[f.Name] = true
