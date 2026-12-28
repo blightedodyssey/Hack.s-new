@@ -399,10 +399,11 @@ func (t Tree) deleteAside() error {
 		return nil
 	}
 	rubbish, errName := os.MkdirTemp(filepath.Dir(t.Path), rubbishPrefix+"*")
-	if errName != nil {
-		return err
+	if errName == nil && syscall.Rename(t.aside(), rubbish) == nil {
+		return nil
 	}
-	return syscall.Rename(t.aside(), rubbish)
+	_ = os.Remove(rubbish)
+	return err
 }
 
 const rubbishPrefix = ".harness-deleted-"
