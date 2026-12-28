@@ -59,6 +59,7 @@ type Session struct {
 	compactedIn string   // the last turn that shortened the conversation
 	warned      string   // the last warning of Codex's reviewer
 	writing     string   // id of the message that is not complete yet
+	cut         string   // and of one that broke off, until something new comes
 	down        []string // MCP servers that did not start
 }
 

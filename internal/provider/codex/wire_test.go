@@ -432,8 +432,24 @@ func TestNotices(t *testing.T) {
 			{"method":"error","params":{"threadId":"me","willRetry":false,"error":{"message":"It broke"}}}`,
 			[]provider.Event{
 				provider.Status{Text: "Reconnecting, 1 of 5"},
-				provider.Text{ID: "m1", Delta: "The answ"}, provider.Status{Text: "Waiting for a free place: All are busy"}, provider.TextDone{ID: "m1"},
-				provider.TextDone{ID: "m2", Text: "The answer"}, provider.Status{Text: "Reconnecting, 2 of 5"},
+				provider.Text{ID: "m1", Delta: "The answ"}, provider.Status{Text: "Waiting for a free place: All are busy"},
+				provider.TextDone{ID: "m1"}, provider.TextDone{ID: "m2", Text: "The answer"}, provider.Status{Text: "Reconnecting, 2 of 5"},
+			}},
+		{"trying again, and then something else", `
+			{"method":"item/agentMessage/delta","params":{"threadId":"me","itemId":"m1","delta":"Let me"}}
+			{"method":"error","params":{"threadId":"me","willRetry":true,"error":{"message":"Reconnecting... 1/5"}}}
+			{"method":"item/started","params":{"threadId":"me","item":{"type":"reasoning","id":"r"}}}
+			{"method":"error","params":{"threadId":"me","willRetry":true,"error":{"message":"Reconnecting... 2/5"}}}
+			{"method":"item/started","params":{"threadId":"helper","item":{"type":"commandExecution","id":"h","command":"ls"}}}
+			{"method":"item/started","params":{"threadId":"me","item":{"type":"commandExecution","id":"a","command":"ls"}}}
+			{"method":"item/agentMessage/delta","params":{"threadId":"me","itemId":"m2","delta":"There"}}
+			{"method":"item/agentMessage/delta","params":{"threadId":"me","itemId":"m2","delta":" it is"}}`,
+			[]provider.Event{
+				provider.Text{ID: "m1", Delta: "Let me"}, provider.Status{Text: "Reconnecting, 1 of 5"}, provider.Status{Text: "Reconnecting, 2 of 5"},
+				// What a helper does is no reason to drop the answer.
+				provider.Behind{Tasks: []provider.Task{{Step: "h", What: "ls"}}}, provider.ToolStarted{ID: "h", Title: "Run ls", Nested: true},
+				provider.Behind{Tasks: []provider.Task{{Step: "a", What: "ls"}, {Step: "h", What: "ls"}}}, provider.TextDone{ID: "m1"}, provider.ToolStarted{ID: "a", Title: "Run ls"},
+				provider.Text{ID: "m2", Delta: "There"}, provider.Text{ID: "m2", Delta: " it is"},
 			}},
 		{"mistakes in the person's settings", `
 			{"method":"configWarning","params":{"summary":"Error parsing rules; custom rules not applied.","details":"expected a string","path":"/home/me/.codex/rules/default.rules","range":{"start":{"line":3,"column":1},"end":{"line":3,"column":4}}}}
