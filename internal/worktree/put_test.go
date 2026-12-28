@@ -27,7 +27,7 @@ func again(t *testing.T, how func(cmd *exec.Cmd)) bool {
 	cmd.Env = append(os.Environ(), "POTLUCK_TEST_AGAIN="+t.Name())
 	how(cmd)
 	out, err := cmd.CombinedOutput()
-	if errors.Is(err, syscall.EPERM) || errors.Is(err, exec.ErrNotFound) {
+	if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.ENOSYS) || errors.Is(err, exec.ErrNotFound) {
 		testkit.Skip(t, "this system does not allow it: %v", err)
 	}
 	if bytes.Contains(out, []byte("--- SKIP: "+t.Name())) {

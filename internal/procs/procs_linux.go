@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"iter"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -18,7 +19,13 @@ import (
 
 // starter runs the starts of all tools on one thread that never ends. Linux
 // can end a program together with whoever started it, and that is a thread.
+//
+// It ends one with SIGHUP. With nohup that is ignored here, and what is ignored
+// here is ignored in all that is started from here. What gets a handler is not.
 var starter = sync.OnceValue(func() chan func() {
+	if signal.Ignored(syscall.SIGHUP) {
+		signal.Notify(make(chan os.Signal, 1), syscall.SIGHUP)
+	}
 	jobs := make(chan func())
 	go func() {
 		runtime.LockOSThread()

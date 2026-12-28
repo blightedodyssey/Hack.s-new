@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestLock(t *testing.T) {
@@ -91,9 +93,10 @@ func TestOthers(t *testing.T) {
 // The window that had the session crashed.
 func TestLockAfterACrash(t *testing.T) {
 	if id := os.Getenv("POTLUCK_TEST_LOCK"); id != "" {
-		_, err := Lock(id)
+		h, err := Lock(id)
 		fmt.Println(err)
-		select {}
+		time.Sleep(time.Minute)
+		runtime.KeepAlive(h) // or its file is closed when memory gets tidied up
 	}
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	id := New("/home/me/app").ID

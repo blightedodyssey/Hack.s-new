@@ -228,22 +228,25 @@ func TestToolEndsWithItsStarter(t *testing.T) {
 		fmt.Println("started", cmd.Process.Pid)
 		time.Sleep(time.Minute)
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
-	cmd.Env = append(os.Environ(), inside+"=1")
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
+	// nohup and some sandboxes start programs with this signal ignored.
+	for _, first := range []string{"", "trap '' HUP; "} {
+		cmd := exec.Command("sh", "-c", first+`exec "$0" "$1"`, os.Args[0], "-test.run=^"+t.Name()+"$")
+		cmd.Env = append(os.Environ(), inside+"=1")
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		pid := 0
+		if _, err := fmt.Fscanf(out, "started %d", &pid); err != nil || !running(pid) {
+			t.Fatalf("%d: %v", pid, err)
+		}
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		until(t, "the tool to end after "+strconv.Quote(first), func() bool { return !running(pid) })
 	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	pid := 0
-	if _, err := fmt.Fscanf(out, "started %d", &pid); err != nil || !running(pid) {
-		t.Fatalf("%d: %v", pid, err)
-	}
-	_ = cmd.Process.Kill()
-	_ = cmd.Wait()
-	until(t, "the tool to end", func() bool { return !running(pid) })
 }
 
 // sudo and ssh ask for a password on the terminal itself. That is the window,
