@@ -174,7 +174,7 @@ func TestFilesThatCannotBeRead(t *testing.T) {
 	if err := good.Save(); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(path(good.ID)); !strings.HasPrefix(string(b), `{"version":1,`) {
+	if b, _ := os.ReadFile(path(good.ID)); !strings.HasPrefix(string(b), fmt.Sprintf(`{"version":%d,`, version)) {
 		t.Errorf("%s", b)
 	}
 	put := func(name, text string) {

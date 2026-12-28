@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"bytes"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"maps"
@@ -352,12 +353,7 @@ func TestPutOnAFullDisk(t *testing.T) {
 	// Random, so git can't make it small. Enough for git to store it once,
 	// and not enough for the file as well.
 	big := make([]byte, 4<<20)
-	f, err := os.Open("/dev/urandom")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = f.Read(big)
-	f.Close()
+	_, _ = rand.Read(big)
 	put(t, tr.Path, "a.bin", string(big))
 	put(t, tr.Path, "thesis.txt", "one\n2\n3\n4\n5\n")
 	put(t, tr.Path, "b.txt", "B\n")
