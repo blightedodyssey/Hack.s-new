@@ -166,6 +166,7 @@ func Start(o Options) (*Tile, error) {
 		}
 	}
 	noPictures(t.emu.Emulator)
+	shortRepeats(t.emu.Emulator)
 	t.emu.SetCallbacks(cvt.Callbacks{
 		Bell:        func() { t.bell.Store(true) },
 		Title:       func(s string) { t.setTitle(s) },
@@ -195,6 +196,18 @@ func noPictures(e *cvt.Emulator) {
 	e.RegisterApcHandler(func(b []byte) bool { return len(b) > 0 && b[0] == 'G' }) // kitty
 	e.RegisterDcsHandler(ansi.Command(0, 0, 'q'), func(ansi.Params, []byte) bool { return true })
 	e.RegisterCsiHandler(ansi.Command('?', 0, 'S'), func(ansi.Params) bool { return true })
+}
+
+// Eight bytes can ask for the last character 65535 times. The window waits for
+// the screen meanwhile, so a few of those would stop it for seconds. What is
+// more than a screen full only scrolls by.
+func shortRepeats(e *cvt.Emulator) {
+	e.RegisterCsiHandler('b', func(p ansi.Params) bool {
+		if full := e.Width() * e.Height(); len(p) > 0 && p[0].Param(1) > full {
+			p[0] = ansi.Param(full)
+		}
+		return false // the library does the rest
+	})
 }
 
 // The answer to "what are you" with and without sixel pictures (4). It is
