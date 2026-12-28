@@ -1313,6 +1313,30 @@ func TestSaveAndOpenAgain(t *testing.T) {
 	}
 }
 
+// A conversation or a copy that does not come back is not left out silently.
+func TestWhatIsNotOpenedAgainIsSaid(t *testing.T) {
+	b := window(t, 200, 50, 2)
+	b.sess.Dir = b.dir
+	b.sess.Tiles = []session.Tile{{Provider: "claude", ID: "talk:1"}, {Provider: "goose", Tree: &worktree.Tree{Path: "/home/me/private"}}}
+	if err := b.sess.Save(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := session.Load(b.sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(Options{Dir: s.Dir, Agents: b.opt.Agents, Config: b.cfg, Theme: b.theme, Session: s})
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := strings.Join(a.opt.Notices, " ")
+	for _, want := range []string{"Claude: The agent may not remember", `"talk:1"`, "goose: The copy /home/me/private is not used"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("no %q in: %s", want, said)
+		}
+	}
+}
+
 // Without copies, only the first agent starts by itself, and only when that is
 // how the project is. When copying failed, none does.
 func TestNoCopies(t *testing.T) {

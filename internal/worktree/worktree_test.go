@@ -362,6 +362,56 @@ func TestMoved(t *testing.T) {
 	}
 }
 
+// The person has another name on a new computer. The copies came along with the
+// home folder, but a session and git still have the old place.
+func TestRenamedHome(t *testing.T) {
+	t.Parallel()
+	was, now := filepath.Join(t.TempDir(), "old"), filepath.Join(t.TempDir(), "new")
+	root, data := filepath.Join(was, "app"), filepath.Join(was, "data")
+	if err := errors.Join(os.Mkdir(was, 0o755), os.Rename(project(t), root)); err != nil {
+		t.Fatal(err)
+	}
+	base, err := Start(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var trees []Tree
+	for _, name := range []string{"claude", "chatgpt"} {
+		tr, err := Create(root, base, data, session, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(t, tr.Path, name+".txt", "x\n")
+		trees = append(trees, tr)
+	}
+	cutOff(t, trees[1].Path, trees[0], 1)
+	if err := os.Rename(was, now); err != nil {
+		t.Fatal(err)
+	}
+	root, data = filepath.Join(now, "app"), filepath.Join(now, "data")
+	for i, tr := range trees {
+		if tr, err = tr.In(data); err == nil {
+			tr, err = tr.Moved(root)
+		}
+		if err != nil || !strings.HasPrefix(tr.Path, data+"/worktrees/") {
+			t.Fatalf("%+v, %v", tr, err)
+		}
+		trees[i] = tr
+	}
+	if c := changes(t, trees[0]); list(c.Files) != "A claude.txt" {
+		t.Errorf("%v", c.Files)
+	}
+	if l := trees[1].Loss(); l.Err == nil || !strings.Contains(l.Err.Error(), "was cut off") {
+		t.Errorf("%v", l)
+	}
+	if out := run(t, root, "worktree", "list"); strings.Contains(out, was) || strings.Contains(out, "prunable") || strings.Count(out, "\n") != 3 {
+		t.Errorf("git looks in the old place:\n%s", out)
+	}
+	if got := Strays(data, "*", trees); len(got) != 0 {
+		t.Errorf("%+v", got)
+	}
+}
+
 // The copies took too much room, so the person moved them to another disk and
 // left a link. Then one place has two names, and git knows the other one.
 func TestCopiesBehindALink(t *testing.T) {
@@ -386,7 +436,10 @@ func TestCopiesBehindALink(t *testing.T) {
 			if got := Strays(data, "*", []Tree{tr}); len(got) != 0 {
 				t.Errorf("%s, a copy of a session counts as nobody's: %+v", when, got)
 			}
-			if err := tr.Known(); err != nil || !tr.Below(data) || list(changes(t, tr).Files) != "A x.txt" {
+			if at, err := tr.In(data); err != nil || at != tr {
+				t.Errorf("%s: %+v, %v", when, at, err)
+			}
+			if err := tr.Known(); err != nil || list(changes(t, tr).Files) != "A x.txt" {
 				t.Errorf("%s: %v, %v", when, err, tr.Loss())
 			}
 		}

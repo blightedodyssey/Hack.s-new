@@ -150,12 +150,24 @@ func (t Tree) InPlaceOf(old Tree) Tree {
 
 var commitID = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
-// Below reports whether this can be a copy that harness made in its data
-// folder. What a session file says decides where an agent works, and git gets
-// the commits as arguments, so they must not look like options.
-func (t Tree) Below(data string) bool {
-	return t.made() && real(t.top()) == real(filepath.Join(data, "worktrees")) &&
-		commitID.MatchString(t.Base) && (t.First == "" || commitID.MatchString(t.First))
+// In returns the copy in harness's data folder, or why it can't be one that
+// harness made there. What a session file says decides where an agent works, and
+// git gets the commits as arguments, so they must not look like options. When
+// the data folder has another place than before, for example because the home
+// folder was renamed, the copy is in the new one.
+func (t Tree) In(data string) (Tree, error) {
+	if !t.made() || !commitID.MatchString(t.Base) || t.First != "" && !commitID.MatchString(t.First) {
+		return t, errors.New("harness does not make such copies")
+	}
+	at := filepath.Join(real(data), copyName(t.Path))
+	switch {
+	case samePlace(t.Path, at): // under the name that the agent knows
+	case isDir(t.Path) && !isDir(at):
+		return t, errors.New("it is outside of harness's own folder")
+	default:
+		t.Path = at
+	}
+	return t, nil
 }
 
 // slug names the folder that holds all copies of one project.
@@ -188,6 +200,23 @@ func real(p string) string {
 // can put a link in the place of its copy.
 func samePlace(a, b string) bool {
 	return filepath.Base(a) == filepath.Base(b) && real(filepath.Dir(a)) == real(filepath.Dir(b))
+}
+
+// sameCopy is samePlace for a path that git has stored. That can be the one
+// from before harness's data folder got another place.
+func sameCopy(stored, now string) bool {
+	return samePlace(stored, now) || !isDir(stored) && copyName(stored) != "" && copyName(stored) == copyName(now)
+}
+
+// copyName returns the part of a copy's path that Planned gives it in the data
+// folder, or "" when the path is not such a one.
+func copyName(p string) string {
+	parts := strings.Split(p, "/")
+	n := len(parts)
+	if n < 5 || filepath.Clean(p) != p || !filepath.IsAbs(p) || parts[n-4] != "worktrees" {
+		return ""
+	}
+	return filepath.Join(parts[n-4:]...)
 }
 
 // Create makes a copy of the project for one agent, from a commit that Start

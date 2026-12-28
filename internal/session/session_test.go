@@ -154,6 +154,7 @@ func TestFilesThatCannotBeRead(t *testing.T) {
 }
 
 // Sessions decide with which conversation and in which folder a tool starts.
+// What is left out is said.
 func TestEditedSessions(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	id := strings.Repeat("a1", 20)
@@ -161,23 +162,29 @@ func TestEditedSessions(t *testing.T) {
 	old := good // from before there was a First
 	old.First = ""
 	change := func(f func(tr *worktree.Tree)) worktree.Tree { tr := good; f(&tr); return tr }
-	for name, c := range map[string]struct {
-		tree worktree.Tree
-		want bool
-	}{
-		"as made":        {good, true},
-		"of a first one": {old, true},
-		"another folder": {change(func(tr *worktree.Tree) { tr.Path = "/home/me/private" }), false},
-		"another place":  {change(func(tr *worktree.Tree) { tr.Path = "/tmp" + strings.TrimPrefix(tr.Path, config.DataDir()) }), false},
+	below := func(dir string) worktree.Tree {
+		return change(func(tr *worktree.Tree) { tr.Path = dir + strings.TrimPrefix(tr.Path, config.DataDir()) })
+	}
+	outside := below(t.TempDir())
+	if err := os.MkdirAll(outside.Path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	no := worktree.Tree{}
+	for name, c := range map[string]struct{ tree, want worktree.Tree }{
+		"as made":              {good, good},
+		"of a first one":       {old, old},
+		"another folder":       {change(func(tr *worktree.Tree) { tr.Path = "/home/me/private" }), no},
+		"where the data was":   {below("/home/old/data"), good},
+		"still in that folder": {outside, no},
 		"a way out": {change(func(tr *worktree.Tree) {
 			tr.Path = config.DataDir() + "/worktrees/../../../x/worktrees/app/20261227-120000-abcd/claude"
-		}), false},
-		"another branch":   {change(func(tr *worktree.Tree) { tr.Branch = "main" }), false},
-		"an option":        {change(func(tr *worktree.Tree) { tr.Base = "--output=/home/me/.bashrc" }), false},
-		"an option before": {change(func(tr *worktree.Tree) { tr.First = "--output=/home/me/.bashrc" }), false},
+		}), no},
+		"another branch":   {change(func(tr *worktree.Tree) { tr.Branch = "main" }), no},
+		"an option":        {change(func(tr *worktree.Tree) { tr.Base = "--output=/home/me/.bashrc" }), no},
+		"an option before": {change(func(tr *worktree.Tree) { tr.First = "--output=/home/me/.bashrc" }), no},
 	} {
 		s := New("/home/me/app")
-		s.Tiles = []Tile{{Provider: "claude", ID: "abc", Tree: &c.tree}}
+		s.Tiles = []Tile{{Provider: "claude", Tree: &c.tree}}
 		if err := s.Save(); err != nil {
 			t.Fatal(err)
 		}
@@ -185,8 +192,12 @@ func TestEditedSessions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if tr := got.Tiles[0].Tree; (tr != nil) != c.want || c.want && *tr != c.tree {
+		tr, said := got.Tiles[0].Tree, strings.Join(got.Tiles[0].Dropped, "|")
+		if (tr != nil) != (c.want != no) || tr != nil && *tr != c.want {
 			t.Errorf("%s: %+v", name, tr)
+		}
+		if lost := strings.HasPrefix(said, "The copy "+c.tree.Path+" is not used, because "); lost != (tr == nil) || !got.Worth() {
+			t.Errorf("%s: %q", name, said)
 		}
 	}
 	for talk, want := range map[string]bool{
@@ -198,7 +209,7 @@ func TestEditedSessions(t *testing.T) {
 		if err := s.Save(); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := Load(s.ID); err != nil || (got.Tiles[0].ID == talk) != want || !want && got.Tiles[0].ID != "" || !got.Tiles[0].Used {
+		if got, err := Load(s.ID); err != nil || (got.Tiles[0].ID == talk) != want || !want && got.Tiles[0].ID != "" || !got.Tiles[0].Used || (len(got.Tiles[0].Dropped) == 0) != want {
 			t.Errorf("%q: %+v %v", talk, got, err)
 		}
 	}

@@ -48,7 +48,9 @@ type Session interface {
 	SetModel(model string) error
 	SetMode(m Mode) error
 	// ID is what the tool needs to resume this conversation, or "" while
-	// there is nothing to resume.
+	// there is nothing to resume. It holds only letters, digits, - and _, and
+	// does not begin with -, because the tool can get it as an argument. A
+	// saved session drops any other, see session.Resumable.
 	ID() string
 	Close()
 }

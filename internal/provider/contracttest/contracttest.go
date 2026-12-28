@@ -20,6 +20,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
 	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/session"
 )
 
 const limit = 15 * time.Second
@@ -193,8 +194,11 @@ func (k *talk) prompts() {
 			k.Errorf("%+v", e)
 		}
 	}
-	if k.ID() == "" {
+	switch id := k.ID(); {
+	case id == "":
 		k.Error("there is a conversation, but no ID to open it again")
+	case !session.Resumable(id):
+		k.Errorf("a saved session drops the ID %q", id)
 	}
 	k.Close()
 	k.rest()

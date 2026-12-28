@@ -87,7 +87,7 @@ func newWorldIn(t *testing.T, env ...string) *world {
 	// Two parts of the program that use the same memory at once are a fault,
 	// whether or not it shows on the screen.
 	t.Cleanup(func() {
-		files, _ := filepath.Glob(filepath.Join(home, "race.*"))
+		files, _ := filepath.Glob(filepath.Join(w.home, "race.*"))
 		for _, f := range files {
 			t.Errorf("%s", w.read(f))
 		}

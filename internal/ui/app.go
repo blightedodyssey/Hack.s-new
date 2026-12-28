@@ -135,11 +135,13 @@ func (a *App) restore() {
 		if i < 0 {
 			a.others = append(a.others, t)
 			a.opt.Notices = append(a.opt.Notices, "This session also has a tile for "+textsafe.Line(t.Provider)+", which this version does not know. It is kept, but not shown.")
+			a.dropped(t.Provider, t)
 			continue
 		}
 		p := a.panes[i]
 		p.id, p.used, p.latest = t.ID, t.Used, t.Used && t.ID == ""
 		p.cli = p.Start == nil || t.View == "cli"
+		a.dropped(p.Name, t)
 		if t.Model != "" {
 			p.want, p.model = t.Model, t.Model
 		}
@@ -162,6 +164,13 @@ func (a *App) restore() {
 	}
 	for _, p := range a.panes {
 		a.unqueue(p)
+	}
+}
+
+// dropped says what of a tile could not be put back.
+func (a *App) dropped(name string, t session.Tile) {
+	for _, d := range t.Dropped {
+		a.opt.Notices = append(a.opt.Notices, textsafe.Line(name+": "+d))
 	}
 }
 

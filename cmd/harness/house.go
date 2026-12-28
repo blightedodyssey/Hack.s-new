@@ -79,11 +79,15 @@ func clean(stdin io.Reader, out io.Writer) error {
 		empty := true
 		for _, t := range s.Tiles {
 			empty = empty && t.Empty()
+			about := block(textsafe.Line(fmt.Sprintf("%s, from %s, in %s", t.Provider, s.Updated.Format("2 Jan 15:04"), config.Short(s.Dir))))
+			for _, d := range t.Dropped {
+				found++
+				say(out, "%s\n  %s\n", about, d)
+			}
 			if t.Tree == nil || !t.Tree.Left() {
 				continue
 			}
 			found++
-			about := block(textsafe.Line(fmt.Sprintf("%s, from %s, in %s", t.Provider, s.Updated.Format("2 Jan 15:04"), config.Short(s.Dir))))
 			if t.Tree.Known() != nil {
 				about += block("\n  " + ifMoved(s))
 			}

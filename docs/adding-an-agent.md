@@ -59,7 +59,7 @@ Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name t
 - `Interrupt` stops the turn, its helpers and the commands it began. When the tool has stopped, send `TurnEnded` with `Interrupted`. What an earlier turn left running goes on. Without a turn, `Interrupt` ends that too, and when nothing runs it is no error.
 - `Approve` and `Reply` answer once. For an id that does not wait, or no longer does, return `provider.ErrStale` and send the tool nothing.
 - `SetMode` changes the mode. The tile shows the new one only after `ModeChanged`. If the tool refuses, send it with the mode that still holds and the reason in `Refused`. `SetModel` and `ModelChanged` work the same way.
-- `ID` returns what the tool needs to open the conversation again, or "" while there is nothing to open.
+- `ID` returns what the tool needs to open the conversation again, or "" while there is nothing to open. It is saved with the session and can come back to the tool as an argument. So only letters, digits, `-` and `_` are allowed in it, and `-` not at the beginning. If the ids of a tool have other characters, the adapter has to translate them.
 
 ### Rules that tests can't check for you
 

@@ -89,7 +89,7 @@ func (r repo) stageOf(name, dir string) string {
 }
 
 // In reports whether it is about this folder.
-func (c CutOff) In(dir string) bool { return samePlace(c.Dir, dir) }
+func (c CutOff) In(dir string) bool { return sameCopy(c.Dir, dir) }
 
 // running reports whether a keep still holds its folder, see newSwap.
 func (c CutOff) running() bool {

@@ -388,6 +388,9 @@ func gone(s *session.Session, why string) error {
 		if t.Tree != nil && t.Tree.Exists() {
 			text += fmt.Sprintf("\nThe copy of %s is still here: %s", t.Provider, config.Short(t.Tree.Path))
 		}
+		for _, d := range t.Dropped {
+			text += "\n" + t.Provider + ": " + d
+		}
 	}
 	return errors.New(text)
 }

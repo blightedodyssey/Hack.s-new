@@ -300,12 +300,8 @@ func (t Tree) Remove(shown Loss) error {
 // made reports whether the names are those that Planned gives. A damaged
 // session file must not lead to deleting anything else.
 func (t Tree) made() bool {
-	parts := strings.Split(t.Path, "/")
-	n := len(parts)
-	if n < 5 || filepath.Clean(t.Path) != t.Path || !filepath.IsAbs(t.Path) || parts[n-4] != "worktrees" {
-		return false
-	}
-	return slices.ContainsFunc(prefixes, func(p string) bool { return t.Branch == p+"/"+parts[n-2]+"/"+parts[n-1] })
+	session, name := filepath.Split(copyName(t.Path))
+	return name != "" && slices.ContainsFunc(prefixes, func(p string) bool { return t.Branch == p+"/"+filepath.Base(session)+"/"+name })
 }
 
 // discard deletes the copy without another question.

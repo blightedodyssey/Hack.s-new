@@ -42,7 +42,7 @@ harness setup
 | `harness` | Open the tiles in this folder. In a git project each agent gets its own copy |
 | `harness claude` | Open one agent. It works **directly in the folder**, without a copy |
 | `harness resume` | Open the last session of this folder again |
-| `harness resume ID FOLDER` | The same after you moved the project |
+| `harness resume ID FOLDER` | The same after you moved the project or renamed your home folder |
 | `harness sessions` | List saved sessions, and which are open |
 | `harness login`, `logout`, `status` | Sign in and out with the official tools, and see where you stand |
 | `harness skills` | List the skills all agents share. `skills starter` adds three to begin with, `skills add FOLDER` and `skills remove NAME` do the rest |
@@ -69,6 +69,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 - **Pushing such a branch publishes your files as they were when the copy was made**, also new ones that you never committed. A push of your own branch doesn't send them. `git push --all`, `git push --mirror` and a push that an agent makes from its copy do.
 - If the computer stops in the middle of putting changes into your folder, your files as they were are still in git. harness says so the next time and names the command that brings them back: `git restore --source=<name> --worktree -- .`, where `git for-each-ref refs/harness/before-keep` shows the name. New files that were already added stay. `harness clean` deletes the old files when you don't need them any more.
 - If the folder of a copy was deleted, git still has what the agent committed or staged. `harness resume` makes the copy again with that.
+- If your home folder has a new name, the copies have one too. Claude Code looks for a conversation by the name of the folder it was in, so it may not find the old one there.
 
 **The tools' own CLIs**
 

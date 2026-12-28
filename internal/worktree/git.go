@@ -248,14 +248,23 @@ var ErrUnknown = errors.New("git does not know this copy any more")
 // is the agent's version of it.
 func (r repo) copyAt(dir string) (repo, error) {
 	for _, own := range r.others() {
-		if samePlace(linked(own), dir) {
-			// Asked from the project, because the folder of the copy can be gone.
-			c, err := repo{dir: r.dir, gitDir: own, common: r.common, copy: true}.with("GIT_DIR=" + own).without(hooks + "|" + filters)
-			c.dir = dir
-			// Projects from Windows have this off. Then git does not see it when
-			// an agent makes a file a program.
-			return c.set("core.fileMode", "true").with("GIT_WORK_TREE=" + dir), err
+		at := linked(own)
+		if !sameCopy(at, dir) {
+			continue
 		}
+		if !samePlace(at, dir) {
+			// The data folder has another place. After a while git forgets a copy
+			// that is not where it looks for it.
+			if err := config.WriteFile(filepath.Join(own, "gitdir"), []byte(filepath.Join(dir, ".git")+"\n"), 0o644); err != nil {
+				return repo{}, err
+			}
+		}
+		// Asked from the project, because the folder of the copy can be gone.
+		c, err := repo{dir: r.dir, gitDir: own, common: r.common, copy: true}.with("GIT_DIR=" + own).without(hooks + "|" + filters)
+		c.dir = dir
+		// Projects from Windows have this off. Then git does not see it when
+		// an agent makes a file a program.
+		return c.set("core.fileMode", "true").with("GIT_WORK_TREE=" + dir), err
 	}
 	return repo{}, ErrUnknown
 }

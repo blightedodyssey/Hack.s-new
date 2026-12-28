@@ -198,6 +198,40 @@ func TestDataFolderBehindALink(t *testing.T) {
 	}
 }
 
+// The person has another name on a new computer, and brought the home folder
+// along.
+func TestRenamedHome(t *testing.T) {
+	w := newWorld(t).project()
+	s := w.open(200, 50, ".")
+	s.wait("ready", where)
+	s.say("write mine.txt")
+	s.wait("I wrote mine.txt")
+	s.quit()
+	id := strings.Fields(w.command("sessions"))[0]
+	was := w.home
+	w.home = was + "-renamed"
+	if err := os.Rename(was, w.home); err != nil {
+		t.Fatal(err)
+	}
+	for i := range w.env {
+		w.env[i] = strings.ReplaceAll(w.env[i], was, w.home)
+	}
+	w.app, w.log = filepath.Join(w.home, "code", "my-app"), filepath.Join(w.home, "log")
+	w.contains("resume", w.command("resume", id), "harness resume "+id+" <new folder>", "The copy of claude is still here: ~/.local/share/harness/worktrees/")
+	s = w.run(200, 50, "resume", id, w.app)
+	s.wait("Do you trust this folder?")
+	s.Press("2", "enter")
+	s.wait("ready", where, "1 file not in your folder yet")
+	s.leader("k")
+	s.wait("Put 1 file there")
+	s.answer("2")
+	s.wait("Put 1 file into ~/code/my-app")
+	s.leader("q")
+	if out := s.ended(); strings.Contains(out, "made a folder itself") || len(w.copies()) != 0 {
+		t.Errorf("%v is left:\n%s", w.copies(), out)
+	}
+}
+
 // A session that a newer harness saved still has its copies, although this one
 // can't read which they are.
 func TestCleanWithASessionItCannotRead(t *testing.T) {

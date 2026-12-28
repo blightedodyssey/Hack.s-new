@@ -42,12 +42,15 @@ type Tile struct {
 	Tree     *worktree.Tree `json:"tree,omitempty"`
 	Log      []Entry        `json:"log,omitempty"`
 	Waiting  []string       `json:"waiting,omitempty"` // messages that were not sent yet
+
+	// Dropped says what Load has left out and why, for the person.
+	Dropped []string `json:"-"`
 }
 
 // Empty reports whether nothing was said in the tile. What harness itself
 // notes there does not count.
 func (t Tile) Empty() bool {
-	return t.ID == "" && !t.Used && len(t.Waiting) == 0 &&
+	return t.ID == "" && !t.Used && len(t.Waiting) == 0 && len(t.Dropped) == 0 &&
 		!slices.ContainsFunc(t.Log, func(e Entry) bool { return e.Kind != "notice" && e.Kind != "error" })
 }
 
@@ -69,11 +72,13 @@ type Session struct {
 const maxLog = 400
 
 var (
-	okID = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[a-z2-7]{4}$`)
-	// The tools get their conversation id as an argument, so it must not look
-	// like an option.
+	okID   = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[a-z2-7]{4}$`)
 	okTalk = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
 )
+
+// Resumable reports whether a tool can get this conversation id back. It is an
+// argument then, so it must not look like an option.
+func Resumable(id string) bool { return okTalk.MatchString(id) }
 
 // New starts a session for a folder.
 func New(dir string) *Session {
@@ -134,7 +139,8 @@ func (s *Session) Worth() bool {
 var errID = errors.New("that is not a session id")
 
 // Load reads one session. What would start a tool in another way or in another
-// place than harness does is left out: the file can have been edited.
+// place than harness does is left out, because the file can have been edited.
+// Each Tile says what that was.
 func Load(id string) (*Session, error) {
 	if !okID.MatchString(id) {
 		return nil, errID
@@ -158,10 +164,17 @@ func Load(id string) (*Session, error) {
 	s.ID = id
 	for i := range s.Tiles {
 		t := &s.Tiles[i]
-		if !okTalk.MatchString(t.ID) {
+		if t.ID != "" && !Resumable(t.ID) {
+			t.Dropped = append(t.Dropped, fmt.Sprintf("The agent may not remember what was said here, because harness can't give its tool the conversation id %q.", t.ID))
 			t.ID = ""
 		}
-		if t.Tree != nil && !t.Tree.Below(config.DataDir()) {
+		if t.Tree == nil {
+			continue
+		}
+		if at, err := t.Tree.In(config.DataDir()); err == nil {
+			t.Tree = &at
+		} else {
+			t.Dropped = append(t.Dropped, fmt.Sprintf("The copy %s is not used, because %v. Nothing in it was changed.", config.Short(t.Tree.Path), err))
 			t.Tree = nil
 		}
 	}
