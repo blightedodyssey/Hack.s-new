@@ -33,7 +33,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 ## Rules to keep
 
 1. **Never type into a tool's own CLI.** Only `ui` hands keys, pastes and mouse events to `term`, and only ones that came from the person's terminal. `internal/term/guard_test.go` lists every place in the program that can do this, and fails when there is a new one, until a person has looked at it. The tests of `internal/term` and `cmd/potluck` compare the bytes that arrive, also after a tile was closed.
-2. **Never touch tokens.** Sign-in is a command of the official tool, run in the person's terminal. Nothing opens the tools' own config or credential files. The one exception is Antigravity's file for MCP servers, because Antigravity takes them nowhere else. It holds no sign-in to Antigravity. Potluck changes it only after showing the change and a yes, and takes out only what it put there.
+2. **Never touch tokens.** Sign-in is a command of the official tool, run in the person's terminal. Nothing opens the tools' own config or credential files. The one exception is Antigravity's own file for MCP servers, because its CLI takes them only from files. The other place, `.agents/mcp_config.json`, is in the person's project, and Potluck writes nothing there. The file in Antigravity's settings holds no sign-in. Potluck changes it only after showing the change and a yes, and takes out only what it put there.
 3. **Show what would run.** An approval shows the whole command or change, with hidden characters made visible (`textsafe.Reveal`). A yes needs Enter and only counts when all of it was on screen. An answer to a question only counts when the question was, and the number of a choice only when that choice was: `internal/answer` decides that, without knowing about the window. Anything an adapter does not understand is shown as it came, or refused, never approved.
 4. **Text from an agent is hostile.** It goes through `textsafe.Clean` before it is drawn, and through `Reveal` when it is something to approve or a step the agent takes. What the person writes is kept as it is, without control characters, and goes through `Typed` to be drawn. What is printed without a window goes through `say` in `cmd/potluck`, which cleans it. That holds for names of files and folders too.
 5. **Say the mode every time.** The defaults of the tools change. Both tools have started to approve things by themselves in some versions.
@@ -43,9 +43,9 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 
 ## The window
 
-- One goroutine owns all state in `ui` (Bubble Tea's). Starting and ending tools, git, and everything said to a tool run in commands and report back with a message. Sessions are saved in the background, less often the longer that takes.
+- One goroutine owns all state in `ui` (Bubble Tea's). Starting a tool for the built-in view, ending any tool, git, and everything said to a tool run in commands and report back with a message. A tool's own CLI is started right there. Sessions are saved in the background, less often the longer that takes.
 - What uses git goes through `errands`. Quitting waits for those, because git leaves files behind when it is stopped.
-- Small files are read right there: the trusted folders, the list of shared MCP servers, and the saved sessions and project folders for "Which project?".
+- Small files are read right there: the trusted folders and the list of shared MCP servers. The saved sessions and project folders for "Which project?" are looked for in a command, because there can be many.
 - An agent never starts in the person's folder by Enter alone. `hold` keeps it back, and asks in a box.
 - `giving` is a message whose files are still being put into the agent's copy. A stop that comes first wins, and the message goes back to the prompt.
 - Every start of a tool raises `pane.gen`. Messages carry it, so whatever a stopped tool still says is ignored.
