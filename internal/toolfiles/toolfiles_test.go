@@ -238,6 +238,8 @@ func TestASkillThatChanged(t *testing.T) {
 			[]string{"rm app/now", "ln bad app/now", "rm app/now", "ln good app/now"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
 		"another folder for a moment, in the top folder": {map[string]string{"app/.claude/skills/a": "-> ../../x", "app/x/SKILL.md": now, "app/y/SKILL.md": old},
 			[]string{"mv app/x app/z", "mv app/y app/x", "mv app/x app/y", "mv app/z app/x"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
+		"another folder for a moment, beside the skills": {map[string]string{"app/.claude/skills/a": "-> ../x", "app/.claude/x/SKILL.md": now, "app/.claude/y/SKILL.md": old},
+			[]string{"mv app/.claude/x app/.claude/z", "mv app/.claude/y app/.claude/x", "mv app/.claude/x app/.claude/y", "mv app/.claude/z app/.claude/x"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
 		"another file for a moment, in the top folder": {map[string]string{"app/.claude/skills/a/SKILL.md": "-> ../../../now", "app/now": "-> good.md", "app/good.md": now, "app/bad.md": old},
 			[]string{"rm app/now", "ln bad.md app/now", "rm app/now", "ln good.md app/now"}, []string{`".claude/skills/a/SKILL.md"` + text, some}},
 		"all of it from somewhere else for a moment": {map[string]string{"app/.claude": "-> lib/now", "app/lib/now": "-> good", "app/lib/good/skills/a/SKILL.md": now, "app/lib/bad/skills/a/SKILL.md": old},
