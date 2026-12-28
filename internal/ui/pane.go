@@ -656,7 +656,9 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 		a.unqueue(p) // the turn was over before the stop arrived
 	}
 	a.save()
-	p.over = a.howEnded(p, e)
+	if p.over = ""; !e.Interrupted {
+		p.over = a.howEnded(p, e.Err != "")
+	}
 	if p.state != ready {
 		return a.count(p)
 	}
@@ -862,7 +864,7 @@ func (a *App) onTile(m tileMsg) tea.Cmd {
 	}
 	if p.tile.Exited() {
 		code := p.tile.ExitCode()
-		p.state, p.report = ended, term.Status{}
+		p.state, p.report, p.bell = ended, term.Status{}, false
 		a.tell(p, true, "has stopped", "Its tool has ended")
 		if code != 0 {
 			p.why = "It ended with code " + strconv.Itoa(code) + "."

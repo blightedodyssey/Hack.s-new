@@ -39,6 +39,8 @@ type puppet struct {
 	did    []string
 	refuse error
 	id     string
+
+	closing func() // what else happens when it is ended
 }
 
 func (s *puppet) note(format string, a ...any) error {
@@ -67,7 +69,12 @@ func (s *puppet) Reply(id string, a map[string][]string) error { return s.note("
 func (s *puppet) SetModel(m string) error                      { return s.note("model %s", m) }
 func (s *puppet) SetMode(m provider.Mode) error                { return s.note("mode %s", m) }
 func (s *puppet) ID() string                                   { return s.id }
-func (s *puppet) Close()                                       { _ = s.note("close") }
+func (s *puppet) Close() {
+	_ = s.note("close")
+	if s.closing != nil {
+		s.closing()
+	}
+}
 
 type bench struct {
 	*testing.T

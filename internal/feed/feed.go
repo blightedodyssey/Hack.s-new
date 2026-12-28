@@ -104,7 +104,10 @@ func folder() (string, error) {
 	}
 	d = filepath.Join(d, "aether")
 	for _, dir := range []string{d, filepath.Join(d, "sources")} {
-		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		switch err := os.Mkdir(dir, 0o700); {
+		case errors.Is(err, fs.ErrNotExist):
+			return "", ErrNowhere // the variable is from a desktop that has gone
+		case err != nil && !errors.Is(err, fs.ErrExist):
 			return "", err
 		}
 		fi, err := os.Lstat(dir)
@@ -118,20 +121,19 @@ func folder() (string, error) {
 	return filepath.Join(d, "sources"), nil
 }
 
-// Open makes the socket of a window. The id is that of its session, which no
-// other window has at the same time.
+// Open makes the socket of a window. The id is that of its session.
 func Open(id string) (*Feed, error) {
 	dir, err := folder()
 	if err != nil {
 		return nil, err
 	}
 	sweep(dir)
-	f := &Feed{path: filepath.Join(dir, brand.Name+"-"+id+".sock"), changed: make(chan struct{}), open: map[net.Conn]bool{}}
+	// No other window ever has the same name, also not a later one with this
+	// session. So sweep in another window can't mistake it for a dead one.
+	name := fmt.Sprintf("%s-%s-%d", brand.Name, id, os.Getpid())
+	f := &Feed{path: filepath.Join(dir, name+".sock"), changed: make(chan struct{}), open: map[net.Conn]bool{}}
 	// It gets its name only when it answers, so nobody finds one that doesn't.
-	early := filepath.Join(dir, "."+brand.Name+"-"+id)
-	if err := os.Remove(early); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
+	early := filepath.Join(dir, "."+name)
 	if f.socket, err = net.ListenUnix("unix", &net.UnixAddr{Name: early, Net: "unix"}); err != nil {
 		return nil, err
 	}
@@ -265,6 +267,7 @@ func (f *Feed) serve(c net.Conn) {
 		case "get_snapshot":
 			now, _ := f.now()
 			err = write(c, now)
+			time.Sleep(breath)
 		case "watch":
 			f.watch(c, r)
 			return

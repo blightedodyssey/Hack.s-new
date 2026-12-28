@@ -120,16 +120,20 @@ func TestBarShowsTheTiles(t *testing.T) {
 		want string
 	}{
 		{func() { p.state = starting }, " idle It is starting"},
-		{func() { p.state = signedOut }, " idle Signed out"},
+		{func() { p.state = signedOut }, " blocked It needs you to sign in"},
 		{func() { p.state = ended }, " idle It has stopped"},
 		{func() { p.state = held }, " blocked It waits for you"},
 		{func() { p.state, p.cli = ready, true }, " unknown Its own CLI does not say what it does"},
 		{func() { p.bell = true }, " blocked It waits for you"},
 		{func() { p.bell, p.report = false, term.Status{State: term.Working} }, " working"},
 		{func() { p.report = term.Status{State: term.Blocked, Kind: "permission"} }, " blocked It asks for permission"}, // but no approval
-		{func() { p.report = term.Status{State: term.Done} }, " done Its turn is over"},
-		{func() { p.report = term.Status{State: term.Failed} }, " done There was an error"},
-		{func() { p.report = term.Status{State: term.Idle} }, " idle"},
+		{func() { b.reported(p, term.Status{State: term.Done}) }, " done Its turn is over"},
+		{func() { b.reported(p, term.Status{State: term.Failed}) }, " done There was an error"},
+		// What comes later has nothing to do with it.
+		{func() { p.limits = []provider.Window{{Name: "5-hour", Used: 1, Resets: b.time.Add(time.Hour)}} }, " done There was an error"},
+		{func() { p.behind = make([]provider.Task, 2) }, " done There was an error, 2 tasks still running in the background"},
+		{func() { b.reported(p, term.Status{State: term.Idle}) }, " idle 2 tasks still running in the background"},
+		{func() { p.behind = nil }, " idle"},
 	} {
 		x.do()
 		b.do(nil)
@@ -137,10 +141,42 @@ func TestBarShowsTheTiles(t *testing.T) {
 			t.Fatalf("got %q, want %q", got, other+x.want)
 		}
 	}
+	// A tool that rang and then ended waits for nobody any more.
+	b.ownCLI(1, `printf '\a'`)
+	b.setFocus(true, 0)
+	b.onTile(tileMsg{p: p, gen: p.gen})
+	b.do(nil)
+	if _, got, _ := strings.Cut(now(), "\n"); got != other+" blocked It waits for you" {
+		t.Fatal(got)
+	}
+	p.tile.Close(0)
+	b.onTile(tileMsg{p: p, gen: p.gen})
+	b.do(nil)
+	if _, got, _ := strings.Cut(now(), "\n"); got != other+" idle It has stopped" {
+		t.Fatal(got)
+	}
+
 	p.state = missing
 	b.do(nil)
 	if got := now(); strings.Contains(got, "\n") {
 		t.Fatal("there is a card for an agent that is not installed:\n" + got)
+	}
+}
+
+// The socket goes before anything else does.
+func TestBarHearsOfTheEnd(t *testing.T) {
+	b := window(t, 160, 40, 2)
+	barOf(b)
+	dir := filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "aether", "sources")
+	agent := b.agent(0)
+	agent.closing = func() {
+		if left, err := os.ReadDir(dir); err != nil || len(left) > 0 {
+			t.Error("an agent is ended while the bar still shows it:", left, err)
+		}
+	}
+	b.Close()
+	if !strings.Contains(agent.told(), "close") {
+		t.Fatal("the agent was never ended")
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/blightedodyssey/hack.s/internal/feed"
-	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/term"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
@@ -53,12 +52,10 @@ func (a *App) offer() {
 	b.feed.Show(cards)
 }
 
-// howEnded says how a turn ended, or "" when the person stopped it.
-func (a *App) howEnded(p *pane, e provider.TurnEnded) string {
-	switch {
-	case e.Interrupted:
-		return ""
-	case e.Err != "":
+// howEnded says how a turn has ended. It is asked only then, because a limit
+// that is used up later has nothing to do with it.
+func (a *App) howEnded(p *pane, failed bool) string {
+	if failed {
 		return a.whyFailed(p)
 	}
 	return "Its turn is over"
@@ -90,26 +87,22 @@ func (a *App) doing(p *pane) (state, why string, approval bool) {
 	case starting, waiting:
 		return feed.Idle, "It is starting", false
 	case signedOut:
-		return feed.Idle, "Signed out", false
+		return feed.Blocked, whyBlocked("auth"), false
 	case ended:
 		return feed.Idle, "It has stopped", false
 	}
-	switch p.report.State {
-	case term.Failed:
-		return feed.Done, a.whyFailed(p), false
-	case term.Done:
-		return feed.Done, "Its turn is over", false
-	case "":
-		if p.cli {
-			return feed.Unknown, "Its own CLI does not say what it does", false
-		}
+	if p.cli && p.report.State == "" {
+		return feed.Unknown, "Its own CLI does not say what it does", false
 	}
 	state, why = feed.Idle, p.over
 	if why != "" {
 		state = feed.Done
 	}
 	if n := len(p.behind); n > 0 {
-		why = plural(n, "task") + " still running in the background"
+		if why != "" {
+			why += ", "
+		}
+		why += plural(n, "task") + " still running in the background"
 	}
 	return state, why, false
 }

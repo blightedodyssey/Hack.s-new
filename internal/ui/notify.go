@@ -130,10 +130,12 @@ func (a *App) reported(p *pane, s term.Status) tea.Cmd {
 	if s.State == was.State && s.Kind == was.Kind {
 		return nil
 	}
+	p.over = ""
 	switch s.State {
 	case term.Blocked:
 		a.tell(p, true, "needs you", whyBlocked(s.Kind))
 	case term.Failed, term.Done:
+		p.over = a.howEnded(p, s.State == term.Failed)
 		a.tellEnd(p, s.State == term.Failed)
 		return a.count(p)
 	}

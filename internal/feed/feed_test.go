@@ -216,7 +216,7 @@ func TestSockets(t *testing.T) {
 	dir := place(t)
 	a, b := open(t, "a"), open(t, "b")
 	// What a killed window leaves: a socket that nobody listens on.
-	dead := filepath.Join(dir, filepath.Base(strings.Replace(a.path, "-a.", "-dead.", 1)))
+	dead := filepath.Join(dir, filepath.Base(strings.Replace(a.path, "-a-", "-dead-", 1)))
 	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: dead, Net: "unix"})
 	if err != nil {
 		t.Fatal(err)
@@ -240,15 +240,14 @@ func TestSockets(t *testing.T) {
 			t.Errorf("%s has the rights %v, want %v (%v)", path, fi.Mode(), want, err)
 		}
 	}
-	// The same session, opened again after a crash.
-	again := open(t, "b")
-	r := dial(t, again)
-	r.ask("hello")
-	r.says(ack)
 }
 
 func TestNowhere(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "")
+	if _, err := Open("a"); !errors.Is(err, ErrNowhere) {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(t.TempDir(), "gone"))
 	if _, err := Open("a"); !errors.Is(err, ErrNowhere) {
 		t.Fatal(err)
 	}
