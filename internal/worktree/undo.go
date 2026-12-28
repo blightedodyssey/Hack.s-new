@@ -263,14 +263,15 @@ func (r repo) outAgain(t Tree, ends []string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, d := range left {
-			back := slices.ContainsFunc(since, func(s delta) bool { return s.path == d.path && know.contains(s, d) })
-			if know.err != nil {
-				return nil, know.err
-			}
-			if !back {
-				return r.only(ends, []string{t.First})
-			}
+		back := make([]bool, len(left))
+		err = know.all(len(left), func(i int) {
+			back[i] = slices.ContainsFunc(since, func(s delta) bool { return s.path == left[i].path && know.contains(s, left[i]) })
+		})
+		if err != nil {
+			return nil, err
+		}
+		if slices.Contains(back, false) {
+			return r.only(ends, []string{t.First})
 		}
 	}
 	return nil, nil

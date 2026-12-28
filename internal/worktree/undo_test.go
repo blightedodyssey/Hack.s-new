@@ -851,3 +851,61 @@ func TestUndoKilledInTheMiddle(t *testing.T) {
 		})
 	}
 }
+
+// A formatter goes over many files, and another agent has them with lines of its
+// own. A git for each of them would take minutes. So many files need as many as a
+// few do.
+func TestUndoManyFiles(t *testing.T) {
+	few, many := gitCalls(t, 5), gitCalls(t, 300)
+	for i, what := range []string{"a keep", "an undo", "a hand-over"} {
+		if few[i] == 0 || many[i] > few[i]+10 {
+			t.Errorf("%s started git %d times with 5 files, and %d times with 300", what, few[i], many[i])
+		}
+	}
+}
+
+// gitCalls counts how often git starts for a keep, an undo and a hand-over of n
+// files.
+func gitCalls(t *testing.T, n int) (calls []int) {
+	name := func(i int) string { return fmt.Sprintf("src/%04d", i) }
+	var all []string
+	for i := range n {
+		all = append(all, name(i), "1\n2\n3\n4\n5\n6\n")
+	}
+	root := project(t, all...)
+	a, b := create(t, root, "a"), create(t, root, "b")
+	for i := range n {
+		put(t, a.Path, name(i), fmt.Sprintf("1\na%d\n3\n4\n5\n6\n", i))
+	}
+	give(t, b, a)
+	for i := range n {
+		put(t, b.Path, name(i), fmt.Sprintf("1\na%d\n3\n4\n5\nb%d\n", i, i))
+	}
+	workOf(t, b)
+
+	trace := filepath.Join(t.TempDir(), "trace")
+	count := func(do func()) {
+		t.Helper()
+		_ = os.Remove(trace)
+		t.Setenv("GIT_TRACE", trace)
+		at := time.Now()
+		do()
+		took := time.Since(at)
+		t.Setenv("GIT_TRACE", "0")
+		out, _ := os.ReadFile(trace)
+		calls = append(calls, strings.Count(string(out), "trace: built-in: git "))
+		t.Logf("%d files: git started %d times in %v", n, calls[len(calls)-1], took.Round(time.Millisecond))
+	}
+	count(func() { a = keep(t, a) })
+	if c := changes(t, b); len(c.Files) != n || strings.Contains(string(c.Patch), "+a") {
+		t.Errorf("after the keep %d files of b are new, with\n%.300s", len(c.Files), c.Patch)
+	}
+	count(func() { a = undoOf(t, a, b)[0] })
+	for _, tr := range []Tree{a, b} {
+		if c := changes(t, tr); len(c.Files) != n || strings.Count(string(c.Patch), "\n+a") != n {
+			t.Errorf("after the undo %d files of %s are new, with\n%.300s", len(c.Files), tr.Branch, c.Patch)
+		}
+	}
+	count(func() { give(t, a, b) })
+	return calls
+}
