@@ -619,6 +619,21 @@ func TestStillRuns(t *testing.T) {
 	b.hides("till run")
 }
 
+// A stop can come when the turn is just over, and then the tool doesn't call it
+// interrupted. What waits must not be sent after a stop in either case.
+func TestStopHoldsBackWhatWaits(t *testing.T) {
+	for _, interrupted := range []bool{true, false} {
+		b := window(t, 130, 44, 1)
+		b.event(0, provider.TurnStarted{})
+		b.write("later")
+		b.keys("enter", "esc")
+		b.event(0, provider.TurnEnded{Interrupted: interrupted})
+		if got := b.agent(0).told(); got != "interrupt" || b.edit.String() != "later" {
+			t.Errorf("interrupted %v: told %q, and the prompt holds %q", interrupted, got, b.edit.String())
+		}
+	}
+}
+
 // Some choices only count once the tool has started again. That happens when
 // the turn is over, with the same conversation, and the reason is said.
 func TestStartsAgainForATool(t *testing.T) {
@@ -1147,6 +1162,127 @@ func TestOptionsMustBeSeen(t *testing.T) {
 	b.keys("enter")
 	if got := b.agent(0).told(); got != "" {
 		t.Errorf("told %q, although nothing is on the screen", got)
+	}
+}
+
+// An answer in own words needs the question on the screen, also when that is so
+// long that it scrolls with the choices.
+func TestTheQuestionMustBeSeen(t *testing.T) {
+	ask := func(b *bench, text string) {
+		b.event(0, provider.Question{ID: "7", Items: []provider.QuestionItem{{ID: "a", Text: text, Options: []provider.Option{{Label: "Yes"}, {Label: "No"}}}}})
+		b.later(time.Second)
+		b.write("go ahead")
+		b.keys("enter")
+	}
+	b := window(t, 60, 38, 3)
+	b.share[0] = 0.4 // only one row of the tile is left for the log
+	ask(b, "Delete the database?")
+	b.hides("Delete the database?")
+	b.shows("Zoom this tile or enlarge the window to answer")
+	if got := b.agent(0).told(); got != "" {
+		t.Errorf("told %q, although the question is not on the screen", got)
+	}
+	b.keys("ctrl+]", "z")
+	b.shows("Delete the database?", "Enter answers")
+	b.keys("enter")
+	if got := b.agent(0).told(); got != "reply 7 map[a:[go ahead]]" {
+		t.Errorf("told %q", got)
+	}
+
+	b = window(t, 60, 24, 1)
+	ask(b, strings.Repeat("one more word ", 80)+"the end?")
+	b.shows("PgDn shows the rest of the question", "See all of the question first (PgDn), then press Enter.")
+	for range 20 {
+		if got := b.agent(0).told(); got != "" {
+			t.Fatalf("told %q", got)
+		}
+		b.do(tea.KeyPressMsg{Code: tea.KeyPgDown})
+	}
+	b.keys("enter")
+	if got := b.agent(0).told(); got != "reply 7 map[a:[go ahead]]" {
+		t.Errorf("told %q", got)
+	}
+}
+
+// What comes back into the prompt by itself was a message, and is no answer to
+// a question that is open meanwhile.
+func TestAWaitingMessageIsNoAnswer(t *testing.T) {
+	b := window(t, 120, 40, 1)
+	b.event(0, provider.TurnStarted{})
+	b.write("yes")
+	b.keys("enter")
+	b.event(0, approval("7", "rm -rf build")) // from a helper, which goes on
+	b.later(time.Second)
+	b.event(0, provider.TurnEnded{Err: "API Error"})
+	b.keys("enter")
+	if got := b.agent(0).told(); got != "" {
+		t.Errorf("told %q", got)
+	}
+	b.shows("The waiting message was not sent. Press Up in the prompt to get it back.")
+	b.keys("up")
+	if got := b.edit.String(); got != "yes" {
+		t.Errorf("Up brings %q", got)
+	}
+}
+
+// In a window without room for a tile, nobody sees what a key would do.
+func TestNothingHappensUnseen(t *testing.T) {
+	b := window(t, 160, 40, 2)
+	sent := b.ownCLI(0, `printf '\033[?1002h\033[?1006h'`)
+	b.open(&dialog{title: "Which?", items: []choice{{label: "One"}, {label: "Two"}}})
+	b.shows("Two")
+	row := b.dialog.rows[1].r
+	b.do(tea.WindowSizeMsg{Width: 60, Height: 10})
+	b.shows("Make this window larger. Until then, keys, pastes and", "clicks do nothing, but Ctrl+C twice quits.")
+	all := func() {
+		b.do(tea.PasteMsg{Content: "x"})
+		b.write("y")
+		b.keys("enter")
+		b.click(row.X, row.Y)
+	}
+	all()
+	if b.dialog == nil {
+		t.Error("a box that nobody can see was answered")
+	}
+	b.dialog = nil
+	all()
+	b.setFocus(true, 1)
+	all()
+	if got := b.agent(1).told(); got != "" || !b.edit.Empty() {
+		t.Errorf("told %q, and the prompt holds %q", got, b.edit.String())
+	}
+	b.do(tea.WindowSizeMsg{Width: 160, Height: 40})
+	b.setFocus(true, 0)
+	b.write("z")
+	b.waitFor("z", sent)
+	if got := sent(); got != "z" {
+		t.Errorf("the tool was sent %q", got)
+	}
+}
+
+// Ctrl+C quits there too, and does nothing else: the tool does not get it, no
+// agent is stopped and the prompt stays.
+func TestQuitInASmallWindow(t *testing.T) {
+	for i, name := range []string{"its own CLI", "a working agent"} {
+		b := window(t, 160, 40, 2)
+		sent := b.ownCLI(0, "")
+		b.event(1, provider.TurnStarted{})
+		b.setFocus(true, 1)
+		b.write("a draft")
+		b.setFocus(true, i)
+		b.do(tea.WindowSizeMsg{Width: 60, Height: 10})
+		b.keys("ctrl+c")
+		b.shows("Press Ctrl+C again to quit.", "ChatGPT is still working.")
+		if cmd := b.update(press("ctrl+c")); cmd == nil || cmd() != (tea.QuitMsg{}) {
+			t.Errorf("%s: it does not quit", name)
+		}
+		b.do(tea.WindowSizeMsg{Width: 160, Height: 40})
+		b.setFocus(true, 0)
+		b.write("z")
+		b.waitFor("z", sent)
+		if sent() != "z" || b.agent(1).told() != "" || b.edit.String() != "a draft" {
+			t.Errorf("%s: sent %q, told %q, prompt %q", name, sent(), b.agent(1).told(), b.edit.String())
+		}
 	}
 }
 
@@ -2284,6 +2420,99 @@ func TestLateStarts(t *testing.T) {
 	}
 }
 
+// slow is an agent whose tool ends only when it is let go.
+type slow struct {
+	puppet
+	free chan struct{}
+}
+
+func (s *slow) Close() { <-s.free; s.puppet.Close() }
+
+// Whatever is pressed after a restart, no tool starts in the tile, and its copy
+// is not made again, before the last one has ended.
+func TestOneToolAtATime(t *testing.T) {
+	for _, keys := range [][]string{{"r"}, {"v"}, {"u", "2", "enter"}} {
+		b := copies(t, 160, 45, 1)
+		p, old := b.panes[0], &slow{free: make(chan struct{})}
+		p.sess, p.command = old, "/nowhere/tool"
+		start := p.tree.Base
+		b.put(b.dir, "text", "4\n")
+		b.App.Update(press("ctrl+]"))
+		_, first := b.App.Update(press("r"))
+		var then tea.Cmd
+		for _, k := range append([]string{"ctrl+]"}, keys...) {
+			b.run(then) // what the last key is for has to wait, all before it not
+			b.later(time.Second)
+			_, then = b.App.Update(press(k))
+			b.View()
+		}
+		errands := func() int { b.errands.mu.Lock(); defer b.errands.mu.Unlock(); return b.errands.last }
+		before, done := errands(), make(chan struct{})
+		go func() { b.run(then); close(done) }()
+		select {
+		case <-done:
+			t.Errorf("%v: it did not wait for the last tool", keys)
+		case <-time.After(300 * time.Millisecond):
+			if errands() != before { // git takes longer than this
+				t.Errorf("%v: the copy is made again while the last tool still runs", keys)
+			}
+		}
+		close(old.free)
+		<-done
+		b.run(first)
+		if p.state != missing || old.told() != "close" || (p.tree.Base != start) != (keys[0] == "u") {
+			t.Errorf("%v: state %d, told %q", keys, p.state, old.told())
+		}
+	}
+}
+
+// That holds also for a tool that is only being started, which the window has
+// not heard of yet. One whose start has not begun never starts.
+func TestOneToolAtATimeWhileItStarts(t *testing.T) {
+	for _, keys := range [][]string{{"r"}, {"u", "2", "enter"}} {
+		b := copies(t, 160, 45, 1)
+		p := b.panes[0]
+		first, begun, free := &puppet{}, make(chan struct{}), make(chan struct{})
+		p.command = "/bin/sh"
+		p.Start = func(provider.Options) (provider.Session, error) { close(begun); <-free; return first, nil }
+		p.sess = nil
+		starting := b.start(p)
+		heard := make(chan tea.Msg, 1)
+		go func() { heard <- starting() }()
+		<-begun
+		p.command = "/nowhere/tool"
+		b.put(b.dir, "text", "4\n")
+		var then tea.Cmd
+		for _, k := range append([]string{"ctrl+]"}, keys...) {
+			b.run(then)
+			b.later(time.Second)
+			_, then = b.App.Update(press(k))
+			b.View()
+		}
+		start, done := p.tree.Base, make(chan struct{})
+		go func() { b.run(then); close(done) }()
+		select {
+		case <-done:
+			t.Errorf("%v: it did not wait for the tool that starts", keys)
+		case <-time.After(300 * time.Millisecond):
+		}
+		close(free)
+		<-done
+		if first.told() != "close" || p.state != missing || (p.tree.Base != start) != (keys[0] == "u") {
+			t.Errorf("%v: told %q, state %d", keys, first.told(), p.state)
+		}
+		b.do(<-heard)
+	}
+
+	b := window(t, 120, 40, 1)
+	p := b.panes[0]
+	p.command = "/bin/sh"
+	p.Start = func(provider.Options) (provider.Session, error) { t.Error("it starts"); return &puppet{}, nil }
+	starting := b.start(p)
+	b.run(b.App.stop(p))
+	b.run(starting)
+}
+
 // After a restart nothing is sent by itself.
 func TestARestartSendsNothing(t *testing.T) {
 	b := window(t, 120, 40, 1)
@@ -2352,6 +2581,31 @@ func TestStopBeforeTheMessageArrives(t *testing.T) {
 		if got := tool.told(); got != "send go on\ninterrupt" {
 			t.Errorf("%s: then told %q", name, got)
 		}
+	}
+}
+
+// A restart stops a message whose files are still on their way, and what becomes
+// of that changes nothing for the tool that runs now.
+func TestRestartBeforeTheMessageArrives(t *testing.T) {
+	b := window(t, 160, 40, 2)
+	p, old := b.panes[0], b.agent(0)
+	p.gift = &gift{name: "ChatGPT", label: "ChatGPT's work", change: worktree.Change{Files: []string{"M a.go"}, Patch: []byte("+x")}}
+	p.tree = &worktree.Tree{Root: "/nowhere", Path: "/nowhere/copy"}
+	b.putIn = func(string, worktree.Change) error { t.Error("the files were put into the copy"); return nil }
+	b.write("go on")
+	_, sending := b.App.Update(press("enter"))
+	b.App.Update(press("ctrl+]"))
+	b.App.Update(press("r"))
+	now := &puppet{}
+	p.sess, p.state = now, ready
+	b.write("something else")
+	b.keys("enter")
+	b.run(sending)
+	if got := old.told() + now.told(); !strings.HasSuffix(got, "send something else") || strings.Contains(got, "go on") || p.state != working {
+		t.Errorf("told %q, state %d", got, p.state)
+	}
+	if p.gift == nil || b.edit.String() != "go on" {
+		t.Errorf("gift %v, prompt %q", p.gift, b.edit.String())
 	}
 }
 

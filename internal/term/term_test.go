@@ -7,9 +7,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -87,6 +89,93 @@ func TestRepeatsFillTheScreenAtMost(t *testing.T) {
 	tl.ScrollBy(10)
 	if got := screen(tl); !strings.HasPrefix(got, "abbbb\n"+strings.Repeat("x", 40)) {
 		t.Errorf("the first lines are\n%s", got)
+	}
+}
+
+// Four bytes can ask to copy the whole screen onto itself, and one code can hold
+// a million questions.
+func TestSlowCodesAreRefused(t *testing.T) {
+	tl, tp := start(t, `stty raw -echo; printf 'one\r\ntwo\033[1;1;1;3;1;3;1$v'
+		many() { printf "$1"; for i in {1..5000}; do printf "$2"; done; printf "$3"; }
+		many '\033]4' ';1;?' '\a'; many '\033]10' ';?' '\a'; many '\033P+q' '544e;' '\033\\'
+		printf '\033[6n'; cat >/dev/null`, 40, 5)
+	waitFor(t, "the answer", func() bool { return strings.HasSuffix(tp.String(), "R") })
+	if got := tp.String(); got != "\x1b[2;4R" {
+		t.Errorf("the tool got %d bytes, such as %.80q", len(got), got)
+	}
+	waitFor(t, "two", func() bool { return strings.Contains(screen(tl), "two") })
+	if got := screen(tl); !strings.HasPrefix(got, "one\ntwo\n\n") {
+		t.Errorf("an area was copied:\n%s", got)
+	}
+}
+
+// The window waits while a piece is written.
+func TestPieces(t *testing.T) {
+	long, e := strings.Repeat("x", maxPiece), "e\u0301"
+	for _, want := range [][]string{
+		{"text"},
+		{"a", "\x1b[$v", "\x1b[$vb", "\x1b]0;title", "\x1b\\"},
+		{"a", "\x9b2J", "\x9b2Jb"},
+		{"\r\n\t" + e + "👩‍👧 ça va"},
+		{long, long, "x"},
+		{long[1:] + e + "👩‍👧", "y"},
+	} {
+		var got []string
+		for b := []byte(strings.Join(want, "")); len(b) > 0; {
+			i := piece(b)
+			got = append(got, string(b[:i]))
+			b = b[i:]
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
+// The window must get its turn between two codes, however many the tool sends
+// at once.
+func TestTheWindowIsLetIn(t *testing.T) {
+	var reads, came, in atomic.Int64 // reads so far, and in which the window came and got in
+	cmd := exec.Command("bash", "--noprofile", "--norc", "-c", `read start; while :; do printf '\033]7777\a%.0s' {1..400}; done`)
+	tl, err := Start(Options{Cmd: cmd, W: 40, H: 5, Changed: func() {}, TapOut: func([]byte) { reads.Add(1) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tl.Close(200 * time.Millisecond) })
+	met := make(chan struct{})
+	tl.emu.RegisterOscHandler(7777, func([]byte) bool {
+		if r := reads.Load(); came.Swap(r) != r {
+			go func() {
+				tl.altScreen()
+				in.Store(r)
+			}()
+		} else if in.Load() == r {
+			select {
+			case <-met:
+			default:
+				close(met)
+			}
+		}
+		time.Sleep(time.Millisecond) // a slow code
+		return true
+	})
+	tl.Key(tea.KeyPressMsg{Code: tea.KeyEnter})
+	select {
+	case <-met:
+	case <-time.After(20 * time.Second):
+		t.Error("the window only got its turn after everything that was read")
+	}
+}
+
+// A tool can stop in the middle of a picture. What it had written until then is
+// shown a little later, and at once when the tool ends.
+func TestHalfAPicture(t *testing.T) {
+	tl, _ := start(t, `printf 'before\r\n\033[?2026hthe question'; read answer; printf '\033[?2026l\033[?2026h\r\nthe reason'; exit 3`, 40, 5)
+	waitFor(t, "the question", func() bool { return strings.Contains(screen(tl), "the question") })
+	tl.Key(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, "the end", tl.Exited)
+	if got := screen(tl); !strings.Contains(got, "the reason") {
+		t.Errorf("the last words are missing:\n%s", got)
 	}
 }
 

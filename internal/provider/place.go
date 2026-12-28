@@ -10,12 +10,34 @@ import (
 // short when the file is inside the agent's own folder, and in full, with a
 // remark, when it is not. Links are followed first, because a link inside
 // the folder can lead anywhere.
+//
+// After a link, ".." means another folder to the system than in the text of the
+// path. A tool can go by either, so a file that depends on it has both named.
 func Place(dir, file string) (name, remark string) {
 	if file == "" {
 		return "", ""
 	}
 	full := whole(dir, file)
-	real, root := follow(full), follow(dir)
+	root, _ := follow(dir)
+	real, ok := follow(filepath.Clean(full))
+	other, okToo := follow(full)
+	switch {
+	case !ok && !okToo:
+		return filepath.Clean(full), "It leads through too many links to tell which file it means. They may go round in a circle."
+	case !ok:
+		real = other // nothing can be written the other way
+	case !okToo:
+		other = real
+	}
+	name, remark = seen(root, filepath.Clean(full), real)
+	if other != real {
+		remark = strings.TrimSpace(remark + "\nIt has \"..\" after a link, so it can also mean " + other + ".")
+	}
+	return name, remark
+}
+
+// seen names the file that a path really leads to, as seen from the folder root.
+func seen(root, path, real string) (name, remark string) {
 	if real == root {
 		return real, ""
 	}
@@ -25,8 +47,8 @@ func Place(dir, file string) (name, remark string) {
 		}
 		return rel, ""
 	}
-	if real != filepath.Clean(full) {
-		return filepath.Clean(full), "This is a link to " + real + ", outside this agent's folder."
+	if real != path {
+		return path, "This is a link to " + real + ", outside this agent's folder."
 	}
 	return real, "This is outside this agent's folder."
 }
@@ -36,11 +58,16 @@ func Place(dir, file string) (name, remark string) {
 func Replaced(dir, file string) (old, remark string) {
 	file = whole(dir, file)
 	fi, err := os.Stat(file)
-	if err != nil {
+	clean, errToo := os.Stat(filepath.Clean(file)) // see Place
+	switch {
+	case err != nil && errToo != nil:
 		return "", ""
+	case err != nil:
+		file, fi = filepath.Clean(file), clean
 	}
 	remark = "There is already a file with this name. It would be replaced."
-	if fi.Mode().IsRegular() && fi.Size() < 1<<20 {
+	two := err == nil && errToo == nil && !os.SameFile(fi, clean)
+	if !two && fi.Mode().IsRegular() && fi.Size() < 1<<20 {
 		if b, err := os.ReadFile(file); err == nil {
 			return string(b), remark
 		}
@@ -49,32 +76,39 @@ func Replaced(dir, file string) (old, remark string) {
 }
 
 // whole is the full path of a file. Tools name files from the agent's folder,
-// or from the home folder with ~.
+// or from the home folder with ~. It is not cleaned, see Place.
 func whole(dir, file string) string {
 	if file == "~" || strings.HasPrefix(file, "~/") {
 		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, file[1:])
+			return home + file[1:]
 		}
 	}
 	if filepath.IsAbs(file) {
 		return file
 	}
-	return filepath.Join(dir, file)
+	return dir + "/" + file
 }
 
-// follow resolves the links in the part of a path that exists.
-func follow(path string) string {
-	path = filepath.Clean(path)
-	rest := ""
-	for p := path; ; {
-		if r, err := filepath.EvalSymlinks(p); err == nil {
-			return filepath.Join(r, rest)
+// follow resolves the links in a path. filepath.EvalSymlinks fails when
+// something is not there yet, but a link can lead to a file that is only made by
+// writing to it. It is false after more links than Linux follows.
+func follow(path string) (real string, ok bool) {
+	real, left := "/", strings.Split(path, "/")
+	for links := 0; len(left) > 0; {
+		next := filepath.Join(real, left[0]) // real has no links, so ".." is right too
+		left = left[1:]
+		to, err := os.Readlink(next)
+		if err != nil {
+			real = next // no link, or not there
+			continue
 		}
-		up := filepath.Dir(p)
-		if up == p {
-			return path
+		if links++; links > 40 {
+			return "", false
 		}
-		rest = filepath.Join(filepath.Base(p), rest)
-		p = up
+		if filepath.IsAbs(to) {
+			real = "/"
+		}
+		left = append(strings.Split(to, "/"), left...)
 	}
+	return real, true
 }

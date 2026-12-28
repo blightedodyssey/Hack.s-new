@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/cvt"
@@ -109,7 +110,11 @@ type inputQueue struct {
 	closed bool
 }
 
-const maxQueued = 8 << 20
+const (
+	maxQueued = 8 << 20
+	maxPiece  = 128
+	maxAsked  = 8 << 10 // bytes; setting all 256 colors takes 6 KB
+)
 
 func newInputQueue() *inputQueue {
 	q := &inputQueue{}
@@ -164,7 +169,7 @@ func Start(o Options) (*Tile, error) {
 		}
 	}
 	noPictures(t.emu.Emulator)
-	shortRepeats(t.emu.Emulator)
+	shortWork(t.emu.Emulator)
 	t.emu.RegisterOscHandler(7501, t.reports.hear)
 	t.emu.SetCallbacks(cvt.Callbacks{
 		Bell:        func() { t.bell.Store(true) },
@@ -196,16 +201,41 @@ func noPictures(e *cvt.Emulator) {
 	e.RegisterCsiHandler(ansi.Command('?', 0, 'S'), func(ansi.Params) bool { return true })
 }
 
-// Eight bytes can ask for the last character 65535 times. The window waits for
-// the screen meanwhile, so a few of those would stop it for seconds. What is
-// more than a screen full only scrolls by.
-func shortRepeats(e *cvt.Emulator) {
+// The window waits for the screen while a code is carried out, and pieces are
+// only cut between codes. So no single code may take long.
+func shortWork(e *cvt.Emulator) {
+	// Eight bytes can ask for the last character 65535 times. What is more than
+	// a screen full only scrolls by.
 	e.RegisterCsiHandler('b', func(p ansi.Params) bool {
 		if full := e.Width() * e.Height(); len(p) > 0 && p[0].Param(1) > full {
 			p[0] = ansi.Param(full)
 		}
 		return false // the library does the rest
 	})
+	// Four bytes can ask to copy the whole screen onto itself, the slowest code
+	// of all. The tile doesn't say that it can copy an area, so no tool counts
+	// on it.
+	e.RegisterCsiHandler(ansi.Command(0, '$', 'v'), func(ansi.Params) bool { return true })
+	// One code can hold a million questions about colors or abilities.
+	for _, osc := range []int{4, 10, 11, 12, 104, 110, 111, 112} {
+		e.RegisterOscHandler(osc, func(b []byte) bool { return len(b) > maxAsked })
+	}
+	e.RegisterDcsHandler(ansi.Command(0, '+', 'q'), func(_ ansi.Params, b []byte) bool { return len(b) > maxAsked })
+}
+
+// piece is how much of b is written at once. The window waits for the screen
+// meanwhile, and a few bytes can be a lot of work, so each code is a piece of
+// its own. Long text is cut as well, but never inside a character.
+func piece(b []byte) int {
+	for i := 0; i < len(b); {
+		r, n := utf8.DecodeRune(b[i:])
+		// A byte that is no text can be a code as well: 0x9b is ESC [.
+		if i > 0 && (r == 0x1b || r == utf8.RuneError && n == 1 || i >= maxPiece && r < utf8.RuneSelf) {
+			return i
+		}
+		i += n
+	}
+	return len(b)
 }
 
 // The answer to "what are you" with and without sixel pictures (4). It is
@@ -275,11 +305,21 @@ func (t *Tile) pumpOutput() {
 			if t.opts.TapOut != nil {
 				t.opts.TapOut(buf[:n])
 			}
-			t.screen.Lock()
-			_, _ = t.emu.Write(buf[:n])
-			t.screen.Unlock()
-			t.poke()
 		}
+		b := buf[:n]
+		if err != nil {
+			// A tool that ended in the middle of a picture will not finish it.
+			// Without this the old one stays, and hides the tool's last words.
+			b = append(b, "\x1b[?2026l"...)
+		}
+		for len(b) > 0 {
+			i := piece(b)
+			t.screen.Lock()
+			_, _ = t.emu.Write(b[:i])
+			t.screen.Unlock()
+			b = b[i:]
+		}
+		t.poke()
 		if err != nil {
 			return // EIO when the tool has closed its side
 		}
@@ -311,11 +351,17 @@ func (t *Tile) poke() {
 }
 
 func (t *Tile) pumpFrames() {
+	var late <-chan time.Time
 	for {
 		select {
 		case <-t.done:
 			t.opts.Changed()
 			return
+		case <-late:
+			late = nil
+			t.snapshot()
+			t.opts.Changed()
+			continue
 		case <-t.dirty:
 		}
 		start := time.Now()
@@ -334,6 +380,13 @@ func (t *Tile) pumpFrames() {
 		}
 		t.snapshot()
 		t.opts.Changed()
+		// The emulator keeps the old picture until the tool has finished the new
+		// one, but not for longer than this. A tool that stopped halfway says
+		// nothing more, so look once again by then.
+		late = nil
+		if t.syncing.Load() {
+			late = time.After(cvt.SyncTimeout)
+		}
 	}
 }
 

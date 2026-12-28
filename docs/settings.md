@@ -101,7 +101,7 @@ A click, a paste or going to another window takes the leader back, and the next 
 
 The agent gets what you typed or pasted, also tabs and joined emoji. Only escape sequences and control characters are taken out. In the prompt a tab is four spaces wide, and a hidden character shows as a code such as `\u202e`.
 
-In a tool's own CLI, all keys but the leader go to the tool, also Ctrl+C.
+In a tool's own CLI, all keys but the leader go to the tool, also Ctrl+C. In a window that is too small to show a tile, keys, pastes and clicks do nothing, and the window says so. Only pressing Ctrl+C twice still quits.
 
 ## What a tile shows
 
@@ -127,7 +127,7 @@ An answer is typed into the prompt and sent with Enter, so no single key can app
 | `s` | Yes, and the same again for this session without asking. The box says what that covers: for an edit by Claude, more edits and new files in that agent's folder, but not deleting or moving. For a command, only what it names. Not every question offers it |
 | a number, or your own words | Answers a question that is not about permission |
 
-- A yes only counts when all of the command or change has been on your screen. Scroll with PgDn or the wheel. A no always counts. So does an answer in your own words, but a number only when that choice has been on your screen.
+- A yes only counts when all of the command or change has been on your screen. Scroll with PgDn or the wheel. A no always counts. An answer in your own words counts when you have had all of the question on your screen, and a number when you have had that choice there too.
 - An answer that comes within a moment of the question appearing does not count, because it was probably meant for something else. The same text counts when you press Enter again.
 - Anything else you write is a message for the agent, and waits until it is done.
 - When a question goes away before you press Enter, what you typed as its answer is not sent. Press Enter again to send it as a message.
