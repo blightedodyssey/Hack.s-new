@@ -1976,6 +1976,85 @@ func TestAdviceBeforeAFreshCopy(t *testing.T) {
 	}
 }
 
+// A tile that shows the agent's own CLI can't show what harness has to say, so
+// that is in a box. Without such a need there is none.
+func TestWhatAToolsOwnScreenCovers(t *testing.T) {
+	b := window(t, 160, 50, 2)
+	p := b.panes[0]
+	b.opt.Notices = []string{"one notice", "and another"}
+	for _, p := range b.panes {
+		p.command = "/nowhere/tool"
+	}
+	p.cli = true
+	b.run(b.begin())
+	b.shows("one notice", "and another") // in the other tile
+	if b.dialog != nil {
+		t.Fatalf("there is a box although a tile shows it:\n%s", b.screen())
+	}
+
+	b.keys("ctrl+]", "?")
+	b.do(noteMsg{p, "the first thing", true})
+	b.do(noteMsg{p, "the second thing", false})
+	b.do(noteMsg{b.panes[1], "a thing elsewhere", false})
+	b.hides("Before you go on") // the person reads another box
+	b.keys("esc")
+	b.shows("Before you go on", "the first thing", "the second thing")
+	box := b.dialog
+	b.keys("enter") // it was on its way to the tool
+	if b.dialog != box {
+		t.Error("an Enter that came at once closes it")
+	}
+	b.later(answer.Pause)
+	b.keys("enter")
+	if b.dialog != nil {
+		t.Errorf("it stays:\n%s", b.screen())
+	}
+	// The next time a line at the bottom is enough.
+	b.do(noteMsg{p, "the first thing", true})
+	if b.flashText != "the first thing" || b.dialog != nil {
+		t.Errorf("it says %q, in a box: %v", b.flashText, b.dialog != nil)
+	}
+	b.do(noteMsg{p, "a third thing", true}) // the box covers that line
+	text := ""
+	for _, l := range b.dialog.body(100) {
+		text += plain(l) + "\n"
+	}
+	if !strings.Contains(text, "the first thing") || !strings.Contains(text, "a third thing") {
+		t.Errorf("the box says %q", text)
+	}
+	b.keys("esc")
+
+	// Good news and what the header says too never needs one.
+	p.why, b.panes[1].why = "", ""
+	b.do(copiesMsg{panes: b.panes, err: worktree.ErrNoRepo})
+	if !strings.HasPrefix(b.flashText, "Claude works directly in your folder. This is not a git project") || b.dialog != nil {
+		t.Errorf("it says %q, in a box: %v", b.flashText, b.dialog != nil)
+	}
+	b.do(freshMsg{p: p, at: place{}})
+	if b.flashText != "Claude has a fresh copy of your folder." || b.dialog != nil {
+		t.Errorf("it says %q, in a box: %v", b.flashText, b.dialog != nil)
+	}
+
+	// When no tile can show it, a box does.
+	b = window(t, 160, 50, 1)
+	b.opt.Notices = []string{"one notice"}
+	b.panes[0].cli, b.panes[0].command = true, "/nowhere/tool"
+	b.do(tea.WindowSizeMsg{Width: 160, Height: 50})
+	b.run(b.begin())
+	b.do(tea.FocusMsg{})
+	b.shows("Before you go on", "one notice")
+
+	// What is the same at every start does not have to be closed every time.
+	t.Setenv("ANTHROPIC_API_KEY", "none")
+	b = window(t, 160, 50, 1)
+	b.panes[0].cli, b.panes[0].command = true, "/nowhere/tool"
+	b.run(b.begin())
+	b.do(tea.FocusMsg{})
+	if len(b.opt.Notices) != 0 || !strings.Contains(b.flashText, "Not using ANTHROPIC_API_KEY") || b.dialog != nil {
+		t.Errorf("it says %q, in a box: %v", b.flashText, b.dialog != nil)
+	}
+}
+
 // Two windows with an agent in the same folder know of each other, also when
 // nothing was said in either, and whichever was there first.
 func TestAnotherWindowInThisFolder(t *testing.T) {

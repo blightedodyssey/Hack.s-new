@@ -36,6 +36,8 @@ func TestSharedServersReachTheAgents(t *testing.T) {
 	if a := args("claude"); !strings.Contains(a, claude) {
 		t.Errorf("its own CLI got %s", a)
 	}
+	s.answer("") // closes the box that says so
+	s.gone("Before you go on")
 	if out := w.command("mcp", "off", "notes"); !strings.Contains(out, "notes: off") {
 		t.Fatal(out)
 	}
@@ -45,6 +47,8 @@ func TestSharedServersReachTheAgents(t *testing.T) {
 	w.put(filepath.Join(w.home, ".config/harness/mcp.json"), "{")
 	s.leader("v")
 	s.wait("Claude Code (stand-in)", "Claude starts without the shared MCP servers")
+	s.answer("")
+	s.gone("Before you go on")
 	s.quit()
 	if all := w.sent("claude.args") + w.sent("codex.args"); strings.Contains(all, "the-value") {
 		t.Errorf("a value is on a command line: %s", all)

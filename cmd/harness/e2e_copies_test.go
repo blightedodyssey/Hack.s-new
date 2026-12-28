@@ -637,6 +637,11 @@ func TestTwoWindowsInOneFolder(t *testing.T) {
 	first.never(warning)
 	first.say("hello")
 	first.wait("You said: hello", warning)
+	first.answer("") // closes the box, and does not reach the tool
+	first.gone(warning)
+	if n := strings.Count(first.Text(), "You said:"); n != 1 {
+		t.Errorf("the tool got %d lines", n)
+	}
 	second.quit()
 	// Nothing was said there, so there is nothing to come back to.
 	if out := w.command("sessions"); strings.Count(out, "\n") != 1 {

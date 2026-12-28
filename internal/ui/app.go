@@ -15,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
+	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
@@ -67,6 +68,8 @@ type App struct {
 	flashed time.Time
 
 	flashText string
+	covered   []string        // what a tool's own CLI covers in its tile, see inform
+	boxed     map[string]bool // what was in a box for that already
 	w, h      int
 	lay       layout
 	focused   bool // the terminal window has the focus
@@ -101,11 +104,13 @@ type (
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
-	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Put}
+	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Put, boxed: map[string]bool{}}
 	var removed []string
 	a.env, removed = agents.Env(o.Config.UseAPIKeys)
 	if len(removed) > 0 {
-		o.Notices = append(o.Notices, "Not using "+strings.Join(removed, ", ")+", so you are not billed by the API. The setting use_api_keys changes this.")
+		s := "Not using " + strings.Join(removed, ", ") + ", so you are not billed by the API. The setting use_api_keys changes this."
+		o.Notices = append(o.Notices, s)
+		a.boxed[s] = true // it is the same at every start, which is no reason for a box
 		a.opt.Notices = o.Notices
 	}
 	var err error
@@ -246,7 +251,7 @@ func (a *App) begin() tea.Cmd {
 	}
 	a.env = procs.InSession(a.env, a.sess.ID)
 	for _, n := range a.opt.Notices {
-		a.pane().say(n)
+		a.inform(a.reader(), n, false)
 	}
 	a.opt.Notices = nil
 	copies := a.cfg.Worktrees && len(a.panes) > 1
@@ -298,10 +303,7 @@ func (a *App) lookAgain(p *pane) tea.Cmd {
 func (a *App) onOthers(p *pane) {
 	a.looked = true
 	const warning = "Another window also has an agent working directly in this folder. They can change the same files."
-	p.fail(warning)
-	if p.cli {
-		a.flash(warning) // its own CLI covers what the tile says
-	}
+	a.inform(p, warning, true)
 }
 
 // usage reads the limits Omarchy collected, now and once a minute.
@@ -338,6 +340,62 @@ func after(d time.Duration, m func() tea.Msg) tea.Cmd {
 // flash shows a message under the prompt for a few seconds.
 func (a *App) flash(s string) { a.flashText, a.flashed = s, time.Now() }
 
+// inform tells the person something about an agent in its tile. When that shows
+// the agent's own CLI, nobody can read it there, so it also goes into a box.
+func (a *App) inform(p *pane, text string, bad bool) {
+	if bad {
+		p.fail(text)
+	} else {
+		p.say(text)
+	}
+	a.cover(p, text)
+}
+
+// mention is inform for what needs nothing from the person. A line at the
+// bottom is enough for that.
+func (a *App) mention(p *pane, text string) {
+	p.say(text)
+	if p.cli {
+		a.flash(text)
+	}
+}
+
+// cover puts text into that box if the tile covers it. What was in one before
+// is only shown for a moment: nobody has to close a box each time that a tool
+// starts.
+func (a *App) cover(p *pane, text string) {
+	switch {
+	case !p.cli:
+	case a.boxed[text]:
+		a.flash(text)
+	default:
+		a.boxed[text] = true
+		a.covered = append(a.covered, text)
+	}
+}
+
+// showCovered opens the box, with all there is to say, once no other is open.
+func (a *App) showCovered() {
+	if len(a.covered) == 0 || a.dialog != nil {
+		return
+	}
+	if a.boxed[a.flashText] { // the box takes the place of the line at the bottom
+		a.covered = append([]string{a.flashText}, a.covered...)
+	}
+	a.open(&dialog{
+		title: "Before you go on",
+		body:  a.para(strings.Join(a.covered, "\n\n")),
+		items: []choice{{label: "Close"}},
+		from:  a.clock().Add(answer.Pause), // an Enter can be on its way to the CLI
+	})
+	a.covered = nil
+}
+
+// reader is the tile for what is not about one agent: the first that shows it.
+func (a *App) reader() *pane {
+	return a.panes[max(0, slices.IndexFunc(a.panes, func(p *pane) bool { return !p.cli }))]
+}
+
 func (a *App) anyWorking() bool {
 	return slices.ContainsFunc(a.panes, func(p *pane) bool { return p.state == working })
 }
@@ -365,6 +423,7 @@ func (a *App) tickIfNeeded() tea.Cmd {
 // Update handles one message.
 func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := a.update(m)
+	a.showCovered()
 	news := a.sendNews()
 	if err := a.saver.failed(); err != nil {
 		a.flash("This session could not be saved: " + err.Error())
@@ -429,11 +488,7 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	case othersMsg:
 		a.onOthers(m.p)
 	case noteMsg:
-		if m.bad {
-			m.p.fail(m.text)
-		} else {
-			m.p.say(m.text)
-		}
+		a.inform(m.p, m.text, m.bad)
 	case notGivenMsg:
 		return a.onNotGiven(m)
 	case refusedMsg:

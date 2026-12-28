@@ -28,8 +28,7 @@ func cutOffs(root string, in ...string) string {
 
 // lookForCutOffs says it at the start, before somebody builds on such files.
 func (a *App) lookForCutOffs() tea.Cmd {
-	builtIn := slices.IndexFunc(a.panes, func(p *pane) bool { return !p.cli }) // the others don't show it
-	dir, p := a.dir, a.panes[max(0, builtIn)]
+	dir, p := a.dir, a.reader()
 	return func() tea.Msg {
 		root, err := worktree.Root(dir)
 		if err != nil {

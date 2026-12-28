@@ -202,7 +202,7 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 		}
 		p.tree, p.dir = &at.tree, at.dir
 		if s := m.about[p]; s != "" {
-			p.say(s)
+			a.inform(p, s, false)
 		}
 		cmds = append(cmds, a.start(p), a.count(p))
 	}
@@ -215,7 +215,7 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 		if n > 3 {
 			names += " and " + strconv.Itoa(n-3) + " more"
 		}
-		m.panes[0].say(why + names)
+		a.inform(a.reader(), why+names, false)
 	}
 	lack("Empty in the agents' copies, because they are git projects of their own: ", m.repos)
 	lack("Not in the agents' copies, because they can't be read: ", m.unread)
@@ -245,7 +245,7 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 			a.hold(p, why+" It had a copy before."+direct, again)
 		case i == 0 && plain && !again:
 			if len(a.panes) > 1 {
-				p.say(p.Name + " works directly in your folder. " + why)
+				a.mention(p, p.Name+" works directly in your folder. "+why)
 			}
 			cmds = append(cmds, a.startHere(p))
 		case plain:
@@ -424,7 +424,7 @@ func (a *App) onFresh(m freshMsg) tea.Cmd {
 		}
 	} else {
 		p.tree, p.dir, p.files = &m.at.tree, m.at.dir, 0
-		p.say(p.Name + " has a fresh copy of your folder.")
+		a.mention(p, p.Name+" has a fresh copy of your folder.")
 	}
 	a.save()
 	return a.start(p)
