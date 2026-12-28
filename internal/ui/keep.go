@@ -187,11 +187,9 @@ func (a *App) onChanges(m changesMsg) {
 	}
 	const how = "As edits that are not committed. "
 	tools := toolNames(m.tools.files)
-	tools = slices.DeleteFunc(tools, func(name string) bool {
-		return !slices.ContainsFunc(m.missing, func(f string) bool { return strings.HasSuffix(f, " "+name) && len(f) == len(name)+2 })
-	})
+	others := slices.DeleteFunc(slices.Clone(m.missing), func(f string) bool { return slices.Contains(tools, f[2:]) })
 	items := []choice{{label: "Not now"}}
-	if n := len(m.missing) - len(tools); n > 0 && len(tools) > 0 {
+	if n := len(others); n > 0 && len(tools) > 0 {
 		items = append(items, choice{label: "Put " + plural(n, "file") + " there, without what sets up a tool", about: how + orNothing, value: "some", read: true})
 	}
 	all := choice{label: "Put " + plural(len(m.missing), "file") + " there", about: how + orNothing, value: "yes", read: true}
@@ -199,7 +197,7 @@ func (a *App) onChanges(m changesMsg) {
 		all.label += ", also what sets up a tool"
 	}
 	items = append(items, all)
-	if tooLong(m.tools.patch) && len(tools) > 0 {
+	if tooLong(m.tools.patch) {
 		items = items[:len(items)-1]
 		stays = append(stays, "What sets up a tool is too long to be shown here, so Border-line can't put it there. Copy it yourself after you have read it.")
 	}
@@ -226,11 +224,18 @@ func (a *App) onChanges(m changesMsg) {
 				}
 				var went worktree.Change
 				asked := onlyAsked(yes, t.Root, m.sub)
+				before, unread := look()
 				k, err := t.Keep(change, func(c worktree.Change) error { went = c; return asked(c) })
 				if err != nil {
 					return keptMsg{p: p, kept: k, cut: cutOffs(t.Root, t.Root), err: err}
 				}
-				return keptMsg{p: p, kept: k, agreed: comeWith(went, toolNames(yes), t.Root, dir, look)}
+				agreed := comeWith(went, toolNames(yes), t.Root, dir, look)
+				// The change can be put together with what the person has not seen in
+				// their own folder, and they saw nothing of that here either.
+				agreed = slices.DeleteFunc(agreed, func(f toolfiles.File) bool {
+					return unread != nil || slices.ContainsFunc(before, func(b toolfiles.File) bool { return b.Name == f.Name })
+				})
+				return keptMsg{p: p, kept: k, agreed: agreed}
 			})
 		},
 	})

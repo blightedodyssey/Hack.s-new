@@ -213,14 +213,14 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 		o.Notices = append(o.Notices, "Something that an agent had started was still running from the last time, so it was ended.")
 	}
 	var warn []string
-	others, err := skills.Changed()
+	others, agreed, err := skills.Changed()
 	if err != nil {
 		warn = append(warn, "It can't be told whether someone changed the shared skills. "+err.Error())
 	}
 	for _, e := range others {
 		warn = append(warn, changed(e))
 	}
-	o.Warning = strings.Join(warn, "\n\n")
+	o.Warning, o.Agreed = strings.Join(warn, "\n\n"), agreed
 	for _, k := range keys {
 		if ag, ok := agents.Find(k); ok {
 			o.Agents = append(o.Agents, ag)

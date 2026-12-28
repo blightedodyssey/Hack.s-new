@@ -24,7 +24,20 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 	e := m.Mouse()
 	if _, ok := m.(tea.MouseClickMsg); ok {
 		a.leader = false // it was for the next key, not for one much later
+		a.pressed, a.sel = nil, selection{}
+		if a.clock().Sub(a.back) < cameBack && a.dialog != nil {
+			return nil // it only brings the window back, and can't choose by accident
+		}
+	}
+	if _, ok := m.(tea.MouseReleaseMsg); ok && a.pressed != nil {
+		// The tool has to hear of it, wherever that is. For it, the button is down.
+		p := a.pressed
 		a.pressed = nil
+		if p.tile != nil && p.box.W > 0 {
+			in := p.body
+			p.tile.Mouse(m, max(0, min(e.X-in.X, in.W-1)), max(0, min(e.Y-in.Y, in.H-1)))
+		}
+		return nil
 	}
 	if a.dialog != nil {
 		return a.dialogMouse(m)
@@ -50,7 +63,6 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 		x, y := e.X-p.body.X, e.Y-p.body.Y
 		switch m := m.(type) {
 		case tea.MouseClickMsg:
-			a.sel = selection{}
 			if !focused {
 				// The click that chooses a tile does nothing else, so it can't
 				// press a button by accident.

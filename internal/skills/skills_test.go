@@ -44,7 +44,7 @@ func folder(t *testing.T, files map[string]string) string {
 
 func others(t *testing.T) []Entry {
 	t.Helper()
-	list, err := Changed()
+	list, _, err := Changed()
 	if err != nil {
 		t.Error(err)
 	}
@@ -407,7 +407,7 @@ func TestChangesAreNoticed(t *testing.T) {
 	if err := os.WriteFile(manifestPath(), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Changed(); err == nil {
+	if _, _, err := Changed(); err == nil {
 		t.Error("no error without the list")
 	}
 }
@@ -996,7 +996,16 @@ func TestNewSkillsOfOthers(t *testing.T) {
 	said()
 	put("new")
 	put("odd\nna\xffme")
+	agree := func() {
+		t.Helper()
+		_, agreed, err := Changed()
+		if err := errors.Join(err, agreed()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	said("new", "odd\nna\xffme")
+	said("new", "odd\nna\xffme") // nobody has said yes yet
+	agree()
 	said()
 	// It comes back.
 	if err := os.RemoveAll(filepath.Join(h, ".agents/skills/old")); err != nil {
@@ -1005,6 +1014,8 @@ func TestNewSkillsOfOthers(t *testing.T) {
 	said()
 	put("old")
 	said("old")
+	agree()
+	said()
 }
 
 // What Claude Code had before the first time is the one to go back to.

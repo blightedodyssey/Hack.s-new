@@ -254,12 +254,12 @@ func TestModeChosenWhileStarting(t *testing.T) {
 func TestModels(t *testing.T) {
 	r := open(t, provider.Options{Model: "opus"})
 	_ = r.SetModel("haiku")
-	if m := faketest.Next[provider.ModelChanged](t, r); m != (provider.ModelChanged{Model: "claude-haiku-5-5"}) {
+	if m := faketest.Next[provider.ModelChanged](t, r); m != (provider.ModelChanged{Model: "claude-haiku-5-5", Answer: true, For: "haiku"}) {
 		t.Errorf("%+v", m)
 	}
 	_ = r.SetModel("gone")
 	ev := faketest.Until(t, r, "an answer", func(e provider.Event) bool { _, ok := e.(provider.ModelChanged); return ok })
-	if m := ev[len(ev)-1]; m != (provider.ModelChanged{Model: "claude-haiku-5-5", Refused: "Model 'gone' not found"}) {
+	if m := ev[len(ev)-1]; m != (provider.ModelChanged{Model: "claude-haiku-5-5", Answer: true, For: "gone", Refused: "Model 'gone' not found"}) {
 		t.Errorf("%+v", m)
 	}
 	if n := count[provider.Notice](ev); n != 0 {

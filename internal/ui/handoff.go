@@ -125,7 +125,9 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 		m.gift = g
 		if !g.change.Empty() {
 			var c worktree.Change
-			if c, m.err = goes(g.change); m.err == nil {
+			if c, m.err = goes(g.change); m.err != nil {
+				m.err = fmt.Errorf("the files where %s works could not be read: %w", to.Name, m.err)
+			} else {
 				m.tools, m.err = setsUp(c, into, g.sub, nil)
 			}
 			if m.err != nil || len(m.tools.files) > 0 {

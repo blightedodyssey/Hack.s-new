@@ -571,12 +571,7 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 			p.fail(p.Name + " stayed in " + string(e.Mode) + " mode: " + textsafe.Line(e.Refused))
 		}
 	case provider.ModelChanged:
-		p.choosing = time.Time{}
-		if e.Refused != "" {
-			p.refused(e.Model, e.Refused)
-			break
-		}
-		p.model = e.Model
+		p.modelChanged(e)
 	case provider.Exited:
 		return a.exited(p, e.Err)
 	}
@@ -724,7 +719,7 @@ func noLonger(work ...*gift) string {
 	if len(whose) == 0 {
 		return ""
 	}
-	return and(whose) + " work is no longer attached to your message. Hand it over again if it should go along."
+	return and(whose) + " work is no longer attached. Hand it over again if it should go along with your next message."
 }
 
 // giveBack puts text into the prompt, or where Up finds it. That is also for text
@@ -814,7 +809,7 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 				return notGivenMsg{p, now, m, false, nil}
 			}
 			if err := s.Send(m.text, ""); err != nil {
-				return noteMsg{p, "This was not sent: " + err.Error(), true}
+				return notGivenMsg{p, now, m, false, err}
 			}
 			return nil
 		})

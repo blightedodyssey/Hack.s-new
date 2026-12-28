@@ -421,6 +421,25 @@ func (p *pane) refused(model, why string) {
 	p.fail(noModel + textsafe.Line(why))
 }
 
+// modelChanged notes which model is in use. An answer can come so late that the
+// person has chosen another one meanwhile. That choice stays, and what the answer
+// is about holds if the tool refuses it.
+func (p *pane) modelChanged(e provider.ModelChanged) {
+	older := e.For != p.want
+	switch {
+	case !e.Answer:
+		p.model = e.Model
+	case e.Refused != "" && older:
+		p.fail(noModel + textsafe.Line(e.Refused))
+	case e.Refused != "":
+		p.refused(e.Model, e.Refused)
+	case older && !p.choosing.IsZero():
+		p.wanted, p.had = e.For, e.Model
+	default:
+		p.want, p.model, p.choosing = e.For, e.Model, time.Time{}
+	}
+}
+
 func (a *App) pickModel(p *pane) {
 	if p.cli {
 		a.flash("Choose the model inside " + p.Name + "'s own CLI, usually with /model.")
@@ -430,7 +449,7 @@ func (a *App) pickModel(p *pane) {
 		a.flash(p.Name + " has not said which models it has.")
 		return
 	}
-	// Its answer does not say which of two it refuses. But an answer can get lost.
+	// One choice at a time is easier to follow. But an answer can get lost.
 	if a.clock().Sub(p.choosing) < patience {
 		a.flash("One moment, " + p.Name + " has not answered about the last choice yet.")
 		return

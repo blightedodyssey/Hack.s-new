@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -279,14 +280,14 @@ func (r repo) outAgain(t Tree, ends []string) ([]string, error) {
 }
 
 // edited returns a tree with other files in some places, as git update-index
-// takes them.
+// takes them. Without a tree it begins with none.
 func (r repo) edited(tree, entries string) (string, error) {
 	r, done, err := r.staging()
 	if err != nil {
 		return "", err
 	}
 	defer done()
-	if _, err := r.do("", "read-tree", tree); err != nil {
+	if _, err := r.do("", "read-tree", cmp.Or(tree, "--empty")); err != nil {
 		return "", err
 	}
 	if _, err := r.do(entries, "update-index", "-z", "--replace", "--index-info"); err != nil {

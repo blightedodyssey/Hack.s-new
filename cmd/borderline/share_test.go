@@ -124,7 +124,7 @@ func files(t *testing.T, dir string) (out []string) {
 // changes is how many shared skills are not what was agreed to.
 func changes(t *testing.T) int {
 	t.Helper()
-	list, err := skills.Changed()
+	list, _, err := skills.Changed()
 	if err != nil {
 		t.Error(err)
 	}
@@ -964,7 +964,7 @@ func TestNewSkillsAreNamed(t *testing.T) {
 	home, _ := person(t)
 	changes(t)
 	write(t, filepath.Join(home, ".agents/skills/x\x1b[2J/SKILL.md"), greet)
-	list, err := skills.Changed()
+	list, _, err := skills.Changed()
 	if err != nil || len(list) != 1 {
 		t.Fatalf("%+v %v", list, err)
 	}
@@ -973,4 +973,42 @@ func TestNewSkillsAreNamed(t *testing.T) {
 	} else {
 		want(t, text, "a new skill x", "~/.agents/skills", "Border-line did not add")
 	}
+}
+
+// Only a yes to a new skill counts, and not that the window has asked.
+func TestANewSkillNeedsAYes(t *testing.T) {
+	const box, skill = "Start the agents anyway?", "a new skill planted"
+	w := newWorld(t).project()
+	s := w.open(200, 50)
+	s.wait("ready")
+	s.quit()
+	started := w.sent("claude.args")
+	w.put(filepath.Join(w.home, ".agents/skills/planted/SKILL.md"), greet)
+	other := filepath.Join(w.home, "other")
+	w.put(filepath.Join(other, "a"), "a")
+	// It is closed at the question before that one.
+	s = w.run(200, 50, "claude", other)
+	s.wait("Do you trust this folder?")
+	s.Press("esc")
+	s.ended()
+	for _, no := range []string{"enter", "esc"} {
+		s = w.run(200, 50, "claude")
+		s.wait(box, skill)
+		s.Press(no)
+		s.ended()
+	}
+	if w.sent("claude.args") != started {
+		t.Error("Claude Code was started after a no")
+	}
+	s = w.run(200, 50, "claude")
+	s.wait(box, skill)
+	s.Press("2", "enter")
+	s.wait("ready")
+	s.quit()
+	s = w.run(200, 50, "claude")
+	s.wait("ready")
+	if strings.Contains(s.Text(), skill) {
+		t.Error("asked again after a yes")
+	}
+	s.quit()
 }

@@ -128,7 +128,7 @@ func listSkills(out io.Writer) error {
 // and both ways out.
 func changed(e skills.Entry) string {
 	if e.New {
-		return fmt.Sprintf("There is a new skill %s in %s, which %s did not add. The agents follow what it says. If you don't know it, look at it before you go on. You are only told this once.", textsafe.Line(e.Name), config.Short(skills.Pool()), brand.Title)
+		return fmt.Sprintf("There is a new skill %s in %s, which %s did not add. The agents follow what it says. If you don't know it, look at it before you go on. You are not asked again once you say yes.", textsafe.Line(e.Name), config.Short(skills.Pool()), brand.Title)
 	}
 	add := func(dir string) string {
 		return brand.Name + " skills add " + config.Short(filepath.Join(dir, e.Name))

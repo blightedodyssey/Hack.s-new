@@ -53,7 +53,7 @@ The starter skills run a project's tests and show only the failures, find out wh
 - A script may do no more than any other command. Claude Code asks before it runs one. Codex runs it in its sandbox and asks when it needs more. If you say yes for the whole session to the script that runs tests, the agent can run anything it writes into a test.
 - They go to `~/.agents/skills`. Codex and Antigravity look there, and Claude Code gets a link. A skill with the same name that Border-line did not add stays as it is, with one exception: when Claude Code has one of its own, and you share that one or have shared the name already, the link takes its place. Border-line tells you before you say yes. That way all agents have the same one.
 - If a shared skill is changed later, also by an agent, or something else takes the place of Claude Code's link to it, Border-line says so when you open a window, and asks before any agent starts. It doesn't look again while the window is open.
-- If a new skill is in `~/.agents/skills` that Border-line did not add, it says so in the same place, once. It names none of those that were there when you opened the first window.
+- If a new skill is in `~/.agents/skills` that Border-line did not add, it says so in the same place, until you say yes to starting the agents with it. It names none of those that were there when you opened the first window.
 - A skill you remove or replace is kept. It goes to `~/.local/share/borderline/removed-skills`. If Claude Code had one of its own before, Border-line says where that is when you remove the shared one.
 
 They are there for the agents outside of Border-line too.

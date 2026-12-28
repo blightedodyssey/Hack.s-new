@@ -125,12 +125,17 @@ func (a *App) onLast(m lastMsg) {
 	if len(too) > 0 {
 		notes = append(notes, and(too)+"'s work has some of these changes too. They count as new there after this.")
 	}
+	items := []choice{
+		{label: "Not now"},
+		{label: "Change " + plural(len(m.last.Files), "file") + " back", about: "What you changed since then stays. " + orNothing, value: "yes", read: true},
+	}
+	if tooLong(m.tools.patch) {
+		items = items[:1]
+		notes = append(notes, "What sets up a tool is too long to be shown here, so Border-line can't change it back. Do it yourself after you have read it.")
+	}
 	a.found(m.d, dialog{
-		body: a.listed(listing{cut: m.cut, files: m.last.Files, tools: m.tools, notes: notes, color: color, patch: m.rest, path: m.trees[0].Root}),
-		items: []choice{
-			{label: "Not now"},
-			{label: "Change " + plural(len(m.last.Files), "file") + " back", about: "What you changed since then stays. " + orNothing, value: "yes", read: true},
-		},
+		body:  a.listed(listing{cut: m.cut, files: m.last.Files, tools: m.tools, notes: notes, color: color, patch: m.rest, path: m.trees[0].Root}),
+		items: items,
 		pick: func(c choice) tea.Cmd {
 			// Also the copies that have nothing to do with it have to be as they
 			// were. What was kept from one meanwhile can be the same work.

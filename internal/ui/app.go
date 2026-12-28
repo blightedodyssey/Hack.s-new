@@ -38,6 +38,7 @@ type Options struct {
 	Held    *session.Held    // the mark that Session is open, which the window gives back
 	Notices []string         // to show at the start
 	Warning string           // to agree to before any agent starts
+	Agreed  func() error     // called then
 }
 
 // App is the window.
@@ -225,6 +226,11 @@ func (a *App) begin() tea.Cmd {
 					return tea.Quit
 				}
 				a.opt.Warning = ""
+				if a.opt.Agreed != nil {
+					if err := a.opt.Agreed(); err != nil {
+						a.opt.Notices = append(a.opt.Notices, "Your answer about new skills could not be saved, so the next window asks again. "+err.Error())
+					}
+				}
 				return a.begin()
 			},
 			cancel: func() tea.Cmd { return tea.Quit },

@@ -827,6 +827,17 @@ func TestTheToolHearsOfWholeClicks(t *testing.T) {
 		"back":            {func() { b.do(tea.BlurMsg{}); b.click(body.X+3, body.Y+3) }, "z"},
 		"back, in two":    {func() { b.do(tea.BlurMsg{}); b.do(tea.FocusMsg{}); b.click(body.X+3, body.Y+3) }, "z"},
 		"for the tool":    {func() { b.click(body.X+3, body.Y+3) }, "\x1b[<0;4;4M\x1b[<32;5;5M\x1b[<0;5;5mz"},
+		// It also hears that the button is up when that happens somewhere else.
+		"let go outside": {func() {
+			b.click(body.X+3, body.Y+3)
+			b.do(tea.MouseReleaseMsg{X: prompt.X, Y: prompt.Y, Button: tea.MouseLeft})
+		}, fmt.Sprintf("\x1b[<0;4;4M\x1b[<0;1;%dmz", body.H)},
+		"let go in a box": {func() {
+			b.click(body.X+3, body.Y+3)
+			b.open(&dialog{title: "Which?", items: []choice{{label: "One"}}})
+			b.do(tea.MouseReleaseMsg{X: body.X + 5, Y: body.Y + 5, Button: tea.MouseLeft})
+			b.keys("esc")
+		}, "\x1b[<0;4;4M\x1b[<0;6;6mz"},
 	} {
 		before := sent()
 		b.later(time.Second)
@@ -857,6 +868,46 @@ func TestADragIntoAnotherTile(t *testing.T) {
 	b.waitFor("z", sent)
 	if got := sent(); got != "z" {
 		t.Errorf("the second tool was sent %q", got)
+	}
+}
+
+// A box can open while the person marks text. The next click has nothing to do with
+// that.
+func TestABoxDuringADrag(t *testing.T) {
+	b := window(t, 160, 40, 2)
+	b.event(0, provider.TextDone{ID: "x", Text: "one two three four five six seven eight nine ten"})
+	body := b.panes[0].body
+	b.click(body.X+3, body.Y)
+	b.do(tea.MouseMotionMsg{X: body.X + 14, Y: body.Y, Button: tea.MouseLeft})
+	b.open(&dialog{title: "Which?", items: []choice{{label: "One"}, {label: "Two"}}})
+	b.shows("Two")
+	b.do(tea.MouseReleaseMsg{X: body.X + 14, Y: body.Y + 5, Button: tea.MouseLeft})
+	b.click(b.dialog.rows[1].r.X+5, b.dialog.rows[1].r.Y)
+	if b.dialog != nil {
+		t.Fatal("still open")
+	}
+	b.do(tea.MouseMotionMsg{X: body.X + 20, Y: body.Y, Button: tea.MouseLeft})
+	b.do(tea.MouseReleaseMsg{X: body.X + 20, Y: body.Y, Button: tea.MouseLeft})
+	if b.copied != "" {
+		t.Errorf("copied %q", b.copied)
+	}
+}
+
+// The click that brings the window back chooses nothing in a box.
+func TestABoxWhenTheWindowComesBack(t *testing.T) {
+	b := window(t, 160, 40, 1)
+	b.do(tea.BlurMsg{})
+	b.open(&dialog{title: "Which?", items: []choice{{label: "One"}, {label: "Two"}}})
+	b.shows("Two")
+	at := b.dialog.rows[1].r
+	b.later(answer.Pause)
+	b.click(at.X+5, at.Y)
+	if b.dialog == nil {
+		t.Fatal("it chose")
+	}
+	b.later(time.Second)
+	if b.click(at.X+5, at.Y); b.dialog != nil {
+		t.Error("the next one does not")
 	}
 }
 
@@ -1811,7 +1862,7 @@ func TestRefusedModel(t *testing.T) {
 	if p.want != "tiny" {
 		t.Fatalf("want %q", p.want)
 	}
-	b.event(0, provider.ModelChanged{Model: "opus", Refused: "no such model"})
+	b.event(0, provider.ModelChanged{Model: "opus", Answer: true, For: "tiny", Refused: "no such model"})
 	if p.want != "" || p.model != "opus" {
 		t.Errorf("want %q, model %q", p.want, p.model)
 	}
@@ -1823,8 +1874,7 @@ func TestRefusedModel(t *testing.T) {
 	}
 }
 
-// A refusal does not say which model it is about, so there is one choice at a
-// time.
+// There is one choice at a time, unless an answer gets lost or comes late.
 func TestOneModelAtATime(t *testing.T) {
 	b := window(t, 120, 40, 1)
 	b.event(0, provider.Ready{Model: "a", Models: []provider.Model{{ID: "a", Name: "A"}, {ID: "bad", Name: "Bad"}, {ID: "c", Name: "C"}}})
@@ -1835,12 +1885,16 @@ func TestOneModelAtATime(t *testing.T) {
 	if b.dialog != nil {
 		t.Fatal("the next choice is open")
 	}
-	b.event(0, provider.ModelChanged{Model: "a", Refused: "no such model"})
+	b.event(0, provider.ModelChanged{Model: "a", Answer: true, For: "bad", Refused: "no such model"})
 	if p.want != "" || p.model != "a" {
 		t.Errorf("want %q, model %q", p.want, p.model)
 	}
 	b.keys("ctrl+]", "m", "down", "down", "enter")
-	b.event(0, provider.ModelChanged{Model: "c"})
+	b.event(0, provider.ModelChanged{Model: "a"}) // a turn begins, and the choice does not hold yet
+	if p.choosing.IsZero() {
+		t.Error("the choice counts as answered")
+	}
+	b.event(0, provider.ModelChanged{Model: "c", Answer: true, For: "c"})
 	if p.want != "c" || p.model != "c" {
 		t.Errorf("want %q, model %q", p.want, p.model)
 	}
@@ -1851,9 +1905,37 @@ func TestOneModelAtATime(t *testing.T) {
 	if p.want != "a" || p.choosing.IsZero() {
 		t.Fatalf("no new choice: want %q", p.want)
 	}
-	b.event(0, provider.ModelChanged{Refused: "no such model"})
+	b.event(0, provider.ModelChanged{Answer: true, For: "a", Refused: "no such model"})
 	if p.want != "c" || p.model != "c" {
 		t.Errorf("want %q, model %q", p.want, p.model)
+	}
+	// Or it comes when another one is chosen already.
+	for _, c := range []struct {
+		first, second string // why it is refused
+		want          string
+	}{{"no", "", "a"}, {"no", "no", "c"}, {"", "no", "bad"}, {"", "", "a"}} {
+		p.want, p.model, p.choosing = "c", "c", time.Time{}
+		b.keys("ctrl+]", "m", "up", "enter")
+		b.later(patience)
+		b.keys("ctrl+]", "m", "up", "enter")
+		if p.want != "a" {
+			t.Fatalf("chose %q", p.want)
+		}
+		now := p.model
+		for _, e := range []provider.ModelChanged{{For: "bad", Refused: c.first}, {For: "a", Refused: c.second}} {
+			if e.Answer, e.Model = true, "c"; e.Refused == "" {
+				e.Model = e.For
+			} else if c.first == "" {
+				e.Model = "bad"
+			}
+			b.event(0, e)
+			if e.For == "bad" && (p.want != "a" || p.model != now || p.choosing.IsZero()) {
+				t.Errorf("%+v: after the first answer: want %q, model %q", c, p.want, p.model)
+			}
+		}
+		if p.want != c.want || p.model != c.want || !p.choosing.IsZero() {
+			t.Errorf("%+v: want %q, model %q", c, p.want, p.model)
+		}
 	}
 }
 

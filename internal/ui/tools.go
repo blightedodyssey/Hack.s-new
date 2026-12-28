@@ -328,9 +328,13 @@ func setsUp(c worktree.Change, dir, sub string, yes map[string]string) (s setUp,
 			return s, err
 		}
 	}
-	if len(s.files) > 0 {
-		c, err = c.Only(toolNames(s.files))
-		s.patch = c.Patch
+	if len(s.files) == 0 {
+		return s, nil
+	}
+	s.patch, err = c.Shown(toolNames(s.files), true)
+	if n := bytes.Count(append([]byte("\n"), s.patch...), []byte("\ndiff --git ")); err == nil && n < len(s.files) {
+		// Nobody can say yes to what they have not seen.
+		err = errors.New("git does not show all of what sets up a tool")
 	}
 	return s, err
 }
@@ -341,8 +345,9 @@ func apart(c, goes worktree.Change, dir, sub string) (s setUp, others []byte, er
 	if s, err = setsUp(goes, dir, sub, nil); err != nil || len(s.files) == 0 {
 		return s, c.Patch, err
 	}
-	c, err = c.Without(toolNames(s.files))
-	return s, c.Patch, err
+	tools := toolNames(s.files)
+	others, err = c.Shown(slices.DeleteFunc(c.Paths(), func(p string) bool { return slices.Contains(tools, p) }), false)
+	return s, others, err
 }
 
 // tooLong reports whether that is more than a dialog can show. Nobody can say yes to

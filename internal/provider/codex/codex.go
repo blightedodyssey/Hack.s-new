@@ -630,7 +630,7 @@ func (s *Session) SetModel(m string) error {
 	s.model = m
 	busy := s.busy
 	s.mu.Unlock()
-	s.p.Emit(provider.ModelChanged{Model: m})
+	s.p.Emit(provider.ModelChanged{Model: m, Answer: true, For: m})
 	if busy {
 		s.p.Emit(provider.Notice{Text: "Codex uses this model from your next message on."})
 	}

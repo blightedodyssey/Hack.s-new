@@ -626,36 +626,45 @@ func peek(path string) (string, error) {
 }
 
 // Changed are the skills that are not what the person agreed to any more, and
-// once those that somebody else put there. An agent can write to these folders,
-// and what it writes there instructs the others.
-func Changed() ([]Entry, error) {
-	list, err := List()
+// those that somebody else put there, until the person has agreed to start the
+// agents with them. Then agreed has to be called. An agent can write to these
+// folders, and what it writes there instructs the others.
+func Changed() (list []Entry, agreed func() error, err error) {
+	list, err = List()
+	agreed = func() error { return nil }
 	if err == nil {
-		err = markNew(list)
+		agreed, err = markNew(list)
 	}
-	return slices.DeleteFunc(list, func(e Entry) bool { return !e.Changed && !e.Swapped && !e.New }), err
+	return slices.DeleteFunc(list, func(e Entry) bool { return !e.Changed && !e.Swapped && !e.New }), agreed, err
 }
 
 // markNew finds the skills that Border-line did not add and that were not there
-// the last time. The first time it only notes the names, one in each line.
-func markNew(list []Entry) error {
+// the last time, and returns what notes the names, one in each line. When there is
+// no new one, and also the first time, it does that itself.
+func markNew(list []Entry) (note func() error, err error) {
+	note = func() error { return nil }
 	path := filepath.Join(config.DataDir(), "other-skills")
 	b, err := os.ReadFile(path)
 	first := errors.Is(err, fs.ErrNotExist)
 	if err != nil && !first {
-		return err
+		return note, err
 	}
-	now, known := "", strings.Split(string(b), "\n")
+	now, known, isNew := "", strings.Split(string(b), "\n"), false
 	for i, e := range list {
 		if e.Ours {
 			continue
 		}
 		name := fmt.Sprintf("%q", e.Name)
 		list[i].New = !first && !slices.Contains(known, name)
+		isNew = isNew || list[i].New
 		now += name + "\n"
 	}
 	if !first && now == string(b) {
-		return nil
+		return note, nil
 	}
-	return config.WriteFile(path, []byte(now), 0o600)
+	write := func() error { return config.WriteFile(path, []byte(now), 0o600) }
+	if isNew {
+		return write, nil
+	}
+	return note, write()
 }

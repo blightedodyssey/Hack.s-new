@@ -775,10 +775,10 @@ func TestStopWithdrawsQuestions(t *testing.T) {
 func TestModelDuringATurn(t *testing.T) {
 	w := wire(t, provider.Ask)
 	_ = w.SetModel("one")
-	w.expect(provider.ModelChanged{Model: "one"})
+	w.expect(provider.ModelChanged{Model: "one", Answer: true, For: "one"})
 	_ = w.Send("x", "")
 	_ = w.SetModel("two")
-	w.expect(provider.TurnStarted{}, provider.ModelChanged{Model: "two"}, provider.Notice{Text: "Codex uses this model from your next message on."})
+	w.expect(provider.TurnStarted{}, provider.ModelChanged{Model: "two", Answer: true, For: "two"}, provider.Notice{Text: "Codex uses this model from your next message on."})
 }
 
 // The window may only say that Codex asks first when that is true for what

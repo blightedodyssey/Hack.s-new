@@ -374,8 +374,7 @@ type agreedMsg struct {
 // person said yes to, with the scripts that they name. yes holds their paths in
 // the change, which begin at root. A tool can have another name for such a file,
 // when it starts in a folder below or when there are links. What else is new
-// there is still asked about, also a file that was put together with what the
-// folder had, because nobody has seen that.
+// there is still asked about.
 func comeWith(c worktree.Change, yes []string, root, dir string, look func() ([]toolfiles.File, error)) []toolfiles.File {
 	if len(yes) == 0 {
 		return nil

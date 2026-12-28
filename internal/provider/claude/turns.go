@@ -89,7 +89,13 @@ func (s *Session) Interrupt() error {
 	for _, id := range s.tasks.stop(busy) {
 		s.endTask(id)
 	}
-	return s.ask(map[string]any{"subtype": "interrupt", "cancel_queued": true}, func(r reply) {
+	return s.interrupt(turn, left, false)
+}
+
+// interrupt asks Claude Code to stop this turn, and to leave out these prompts. When
+// it was asked before, there can be new ones, and those stay.
+func (s *Session) interrupt(turn int, left []string, again bool) error {
+	return s.ask(map[string]any{"subtype": "interrupt", "cancel_queued": !again}, func(r reply) {
 		if r.Error != "" {
 			s.p.Emit(provider.Notice{Text: "Claude Code did not stop: " + r.Error, Bad: true})
 			return
@@ -101,12 +107,21 @@ func (s *Session) Interrupt() error {
 		// No result will come for these. A turn that runs still sends one.
 		s.change(func(w *work) { w.forget(v.Cancelled) }, provider.TurnEnded{Interrupted: true})
 		// A result could have left out one of the others, or got lost itself.
-		// Without this, the tile would work on it for ever.
+		// Without this, the tile would work on it for ever. But when something got
+		// lost, Claude Code can also just need longer. So it is asked once more.
 		s.later(func() {
+			runs := false
 			s.change(func(w *work) {
 				w.forget(left)
-				w.running = w.running && (w.turns != turn || s.p.Lost() == w.lost)
+				runs = w.running && w.turns == turn && s.p.Lost() != w.lost
+				w.running = w.running && !(runs && again)
 			}, provider.TurnEnded{Interrupted: true})
+			switch {
+			case runs && !again:
+				_ = s.interrupt(turn, left, true)
+			case runs:
+				s.p.Emit(provider.Notice{Text: "Claude Code did not say that it stopped, and a part of what it said got lost. It may still work on something.", Bad: true})
+			}
 		})
 	})
 }

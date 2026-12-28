@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -936,7 +937,50 @@ func TestPatchShowsWhatAttributesHide(t *testing.T) {
 			t.Errorf("%q is not in %s", l, c.Patch)
 		}
 	}
-	if o, err := c.Only([]string{"x"}); err != nil || !strings.Contains(string(o.Patch), "+2") || strings.Contains(string(o.Patch), "+3") {
-		t.Errorf("only x is %v, %s", err, o.Patch)
+	if o, err := c.Shown([]string{"x"}, false); err != nil || !strings.Contains(string(o), "+2") || strings.Contains(string(o), "+3") {
+		t.Errorf("only x is %v, %s", err, o)
+	}
+}
+
+// Shown has all of the files that it is asked for, whatever else is in the change.
+func TestShown(t *testing.T) {
+	t.Parallel()
+	root := project(t, "file", "was a file\n", "folder/x", "was in a folder\n", "gone", "was there\n")
+	a := create(t, root, "a")
+	for _, name := range []string{"file", "folder", "gone"} {
+		if err := os.RemoveAll(filepath.Join(a.Path, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(t, a.Path, "file/x", "is in a folder\n")
+	put(t, a.Path, "folder", "is a file\n")
+	put(t, a.Path, "odd", "some text\n\x00\n")
+	c := changes(t, a)
+	for _, x := range []struct {
+		paths []string
+		text  bool
+		want  []string
+	}{
+		{[]string{"file/x"}, false, []string{"+is in a folder"}},
+		{[]string{"file"}, false, []string{"-was a file"}},
+		{[]string{"file", "file/x"}, false, []string{"-was a file", "+is in a folder"}},
+		{[]string{"folder"}, false, []string{"+is a file"}},
+		{[]string{"folder/x"}, false, []string{"-was in a folder"}},
+		{[]string{"gone"}, false, []string{"-was there"}},
+		{[]string{"odd"}, false, []string{"Binary files "}},
+		{[]string{"odd"}, true, []string{"+some text", "+\x00"}},
+		{[]string{"other"}, true, nil},
+		{nil, true, nil},
+	} {
+		o, err := c.Shown(x.paths, x.text)
+		var got []string
+		for l := range strings.Lines(string(o)) {
+			if l = strings.TrimSuffix(l, "\n"); strings.HasPrefix(l, "Binary") || len(l) > 1 && strings.ContainsAny(l[:1], "+-") && !strings.HasPrefix(l, "+++") && !strings.HasPrefix(l, "---") {
+				got = append(got, l)
+			}
+		}
+		if err != nil || !slices.EqualFunc(got, x.want, strings.HasPrefix) {
+			t.Errorf("%q, %v: %q %v, want %q", x.paths, x.text, got, err, x.want)
+		}
 	}
 }
