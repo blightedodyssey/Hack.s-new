@@ -255,7 +255,7 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 	}()
 	_, err = p.Run()
 	close(closing)
-	say(os.Stdout, "Saving and tidying up… ")
+	say(os.Stdout, "Saving and tidying up… Ctrl+C three times leaves at once. ")
 	lines := app.Close()
 	say(os.Stdout, "\r\x1b[K")
 	for _, line := range lines {

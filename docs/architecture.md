@@ -74,6 +74,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - Half a copy is never read as work, because the files it lacks would look deleted. git marks a copy that it is still making. One that is being deleted gets another name before its first file goes, and the next start or `harness clean` finishes that.
 - When only the folder of a copy is gone, `Again` makes it again with what the agent had committed or staged.
 - git runs with hooks and `core.fsmonitor` off, because a project can use those to run programs, and never looks into repositories inside the project.
+- git has no terminal. Otherwise ssh, or another program that it starts, could ask there, and the question would stand in the prompt for the agent. Without one it gives up, and what it says is the reason that the window shows. Stopping git also ends what it has started.
 - A git filter can run a script that is in the project, and in a copy that is the agent's version of it. So filters are off in everything harness does with a copy, and its files are as git stores them. Only git-lfs stays on. The agent's own git commands still use the filters.
 - In the person's folder the filters are on. `Put` starts them in that folder, so they run the scripts that are there, and not the ones on their way in.
 - What a saved session says is checked when it is loaded. A conversation id that looks like an option is dropped, and so is a copy that is not in harness's own folder or not on one of its branches.

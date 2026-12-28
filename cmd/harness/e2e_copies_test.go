@@ -305,6 +305,29 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 	})
 }
 
+// A program that git starts can want to ask something, such as ssh when git-lfs
+// has to fetch a file. There is nobody to ask, so what it says then is the
+// reason why there is no copy.
+func TestGitDoesNotAskInTheWindow(t *testing.T) {
+	w := newWorld(t, "GIT_CONFIG_NOSYSTEM=1")
+	w.put(filepath.Join(w.app, ".gitattributes"), "*.big filter=lfs\n")
+	w.put(filepath.Join(w.app, "a.big"), "x\n")
+	w.project()
+	ssh := filepath.Join(w.home, "ssh")
+	w.put(ssh, "printf 'Enter passphrase: ' > /dev/tty && read x < /dev/tty && exec cat\necho 'Permission denied (publickey).' >&2\nexit 1\n")
+	w.git(w.app, "config", "filter.lfs.clean", "cat")
+	w.git(w.app, "config", "filter.lfs.smudge", "sh "+ssh)
+	w.git(w.app, "config", "filter.lfs.required", "true")
+	s := w.open(200, 50, ".")
+	s.wait("Enter starts it anyway")
+	s.leader("z")
+	s.wait("The copy could not be made: "+ssh, "Permission denied (publickey).")
+	if strings.Contains(w.output(), "Enter passphrase") {
+		t.Error("the question is in the window")
+	}
+	s.quit()
+}
+
 // A session that is opened again where no copies can be made does not let
 // three agents loose in the person's folder.
 func TestResumeWithoutCopies(t *testing.T) {

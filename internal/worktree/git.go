@@ -70,8 +70,9 @@ func code(err error) int {
 }
 
 // git runs one git command and returns what it printed, and which folders it
-// left out because it can't read them. It gets a process group of its own, so
-// Ctrl+C in the terminal does not stop it half way.
+// left out because it can't read them. It gets a session of its own. So Ctrl+C
+// in the terminal does not stop it half way, and nothing that it starts can ask
+// something on the terminal, in the middle of the window.
 func git(ctx context.Context, dir string, env []string, stdin string, args ...string) (printed string, unread []string, err error) {
 	var all []string
 	for _, s := range always {
@@ -85,7 +86,7 @@ func git(ctx context.Context, dir string, env []string, stdin string, args ...st
 	})
 	cmd.Env = append(cmd.Env, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	cmd.Env = append(cmd.Env, env...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)

@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -11,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
 )
 
 func TestKeep(t *testing.T) {
@@ -466,21 +469,43 @@ func TestVariablesDoNotMatter(t *testing.T) {
 	}
 }
 
-// Ctrl+C in the terminal goes to every program in harness's group. git must
-// finish what it is doing.
-func TestGitHasItsOwnGroup(t *testing.T) {
+// Ctrl+C in the terminal goes to every program in harness's group, and git must
+// finish what it is doing. A program that git starts could also ask something on
+// the terminal, in the middle of the window. In a session of its own, git has
+// no terminal.
+func TestGitHasItsOwnSession(t *testing.T) {
 	t.Parallel()
 	root := project(t)
-	mark := filepath.Join(t.TempDir(), "group")
-	run(t, root, "config", "filter.x.clean", "cut -d' ' -f5 /proc/self/stat > "+mark+"; cat")
+	mark := filepath.Join(t.TempDir(), "session")
+	run(t, root, "config", "filter.x.clean", "cut -d' ' -f5,6 /proc/self/stat > "+mark+"; cat")
 	put(t, root, ".gitattributes", "*.txt filter=x\n")
 	put(t, root, "a.txt", "edited\n")
 	if _, err := Start(root); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(get(t, "/", mark)); got == "" || got == strconv.Itoa(syscall.Getpgrp()) {
-		t.Errorf("git runs in group %q, the same as harness", got)
+	group, session, _ := strings.Cut(strings.TrimSpace(get(t, "/", mark)), " ")
+	if group == "" || group != session || group == strconv.Itoa(syscall.Getpgrp()) {
+		t.Errorf("git runs in the group %q of the session %q, and harness in the group %d", group, session, syscall.Getpgrp())
 	}
+}
+
+// A git that takes too long is stopped, with all that it has started.
+func TestStoppedGit(t *testing.T) {
+	t.Parallel()
+	root := project(t, ".gitattributes", "*.txt filter=x\n")
+	run(t, root, "config", "filter.x.clean", "sleep 3611; cat")
+	put(t, root, "a.txt", "edited\n")
+	ctx, stop := context.WithCancel(context.Background())
+	go func() {
+		for !testkit.Running("sleep 3611") {
+			time.Sleep(10 * time.Millisecond)
+		}
+		stop()
+	}()
+	if _, _, err := git(ctx, root, nil, "", "add", "a.txt"); err == nil || err.Error() != "git did not finish in time" {
+		t.Errorf("%v", err)
+	}
+	testkit.Gone(t, "sleep 3611")
 }
 
 // An agent can tell git to look away from a file.

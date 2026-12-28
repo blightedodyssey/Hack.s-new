@@ -220,7 +220,7 @@ func (t Tree) Create() (Tree, error) {
 	}
 	if err != nil {
 		_ = t.discard()
-		return Tree{}, fmt.Errorf("git could not make a copy for this agent: %w", err)
+		return Tree{}, err
 	}
 	return t, nil
 }

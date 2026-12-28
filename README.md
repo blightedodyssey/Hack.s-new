@@ -59,6 +59,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 - `Ctrl+]` `k` puts an agent's changes into your folder as edits that are not committed. If something doesn't fit, nothing is written.
 - New files that git ignores stay in the copy. harness names them, and does not delete such a copy without a yes. Folders that tools make again, such as `node_modules`, `build`, `dist`, `target` and `.venv`, don't count.
 - Git filters are off in the copies, except git-lfs. So an agent sees such files as git stores them: with git-crypt they are encrypted. In your folder everything is as usual.
+- When harness uses git, git has no terminal on which it could ask you for a password or a passphrase. If git-lfs has to fetch files over ssh, add your key to the ssh agent first.
 - Submodules and other git repositories inside your project are empty in the copies. What an agent puts there is named, but stays in the copy too.
 - After you kept one agent's work, the others don't have it. `Ctrl+]` `u` gives an agent a fresh copy.
 - When you quit, a copy that holds nothing new is removed. One with work stays, and harness says where.
