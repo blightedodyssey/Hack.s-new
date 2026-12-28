@@ -639,3 +639,17 @@ func TestFilesThatCannotBeDeleted(t *testing.T) {
 		t.Errorf("%q, %q", left, said)
 	}
 }
+
+// The person has to be able to look up what is deleted without a question.
+func TestWhatToolsMakeAgainIsInTheSettings(t *testing.T) {
+	doc, err := os.ReadFile("../../docs/settings.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, part, _ := strings.Cut(string(doc), "\n## What goes with a copy\n")
+	part, _, _ = strings.Cut(part, "\n## ")
+	want := "- Folders: `" + strings.Join(madeFolders, "`, `") + "`\n- Files: `*" + strings.Join(madeEndings, "`, `*") + "`, `" + strings.Join(madeFiles, "`, `") + "`\n"
+	if !strings.Contains(part, want) {
+		t.Errorf("docs/settings.md has to say:\n%s", want)
+	}
+}

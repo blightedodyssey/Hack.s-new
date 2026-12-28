@@ -365,26 +365,24 @@ func (r repo) ignored(s *snapshot, files []entry) error {
 	return err
 }
 
+// Tools make these again by themselves. docs/settings.md has the same lists.
+var (
+	madeFolders = []string{"node_modules", "target", "dist", "build", "out", ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache",
+		".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".gradle", ".cache"}
+	madeEndings = []string{".pyc", ".o", ".class", ".tsbuildinfo"}
+	madeFiles   = []string{".DS_Store", ".eslintcache"}
+)
+
 // rebuildable reports whether a path is something tools make again by
 // themselves. The names are only looked at for what git ignores already. own
 // are the folders with files of the project. One of those is not only a tool's,
 // whatever its name is.
 func rebuildable(p string, own map[string]bool) bool {
 	for dir := range parents(p) {
-		if own[dir] {
-			continue
-		}
-		switch path.Base(dir) {
-		case "node_modules", "target", "dist", "build", "out", ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache",
-			".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".gradle", ".cache":
+		if !own[dir] && slices.Contains(madeFolders, path.Base(dir)) {
 			return true
 		}
 	}
 	name := p[strings.LastIndex(p, "/")+1:]
-	switch path.Ext(name) {
-	case ".pyc", ".o", ".class", ".tsbuildinfo":
-		return true
-	default:
-		return name == ".DS_Store" || name == ".eslintcache"
-	}
+	return slices.Contains(madeEndings, path.Ext(name)) || slices.Contains(madeFiles, name)
 }

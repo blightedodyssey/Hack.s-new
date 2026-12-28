@@ -10,7 +10,7 @@ worktrees = true        # false: all agents work in your folder itself
 notify = "all"          # "needs-you": not when an agent is just done. "off": never
 use_api_keys = false    # true: tools see API keys such as ANTHROPIC_API_KEY, and may bill them
 
-# Where to look when no folder is given.
+# Which projects to offer when you start in your home folder.
 projects = ["~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"]
 
 [tools.claude]
@@ -42,9 +42,10 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 | `ask` | Asks before edits and commands. Commands that only read may run without a question. | Looks around without a question, inside a sandbox that can only read. Asks before it changes a file, uses the network or leaves that sandbox. A command you say yes to may run outside the sandbox. |
 | `auto` | Claude Code's own reviewer looks at each action and decides. | Changes files in its folder and in `/tmp`, and runs commands there, without a question or a review. Codex's own reviewer only decides about steps that need more, such as the network. |
 
-- Border-line passes the mode every time it starts a tool, and to Codex with every message, so another default in the tool's own settings does not apply. Nor do the network access and the extra folders that `[sandbox_workspace_write]` in Codex's settings can give to every sandbox. If Claude Code changes its mode by itself, Border-line puts it back and tells you.
+- Border-line passes the mode every time it starts a tool, and to Codex with every message, so another default in the tool's own settings does not apply. Nor do the network access and the extra folders that `[sandbox_workspace_write]` in Codex's settings can give to every sandbox. If Claude Code changes to a mode that asks less by itself, Border-line puts it back and tells you.
 - **Rules you saved in a tool's own settings still count**, in both modes. A command that Claude Code or Codex was once told to always allow (for Codex in `~/.codex/rules`) runs without a question here too.
 - Claude Code takes on a new mode at once, Codex with its next turn. Until then the tile shows the old one. Esc stops the turn. If Codex had just gone on by itself in auto when you send your next message, Border-line stops that and sends the message again. If one of its helpers still works in auto, changing to `ask` starts Codex again with the same conversation.
+- A session does not remember the mode. After `borderline resume` each tile begins with the one in your settings.
 
 ## Notifications
 
@@ -76,7 +77,7 @@ While you are in another window, a notification says that an agent is done, need
 | `copy` | `y` | Copy the last reply |
 | `expand` | `e` | Show more or less detail in the log |
 | `new` | `n` | Start a new conversation |
-| `restart` | `r` | Restart the tool, keeping the conversation |
+| `restart` | `r` | Restart the tool, keeping the conversation. What it does and what it left running ends at once, without a question |
 | `fresh` | `u` | Give this agent a fresh copy of your folder |
 | `trust` | `t` | Decide again if this project's own programs may run |
 | `wider` | `>` | Make this tile larger. Right and down do the same |
@@ -97,8 +98,8 @@ A click, a paste or going to another window takes the leader back, and the next 
 | Shift+Enter, Alt+Enter, Ctrl+J | New line |
 | Up, Down | Earlier messages |
 | PgUp, PgDn | Scroll the tile, or a long question |
-| Esc | Stop the agent. When it isn't working: take back a message that waits |
-| Ctrl+C | Empty the prompt. When it is empty: stop the agent. When it isn't working: press twice to quit |
+| Esc | Stop the agent, and take back a message that waits. What it left running in the background goes on. While you write to all agents: only end that |
+| Ctrl+C | Empty the prompt. When it is empty: stop the agent. When it isn't working, or while you write to all: press twice to quit |
 
 The agent gets what you typed or pasted, also tabs and joined emoji. Only escape sequences and control characters are taken out. In the prompt a tab is four spaces wide, and a hidden character shows as a code such as `\u202e`.
 
@@ -137,7 +138,7 @@ At the bottom right it says how much is used, for example `context 62% · 5h 82%
 - In a tool's own CLI, ask the tool how full the conversation is: `/context` in Claude Code, `/status` in Codex. The limits come from Omarchy's records there, if it keeps any.
 - A tool's own CLI can ask if you trust the folder, although you told Border-line already. Border-line does not answer for you. In Claude Code, No is marked first and closes it, so go to Yes with the arrow before you press Enter.
 
-A stop also ends the commands that the agent began in this turn. Codex can't end them by itself, so Border-line then starts it again with the same conversation. A server from an earlier turn goes on. The tile names it, and the leader and `s` end it.
+A stop also ends the commands that the agent began in this turn. Codex can't always end them by itself. Then Border-line starts it again with the same conversation, **and that also ends what it had started in earlier turns, such as a server.** Otherwise a server from an earlier turn goes on. The tile names it, and the leader and `s` end it.
 
 ## Answering a question
 
@@ -150,7 +151,7 @@ An answer is typed into the prompt and sent with Enter, so no single key can app
 | `s` | Yes, and the same again for this session without asking. The box says what that covers: for an edit by Claude Code, more edits and new files in that agent's folder, but not deleting or moving. For a command, only what it names. Not every question offers it |
 | a number, or your own words | Answers a question that is not about permission |
 
-- A yes only counts when all of the command or change has been on your screen. Scroll with PgDn or the wheel. A no always counts. An answer in your own words counts when you have had all of the question on your screen, and a number when you have had that choice there too.
+- A yes only counts when all of the command or change has been on your screen. Scroll with PgDn or the wheel. A no counts without that. An answer in your own words counts when you have had all of the question on your screen, and a number when you have had that choice there too.
 - An answer that comes within a moment of the question appearing does not count, because it was probably meant for something else. It stays in the prompt, and Enter alone does not make it count: delete it and type your answer again. Longer text of your own counts once you change it, a moment after Border-line has said so. A no only needs Enter again after a moment. The same goes for what you type while the window is not responding.
 - Once you have told an agent to stop, its questions take no yes any more, until its turn has ended. A question that is not about permission is then out of the way: what you type is a message.
 - Anything else you write is a message for the agent, and waits until it is done.
@@ -158,12 +159,21 @@ An answer is typed into the prompt and sent with Enter, so no single key can app
 
 Border-line has questions of its own, such as whether to put changes into your folder. They open in a box over the tiles.
 
-- Up, Down or a number marks a choice. Enter takes the marked one, and so does a click on it. Esc closes the box.
-- Where a yes would write, delete or allow something, the first choice is the no.
+- Up, Down or a number marks a choice. Enter takes the marked one, and so does a click on it. Esc closes the box. In the questions before the agents start, Esc closes Border-line.
+- Where a yes would write, delete or allow something, the first choice is the no. The box for handing work over has no such line: it lists the agents, and Esc closes it.
 - A yes that puts changes into your folder, or takes them out again, only counts when all that the box shows has been on your screen, as with a command. The box says how many rows are still to come. PgDn, held down, goes through a long change quickly. Of a very long change it shows the first 3000 rows and a line for each file, and says how many lines are missing and where the files are.
 - If a box opens while you are typing a sentence, the sentence chooses nothing, and Enter tells you that the box is open. What was in the prompt before is still there.
 
+## What goes with a copy
+
+When a copy is deleted, Border-line names what would be lost and asks. It doesn't ask about these, because tools make them again. That only holds when git ignores them and the project has no files of its own in them. A `.gitkeep` or `.gitignore` is no such file.
+
+- Folders: `node_modules`, `target`, `dist`, `build`, `out`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.parcel-cache`, `.venv`, `venv`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.gradle`, `.cache`
+- Files: `*.pyc`, `*.o`, `*.class`, `*.tsbuildinfo`, `.DS_Store`, `.eslintcache`
+
 ## Files
+
+With `XDG_CONFIG_HOME` or `XDG_DATA_HOME` set, Border-line's own files are there instead of in `~/.config` and `~/.local/share`.
 
 | Where | What |
 |---|---|
@@ -175,7 +185,7 @@ Border-line has questions of its own, such as whether to put changes into your f
 | `~/.local/share/borderline/to-read` | A long skill, while Border-line asks you about it |
 | `~/.local/share/borderline/servers` | Where the shared MCP servers run. What is in it, they put there |
 | `~/.local/share/borderline/antigravity-servers.json` | What Border-line put into Antigravity's settings |
-| `~/.local/share/borderline/sessions` | Saved sessions, readable only by you. They hold your conversations. To forget one, run `borderline clean` for its copies, and then delete its file. `borderline sessions` shows its name. If Border-line can't read a file, `borderline clean` leaves its copies alone until you delete the file. The official tools keep their own records of the same conversations |
+| `~/.local/share/borderline/sessions` | Saved sessions, readable only by you. They hold the last 400 entries of each tile. To forget one, run `borderline clean` for its copies, and then delete its file. `borderline sessions` shows its name. If Border-line can't read a file, `borderline clean` leaves its copies alone until you delete the file. The official tools keep their own records of the same conversations |
 | `~/.local/share/borderline/worktrees` | The agents' copies of your projects |
 | `~/.local/share/borderline/sessions/ID.lock` | How Border-line notices that a window has the session open. The file stays when the window closes, so finding it says nothing. Don't delete it while Border-line runs. `borderline sessions` shows what is open |
 | `~/.local/share/borderline/trusted.json` | Folders you said you trust, and which files that set up the tools you agreed to there |

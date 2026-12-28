@@ -37,7 +37,7 @@ const usage = `%[3]s shows Claude Code, Codex and Antigravity side by side.
   %[1]s claude [folder]       open one agent; also codex, antigravity.
                                    It works directly in the folder, without a
                                    copy
-  %[1]s resume [id] [folder]  open the last session of this folder, or a
+  %[1]s resume [id [folder]]  open the last session of this folder, or a
                                    given one, with the folder if you moved the
                                    project
   %[1]s sessions              list saved sessions
@@ -60,7 +60,8 @@ const usage = `%[3]s shows Claude Code, Codex and Antigravity side by side.
 
   %[1]s clean                 remove copies of projects that are left
                                    over, after asking about each one that holds
-                                   work or can't be checked
+                                   work or can't be checked. Also ends programs
+                                   that were left running
   %[1]s setup                 get ready step by step: sign in, add
                                    %[3]s to the Omarchy menu, set a
                                    shortcut, make a settings file. Asks before
