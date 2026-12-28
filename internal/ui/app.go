@@ -109,7 +109,7 @@ func New(o Options) (*App, error) {
 	var removed []string
 	a.env, removed = agents.Env(o.Config.UseAPIKeys)
 	if len(removed) > 0 {
-		s := "Not using " + strings.Join(removed, ", ") + ", so you are not billed by the API. The setting use_api_keys changes this."
+		s := "use_api_keys is off, so the tools don't get " + strings.Join(removed, ", ") + ". They could bill an API or cloud account."
 		o.Notices = append(o.Notices, s)
 		a.boxed[s] = true // it is the same at every start, which is no reason for a box
 		a.opt.Notices = o.Notices
