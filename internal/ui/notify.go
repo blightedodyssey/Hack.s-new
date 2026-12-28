@@ -83,19 +83,24 @@ func (a *App) tellEnd(p *pane, failed bool) {
 		a.tell(p, false, "is done", "Its turn is over")
 		return
 	}
-	// Of two limits that are used up, the one that lasts longer counts.
-	why, last, now := "There was an error", time.Time{}, a.clock()
+	why, _ := a.whyFailed(p)
+	a.tell(p, true, "has stopped", why)
+}
+
+// whyFailed says why a turn ended with an error. If a limit is used up, last is
+// when it starts again. Of two such limits the one that lasts longer counts.
+func (a *App) whyFailed(p *pane) (why string, last time.Time) {
+	why, now := "There was an error", a.clock()
 	for _, w := range p.limits {
 		switch {
 		case w.Used < 1, w.Resets.IsZero() && p.oldLimits(now):
 		case w.Resets.IsZero(): // nobody knows how long it lasts
-			a.tell(p, true, "has stopped", "The "+w.Name+" limit is used up")
-			return
+			return "The " + w.Name + " limit is used up", time.Time{}
 		case w.Resets.After(now) && w.Resets.After(last):
 			why, last = "The "+w.Name+" limit is used up until "+clockTime(w.Resets, now), w.Resets
 		}
 	}
-	a.tell(p, true, "has stopped", why)
+	return why, last
 }
 
 // tellLate says that an agent is done, if only a question held that back.
@@ -106,6 +111,19 @@ func (a *App) tellLate(p *pane) {
 	}
 }
 
+// whyBlocked is the reason for what a tool's own screen says it waits for.
+func whyBlocked(kind string) string {
+	switch kind {
+	case "permission":
+		return "It asks for permission"
+	case "question":
+		return "It has a question"
+	case "auth":
+		return "It needs you to sign in"
+	}
+	return "It waits for you"
+}
+
 // reported takes in what a tool's own screen says about itself.
 func (a *App) reported(p *pane, s term.Status) tea.Cmd {
 	was := p.report
@@ -113,14 +131,12 @@ func (a *App) reported(p *pane, s term.Status) tea.Cmd {
 	if s.State == was.State && s.Kind == was.Kind {
 		return nil
 	}
+	p.over = ending{}
 	switch s.State {
 	case term.Blocked:
-		why := map[string]string{"permission": "It asks for permission", "question": "It has a question", "auth": "It needs you to sign in"}[s.Kind]
-		if why == "" {
-			why = "It waits for you"
-		}
-		a.tell(p, true, "needs you", why)
+		a.tell(p, true, "needs you", whyBlocked(s.Kind))
 	case term.Failed, term.Done:
+		p.over = a.howEnded(p, s.State == term.Failed)
 		a.tellEnd(p, s.State == term.Failed)
 		return a.count(p)
 	}
