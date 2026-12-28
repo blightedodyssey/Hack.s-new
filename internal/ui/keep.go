@@ -23,6 +23,7 @@ type changesMsg struct {
 	p       *pane
 	tree    worktree.Tree
 	change  worktree.Change
+	sub     string     // see startsIn
 	missing []string   // of its files, in the person's folder
 	cut     string     // see cutOffs
 	tools   []toolFile // which of the missing ones need a yes of their own
@@ -62,11 +63,16 @@ func (a *App) halfway() bool {
 // different agents: what one of them does can decide what counts as kept for
 // another.
 func (a *App) moving() bool {
-	on := a.halfway() || slices.ContainsFunc(a.panes, func(p *pane) bool { return p.state == waiting })
+	on := a.unsettled()
 	if on {
 		a.flash(onTheWay)
 	}
 	return on
+}
+
+// unsettled is moving without a word.
+func (a *App) unsettled() bool {
+	return a.halfway() || slices.ContainsFunc(a.panes, func(p *pane) bool { return p.state == waiting })
 }
 
 const (
@@ -111,7 +117,7 @@ func (a *App) keep(p *pane) tea.Cmd {
 	sub := p.startsIn()
 	d := a.look(p, "Put "+p.Name+"'s changes into "+textsafe.Line(config.Short(t.Root))+"?")
 	return a.errands.do(func() tea.Msg {
-		m := changesMsg{d: d, p: p, tree: t, cut: cutOffs(t.Root, t.Root, t.Path)}
+		m := changesMsg{d: d, p: p, tree: t, sub: sub, cut: cutOffs(t.Root, t.Root, t.Path)}
 		if m.change, m.err = t.Changes(); m.err == nil {
 			m.missing = t.Missing(m.change.Files)
 			m.tools, m.err = toolFiles(m.change, t.Root, sub)
@@ -200,19 +206,19 @@ func (a *App) onChanges(m changesMsg) {
 			p.moving = true
 			dir, look := a.dir, a.newFiles(a.dir)
 			return a.errands.do(func() tea.Msg {
-				change, yes := m.change, toolNames(m.tools)
+				change, yes := m.change, m.tools
 				if c.value == "some" {
+					yes = nil
 					var err error
 					if change, err = change.Without(tools); err != nil {
 						return keptMsg{p: p, kept: worktree.Kept{Tree: t}, err: err}
 					}
-					yes = nil
 				}
-				k, err := t.Keep(change)
+				k, err := t.Keep(change, onlyAsked(yes, t.Root, m.sub))
 				if err != nil {
 					return keptMsg{p: p, kept: k, cut: cutOffs(t.Root, t.Root), err: err}
 				}
-				return keptMsg{p: p, kept: k, agreed: comeWith(change, yes, t.Root, dir, look)}
+				return keptMsg{p: p, kept: k, agreed: comeWith(change, toolNames(yes), t.Root, dir, look)}
 			})
 		},
 	})
@@ -237,8 +243,13 @@ type listing struct {
 // file of a hundred thousand lines.
 const maxPatch = 3000
 
+// colors are for the lines of a change in a dialog.
+func (a *App) colors() palette {
+	return palette{a.theme.Text, a.theme.Muted, a.theme.Accent, a.theme.Muted, a.theme.Good, a.theme.Bad, a.theme.Warn}
+}
+
 func (a *App) listed(l listing) func(w int) []canvas.Line {
-	pal := palette{a.theme.Text, a.theme.Muted, a.theme.Accent, a.theme.Muted, a.theme.Good, a.theme.Bad, a.theme.Warn}
+	pal := a.colors()
 	return func(w int) []canvas.Line {
 		var out []canvas.Line
 		if l.cut != "" {

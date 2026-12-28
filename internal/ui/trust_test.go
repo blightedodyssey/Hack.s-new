@@ -11,6 +11,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/session"
+	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
 func trusts(dir string) bool { _, ok := session.Trusted(dir); return ok }
@@ -261,7 +262,7 @@ func TestOnlyWhatCameWithTheYes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := tr.Keep(change); err != nil {
+			if _, err := tr.Keep(change, func(worktree.Change) error { return nil }); err != nil {
 				t.Fatal(err)
 			}
 			c.later(b)

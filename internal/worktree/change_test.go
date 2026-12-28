@@ -853,7 +853,7 @@ func TestWaitingIsWhatAKeepBrings(t *testing.T) {
 				case "touch":
 					_ = os.Chtimes(file, time.Now(), time.Now().Add(-time.Hour))
 				case "keep":
-					k, err := tr.Keep(changes(t, tr))
+					k, err := tr.Keep(changes(t, tr), all)
 					if err != nil {
 						what += " (refused)"
 					} else if k.After != nil {
@@ -861,7 +861,7 @@ func TestWaitingIsWhatAKeepBrings(t *testing.T) {
 					}
 					tr = k.Tree
 				case "undo":
-					u, err := last(t, tr).Undo()
+					u, err := last(t, tr).Undo(all)
 					if err != nil {
 						what += " (refused)"
 					}

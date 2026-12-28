@@ -31,7 +31,7 @@ func undo(t *testing.T, tr Tree, others ...Tree) Tree {
 	if l.Empty() {
 		t.Fatal("there is nothing to undo")
 	}
-	u, err := l.Undo()
+	u, err := l.Undo(all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestUndoTakesTheKeepBack(t *testing.T) {
 	if at := time.Since(l.At); at < -time.Minute || at > time.Hour {
 		t.Errorf("the keep was at %v", l.At)
 	}
-	u, err := l.Undo()
+	u, err := l.Undo(all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestUndoFitsOrDoesNothing(t *testing.T) {
 			kept := keep(t, tr)
 			c.person(t, root)
 			before, was := files(t, root), state(t, root)
-			u, err := last(t, kept).Undo()
+			u, err := last(t, kept).Undo(all)
 			now := u.Trees[0]
 			clean(t, root)
 			if state(t, root) != was {
@@ -190,7 +190,7 @@ func TestUndoOneAgentsWork(t *testing.T) {
 	c := create(t, root, "antigravity")
 	put(t, c.Path, "text", strings.Replace(get(t, root, "text"), "one", "uno", 1))
 	c = keep(t, c)
-	if _, err := last(t, a).Undo(); err == nil {
+	if _, err := last(t, a).Undo(all); err == nil {
 		t.Error("the work of another agent was overwritten")
 	}
 	undo(t, c)
@@ -271,7 +271,7 @@ func TestUndoWhatAnotherAgentDidToo(t *testing.T) {
 			b = keep(t, b)
 
 			l := last(t, a, b)
-			u, err := l.Undo()
+			u, err := l.Undo(all)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -336,7 +336,7 @@ func TestWhatCountsAsKeptIsInTheProject(t *testing.T) {
 					trees[i] = keep(t, trees[i])
 				case "-undo":
 					l := last(t, trees[i], trees[1-i])
-					u, err := l.Undo()
+					u, err := l.Undo(all)
 					if err != nil || l.Empty() {
 						t.Fatalf("%s: %+v, %v", step, l, err)
 					}
@@ -397,7 +397,7 @@ func TestUndoLeavesACommitOfAnotherAgent(t *testing.T) {
 			if l := b.Loss(); l.Any() {
 				t.Fatalf("%v would be lost before the undo", l)
 			}
-			u, err := last(t, a, b).Undo()
+			u, err := last(t, a, b).Undo(all)
 			if err != nil || len(u.Trees) != 2 {
 				t.Fatalf("%+v, %v", u, err)
 			}
@@ -443,7 +443,7 @@ func TestUndoLeavesAPartOfACommit(t *testing.T) {
 	put(t, b.Path, "long", "FIRST\n"+middle+"LAST\n")
 	commitAll(t, b.Path)
 	a, b = keep(t, a), keep(t, b)
-	u, err := last(t, a, b).Undo()
+	u, err := last(t, a, b).Undo(all)
 	if err != nil || len(u.Trees) != 2 {
 		t.Fatalf("%+v, %v", u, err)
 	}
@@ -471,7 +471,7 @@ func TestUndoLeavesACommitWithAnotherName(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, b = keep(t, a), keep(t, b)
-	u, err := last(t, a, b).Undo()
+	u, err := last(t, a, b).Undo(all)
 	if err != nil || len(u.Trees) != 2 || exists(root, "final") {
 		t.Fatalf("%+v, %v", u, err)
 	}
@@ -496,7 +496,7 @@ func TestUndoLeavesWhatWasKeptBefore(t *testing.T) {
 	a := create(t, root, "claude")
 	put(t, a.Path, "new", "NEW\nmine\n")
 	a = keep(t, a)
-	u, err := last(t, a, b).Undo()
+	u, err := last(t, a, b).Undo(all)
 	if err != nil || len(u.Trees) != 1 {
 		t.Fatalf("%+v, %v", u, err)
 	}
@@ -514,7 +514,7 @@ func TestUndoWhatAnotherAgentWentOnWith(t *testing.T) {
 	b := create(t, root, "chatgpt")
 	put(t, b.Path, "text", strings.Replace(nine, "1", "one, and better", 1))
 	b = keep(t, b)
-	_, err := last(t, a, b).Undo()
+	_, err := last(t, a, b).Undo(all)
 	if c, ok := errors.AsType[*Conflict](err); !ok || list(c.Files) != "text" {
 		t.Error(err)
 	}
@@ -535,7 +535,7 @@ func TestUndoThatDoesNotFitChangesNoCopy(t *testing.T) {
 	put(t, b.Path, "b", "b\n")
 	a, b = keep(t, a), keep(t, b)
 	put(t, root, "text", strings.Replace(nine, "1", "uno", 1))
-	u, err := last(t, a, b).Undo()
+	u, err := last(t, a, b).Undo(all)
 	if err == nil || len(u.Trees) != 2 || u.Trees[0] != a || u.Trees[1] != b || counted(t, a) != a.Base || counted(t, b) != b.Base {
 		t.Errorf("%+v, %v", u, err)
 	}
@@ -584,7 +584,7 @@ func TestUndoWithUnion(t *testing.T) {
 			}
 			put(t, root, "LOG", person)
 			before := files(t, root)
-			_, err := last(t, kept).Undo()
+			_, err := last(t, kept).Undo(all)
 			if c, ok := errors.AsType[*Conflict](err); !ok || list(c.Files) != "LOG" {
 				t.Errorf("%v", err)
 			}
@@ -601,7 +601,7 @@ func TestUndoWithUnionForAnotherAgent(t *testing.T) {
 	put(t, b.Path, "LOG", "- agent\n- more\n- old\n")
 	a, b = keep(t, a), keep(t, b)
 	put(t, root, "LOG", "- agent\n- old\n") // the person did not want the other line
-	u, err := last(t, a, b).Undo()
+	u, err := last(t, a, b).Undo(all)
 	if err != nil || len(u.Trees) != 2 || get(t, root, "LOG") != "- old\n" {
 		t.Fatalf("%+v, %v, %q", u, err, get(t, root, "LOG"))
 	}
@@ -627,7 +627,7 @@ func TestUndoStepByStep(t *testing.T) {
 	// an undo takes back.
 	put(t, tr.Path, "too", "too\n")
 	put(t, root, "too", "too\n")
-	k, err := tr.Keep(changes(t, tr))
+	k, err := tr.Keep(changes(t, tr), all)
 	if err != nil || k.After != nil || k.Files != 0 {
 		t.Errorf("%+v, %v", k, err)
 	}
@@ -669,7 +669,7 @@ func TestNothingToUndo(t *testing.T) {
 	if tr = keep(t, tr); !last(t, tr).Empty() {
 		t.Error("work of the person can be undone")
 	}
-	if u, err := last(t, tr).Undo(); err != nil || u.Files != 0 || tr.CanUndo() {
+	if u, err := last(t, tr).Undo(all); err != nil || u.Files != 0 || tr.CanUndo() {
 		t.Errorf("%v %v", u, err)
 	}
 	put(t, tr.Path, "a.txt", "one\n2\n3\n")
@@ -727,7 +727,7 @@ func TestUndoIntoAFolderThatCannotBeWritten(t *testing.T) {
 		kept := keep(t, tr)
 		before, locked := files(t, root), filepath.Join(root, "locked")
 		_ = os.Chmod(locked, 0o555)
-		u, err := last(t, kept).Undo()
+		u, err := last(t, kept).Undo(all)
 		now := u.Trees[0]
 		_ = os.Chmod(locked, 0o755)
 		if err == nil || !strings.HasPrefix(err.Error(), "locked/b could not be replaced") || now != kept || counted(t, tr) != kept.Base {
@@ -761,7 +761,7 @@ func TestUndoThatCannotGoBack(t *testing.T) {
 		}
 		put(t, root, "z", "saved just now\n")
 	}
-	u, err := last(t, kept[0], kept[1]).Undo()
+	u, err := last(t, kept[0], kept[1]).Undo(all)
 	if _, ok := errors.AsType[Halfway](err); !ok || len(u.Trees) != 2 {
 		t.Fatalf("%+v, %v", u, err)
 	}
@@ -793,7 +793,7 @@ func TestUndoKilledInTheMiddle(t *testing.T) {
 				select {}
 			}
 		}
-		_, err := last(t, tr).Undo()
+		_, err := last(t, tr).Undo(all)
 		t.Fatal(err)
 	}
 	for _, at := range []int{1, many / 2, many} {
@@ -908,4 +908,33 @@ func gitCalls(t *testing.T, n int) (calls []int) {
 	}
 	count(func() { give(t, a, b) })
 	return calls
+}
+
+// The last look before a keep and an undo gets what really changes, and with a no
+// nothing does.
+func TestTheLastLook(t *testing.T) {
+	root := project(t, "a", "1\n", "b", "1\n")
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "a", "2\n")
+	put(t, tr.Path, "b", "2\n")
+	put(t, root, "a", "2\n") // the person did the same
+	var got []string
+	no := errors.New("no")
+	look := func(c Change) error { got = append(got, c.Files...); return no }
+	try := func(what string, do func() error) {
+		t.Helper()
+		before, refs := files(t, root), run(t, root, "for-each-ref", "refs/potluck")
+		got = nil
+		if err := do(); !errors.Is(err, no) || list(got) != "M b" {
+			t.Errorf("%s: %v after a look at %q", what, err, got)
+		}
+		same(t, what, before, files(t, root))
+		if now := run(t, root, "for-each-ref", "refs/potluck"); now != refs {
+			t.Errorf("%s: it was noted\n%s\n%s", what, refs, now)
+		}
+	}
+	c := changes(t, tr)
+	try("keep", func() error { _, err := tr.Keep(c, look); return err })
+	tr = keepThis(t, tr, c)
+	try("undo", func() error { _, err := last(t, tr).Undo(look); return err })
 }

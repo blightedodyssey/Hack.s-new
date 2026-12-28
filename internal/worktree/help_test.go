@@ -147,7 +147,7 @@ func keep(t *testing.T, tr Tree) Tree {
 
 func keepThis(t *testing.T, tr Tree, c Change) Tree {
 	t.Helper()
-	k, err := tr.Keep(c)
+	k, err := tr.Keep(c, all)
 	if err != nil || k.After != nil {
 		t.Fatal(err, k.After)
 	}

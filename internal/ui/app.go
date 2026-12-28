@@ -88,7 +88,8 @@ type App struct {
 	view      tea.View
 	last      *canvas.Canvas
 	sel       selection
-	picking   bool // the mouse button that chose a tile or an answer is still down
+	picking   bool      // the mouse button that chose a tile or an answer is still down
+	later     []giftMsg // work with a question that has to wait
 
 	sess    *session.Session
 	held    *session.Held

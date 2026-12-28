@@ -79,6 +79,11 @@ func (c Change) Without(paths []string) (Change, error) {
 	return c, err
 }
 
+// Only returns the change with nothing but these files.
+func (c Change) Only(paths []string) (Change, error) {
+	return c.Without(slices.DeleteFunc(c.paths(), func(p string) bool { return slices.Contains(paths, p) }))
+}
+
 func (c Change) without(r repo, paths []string) (Change, error) {
 	stay := ""
 	for _, d := range c.deltas {

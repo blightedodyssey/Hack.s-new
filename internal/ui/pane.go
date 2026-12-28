@@ -688,17 +688,35 @@ func (a *App) unqueue(p *pane) {
 	if len(p.queue) == 0 {
 		return
 	}
-	var text []string
+	var text, lost []string
+	apart := p.gift != nil // what waited has nothing to do with that work
 	for _, m := range p.queue {
 		text = append(text, m.text)
-		if m.gift != nil {
+		switch {
+		case m.gift == nil:
+		case p.gift == nil:
 			p.gift = m.gift
+		case !slices.Contains(lost, m.gift.name+"'s"):
+			lost = append(lost, m.gift.name+"'s")
 		}
 	}
 	p.queue = nil
-	all := strings.Join(text, "\n\n")
+	if len(lost) > 0 {
+		p.say(noLonger(and(lost)))
+	}
+	a.giveBack(p, strings.Join(text, "\n\n"), apart)
+}
+
+// noLonger says that work was taken off a message. whose is such as "Claude's".
+func noLonger(whose string) string {
+	return whose + " work is no longer attached to your message. Hand it over again if it should go along."
+}
+
+// giveBack puts text into the prompt, or where Up finds it. That is also for text
+// that has to stay apart from what the prompt holds.
+func (a *App) giveBack(p *pane, all string, apart bool) {
 	// While a question is open, Enter would take it for the answer.
-	if a.pane() == p && !a.all && a.edit.Empty() && !a.edit.secret && len(p.asks) == 0 {
+	if a.pane() == p && !a.all && a.edit.Empty() && !a.edit.secret && len(p.asks) == 0 && !apart {
 		a.edit.Set(all)
 		a.begins(nil)
 		a.flash("Your waiting message is back in the prompt.")
@@ -716,6 +734,13 @@ func (a *App) unqueue(p *pane) {
 type message struct {
 	shown, text string
 	gift        *gift
+	undecided   bool // the person has to say first what of that work goes along
+}
+
+// holds reports whether the first message that waits needs a decision about this
+// work.
+func (p *pane) holds(g *gift) bool {
+	return len(p.queue) > 0 && p.queue[0].undecided && p.queue[0].gift == g
 }
 
 // next sends a message that waited for the agent to be ready.
@@ -724,8 +749,8 @@ func (a *App) next(p *pane) tea.Cmd {
 		return nil
 	}
 	m := p.queue[0]
-	if m.gift != nil && a.halfway() {
-		return nil // sendLate does it
+	if m.undecided || m.gift != nil && a.halfway() {
+		return nil // decided or sendLate does it
 	}
 	p.queue = p.queue[1:]
 	return a.send(p, m)
@@ -734,6 +759,11 @@ func (a *App) next(p *pane) tea.Cmd {
 // sendLate sends what waited for other files to be at their place.
 func (a *App) sendLate() tea.Cmd {
 	var cmds []tea.Cmd
+	later := a.later
+	a.later = nil
+	for _, m := range later {
+		cmds = append(cmds, a.onGift(m)) // or it waits on
+	}
 	for _, p := range a.panes {
 		if len(p.queue) > 0 && p.queue[0].gift != nil && !a.halfway() {
 			cmds = append(cmds, a.next(p))
@@ -864,17 +894,22 @@ func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 		p.say(m.m.gift.name + "'s files are in " + p.Name + "'s copy already.")
 	}
 	a.takeBack(m)
-	if ok && p.gift != nil && p.gift == m.m.gift {
-		return tea.Batch(a.count(p), a.askTools(giftMsg{to: p, wait: p.gift, gift: *p.gift, tools: ask.files}))
+	if ok {
+		return tea.Batch(a.count(p), a.askTools(giftMsg{to: p, wait: m.m.gift, gift: *m.m.gift, tools: ask.files, patch: ask.patch}))
 	}
 	return a.count(p)
 }
 
-// takeBack puts such a message back into the prompt.
+// takeBack puts such a message back into the prompt, or in front of those that
+// wait when the person has to decide about its work first.
 func (a *App) takeBack(m notGivenMsg) {
 	p := m.p
+	_, ok := errors.AsType[unasked](m.err)
+	m.m.undecided = ok
 	p.queue = append([]message{m.m}, p.queue...)
-	a.unqueue(p)
+	if !ok {
+		a.unqueue(p)
+	}
 	if p.giving == m.now {
 		p.giving = nil // there is nothing left to stop
 		if p.state == working {

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
@@ -467,4 +469,244 @@ func TestAScriptThatAToolRuns(t *testing.T) {
 	if text, err := os.ReadFile(filepath.Join(to.tree.Path, "run.sh")); err != nil || string(text) != "echo\n" {
 		t.Errorf("it has %q, %v", text, err)
 	}
+}
+
+// The folder can change while the box is open, and then a file sets up a tool that
+// did not before. Nobody was told, so nothing is written.
+func TestToolFilesThatTheBoxDidNotName(t *testing.T) {
+	const set = ".claude/settings.json"
+	for name, c := range map[string]struct {
+		key  string // of the box
+		tool bool   // the box names something else that sets up a tool
+	}{"put there": {"k", false}, "put there without the others": {"k", true}, "taken back out": {"x", false}} {
+		t.Run(name, func(t *testing.T) {
+			b := copies(t, 160, 60, 1)
+			at := b.panes[0].tree.Path
+			b.put(at, "run.sh", "echo\n")
+			if c.key == "x" {
+				b.yes("k")
+				b.put(at, "run.sh", "echo 2\n")
+				b.yes("k")
+			}
+			if c.tool {
+				b.put(at, ".mcp.json", "{}")
+			}
+			before, _ := os.ReadFile(filepath.Join(b.dir, "run.sh"))
+			b.keys("ctrl+]", c.key)
+			b.later(answer.Pause)
+			if err := os.Mkdir(filepath.Join(b.dir, ".claude"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			b.put(b.dir, set, runsIt)
+			tree := *b.panes[0].tree
+			if c.tool {
+				b.shows("Put 1 file there, without what sets up a tool")
+			}
+			b.keys("2", "enter")
+			b.shows("Nothing was written", "run.sh would set up a tool there now. Look at it again")
+			if after, _ := os.ReadFile(filepath.Join(b.dir, "run.sh")); string(after) != string(before) || b.has(".mcp.json") || *b.panes[0].tree != tree {
+				t.Errorf("the folder has %q now", after)
+			}
+			b.keys("ctrl+]", c.key)
+			b.shows(byItself, "a tool runs this")
+			b.later(answer.Pause)
+			b.keys("2", "enter")
+			if after, _ := os.ReadFile(filepath.Join(b.dir, "run.sh")); string(after) == string(before) {
+				t.Error("it does not go there with a yes either")
+			}
+		})
+	}
+}
+
+// The person sees what changes in the files they say yes to, all of it, and of no
+// others.
+func TestTheLinesOfToolFiles(t *testing.T) {
+	for name, late := range map[string]bool{"when it is handed over": false, "when it is sent": true} {
+		t.Run(name, func(t *testing.T) {
+			b := copies(t, 160, 40, 2)
+			from, to := b.panes[0], b.panes[1]
+			settings := func() {
+				if err := os.Mkdir(filepath.Join(to.tree.Path, ".claude"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				b.put(to.tree.Path, ".claude/settings.json", runsIt)
+			}
+			b.put(from.tree.Path, "run.sh", "the first\n"+strings.Repeat("echo\n", 100)+"the last\n")
+			b.put(from.tree.Path, "own", "something else\n")
+			if !late {
+				settings()
+			}
+			if b.hand(0, "1"); late {
+				b.shows("Claude's work, 2 files")
+				settings()
+				b.write("go on")
+				b.keys("enter")
+				b.shows("The settings of the tools have changed", "runs at Stop")
+				b.later(answer.Pause)
+				b.keys("2", "enter")
+			}
+			b.shows("Claude's work changes what a tool runs", "new file: run.sh", "+the first")
+			b.hides("something else")
+			b.later(answer.Pause)
+			b.keys("2", "enter")
+			b.shows(unread)
+			for range 20 {
+				b.do(tea.KeyPressMsg{Code: tea.KeyPgDown})
+			}
+			b.shows("+the last")
+			b.later(answer.Pause)
+			b.keys("enter")
+			if b.dialog != nil {
+				t.Error("it does not count after all of it was shown")
+			}
+		})
+	}
+}
+
+// Other files can be on their way when the person decides. Then the box stays open,
+// and the work is not lost.
+func TestAChoiceWhileFilesAreOnTheirWay(t *testing.T) {
+	for name, other := range map[string]bool{"in the box": false, "in another box": true} {
+		t.Run(name, func(t *testing.T) {
+			b := copies(t, 160, 50, 3)
+			from, to, third := b.panes[0], b.panes[1], b.panes[2]
+			b.put(from.tree.Path, ".mcp.json", "{}")
+			b.put(from.tree.Path, "own", "x\n")
+			if other {
+				b.setFocus(b.focused, 0)
+				b.keys("ctrl+]", "h")
+				b.write("1")
+				_, cmd := b.App.Update(press("enter"))
+				b.keys("ctrl+]", "?")
+				third.moving = true
+				b.run(cmd)
+				if to.gift == nil {
+					t.Fatal("the work is gone")
+				}
+			} else {
+				b.hand(0, "1")
+				b.later(answer.Pause)
+				third.moving = true
+				b.keys("enter")
+				b.shows("Claude's work changes what a tool runs", onTheWay)
+			}
+			third.moving = false
+			if b.keys("enter"); other { // that closed the other box
+				b.shows("Claude's work changes what a tool runs")
+				b.later(answer.Pause)
+				b.keys("enter")
+			}
+			b.shows("⤷ Claude's work, 1 file")
+		})
+	}
+}
+
+// Two messages wait, each with work of its own. A text only goes out with the
+// work that it was written for.
+func TestTwoMessagesWithWork(t *testing.T) {
+	const box = "Claude's work changes what a tool runs"
+	begin := func(t *testing.T) *bench {
+		b := copies(t, 160, 50, 3)
+		to := b.panes[1]
+		b.event(1, provider.TurnStarted{})
+		for i, text := range map[int]string{0: "the first", 2: "the second"} {
+			b.put(b.panes[i].tree.Path, "of "+b.panes[i].Name, text+"\n")
+		}
+		b.put(b.panes[0].tree.Path, "run.sh", "echo\n")
+		b.hand(0, "1")
+		b.write("the first")
+		b.keys("enter")
+		b.hand(2, "2")
+		b.write("the second")
+		b.keys("enter")
+		if len(to.queue) != 2 {
+			t.Fatalf("%d wait", len(to.queue))
+		}
+		// Only now a tool runs that script.
+		if err := os.Mkdir(filepath.Join(to.tree.Path, ".claude"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b.put(to.tree.Path, ".claude/settings.json", runsIt)
+		list, err := b.newFiles(to.dir)()
+		b.run(b.alsoAgree(to.dir, list, err))
+		return b
+	}
+	// said checks which messages went out, and with whose work.
+	said := func(b *bench, want ...string) {
+		b.Helper()
+		var got []string
+		for _, s := range strings.Split("\n"+b.agent(1).told(), "\nsend ")[1:] {
+			for _, x := range []string{"Claude", "Agent2", "the first", "the second"} {
+				if strings.Contains(s, "another agent, "+x) || strings.HasSuffix(s, x) {
+					got = append(got, x)
+				}
+			}
+		}
+		if strings.Join(got, "|") != strings.Join(want, "|") {
+			b.Errorf("it got %q, not %q, of %q", got, want, b.agent(1).told())
+		}
+	}
+	has := func(b *bench, name string) bool {
+		_, err := os.Stat(filepath.Join(b.panes[1].tree.Path, name))
+		return err == nil
+	}
+
+	for key, runs := range map[string]bool{"1": false, "2": true} {
+		t.Run("choice "+key, func(t *testing.T) {
+			b := begin(t)
+			b.event(1, provider.TurnEnded{})
+			b.shows(box)
+			said(b)
+			b.later(answer.Pause)
+			b.keys(key, "enter")
+			said(b, "Claude", "the first")
+			b.event(1, provider.TurnEnded{})
+			said(b, "Claude", "the first", "Agent2", "the second")
+			if has(b, "run.sh") != runs || !has(b, "of Claude") || !has(b, "of Agent2") {
+				t.Error("these are not the files")
+			}
+		})
+	}
+	t.Run("esc", func(t *testing.T) {
+		b := begin(t)
+		b.event(1, provider.TurnEnded{})
+		b.shows(box)
+		b.keys("esc")
+		b.shows("ChatGPT › the first", "Claude's work is no longer attached")
+		if said(b, "Agent2", "the second"); has(b, "of Claude") || b.panes[1].gift != nil {
+			t.Error("the work went along")
+		}
+	})
+	t.Run("another box", func(t *testing.T) {
+		b := begin(t)
+		b.keys("ctrl+]", "?")
+		b.event(1, provider.TurnEnded{})
+		b.do(tickMsg{})
+		b.hides(box)
+		said(b)
+		b.keys("esc")
+		b.shows(box)
+		b.later(answer.Pause)
+		b.keys("enter")
+		said(b, "Claude", "the first")
+	})
+	t.Run("both taken back", func(t *testing.T) {
+		b := begin(t)
+		b.keys("esc")
+		b.event(1, provider.TurnEnded{Interrupted: true})
+		b.shows("⤷ Claude's work", "the second", "Agent2's work is no longer attached")
+		if s := b.edit.String(); s != "the first\n\nthe second" {
+			t.Errorf("in the prompt: %q", s)
+		}
+	})
+	t.Run("with work in the prompt", func(t *testing.T) {
+		b := begin(t)
+		b.hand(2, "2")
+		mine := b.panes[1].gift
+		b.event(1, provider.TurnEnded{Interrupted: true})
+		if b.panes[1].gift != mine || !b.edit.Empty() {
+			t.Errorf("in the prompt: %q", b.edit.String())
+		}
+		b.shows("Claude's and Agent2's work is no longer", "Press Up in")
+	})
 }
