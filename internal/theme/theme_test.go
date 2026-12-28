@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestOmarchyTheme(t *testing.T) {
@@ -128,6 +129,67 @@ color15 = "#acb0d0"
 				}
 			}
 		}
+	}
+}
+
+func TestFollow(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theme", "colors.toml")
+	write := func(text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const night, day = "background = \"#1a1b26\"\nforeground = \"#a9b1d6\"\n", "background = \"#fafafa\"\nforeground = \"#202020\"\n"
+	write(night)
+	look := make(chan time.Time)
+	themes := Follow(path, look)
+	// Each look is taken only when the one before it is over, so a theme that
+	// is sent when it shouldn't be is still there at the next one.
+	quiet := func(why string) {
+		t.Helper()
+		for range 2 {
+			select {
+			case look <- time.Time{}:
+			case th := <-themes:
+				t.Fatalf("%s: sent %v", why, th.Bg)
+			}
+		}
+	}
+	next := func(why, bg string) {
+		t.Helper()
+		for { // the look before this one may see the file that was just written
+			select {
+			case look <- time.Time{}:
+				continue
+			case th := <-themes:
+				if th.Bg != Hex(bg) {
+					t.Fatalf("%s: sent %v", why, th.Bg)
+				}
+			}
+			return
+		}
+	}
+	quiet("nothing changed")
+	write(day)
+	next("another theme", "#fafafa")
+	quiet("sent already")
+	if err := os.RemoveAll(filepath.Dir(path)); err != nil {
+		t.Fatal(err)
+	}
+	quiet("no file")
+	write(day)
+	quiet("the same one is back")
+	write(night[:30])
+	quiet("half a file")
+	write(night)
+	next("the whole file", "#1a1b26")
+	close(look)
+	if _, ok := <-themes; ok {
+		t.Error("goes on without being asked to look")
 	}
 }
 

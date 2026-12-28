@@ -2,6 +2,7 @@
 package theme
 
 import (
+	"bytes"
 	"cmp"
 	"image/color"
 	"maps"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 )
@@ -155,8 +157,39 @@ func OmarchyPath() string {
 // here: all of them can be read on every background, and each agent has one
 // that doesn't look like another's. ok is false when there is no such theme.
 func Omarchy(path string) (Theme, bool) {
+	text, err := os.ReadFile(path)
+	if err != nil {
+		return Theme{}, false
+	}
+	return omarchy(string(text))
+}
+
+// Follow sends the Omarchy theme each time it is another one. It looks at what
+// the file says whenever look says so: Omarchy puts a new folder in the place
+// of the old one, so there is nothing to watch. While the file is missing or
+// half written, nothing is sent and the last theme stays.
+func Follow(path string, look <-chan time.Time) <-chan Theme {
+	c := make(chan Theme)
+	last, _ := os.ReadFile(path)
+	go func() {
+		defer close(c)
+		for range look {
+			text, err := os.ReadFile(path)
+			if err != nil || bytes.Equal(text, last) {
+				continue
+			}
+			last = text
+			if t, ok := omarchy(string(text)); ok {
+				c <- t
+			}
+		}
+	}()
+	return c
+}
+
+func omarchy(text string) (Theme, bool) {
 	raw := map[string]any{}
-	if _, err := toml.DecodeFile(path, &raw); err != nil {
+	if _, err := toml.Decode(text, &raw); err != nil {
 		return Theme{}, false
 	}
 	get := func(keys ...string) color.Color {
