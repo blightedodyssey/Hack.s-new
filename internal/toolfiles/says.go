@@ -267,6 +267,9 @@ func (f *found) text(at []string, key, v string) {
 		f.say("holds a %s", key)
 	case strings.Contains(v, "://"):
 		f.say("names the address %s for %s", address(v), key)
+		if leadsOut(key, v) { // it can be the name of a file all the same
+			f.points = append(f.points, v)
+		}
 	case strings.HasSuffix(strings.ToLower(key), "mode"):
 		f.say("sets %s to %s", key, v)
 	case leadsOut(key, v):
