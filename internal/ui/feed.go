@@ -3,20 +3,27 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/blightedodyssey/hack.s/internal/door"
 	"github.com/blightedodyssey/hack.s/internal/feed"
+	"github.com/blightedodyssey/hack.s/internal/sock"
 	"github.com/blightedodyssey/hack.s/internal/term"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
-// The panel in the desktop's bar can show what each tile does. It gets
-// the project, the agent, its state and the app's own words for the reason, as
-// in a notification. What an agent wrote or wants to do is never in it.
+// The panel in the desktop's bar can show what each tile does, and go to one
+// (see door.go). It gets the project, the agent, its state and the app's own
+// words for the reason, as in a notification. What an agent wrote or wants to
+// do is never in it.
 
-// bar is what the panel can read.
+// bar is what the panel can read, and its way to a tile.
 type bar struct {
 	feed  *feed.Feed
+	door  *door.Door
 	tried bool
 }
 
@@ -24,33 +31,50 @@ func (b *bar) close() {
 	if b.feed != nil {
 		b.feed.Close()
 	}
+	if b.door != nil {
+		b.door.Close()
+	}
+}
+
+// tileID is the name of a tile for the panel. It is another one after each
+// start of its tool, so that nobody takes the new one for the old.
+func (a *App) tileID(p *pane) string {
+	return fmt.Sprintf("%d.%s.%d", slices.Index(a.panes, p)+1, p.Key, p.gen)
 }
 
 // offer lets the panel see what the tiles do. It runs after every message, and
 // says nothing when nothing changed.
-func (a *App) offer() {
+func (a *App) offer() (cmd tea.Cmd) {
 	b := &a.bar
 	if a.sess == nil || a.pane().state == idle {
-		return // no folder is open yet
+		return nil // no folder is open yet
 	}
 	if !b.tried {
 		b.tried = true
 		var err error
-		if b.feed, err = feed.Open(a.sess.ID); err != nil && !errors.Is(err, feed.ErrNowhere) {
+		if b.feed, err = feed.Open(a.sess.ID); err != nil && !errors.Is(err, sock.ErrNowhere) {
 			a.flash("The panel in the bar can't show this window: " + err.Error())
+		}
+		if b.feed != nil {
+			if b.door, err = door.Open(a.sess.ID); err != nil {
+				a.flash("The panel in the bar can't go to a tile of this window: " + err.Error())
+			} else {
+				cmd = waitDoor(b.door)
+			}
 		}
 	}
 	if b.feed == nil {
-		return
+		return nil
 	}
 	var cards []feed.Card
-	for i, p := range a.panes {
-		c := feed.Card{ID: fmt.Sprintf("%d.%s.%d", i+1, p.Key, p.gen), Project: textsafe.Line(baseName(a.dir)), Agent: p.Name}
+	for _, p := range a.panes {
+		c := feed.Card{ID: a.tileID(p), Project: textsafe.Line(baseName(a.dir)), Agent: p.Name}
 		if c.State, c.Summary, c.Approval = a.doing(p); c.State != "" {
 			cards = append(cards, c)
 		}
 	}
 	b.feed.Show(cards)
+	return cmd
 }
 
 // ending is how it went with a tile, until its next turn.

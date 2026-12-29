@@ -72,6 +72,9 @@ func (a *App) onTold(m toldMsg) tea.Cmd {
 // on the screen.
 func (a *App) here() {
 	a.setFocus(true, a.focus)
+	if k := a.asking(); k != nil {
+		k.gate.Away() // the pause before an answer counts begins when they are here
+	}
 	for _, p := range a.panes {
 		p.news, p.rang = nil, false
 	}

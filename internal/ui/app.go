@@ -72,16 +72,19 @@ type App struct {
 	clock   func() time.Time // for what tests have to set
 	after   func(time.Duration, func() tea.Msg) tea.Cmd
 	putIn   func(worktree.Tree, worktree.Work, func(worktree.Change) error) error
-	ctrlC   time.Time
-	dialog  *dialog
-	flashed time.Time
+	// windowOf finds the window on the desktop, and can take a moment.
+	windowOf func(title string) string
+	ctrlC    time.Time
+	dialog   *dialog
+	flashed  time.Time
 
 	flashText string
 	covered   []string        // what a tool's own CLI covers in its tile, see inform
 	boxed     map[string]bool // what was in a box for that already
 	w, h      int
 	lay       layout
-	focused   bool // the terminal window has the focus
+	focused   bool      // the terminal window has the focus
+	typed     time.Time // the last key or paste
 	frame     int
 	ticking   bool
 	dirty     bool
@@ -99,7 +102,7 @@ type App struct {
 	looked  bool // see lookAgain
 	errands *errands
 	ending  sync.WaitGroup // tools that were told to end
-	bar     bar            // what the desktop's bar can read, see offer
+	bar     bar            // what the desktop's bar can read and do, see offer
 }
 
 type (
@@ -116,7 +119,7 @@ type (
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
-	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}}
+	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, windowOf: omarchy.WindowOf, boxed: map[string]bool{}}
 	var removed []string
 	a.env, removed = agents.Env(o.Config.UseAPIKeys)
 	if len(removed) > 0 {
@@ -413,9 +416,9 @@ func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	a.syncSecret()
 	a.relayout()
-	a.offer()
+	bar := a.offer()
 	a.dirty = true
-	return a, tea.Batch(cmd, news, a.tickIfNeeded())
+	return a, tea.Batch(cmd, news, bar, a.tickIfNeeded())
 }
 
 func (a *App) update(m tea.Msg) tea.Cmd {
@@ -425,6 +428,10 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		if !a.focused {
 			a.here()
 		}
+	}
+	switch m.(type) {
+	case tea.KeyPressMsg, tea.PasteMsg:
+		a.typed = a.clock()
 	}
 	if a.lay.small { // nobody can see what one of these would do
 		switch m := m.(type) {
@@ -462,6 +469,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.onEvents(m)
 	case tileMsg:
 		return a.onTile(m)
+	case doorMsg:
+		return a.onDoor(m)
 	case errandMsg:
 		return a.update(a.errands.take(m.n))
 	case planMsg:

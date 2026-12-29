@@ -16,16 +16,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync"
-	"syscall"
 	"time"
 
-	"github.com/blightedodyssey/hack.s/internal/brand"
+	"github.com/blightedodyssey/hack.s/internal/sock"
 )
 
 // Card is what one tile does.
@@ -49,10 +45,6 @@ const (
 	Unknown = "unknown"
 )
 
-// ErrNowhere means that this computer has no folder for sockets, because
-// nobody is signed in to a desktop.
-var ErrNowhere = errors.New("there is no folder for sockets (XDG_RUNTIME_DIR)")
-
 const (
 	protocol   = "borderline.ipc.v1"
 	maxRequest = 1 << 10 // bytes; a request has two short words
@@ -61,9 +53,6 @@ const (
 	// that changes its mind a thousand times a second must not keep the bar busy.
 	breath = 100 * time.Millisecond
 )
-
-// patience is for a reader that says nothing, or takes nothing.
-var patience = 2 * time.Second
 
 type (
 	request struct {
@@ -88,92 +77,23 @@ type (
 
 // Feed is the socket of one window.
 type Feed struct {
-	path    string
-	socket  *net.UnixListener
-	readers sync.WaitGroup
+	socket *sock.Socket
 
 	mu      sync.Mutex
 	cards   []Card
 	epoch   uint64
 	changed chan struct{} // closed at the next change
-	open    map[net.Conn]bool
 	closed  bool
-}
-
-// ours reports whether a file belongs to the person who runs this.
-func ours(fi fs.FileInfo) bool {
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	return ok && int(st.Uid) == os.Getuid()
-}
-
-func folder() (string, error) {
-	d := os.Getenv("XDG_RUNTIME_DIR")
-	if !filepath.IsAbs(d) {
-		return "", ErrNowhere
-	}
-	// Root would make a folder in there that the person could not use.
-	if st, err := os.Stat(d); err != nil || !ours(st) {
-		return "", ErrNowhere // the variable is from another person, or from a desktop that has gone
-	}
-	d = filepath.Join(d, "borderline") // the service's own folder
-	for _, dir := range []string{d, filepath.Join(d, "sources")} {
-		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-			return "", err
-		}
-		fi, err := os.Lstat(dir)
-		if err != nil {
-			return "", err
-		}
-		if !fi.IsDir() || !ours(fi) || fi.Mode().Perm()&0o077 != 0 {
-			return "", fmt.Errorf("%s is not a folder that only you can use", dir)
-		}
-	}
-	return filepath.Join(d, "sources"), nil
 }
 
 // Open makes the socket of a window. The id is that of its session.
 func Open(id string) (*Feed, error) {
-	dir, err := folder()
-	if err != nil {
+	f := &Feed{changed: make(chan struct{})}
+	var err error
+	if f.socket, err = sock.Open("sources", id, maxReaders, f.serve); err != nil {
 		return nil, err
 	}
-	sweep(dir)
-	// No other window ever has the same name, also not a later one with this
-	// session. So sweep in another window can't mistake it for a dead one.
-	name := fmt.Sprintf("%s-%s-%d", brand.Name, id, os.Getpid())
-	f := &Feed{path: filepath.Join(dir, name+".sock"), changed: make(chan struct{}), open: map[net.Conn]bool{}}
-	// It gets its name only when it answers, so nobody finds one that doesn't.
-	// The path to a socket can only have some hundred bytes, and this one is
-	// the longer of the two. So one that is too long fails right here.
-	early := filepath.Join(dir, "."+name+".sock")
-	if f.socket, err = net.ListenUnix("unix", &net.UnixAddr{Name: early, Net: "unix"}); err != nil {
-		return nil, err
-	}
-	f.socket.SetUnlinkOnClose(false) // it has another name by then
-	if err = os.Chmod(early, 0o600); err == nil {
-		err = os.Rename(early, f.path)
-	}
-	if err != nil {
-		_ = f.socket.Close()
-		_ = os.Remove(early)
-		return nil, err
-	}
-	f.readers.Go(f.accept)
 	return f, nil
-}
-
-// sweep removes the sockets of windows that were killed. Nothing listens on
-// those any more.
-func sweep(dir string) {
-	old, _ := filepath.Glob(filepath.Join(dir, brand.Name+"-*.sock"))
-	for _, path := range old {
-		c, err := net.DialTimeout("unix", path, patience)
-		if err == nil {
-			_ = c.Close()
-		} else if errors.Is(err, syscall.ECONNREFUSED) {
-			_ = os.Remove(path)
-		}
-	}
 }
 
 // Show says what the tiles do now. It never waits for a reader.
@@ -192,19 +112,9 @@ func (f *Feed) Show(cards []Card) {
 // Close takes the socket away and hangs up on every reader.
 func (f *Feed) Close() {
 	f.mu.Lock()
-	if f.closed {
-		f.mu.Unlock()
-		return
-	}
 	f.closed = true
-	// First of all, so that a reader who looks again finds nothing.
-	_ = os.Remove(f.path)
-	_ = f.socket.Close()
-	for c := range f.open {
-		_ = c.Close()
-	}
 	f.mu.Unlock()
-	f.readers.Wait()
+	f.socket.Close()
 }
 
 func (f *Feed) now() (snapshot, <-chan struct{}) {
@@ -217,54 +127,10 @@ func (f *Feed) now() (snapshot, <-chan struct{}) {
 	return snapshot{request: request{protocol, "queue_snapshot"}, Epoch: f.epoch, Items: items}, f.changed
 }
 
-func (f *Feed) accept() {
-	for {
-		c, err := f.socket.AcceptUnix()
-		if err != nil {
-			if errors.Is(err, net.ErrClosed) {
-				return
-			}
-			time.Sleep(breath) // too many open files, for example
-			continue
-		}
-		f.mu.Lock()
-		ok := !f.closed && len(f.open) < maxReaders && mine(c)
-		if ok {
-			f.open[c] = true
-		}
-		f.mu.Unlock()
-		if !ok {
-			_ = c.Close()
-			continue
-		}
-		f.readers.Go(func() {
-			f.serve(c)
-			f.mu.Lock()
-			delete(f.open, c)
-			f.mu.Unlock()
-			_ = c.Close()
-		})
-	}
-}
-
-// mine reports whether the reader is a program of the same person.
-func mine(c *net.UnixConn) bool {
-	raw, err := c.SyscallConn()
-	if err != nil {
-		return false
-	}
-	ok := false
-	err = raw.Control(func(fd uintptr) {
-		who, err := syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-		ok = err == nil && int(who.Uid) == os.Getuid()
-	})
-	return err == nil && ok
-}
-
-func (f *Feed) serve(c net.Conn) {
+func (f *Feed) serve(s *sock.Socket, c net.Conn) {
 	r := bufio.NewReaderSize(c, maxRequest)
 	for asked := 0; ; asked++ {
-		_ = c.SetReadDeadline(time.Now().Add(patience))
+		_ = c.SetReadDeadline(time.Now().Add(sock.Patience))
 		kind, err := read(r)
 		if err == nil && asked == 0 && kind != "hello" {
 			err = errors.New("say hello first")
@@ -283,7 +149,7 @@ func (f *Feed) serve(c net.Conn) {
 			now, _ := f.now()
 			err = write(c, now)
 		case "watch":
-			f.watch(c, r)
+			f.watch(s, c, r)
 			return
 		}
 		if err != nil {
@@ -294,11 +160,11 @@ func (f *Feed) serve(c net.Conn) {
 
 // watch sends the state now and after every change, until the reader hangs up.
 // Meanwhile it can ask for the state, which shows that the window still answers.
-func (f *Feed) watch(c net.Conn, r *bufio.Reader) {
+func (f *Feed) watch(s *sock.Socket, c net.Conn, r *bufio.Reader) {
 	_ = c.SetReadDeadline(time.Time{})
 	asked, gone, over := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	defer close(over)
-	f.readers.Go(func() {
+	s.Go(func() {
 		defer close(gone)
 		for {
 			if kind, err := read(r); err != nil || kind != "get_snapshot" {
@@ -352,7 +218,7 @@ func write(c net.Conn, v any) error {
 	if err != nil {
 		return err
 	}
-	_ = c.SetWriteDeadline(time.Now().Add(patience))
+	_ = c.SetWriteDeadline(time.Now().Add(sock.Patience))
 	_, err = c.Write(append(b, '\n'))
 	return err
 }
