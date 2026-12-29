@@ -45,8 +45,13 @@ set -euo pipefail
 # One after the other, because tests that share a computer disturb each other.
 exec 8>~/.testing
 flock -n 8 || { echo "Another test is running there. This one comes next."; flock 8; }
-# Always the same folder, so that Go only builds what is new.
-rm -rf ~/tested; mkdir ~/tested; cd ~/tested
+# Always the same folder, so that Go only builds what is new. And a folder for
+# what the tests write: /tmp of a codespace has rules of its own (a default ACL)
+# that give everybody the right to change each new file, and tests notice that.
+# A test that was broken off can leave a locked folder there.
+[ ! -e ~/tmp ] || chmod -R u+rwx ~/tmp
+rm -rf ~/tested ~/tmp; mkdir ~/tested ~/tmp; cd ~/tested
+export TMPDIR=~/tmp
 tar -xz
 export GOTOOLCHAIN=go$(sed -n "s/.*go-version: '\(.*\)'/\1/p" .github/workflows/test.yml)
 setsid go test -race -count=1 -timeout 13m "$@" 8>&- &

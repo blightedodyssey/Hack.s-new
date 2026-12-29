@@ -25,6 +25,7 @@ const goThere = `#!/usr/bin/env bash
 echo "go $GOTOOLCHAIN"
 printf '<%s>' "$@"; echo
 find . -type f -o -type l | sort
+echo "for the tests: ${TMPDIR#$WORLD}, with $(ls "$TMPDIR" | wc -l) in it"
 [ ! -e fails ]
 `
 
@@ -96,14 +97,18 @@ func TestTheFolderIsTestedAsItIs(t *testing.T) {
 	}
 	out, ok := w.run("-run", `Test"A B"|$C`, "./x")
 	if want := "go go1.2.3\n" + `<test><-race><-count=1><-timeout><13m><-run><Test"A B"|$C><./x>` +
-		"\n./.github/workflows/test.yml\n./.gitignore\n./new one.go\nAll passed.\n"; !ok || !strings.HasSuffix(out, want) {
+		"\n./.github/workflows/test.yml\n./.gitignore\n./new one.go\nfor the tests: /there/tmp, with 0 in it\nAll passed.\n"; !ok || !strings.HasSuffix(out, want) {
 		t.Errorf("%v, got\n%s\nwant\n%s", ok, out, want)
 	}
-	// What is gone here goes there too.
+	// What is gone here goes there too. So does what a test left, also locked.
+	w.write("there/tmp/left/locked/x", "")
+	if err := os.Chmod(filepath.Join(w.dir, "there/tmp/left/locked"), 0o500); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Remove(filepath.Join(w.here, "new one.go")); err != nil {
 		t.Fatal(err)
 	}
-	if out, ok = w.run("./x"); !ok || strings.Contains(out, "new one.go") {
+	if out, ok = w.run("./x"); !ok || strings.Contains(out, "new one.go") || !strings.Contains(out, "with 0 in it") {
 		t.Errorf("%v\n%s", ok, out)
 	}
 	if n := w.asked("codespace create"); n != 1 {
