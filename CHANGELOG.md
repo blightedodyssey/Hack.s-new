@@ -41,6 +41,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 
 **Getting ready**
 
+- [A handbook](docs/handbook/README.md): the first hour step by step, and what each message means and what to do.
 - `borderline setup` goes through signing in, the entry in Omarchy's menu, a shortcut and a settings file, one question after the other. `borderline setup --undo` takes the menu entry and the shortcut out again.
 - For Arch and Omarchy, files to build a package with a manual page and completions, in `packaging/arch`.
 - A panel in the desktop's bar, which is not a part of Border-line, can read what each tile does. What an agent wrote is not in it.

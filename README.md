@@ -107,6 +107,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 
 ## More about it
 
+- [The handbook](docs/handbook/README.md): the first hour step by step, and what each message means
 - [CHANGELOG.md](CHANGELOG.md): what is new
 - [docs/privacy.md](docs/privacy.md): what is stored, what is sent and how to delete it
 - [SECURITY.md](SECURITY.md): how to report a security fault in private

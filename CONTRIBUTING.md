@@ -75,4 +75,5 @@ go test -race -count=1 -timeout 30m ./...
 - A pull request from a fork gets no check on GitHub. That is on purpose: the check only runs on branches of this repository, so somebody has to read the change first. Say in the pull request what you ran and what came out.
 - Copy no code from other projects. If an idea comes from somewhere, name the place.
 - Border-line is under the [Apache License 2.0](LICENSE). By sending a change, you agree that it comes under the same licence, and you confirm that you may give it.
+- A new or changed message needs its explanation in `docs/handbook/messages-*.md`. The test in `tools/messages` names those that have none. When the window looks different, `tools/shot/handbook.sh` makes the pictures of the handbook again.
 - After adding or updating a module, run `go run ./tools/notices`. It writes the licences of all modules into `THIRD-PARTY-NOTICES.txt`, and stops at one that nobody has looked at yet.
