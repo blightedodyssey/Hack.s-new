@@ -668,7 +668,8 @@ func (c *Crew) Ended(turn int, out Outcome, counting bool) {
 		}
 	case Cut:
 		// A turn the tool started by itself has no Taken message to mark it cut off.
-		if p.Stopped == "" && !c.begun(p.Who) {
+		// When a new conversation was already asked for (Hand/Swap/Lost), renew takes over.
+		if p.Stopped == "" && !p.New && !c.begun(p.Who) {
 			p.Cut = true
 		}
 	}

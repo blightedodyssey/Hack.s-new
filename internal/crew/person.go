@@ -210,7 +210,7 @@ func (c *Crew) GoOn(who Who) {
 	c.Heard()
 	c.wake(who)
 	c.resume(p)
-	if c.next(who) == nil && (c.begun(who) || wasCut) {
+	if c.next(who) == nil && (c.begun(who) || wasCut && !c.unclear(who)) {
 		c.post(Mail{App: true, To: who, Kind: GoOn, Text: "Go on where you were stopped."})
 	}
 	c.settle()
@@ -273,7 +273,7 @@ func (c *Crew) renew(p *Party) {
 			m.Way, m.Turn = Waiting, 0
 		}
 	}
-	p.New, p.up, p.always = false, false, false // no yes goes over to another one
+	p.New, p.Cut, p.up, p.always = false, false, false, false // no yes goes over to another one
 	p.Talk++
 	if t == nil {
 		return

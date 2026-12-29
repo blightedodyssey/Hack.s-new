@@ -1729,3 +1729,33 @@ func TestSwapOfOneThatRests(t *testing.T) {
 	b.Write(Lead, "hm")
 	b.is("give lead message: hm + report: a is done")
 }
+
+// Handing a task over (or swapping the lead) while a tool-started turn is cut
+// short must not leave the new conversation stuck in "cut off".
+func TestHandDuringSelfStartedTurn(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a")
+	b.give("t1", "a")
+	b.ends("t1", Done, "")
+	b.Woke("t1")
+	b.Hand(1, "pi", "")
+	b.ends("t1", Cut, "")
+	if got := b.State(1); got != Ready {
+		t.Fatalf("State(1) = %q, want %q", got, Ready)
+	}
+	b.is("give t1 task: a")
+}
+
+// GoOn must not send a prompt before the person decides about an Unclear message.
+func TestGoOnWaitsForUnclearMessage(t *testing.T) {
+	b := start(t, usual)
+	b.ends(Lead, Done, "")
+	b.Write(Lead, "hello")
+	if _, err := b.Begin(Lead, b.next(Lead).N); err != nil {
+		t.Fatal(err)
+	}
+	b.again()
+	b.unclearOne("hello")
+	b.GoOn(Lead)
+	b.is()
+}
