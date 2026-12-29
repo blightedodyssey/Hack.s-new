@@ -67,7 +67,8 @@ More of this is in the project
 The files before that:
 Brought back to the project
 The files after a keep
-The files before a keep
+The files before a keep …
+Where the copies count from:
 only here: …
 export GIT_WORK_TREE="$BORDERLINE_PROJECT"; cd "$GIT_WORK_TREE" && …
 Some of this is out of the project again

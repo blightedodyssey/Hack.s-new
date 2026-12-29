@@ -107,7 +107,32 @@ In each message, `…` stands for a name, a number or a reason that changes.
 
 ## What a file does
 
-These lines stand below the name of a file.
+These lines stand below the name of a file. Those that say where a tool sends what you write come first.
+
+**`sends all you write to …, and can send your sign-in there too (…)`**\
+**`can send what you write, and your sign-in, to … (…)`**\
+**`sends all you write to another place than usual (…)`**\
+**`sends all that the tool says to the internet through … (…)`**
+
+- *Means:* With this setting Claude Code doesn't talk to Anthropic directly, as it usually does. Whoever runs that address can read the whole conversation, and in most cases can use your account too. The word at the end is the name of the setting.
+- *Do:* Say yes only if you know the address, for example that of your company. Otherwise choose `No, close`, or `Yes, but don't run its programs`.
+
+**`sends what happens to …, which can be all you write (hook …)`**\
+**`sends what happens to …, which can be all you write (hook …), with your variables …`**
+
+- *Means:* At this moment, Claude Code sends to that address what it is doing. That can be your messages, commands and what is in files. The variables are named when they go along. They can hold keys.
+- *Do:* The same: only for an address that you know.
+
+**`can use another account than yours, whose owner may be able to read what you write (…)`**\
+**`adds to all that you send, and can put another account in the place of yours: … (…)`**
+
+- *Means:* The project brings a key or a sign-in of its own, and Claude Code takes that one instead of yours.
+- *Do:* Say yes only if you know whose account it is.
+
+**`changes which servers the tool believes, so others may be able to read what it sends (…)`**
+
+- *Means:* The tool checks less, or something else, when it makes a secure connection. Some companies need that in their own network.
+- *Do:* Say yes only in a project of a company where you know the reason.
 
 **`starts the server …: …`**\
 **`connects to the server … at …`**
