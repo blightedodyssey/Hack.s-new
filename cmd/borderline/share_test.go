@@ -26,7 +26,7 @@ func person(t *testing.T, tools ...string) (home, project string) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
-	for _, v := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR"} {
+	for _, v := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "HERMES_HOME"} {
 		t.Setenv(v, "")
 	}
 	bin, project := filepath.Join(home, "bin"), filepath.Join(home, "project")
@@ -194,7 +194,7 @@ func TestSkillsAreShownBeforeTheyAreShared(t *testing.T) {
 	if out, _ = tell(t, "", "skills"); !strings.Contains(out, "No skills are shared yet") {
 		t.Error(out)
 	}
-	if out, err = tell(t, "y\ny\ny\n", "skills", "starter"); err != nil || strings.Count(out, "Done.") != 3 {
+	if out, err = tell(t, "y\ny\ny\ny\ny\n", "skills", "starter"); err != nil || strings.Count(out, "Done.") != 5 {
 		t.Error(out, err)
 	}
 	// One that can't be added does not stop the others, but is not forgotten.
@@ -208,7 +208,7 @@ func TestSkillsAreShownBeforeTheyAreShared(t *testing.T) {
 		}
 	}
 	write(t, filepath.Join(skills.Pool(), all[0].Name, "SKILL.md"), "mine")
-	if out, err = tell(t, "y\ny\n", "skills", "starter"); err == nil || strings.Count(out, "Done.") != 2 || !strings.Contains(out, "I leave it alone") {
+	if out, err = tell(t, "y\ny\ny\ny\n", "skills", "starter"); err == nil || strings.Count(out, "Done.") != 4 || !strings.Contains(out, "I leave it alone") {
 		t.Error(out, err)
 	}
 	if _, err = tell(t, "", "skills", "nonsense"); err == nil {
@@ -275,7 +275,7 @@ func TestNoHome(t *testing.T) {
 
 func TestStartersAreShownWhole(t *testing.T) {
 	person(t)
-	out, err := tell(t, "n\nn\nn\n", "skills", "starter")
+	out, err := tell(t, "n\nn\nn\nn\nn\n", "skills", "starter")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,6 +342,61 @@ func TestWhatIsSaidOfASkill(t *testing.T) {
 	}
 	out, _ = tell(t, "y\n", "skills", "add", "~/.claude/skills/greet")
 	want(t, out, "Claude Code gets this one too, in place of what is in ~/.claude/skills/greet", "Done.")
+}
+
+func TestWhatIsSaidOfHermes(t *testing.T) {
+	home, _ := person(t)
+	mine := filepath.Join(home, ".hermes/skills/greet")
+	write(t, filepath.Join(mine, "SKILL.md"), "mine")
+	write(t, "greet/SKILL.md", greet)
+	out, err := tell(t, "y\n", "skills", "add", "greet")
+	want(t, out, "Hermes does not get it, because it has another one of its own in ~/.hermes/skills/greet.", "Done. New sessions of every agent but Hermes see it.")
+	if out, _ = tell(t, "", "skills"); err != nil || !strings.Contains(out, "greet  (Claude Code, Codex, Antigravity)") {
+		t.Error(out, err)
+	}
+	if out, err = tell(t, "", "skills", "add", "greet"); err != nil || !strings.Contains(out, "shared already") {
+		t.Error(out, err)
+	}
+	if err := os.RemoveAll(mine); err != nil {
+		t.Fatal(err)
+	}
+	out, err = tell(t, "y\n", "skills", "add", "greet")
+	want(t, out, "Hermes gets a link to it in ~/.hermes/skills.", "Hermes changes skills by itself", "Done. New sessions of every agent see it.")
+	if err != nil {
+		t.Error(err)
+	}
+	if out, _ = tell(t, "", "skills"); !strings.Contains(out, "greet  (Claude Code, Codex, Antigravity, Hermes)") {
+		t.Error(out)
+	}
+	// Both ways out that it names.
+	for _, from := range []string{"~/.hermes/skills/greet", "~/.agents/skills/greet"} {
+		if err := os.Remove(mine); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(mine, "SKILL.md"), greet+"Other.\n")
+		out, _ = tell(t, "", "skills")
+		want(t, out, "Hermes sees something else than the shared skill greet", "in ~/.hermes/skills/greet.", "skills add ~/.hermes/skills/greet", "skills add ~/.agents/skills/greet")
+		out, err = tell(t, "y\n", "skills", "add", from)
+		want(t, out, "Hermes gets this one too, in place of what is in ~/.hermes/skills/greet, which is kept.", "Done.")
+		if err != nil || changes(t) != 0 {
+			t.Error(err)
+		}
+	}
+	// With everything wrong at once, each is named.
+	write(t, filepath.Join(skills.Pool(), "greet/SKILL.md"), greet+"Third.\n")
+	for _, at := range []string{mine, filepath.Join(skills.ClaudeDir(), "greet")} {
+		if err := os.Remove(at); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(at, "SKILL.md"), greet+"More.\n")
+	}
+	out, _ = tell(t, "", "skills")
+	want(t, out, "was changed after you added it", "Claude Code sees something else again", "Hermes has something else in place of its link, in ~/.hermes/skills/greet.")
+	out, err = tell(t, "", "skills", "remove", "greet")
+	want(t, out, "Claude Code still has one", "Hermes still has one with this name: ~/.hermes/skills/greet")
+	if err != nil {
+		t.Error(err)
+	}
 }
 
 func TestNotDone(t *testing.T) {

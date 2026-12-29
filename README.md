@@ -55,7 +55,7 @@ If something does not work, `borderline status` shows the same check, with what 
 | `borderline sessions` | List saved sessions, and which are open |
 | `borderline status` | See what is installed, signed in and set up, and what to do about the rest |
 | `borderline login`, `logout` | Sign in and out with the official tools |
-| `borderline skills` | List the skills all agents share. `skills starter` adds three to begin with, `skills add FOLDER` and `skills remove NAME` do the rest |
+| `borderline skills` | List the skills all agents share. `skills starter` adds five to begin with, `skills add FOLDER` and `skills remove NAME` do the rest |
 | `borderline mcp` | List the MCP servers all agents share, and where they are on. `mcp add NAME` shares one in this project, and `mcp on`, `off`, `remove` and `login` do the rest |
 | `borderline clean` | Remove copies that are left over, and what is left when changing files in a folder was cut off. End programs that were left behind when Border-line was killed. Asks before it deletes work or something it can't check, and leaves open windows alone |
 

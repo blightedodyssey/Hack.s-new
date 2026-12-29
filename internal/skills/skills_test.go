@@ -21,7 +21,7 @@ func home(t *testing.T) string {
 	t.Helper()
 	h := t.TempDir()
 	t.Setenv("HOME", h)
-	for _, v := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR"} {
+	for _, v := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "HERMES_HOME"} {
 		t.Setenv(v, "")
 	}
 	return h
@@ -908,7 +908,7 @@ func TestClaudeReadsTheSetItself(t *testing.T) {
 func TestStarters(t *testing.T) {
 	home(t)
 	all, err := Starters()
-	if err != nil || len(all) != 3 {
+	if err != nil || len(all) != 5 {
 		t.Fatal(len(all), err)
 	}
 	for _, s := range all {

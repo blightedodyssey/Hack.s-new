@@ -34,42 +34,66 @@ func ClaudeDir() string {
 	return filepath.Join(home, ".claude", "skills")
 }
 
-// claude is what Claude Code sees of a shared skill.
-type claude int
+// HermesDir is where Hermes looks for the person's skills, or "" if Hermes was
+// never started here. It does not read the set, but follows a link to it.
+func HermesDir() string {
+	home, _ := os.UserHomeDir()
+	at := filepath.Join(home, ".hermes")
+	if d := os.Getenv("HERMES_HOME"); d != "" {
+		at = config.Expand(d)
+	}
+	if fi, err := os.Stat(at); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return filepath.Join(at, "skills")
+}
+
+// sees is what an agent with a folder of its own sees of a shared skill.
+type sees int
 
 const (
-	nothing claude = iota
-	linked         // through a link, or because both folders are the same
-	broken         // a link to a shared skill that is gone
-	own            // something else with the same name
+	nothing sees = iota
+	linked       // through a link, or because both folders are the same
+	broken       // a link to a shared skill that is gone
+	own          // something else with the same name
 )
 
-func seen(name string) claude {
-	at, shared := filepath.Join(ClaudeDir(), name), filepath.Join(Pool(), name)
+func seen(name string) sees { return seenIn(ClaudeDir(), name) }
+
+func seenIn(dir, name string) sees {
+	if dir == "" {
+		return nothing
+	}
+	at, shared := filepath.Join(dir, name), filepath.Join(Pool(), name)
 	if _, err := os.Lstat(at); err != nil {
 		return nothing
 	}
-	if to, err := os.Readlink(at); err == nil && to == shared {
+	if isLink(at, shared) {
 		if same(at, shared) {
 			return linked
 		}
 		return broken
 	}
 	// Another link to the shared one will do, but not one the other way round,
-	// from the set to Claude Code's own.
+	// from the set to the agent's own.
 	_, err := os.Readlink(shared)
-	if same(ClaudeDir(), Pool()) || err != nil && same(at, shared) {
+	if same(dir, Pool()) || err != nil && same(at, shared) {
 		return linked
 	}
 	return own
 }
 
 // Own is where Claude Code has a skill of its own with this name, or "".
-func Own(name string) string {
-	if seen(name) != own {
+func Own(name string) string { return ownIn(ClaudeDir(), name) }
+
+// HermesOwn is the same for Hermes.
+func HermesOwn(name string) string { return ownIn(HermesDir(), name) }
+
+func ownIn(dir, name string) string {
+	if seenIn(dir, name) != own {
 		return ""
 	}
-	return filepath.Join(ClaudeDir(), name)
+	return filepath.Join(dir, name)
 }
 
 // manifest says which skills Border-line installed, and what they were.
@@ -78,6 +102,10 @@ type manifest map[string]record
 type record struct {
 	Hash  string    `json:"hash"`
 	Added time.Time `json:"added"`
+	// The folders where Hermes got a link too, one for each HERMES_HOME. Only
+	// there is something else in its place a change, because Hermes comes with
+	// skills and writes some itself.
+	Hermes []string `json:"hermes_dirs,omitempty"`
 }
 
 func manifestPath() string { return filepath.Join(config.DataDir(), "skills.json") }
@@ -182,6 +210,11 @@ type Plan struct {
 	Link     bool   // Claude Code gets a link
 	Moves    string // what Claude Code has there now, which is moved away for it
 
+	Hermes      bool   // Hermes gets a link
+	HermesMoves string // what took the place of an earlier link of ours there, which is moved away
+	HermesKeeps string // what Hermes has there of its own, which stays
+	HermesReads bool   // Hermes has a link to the whole set, or to all that Claude Code has
+
 	from string
 }
 
@@ -195,7 +228,7 @@ func Prepare(s *Skill, from string) (*Plan, error) {
 		return nil, err
 	}
 	// The person wants to keep what is there now, but it has another name.
-	if was := filepath.Base(from); from != "" && was != s.Name && (same(filepath.Dir(from), Pool()) || same(filepath.Dir(from), ClaudeDir())) {
+	if was := filepath.Base(from); from != "" && was != s.Name && slices.ContainsFunc([]string{Pool(), ClaudeDir(), HermesDir()}, func(dir string) bool { return same(filepath.Dir(from), dir) }) {
 		if _, ours := m[was]; ours {
 			return nil, fmt.Errorf("the skill in %[1]s was shared as %[2]s, but calls itself %[3]s now. Change its name back to %[2]s, or copy it to another folder and add it from there", config.Short(from), was, s.Name)
 		}
@@ -221,7 +254,99 @@ func Prepare(s *Skill, from string) (*Plan, error) {
 			return nil, fmt.Errorf("Claude Code already has another skill %s in %s. Rename one of them first", s.Name, config.Short(ClaudeDir()))
 		}
 	}
+	dir := HermesDir()
+	switch at := filepath.Join(dir, s.Name); seenIn(dir, s.Name) {
+	case nothing:
+		if dir == "" || same(dir, Pool()) {
+			break
+		}
+		switch at := filed(dir, s.Name); {
+		case at == "" && readsAlong(dir):
+			p.HermesReads = true
+		case at == "":
+			p.Hermes = true
+		case from != "" && same(at, from) && within(dir, at):
+			p.Hermes, p.HermesMoves = true, at
+		default:
+			p.HermesKeeps = at
+		}
+	case own:
+		if slices.Contains(r.Hermes, dir) || from != "" && same(at, from) {
+			p.Hermes, p.HermesMoves = true, at
+		} else {
+			p.HermesKeeps = at
+		}
+	}
 	return p, nil
+}
+
+// filed is where Hermes keeps a skill with this name in a folder for its
+// subject, as those that come with it, or "". With two of the same name it
+// would use neither. The whole set behind a link is not its own.
+func filed(dir, name string) string {
+	for _, subject := range subjects(dir) {
+		if set(subject) {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(subject, name, "SKILL.md")); err == nil {
+			return filepath.Join(subject, name)
+		}
+	}
+	return ""
+}
+
+// subjects are the folders in the one of Hermes, and those in them. Hermes
+// follows links, so they can be anywhere. It puts skills away in hidden folders,
+// and does not look there.
+func subjects(dir string) (all []string) {
+	at := []string{dir}
+	for range 2 {
+		var next []string
+		for _, folder := range at {
+			found, _ := os.ReadDir(folder)
+			for _, e := range found {
+				p := filepath.Join(folder, e.Name())
+				if fi, err := os.Stat(p); err == nil && fi.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+					next = append(next, p)
+				}
+			}
+		}
+		all, at = append(all, next...), next
+	}
+	return all
+}
+
+// readsAlong reports whether Hermes has a link to a whole set. Then it finds a
+// shared skill there, and a link of its own would be a second one.
+func readsAlong(dir string) bool { return slices.ContainsFunc(subjects(dir), set) }
+
+// set reports whether a folder is that of the shared skills, or that of Claude
+// Code, which has a link to each.
+func set(dir string) bool { return same(dir, Pool()) || same(dir, ClaudeDir()) }
+
+// within reports whether something really lies in a folder. What Hermes only
+// has a link to is the person's, so it is never moved.
+func within(dir, at string) bool {
+	dir, err1 := filepath.EvalSymlinks(dir)
+	at, err2 := filepath.EvalSymlinks(at)
+	rel, err := filepath.Rel(dir, at)
+	return err1 == nil && err2 == nil && err == nil && filepath.IsLocal(rel)
+}
+
+// hermesHas reports whether Hermes finds the shared skill.
+func hermesHas(name string) bool {
+	dir := HermesDir()
+	if seenIn(dir, name) == linked {
+		return true
+	}
+	return dir != "" && slices.ContainsFunc(subjects(dir), func(p string) bool { return set(p) && same(filepath.Join(p, name), filepath.Join(Pool(), name)) })
+}
+
+// isLink says whether there is a link that leads right to a place, also when
+// nothing is there.
+func isLink(at, to string) bool {
+	is, err := os.Readlink(at)
+	return err == nil && is == to
 }
 
 func same(a, b string) bool {
@@ -254,7 +379,11 @@ func (p *Plan) apply() (old []string, err error) {
 	// The record comes first. Without one, nobody could remove the skill again
 	// or would notice a change to it.
 	was, had := m[p.Name]
-	m[p.Name] = record{Hash: hash(p.Files), Added: time.Now().UTC().Truncate(time.Second)}
+	links, dir := was.Hermes, HermesDir()
+	if p.Hermes || dir != "" && isLink(filepath.Join(dir, p.Name), filepath.Join(Pool(), p.Name)) {
+		links = append(slices.DeleteFunc(slices.Clone(links), func(d string) bool { return d == dir }), dir)
+	}
+	m[p.Name] = record{Hash: hash(p.Files), Added: time.Now().UTC().Truncate(time.Second), Hermes: links}
 	if err := m.save(); err != nil {
 		return nil, err
 	}
@@ -264,33 +393,46 @@ func (p *Plan) apply() (old []string, err error) {
 		}
 		return old, errors.Join(err, m.save())
 	}
-	if !p.Link {
-		return old, nil
+	var failed error
+	if p.Link {
+		to, err := p.link(ClaudeDir(), p.Moves)
+		if to != "" {
+			old = append(old, to)
+		}
+		if err != nil {
+			failed = fmt.Errorf("Codex and Antigravity have %s now, but Claude Code does not: %w", p.Name, err)
+		}
 	}
-	to, err := p.link()
-	if to != "" {
-		old = append(old, to)
+	if p.Hermes && seenIn(HermesDir(), p.Name) != linked { // it can be Claude Code's folder too
+		to, err := p.link(HermesDir(), p.HermesMoves)
+		if to != "" {
+			old = append(old, to)
+		}
+		if err != nil {
+			failed = errors.Join(failed, fmt.Errorf("Hermes does not have %s: %w", p.Name, err))
+		}
 	}
-	if err != nil {
-		err = fmt.Errorf("Codex and Antigravity have %s now, but Claude Code does not: %w", p.Name, err)
-	}
-	return old, err
+	return old, failed
 }
 
-// link shows the skill to Claude Code, and returns where what was there went.
-func (p *Plan) link() (old string, err error) {
-	if err := makeDir(ClaudeDir()); err != nil {
+// link shows the skill to an agent that looks in a folder of its own, and
+// returns where what was there went.
+func (p *Plan) link(dir, moves string) (old string, err error) {
+	if dir == "" {
+		return "", errors.New("its folder is gone")
+	}
+	if err := makeDir(dir); err != nil {
 		return "", err
 	}
-	if same(ClaudeDir(), Pool()) { // only now, because the set was not there yet
+	if same(dir, Pool()) { // only now, because the set was not there yet
 		return "", nil
 	}
-	if p.Moves != "" {
-		if old, err = moveAway(p.Moves); err != nil {
+	if moves != "" {
+		if old, err = moveAway(moves); err != nil {
 			return old, err
 		}
 	}
-	return old, os.Symlink(filepath.Join(Pool(), p.Name), filepath.Join(ClaudeDir(), p.Name))
+	return old, os.Symlink(filepath.Join(Pool(), p.Name), filepath.Join(dir, p.Name))
 }
 
 // makeDir makes a folder, or the one that a link in its place leads to.
@@ -484,8 +626,8 @@ func copyFile(from, to string, perm fs.FileMode) error {
 	return errors.Join(err, w.Close())
 }
 
-// Remove takes a skill out that Border-line added, with Claude Code's link to
-// it. The folder is moved to where it returns.
+// Remove takes a skill out that Border-line added, with the links to it. The
+// folder is moved to where it returns.
 func Remove(name string) (old string, err error) {
 	err = config.Locked(func() error {
 		old, err = remove(name)
@@ -494,29 +636,41 @@ func Remove(name string) (old string, err error) {
 	return old, err
 }
 
+// removeLink is there for tests, which run as root in some places.
+var removeLink = os.Remove
+
 func remove(name string) (old string, err error) {
 	m, err := load()
 	if err != nil {
 		return "", err
 	}
-	if _, ours := m[name]; !ours {
+	r, ours := m[name]
+	if !ours {
 		return "", fmt.Errorf("%q is not one of the skills that were added here", name)
 	}
-	at, link := filepath.Join(Pool(), name), filepath.Join(ClaudeDir(), name)
-	_, err = os.Readlink(link)
-	isLink := err == nil && !same(ClaudeDir(), Pool()) && seen(name) != own
+	at := filepath.Join(Pool(), name)
+	var links []string
+	for _, dir := range append([]string{ClaudeDir(), HermesDir()}, r.Hermes...) {
+		link := filepath.Join(dir, name)
+		if _, err := os.Readlink(link); dir != "" && err == nil && !same(dir, Pool()) && seenIn(dir, name) != own {
+			links = append(links, link)
+		}
+	}
 	if _, err := os.Lstat(at); err == nil {
 		if old, err = moveAway(at); err != nil {
 			return old, err
 		}
 	}
-	if isLink {
-		if err := os.Remove(link); err != nil {
-			return old, err
+	var failed error
+	for _, link := range links {
+		// Two can be the same place, through a link between the folders. One that
+		// stays leads nowhere, so the skill is forgotten all the same.
+		if err := removeLink(link); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			failed = errors.Join(failed, fmt.Errorf("the skill is not shared any more, but its link is still there: %w", err))
 		}
 	}
 	delete(m, name)
-	return old, m.save()
+	return old, errors.Join(m.save(), failed)
 }
 
 // Entry is one skill as the agents see it.
@@ -527,6 +681,8 @@ type Entry struct {
 	Changed           bool // not what it was when it was added
 	Swapped           bool // Claude Code sees something else in place of the link it had
 	Claude            bool // Claude Code sees one with this name too
+	Hermes            bool // Hermes sees the shared one too
+	HermesSwapped     bool // Hermes sees something else in place of the link it had
 	Tokens            int  // roughly what listing it costs a session
 }
 
@@ -562,22 +718,23 @@ func list(onDisk func(dir string, known ...string) string) ([]Entry, error) {
 		if err != nil && !ours {
 			continue // not a skill
 		}
-		e := Entry{Name: d.Name(), Ours: ours, Claude: seen(d.Name()) != nothing}
+		e := Entry{Name: d.Name(), Ours: ours, Claude: seen(d.Name()) != nothing, Hermes: hermesHas(d.Name())}
 		if s, err := read(os.DirFS(at)); err == nil {
 			e.Description = s.Description
 		}
 		if ours {
 			e.Changed = onDisk(at, r.Hash) != r.Hash
 			e.Swapped = Own(e.Name) != ""
+			e.HermesSwapped = slices.Contains(r.Hermes, HermesDir()) && HermesOwn(e.Name) != ""
 			delete(m, e.Name)
 		}
 		top, _, _ := cutHead(text)
 		e.Tokens = tokens(top)
 		out = append(out, e)
 	}
-	for name := range m {
+	for name, r := range m {
 		mine := Own(name) != ""
-		out = append(out, Entry{Name: name, Ours: true, Gone: true, Claude: mine, Swapped: mine})
+		out = append(out, Entry{Name: name, Ours: true, Gone: true, Claude: mine, Swapped: mine, HermesSwapped: slices.Contains(r.Hermes, HermesDir()) && HermesOwn(name) != ""})
 	}
 	slices.SortFunc(out, func(a, b Entry) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil
@@ -605,5 +762,5 @@ func peek(path string) (string, error) {
 // others.
 func Changed() ([]Entry, error) {
 	list, err := List()
-	return slices.DeleteFunc(list, func(e Entry) bool { return !e.Changed && !e.Swapped }), err
+	return slices.DeleteFunc(list, func(e Entry) bool { return !e.Changed && !e.Swapped && !e.HermesSwapped }), err
 }

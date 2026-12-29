@@ -121,7 +121,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 
 [docs/sharing.md](sharing.md) says what they are for and what they cost.
 
-- The skills are real folders in `~/.agents/skills`, because Antigravity did not follow links in some versions. Claude Code doesn't read that folder, so each skill gets a link in its own.
+- The skills are real folders in `~/.agents/skills`, because Antigravity did not follow links in some versions. Claude Code and Hermes don't read that folder, so each skill gets a link in theirs. For Hermes, the list of shared skills remembers that there was one. Otherwise a skill of Hermes' own with the same name would count as a change.
 - A skill is read once, into memory. What is shown is what gets written, and when a window opens, no agent starts before the person was told of one that changed later. The hashes for that are in Border-line's own data folder. Whoever can write there, and not only in the folder of skills, can hide a change. Codex can't, because of its sandbox. Claude Code asks before it writes there, and in auto its reviewer decides.
 - All agents get the same skill. When Claude Code had one of its own, that one is moved away for the link. Otherwise something that is left out of the shared one, such as `hooks`, would still work there.
 - Claude Code ends the first part of a `SKILL.md` at the first `---`, also in the middle of a line. So the whole file is checked for what it does by itself, not only the text below.
