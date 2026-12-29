@@ -195,6 +195,7 @@ func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
 		if len(left) > 0 {
 			about = leaves
 		}
+		about += "\n\n" + byUndo
 		if again { // and the undo after this one has to know that too
 			about += "\n\n" + madeAgain
 		}
@@ -243,20 +244,30 @@ func (t Tree) newer(r repo, base string, files []string) ([]string, error) {
 // leaves is the message of a starting point that lost files because of an undo.
 const leaves = "Some of this is out of the project again"
 
+// byUndo comes below the message of each one that an undo made. What it lost can
+// also be something that the copy began with.
+const byUndo = "Because of an undo"
+
+// saying lists the starting points of a copy with these words in their messages.
+func (r repo) saying(t Tree, words string) ([]string, error) {
+	if t.First == "" || t.First == t.Base {
+		return nil, nil
+	}
+	out, err := r.ask("log", "--first-parent", "--fixed-strings", "--grep="+words, "--no-show-signature", "--format=%H", t.First+".."+t.Base, "--")
+	return strings.Fields(out), err
+}
+
 // outAgain lists the commits of a copy if an undo for another agent has taken
 // some of its work out of the project, and no keep has brought that back since.
 // To git they still lead to the starting point. These are all of its commits:
 // a file can have had another name when it was committed.
 func (r repo) outAgain(t Tree, ends []string) ([]string, error) {
-	if t.First == "" || t.First == t.Base {
-		return nil, nil
-	}
-	out, err := r.ask("log", "--first-parent", "--fixed-strings", "--grep="+leaves, "--no-show-signature", "--format=%H", t.First+".."+t.Base, "--")
+	lost, err := r.saying(t, leaves)
 	if err != nil {
 		return nil, err
 	}
 	know := reader{repo: r}
-	for id := range strings.FieldsSeq(out) {
+	for _, id := range lost {
 		left, err := r.diff(id, id+"^")
 		if err != nil {
 			return nil, err

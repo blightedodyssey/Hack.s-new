@@ -418,3 +418,20 @@ func (a *App) onAgreed(m agreedMsg) tea.Cmd {
 	}
 	return tea.Batch(a.alsoAgree(m.dir, m.list, nil), a.update(m.then))
 }
+
+// shownWhole leaves only files of which the box has shown all: new ones, and those
+// that the person had agreed to before the change. t is what they had agreed to.
+func (a *App) shownWhole(t session.Trust, c worktree.Change, root, dir string, list []toolfiles.File) []toolfiles.File {
+	return slices.DeleteFunc(list, func(f toolfiles.File) bool {
+		is, err := os.Stat(filepath.Join(dir, filepath.FromSlash(f.Name)))
+		for _, name := range c.Paths() {
+			at, errAt := os.Stat(filepath.Join(root, filepath.FromSlash(name)))
+			if err != nil || errAt != nil || !os.SameFile(at, is) {
+				continue
+			}
+			was, err := c.Before(name)
+			return err != nil || was != nil && !a.agreed(t, dir, toolfiles.File{Name: f.Name, Hash: toolfiles.Hash(was)})
+		}
+		return true
+	})
+}

@@ -77,12 +77,14 @@ func (t *Tool) helpers() iter.Seq[*os.Process] {
 	}
 }
 
-// environ reads the environment of a program, into room if that is enough. A
-// program shows none while it is being loaded, see commandLine. When loading
-// begins between two reads, the rest is missing, so nearly always there is only
-// one.
+// environ reads the environment of a program, into room if that is enough. When
+// loading begins between two reads, the rest is missing, so nearly always there
+// is only one.
+//
+// A program shows none while it is being loaded, see commandLine. That can also
+// happen again and again, with one that hands over to another one all the time.
 func environ(dir string, room []byte) []byte {
-	for i := range 5 {
+	for end := time.Now().Add(time.Second); time.Now().Before(end); {
 		f, err := os.Open(dir + "/environ")
 		if err != nil {
 			break
@@ -94,13 +96,27 @@ func environ(dir string, room []byte) []byte {
 			env = append(env, more...)
 		}
 		_ = f.Close()
-		if n > 0 || commandLine(dir) == nil {
+		if n > 0 || commandLine(dir) == nil || hasNone(dir) {
 			return env
 		}
-		// It has one by now, or a moment later, or it was started without any.
-		time.Sleep(time.Duration(i/2) * time.Millisecond)
 	}
 	return nil
+}
+
+// hasNone reports whether a program was started without any environment. Linux
+// says where in its memory that begins and ends. Both are the same for a moment
+// while it is being loaded, but Linux notes where its code ends only after that.
+func hasNone(dir string) bool {
+	f := stat(dir)
+	return len(f) > 48 && f[24] != "0" && f[47] == f[48]
+}
+
+// stat returns what Linux says about a program, from its state on, which is the
+// third field. The name in front of that can hold anything, also spaces and
+// brackets.
+func stat(dir string) []string {
+	b, _ := os.ReadFile(dir + "/stat")
+	return strings.Fields(string(b[bytes.LastIndexByte(b, ')')+1:]))
 }
 
 // commandLine reads the command line of a program. While the program is being
@@ -130,9 +146,7 @@ func (t *Tool) inBrowser(pid int) bool {
 		if browser(exe, string(line)) {
 			return true
 		}
-		stat, _ := os.ReadFile(dir + "/stat")
-		// The name in front can hold anything, also spaces and brackets.
-		f := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
+		f := stat(dir)
 		if len(f) < 2 {
 			break
 		}
