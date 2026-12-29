@@ -61,6 +61,7 @@ A new setting belongs into the changelog.
 **Is it written down?**
 
 - [ ] In `CHANGELOG.md`, "Unreleased" has become the new version with its date, and a new, empty "Unreleased" stands above it. It says first what people have to do when they update.
+- [ ] `SECURITY.md` and the changelog no longer say that there is no release, and `SECURITY.md` says which version gets corrections.
 - [ ] [privacy.md](privacy.md) is still true. As long as Border-line can't use the network itself, the first line prints nothing, and the second only `internal/feed/feed.go`, which is for the panel on the same computer:
 
 ```
@@ -86,13 +87,15 @@ git checkout COMMIT
 git tag -a v0.1.0-alpha.1 -m "Border-line v0.1.0-alpha.1"
 CGO_ENABLED=0 go build -trimpath -o borderline ./cmd/borderline
 ./borderline version
-sha256sum borderline > ../borderline.sha256
+tar czf ../borderline.tar.gz borderline LICENSE NOTICE THIRD-PARTY-NOTICES.txt
+cd ..
+sha256sum borderline.tar.gz > borderline.sha256
 ```
 
 - [ ] `borderline version` says exactly the tag. With `+dirty` at the end, something in the folder was changed or added.
 - [ ] `-trimpath` was there. Without it, the program holds the names of the folders it was built in, and so often the name of a person.
 - [ ] Start this program once in an empty home folder, and look at `borderline status`.
-- [ ] Push the tag. On GitHub, make a draft of the release from it, with the part of the changelog, the program and the checksum. Mark it as a pre-release if it is one. Read it once more, then publish it.
+- [ ] Push the tag. On GitHub, make a draft of the release from it, with the part of the changelog, the archive and the checksum. Mark it as a pre-release if it is one. Read it once more, then publish it.
 
 **Afterwards**
 

@@ -22,7 +22,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 - Claude Code and Codex ask before they change files, and before commands that do more than read, unless you turn on auto or have allowed something for good in the tool's own settings. Antigravity goes by its own settings. [docs/settings.md](docs/settings.md#modes) says what each mode means.
 - You answer with a word and Enter, so no single key can approve anything. A yes only counts when all of the command or change has been on your screen.
 - When you open a folder, Border-line shows which of its files make a tool run something, such as hooks and MCP servers. You can also say "Yes, but don't run its programs". It asks again when such a file changes.
-- Codex reads by itself only what work on a project needs. Your keys, sign-ins and documents are not among that, and it has to ask for them. [docs/settings.md](docs/settings.md#modes) has the list.
+- Codex reads by itself only what work on projects needs. For the rest of your home folder, with your keys, sign-ins and documents, it has to ask, unless you open that folder as the project. [docs/settings.md](docs/settings.md#modes) has the list.
 - Settings in your terminal that would make a tool charge a company or API account are kept from the tools, unless you set `use_api_keys = true`.
 
 **Your project**
@@ -35,14 +35,14 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 
 **Sharing**
 
-- One set of skills for all agents, with five to begin with: `borderline skills`. Hermes gets them too, and Pi and OpenCode read them by themselves.
+- One set of skills for all agents, with five to begin with: `borderline skills starter`. Hermes gets them too, and Pi and OpenCode read them by themselves.
 - One list of MCP servers, each on only in the projects that need it: `borderline mcp`.
 
 **Getting ready**
 
 - `borderline setup` goes through signing in, the entry in Omarchy's menu, a shortcut and a settings file, one question after the other. `borderline setup --undo` takes the menu entry and the shortcut out again.
 - For Arch and Omarchy, files to build a package with a manual page and completions, in `packaging/arch`.
-- The panel in the desktop's bar can read what each tile does. What an agent wrote is not in it.
+- A panel in the desktop's bar, which is not a part of Border-line, can read what each tile does. What an agent wrote is not in it.
 - `borderline status` shows what is there, what is missing and what to do about it.
 
 ### Changed

@@ -18,7 +18,7 @@ Some things are left out on purpose. Border-line never types into a tool's own C
 
 ## Setting up
 
-You need Linux, Go 1.27 and git 2.40 or newer. You need none of the official tools and no account.
+You need Linux, Go 1.27, git 2.40 or newer, and for the tests a C compiler such as gcc. You need none of the official tools and no account.
 
 ```
 git clone https://github.com/blightedodyssey/Hack.s-new borderline
