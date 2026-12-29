@@ -66,6 +66,7 @@ go test -race -count=1 -timeout 30m ./...
 
 - The first two print nothing when all is well. The tests take around ten minutes and up to 6 GB of memory. While you work, one package is enough, such as `go test ./internal/session`.
 - They use the stand-ins and no account.
+- If your computer is too slow or gets too hot, `tools/cloud/test.sh ./internal/ui` runs them in a [codespace](https://docs.github.com/en/codespaces) of your own GitHub account, with the files as they are in your folder. It says what it needs. GitHub gives each account some hours a month.
 - If you have Claude Code or Codex, run them against the real tools as well. The [documentation](docs/README.md#for-developers) says how. That uses no account either.
 
 **Never put a key into the code, not even an invented one that looks real.** The check on GitHub reads every commit, also the ones in between, and fails when it finds one. But it only runs after the push, when everybody can read the key already. So make such a key invalid first. Taking it out of the code is not enough.

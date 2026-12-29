@@ -11,8 +11,10 @@ People: see the [documentation](docs/README.md). This is what an agent has to kn
 
 **Tests**
 
-- Run those of the packages you changed, one or two at a time, such as `go test ./internal/session`. After a change in `docs/` also `go test ./cmd/borderline -run 'TestTheList|TestTheWay'`.
-- All of them take ten minutes and several gigabytes of memory, which the person feels on a laptop. GitHub runs them for every push. So run all only when the person asks.
+- On the person's laptop, run only those of the packages you changed, one package at a time and slowly, or it gets hot: `GOMAXPROCS=2 go test -p 2 ./internal/session`. After a change in `docs/` also `go test ./cmd/borderline -run 'TestTheList|TestTheWay'`.
+- Send everything bigger to a computer at GitHub: `tools/cloud/test.sh ./internal/ui ./cmd/borderline`. That is `go test` with the race detector on the files as they are in your folder, also those you have not committed. It pushes nothing. Give the command 30 minutes, because it waits when another agent is testing there. If your branch doesn't have it yet: `git fetch origin main && bash <(git show origin/main:tools/cloud/test.sh) ./internal/ui`.
+- All of them take ten minutes and several gigabytes of memory. GitHub runs them for every push to a branch, for free, so never run all on the laptop. The hours of the computer above are limited, so don't use it for all either.
+- What must stay private, such as a security fault that is not fixed, is not pushed: the repository is public.
 - They have their own home folders and change nothing of the person's.
 - A test that fails shows a mistake. Find its cause. Never skip, loosen or repeat a test to get past it.
 
