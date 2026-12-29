@@ -104,7 +104,7 @@ func TestCutOffKeep(t *testing.T) {
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app")
 	w.is("notes.txt", after)
-	s.quit()
+	s.quitAfterKeep()
 }
 
 // Pressing Ctrl+C three times leaves at once, but not in the middle of a keep.
@@ -192,8 +192,7 @@ func TestDataFolderBehindALink(t *testing.T) {
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app")
 	w.is("other.txt", "work\n")
-	s.leader("q")
-	if out := s.ended(); strings.Contains(out, "made a folder itself") || len(w.copies()) != 1 {
+	if out := s.quitAfterKeep(); strings.Contains(out, "made a folder itself") || len(w.copies()) != 1 {
 		t.Errorf("quit took the copy of a session for nobody's:\n%s", out)
 	}
 }
@@ -226,7 +225,7 @@ func TestRenamedHome(t *testing.T) {
 	s.wait("Put 1 file there")
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app")
-	if out := s.quit(); strings.Contains(out, "made a folder itself") || len(w.copies()) != 0 {
+	if out := s.quitAfterKeep(); strings.Contains(out, "made a folder itself") || len(w.copies()) != 0 {
 		t.Errorf("%v is left:\n%s", w.copies(), out)
 	}
 }

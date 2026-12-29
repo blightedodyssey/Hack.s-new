@@ -490,6 +490,15 @@ func (a *App) dropUndoOffer(p *pane) {
 	}
 }
 
+func hasUndoOffer(p *pane) bool {
+	for _, e := range p.log {
+		if e.Kind == "notice" && stripUndoOffer(e.Text) != e.Text {
+			return true
+		}
+	}
+	return false
+}
+
 func stripUndoOffer(text string) string {
 	if head, tail, ok := strings.Cut(text, ", not committed. "); ok && strings.HasSuffix(tail, " takes that back out.") {
 		return head + ", not committed."

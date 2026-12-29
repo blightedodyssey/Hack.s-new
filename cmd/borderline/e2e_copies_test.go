@@ -230,7 +230,7 @@ func TestKeepConflict(t *testing.T) {
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app")
 	w.is("notes.txt", mine+"A line from Claude Code\n")
-	s.quit()
+	s.quitAfterKeep()
 }
 
 // After Claude Code's work was kept, it can still be handed over, files
@@ -254,7 +254,7 @@ func TestHandOffAfterKeep(t *testing.T) {
 	s.wait("› go on")
 	until(t, "the file in Codex's copy", func() bool { return w.exists(filepath.Join(w.copyOf("codex"), "new.txt")) })
 	s.settled()
-	s.quit()
+	s.quitAfterKeep()
 }
 
 // Files git does not track are not brought back, so they are named, and the
@@ -325,7 +325,7 @@ func TestSubfolder(t *testing.T) {
 	if w.read(filepath.Join(sub, "here.txt")) == "" {
 		t.Error("the file is not in the subfolder")
 	}
-	s.quit()
+	s.quitAfterKeep()
 }
 
 // Where there can be no copies, one agent works in the folder, the others
@@ -489,7 +489,7 @@ func TestFilesThatCannotBeDeleted(t *testing.T) {
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app")
 	said := "Some files of a deleted copy can't be deleted (device or resource busy). Nothing in them is needed any more: ~/.local/share/borderline/worktrees/my-app-"
-	out := s.quit()
+	out := s.quitAfterKeep()
 	w.contains("quit", out, said, "borderline resume ")
 	w.contains("clean", w.command("clean"), said)
 	if strings.Contains(out, "was kept") || w.branches() != "" {
@@ -732,5 +732,5 @@ func TestMovedProject(t *testing.T) {
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/elsewhere")
 	w.is("mine.txt", w.read(filepath.Join(w.copyOf("claude"), "mine.txt")))
-	s.quit()
+	s.quitAfterKeep()
 }

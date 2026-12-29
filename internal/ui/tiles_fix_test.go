@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/session"
 )
 
@@ -291,27 +292,154 @@ func TestCloseAndResumeAfterKeep(t *testing.T) {
 	})
 }
 
-// Quitting removes a clean copy whose last keep can still be taken back out, so
-// it asks first. With work that is not in the folder the copy stays and undo
-// goes on working, so there is nothing to ask.
+// Quitting after a keep removes a clean copy and its undo refs, so Ctrl+] q
+// must warn plainly that kept work stays in the folder but can't be undone
+// with Ctrl+] x afterwards, and let the person stay. If unkept work keeps the
+// copy on disk, undo survives and no extra quit warning is shown.
 func TestQuitWarnsBeforeUndoLost(t *testing.T) {
-	b := copies(t, 220, 60, 2).installed()
-	t.Cleanup(func() { b.Close() })
-	b.kept(0, "kept.txt")
+	runQuit := func(b *bench) (quit bool) {
+		b.keys("ctrl+]")
+		cmd := b.update(press("q"))
+		var step func(tea.Cmd)
+		step = func(c tea.Cmd) {
+			if c == nil {
+				return
+			}
+			msg := c()
+			switch m := msg.(type) {
+			case nil:
+			case tea.QuitMsg:
+				quit = true
+			case tea.BatchMsg:
+				for _, sub := range m {
+					step(sub)
+				}
+			default:
+				step(b.update(m))
+			}
+		}
+		step(cmd)
+		return quit
+	}
 
-	b.keys("ctrl+]", "q")
-	if b.dialog == nil {
-		t.Fatalf("quitting did not ask first:\n%s", b.screen())
-	}
-	b.shows("Quit now?", "Claude Code has kept work", "Quitting removes its copy", "Quit anyway")
-	b.pick("Stay")
-	if b.dialog != nil {
-		t.Fatal("Stay did not close the question")
+	for _, aside := range []bool{false, true} {
+		name := "open"
+		if aside {
+			name = "aside"
+		}
+		t.Run(name, func(t *testing.T) {
+			b := copies(t, 200, 50, 2).installed()
+			installCLIStubs(t, "pi")
+			t.Cleanup(func() { b.Close() })
+
+			b.kept(0, "kept.txt")
+			if aside {
+				b.openTool("Pi", "In this tile, instead of Claude Code")
+				b.tiles("Pi, Codex | Claude Code")
+			}
+
+			if runQuit(b) {
+				t.Fatalf("Ctrl+] q quit without warning after a keep (%s)", name)
+			}
+			b.shows("Quit now?", "What you kept from Claude Code stays in your folder", "Ctrl+] x", "Stay")
+
+			// Before answer.Pause elapses, "2" + Enter must not quit: "2" is
+			// treated as a sentence and Enter is blocked until cleared.
+			b.keys("2")
+			if cmd := b.update(press("enter")); cmd != nil {
+				if _, ok := cmd().(tea.QuitMsg); ok {
+					t.Fatalf("2 + Enter quit before answer.Pause elapsed (%s)", name)
+				}
+			}
+			if b.dialog == nil {
+				t.Fatalf("dialog closed before answer.Pause elapsed (%s)", name)
+			}
+			b.keys("backspace")
+
+			// Choosing Stay after the pause keeps the window open.
+			b.later(answer.Pause)
+			b.pick("Stay")
+			if b.dialog != nil {
+				t.Fatalf("dialog remained open after Stay (%s)", name)
+			}
+
+			// Quitting again and confirming actually returns tea.Quit.
+			if runQuit(b) {
+				t.Fatalf("second Ctrl+] q quit without warning (%s)", name)
+			}
+			b.later(answer.Pause)
+			var gotQuit bool
+			b.keys("down")
+			if cmd := b.update(press("enter")); cmd != nil {
+				if _, ok := cmd().(tea.QuitMsg); ok {
+					gotQuit = true
+				}
+			}
+			if !gotQuit || b.dialog != nil {
+				t.Fatalf("choosing Quit did not quit: gotQuit=%v dialog=%v", gotQuit, b.dialog != nil)
+			}
+		})
 	}
 
-	b.put(b.panes[0].tree.Path, "wip.txt", "still working\n")
-	b.keys("ctrl+]", "q")
-	if b.dialog != nil {
-		t.Fatalf("it asked though the copy stays for the work in it:\n%s", b.screen())
-	}
+	t.Run("typing while looking at copies keeps sentence protection", func(t *testing.T) {
+		b := copies(t, 200, 50, 2).installed()
+		t.Cleanup(func() { b.Close() })
+		b.kept(0, "kept.txt")
+
+		b.keys("ctrl+]")
+		cmd := b.update(press("q"))
+		if cmd == nil || b.dialog == nil {
+			t.Fatalf("expected late quit dialog while git checks copies")
+		}
+		b.shows("Quit now?", "Looking at the copies…")
+
+		// Person keeps typing while git is still looking at the copies.
+		b.keys("2")
+		// Git finishes and fills the dialog via a.found.
+		if next := b.update(cmd()); next != nil {
+			t.Fatalf("unexpected command on quitMsg: %v", next)
+		}
+		b.later(answer.Pause)
+		// Enter must still be blocked because typing started before the choices appeared.
+		if next := b.update(press("enter")); next != nil {
+			if _, ok := next().(tea.QuitMsg); ok {
+				t.Fatalf("Enter quit despite typing while Looking at the copies… was open")
+			}
+		}
+		if b.dialog == nil {
+			t.Fatalf("dialog closed despite sentence protection")
+		}
+		b.shows("A question is open. Press an arrow to choose")
+	})
+
+	t.Run("no warning when unkept work keeps the copy", func(t *testing.T) {
+		b := copies(t, 200, 50, 2).installed()
+		t.Cleanup(func() { b.Close() })
+		b.kept(0, "kept.txt")
+		b.put(b.panes[0].tree.Path, "wip.txt", "still working\n")
+
+		if !runQuit(b) || b.dialog != nil {
+			t.Fatalf("Ctrl+] q warned even though unkept work keeps the copy and undo:\n%s", b.screen())
+		}
+	})
+
+	t.Run("small window warns without git and second Ctrl+C quits", func(t *testing.T) {
+		b := copies(t, 200, 50, 2).installed()
+		t.Cleanup(func() { b.Close() })
+		b.kept(0, "kept.txt")
+
+		if cmd := b.quitSmall(); cmd != nil {
+			t.Fatalf("first Ctrl+C in small window returned a command: %v", cmd)
+		}
+		if !strings.Contains(b.flashText, "What you kept stays in your folder") || !strings.Contains(b.flashText, "Ctrl+] x") {
+			t.Fatalf("small window flash did not warn about kept work undo: %q", b.flashText)
+		}
+		cmd := b.quitSmall()
+		if cmd == nil {
+			t.Fatal("second Ctrl+C in small window did not quit")
+		}
+		if _, ok := cmd().(tea.QuitMsg); !ok {
+			t.Fatalf("second Ctrl+C returned %T, want tea.QuitMsg", cmd())
+		}
+	})
 }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -493,7 +494,9 @@ func (a *App) quitSmall() tea.Cmd {
 			say = append(say, s)
 		}
 	}
-	say = append(say, a.undoLost(a.quitCopies())...)
+	if slices.ContainsFunc(a.everyone(), hasUndoOffer) {
+		say = append(say, "What you kept stays in your folder, and "+a.leaderName()+" "+a.keyFor("undo")+" can't take it back out after you quit.")
+	}
 	a.flash(strings.Join(say, " "))
 	return nil
 }

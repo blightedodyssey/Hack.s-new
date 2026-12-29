@@ -341,22 +341,16 @@ func (s screen) quit() string {
 	s.w.t.Helper()
 	s.settled()
 	s.leader("q")
-	answered := false
-	for end := time.Now().Add(soon); !s.T.Exited(); {
-		if time.Now().After(end) {
-			s.w.t.Fatalf("still running:\n%s", s.Text())
-		}
-		if !answered {
-			txt := s.Text()
-			if strings.Contains(txt, "Quit now?") && (strings.Contains(txt, "Quit anyway") || strings.Contains(txt, "Stop and quit")) {
-				time.Sleep(pause)
-				s.Press("2", "enter")
-				answered = true
-			}
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	return s.Text()
+	return s.ended()
+}
+
+func (s screen) quitAfterKeep() string {
+	s.w.t.Helper()
+	s.settled()
+	s.leader("q")
+	s.wait("Quit now?", "stays in your folder", "after you quit.")
+	s.answer("2")
+	return s.ended()
 }
 
 func (s screen) ended() string {
@@ -725,7 +719,7 @@ func TestKeepAndHandOff(t *testing.T) {
 	s.wait("There is no change of Codex's that Border-line can take back out.")
 	s.Press("esc")
 	// So both copies can go without a question.
-	if end := s.quit(); strings.Contains(end, "copy was kept") || strings.Contains(end, "have not put into") {
+	if end := s.quitAfterKeep(); strings.Contains(end, "copy was kept") || strings.Contains(end, "have not put into") {
 		t.Errorf("%s", end)
 	}
 	if out := w.commandIn("n\n", "clean"); !strings.Contains(out, "Nothing is left over.") {

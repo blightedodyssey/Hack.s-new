@@ -21,7 +21,7 @@ func TestQuitWarnsBeforeUndoLost(t *testing.T) {
 		s.wait("not committed. Ctrl+] x takes that back out.")
 
 		s.leader("q")
-		s.wait("Quit now?", "Claude Code has kept work", "Quitting removes its copy", "Quit anyway")
+		s.wait("Quit now?", "What you kept from Claude Code stays in your folder", "after you quit.", "Quit")
 		s.choose("Stay")
 		s.gone("Quit now?")
 		s.never("Open this again")
@@ -30,8 +30,8 @@ func TestQuitWarnsBeforeUndoLost(t *testing.T) {
 		}
 
 		s.leader("q")
-		s.wait("Quit now?", "Quit anyway")
-		s.choose("Quit anyway")
+		s.wait("Quit now?", "stays in your folder", "after you quit.", "Quit")
+		s.choose("Quit")
 		if out := s.ended(); !strings.Contains(out, "Open this again with: borderline resume") {
 			t.Errorf("the last screen is:\n%s", out)
 		}
@@ -53,7 +53,7 @@ func TestQuitWarnsBeforeUndoLost(t *testing.T) {
 		s.wait("I wrote wip.txt")
 		s.settled()
 		s.leader("q")
-		if out := s.ended(); strings.Contains(out, "Quit anyway") || !strings.Contains(out, "Open this again with: borderline resume") {
+		if out := s.ended(); strings.Contains(out, "Quit now?") || !strings.Contains(out, "Open this again with: borderline resume") {
 			t.Errorf("the last screen is:\n%s", out)
 		}
 		w.noneLeft()
