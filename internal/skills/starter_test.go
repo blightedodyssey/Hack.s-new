@@ -172,7 +172,7 @@ func TestRunTestsWithOptions(t *testing.T) {
 		// What makes it worth having.
 		{"go.mod", "go", `for i in $(seq 200); do echo "--- FAIL: Test$i"; done`, "", "--- FAIL: Test60\n... and 140 more lines"},
 	} {
-		dir := folder(t, map[string]string{c.project: "[workspace]\nmembers = []\n# \"test\""})
+		dir := folder(t, map[string]string{c.project: "[workspace]\nmembers = []\n# \"test\":"})
 		if out, _ := starts(t, runTests, dir, map[string]string{c.tool: c.says + "; exit 1"}, strings.Fields(c.args)...); !strings.Contains(out, c.want) {
 			t.Errorf("%s %s:\n%s", c.tool, c.args, out)
 		}
@@ -233,6 +233,15 @@ func TestRunTestsOfOneProject(t *testing.T) {
 	if out, _ := starts(t, runTests, folder(t, both), map[string]string{"python3": "echo '1 passed in 0.1s'"}); !strings.HasPrefix(out, "PASSED in 0 s: python3 -m pytest") {
 		t.Error(out)
 	}
+	// A word is no script.
+	word := map[string]string{"package.json": `{"keywords": ["test"]}`}
+	if out, code := starts(t, runTests, folder(t, word), nil); code != 2 || !strings.HasPrefix(out, "No tests found") {
+		t.Errorf("%d %s", code, out)
+	}
+	word["go.mod"] = ""
+	if out, _ := starts(t, runTests, folder(t, word), tool); strings.Contains(out, "Not run") {
+		t.Error(out)
+	}
 	// Go does not test the modules in folders below.
 	both = map[string]string{
 		"go.mod": "", "tools/gen/go.mod": "", "tools/gen/x/a_test.go": "", "docs/go.mod": "",
@@ -242,7 +251,11 @@ func TestRunTestsOfOneProject(t *testing.T) {
 		t.Error(out)
 	}
 	delete(both, "go.mod")
-	both["go.work"], both["package.json"] = "", `{"scripts": {"test": "x"}}`
+	both["go.work"] = ""
+	if out, code := starts(t, runTests, folder(t, both), tool); code != 2 || out != "Not run: tests that belong to tools/gen/go.mod. Run them by themselves.\n" {
+		t.Errorf("only a go.work: %d %s", code, out)
+	}
+	both["package.json"] = `{"scripts": {"test": "x"}}`
 	if out, _ := starts(t, runTests, folder(t, both), map[string]string{"npm": "echo '1 passed'"}); !strings.Contains(out, "Not run: tests that belong to tools/gen/go.mod. ") {
 		t.Error(out)
 	}
@@ -272,7 +285,7 @@ esac`}
 	}{
 		"a failure":         {gh(run, job, log), 1, "CI: failure (abc1234, 2026-12-27T20:00:00Z)\n  failed: test, step \"Run go test\"\n    --- FAIL: TestA\n        bad\xffline\n", "ok  "},
 		"all is well":       {gh(`printf '5\tsuccess\tabc1234\tnow\tLint\n'`, down, down), 0, "Lint: success", "failed"},
-		"no checks":         {gh("true", down, down), 0, "No checks have run", ""},
+		"no checks":         {gh("true", down, down), 0, "GitHub Actions has run nothing for the branch main. Checks of other services", ""},
 		"no answer":         {gh(down, job, log), 2, "GitHub did not answer: gh: Service Unavailable", ""},
 		"no answer on jobs": {gh(run, down, log), 2, "GitHub did not answer: gh: Service Unavailable", "failed:"},
 		"no log":            {gh(run, job, down), 1, "GitHub did not give its log: gh: Service Unavailable", "full log"},

@@ -28,7 +28,7 @@ func (a *App) View() tea.View {
 
 func (a *App) render() tea.View {
 	t := a.theme
-	c := canvas.New(max(1, a.w), max(1, a.h), t.Text, t.Bg)
+	c := a.spare.Again(a.w, a.h, t.Text, t.Bg)
 	var cur *tea.Cursor
 	for _, p := range a.panes {
 		if k := p.ask(); k != nil && p.box.W == 0 {
@@ -67,7 +67,7 @@ func (a *App) render() tea.View {
 	if a.dialog != nil && !a.lay.small {
 		cur = a.drawDialog(c)
 	}
-	a.last = c
+	a.last, a.spare = c, a.last
 	v := tea.NewView(c.Render())
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
@@ -404,6 +404,9 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 		head, enter = "Not installed: "+p.command, "Enter looks again"
 	case ended:
 		head, enter = p.Name+" stopped", "Enter starts it again"
+		if !p.wasReady && (p.id != "" || p.latest) { // the conversation may never open
+			enter += ". " + a.leaderName() + " " + a.keyFor("new") + " begins a new conversation"
+		}
 	default:
 		return nil
 	}

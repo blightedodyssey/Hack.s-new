@@ -79,23 +79,59 @@ func (c Change) Without(paths []string) (Change, error) {
 	return c, err
 }
 
-// Only returns the change with nothing but these files.
-func (c Change) Only(paths []string) (Change, error) {
-	return c.Without(slices.DeleteFunc(c.paths(), func(p string) bool { return slices.Contains(paths, p) }))
+// Shown is the patch of nothing but these files, for a person who decides about
+// them. text shows also those that git takes for no text.
+//
+// A file can become a folder, and then the change can't be without the one but with
+// the other. So both sides hold nothing else than these files.
+func (c Change) Shown(paths []string, text bool) ([]byte, error) {
+	r, err := open(c.root)
+	if err != nil {
+		return nil, err
+	}
+	want := setOf(paths)
+	var before, after strings.Builder
+	for _, d := range c.deltas {
+		if want[d.path] {
+			before.WriteString(d.entry())
+			after.WriteString(d.after())
+		}
+	}
+	if before.Len() == 0 {
+		return nil, nil
+	}
+	from, err := r.edited("", before.String())
+	if err != nil {
+		return nil, err
+	}
+	to, err := r.edited("", after.String())
+	if err != nil {
+		return nil, err
+	}
+	return r.patch(from, to, text)
+}
+
+func setOf(paths []string) map[string]bool {
+	all := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		all[p] = true
+	}
+	return all
 }
 
 func (c Change) without(r repo, paths []string) (Change, error) {
-	stay := ""
+	out := setOf(paths)
+	var stay strings.Builder
 	for _, d := range c.deltas {
-		if slices.Contains(paths, d.path) {
-			stay += d.entry()
+		if out[d.path] {
+			stay.WriteString(d.entry())
 		}
 	}
-	if stay == "" {
+	if stay.Len() == 0 {
 		return c, nil
 	}
 	var err error
-	if c.To, err = r.edited(c.To, stay); err != nil {
+	if c.To, err = r.edited(c.To, stay.String()); err != nil {
 		return c, err
 	}
 	return c, c.list(r)
@@ -147,19 +183,27 @@ func (c *Change) list(r repo) (err error) {
 	return err
 }
 
-// read fills in the patch. A .gitattributes in the project can say that git shall
-// not show what is in a file. The person decides by this patch, so git reads it in
-// a place that has none.
-func (c *Change) read(r repo) error {
-	if c.Empty() {
-		return nil
+// read fills in the patch.
+func (c *Change) read(r repo) (err error) {
+	if !c.Empty() {
+		c.Patch, err = r.patch(c.From, c.To, false)
 	}
+	return err
+}
+
+// patch is what changes between two trees. A .gitattributes in the project can say
+// that git shall not show what is in a file. The person decides by this patch, so git
+// reads it in a place that has none.
+func (r repo) patch(from, to string, text bool) ([]byte, error) {
 	r.dir = r.common
 	r = r.with("GIT_DIR="+r.common, "GIT_WORK_TREE="+r.common, "GIT_INDEX_FILE="+filepath.Join(r.common, "no-index"))
-	patch, err := r.ask("diff-tree", "-r", "-p", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color",
-		"--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0", "--ignore-submodules=all", c.From, c.To)
-	c.Patch = []byte(patch)
-	return err
+	args := []string{"diff-tree", "-r", "-p", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color",
+		"--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0", "--ignore-submodules=all"}
+	if text {
+		args = append(args, "--text")
+	}
+	out, err := r.ask(append(args, from, to)...)
+	return []byte(out), err
 }
 
 // compare looks at the copy as it is now. It leaves out the patch.

@@ -66,6 +66,7 @@ func skill(args []string, stdin io.Reader, out io.Writer) error {
 		}
 		return addSkill(in, out, s, dir)
 	case what == "remove" && len(args) == 2:
+		before := skills.Before(args[1])
 		old, err := skills.Remove(args[1])
 		if old != "" {
 			say(out, "What was there is now in %s\n", config.Short(old))
@@ -74,6 +75,9 @@ func skill(args []string, stdin io.Reader, out io.Writer) error {
 			return err
 		}
 		say(out, "%s is not shared any more.\n", args[1])
+		if before != "" {
+			say(out, "The one that Claude Code had before is in %s\n", config.Short(before))
+		}
 		if own := skills.Own(args[1]); own != "" {
 			say(out, "Claude Code still has one with this name, which %s did not put there: %s\n", brand.Title, config.Short(own))
 		}
@@ -129,6 +133,9 @@ func listSkills(out io.Writer) error {
 // changed says what is wrong with a skill that is not what the person added,
 // and both ways out.
 func changed(e skills.Entry) string {
+	if e.New {
+		return fmt.Sprintf("There is a new skill %s in %s, which %s did not add. The agents follow what it says. If you don't know it, look at it before you go on. You are not asked again once you say yes.", textsafe.Line(e.Name), config.Short(skills.Pool()), brand.Title)
+	}
 	add := func(dir string) string {
 		return brand.Name + " skills add " + config.Short(filepath.Join(dir, e.Name))
 	}
@@ -336,6 +343,18 @@ func server(cfg config.Config, args []string, stdin io.Reader, out io.Writer) er
 		}
 		return signInServer(cfg, out, s)
 	}
+	if what == "on" {
+		s, err := named(list, name)
+		if err == nil {
+			err = turnOn(&s, here, everywhere)
+		}
+		if err == nil {
+			err = free(cfg, name)
+		}
+		if err != nil {
+			return err
+		}
+	}
 	now := "removed"
 	list, err = mcp.Change(func(l mcp.List) error {
 		s, err := named(l, name)
@@ -393,6 +412,9 @@ func turnOn(s *mcp.Server, here string, everywhere bool) error {
 	p := project(here)
 	if p == "" {
 		return errors.New("this is not a project's folder. Go to one, or say --everywhere")
+	}
+	if !utf8.ValidString(p) {
+		return fmt.Errorf("the name of the folder %q can't be saved. Rename it, or say --everywhere", p)
 	}
 	if !s.In(p) {
 		s.Projects = append(s.Projects, p)
@@ -795,18 +817,40 @@ func trail(place string) (all []string) {
 // patience is how long a tool may take to say which servers it has.
 var patience = 30 * time.Second
 
+// free asks the tools whether one has a server with this name in its own
+// settings here. The same name twice would mix both, and Codex may not even
+// start then.
+func free(cfg config.Config, name string) error {
+	for _, ag := range agents.All {
+		if ag.Has == nil || !installed(cfg, ag) {
+			continue
+		}
+		_, err := ask(command(cfg, ag, ag.Has(name)), patience)
+		if errors.Is(err, errSlow) {
+			return fmt.Errorf("%s did not say in time whether it already has a server %s, so nothing was changed", ag.Name, name)
+		}
+		if err != nil && !errors.Is(err, errNo) {
+			return fmt.Errorf("%s could not say whether it already has a server %s, so nothing was changed: %w", ag.Name, name, err)
+		}
+		if err == nil {
+			return fmt.Errorf("%s already has a server %s in its own settings. Choose another name, or take that one out with: %s mcp remove %s", ag.Name, name, ag.Command, name)
+		}
+	}
+	return nil
+}
+
 func addServer(cfg config.Config, in *bufio.Reader, out io.Writer, list mcp.List, args []string, here string) error {
 	s, everywhere, err := parseServer(args, here)
 	if err != nil {
 		return err
 	}
-	free := func(l mcp.List) error {
+	unused := func(l mcp.List) error {
 		if _, ok := l[s.Name]; ok {
 			return fmt.Errorf("there is already a shared MCP server %[2]s. Take it out first with: %[1]s mcp remove %[2]s", brand.Name, s.Name)
 		}
 		return nil
 	}
-	if err := free(list); err != nil {
+	if err := unused(list); err != nil {
 		return err
 	}
 	for _, v := range slices.Concat(s.Pass, []string{s.Bearer}) {
@@ -819,18 +863,8 @@ func addServer(cfg config.Config, in *bufio.Reader, out io.Writer, list mcp.List
 	if err := turnOn(&s, here, everywhere); err != nil {
 		return err
 	}
-	// The same name twice would mix both, and Codex may not even start then.
-	for _, ag := range agents.All {
-		if ag.Has == nil || !installed(cfg, ag) {
-			continue
-		}
-		_, err := ask(command(cfg, ag, ag.Has(s.Name)), patience)
-		if errors.Is(err, errSlow) {
-			return fmt.Errorf("%s did not say in time whether it already has a server %s, so nothing was added", ag.Name, s.Name)
-		}
-		if err == nil {
-			return fmt.Errorf("%s already has a server %s in its own settings. Choose another name, or take that one out with: %s mcp remove %s", ag.Name, s.Name, ag.Command, s.Name)
-		}
+	if err := free(cfg, s.Name); err != nil {
+		return err
 	}
 	say(out, "%s, %s\n  %s\n", s.Name, onWhere(s, here), block(strings.Join(describe(s), "\n  ")))
 	for _, c := range cautions(s, here) {
@@ -846,7 +880,7 @@ func addServer(cfg config.Config, in *bufio.Reader, out io.Writer, list mcp.List
 		return nil
 	}
 	if list, err = mcp.Change(func(l mcp.List) error {
-		err := free(l)
+		err := unused(l)
 		if err == nil {
 			l[s.Name] = s
 		}

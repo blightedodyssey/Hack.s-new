@@ -134,8 +134,13 @@ func (a *App) snapshot() *session.Session {
 			}
 		}
 		t.Waiting = append(t.Waiting, p.unsent...)
+		lost := []*gift{p.gift}
 		for _, m := range p.queue {
 			t.Waiting = append(t.Waiting, m.text)
+			lost = append(lost, m.gift)
+		}
+		if s := noLonger(lost...); s != "" { // the next window has only the text
+			t.Log = append(t.Log, session.Entry{Kind: "notice", Text: s, At: time.Now()})
 		}
 		x.Tiles = append(x.Tiles, t)
 	}

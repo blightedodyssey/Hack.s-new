@@ -58,3 +58,37 @@ func TestNothingIsFetched(t *testing.T) {
 		}
 	}
 }
+
+// In a real clone without all files, a keep that changes a file which git lacks
+// needs its new version only.
+func TestKeepInACloneThatLacksFiles(t *testing.T) {
+	text := strings.Repeat("line\n", 50)
+	from := project(t, "far/b.txt", "far\n", "x/one.txt", text)
+	run(t, from, "config", "uploadpack.allowFilter", "true")
+	put(t, from, "far/b.txt", "far 2\n")
+	commitAll(t, from)
+	for _, sparse := range []bool{false, true} {
+		root := filepath.Join(t.TempDir(), "p")
+		args := []string{"clone", "-q", "--filter=blob:none"}
+		if sparse {
+			args = append(args, "--sparse")
+		}
+		run(t, "/", append(args, "file://"+from, root)...)
+		if sparse {
+			run(t, root, "sparse-checkout", "add", "x")
+		}
+		tr := create(t, root, "claude")
+		put(t, tr.Path, "a.txt", "one\n2\nthree\n")
+		if err := os.Rename(filepath.Join(tr.Path, "x/one.txt"), filepath.Join(tr.Path, "x/two.txt")); err != nil {
+			t.Fatal(err)
+		}
+		put(t, root, "x/one.txt", text+"mine\n") // and the person has changed it
+		tr = keep(t, tr)
+		if got := get(t, root, "x/two.txt"); got != text+"mine\n" {
+			t.Errorf("sparse %v: the file is %q", sparse, got)
+		}
+		if w, err := tr.Waiting(); err != nil || len(w) > 0 {
+			t.Errorf("sparse %v: after the keep these wait: %q, %v", sparse, w, err)
+		}
+	}
+}

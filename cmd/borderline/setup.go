@@ -114,9 +114,7 @@ func undoSetup(stdin io.Reader, out io.Writer) error {
 	in := bufio.NewReader(stdin)
 	edits, problem := omarchy.Undo()
 	for _, e := range edits {
-		if err := offer(in, out, "Take it out?", e); err != nil {
-			return err
-		}
+		problem = errors.Join(problem, offer(in, out, "Take it out?", e))
 	}
 	if len(edits) == 0 && problem == nil {
 		say(out, "There is nothing of %s in your Omarchy files.\n", brand.Title)

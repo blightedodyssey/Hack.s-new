@@ -272,7 +272,7 @@ func (s *Session) SetModel(m string) error {
 		}
 		s.usesModel(now.Model)
 		s.mu.Lock()
-		ev := provider.ModelChanged{Model: s.model, Refused: r.Error}
+		ev := provider.ModelChanged{Model: s.model, Answer: true, For: m, Refused: r.Error}
 		s.mu.Unlock()
 		s.p.Emit(ev)
 		s.askContext() // models differ in how much they can hold

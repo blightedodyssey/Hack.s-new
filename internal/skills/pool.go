@@ -106,6 +106,9 @@ type record struct {
 	// there is something else in its place a change, because Hermes comes with
 	// skills and writes some itself.
 	Hermes []string `json:"hermes_dirs,omitempty"`
+	// Own is where the skill went that Claude Code had before this one was
+	// shared.
+	Own string `json:"own,omitempty"`
 }
 
 func manifestPath() string { return filepath.Join(config.DataDir(), "skills.json") }
@@ -156,6 +159,7 @@ func onDisk(dir string, known ...string) string {
 			if os.RemoveAll(p) != nil {
 				return "" // then it counts
 			}
+			os.Remove(filepath.Dir(p)) // which fails while more is in it
 		}
 	}
 	return now
@@ -164,7 +168,7 @@ func onDisk(dir string, known ...string) string {
 // measure returns the hash of an installed skill, with every file that is
 // there. A file more, a link or anything unreadable makes it a different one.
 // What Python compiled does not count, because it comes back when a script
-// runs. Those folders are returned.
+// runs. Those files are returned.
 func measure(dir string) (now string, compiled []string) {
 	var files []File
 	size := int64(0)
@@ -173,10 +177,10 @@ func measure(dir string) (now string, compiled []string) {
 			return err
 		}
 		if d.IsDir() {
-			if d.Name() == cache {
-				compiled = append(compiled, p)
-				return fs.SkipDir
-			}
+			return nil
+		}
+		if d.Type().IsRegular() && filepath.Ext(p) == ".pyc" && filepath.Base(filepath.Dir(p)) == cache {
+			compiled = append(compiled, p)
 			return nil
 		}
 		fi, err := d.Info()
@@ -383,7 +387,8 @@ func (p *Plan) apply() (old []string, err error) {
 	if p.Hermes || dir != "" && isLink(filepath.Join(dir, p.Name), filepath.Join(Pool(), p.Name)) {
 		links = append(slices.DeleteFunc(slices.Clone(links), func(d string) bool { return d == dir }), dir)
 	}
-	m[p.Name] = record{Hash: hash(p.Files), Added: time.Now().UTC().Truncate(time.Second), Hermes: links}
+	r := record{Hash: hash(p.Files), Added: time.Now().UTC().Truncate(time.Second), Hermes: links, Own: was.Own}
+	m[p.Name] = r
 	if err := m.save(); err != nil {
 		return nil, err
 	}
@@ -396,11 +401,17 @@ func (p *Plan) apply() (old []string, err error) {
 	var failed error
 	if p.Link {
 		to, err := p.link(ClaudeDir(), p.Moves)
-		if to != "" {
-			old = append(old, to)
-		}
 		if err != nil {
 			failed = fmt.Errorf("Codex and Antigravity have %s now, but Claude Code does not: %w", p.Name, err)
+		}
+		if to != "" {
+			old = append(old, to)
+			// A later one only took the place of the link.
+			if _, gone := os.Lstat(r.Own); gone != nil {
+				r.Own = to
+				m[p.Name] = r
+				failed = errors.Join(failed, m.save())
+			}
 		}
 	}
 	if p.Hermes && seenIn(HermesDir(), p.Name) != linked { // it can be Claude Code's folder too
@@ -626,6 +637,19 @@ func copyFile(from, to string, perm fs.FileMode) error {
 	return errors.Join(err, w.Close())
 }
 
+// Before is where the skill is that Claude Code had before the shared one, or
+// "".
+func Before(name string) string {
+	m, err := load()
+	if err != nil {
+		return ""
+	}
+	if _, err := os.Lstat(m[name].Own); err != nil {
+		return ""
+	}
+	return m[name].Own
+}
+
 // Remove takes a skill out that Border-line added, with the links to it. The
 // folder is moved to where it returns.
 func Remove(name string) (old string, err error) {
@@ -680,6 +704,7 @@ type Entry struct {
 	Gone              bool // added by Border-line, but not there any more
 	Changed           bool // not what it was when it was added
 	Swapped           bool // Claude Code sees something else in place of the link it had
+	New               bool // came since Changed last looked, and not from Border-line
 	Claude            bool // Claude Code sees one with this name too
 	Hermes            bool // Hermes sees the shared one too
 	HermesSwapped     bool // Hermes sees something else in place of the link it had
@@ -757,10 +782,46 @@ func peek(path string) (string, error) {
 	return string(b), err
 }
 
-// Changed are the skills that are not what the person agreed to any more. An
-// agent can write to these folders, and what it writes there instructs the
-// others.
-func Changed() ([]Entry, error) {
-	list, err := List()
-	return slices.DeleteFunc(list, func(e Entry) bool { return !e.Changed && !e.Swapped && !e.HermesSwapped }), err
+// Changed are the skills that are not what the person agreed to any more, and
+// those that somebody else put there, until the person has agreed to start the
+// agents with them. Then agreed has to be called. An agent can write to these
+// folders, and what it writes there instructs the others.
+func Changed() (list []Entry, agreed func() error, err error) {
+	list, err = List()
+	agreed = func() error { return nil }
+	if err == nil {
+		agreed, err = markNew(list)
+	}
+	return slices.DeleteFunc(list, func(e Entry) bool { return !e.Changed && !e.Swapped && !e.HermesSwapped && !e.New }), agreed, err
+}
+
+// markNew finds the skills that Border-line did not add and that were not there
+// the last time, and returns what notes the names, one in each line. When there is
+// no new one, and also the first time, it does that itself.
+func markNew(list []Entry) (note func() error, err error) {
+	note = func() error { return nil }
+	path := filepath.Join(config.DataDir(), "other-skills")
+	b, err := os.ReadFile(path)
+	first := errors.Is(err, fs.ErrNotExist)
+	if err != nil && !first {
+		return note, err
+	}
+	now, known, isNew := "", strings.Split(string(b), "\n"), false
+	for i, e := range list {
+		if e.Ours {
+			continue
+		}
+		name := fmt.Sprintf("%q", e.Name)
+		list[i].New = !first && !slices.Contains(known, name)
+		isNew = isNew || list[i].New
+		now += name + "\n"
+	}
+	if !first && now == string(b) {
+		return note, nil
+	}
+	write := func() error { return config.WriteFile(path, []byte(now), 0o600) }
+	if isNew {
+		return write, nil
+	}
+	return note, write()
 }

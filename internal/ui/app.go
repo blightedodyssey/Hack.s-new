@@ -33,11 +33,14 @@ type Options struct {
 	Dir     string // "" asks for a folder first
 	Agents  []agents.Agent
 	Config  config.Config
-	Theme   theme.Theme
-	Session *session.Session // to open again, or nil
-	Held    *session.Held    // the mark that Session is open, which the window gives back
-	Notices []string         // to show at the start
-	Warning string           // to agree to before any agent starts
+	Theme   theme.Theme         // Border-line's own
+	Desktop *theme.Theme        // the one of the desktop, or nil
+	Themes  <-chan *theme.Theme // those it has later, or nil. See theme.Follow
+	Session *session.Session    // to open again, or nil
+	Held    *session.Held       // the mark that Session is open, which the window gives back
+	Notices []string            // to show at the start
+	Warning string              // to agree to before any agent starts
+	Agreed  func() error        // called then
 }
 
 // App is the window.
@@ -86,10 +89,12 @@ type App struct {
 	ticking   bool
 	dirty     bool
 	view      tea.View
-	last      *canvas.Canvas
+	last      *canvas.Canvas // what is on the screen
+	spare     *canvas.Canvas // what was there before, for the next one
 	sel       selection
-	picking   bool      // the mouse button that chose a tile or an answer is still down
-	later     []giftMsg // work with a question that has to wait
+	back      time.Time                      // the person came back to this window
+	down      map[tea.MouseButton]buttonDown // the mouse buttons that a tool in a tile holds for pressed
+	later     []giftMsg                      // work with a question that has to wait
 
 	sess    *session.Session
 	held    *session.Held
@@ -98,6 +103,7 @@ type App struct {
 	saving  bool // saveMsg is on its way
 	looked  bool // see lookAgain
 	errands *errands
+	chooser chooser
 	ending  sync.WaitGroup // tools that were told to end
 	bar     bar            // what the desktop's bar can read, see offer
 }
@@ -116,7 +122,8 @@ type (
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
-	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}}
+	a := &App{opt: o, cfg: o.Config, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}, down: map[tea.MouseButton]buttonDown{}}
+	a.theme = a.wantedTheme()
 	var removed []string
 	a.env, removed = agents.Env(o.Config.UseAPIKeys)
 	if len(removed) > 0 {
@@ -139,7 +146,7 @@ func New(o Options) (*App, error) {
 		p := &pane{
 			Agent: ag, look: look, command: config.Expand(tool.Command), cli: tool.View == "cli" || ag.Start == nil,
 			mode: provider.Mode(tool.Mode), want: tool.Model, model: tool.Model, dir: a.dir,
-			colors: palette{look.Text, look.Muted, look.Accent, look.Touches[len(look.Touches)-1], a.theme.Good, a.theme.Bad, a.theme.Warn},
+			colors: colorsOf(look, a.theme),
 		}
 		a.panes = append(a.panes, p)
 		a.share = append(a.share, 1)
@@ -185,10 +192,10 @@ func (a *App) restore() {
 		}
 	}
 	a.edit.Set(a.sess.Draft)
-	a.oldText = a.sess.Draft != ""
 	for _, p := range a.panes {
 		a.unqueue(p)
 	}
+	a.oldText = !a.edit.Empty()
 }
 
 // dropped says what of a tile could not be put back.
@@ -202,7 +209,7 @@ func (a *App) pane() *pane { return a.panes[a.focus] }
 
 // Init starts the window.
 func (a *App) Init() tea.Cmd {
-	cmds := []tea.Cmd{a.usage()}
+	cmds := []tea.Cmd{a.usage(), a.nextTheme()}
 	switch {
 	case a.dir == "":
 		cmds = append(cmds, a.pickFolder())
@@ -224,6 +231,11 @@ func (a *App) begin() tea.Cmd {
 					return tea.Quit
 				}
 				a.opt.Warning = ""
+				if a.opt.Agreed != nil {
+					if err := a.opt.Agreed(); err != nil {
+						a.opt.Notices = append(a.opt.Notices, "Your answer about new skills could not be saved, so the next window asks again. "+err.Error())
+					}
+				}
 				return a.begin()
 			},
 			cancel: func() tea.Cmd { return tea.Quit },
@@ -423,6 +435,7 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	switch m.(type) {
 	case tea.FocusMsg, tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg:
 		if !a.focused {
+			a.back = a.clock()
 			a.here()
 		}
 	}
@@ -472,6 +485,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.onFolders(m)
 	case usageMsg:
 		return a.onUsage(m)
+	case themeMsg:
+		return a.onTheme(m)
 	case awayMsg:
 		a.setFocus(false, a.focus)
 	case restartMsg:

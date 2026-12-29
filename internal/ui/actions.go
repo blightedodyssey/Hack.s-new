@@ -47,7 +47,7 @@ func (a *App) submit() tea.Cmd {
 		if a.all {
 			to = "all"
 		}
-		a.flash("This was in the prompt when the window closed. Press Enter again to send it to " + to + ".")
+		a.flash("This is from before the window closed. Press Enter again to send it to " + to + ".")
 		return nil
 	}
 	if a.all {
@@ -255,9 +255,10 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		}
 		return a.start(p)
 	case signedOut:
-		if p.Login == nil {
+		if p.Login == nil || p.login {
 			return nil
 		}
+		p.login = true
 		cmd := exec.Command(p.command, p.Login...)
 		// The browser that a sign-in opens is the person's. And the project's
 		// own settings have no say in it.
@@ -318,7 +319,7 @@ func (a *App) newConversation(p *pane) tea.Cmd {
 	a.unqueue(p)
 	stop := a.stop(p)
 	gen := p.gen
-	p.id, p.newID, p.latest, p.used, p.gift = "", false, false, false, nil
+	p.id, p.newID, p.latest, p.used = "", false, false, false
 	p.loading()
 	p.startOver()
 	a.save()
@@ -406,14 +407,37 @@ func (a *App) switchMode(p *pane) tea.Cmd {
 	return nil
 }
 
+// patience is how long a tool may take to answer about a model before the person
+// can choose again.
+const patience = 10 * time.Second
+
 // refused goes back to the model from before, so neither the screen nor the
 // next start claims one that is not in use.
 func (p *pane) refused(model, why string) {
-	p.want, p.model = p.wanted, p.had
+	p.want, p.model, p.choosing = p.wanted, p.had, time.Time{}
 	if model != "" {
 		p.model = model
 	}
 	p.fail(noModel + textsafe.Line(why))
+}
+
+// modelChanged notes which model is in use. An answer can come so late that the
+// person has chosen another one meanwhile. That choice stays, and what the answer
+// is about holds if the tool refuses it.
+func (p *pane) modelChanged(e provider.ModelChanged) {
+	older := e.For != p.want
+	switch {
+	case !e.Answer:
+		p.model = e.Model
+	case e.Refused != "" && older:
+		p.fail(noModel + textsafe.Line(e.Refused))
+	case e.Refused != "":
+		p.refused(e.Model, e.Refused)
+	case older && !p.choosing.IsZero():
+		p.wanted, p.had = e.For, e.Model
+	default:
+		p.want, p.model, p.choosing = e.For, e.Model, time.Time{}
+	}
 }
 
 func (a *App) pickModel(p *pane) {
@@ -423,6 +447,11 @@ func (a *App) pickModel(p *pane) {
 	}
 	if len(p.models) == 0 || p.sess == nil {
 		a.flash(p.Name + " has not said which models it has.")
+		return
+	}
+	// One choice at a time is easier to follow. But an answer can get lost.
+	if a.clock().Sub(p.choosing) < patience {
+		a.flash("One moment, " + p.Name + " has not answered about the last choice yet.")
 		return
 	}
 	now := p.modelNow()
@@ -440,8 +469,10 @@ func (a *App) pickModel(p *pane) {
 		if s == nil {
 			return nil
 		}
-		p.wanted, p.had = p.want, p.model
-		p.want, p.model = c.value, c.value
+		if p.choosing.IsZero() { // or nobody knows if the last one holds
+			p.wanted, p.had = p.want, p.model
+		}
+		p.want, p.model, p.choosing = c.value, c.value, a.clock()
 		return refusal(p, noModel, func() error { return s.SetModel(c.value) })
 	}
 	a.open(d)

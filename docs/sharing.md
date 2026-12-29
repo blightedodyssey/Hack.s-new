@@ -61,9 +61,10 @@ What holds for every shared skill:
 - A script may do no more than any other command. Claude Code asks before it runs one. Codex runs it in its sandbox and asks when it needs more. If you say yes for the whole session to the script that runs tests, the agent can run anything it writes into a test.
 - They go to `~/.agents/skills`. Codex and Antigravity look there, and so do Pi and OpenCode. Claude Code and Hermes get a link. A skill with the same name that Border-line did not add stays as it is, with one exception: when Claude Code has one of its own, and you share that one or have shared the name already, the link takes its place. Border-line tells you before you say yes. That way all agents have the same one.
 - If a shared skill is changed later, also by an agent, or something else takes the place of a link to it, Border-line says so when you open a window, and asks before any agent starts. It doesn't look again while the window is open.
+- If a new skill is in `~/.agents/skills` that Border-line did not add, it says so in the same place, until you say yes to starting the agents with it. It names none of those that were there when you opened the first window.
 - Pi, OpenCode and Hermes have no tiles yet, but they get the shared skills when you start them yourself. Hermes only does if it was on this computer when you shared the skill. If not, share it once more. When Hermes has one of its own with that name, that one stays, unless you share just that one. A folder of yours that Hermes has a link to among its skills stays where it is. If it has a link to `~/.agents/skills` or `~/.claude/skills` as a whole, it finds the shared ones there and gets no other link.
 - Hermes changes skills by itself when it learns something. Through the link, that changes the shared one for all agents, and Border-line asks about it at the next start, as about any other change.
-- A skill you remove or replace is kept. It goes to `~/.local/share/borderline/removed-skills`.
+- A skill you remove or replace is kept. It goes to `~/.local/share/borderline/removed-skills`. If Claude Code had one of its own before, Border-line says where that is when you remove the shared one.
 
 They are there for the agents outside of Border-line too.
 
@@ -96,7 +97,7 @@ Use the version you want. Without one, `npx` may fetch another each time.
 - Border-line believes its own list, `~/.config/borderline/mcp.json`. What is written there by hand starts without a question.
 - Keys never go into the list. Set them in your shell and name the variable: `--pass GITHUB_TOKEN` for a program, `--bearer DOCS_KEY` for an address. If it isn't set, the server is left out and Border-line says so. For settings that are not secret there is `--env NAME=value`.
 - Border-line refuses what looks like a key in a command, a setting or an address. It can't recognize every key. If it takes something harmless for one, put the command into a small script and share that.
-- Claude Code and Codex get the servers as options when their tile starts. Their own settings stay as they are, and servers you set up there still work. A shared one can't have the name of one of those. If you add one there later with the same name, Codex may not start until one of the two has another name.
+- Claude Code and Codex get the servers as options when their tile starts. Their own settings stay as they are, and servers you set up there still work. A shared one can't have the name of one of those, and `add` and `on` check that in the folder where you are. If you add one there later with the same name, Codex may not start until one of the two has another name.
 - When a server doesn't start or needs a sign-in, the built-in view says so once and what to do, and the agent goes on without it.
 - Outside of Border-line, Claude Code and Codex don't have the shared servers.
 

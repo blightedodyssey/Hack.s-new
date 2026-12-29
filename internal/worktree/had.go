@@ -88,18 +88,22 @@ func (t Tree) had(r repo) ([]moment, error) {
 	if id == "" { // a session of the first versions
 		return []moment{{files: cmp.Or(t.First, t.Base)}}, nil
 	}
-	out, err := r.ask("log", "--first-parent", "--reverse", "--no-show-signature", "--format=%H %s", id, "--")
+	out, err := r.ask("log", "--first-parent", "--reverse", "--no-show-signature", "-z", "--format=%H %B", id, "--")
 	if err != nil {
 		return nil, err
 	}
 	var all []moment
-	for l := range strings.Lines(out) {
-		id, about, _ := strings.Cut(strings.TrimSpace(l), " ")
-		at, err := strconv.ParseInt(strings.TrimPrefix(about, hadSaid), 10, 64)
+	for about := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
+		id, about, _ := strings.Cut(strings.TrimSpace(about), " ")
+		at, given, _ := strings.Cut(strings.TrimPrefix(about, hadSaid), "\n\n"+wasGiven)
+		m := moment{files: id}
+		if m.at, err = strconv.ParseInt(at, 10, 64); err == nil && given != "" {
+			m.given, err = strconv.ParseInt(given, 10, 64)
+		}
 		if err != nil {
 			return nil, err
 		}
-		all = append(all, moment{id, at})
+		all = append(all, m)
 	}
 	return all, nil
 }
@@ -108,22 +112,35 @@ func (t Tree) had(r repo) ([]moment, error) {
 // a commit itself has only seconds.
 const hadSaid = "What a copy had at "
 
+// wasGiven comes below that when these files are what a hand-over made of those of
+// the moment before. It is followed by the time when the other copy had that.
+const wasGiven = "After a hand-over from "
+
 // has makes a note of the files that the copy has now, for its ref.
-func (t Tree) has(r repo, files ...string) (string, error) {
+func (t Tree) has(r repo, list ...moment) (string, error) {
 	id, err := r.resolve(t.hadRef())
 	if id == "" { // a session of the first versions
-		files = append([]string{cmp.Or(t.First, t.Base)}, files...)
+		list = append([]moment{{files: cmp.Or(t.First, t.Base)}}, list...)
 	}
-	for _, f := range files {
-		if err == nil {
-			id, err = r.note(f, id)
-		}
+	if err != nil {
+		return "", err
 	}
-	return id, err
+	return r.note(id, list...)
 }
 
-func (r repo) note(files, before string) (string, error) {
-	return r.commit(files, hadSaid+strconv.FormatInt(time.Now().UnixNano(), 10), before)
+// note adds such moments to those before. One without a time is now.
+func (r repo) note(before string, list ...moment) (id string, err error) {
+	id = before
+	for _, m := range list {
+		about := hadSaid + strconv.FormatInt(cmp.Or(m.at, time.Now().UnixNano()), 10)
+		if m.given > 0 {
+			about += "\n\n" + wasGiven + strconv.FormatInt(m.given, 10)
+		}
+		if id, err = r.commit(m.files, about, id); err != nil {
+			return "", err
+		}
+	}
+	return id, nil
 }
 
 // others returns the other copies of the session, as git knows them, without their
@@ -159,22 +176,39 @@ func (t Tree) movesOn(r repo, w written) (refs, error) {
 	if err != nil {
 		return nil, err
 	}
+	mine, err := t.had(r)
+	if err != nil {
+		return nil, err
+	}
 	now := refs{}
 	for _, x := range others {
 		had, err := x.had(r)
 		if err != nil {
 			return nil, err
 		}
-		if now[x.ref()], err = r.onTo(x.Base, had, w.then, w.was); err != nil {
+		if now[x.ref()], err = r.onTo(x.Base, givenBy(had, mine), w.then, w.was); err != nil {
 			return nil, err
 		}
 	}
 	return now, nil
 }
 
+// givenBy returns what a copy had, with the hand-overs marked that came from the
+// copy which had by. What that one puts into the project can be something that it
+// had taken back since. What another one puts there is no such second thought.
+func givenBy(had, by []moment) []moment {
+	had = slices.Clone(had)
+	for i, m := range had {
+		if !slices.ContainsFunc(by, func(b moment) bool { return b.at == m.given }) {
+			had[i].given = 0
+		}
+	}
+	return had
+}
+
 // onTo returns a starting point with what a copy had and the project has.
 func (r repo) onTo(base string, had []moment, project, before string) (string, error) {
-	files, err := r.follow(base, filesOf(had), before, project, "")
+	files, err := r.follow(base, had, before, project, "")
 	if err != nil {
 		return "", err
 	}
@@ -240,15 +274,15 @@ func (t Tree) like(r repo, more ...string) (string, error) {
 	for f := range strings.SplitSeq(have, "\x00") {
 		known[f] = true
 	}
-	add := ""
+	var add strings.Builder
 	for _, d := range came {
 		if !known[d.path] {
 			known[d.path] = true
-			add += d.after()
+			add.WriteString(d.after())
 		}
 	}
-	if add == "" {
+	if add.Len() == 0 {
 		return t.Base, nil
 	}
-	return r.edited(t.Base, add)
+	return r.edited(t.Base, add.String())
 }
