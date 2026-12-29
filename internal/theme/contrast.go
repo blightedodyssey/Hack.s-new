@@ -17,6 +17,10 @@ const (
 // one. The orange and the red of most themes are a little further apart.
 const similar = 0.06
 
+// faded is the least color that red, yellow or green needs to still look like
+// it. Making a weak one lighter or darker can take that away.
+const faded = 0.05
+
 var black, white = Hex("#000000"), Hex("#ffffff")
 
 // linear is a color's red, green and blue as amounts of light, 0 to 1.
@@ -93,6 +97,12 @@ func oklab(c color.Color) [3]float64 {
 func distance(a, b color.Color) float64 {
 	x, y := oklab(a), oklab(b)
 	return math.Hypot(math.Hypot(x[0]-y[0], x[1]-y[1]), x[2]-y[2])
+}
+
+// chroma is how far a color is from gray.
+func chroma(c color.Color) float64 {
+	x := oklab(c)
+	return math.Hypot(x[1], x[2])
 }
 
 // meaning is c if it is the same sort of color as ours, and else ours. Red,

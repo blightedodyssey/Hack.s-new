@@ -300,3 +300,46 @@ func TestMascotsFitTheirCells(t *testing.T) {
 		}
 	}
 }
+
+// A theme with weak colors: lightened until it can be read, its red is nearly
+// gray, and a tool's own CLI draws with the colors as they are.
+func TestAWeakThemeCanBeRead(t *testing.T) {
+	const weak = `background = "#40434b"
+foreground = "#9a9ca2"
+red = "#8f6a6e"
+green = "#557a52"
+yellow = "#80703a"
+blue = "#5f6c94"
+magenta = "#786a82"
+cyan = "#557c80"
+`
+	// Only the red is weak here, so the three signs do not look alike.
+	one := strings.NewReplacer("#557a52", "#3fa04a", "#80703a", "#e0b040").Replace(weak)
+	for _, colors := range []string{weak, one} {
+		path := filepath.Join(t.TempDir(), "colors.toml")
+		if err := os.WriteFile(path, []byte(colors), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		th, ok := Omarchy(path)
+		if !ok {
+			t.Fatal("no theme")
+		}
+		for _, key := range []string{"claude", "codex", "antigravity", "nobody"} {
+			p := th.Pane(key, "")
+			for _, i := range []int{1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14} {
+				if n := contrast(p.ANSI[i], p.Bg); n < legible {
+					t.Errorf("%s: its own CLI's color %d has a contrast of %.1f", key, i, n)
+				}
+			}
+			for what, c := range map[string]color.Color{
+				"bad": th.Bad, "good": th.Good, "warn": th.Warn,
+				"red": p.ANSI[1], "green": p.ANSI[2], "yellow": p.ANSI[3],
+				"bright red": p.ANSI[9], "bright green": p.ANSI[10], "bright yellow": p.ANSI[11],
+			} {
+				if n := chroma(c); n < faded {
+					t.Errorf("%s: %s is nearly gray, %.3f", key, what, n)
+				}
+			}
+		}
+	}
+}

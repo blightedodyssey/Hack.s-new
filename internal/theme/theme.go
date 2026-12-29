@@ -293,7 +293,13 @@ func omarchy(text string) (Theme, bool) {
 	if strongest(all) == black { // on light, darker ones of ours are all brown
 		t.Bad, t.Warn, t.Good = Hex("#b3261e"), Hex("#8a5600"), Hex("#1d7a3c")
 	}
-	signs := []color.Color{clear(meaning(named("red"), t.Bad)), clear(meaning(named("yellow"), t.Warn)), clear(meaning(named("green"), t.Good))}
+	sign := func(theirs, ours color.Color) color.Color {
+		if c := clear(meaning(theirs, ours)); chroma(c) >= faded {
+			return c
+		}
+		return clear(ours)
+	}
+	signs := []color.Color{sign(named("red"), t.Bad), sign(named("yellow"), t.Warn), sign(named("green"), t.Good)}
 	if closest(signs) < similar {
 		signs = []color.Color{clear(t.Bad), clear(t.Warn), clear(t.Good)}
 	}
@@ -305,6 +311,20 @@ func omarchy(text string) (Theme, bool) {
 		}
 		if c == nil || i == 8 && c == bg {
 			c = clear(t.ANSI[i])
+		}
+		t.ANSI[i] = c
+	}
+	// A tool's own CLI writes with the six colors and their bright ones, so
+	// those have to be readable in a tile. Black, white and the grays stay: a
+	// tool also fills with them.
+	signed := map[int]color.Color{1: t.Bad, 2: t.Good, 3: t.Warn}
+	for _, i := range []int{1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14} {
+		if contrast(t.ANSI[i], all[1]) >= legible {
+			continue
+		}
+		c := clearer(t.ANSI[i], legible, all[1:2])
+		if s := signed[i%8]; s != nil && chroma(c) < faded {
+			c = s
 		}
 		t.ANSI[i] = c
 	}
