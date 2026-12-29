@@ -274,6 +274,20 @@ func (s screen) early() bool {
 	return slices.ContainsFunc(early, func(says string) bool { return strings.Contains(text, says) })
 }
 
+func (s screen) retryEarly() {
+	s.w.t.Helper()
+	if *s.last == "" || !s.early() {
+		return
+	}
+	again := *s.last
+	*s.last = ""
+	s.w.t.Logf("the window did not count %q, so it is typed again", again)
+	for range again {
+		s.Press("backspace")
+	}
+	s.answer(strings.TrimSpace(again))
+}
+
 // look waits until try finds what it looks for. When a slow machine has held up
 // the window, it doesn't count an answer from meanwhile, and says so. Then the
 // answer is typed again, as a person would.
@@ -291,13 +305,7 @@ func (s screen) look(try func(time.Duration) error) {
 		case over, waited > soon:
 			s.w.t.Fatal(strings.Replace(err.Error(), "waited "+step.String(), "waited "+waited.Round(step).String(), 1))
 		case *s.last != "" && s.early():
-			again := *s.last
-			*s.last = ""
-			s.w.t.Logf("the window did not count %q, so it is typed again", again)
-			for range again {
-				s.Press("backspace")
-			}
-			s.answer(strings.TrimSpace(again))
+			s.retryEarly()
 		}
 	}
 }
@@ -377,11 +385,13 @@ func (s screen) ended() string {
 	s.w.t.Helper()
 	end := time.Now().Add(soon)
 	for !s.T.Exited() {
+		s.retryEarly()
 		if time.Now().After(end) {
 			s.w.t.Fatalf("still running:\n%s", s.Text())
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	*s.last = ""
 	return s.Text()
 }
 
