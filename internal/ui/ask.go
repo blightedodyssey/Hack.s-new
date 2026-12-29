@@ -350,6 +350,9 @@ func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line, asks i
 	line := func(s string) string { return textsafe.Reveal(strings.ReplaceAll(s, "\n", " ")) }
 	if q := k.approval; q != nil {
 		title = wrap(canvas.Line{{Text: line(q.Question), Style: head}, {Text: count, Style: muted}}, w, 0)
+		if q.Warning != "" {
+			title = append(title, wrap(canvas.Line{{Text: line(q.Warning), Style: head}}, w, 0)...)
+		}
 		add(hard(textsafe.Reveal(q.Subject), w, text)...)
 		if q.Diff != "" {
 			add(diffRows(q.Diff, w, 0, pal, textsafe.Reveal)...)

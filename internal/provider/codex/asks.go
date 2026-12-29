@@ -288,10 +288,12 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 			why = append(why, "It goes to: "+cmp.Or(about.command, "(Codex did not say which command)"))
 		default:
 			if s.shut {
+				a.Warning = "Can change any file"
 				why = append(why, "If you say yes, this can change any file. It still has no network, can't reach other programs such as your desktop, and can't read the keys and sign-ins that Border-line knows of, because some of them are in this folder.")
 				break
 			}
 			// Codex doesn't say here if it keeps its sandbox for this one.
+			a.Warning = "May leave the sandbox"
 			why = append(why, "If you say yes, Codex may run this without its sandbox. It can then use the network, change any file and read your keys and sign-ins.")
 		}
 		if v.Kind == "humanCommand" || v.Can != nil && !slices.Contains(v.Can, any("acceptForSession")) {
@@ -306,7 +308,10 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		if about.files == "" {
 			a.Subject, a.OnlyNo = "(Codex did not say which files)", true
 		}
+		a.Warning = about.warning
 		if v.Root != "" {
+			_, _, warning := provider.CheckPath(s.o.Dir, v.Root)
+			a.Warning = cmp.Or(a.Warning, warning, "Can change the whole folder")
 			why = append(why, "This also allows changes anywhere in "+v.Root)
 		}
 	case method == "item/permissions/requestApproval":

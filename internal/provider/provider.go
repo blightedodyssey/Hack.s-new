@@ -110,6 +110,7 @@ type (
 	Approval struct {
 		ID       string
 		Question string // "Run this command?"
+		Warning  string // short, from Border-line, stays in view while the details scroll
 		Subject  string // the exact command, change or address
 		Reason   string
 		Diff     string

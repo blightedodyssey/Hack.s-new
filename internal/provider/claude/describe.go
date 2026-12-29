@@ -109,7 +109,7 @@ func approval(dir string, known toolfiles.Skills, r permission) provider.Approva
 	}
 	remark, lost := "", "" // lost is what a yes would overwrite
 	if name := file(r); name != "" {
-		a.Subject, remark = provider.Place(dir, name)
+		a.Subject, remark, a.Warning = provider.CheckPath(dir, name)
 		_, a.Diff = Describe(r.Tool, r.Input)
 		if r.Tool == "Write" {
 			var old string
@@ -155,11 +155,11 @@ func approval(dir string, known toolfiles.Skills, r permission) provider.Approva
 		main("Search the web for this?", "query")
 	case "Read":
 		main("Read this?", "file_path")
-		a.Subject, remark = provider.Place(dir, a.Subject)
+		a.Subject, remark, a.Warning = provider.CheckPath(dir, a.Subject)
 	case "Glob", "Grep":
 		main("Search files for this?", "pattern")
 		if path := str(in, "path"); path != "" {
-			in["path"], remark = provider.Place(dir, path)
+			in["path"], remark, a.Warning = provider.CheckPath(dir, path)
 		}
 	case "ExitPlanMode":
 		main("Go ahead with this plan?", "plan")
@@ -175,7 +175,8 @@ func approval(dir string, known toolfiles.Skills, r permission) provider.Approva
 	if r.Tool == "Skill" {
 		a.Subject += "\n" + strings.Join(known.Says(skillNames(r)...), "\n")
 	}
-	if name, outside := provider.Place(dir, r.Blocked); outside != "" && remark == "" {
+	if name, outside, warning := provider.CheckPath(dir, r.Blocked); outside != "" && remark == "" {
+		a.Warning = warning
 		remark = name + "\n" + outside
 	}
 	if lost != "" {

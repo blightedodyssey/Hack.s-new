@@ -412,6 +412,15 @@ Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read w
 - *Means:* The agent wants to run this command on your computer.
 - *Do:* Say yes only if you know what the command does. A no costs nothing: the agent then asks what you would like instead.
 
+**`Outside this agent's folder`**\
+**`Check the file path`**\
+**`Can change the whole folder`**\
+**`Can change any file`**\
+**`May leave the sandbox`**
+
+- *Means:* The warning above the details comes from Border-line. A path can lead elsewhere, or a yes can allow more than the named file or the usual sandbox.
+- *Do:* Read the path and the full explanation. Press n and Enter if the tool should stay within its usual limits.
+
 **`If you say yes, Codex may run this without its sandbox. It can then use the network, change any file and read your keys and sign-ins.`**
 
 - *Means:* This is about Codex's sandbox, which otherwise keeps a command from changing files elsewhere, from using the network, and from reading what is not a part of your projects.
