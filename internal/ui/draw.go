@@ -101,14 +101,19 @@ func (a *App) drawHeader(c *canvas.Canvas) {
 	name := canvas.Style{Fg: t.Accent, Bold: true}
 	muted := canvas.Style{Fg: t.Muted}
 	where := a.where()
+	hands := t.Accent
+	if !a.all && len(a.panes) > 0 {
+		hands = a.pane().look.Accent
+	}
 	if !a.lay.big {
 		x := r.X + 1
-		x += c.Text(x, r.Y, r.W, theme.BorderPostSmall+" ", canvas.Style{Fg: t.Accent})
+		theme.DrawTinyAurora(c, x, r.Y, t.Bg, hands)
+		x += 4
 		x += c.Text(x, r.Y, r.W, brand.Title+"  ", name)
 		c.Text(x, r.Y, r.X+r.W-x, canvas.Truncate(where, r.X+r.W-x), muted)
 		return
 	}
-	t.Mascot.Draw(c, r.X+2, r.Y+1, t.Bg, a.blink())
+	theme.Aurora(hands).Draw(c, r.X+2, r.Y+1, t.Bg, a.blink())
 	x, w := r.X+theme.MascotW+6, r.W-theme.MascotW-6
 	c.Text(x, r.Y+2, w, brand.Title, name)
 	line := greeting(time.Now()) + "."

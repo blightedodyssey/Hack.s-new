@@ -83,10 +83,10 @@ func Warm() Theme {
 		Bg: Hex("#211f1c"), BgHi: Hex("#2b2925"), Edge: Hex("#4a463f"),
 		Text: Hex("#f4efe4"), Muted: Hex("#b3aa9b"),
 		Accent: Hex("#d68aa3"), Good: Hex("#a3b88c"), Bad: Hex("#ee7b6b"), Warn: Hex("#ecc252"),
-		Mascot: borderPost(),
 		ANSI: palette("#211f1c", "#ee7b6b", "#a3b88c", "#ecc252", "#8fb4cf", "#c9a0b8", "#94bdb0", "#d9cfc0",
 			"#7d6f63", "#f0a596", "#bccfa6", "#f0cd87", "#adcbe0", "#dcb9cd", "#b1d3c8", "#f4efe4"),
 	}
+	t.Mascot = Aurora(t.Accent)
 	t.Panes = map[string]Pane{
 		"claude": {
 			Name: "Claude Code", Glyph: "◆", Greeting: "What shall we grow?",
@@ -342,7 +342,7 @@ func omarchy(text string) (Theme, bool) {
 		}
 		t.Panes[k] = p
 	}
-	t.Mascot = postIn(t.Pane("", ""))
+	t.Mascot = Aurora(t.Accent)
 	return t, true
 }
 

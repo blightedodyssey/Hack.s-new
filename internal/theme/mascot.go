@@ -32,28 +32,38 @@ const (
 
 func b(c color.Color, x, y, w, h int) Block { return Block{x * 2, y, w * 2, h, c} }
 
-// borderPost is a striped post on a dashed line. It is Border-line's own
-// character, so it must not look like the mascot or logo of one of the tools.
-func borderPost() Art {
-	return post(Hex("#f1e7d6"), Hex("#b0607c"), Hex("#b3aa9b"), Hex("#211f1c"))
-}
-
-func postIn(p Pane) Art { return post(p.Text, p.Accent, p.Muted, p.Bg) }
-
-func post(cream, berry, line, eye color.Color) Art {
+// Aurora keeps her two colours. Only the hands and sparks follow the agent.
+func Aurora(h color.Color) Art {
+	a, A := Hex("#f53b9e"), Hex("#e82f92")
+	b, B := Hex("#0997ac"), Hex("#128b9e")
+	w, k := Hex("#ffffff"), Hex("#1a1626")
 	return Art{
 		Blocks: []Block{
-			{8, 0, 8, 1, berry}, {6, 1, 12, 1, berry}, {6, 2, 12, 3, cream},
-			{6, 5, 12, 1, berry}, {6, 6, 12, 1, cream}, {6, 7, 12, 1, berry},
-			{0, 8, 3, 1, line}, {5, 8, 14, 1, line}, {21, 8, 3, 1, line},
+			{12, 0, 1, 1, a}, {10, 1, 5, 1, a},
+			{8, 2, 8, 1, a}, {16, 2, 2, 1, A},
+			{6, 3, 8, 1, a}, {14, 3, 4, 1, b},
+			{4, 4, 7, 1, a}, {11, 4, 7, 1, b}, {18, 4, 2, 2, B},
+			{4, 5, 9, 1, a}, {13, 5, 5, 1, b},
+			{5, 6, 8, 1, a}, {13, 6, 5, 1, b}, {18, 6, 1, 1, B},
+			{7, 7, 3, 1, a}, {10, 7, 6, 1, b}, {16, 7, 2, 1, B},
+			{10, 8, 4, 1, b}, {14, 8, 1, 1, B}, {12, 9, 1, 1, b},
+			{1, 4, 2, 2, h}, {21, 4, 2, 2, h},
+			{3, 2, 1, 1, h}, {19, 1, 1, 1, h}, {2, 7, 1, 1, h}, {21, 7, 1, 1, h},
 		},
-		Eyes: []Block{{8, 2, 2, 2, eye}, {14, 2, 2, 2, eye}},
+		Eyes: []Block{{8, 4, 1, 2, w}, {9, 4, 1, 2, k}, {14, 4, 1, 2, w}, {15, 4, 1, 2, k}},
 	}
 }
 
-// BorderPostSmall is the same post on its line in three cells, for a window
-// without room for it.
-const BorderPostSmall = "▁▇▁"
+// tinyAurora fits two floating hands and a split body in three cells.
+func tinyAurora(h color.Color) Art {
+	return Art{Blocks: []Block{
+		{0, 1, 1, 1, h}, {2, 0, 1, 2, Hex("#f53b9e")}, {3, 0, 1, 2, Hex("#0997ac")}, {5, 1, 1, 1, h},
+	}}
+}
+
+func DrawTinyAurora(c *canvas.Canvas, x, y int, bg, h color.Color) {
+	tinyAurora(h).draw(c, x, y, bg, false, 3, 1)
+}
 
 // clayPot is a flowerpot with a sprout, in a cream glaze. It stands for Claude
 // Code, and must not look like that tool's own mascot or logo.
@@ -174,9 +184,13 @@ var quadrants = [16]string{" ", "▗", "▖", "▄", "▝", "▐", "▞", "▟",
 
 // Draw paints the mascot at x, y. bg is the color behind it.
 func (a Art) Draw(c *canvas.Canvas, x, y int, bg color.Color, blink bool) {
+	a.draw(c, x, y, bg, blink, MascotW, MascotH)
+}
+
+func (a Art) draw(c *canvas.Canvas, x, y int, bg color.Color, blink bool, width, height int) {
 	px := a.pixels(blink)
-	for cy := 0; cy < MascotH; cy++ {
-		for cx := 0; cx < MascotW; cx++ {
+	for cy := 0; cy < height; cy++ {
+		for cx := 0; cx < width; cx++ {
 			back, front, mask := split(px.cell(cx, cy))
 			if back == nil {
 				back = bg
