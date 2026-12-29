@@ -127,6 +127,8 @@ func TestLeaveWhileFilesArrive(t *testing.T) {
 	s.answer("2")
 	s.until("the keep", func() bool { return w.exists(busy) })
 	s.leader("q")
+	s.wait("Quit now?", "stays in your folder", "after you quit.")
+	s.answer("2")
 	s.wait("Saving and tidying up")
 	for range 10 { // more than three, because signals that come together count as one
 		_ = s.cmd.Process.Signal(syscall.SIGINT)
