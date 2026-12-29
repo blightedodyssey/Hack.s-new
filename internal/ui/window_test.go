@@ -353,9 +353,9 @@ func TestAKeepThatFailed(t *testing.T) {
 		hides []string
 	}{
 		{"refused", keptMsg{err: errors.New("disk full")}, []string{"Nothing was written into your folder: disk full"}, []string{never, fresh}},
-		{"in conflict", keptMsg{err: clash}, []string{"Nothing was written, because a.txt changed", fresh}, []string{never}},
+		{"in conflict", keptMsg{err: clash}, []string{"Nothing was written, because a.txt also changed", fresh}, []string{never}},
 		{"in the middle", keptMsg{err: worktree.Halfway{Err: errors.New("disk gone")}, cut: cut}, []string{"your folder is not as it was before: disk gone", cut, never}, []string{fresh, "Nothing was written"}},
-		{"in conflict with half of another", keptMsg{err: clash, cut: cut}, []string{"Nothing was written, because a.txt changed", cut, never}, []string{fresh}},
+		{"in conflict with half of another", keptMsg{err: clash, cut: cut}, []string{"Nothing was written, because a.txt also changed", cut, never}, []string{fresh}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := window(t, 200, 60, 1)
@@ -3615,4 +3615,18 @@ func TestTrustIsAnErrand(t *testing.T) {
 	if got := b.settle(flashMsg("not remembered")); !slices.Equal(got, []string{"not remembered"}) {
 		t.Errorf("at the end it says %q", got)
 	}
+}
+
+// A clash need not be another agent's work. The person may have edited the file.
+func TestKeepNamesTheClashInAShortTile(t *testing.T) {
+	b := window(t, 80, 30, 3)
+	p := b.pane()
+	p.files = 1
+	b.do(keptMsg{p: p, kept: worktree.Kept{Tree: worktree.Tree{Root: "/project", Path: "/copies/project/claude"}}, err: &worktree.Conflict{Files: []string{"notes.txt"}}})
+	b.shows("notes.txt also changed in your folder")
+	b.flash("")
+	b.shows("notes.txt")
+	b.do(tea.WindowSizeMsg{Width: 200, Height: 50})
+	b.hides("the agent whose work you kept")
+	b.shows("by hand", "If another agent")
 }

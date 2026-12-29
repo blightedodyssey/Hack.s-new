@@ -287,16 +287,16 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Means:* The files are in your folder. Only Border-line's own note about it could not be written.
 - *Do:* Nothing is lost. If the same files are offered again, say yes: files that are there already are not written twice.
 
-**`Nothing was written, because … changed in your folder too, in the same place. …'s version is still in its copy, ….`**\
+**`Nothing was written, because … also changed in your folder, in the same place. …'s version is still in its copy, ….`**\
 **`Nothing was written.`**
 
 - *Means:* You, or another agent whose work you kept, changed the same lines. Border-line does not choose between two versions, so your folder is as it was.
 - *Do:* Take one of the two ways that the tile names: [when changes don't fit](3-your-folder.md#when-changes-dont-fit).
 
-**`Two ways to go on. Hand …'s work to the agent whose work you kept (Ctrl+] h), let it put both together and keep that. Or give … a fresh copy of your folder (Ctrl+] u) and ask it again.`**
+**`Two ways to go on. If another agent made that change, hand it …'s work (Ctrl+] h) and keep what it puts together. If you made it, merge the two by hand from the copy.`**
 
 - *Means:* How to go on when two agents, or you and an agent, changed the same place.
-- *Do:* The first way keeps both. The second one is simpler when the change was small, but the agent's own version is deleted with its copy.
+- *Do:* Either way keeps both. To start over instead, see [when changes don't fit](3-your-folder.md#when-changes-dont-fit).
 
 **`Nothing was written into your folder: …`**
 

@@ -354,8 +354,8 @@ func (a *App) onKept(m keptMsg) tea.Cmd {
 	next := onlyCopy(p, m.cut)
 	if _, clash := errors.AsType[*worktree.Conflict](m.err); clash && m.cut == "" {
 		key := a.leaderName() + " "
-		next = "Two ways to go on. Hand " + p.Name + "'s work to the agent whose work you kept (" + key + a.keyFor("handoff") +
-			"), let it put both together and keep that. Or give " + p.Name + " a fresh copy of your folder (" + key + a.keyFor("fresh") + ") and ask it again."
+		next = "Two ways to go on. If another agent made that change, hand it " + p.Name + "'s work (" + key + a.keyFor("handoff") +
+			") and keep what it puts together. If you made it, merge the two by hand from the copy."
 	}
 	a.explain(p, unwritten(m.err), a.kept(m), next)
 	return nil
@@ -364,7 +364,7 @@ func (a *App) onKept(m keptMsg) tea.Cmd {
 // kept says what came of a keep.
 func (a *App) kept(m keptMsg) string {
 	if m.err != nil {
-		return whyNot(m.err, " changed in your folder too, in the same place. "+
+		return whyNot(m.err, " also changed in your folder, in the same place. "+
 			m.p.Name+"'s version is still in its copy, "+config.Short(m.kept.Tree.Path)+".")
 	}
 	s := "Put " + plural(m.kept.Files, "file") + " into " + config.Short(m.kept.Tree.Root) + ", not committed."

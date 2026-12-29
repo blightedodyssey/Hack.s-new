@@ -156,7 +156,7 @@ func TestAMessageWithFilesWaits(t *testing.T) {
 	b.keys("ctrl+]", "2")
 	b.put(b.dir, "new", "x\nmine\n")
 	b.yes("k")
-	b.shows("Nothing was written, because new changed in your")
+	b.shows("Nothing was written, because new also changed in")
 	b.put(b.dir, "new", "x\n")
 	b.yes("k")
 	if b.has("new") {
