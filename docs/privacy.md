@@ -21,7 +21,7 @@ In short:
 - The official tools can send more by themselves, such as numbers about how they are used. Their own settings and documents say what.
 - When Border-line connects to Codex, it says its name and its version. By [OpenAI's documentation](https://learn.chatgpt.com/docs/app-server.md), the name tells programs apart in its "Compliance Logs Platform".
 - Border-line uses git. If your project uses git-lfs, git may get files for it from the network.
-- Border-line pushes nothing. But an agent's branch holds your files as they were when its copy was made, also new ones that you never committed. **Pushing such a branch publishes them.** The [README](../README.md#good-to-know) says which commands do that.
+- Border-line pushes nothing. But an agent's branch holds your files as they were when its copy was made, also new ones that you never committed. **Pushing such a branch publishes them.** The [documentation](README.md#good-to-know) says which commands do that.
 
 ## What stays on your computer
 

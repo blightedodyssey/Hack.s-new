@@ -2,7 +2,7 @@
 
 What is new for people who use Border-line, the newest first. [docs/releasing.md](docs/releasing.md) says how the versions are counted.
 
-There is no release yet, so everything stands under "Unreleased". Until there is one, read the note at the top of the [README](README.md) first: Border-line is unfinished and not safe for real work yet.
+There is no release yet, so everything stands under "Unreleased". Until there is one, read the note at the top of the [documentation](docs/README.md) first: Border-line is unfinished and not safe for real work yet.
 
 ## Unreleased
 

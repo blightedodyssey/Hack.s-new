@@ -14,7 +14,7 @@ Thank you for looking at Border-line. It is a personal project and unfinished, s
 
 ## Before you suggest something new
 
-Some things are left out on purpose. Border-line never types into a tool's own CLI. It has no switch to approve everything, no account switching, no telemetry and no background service. The [README](README.md#what-it-never-does) has the list.
+Some things are left out on purpose. Border-line never types into a tool's own CLI. It has no switch to approve everything, no account switching, no telemetry and no background service. The [documentation](docs/README.md#what-it-never-does) has the list.
 
 ## Setting up
 
@@ -66,7 +66,7 @@ go test -race -count=1 -timeout 30m ./...
 
 - The first two print nothing when all is well. The tests take around ten minutes and up to 6 GB of memory. While you work, one package is enough, such as `go test ./internal/session`.
 - They use the stand-ins and no account.
-- If you have Claude Code or Codex, run them against the real tools as well. The [README](README.md#for-developers) says how. That uses no account either.
+- If you have Claude Code or Codex, run them against the real tools as well. The [documentation](docs/README.md#for-developers) says how. That uses no account either.
 
 **Never put a key into the code, not even an invented one that looks real.** The check on GitHub reads every commit, also the ones in between, and fails when it finds one. But it only runs after the push, when everybody can read the key already. So make such a key invalid first. Taking it out of the code is not enough.
 

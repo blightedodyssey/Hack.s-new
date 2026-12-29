@@ -31,7 +31,7 @@ Claude Code, Codex and Antigravity belong to Anthropic, OpenAI and Google. Repor
 
 ## Which version
 
-There is no release yet. Only the newest commit on `main` gets corrections. The note at the top of the [README](README.md) says how far Border-line is: it is unfinished, and not safe for real work yet.
+There is no release yet. Only the newest commit on `main` gets corrections. The note at the top of the [documentation](docs/README.md) says how far Border-line is: it is unfinished, and not safe for real work yet.
 
 ## What you can expect
 

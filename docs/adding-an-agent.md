@@ -22,7 +22,7 @@ This is enough for any tool that runs in a terminal.
    - `Omarchy`: the color of an Omarchy theme that stands for it, such as `"green"`. Not red or yellow, because errors and warnings have those. Where it looks like the color of another agent, it gets one that is still free
    - `Drawn`: draws the mascot in the colors of an Omarchy theme
 3. Teach the stand-in to play it: its command in `Names` in `internal/fake/faketest/faketest.go`, and a color and a title in `internal/fake/screen.go`. If signing in works with other words than `login`, `login status` and `logout`, with or without `auth` before them, add them to `Main` in `internal/fake/fake.go`.
-4. Name it where people read: `usage` and the first comment in `cmd/borderline/main.go`, `README.md`, and the example in `docs/settings.md`. `internal/config/sample.toml` holds the same example with every setting switched off. `TestSample` compares the two, and has a list of the agents that needs the new one.
+4. Name it where people read: `usage` and the first comment in `cmd/borderline/main.go`, `README.md`, `docs/README.md`, and the example in `docs/settings.md`. `internal/config/sample.toml` holds the same example with every setting switched off. `TestSample` compares the two, and has a list of the agents that needs the new one.
 
 It is now a tile, a command (`borderline <key>`), and a `[tools.<key>]` table in the settings. "Send to all" and hand-over use the clipboard for it.
 

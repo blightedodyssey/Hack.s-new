@@ -1,0 +1,139 @@
+# Border-line
+
+> **Unfinished, and not safe for real work yet.** The first audit, on 27 December 2026, found serious faults: work could get lost, and an agent could do more than you had said yes to. The fixes are being added piece by piece. This note stays until a second audit has passed. Until then, only try it on a project you could lose.
+
+One terminal window for three coding agents: Claude Code, Codex and Antigravity. Made for Omarchy on Linux.
+
+The command is `borderline`.
+
+- **Three tiles, all visible.** Side by side in a wide window, stacked in a narrow one, one at a time in a small one.
+- **Two kinds of view.** The built-in view is drawn by Border-line. The other is the tool's own CLI, running for real inside the tile. One key switches the tile of Claude Code or Codex between them without losing the conversation.
+- **A copy of the project for each agent** (a git worktree), so they can't overwrite each other. You choose what goes into your folder.
+- **Send one message to all, hand work over, resume later.**
+- **One set of skills for all three, and one list of MCP servers**, each on only in the projects that need it. [docs/sharing.md](sharing.md) says how, and what each costs.
+- **You can look away.** A notification says when an agent is done or needs you.
+- **You approve.** Agents ask before they change files or run commands that do more than read, unless you turn on auto for one of them. An answer is typed and sent with Enter, and a yes only counts when you have had all of the command or change on your screen.
+
+## What it never does
+
+- It never types into a tool's own CLI. Only your keys, your pastes and your mouse get there. Antigravity only ever runs that way. It is the careful choice: people have reported suspended accounts after driving it from other programs.
+- It never reads, copies or stores a sign-in token. Signing in happens in each official tool.
+- It has no switch to approve everything, no account switching, no telemetry and no background service.
+
+## Needs
+
+- Linux, and a terminal with 24-bit color. Omarchy's Alacritty is what it is made for.
+- `git` 2.40 or newer, for the copies.
+- The official tools you want to use: Claude Code (`claude`), Codex (`codex`), Antigravity CLI (`agy`). A missing one only shows how to install it.
+- Go 1.27, to build it.
+
+## Install
+
+If you already have another program called `borderline`, with files at `~/.local/bin/borderline`, `~/.config/borderline` or `~/.local/share/borderline`, don't install this one next to it. They would get in each other's way.
+
+```
+git clone https://github.com/blightedodyssey/Hack.s-new ~/.agentop/borderline
+cd ~/.agentop/borderline
+go build -o ~/.local/bin/borderline ./cmd/borderline
+borderline setup
+```
+
+On Arch and Omarchy you can build a package instead, which also brings a manual page and completions for bash, zsh and fish: run `makepkg -si` in `packaging/arch/borderline-git`, then `borderline setup`. It takes what is on GitHub now. Delete `~/.local/bin/borderline` if you have built that before, or your shell may go on starting it.
+
+`setup` first shows what is there and what is missing. Then it asks, one question after the other: to sign in to Claude Code and Codex, to add a menu entry and a shortcut to Omarchy, and to make a settings file. It shows each edit of your Omarchy files before it makes it, and keeps a backup. What is there already it skips, so you can run it again at any time. `borderline setup --undo` takes the menu entry and the shortcut out again.
+
+If something does not work, `borderline status` shows the same check, with what to do about it. It names none of your projects, so you can show it to someone who helps you.
+
+## Use
+
+| Command | What it does |
+|---|---|
+| `borderline` | Open the tiles in this folder. In a git project each agent gets its own copy |
+| `borderline claude` | Open one agent. It works **directly in the folder**, without a copy |
+| `borderline resume` | Open the last session of this folder again, also with what you had written and not sent when you quit |
+| `borderline resume ID FOLDER` | The same after you moved the project or renamed your home folder. It asks again if you trust the folder, and MCP servers that were on there are off until you turn them on again |
+| `borderline sessions` | List saved sessions, and which are open |
+| `borderline status` | See what is installed, signed in and set up, and what to do about the rest |
+| `borderline login`, `logout` | Sign in and out with the official tools |
+| `borderline skills` | List the skills all agents share. `skills starter` adds five to begin with, `skills add FOLDER` and `skills remove NAME` do the rest |
+| `borderline mcp` | List the MCP servers all agents share, and where they are on. `mcp add NAME` shares one in this project, and `mcp on`, `off`, `remove` and `login` do the rest |
+| `borderline clean` | Remove copies that are left over, and what is left when changing files in a folder was cut off. End programs that were left behind when Border-line was killed. Asks before it deletes work or something it can't check, and leaves open windows alone |
+
+Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.md](settings.md).
+
+## Good to know
+
+**The copies**
+
+- A copy starts with your files as they are, including edits you have not committed. Files that git ignores, such as `.env` and installed packages, are not in it. A folder that can't be read isn't either, and Border-line says so.
+- `Ctrl+]` `k` puts an agent's changes into your folder as edits that are not committed. If something doesn't fit, nothing is written.
+- `Ctrl+]` `x` takes an agent's last changes back out, also while it works. Pressed again, it goes one step further back. What you changed since then stays, and if something doesn't fit, nothing is written. It works for as long as that copy is there: until the agent gets a fresh one, or you quit and the copy holds nothing new.
+- If two agents made the same change and you take it back for one, it counts as new for the other again too.
+- An agent can work on with what another one handed to it. What your folder has of that already is not new, and keeping the second agent's work puts the rest there too, whoever wrote it.
+- If the second agent takes a part of it back, that is a change like any other: keeping it takes the part out of your folder. But if it was never in your folder, there is nothing to take out, and the first agent still offers it.
+- New files that git ignores stay in the copy. Border-line names them, and does not delete such a copy without a yes. Folders and files that tools make again, such as `node_modules`, `build` and `*.o`, are deleted with it without a question ([the whole list](settings.md#what-goes-with-a-copy)), unless the project has files of its own in them. A `.gitkeep` or `.gitignore` is no such file.
+- Git filters are off in the copies, except git-lfs. So an agent sees such files as git stores them: with git-crypt they are encrypted. In your folder everything is as usual. git-lfs is off too when it is older than 3.8.1, because a file in the project can make that start a program. And it is off when the project's own git settings name a program for it, such as a transfer agent, an ssh command or a password helper. In your global settings these are fine.
+- After `git clone --filter`, git fetches files as it needs them. Border-line doesn't let it do that by itself. If a copy needs a file that is missing, the tile says so and names the command that gets them all.
+- When Border-line uses git, git has no terminal on which it could ask you for a password or a passphrase. If git-lfs has to fetch files over ssh, add your key to the ssh agent first.
+- Some projects have a git filter that leaves a part of a file out, such as the results in a notebook. Border-line doesn't replace a file of yours that holds more than git sees.
+- Submodules and other git repositories inside your project are empty in the copies. What an agent puts there is named, but stays in the copy too. When an agent takes a submodule out, adds or moves one, only `.gitmodules` goes into your folder. Border-line says so, and you do the rest with git.
+- With a sparse checkout, an agent can delete a file that your folder leaves out. That stays in the copy too, and Border-line names it.
+- After you kept one agent's work, the others don't have it. `Ctrl+]` `u` gives an agent a fresh copy.
+- When you quit, a copy that holds nothing new is removed. One with work stays, and Border-line says where. If an agent ran a container, it can have left files of another user in its copy, which Border-line can't delete. Border-line says where they are, and you don't need them.
+- Commits that an agent made in its copy are work too, also when it went to another branch or threw them away with `git reset`. Not noticed are commits that it replaced itself, by amending or with a rebase, and commits that it left more than a month ago, because git forgets those. Once you have put a file into your folder, older versions of it in those commits don't count. What an agent stashes is in your own `git stash list`.
+- Without git, or before the first commit, there are no copies. Then one agent works in your folder, and the others wait. When git is missing or too old for a git project, all of them wait. Enter in such a tile asks you before that agent starts in the same folder. Once there is a commit, starting one gives it its own copy.
+- Copies are stored as git worktrees with branches called `borderline/…`. To make them, Border-line stores your uncommitted and new files in the project's `.git`, but not files that git ignores. It does the same each time you put changes into your folder, so that you can take them out again. When the copy is gone, git deletes all of that the next time it cleans up, if it is older than two weeks ([more](privacy.md)).
+- **Pushing such a branch publishes your files as they were when the copy was made**, also new ones that you never committed. A push of your own branch doesn't send them. `git push --all`, `git push --mirror` and a push that an agent makes from its copy do. `git push --mirror` also sends your files as they were each time you put changes into your folder, and the files of the copies at each hand-over.
+- If the computer stops in the middle of putting changes into your folder or taking them out, your files as they were are still in git. Border-line says so the next time and names the command that brings them back: `git restore --source=<name> --worktree -- .`, where `git for-each-ref refs/borderline/before-keep` shows the name. New files that were already added stay. Do this before you put the changes there again, because `Ctrl+]` `x` only knows what was moved after the stop. `borderline clean` deletes the old files when you don't need them any more.
+- If the folder of a copy was deleted, git still has what the agent committed or staged. `borderline resume` makes the copy again with that.
+- If your home folder has a new name, the copies have one too. Claude Code looks for a conversation by the name of the folder it was in, so it may not find the old one there.
+
+**The tools' own CLIs**
+
+- The first time, a tool's own CLI asks you again if you trust the folder. In Claude Code, No is marked first and closes it, so go to Yes with the arrow before you press Enter.
+- "Send to all" can't reach a tool's own CLI. It copies the text for you to paste there.
+- What is said there is remembered by the tool, but the built-in view does not show it.
+- Emoji made of several parts, and joined letters as in Hindi and Thai, often don't fit there and show as `…`. The built-in view shows them.
+- Copying with a tool's own shortcut inside a tile does not reach your clipboard. Drag over the text instead. If the tool uses the mouse itself, it gets the drag. Then Shift+drag should work: most terminals, Alacritty too, make their own selection with it. That one goes across all tiles, and nobody has tried it here yet.
+- Codex looks around without a question, inside a sandbox that can only read. It has to ask before it changes a file or uses the network, and before it looks at anything outside of your projects, the system and programming tools. It has no setting that asks before every command.
+- The built-in view can't ask for a password. So a command that needs one, such as `sudo`, fails right away, and the agent is told why.
+- When a tile closes, everything its tool started ends too, such as a development server in the background. Only a browser stays open, and what you opened from it. If Border-line itself is killed, the tools end with it. What they started ends when you open the session again, or with `borderline clean`.
+- A few programs can't be found, so they go on until you end them yourself: those that overwrite their environment, such as Redis and nginx, and those that can't be looked into, such as `ssh-agent`.
+- In a tile, the tools don't use the background services that all their windows can share. Codex runs with `--no-daemon`, and Claude Code without its agent view.
+
+**Keys and numbers**
+
+- Ctrl+C empties the prompt. When it is empty, it stops the agent, or quits when you press it twice. In a tool's own CLI it goes to the tool.
+- `context 62% · 5h 6% · 7d 5%` at the bottom of a tile means that the conversation is 62% full, and that you have used 6% of your plan's limit for 5 hours, and 5% of the one for 7 days.
+
+## More about it
+
+- [The handbook](handbook/README.md): the first hour step by step, and what each message means
+- [CHANGELOG.md](../CHANGELOG.md): what is new
+- [docs/privacy.md](privacy.md): what is stored, what is sent and how to delete it
+- [SECURITY.md](../SECURITY.md): how to report a security fault in private
+
+## For developers
+
+- [CONTRIBUTING.md](../CONTRIBUTING.md): how to take part
+- [docs/architecture.md](architecture.md): the parts and the rules between them
+- [docs/adding-an-agent.md](adding-an-agent.md): how to add a fourth one
+- [docs/settings.md](settings.md): settings and keys
+- [docs/sharing.md](sharing.md): shared skills and MCP servers
+- [docs/releasing.md](releasing.md): versions, the format of saved sessions, and how to make a release
+- [docs/after-tool-updates.md](after-tool-updates.md): what to look at when Claude Code, Codex or Antigravity is new
+
+```
+go test -race -count=1 ./...
+BORDERLINE_REAL_TOOLS=PATH go test -count=1 ./internal/agents ./internal/provider/...
+```
+
+The first line uses stand-ins for the official tools. The second uses the real, installed ones, with a small model inside the test, to see whether they still do what Border-line expects. Run it after an update of those tools. Neither uses an account. The real Codex may still contact OpenAI by itself, as it does whenever it starts.
+
+## Whose tools these are
+
+This is a personal project. It is not made, checked or endorsed by Anthropic, OpenAI or Google. Claude Code, Codex and Antigravity are their products. Border-line starts the unchanged official tools you installed, and you sign in to each with your own account, under its own terms.
+
+## Licence
+
+Copyright 2026 blightedodyssey. [Apache License 2.0](../LICENSE): you may use, change and share it, also commercially, as long as you keep the licence and the copyright notice and say what you changed. It comes without any warranty. The licence is for Border-line itself. The names and tools of others stay theirs. So does what others wrote in it: [their licences](../THIRD-PARTY-NOTICES.txt).

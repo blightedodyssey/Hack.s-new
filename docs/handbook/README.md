@@ -2,7 +2,7 @@
 
 For people who want to use Border-line. You don't need to know how it is built.
 
-> **Border-line is unfinished.** The [README](../../README.md) says what that means today. Try it on a project that you could lose, and commit your own work first.
+> **Border-line is unfinished.** The [documentation](../README.md) says what that means today. Try it on a project that you could lose, and commit your own work first.
 
 ## Chapters
 

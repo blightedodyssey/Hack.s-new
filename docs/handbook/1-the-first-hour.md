@@ -6,7 +6,7 @@ By the end of this chapter you have asked an agent for a change, looked at it, a
 
 ## Get ready
 
-What you need, and how to install Border-line, is in the [README](../../README.md#needs). Then look at what is there:
+What you need, and how to install Border-line, is in the [documentation](../README.md#needs). Then look at what is there:
 
 ```
 borderline status

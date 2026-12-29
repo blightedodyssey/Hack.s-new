@@ -1,6 +1,6 @@
 # For agents that work on this code
 
-People: see the [README](README.md). This is what an agent has to know.
+People: see the [documentation](docs/README.md). This is what an agent has to know.
 
 **You may be running in a tile of the Border-line that the person is using.**
 

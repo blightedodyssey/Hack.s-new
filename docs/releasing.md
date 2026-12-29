@@ -55,7 +55,7 @@ A new setting belongs into the changelog.
 **Is it ready?**
 
 - [ ] No fault is open that could lose work, run something unasked or give away a key. That includes the private reports on GitHub, under Security.
-- [ ] The note at the top of the README is still right. It only goes after a second audit.
+- [ ] The notes in the README and at the top of `docs/README.md` are still right. They only go after a second audit.
 - [ ] `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES.txt` come along with the program. A test checks that the last one has the licences of all modules that are built in.
 
 **Is it written down?**
@@ -72,7 +72,7 @@ grep -rl '"net"' --include=*.go cmd internal | grep -v _test.go
 **Does it work?**
 
 - [ ] The check on GitHub is green for exactly this commit.
-- [ ] The tests with the real tools pass, with the newest Claude Code and Codex (see the [README](../README.md#for-developers)). Their versions stand under `Tested` in `internal/agents/agents.go`.
+- [ ] The tests with the real tools pass, with the newest Claude Code and Codex (see the [documentation](README.md#for-developers)). Their versions stand under `Tested` in `internal/agents/agents.go`.
 - [ ] A session saved with the last release opens with this one. If `version` went up: the last release refuses one that this one has saved, and says why.
 - [ ] Somebody has gone through "Try it" in [live-test.md](live-test.md) with real accounts.
 
