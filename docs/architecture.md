@@ -5,6 +5,7 @@ Border-line starts the official tools and draws them. It does no agent work itse
 ```
 cmd/borderline              commands, start and end of the window
 internal/ui                 the window: tiles, prompt, actions
+internal/crew          tasks, turns and messages between agents
 internal/agents             the list of agents: names, commands, rules, adapters
 internal/provider/claude    Claude Code: JSON lines on stdin and stdout
 internal/provider/codex     Codex: `codex app-server`, JSON-RPC
@@ -133,6 +134,34 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - Codex can read the documents of a server without a question, as soon as any server is on. No setting of Codex 0.180.0 changes that. Claude Code does the same unless it is told to ask, which Border-line does with `--settings`.
 - `mcp.Change`, `skills.Apply` and `session.Remember` hold a lock while they read, change and write a list, because several windows and commands can do so at once (`config.Locked`). They give up after 10 seconds, so one that hangs does not stop the others.
 - There is no service in between that all agents would use. It would save memory when several heavy servers are on, but no context, and one fault in it would stop all three. It would also show the agents, and the approvals, its own tools instead of the real ones.
+
+## The crew
+
+The window owns one `internal/crew` Crew. Feed it one event at a time.
+Start with `New(Limits{...})`, then `Seat` the lead and each ordinary tile.
+Use stable names. Tasks get their own names. The window owns the tools,
+copies and files. Crew only says what should happen next.
+
+- Use `Write` for the person's words. Keep the mail number. `TakeBackOne`
+  returns the waiting message and true once. Put its text back in the editor.
+  `TakeBack` does that for a whole recipient. Show `Tasks`, `State`, `Mail`
+  and `Questions` from snapshots.
+- Tie each agent request to its turn. Use `Propose`, `Tell` and `StopTask`.
+  Return refusals to the caller. When asked is true, wait for the person's
+  answer. Only the person can say `Yes` or `No`, by question number.
+- Read `Due` again after each change. It repeats outstanding actions.
+  Show Ask and Calm to the person. For Halt interrupt the named turn.
+  For Give call `Begin(a.To, a.Mail.N)`. On error discard the stale action.
+  **Persist Save() before sending anything.** Send Mail and With together
+  through the adapter. Never type into a tool's own CLI.
+- Keep the turn number for replies. Call `Took` on acceptance, then `Ended`
+  with the outcome. If counting changes, call `Counted` when done.
+  Use `Woke` for a turn the tool starts itself. Use `Unsent` for a retry,
+  `Refused` for failure or `Recalled` for a stop only when delivery
+  definitely did not happen. On a lost connection use `Gone`.
+- Save changes as part of the session. On reopen use `Load` with current
+  limits. Return back mail to the person even on error. Ask them to
+  `Decide` each Unclear message before sending it again.
 
 ## Tests
 

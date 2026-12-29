@@ -558,3 +558,69 @@ Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read w
 
 - *Means:* The folder of the project holds keys or sign-ins, as your home folder does. So Codex keeps these closed after a yes too, and the command stays without a network.
 - *Do:* Say yes if the command may change files. If it needs the network, such as `git push`, run it yourself in another terminal.
+
+## Messages between agents
+
+**`This turn is over, so nothing was done.`**\
+**`The person stopped this. You can't start or wake other agents until the person writes to you. End your turn.`**
+
+- *Means:* The turn ended or you stopped the work.
+- *Do:* Write to the agent again if you want it to continue.
+
+**`You have no such thread.`**\
+**`Your thread can't start others.`**\
+**`Name at least one thread.`**\
+**`One window can have … threads, and there are ….`**\
+**`Thread … has no title, no task or no agent.`**
+
+- *Means:* An agent asked for a thread it cannot use or left out part of the assignment.
+- *Do:* Check the thread name and limit. Give each job a title, instructions and an agent.
+
+**`… is not done yet. Wait for its report first.`**\
+**`Say what you want to tell it.`**
+
+- *Means:* The files are still in use or the message is empty.
+- *Do:* Wait for the report, then send the instructions.
+
+**`The person stopped …. Ask them before you go on with that.`**\
+**`Another agent stopped ….`**\
+**`You were stopped before the person answered whether you may ….`**
+
+- *Means:* Work stopped before the next step.
+- *Do:* Check what finished before you ask again.
+
+**`It did not start.`**\
+**`It failed.`**\
+**`It ended.`**
+
+- *Means:* The tool did not start or stopped during a turn.
+- *Do:* Check the last output and any changed files before retrying.
+
+**`The person said yes: you may ….`**\
+**`The person said no: don't …. Ask them what they would like instead.`**\
+**`Go on where you were stopped.`**
+
+- *Means:* The agent received your answer or a request to resume.
+- *Do:* Check the next report before starting the same job again.
+
+**`the saved tasks don't fit together: …`**\
+**`a negative number`**\
+**`… is there twice, or is nobody`**\
+**`the turn of …`**\
+**`who stopped …`**\
+**`the number of …`**\
+**`the order of …`**\
+**`where … comes from`**\
+**`the end of …`**\
+**`… has begun without a yes`**\
+**`who waits for …`**\
+**`the number of a message`**\
+**`message … is for or from nobody`**\
+**`how far message … is`**\
+**`what message … is`**\
+**`the turn of message …`**\
+**`who question … is about`**\
+**`nobody asks about …`**
+
+- *Means:* The saved tasks, messages or questions disagree. The last words name the part that failed the check.
+- *Do:* Keep the saved session for inspection. Open an earlier copy or start a new session.
