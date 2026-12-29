@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -30,6 +31,7 @@ type planMsg struct {
 	new   map[*pane]worktree.Tree
 	about map[*pane]string // why one agent can't have a copy
 	had   bool             // the session had copies before
+	root  string           // the top folder of the project
 	err   error            // no copies can be made
 }
 
@@ -41,7 +43,9 @@ type copiesMsg struct {
 	had   bool
 	// What the copies lack: git projects of their own, and what can't be read.
 	repos, unread []string
+	root          string
 	err           error
+	asked         bool // about the first commit, and it was a no
 }
 
 // place is a copy, and the folder in it that matches the person's folder.
@@ -100,11 +104,12 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 			return m
 		}
 		var root, base string
-		if root, m.err = worktree.Root(dir); m.err != nil {
-			return m
+		root, m.err = worktree.Root(dir)
+		if root != "" && root != dir && worktree.Ignored(root, dir) {
+			m.err = errIgnored // a commit would not help
 		}
-		if root != dir && worktree.Ignored(root, dir) {
-			m.err = errIgnored
+		if m.err != nil {
+			m.root = root
 			return m
 		}
 		if base, m.err = worktree.Start(root); m.err != nil {
@@ -127,7 +132,7 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 
 func (a *App) onPlan(m planMsg) tea.Cmd {
 	if m.err != nil || len(m.new)+len(m.again) == 0 {
-		return a.onCopies(copiesMsg{panes: m.panes, there: m.there, about: m.about, had: m.had, err: m.err})
+		return a.onCopies(copiesMsg{panes: m.panes, there: m.there, about: m.about, had: m.had, root: m.root, err: m.err})
 	}
 	old := map[*pane]worktree.Tree{}
 	for p, t := range m.new {
@@ -190,6 +195,9 @@ func (a *App) onPlan(m planMsg) tea.Cmd {
 // person counts on copies. Such a tile is held until the person says yes to
 // that in a box. Enter alone is not a yes: it can end a sentence for the agent.
 func (a *App) onCopies(m copiesMsg) tea.Cmd {
+	if errors.Is(m.err, worktree.ErrNoCommit) && !m.asked && a.dialog == nil {
+		return a.offerCommit(m)
+	}
 	var cmds []tea.Cmd
 	var none []*pane
 	for _, p := range m.panes {
@@ -256,6 +264,48 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 	}
 	a.save()
 	return tea.Batch(cmds...)
+}
+
+// offerCommit asks whether Border-line should make the first commit of a project,
+// because git makes no copies without one, and not everybody knows git. Nothing
+// starts before the answer.
+func (a *App) offerCommit(m copiesMsg) tea.Cmd {
+	no := func() tea.Cmd {
+		m.asked = true
+		return a.onCopies(m)
+	}
+	a.open(&dialog{
+		title: "Make the first commit of this project?",
+		body: a.para("Each agent can have its own copy of your files, so that they don't get in each other's way. git makes such copies only when a project has a commit, and "+textsafe.Line(config.Short(m.root))+" has none yet.",
+			"", "Border-line can make an empty one. Your files stay as they are and are not in it, but they are in the copies."),
+		items: []choice{
+			{label: "Not now", about: "Then only one agent can work without asking you, directly in your folder."},
+			{label: "Make an empty first commit", about: "Then each agent starts in its own copy.", value: "yes"},
+		},
+		pick: func(c choice) tea.Cmd {
+			if c.value == "" {
+				return no()
+			}
+			return a.errands.do(func() tea.Msg { return begunMsg{m, worktree.Begin(m.root)} })
+		},
+		cancel: no,
+		from:   a.clock().Add(answer.Pause),
+	})
+	return nil
+}
+
+// begunMsg says that the first commit is there, or why not.
+type begunMsg struct {
+	copies copiesMsg // what was known before
+	err    error
+}
+
+func (a *App) onBegun(m begunMsg) tea.Cmd {
+	if m.err == nil {
+		return a.planCopies(m.copies.panes...)
+	}
+	m.copies.err = fmt.Errorf("the first commit did not work: %w", m.err)
+	return a.onCopies(m.copies)
 }
 
 // hold keeps an agent from starting in the person's folder. What waited for it

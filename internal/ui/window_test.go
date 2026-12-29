@@ -2456,6 +2456,9 @@ func TestNoCopies(t *testing.T) {
 			}
 		}
 		b.do(copiesMsg{panes: b.panes, had: c.had, err: c.err})
+		if c.err == worktree.ErrNoCommit {
+			b.keys("esc") // the question about it
+		}
 		if got := b.panes[0].state == missing; got != c.starts { // it tried to start
 			t.Errorf("%v: the first agent is in state %d", c.err, b.panes[0].state)
 		}
@@ -2807,6 +2810,8 @@ func TestEnterMakesThePromisedCopy(t *testing.T) {
 			p.sess, p.state, p.why, p.command = nil, waiting, "", "/nowhere/tool"
 		}
 		b.do(copiesMsg{panes: b.panes, err: worktree.ErrNoCommit})
+		is(waiting, "")
+		b.keys("esc")
 		is(held, "After the first commit, Enter gives this one its own copy.")
 		b.focus = 1
 	}
@@ -2828,10 +2833,51 @@ func TestEnterMakesThePromisedCopy(t *testing.T) {
 
 	wait()
 	b.do(copiesMsg{panes: b.panes[1:], had: true, err: worktree.ErrNoCommit})
+	b.keys("esc")
 	is(held, "It had a copy before.")
 	b.later(answer.Pause)
 	b.keys("down", "enter")
 	is(starts, "")
+}
+
+// In a project without a commit there is one question before anything starts.
+// Keys that were meant for an agent don't answer it, and Enter alone is a no.
+// When the commit does not work, nothing starts by itself.
+func TestTheFirstCommitIsAQuestion(t *testing.T) {
+	const starts = missing // because there is no such tool
+	for _, c := range []struct {
+		name  string
+		later bool // the pause is over
+		keys  []string
+		want  [3]state
+		why   string
+	}{
+		{"Enter too early", false, []string{"enter"}, [3]state{waiting, waiting, waiting}, ""},
+		{"the end of a sentence", false, []string{"2", "enter"}, [3]state{waiting, waiting, waiting}, ""},
+		{"Enter", true, []string{"enter"}, [3]state{starts, held, held}, "This git project has no commit yet"},
+		{"Esc", false, []string{"esc"}, [3]state{starts, held, held}, "This git project has no commit yet"},
+		// There is no git here.
+		{"yes", true, []string{"down", "enter"}, [3]state{held, held, held}, "The copy could not be made: the first commit did not work: git is not installed"},
+	} {
+		b := window(t, 200, 50, 3)
+		for _, p := range b.panes {
+			p.sess, p.state, p.command = nil, waiting, "/nowhere/tool"
+		}
+		b.do(copiesMsg{panes: b.panes, root: "/home/me/new", err: worktree.ErrNoCommit})
+		b.shows("Make the first commit of this project?", "/home/me/new has none", "Not now", "Make an empty first commit")
+		if c.later {
+			b.later(answer.Pause)
+		}
+		b.keys(c.keys...)
+		if open := b.dialog != nil; open != (c.want[0] == waiting) {
+			t.Errorf("%s: a question is open: %v", c.name, open)
+		}
+		for i, p := range b.panes {
+			if p.state != c.want[i] || i > 0 && !strings.Contains(p.why, c.why) {
+				t.Errorf("%s: agent %d is in state %d, %q", c.name, i, p.state, p.why)
+			}
+		}
+	}
 }
 
 // Enter at the end of a sentence is for the agent, and never a yes to working
