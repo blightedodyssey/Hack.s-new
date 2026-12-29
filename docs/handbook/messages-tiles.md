@@ -182,6 +182,11 @@ These stand in the list of tools, and at the bottom of a tile for as long as it 
 - *Means:* The agent, or something it started, still wrote into the copy. So your yes was to something else.
 - *Do:* Bring the tile back with `Ctrl+]` `p`, look at the changes, and close it again.
 
+**`… put aside · Ctrl+] p`**
+
+- *Means:* This stands at the top of the window for as long as a tile is put aside, with the number of them.
+- *Do:* Press `Ctrl+]` `p` to bring one back, or leave it.
+
 ## Which conversation goes on
 
 Some tools only know the newest conversation of a folder. When two tiles with the same tool work in your folder itself, Border-line makes sure that neither opens the conversation of the other.

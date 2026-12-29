@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"errors"
+	"image/color"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/answer"
+	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
@@ -976,5 +978,50 @@ func TestQuitAsksAboutFilesThatAreNotInTheFolder(t *testing.T) {
 	b.dialog, b.panes[1].files = nil, 0
 	if b.askQuit() == nil || b.dialog != nil {
 		t.Errorf("with nothing to lose it asks: %+v", b.dialog)
+	}
+}
+
+// colorOf is the color that a text on the screen is written in.
+func (b *bench) colorOf(text string) color.Color {
+	b.Helper()
+	for y, row := range strings.Split(b.screen(), "\n") {
+		if before, _, ok := strings.Cut(row, text); ok {
+			return b.last.At(canvas.Width(before), y).Style.Fg
+		}
+	}
+	b.Fatalf("%q is not on screen:\n%s", text, b.screen())
+	return nil
+}
+
+func TestTheListOfToolsWarnsAboutToolsThatDoNotAsk(t *testing.T) {
+	b := window(t, 80, 30, 2)
+	for _, name := range []string{"claude", "codex", "agy", "opencode", "pi", "hermes"} {
+		if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), name), nil, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.keys("ctrl+]", "p")
+	for _, text := range []string{"never asks before it acts", "asks only before commands"} {
+		if b.colorOf(text) != b.theme.Warn {
+			t.Errorf("%q does not have the color of a warning", text)
+		}
+	}
+	if b.colorOf("Asks first") == b.theme.Warn {
+		t.Error("a tool that asks first is shown as a warning")
+	}
+}
+
+func TestATilePutAsideStaysInSight(t *testing.T) {
+	for _, w := range []int{200, 120, 80} {
+		b := window(t, w, 30, 3)
+		b.hides("put aside")
+		b.putAside(b.panes[1], b.panes[0])
+		b.putAside(b.panes[1], b.panes[0])
+		b.relayout()
+		b.shows("2 put aside · Ctrl+] p")
+		b.flash("Something else")
+		b.shows("2 put aside · Ctrl+] p")
+		b.aside[0].moving = true // it is being closed for good
+		b.shows("1 put aside · Ctrl+] p")
 	}
 }

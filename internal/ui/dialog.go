@@ -56,6 +56,7 @@ type dialog struct {
 type choice struct {
 	label, about, value string
 	read                bool // it only counts when all of the body was on the screen
+	warn                bool // about is something to be careful with
 }
 
 type itemRow struct {
@@ -251,6 +252,9 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 	// through, where it is a path.
 	about := func(i int) []canvas.Line {
 		w, line := inner-2-len(number(i)), canvas.Line{{Text: d.items[i].about, Style: muted}}
+		if d.items[i].warn {
+			line[0].Style.Fg = t.Warn
+		}
 		switch {
 		case line[0].Text == "":
 			return nil

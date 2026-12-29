@@ -95,6 +95,21 @@ func (p *pane) tag() string {
 // everyone is all tiles, also those that were put aside.
 func (a *App) everyone() []*pane { return slices.Concat(a.panes, a.aside) }
 
+// asideNote says for as long as it is so that tiles are put aside, or "". One
+// that is being closed for good doesn't count.
+func (a *App) asideNote() string {
+	n := 0
+	for _, p := range a.aside {
+		if !p.moving {
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return strconv.Itoa(n) + " put aside · " + a.leaderName() + " " + a.keyFor("tool")
+}
+
 // insert puts a tile between the others.
 func (a *App) insert(p *pane, at int, share float64) {
 	a.panes = slices.Insert(a.panes, at, p)
@@ -164,7 +179,8 @@ func (a *App) pickTool() tea.Cmd {
 	var not []choice
 	for _, ag := range agents.Every() {
 		ag, _ = a.knows(ag.Key)
-		c := choice{label: ag.Name, about: asksWhat(a.set(ag)), value: ag.Key}
+		set := a.set(ag)
+		c := choice{label: ag.Name, about: asksWhat(set), value: ag.Key, warn: set.Unasked}
 		if _, err := exec.LookPath(config.Expand(a.cfg.Tools[ag.Key].Command)); err != nil {
 			not = append(not, choice{label: ag.Name + ", not installed", about: ag.Missing})
 			continue

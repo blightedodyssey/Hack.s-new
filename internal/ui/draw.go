@@ -100,12 +100,18 @@ func (a *App) drawHeader(c *canvas.Canvas) {
 	t, r := a.theme, a.lay.header
 	name := canvas.Style{Fg: t.Accent, Bold: true}
 	muted := canvas.Style{Fg: t.Muted}
-	where := a.where()
+	where, aside := a.where(), a.asideNote()
 	if !a.lay.big {
 		x := r.X + 1
 		x += c.Text(x, r.Y, r.W, theme.BorderPostSmall+" ", canvas.Style{Fg: t.Accent})
 		x += c.Text(x, r.Y, r.W, brand.Title+"  ", name)
-		c.Text(x, r.Y, r.X+r.W-x, canvas.Truncate(where, r.X+r.W-x), muted)
+		end := r.X + r.W
+		if aside != "" {
+			end -= canvas.Width(aside) + 1
+			c.Text(end, r.Y, r.X+r.W-end, aside, muted)
+			end -= 2
+		}
+		c.Text(x, r.Y, end-x, canvas.Truncate(where, end-x), muted)
 		return
 	}
 	t.Mascot.Draw(c, r.X+2, r.Y+1, t.Bg, a.blink())
@@ -116,7 +122,11 @@ func (a *App) drawHeader(c *canvas.Canvas) {
 		line += " " + where
 	}
 	c.Text(x, r.Y+3, w, canvas.Truncate(line, w), muted)
-	c.Text(x, r.Y+4, w, canvas.Truncate(a.summary(), w), muted)
+	doing := a.summary()
+	if aside != "" {
+		doing = strings.TrimPrefix(doing+" · "+aside, " · ")
+	}
+	c.Text(x, r.Y+4, w, canvas.Truncate(doing, w), muted)
 }
 
 // summary says what the agents are doing, only when there is something.
