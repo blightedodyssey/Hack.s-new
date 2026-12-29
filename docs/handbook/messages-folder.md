@@ -219,9 +219,10 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Means:* Border-line puts into your folder what git would take into a commit, also new files. Files that git ignores are not among that, and neither are repositories inside the project.
 - *Do:* If you need one, copy it by hand. The box or `borderline clean` names the folder of the copy.
 
-**`… deleted …. Your folder leaves that out (sparse checkout), but the project still has it. Only git can delete it there: git rm --sparse`**
+**`… deleted …. Your folder leaves that out (sparse checkout), but the project still has it. Only git can delete it there: git rm --sparse`**\
+**`Until then … stays in the copy, because it takes the place of that.`**
 
-- *Means:* git is set up to show you only a part of this project (a sparse checkout). The agent deleted a file from the part that you don't see. Border-line can't delete a file that is not there, so the project still has it.
+- *Means:* git is set up to show you only a part of this project (a sparse checkout). The agent deleted a file from the part that you don't see. Border-line can't delete a file that is not there, so the project still has it. A new file in the same place, such as a file where a folder was, has to wait for that.
 - *Do:* If the file should go, run `git rm --sparse FILE` in your folder. If you don't know why it should, ask the agent first.
 
 **`… took out the submodule …. Submodules stay as they are in your folder, also when .gitmodules changes. Do that part yourself with git.`**\
@@ -315,9 +316,9 @@ In each message, `…` stands for a name, a number or a reason that changes.
 
 ## Why something could not be written
 
-**`nothing was written, because a sparse checkout leaves some files out that would go away. Take them out with git: …`**
+**`a sparse checkout leaves out some of the files that would go away. Take them out with git: …`**
 
-- *Means:* The change deletes files that your folder doesn't show, because git is set up to show only a part of the project. All of the change is still in the agent's copy.
+- *Means:* The change deletes files that your folder doesn't show, because git is set up to show only a part of the project. Nothing was written, and all of the change is still where it was.
 - *Do:* Run `git rm --sparse FILE` for each file named, and put the changes there again.
 
 **`nothing was written, because the changes don't fit these files as they are now: …`**
@@ -410,10 +411,12 @@ In each message, `…` stands for a name, a number or a reason that changes.
 **`… more such folders`**\
 **`… more ignored files`**\
 **`… (a git repository of its own)`**\
+**`… (a submodule)`**\
+**`… changed submodule`**\
 **`… (can't be read)`**\
 **`something that could not be checked: …`**
 
-- *Means:* What would be lost with a copy: files, commits, files that git ignores, repositories and what Border-line could not look at.
+- *Means:* What would be lost with a copy: files, commits, files that git ignores, repositories, changes to submodules and what Border-line could not look at.
 - *Do:* Save what you need from the folder of the copy before you delete it.
 
 **`Nothing was deleted, because the copy changed after you were asked. It now holds …. To look again, press Ctrl+] u.`**\

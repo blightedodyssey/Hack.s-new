@@ -584,6 +584,7 @@ func TestWhatAToolReadsAndRuns(t *testing.T) {
 		}
 		return strings.Join(toolNames(files), " ")
 	}
+	const plugin = `{"entries":[{"path":"tea"}]}`
 	const runsTool = `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"python3 tool"}]}]}}`
 	for name, c := range map[string]struct {
 		sub    string
@@ -607,6 +608,18 @@ func TestWhatAToolReadsAndRuns(t *testing.T) {
 		"skills behind a link":        {there: []string{".claude/skills", "> ../skills", "skills/a/SKILL.md", "x"}, change: []string{"skills/a/SKILL.md", "y"}, want: "skills/a/SKILL.md"},
 		"a link behind a link":        {there: []string{".agents", "> cfg", "cfg/skills/a", "> ../../more/a", "more/a/SKILL.md", "x"}, change: []string{"more/a/SKILL.md", "y", "more/b", "y"}, want: "more/a/SKILL.md"},
 		"settings without any effect": {there: []string{".codex/config.toml", "> ../codex.toml", "codex.toml", "model = \"x\"\n"}, change: []string{"codex.toml", "model = \"y\"\n"}, want: "codex.toml"},
+		"a plugin":                    {there: []string{".agents/plugins.json", plugin, "tea/hooks.json", "{}"}, change: []string{"tea/hooks.json", runsIt, "tea/README.md", "x", "tea/new.sh", "x", "tea/run.sh", "x", "run.sh", "echo"}, want: "run.sh tea/hooks.json tea/run.sh"},
+		"a plugin that comes":         {change: []string{"_agents/plugins.json", plugin, "a/hooks.json", "{}", "tea/mcp.json", `{"mcpServers":{"a":{"url":"https://example.com"}}}`}, want: "_agents/plugins.json a/hooks.json tea/mcp.json"},
+		"what a plugin runs":          {there: []string{".agents/plugins.json", plugin, "tea/hooks.json", runsIt, "tea/run.sh", "echo"}, change: []string{"tea/run.sh", "echo 2"}, want: "tea/run.sh"},
+		"a plugin that is a link":     {there: []string{".agents/plugins.json", plugin, "tea/hooks.json", "> ../cfg/h.json", "cfg/h.json", "{}"}, change: []string{"cfg/h.json", runsIt}, want: "cfg/h.json"},
+		"a list behind a link":        {there: []string{".agents", "> cfg", "cfg/x", "x"}, change: []string{"cfg/plugins.json", plugin, "tea/hooks.json", "{}"}, want: "cfg/plugins.json tea/hooks.json"},
+		"where a plugin's server is":  {there: []string{".agents/plugins.json", plugin, "tea/mcp.json", `{"mcpServers":{"a":{"command":"node","args":["s.js"],"cwd":"srv"}}}`, "tea/srv/s.js", "x"}, change: []string{"tea/srv/s.js", "y", "srv/x", "x"}, want: "tea/srv/s.js"},
+		"what a list starts":          {there: []string{"tea/hooks.json", runsIt}, change: []string{".agents/plugins.json", plugin, "run.sh", "echo"}, want: ".agents/plugins.json run.sh"},
+		"a list for a link":           {there: []string{"tea/hooks.json", "> ../cfg/h.json", "cfg/h.json", "{}"}, change: []string{".agents/plugins.json", plugin, "cfg/h.json", runsIt}, want: ".agents/plugins.json cfg/h.json"},
+		"a link to a list":            {there: []string{"cfg/plugins.json", plugin}, change: []string{".agents", "> cfg", "tea/hooks.json", "{}"}, want: ".agents tea/hooks.json"},
+		"a plugin below":              {sub: "sub", there: []string{"sub/.agents/plugins.json", plugin, "sub/tea/hooks.json", runsIt, "sub/run.sh", "x"}, change: []string{"sub/run.sh", "y", "sub/tea/x", "x"}, want: "sub/run.sh"},
+		"no list of plugins":          {there: []string{"plugins.json", plugin}, change: []string{"tea/hooks.json", runsIt, "run.sh", "echo"}},
+		"a plugin of a folder above":  {sub: "sub", there: []string{"sub/.agents/plugins.json", plugin, "sub/x.sh", "x"}, change: []string{"tea/hooks.json", runsIt, "sub/x.sh", "y"}, want: "tea/hooks.json"},
 		"in the folder it is started": {sub: "sub", there: []string{"sub/.claude/settings.json", runsIt, "sub/run.sh", "echo"}, change: []string{"sub/run.sh", "echo 2", "sub/own", "x"}, want: "sub/run.sh"},
 		"from a folder above":         {sub: "sub", there: []string{".claude/settings.json", runsIt, "sub/run.sh", "echo"}, change: []string{"sub/run.sh", "echo 2", "own", "x"}, want: "sub/run.sh"},
 	} {

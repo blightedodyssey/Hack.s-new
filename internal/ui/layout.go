@@ -10,6 +10,7 @@ type arrangement int
 const (
 	columns arrangement = iota
 	rows
+	grid // two rows of columns
 	single
 )
 
@@ -52,6 +53,8 @@ func arrange(w, h, n, focus int, zoom bool, promptRows int, share []float64) lay
 		l.how = single
 	case body.W >= n*minCol+(n-1):
 		l.how = columns
+	case n > 3 && body.W >= (n+1)/2*(minCol+1)-1 && body.H >= 2*minRow:
+		l.how = grid
 	case body.H >= n*minRow:
 		l.how = rows
 	default:
@@ -63,6 +66,18 @@ func arrange(w, h, n, focus int, zoom bool, promptRows int, share []float64) lay
 			l.strip = canvas.Rect{X: 2, Y: body.Y + body.H, W: w - 4, H: 1}
 		}
 		l.panes[focus] = body
+		return l
+	}
+	if l.how == grid {
+		first := (n + 1) / 2
+		top := (body.H + 1) / 2
+		for at, y, size := 0, body.Y, top; at < n; at, y, size = at+first, y+top, body.H-top {
+			x, share := body.X, share[at:min(n, at+first)]
+			for i, w := range split(body.W-len(share)+1, minCol/2, share) {
+				l.panes[at+i] = canvas.Rect{X: x, Y: y, W: w, H: size}
+				x += w + 1
+			}
+		}
 		return l
 	}
 	total, least := body.W-(n-1), minCol/2

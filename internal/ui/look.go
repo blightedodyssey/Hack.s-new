@@ -73,18 +73,8 @@ func (a *App) otherColors() tea.Cmd {
 // was laid out before has the old colors in it, so that is done again.
 func (a *App) paint(t theme.Theme) {
 	a.theme = t
-	for _, p := range a.panes {
-		p.look = t.Pane(p.Key, p.Name)
-		p.colors = colorsOf(p.look, t)
-		for _, e := range p.log {
-			e.w = 0
-		}
-		for _, k := range p.asks {
-			k.of = 0 // not its width, or what was read of it would start over
-		}
-		if p.tile != nil {
-			p.tile.SetColors(p.look.Text, p.look.Bg, p.look.ANSI)
-		}
+	for _, p := range a.everyone() {
+		a.dress(p)
 	}
 	if a.dialog != nil {
 		a.dialog.laidW = 0

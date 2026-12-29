@@ -53,7 +53,7 @@ The first time in a folder, Border-line asks if you trust it.
 
 Press `2`, then Enter, to say yes. Enter alone closes Border-line.
 
-**Say yes only to a project that you know.** A project can come with settings that make the tools run its programs. If there are some, the box says what they do. If you have just downloaded a project and not looked at it yet, choose No, or `Yes, but don't run its programs`. Then Claude Code and Codex work there without the project's own settings, instructions (`CLAUDE.md`, `AGENTS.md`) and skills, and Antigravity does not start if the project has settings for it. You can decide again later with `Ctrl+]` `t`.
+**Say yes only to a project that you know.** A project can come with settings that make the tools run its programs. If there are some, the box says what they do. If you have just downloaded a project and not looked at it yet, choose No, or `Yes, but don't run its programs`. Then Claude Code and Codex work there without the project's own settings, instructions (`CLAUDE.md`, `AGENTS.md`) and skills, and Antigravity and OpenCode do not start if the project has settings for them. You can decide again later with `Ctrl+]` `t`.
 
 Then the tiles open:
 

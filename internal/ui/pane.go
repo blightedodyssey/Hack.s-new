@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"os/exec"
@@ -42,6 +43,7 @@ const (
 // pane is one tile.
 type pane struct {
 	agents.Agent
+	number  int // among the tiles with the same tool, from 1 on
 	look    theme.Pane
 	colors  palette
 	command string // the tool, as set in the settings file
@@ -58,6 +60,8 @@ type pane struct {
 	dir     string
 	tree    *worktree.Tree // the copy it works in, or nil when it works in the person's folder
 	old     *worktree.Tree // a copy the session remembers but that can't be used now
+	lost    bool           // the session has a copy or a conversation of it that can't be read
+	direct  bool           // the person wants it to work in their folder itself
 
 	files                int  // in the copy that are not in the person's folder yet
 	counting, countAgain bool // see count
@@ -90,15 +94,16 @@ type pane struct {
 	queue    []message
 	unsent   []string // messages that went back to the person, who can't see them now
 	asks     []*ask
-	gift     *gift           // work handed over, sent with the next prompt
-	giving   *giving         // the last message, which can still be on its way
-	decides  *again          // the question that it waits for, see askAgain
-	coming   *coming         // a start the window has not heard of yet
-	ending   chan struct{}   // closed once all that ran here before has ended
-	behind   []provider.Task // what the tool goes on with although no turn runs
-	renew    string          // why the tool has to start again when its turn is over
-	once     map[string]bool // notices that come with every start, and were shown
-	over     ending          // how the last turn ended, until the next one, see offer
+	gift     *gift              // work handed over, sent with the next prompt
+	giving   *giving            // the last message, which can still be on its way
+	hush     context.CancelFunc // ends what the tool was asked, or nil. See ask
+	decides  *again             // the question that it waits for, see askAgain
+	coming   *coming            // a start the window has not heard of yet
+	ending   chan struct{}      // closed once all that ran here before has ended
+	behind   []provider.Task    // what the tool goes on with although no turn runs
+	renew    string             // why the tool has to start again when its turn is over
+	once     map[string]bool    // notices that come with every start, and were shown
+	over     ending             // how the last turn ended, until the next one, see offer
 
 	context   *provider.Context // how full the conversation is, once the tool said so
 	limits    []provider.Window
@@ -109,6 +114,7 @@ type pane struct {
 	tile    *term.Tile
 	used    bool // the person pressed Enter in it
 	bell    bool
+	opened  time.Time
 	lastOut time.Time // when it last drew something by itself
 	lastKey time.Time
 	report  term.Status // what the tool says about itself, if it does
@@ -166,8 +172,20 @@ type (
 	}
 )
 
-// start runs the tool in the tile's current view.
+// start runs the tool in the tile's current view, once it is known which
+// conversations here are those of other tiles.
 func (a *App) start(p *pane) tea.Cmd {
+	first := a.learn(p)
+	if len(first) == 0 {
+		return a.startNow(p)
+	}
+	p.gen++
+	p.loading()
+	gen := p.gen
+	return tea.Sequence(append(first, func() tea.Msg { return restartMsg{p, gen, true} })...)
+}
+
+func (a *App) startNow(p *pane) tea.Cmd {
 	p.gen++
 	p.cutOff()
 	p.why, p.over, p.bell, p.listening, p.login, p.choosing = "", ending{}, false, false, false, time.Time{}
@@ -184,6 +202,9 @@ func (a *App) start(p *pane) tea.Cmd {
 	shared := a.shared(p)
 	if p.cli {
 		return a.startCLI(p, shared)
+	}
+	if p.latest && p.id == "" && !a.alone(p) {
+		a.newTalk(p, whichOne)
 	}
 	p.loading()
 	p.wasReady = false
@@ -256,14 +277,32 @@ func (a *App) startCLI(p *pane, shared []mcp.Server) tea.Cmd {
 	if p.newID && !p.used {
 		p.id = "" // nothing was ever said in it
 	}
+	switch {
+	case !p.used || p.NewID != nil && p.id != "":
+	case !a.alone(p) && p.id == "":
+		a.newTalk(p, whichOne)
+	case p.Last != nil && a.alone(p):
+		return a.lookUp(p)
+	}
+	return a.runCLI(p, shared)
+}
+
+// runCLI is startCLI once the conversation is known.
+func (a *App) runCLI(p *pane, shared []mcp.Server) tea.Cmd {
 	c := agents.CLI{Resume: p.id, Model: p.want, Mode: p.mode, Used: p.used, Servers: shared, Dir: p.dir, Limited: a.trust.Limited, Projects: a.cfg.Projects, Command: p.command}
 	p.newID = false
 	if p.id == "" && p.NewID != nil {
 		p.id, p.newID = p.NewID(), true
 		c.New = p.id
 	}
-	cmd := exec.Command(p.command, p.Args(c)...)
-	cmd.Dir, cmd.Env = p.dir, slices.Concat(a.env, p.Env)
+	cmd := exec.Command(p.command, slices.Concat(p.Told, p.Args(c))...)
+	env, removed := p.Environ(a.env, a.cfg.UseAPIKeys)
+	if len(removed) > 0 {
+		s := a.withoutKeys(p, removed)
+		p.sayOnce(s)
+		a.cover(p, s)
+	}
+	cmd.Dir, cmd.Env = p.dir, env
 	sig := make(chan struct{}, 1)
 	w, h := p.body.W, p.body.H
 	if w == 0 || h == 0 {
@@ -282,10 +321,13 @@ func (a *App) startCLI(p *pane, shared []mcp.Server) tea.Cmd {
 		a.notStarted(p, err.Error())
 		return nil
 	}
-	p.tile, p.state, p.lastKey = t, ready, time.Time{}
+	p.tile, p.state, p.opened, p.lastKey = t, ready, a.clock(), time.Time{}
 	t.Focus(a.focused && a.pane() == p && !a.all)
 	return waitTile(p, p.gen, sig)
 }
+
+// atOnce is how long a tool may take to say that it doesn't know an option.
+const atOnce = 5 * time.Second
 
 func waitTile(p *pane, gen int, sig chan struct{}) tea.Cmd {
 	return func() tea.Msg {
@@ -359,6 +401,9 @@ func (a *App) stop(p *pane) tea.Cmd {
 	a.keepID(p)
 	p.gen++
 	p.cutOff()
+	if p.hush != nil {
+		p.hush()
+	}
 	if p.giving != nil {
 		p.giving.stop()
 		p.giving = nil // what becomes of it says nothing about the next session
@@ -726,6 +771,9 @@ func noLonger(work ...*gift) string {
 // giveBack puts text into the prompt, or where Up finds it. That is also for text
 // that has to stay apart from what the prompt holds.
 func (a *App) giveBack(p *pane, all string, apart bool) {
+	if !slices.Contains(a.everyone(), p) { // its tile was closed for good meanwhile
+		p, apart = a.pane(), true // the agent that is here now must not get it with an Enter
+	}
 	// While a question is open, Enter would take it for the answer.
 	if a.pane() == p && !a.all && a.edit.Empty() && !a.edit.secret && len(p.asks) == 0 && !apart {
 		a.edit.Set(all)
@@ -1011,6 +1059,9 @@ func (a *App) onTile(m tileMsg) tea.Cmd {
 			if p.noSession(p.tile.Text()) {
 				p.id = ""
 				p.why = "It could not find the earlier conversation. The next start is a new one."
+			} else if len(p.Told) > 0 && a.clock().Sub(p.opened) < atOnce {
+				a.cover(p, p.Name+" ended at once. If it says that it doesn't know an option, its version doesn't fit what Border-line starts it with: "+
+					strings.Join(p.Told, " ")+". Update it. If that doesn't help, mode = \"own\" under [tools."+p.Key+"] in Border-line's settings leaves these out. Then it may do more without asking you.")
 			}
 		}
 		a.save()

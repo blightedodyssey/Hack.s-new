@@ -20,7 +20,7 @@ That follows [Semantic Versioning](https://semver.org), where everything may sti
 
 ## The format of saved sessions
 
-A session holds people's conversations, and says where their work is. So a new version must never lose one. The format has a number of its own, `version` in `internal/session/session.go`. It has nothing to do with the version of the program. Today it is 2.
+A session holds people's conversations, and says where their work is. So a new version must never lose one. The format has a number of its own, `version` in `internal/session/session.go`. It has nothing to do with the version of the program. Today it is 3.
 
 **The rule: whoever changes what is saved raises that number by one, in the same change.** That holds for every field of `Session`, `Tile`, `Entry` and `worktree.Tree`: a new one, one that goes, one with a new name, and one that means something else.
 

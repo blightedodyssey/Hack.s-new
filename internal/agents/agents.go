@@ -4,7 +4,10 @@
 package agents
 
 import (
+	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/edit"
@@ -57,6 +60,19 @@ type Agent struct {
 	// is nil if the agent does not take one.
 	NewID func() string
 
+	// Asks says when a tool without Modes asks the person, in a few words for
+	// its tile. Unasked is set for one that can change things without asking.
+	Asks    string
+	Unasked bool
+	// Told are arguments that make a tool without Modes ask first. The person can
+	// switch them off, because another version may not take them: see Own.
+	Told []string
+	// Last looks up the newest conversation in exactly this folder and returns
+	// its id, or "". ask runs the tool with these arguments. It is for a tool
+	// that takes no id of ours and whose own way to go on with the last
+	// conversation can open one from another folder.
+	Last func(dir string, ask func(args ...string) (string, error)) (id string, err error)
+
 	// AutoMeans tells the person what auto mode lets this agent do, before
 	// they turn it on.
 	AutoMeans string
@@ -86,6 +102,10 @@ type Agent struct {
 	// set. Variables that only change where its traffic goes, such as
 	// ANTHROPIC_BASE_URL, are passed on.
 	APIKeys []string
+	// AnyKey is set for a tool that looks through all variables for the key of
+	// some account and uses what it finds. It gets no variable that looks like
+	// a key, unless use_api_keys is set. See Environ.
+	AnyKey bool
 	// Always are variables that the tool needs wherever it runs. All tools get
 	// them, because one agent can start the tool of another.
 	Always []string
@@ -106,7 +126,14 @@ type Agent struct {
 	Usage string
 }
 
-// All are the agents, in the order they are shown.
+// More are tools that a tile can run when the person has them. Nothing asks
+// for them otherwise.
+var More = []Agent{opencode, pi, hermes}
+
+// Every is each agent there is.
+func Every() []Agent { return slices.Concat(All, More) }
+
+// All are the agents that Border-line is made for, in the order they are shown.
 var All = []Agent{
 	{
 		Key: "claude", Name: "Claude Code", Command: "claude", Usage: "claude", Default: true,
@@ -182,6 +209,14 @@ var All = []Agent{
 			}
 			return nil
 		},
+		// Since 1.5.7 it begins in an automatic mode that asks less, also outside
+		// of its folder, unless its settings say something else. Since 1.6.0 its windows
+		// can share a server. That would go on after its tile, or end the work of
+		// other windows with it.
+		// Read in the changelog, the help and the program of 1.6.4. Nobody has
+		// tried yet whether it then really asks.
+		Told: []string{"--settings", `{"agentMode":""}`, "--no-server"},
+		Asks: "is told to ask first",
 		// This only writes the settings file Google documents for this, after
 		// a yes. It runs nothing.
 		Shared: antigravity.Shared,
@@ -195,6 +230,9 @@ var All = []Agent{
 		// USE_ENTERPRISE on are from Google's documentation and not tried.
 		APIKeys: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_ENTERPRISE",
 			"AGY_ADC_AUTH", "AGY_LLM_GATEWAY_URL", "AGY_LLM_GATEWAY_API_KEY"},
+		// The last two let it do more without a question.
+		Inside: []string{"ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_PROJECT_ID", "ANTIGRAVITY_LS_ADDRESS",
+			"ANTIGRAVITY_CSRF_TOKEN", "ANTIGRAVITY_PERM_GRANTS", "AGY_CLI_ALLOW_AUTO_AGENT_MODE_WITHOUT_SANDBOX"},
 		Missing: "Install the Antigravity CLI from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli agy",
 	},
 }
@@ -207,9 +245,17 @@ func some[S provider.Session](s S, err error) (provider.Session, error) {
 	return s, nil
 }
 
+// Own is the agent for a person who wants it to go by its own settings alone.
+func (a Agent) Own() Agent {
+	if len(a.Told) > 0 {
+		a.Told, a.Asks, a.Unasked = nil, "asks only if its own settings say so", true
+	}
+	return a
+}
+
 // Find returns the agent with this key, or its command's name.
 func Find(name string) (Agent, bool) {
-	for _, a := range All {
+	for _, a := range Every() {
 		if name == a.Key || name == a.Command {
 			return a, true
 		}
@@ -222,7 +268,7 @@ func Find(name string) (Agent, bool) {
 // agent can start the tool of another. removed lists them by name.
 func Env(keepKeys bool) (env, removed []string) {
 	var keys, inside, more []string
-	for _, a := range All {
+	for _, a := range Every() {
 		if !keepKeys {
 			keys = append(keys, a.APIKeys...)
 		}
@@ -232,14 +278,39 @@ func Env(keepKeys bool) (env, removed []string) {
 	return append(env, more...), removed
 }
 
+// looksLikeKey finds the variables that can hold a key or choose an account.
+// The tools with AnyKey know the names of hundreds, and new ones all the time.
+var looksLikeKey = regexp.MustCompile(`(?:^|_)(?:API_?KEYS?|KEY|KEY_ID|TOKEN|PAT|SECRET|CREDENTIALS(?:_FILE)?|BEARER_TOKEN_BEDROCK)(?:_JSON|_\d+)?$|^AWS_(?:(?:DEFAULT_)?PROFILE|CONFIG_FILE|ROLE_ARN|WEB_IDENTITY_TOKEN_FILE|CONTAINER_CREDENTIALS_(?:FULL|RELATIVE)_URI)$|^(?:GOOGLE_CLOUD|GCP|GCLOUD|VERTEXAI|CLOUDSDK_CORE)_PROJECT$|^(?:GOOGLE|ANTHROPIC)_VERTEX_|^OPENCODE_AUTH_CONTENT$`)
+
+// noKeys look like one, but every shell or desktop has them.
+var noKeys = []string{"STARSHIP_SESSION_KEY", "XDG_ACTIVATION_TOKEN"}
+
+// Environ is what this agent's own screen gets of the environment that all tools
+// have, and which variables are left out for this one because it would choose
+// an account by them. keepKeys is as in Env.
+func (a Agent) Environ(env []string, keepKeys bool) (own, removed []string) {
+	for _, v := range env {
+		name, _, _ := strings.Cut(v, "=")
+		if a.AnyKey && !keepKeys && looksLikeKey.MatchString(name) && !slices.Contains(noKeys, name) {
+			removed = append(removed, name)
+			continue
+		}
+		own = append(own, v)
+	}
+	return append(own, a.Env...), removed
+}
+
 // Rules are the settings each agent allows.
 func Rules() []config.Rule {
 	var out []config.Rule
-	for _, a := range All {
+	for _, a := range Every() {
 		r := config.Rule{Key: a.Key, Open: a.Default, Default: config.Tool{Command: a.Command, View: "built-in", Mode: "ask"}}
 		if a.Start == nil {
 			r.CLIOnly = true
 			r.Default.View, r.Default.Mode = "cli", ""
+			if r.Own = len(a.Told) > 0; r.Own {
+				r.Default.Mode = "ask"
+			}
 		}
 		out = append(out, r)
 	}

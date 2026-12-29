@@ -25,6 +25,7 @@ The errors, warnings and notes that Border-line writes are explained in two line
 |---|---|
 | At the bottom of the window, in a box, at the top or bottom of a tile, in a notification | [The window](messages-window.md) |
 | Between your messages and an agent's answers | [The agents and their tools](messages-agents.md) |
+| After `Ctrl+]` `p` or `Ctrl+]` `w`, or in a tile with OpenCode, Pi or Hermes | [Opening and closing tiles](messages-tiles.md) |
 | After `Ctrl+]` `k` or `Ctrl+]` `u`, about copies, or when you quit | [The copies and your folder](messages-folder.md) |
 | After `Ctrl+]` `x` or `Ctrl+]` `h` | [Taking changes out and handing work over](messages-undo-and-handing-over.md) |
 | In a box about the files that set up the tools, such as `.claude/settings.json` | [What a project's own settings do](messages-project-settings.md) |

@@ -8,11 +8,12 @@ The command is `borderline`.
 
 - **Three tiles, all visible.** Side by side in a wide window, stacked in a narrow one, one at a time in a small one.
 - **Two kinds of view.** The built-in view is drawn by Border-line. The other is the tool's own CLI, running for real inside the tile. One key switches the tile of Claude Code or Codex between them without losing the conversation.
+- **Any of your tools in any tile.** `Ctrl+]` `p` also opens OpenCode, Pi or Hermes in its own CLI, or a second tile with the same tool. A tile can be put aside and brought back.
 - **A copy of the project for each agent** (a git worktree), so they can't overwrite each other. You choose what goes into your folder.
 - **Send one message to all, hand work over, resume later.**
 - **One set of skills for all three, and one list of MCP servers**, each on only in the projects that need it. [docs/sharing.md](sharing.md) says how, and what each costs.
 - **You can look away.** A notification says when an agent is done or needs you.
-- **You approve.** Agents ask before they change files or run commands that do more than read, unless you turn on auto for one of them. An answer is typed and sent with Enter, and a yes only counts when you have had all of the command or change on your screen.
+- **You approve.** Claude Code, Codex and OpenCode ask before they change files or run commands that do more than read, unless you turn on auto for one of them. Antigravity is told to, but nobody has tried yet whether it does. Pi never asks and Hermes only sometimes, and their tiles say so. An answer is typed and sent with Enter, and a yes only counts when you have had all of the command or change on your screen.
 
 ## What it never does
 
@@ -24,7 +25,7 @@ The command is `borderline`.
 
 - Linux, and a terminal with 24-bit color. Omarchy's Alacritty is what it is made for.
 - `git` 2.40 or newer, for the copies.
-- The official tools you want to use: Claude Code (`claude`), Codex (`codex`), Antigravity CLI (`agy`). A missing one only shows how to install it.
+- The official tools you want to use: Claude Code (`claude`), Codex (`codex`), Antigravity CLI (`agy`, 1.6 or newer), OpenCode (`opencode`), Pi (`pi`), Hermes (`hermes`). A missing one only shows how to install it.
 - Go 1.27, to build it.
 
 ## Install
@@ -49,7 +50,7 @@ If something does not work, `borderline status` shows the same check, with what 
 | Command | What it does |
 |---|---|
 | `borderline` | Open the tiles in this folder. In a git project each agent gets its own copy |
-| `borderline claude` | Open one agent. It works **directly in the folder**, without a copy |
+| `borderline claude` | Open one agent, or `codex`, `antigravity`, `opencode`, `pi` or `hermes`. It works **directly in the folder**, without a copy. One that can change files without asking, such as Pi, needs your yes to that first |
 | `borderline resume` | Open the last session of this folder again, also with what you had written and not sent when you quit |
 | `borderline resume ID FOLDER` | The same after you moved the project or renamed your home folder. It asks again if you trust the folder, and MCP servers that were on there are off until you turn them on again |
 | `borderline sessions` | List saved sessions, and which are open |
@@ -99,7 +100,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 - The built-in view can't ask for a password. So a command that needs one, such as `sudo`, fails right away, and the agent is told why.
 - When a tile closes, everything its tool started ends too, such as a development server in the background. Only a browser stays open, and what you opened from it. If Border-line itself is killed, the tools end with it. What they started ends when you open the session again, or with `borderline clean`.
 - A few programs can't be found, so they go on until you end them yourself: those that overwrite their environment, such as Redis and nginx, and those that can't be looked into, such as `ssh-agent`.
-- In a tile, the tools don't use the background services that all their windows can share. Codex runs with `--no-daemon`, and Claude Code without its agent view.
+- In a tile, the tools don't use the background services that all their windows can share. Codex runs with `--no-daemon`, Antigravity with `--no-server`, and Claude Code without its agent view.
 
 **Keys and numbers**
 
@@ -117,7 +118,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 
 - [CONTRIBUTING.md](../CONTRIBUTING.md): how to take part
 - [docs/architecture.md](architecture.md): the parts and the rules between them
-- [docs/adding-an-agent.md](adding-an-agent.md): how to add a fourth one
+- [docs/adding-an-agent.md](adding-an-agent.md): how to add another one
 - [docs/settings.md](settings.md): settings and keys
 - [docs/sharing.md](sharing.md): shared skills and MCP servers
 - [docs/releasing.md](releasing.md): versions, the format of saved sessions, and how to make a release
@@ -132,7 +133,7 @@ The first line uses stand-ins for the official tools. The second uses the real, 
 
 ## Whose tools these are
 
-This is a personal project. It is not made, checked or endorsed by Anthropic, OpenAI or Google. Claude Code, Codex and Antigravity are their products. Border-line starts the unchanged official tools you installed, and you sign in to each with your own account, under its own terms.
+This is a personal project. It is not made, checked or endorsed by Anthropic, OpenAI, Google or the makers of the other tools. Claude Code, Codex and Antigravity are their products, and OpenCode, Pi and Hermes those of others. Border-line starts the unchanged official tools you installed, and you sign in to each with your own account, under its own terms.
 
 ## Licence
 

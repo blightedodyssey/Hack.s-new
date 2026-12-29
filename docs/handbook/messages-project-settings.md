@@ -32,9 +32,11 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Do:* Choose the second one only for a project you know.
 
 **`Yes, but don't run its programs`**\
-**`Without its programs, Claude Code and Codex also don't read its CLAUDE.md and AGENTS.md.`**
+**`Claude Code and Codex then also don't read its CLAUDE.md, AGENTS.md, skills and helpers.`**\
+**`… doesn't start then, because it has no option against the files for it here. …`**\
+**`… don't start then, because they have no option against the files for them here. …`**
 
-- *Means:* With this answer the tools start without the project's own settings. They can't leave out only a part, so they don't read what the project tells its agents either.
+- *Means:* With this answer the tools start without the project's own settings. They can't leave out only a part, so they don't read what the project tells its agents either. Antigravity and OpenCode have no such option at all. If the project has files for them, they don't start.
 - *Do:* Choose it for a project that you want to look at and don't know. If the agents need to know something from those files, tell them.
 
 **`Looking at the settings of its tools…`**
@@ -117,11 +119,12 @@ These lines stand below the name of a file. Those that say where a tool sends wh
 - *Means:* With this setting Claude Code doesn't talk to Anthropic directly, as it usually does. Whoever runs that address can read the whole conversation, and in most cases can use your account too. The word at the end is the name of the setting.
 - *Do:* Say yes only if you know the address, for example that of your company. Otherwise choose `No, close`, or `Yes, but don't run its programs`.
 
-**`sends what happens to …, which can be all you write (hook …)`**\
-**`sends what happens to …, which can be all you write (hook …), with your variables …`**
+**`tells … what happens at …, which can be all you write`**\
+**`tells … what happens at …, which can be all you write, with your variables …`**\
+**`tells the server … what happens at …, which can be all you write`**
 
-- *Means:* At this moment, Claude Code sends to that address what it is doing. That can be your messages, commands and what is in files. The variables are named when they go along. They can hold keys.
-- *Do:* The same: only for an address that you know.
+- *Means:* Each time this happens, such as when you send a message, Claude Code tells that address or MCP server about it. That can be your messages, commands and what is in files. The variables of your terminal are named when they go along. They can hold keys.
+- *Do:* Say yes only if you know the address or the server.
 
 **`can use another account than yours, whose owner may be able to read what you write (…)`**\
 **`adds to all that you send, and can put another account in the place of yours: … (…)`**
@@ -135,10 +138,11 @@ These lines stand below the name of a file. Those that say where a tool sends wh
 - *Do:* Say yes only in a project of a company where you know the reason.
 
 **`starts the server …: …`**\
-**`connects to the server … at …`**
+**`connects to the server … at …`**\
+**`connects to the server … at …, with your variables …`**
 
 - *Means:* The tool starts this MCP server as a program, or connects to it, each time it starts. The server then offers tools to the agent.
-- *Do:* Check the command or the address. A server that runs as a program can do everything that you can.
+- *Do:* Check the command or the address. A server that runs as a program can do everything that you can. One with an address gets the variables that are named, and they can hold keys.
 
 **`runs: …`**\
 **`runs at …: …`**\
@@ -147,6 +151,12 @@ These lines stand below the name of a file. Those that say where a tool sends wh
 
 - *Means:* The tool runs this command by itself: each time, at a certain moment such as before an edit, or when it needs a certain thing.
 - *Do:* Read the command. If it names a script of the project, look into that script too.
+
+**`loads the …: …`**\
+**`loads the plugins in …`**
+
+- *Means:* The tool takes in plugins from there. A plugin is a program, or can bring some.
+- *Do:* Look at what lies there, and who made it.
 
 **`allows without a question: …`**\
 **`turns on …`**

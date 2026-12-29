@@ -109,6 +109,7 @@ In each message, `…` stands for a name, a number or a reason that changes.
 
 **`… could not find the earlier conversation, so this is a new one.`**\
 **`No conversation found …`**\
+**`Session not found`**\
 **`No saved session found …`**
 
 - *Means:* The tool no longer has this conversation. The tools can delete old ones by themselves. What was said is still in the tile, but the agent does not know it any more.

@@ -65,7 +65,10 @@ func (r repo) snapshot(like string) (snapshot, error) {
 // is one for each, even though it is empty.
 func (r repo) linksGone(files []entry) (gone []delta) {
 	for _, f := range files {
-		if _, err := os.Lstat(filepath.Join(r.dir, f.path)); f.mode == ownRepo && strings.ToUpper(f.flag) != "S" && errors.Is(err, fs.ErrNotExist) {
+		if f.mode != ownRepo || strings.ToUpper(f.flag) == "S" {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(r.dir, f.path)); errors.Is(err, fs.ErrNotExist) {
 			gone = append(gone, delta{status: 'D', path: f.path, old: ownRepo, new: absent})
 		}
 	}
@@ -267,9 +270,6 @@ func (r repo) hidden(paths []string) ([]string, error) {
 	})
 	if len(paths) == 0 {
 		return nil, nil
-	}
-	if sparse, err := r.sparse(); err != nil || !sparse {
-		return nil, err
 	}
 	files, err := r.tracked()
 	if err != nil {

@@ -25,11 +25,11 @@ func (c Conflict) Error() string {
 }
 
 // Hidden means that a change takes files out of a folder that a sparse checkout leaves
-// out there already, see Change.Hidden. Nothing was written.
+// out there already, see Change.Fitting. Nothing was written.
 type Hidden struct{ Files []string }
 
 func (h Hidden) Error() string {
-	return "nothing was written, because a sparse checkout leaves some files out that would go away. Take them out with git: " + strings.Join(some(h.Files), ", ")
+	return "a sparse checkout leaves out some of the files that would go away. Take them out with git: " + strings.Join(some(h.Files), ", ")
 }
 
 // some is the beginning of a long list, and how many more there are.

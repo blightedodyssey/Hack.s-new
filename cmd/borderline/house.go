@@ -185,6 +185,7 @@ func tidy(in *bufio.Reader, out io.Writer, t worktree.Tree, about block) bool {
 		say(out, "  changed files that are already in your folder: %d\n", n)
 	}
 	list(l.Ignored, "  %s  (git ignores it)\n")
+	list(l.Links, "  %s  (a submodule)\n")
 	list(l.Repos, "  %s  (a git repository of its own)\n")
 	list(l.Unread, "  %s  (can't be read)\n")
 	if l.Commits > 0 {

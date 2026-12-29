@@ -89,6 +89,24 @@ func TestTrustWithoutPrograms(t *testing.T) {
 	}
 }
 
+// The box says what a person gives up with the programs, also which tool then
+// doesn't start at all.
+func TestTheBoxSaysWhoWontStart(t *testing.T) {
+	b := window(t, 120, 50, 2)
+	b.panes[1].Unlimited = []string{".agents"}
+	b.Init()
+	b.shows("Claude Code and Codex then also don't read its CLAUDE.md, AGENTS.md")
+	b.hides("start then")
+	b.place(b.dir, ".agents/mcp_config.json", `{"mcpServers":{"a":{"command":"x"}}}`)
+	b.dialog = nil
+	b.Init()
+	b.shows("Codex doesn't start then, because it has no option")
+	b.panes[0].Unlimited = []string{".agents"}
+	b.dialog = nil
+	b.run(b.decideAgain())
+	b.shows("The agents start again and keep their conversations.", "Claude Code and Codex don't start then")
+}
+
 // What an agent or an update brings counts from the next prompt on, so that one
 // waits for the person.
 func TestPromptWaitsForAYes(t *testing.T) {

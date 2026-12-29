@@ -446,6 +446,14 @@ func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 	default:
 		own := canvas.Line{{Text: "its own CLI", Style: muted}}
 		short := own
+		if p.Asks != "" {
+			st := muted
+			if p.Unasked {
+				st = auto
+			}
+			short = canvas.Line{{Text: p.Asks, Style: st}}
+			own = append(own, canvas.Span{Text: " · ", Style: muted}, short[0])
+		}
 		if p.mode == provider.Auto && p.Start != nil {
 			// What the person changed in there since, nobody here knows.
 			short = canvas.Line{{Text: "started in auto", Style: auto}}
@@ -638,7 +646,7 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 	w := r.W - 4 - n
 	y := r.Y + 1
 	if p.gift != nil && !a.all {
-		c.Text(x+n, y, w, canvas.Truncate("⤷ "+p.gift.label+"  (Backspace removes it)", w), canvas.Style{Fg: a.panes[p.gift.from].look.Accent})
+		c.Text(x+n, y, w, canvas.Truncate("⤷ "+p.gift.label+"  (Backspace removes it)", w), canvas.Style{Fg: cmp.Or(p.gift.from, p).look.Accent})
 		y++
 	}
 	rows, cx, cy := a.edit.Rows(w)
@@ -710,6 +718,7 @@ func (a *App) leaderKeys() (items [][2]string) {
 		add(p.Start != nil && !p.cli, a.keyFor("view"), "its own CLI")
 		add(p.Start != nil && p.cli, a.keyFor("view"), "built-in view")
 		add(many, a.keyFor("handoff"), "hand over")
+		add(true, a.keyFor("tool"), "open a tool")
 		add(p.tree != nil, a.keyFor("keep"), "keep changes")
 		add(!p.cli, a.keyFor("model"), "model")
 		add(!p.cli, a.keyFor("mode"), "ask or auto")

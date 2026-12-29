@@ -4,9 +4,13 @@
 
 This is enough for any tool that runs in a terminal.
 
-1. Add an entry to `All` in `internal/agents/agents.go`. The comments of `Agent` explain every field.
-   - `Key`, `Name`, `Command`, `Args` and `Missing` are needed, and a way for the shared MCP servers (see `Servers` below). Leave `Start` and `Modes` out.
+1. Add an entry to `More` in `internal/agents/agents.go`, as those in `clis.go` are, or to `All` if `setup`, `login` and `status` should ask for the tool too. The comments of `Agent` explain every field.
+   - `Key`, `Name`, `Command`, `Args` and `Missing` are needed. So is a way for the shared MCP servers (see `Servers` below) for a tool in `All`. Leave `Start` and `Modes` out.
    - `APIKeys` are the variables that would make the tool bill an API or cloud account. Look them up in its documentation. Nothing can check this list for you, and as long as one is missing, the promise that nobody is billed by surprise does not hold.
+   - Try what the tool does without a question, and say it in `Asks`, which its tile shows. `Unasked` marks that as a warning. If the tool can be told to ask, do that in `Args` or `Env`.
+   - Set `AnyKey` if the tool picks an account by any variable it knows. It then gets none that looks like a key.
+   - The tool has to find its conversation again. Best is an id that Border-line makes (`NewID`). Without one, `Last` looks up the newest conversation of exactly this folder. Try the tool's own way to go on with the last one in two copies of a project: it may open the one of the other copy, and then work there.
+   - `Unlimited` are the files of a project that the tool goes by, if it has no option against that. Add its files to the list in `internal/toolfiles/toolfiles.go`.
    - `Tested` are the versions you tried Border-line with. `borderline status` then asks the tool for its own with `--version`, and tells people when theirs is older. Leave it out until you have tried the real tool.
    - `Default: true` opens its tile for everyone who has no `tiles` in the settings. Without it, `borderline <key>` or `tiles` opens it.
    - If the tool can hand its work to a background service that all its windows share, turn that off in `Args`, or with a variable in `Always`, which every start of a tool gets. Otherwise closing a tile can end work in other windows.
@@ -22,9 +26,9 @@ This is enough for any tool that runs in a terminal.
    - `Omarchy`: the color of an Omarchy theme that stands for it, such as `"green"`. Not red or yellow, because errors and warnings have those. Where it looks like the color of another agent, it gets one that is still free
    - `Drawn`: draws the mascot in the colors of an Omarchy theme
 3. Teach the stand-in to play it: its command in `Names` in `internal/fake/faketest/faketest.go`, and a color and a title in `internal/fake/screen.go`. If signing in works with other words than `login`, `login status` and `logout`, with or without `auth` before them, add them to `Main` in `internal/fake/fake.go`.
-4. Name it where people read: `usage` and the first comment in `cmd/borderline/main.go`, `README.md`, `docs/README.md`, and the example in `docs/settings.md`. `internal/config/sample.toml` holds the same example with every setting switched off. `TestSample` compares the two, and has a list of the agents that needs the new one.
+4. Name it where people read: `usage` and the first comment in `cmd/borderline/main.go`, `README.md`, `docs/README.md`, and the example in `docs/settings.md`. `internal/config/sample.toml` holds the same example with every setting switched off. `TestSample` compares the two, and has a list of the agents that needs the new one, if it has a table there.
 
-It is now a tile, a command (`borderline <key>`), and a `[tools.<key>]` table in the settings. "Send to all" and hand-over use the clipboard for it.
+It is now in the list on `Ctrl+]` `p`, a tile, a command (`borderline <key>`), and a `[tools.<key>]` table in the settings. "Send to all" and hand-over use the clipboard for it.
 
 ## With a built-in view
 

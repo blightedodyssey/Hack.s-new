@@ -127,8 +127,8 @@ func TestNewsOfAnAgentThatDoesNotStart(t *testing.T) {
 	}{
 		"the tool says so":     {func(b *bench, p *pane) { b.event(0, provider.Notice{Text: "no", Bad: true}) }, ended, no},
 		"no connection":        {func(b *bench, p *pane) { b.do(startedMsg{p: p, gen: p.gen, err: errors.New("no")}) }, ended, no},
-		"its own CLI":          {func(b *bench, p *pane) { broken(b); p.cli = true; b.do(restartMsg{p, p.gen}) }, ended, no},
-		"not installed":        {func(b *bench, p *pane) { b.do(restartMsg{p, p.gen}) }, missing, no},
+		"its own CLI":          {func(b *bench, p *pane) { broken(b); p.cli = true; b.do(restartMsg{p: p, gen: p.gen}) }, ended, no},
+		"not installed":        {func(b *bench, p *pane) { b.do(restartMsg{p: p, gen: p.gen}) }, missing, no},
 		"no copy":              {func(b *bench, p *pane) { b.do(copiesMsg{panes: b.panes, err: errors.New("the disk is full")}) }, held, "Claude Code needs you: It has not started yet"},
 		"no copy again":        {func(b *bench, p *pane) { b.do(copiesMsg{panes: b.panes, about: map[*pane]string{p: "no"}}) }, held, "Claude Code needs you: It has not started yet"},
 		"no copy in its place": {func(b *bench, p *pane) { p.tree = &worktree.Tree{}; b.do(freshMsg{p: p, err: errors.New("no")}) }, held, "Claude Code needs you: It has not started yet"},

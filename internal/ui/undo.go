@@ -43,7 +43,7 @@ type spot struct {
 // spots returns all copies of this session.
 func (a *App) spots() []spot {
 	var out []spot
-	for _, p := range a.panes {
+	for _, p := range a.everyone() {
 		if p.tree != nil {
 			out = append(out, spot{p, &p.tree})
 		} else if p.old != nil {

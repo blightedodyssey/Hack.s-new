@@ -74,6 +74,14 @@ You need it for things that the built-in view does not have, such as the tool's 
 
 The switch was tried with the stand-ins, not with real accounts.
 
+## Another tool in a tile
+
+`Ctrl+]` `p` lists six tools: the three, and OpenCode, Pi and Hermes. The one you choose opens in a new tile, or in place of the one you are in. You can have the same tool twice.
+
+`Ctrl+]` `w` closes a tile. **Put it aside** keeps everything, and `Ctrl+]` `p` brings it back. **Close it for good** deletes the agent's copy, and says before what would be lost.
+
+OpenCode, Pi and Hermes run in their own CLI. **Pi never asks before it changes something, and Hermes only before some commands.** Their tiles say so the whole time.
+
 ## Choose a model
 
 `Ctrl+]` `m` lists the models that your account offers for this agent. Choose with a number and Enter. The top of the tile then names it.
@@ -90,6 +98,6 @@ While you are in another window, a notification says when an agent is done, need
 
 The conversation is also in the tools' own records. Border-line does not touch those.
 
-**Messages:** [opening a session again](messages-commands.md#opening-a-session-again), [when you quit](messages-folder.md#when-you-quit), [switching the view or the conversation](messages-agents.md#switching-the-view-or-the-conversation)
+**Messages:** [opening and closing tiles](messages-tiles.md), [opening a session again](messages-commands.md#opening-a-session-again), [when you quit](messages-folder.md#when-you-quit), [switching the view or the conversation](messages-agents.md#switching-the-view-or-the-conversation)
 
 **Next:** [skills and MCP servers](6-skills-and-mcp-servers.md)

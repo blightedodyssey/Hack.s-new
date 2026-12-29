@@ -118,6 +118,36 @@ func Warm() Theme {
 			ANSI: palette("#171b30", "#f28b82", "#81c995", "#fdd663", "#8ab4f8", "#b79cf5", "#78d9ec", "#c9d1ee",
 				"#6a75a3", "#f6aea9", "#a8dab5", "#fde293", "#aecbfa", "#d0bffa", "#a1e4f2", "#eef1fb"),
 		},
+		"opencode": {
+			Name: "OpenCode", Glyph: "■", Greeting: "Where do we start?",
+			Omarchy: "cyan",
+			Bg:      Hex("#161e20"), BgHi: Hex("#223033"), Edge: Hex("#3b5055"),
+			Text: Hex("#edf4f5"), Muted: Hex("#a5b8bc"), Accent: Hex("#74cfe0"),
+			Touches: []color.Color{Hex("#74cfe0"), Hex("#edf4f5")},
+			Mascot:  opencodeMascot(), Drawn: opencodeIn,
+			ANSI: palette("#161e20", "#f08a80", "#9ccf8e", "#e6c46a", "#82b4e8", "#c3a3e0", "#74cfe0", "#c3d0d3",
+				"#6d8288", "#f7aaa2", "#b9e0ae", "#f0d68f", "#a8cdf2", "#d7c0ec", "#a2e2ee", "#edf4f5"),
+		},
+		"pi": {
+			Name: "Pi", Glyph: "π", Greeting: "Small tool, big plans?",
+			Omarchy: "bright_magenta",
+			Bg:      Hex("#1c1826"), BgHi: Hex("#2a2438"), Edge: Hex("#4a4060"),
+			Text: Hex("#f1edf8"), Muted: Hex("#b2a8c6"), Accent: Hex("#c3a3f0"),
+			Touches: []color.Color{Hex("#c3a3f0"), Hex("#f1edf8")},
+			Mascot:  piMascot(), Drawn: piIn,
+			ANSI: palette("#1c1826", "#f08a80", "#9ccf8e", "#e6c46a", "#8fb0ee", "#c3a3f0", "#80cbd8", "#cdc4dc",
+				"#7f7596", "#f7aaa2", "#b9e0ae", "#f0d68f", "#b0c8f5", "#d9c4f7", "#a8dfe8", "#f1edf8"),
+		},
+		"hermes": {
+			Name: "Hermes", Glyph: "»", Greeting: "What shall I carry?",
+			Omarchy: "orange",
+			Bg:      Hex("#251a1e"), BgHi: Hex("#35262b"), Edge: Hex("#5a434b"),
+			Text: Hex("#f7ecef"), Muted: Hex("#c4a9b1"), Accent: Hex("#e8a0b4"),
+			Touches: []color.Color{Hex("#e8a0b4"), Hex("#f7ecef")},
+			Mascot:  hermesMascot(), Drawn: hermesIn,
+			ANSI: palette("#251a1e", "#f08a80", "#9ccf8e", "#e6c46a", "#92b5e6", "#e8a0b4", "#85c9cf", "#dccbd0",
+				"#8d747c", "#f7aaa2", "#b9e0ae", "#f0d68f", "#b3cdf1", "#f2bfcd", "#aadfe3", "#f7ecef"),
+		},
 	}
 	return t
 }
@@ -292,6 +322,10 @@ func omarchy(text string) (Theme, bool) {
 		}
 	}
 	free = append(free, orange, t.Accent)
+	var paler []color.Color // for a theme that has too few
+	for _, c := range free {
+		paler = append(paler, clear(Mix(c, t.Text, 0.5)))
+	}
 	for _, k := range slices.Sorted(maps.Keys(t.Panes)) {
 		p := t.Panes[k]
 		p.Bg, p.BgHi, p.Edge, p.Text, p.Muted = paneBg, paneHi, t.Edge, t.Text, t.Muted
@@ -299,7 +333,7 @@ func omarchy(text string) (Theme, bool) {
 		if p.Omarchy == "orange" {
 			want = orange
 		}
-		p.Accent = apart(want, free, taken)
+		p.Accent = apart(apart(want, free, taken), paler, taken)
 		taken = append(taken, p.Accent)
 		p.Touches = []color.Color{p.Accent, apart(nil, free, []color.Color{p.Accent, p.Text, t.Bad, t.Warn})}
 		p.ANSI = t.ANSI

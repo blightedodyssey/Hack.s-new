@@ -38,7 +38,7 @@ var reviewed = map[string]int{
 	"ui.keyName: makes tea.Key":           1,
 	"ui.keyName: changes tea.KeyPressMsg": 1,
 	// Which tile has the focus, for tools that asked for it.
-	"ui.App.startCLI: term.Tile.Focus": 1,
+	"ui.App.runCLI: term.Tile.Focus":   1,
 	"ui.App.setAll: term.Tile.Focus":   1,
 	"ui.App.setFocus: term.Tile.Focus": 2,
 

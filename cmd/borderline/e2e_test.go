@@ -506,7 +506,7 @@ func TestNothingIsTypedIntoACLI(t *testing.T) {
 	if k := w.sent("agy.keys"); k != "" {
 		t.Fatalf("Border-line sent %q to Antigravity", k)
 	}
-	if a := w.sent("agy.args"); a != "\n" {
+	if a := w.sent("agy.args"); a != "--settings {\"agentMode\":\"\"} --no-server\n" {
 		t.Errorf("Antigravity was started with %q", a)
 	}
 	// Now the person types and pastes.
@@ -791,7 +791,7 @@ func TestResume(t *testing.T) {
 		t.Errorf("%s", out)
 	}
 	s = w.run(200, 50, "resume")
-	s.wait("You said: first words", "args: --continue")
+	s.wait("You said: first words", " --no-server --continue")
 	s.say("more")
 	s.wait("You said: more")
 	if !strings.Contains(w.sent("claude.args"), "--resume") {

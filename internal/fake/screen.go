@@ -31,8 +31,13 @@ func screen(name string, args []string) int {
 		return 1
 	}
 	defer func() { _ = term.Restore(os.Stdin.Fd(), old) }()
-	color := map[string]string{"claude": "31", "codex": "32", "agy": "34"}[name]
-	title := map[string]string{"claude": "Claude Code", "codex": "OpenAI Codex", "agy": "Antigravity CLI"}[name]
+	color := map[string]string{"claude": "31", "codex": "32", "agy": "34", "opencode": "36", "pi": "95", "hermes": "33"}[name]
+	title := map[string]string{"claude": "Claude Code", "codex": "OpenAI Codex", "agy": "Antigravity CLI", "opencode": "OpenCode", "pi": "Pi", "hermes": "Hermes Agent"}[name]
+	talk, err := open(name, args)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	short := slices.Clone(args)
 	for i, a := range short {
 		if len(a) > 200 { // Codex is told every folder that it may read
@@ -117,6 +122,7 @@ func screen(name string, args []string) int {
 						fmt.Print("\r\nBye\r\n")
 						return 0
 					}
+					talk.say(line)
 					do(line)
 					said, line = append(said, line), ""
 				case r == 0x7f:

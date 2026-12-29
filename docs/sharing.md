@@ -1,6 +1,6 @@
 # Sharing skills and tools
 
-All three agents can use the same skills and the same MCP servers. You add each once.
+Claude Code, Codex and Antigravity can use the same skills and the same MCP servers. You add each once. OpenCode, Pi and Hermes get the skills too, but not the servers.
 
 **Skill first, MCP server second.** A skill is a short text and usually a script. An MCP server is a program that offers an agent more tools. Where a command line tool can do the job, a skill with a script needs fewer calls and far less context. Use an MCP server for what no command line tool does, such as using a browser.
 
@@ -62,7 +62,7 @@ What holds for every shared skill:
 - They go to `~/.agents/skills`. Codex and Antigravity look there, and so do Pi and OpenCode. Claude Code and Hermes get a link. A skill with the same name that Border-line did not add stays as it is, with one exception: when Claude Code has one of its own, and you share that one or have shared the name already, the link takes its place. Border-line tells you before you say yes. That way all agents have the same one.
 - If a shared skill is changed later, also by an agent, or something else takes the place of a link to it, Border-line says so when you open a window, and asks before any agent starts. It doesn't look again while the window is open.
 - If a new skill is in `~/.agents/skills` that Border-line did not add, also in a folder further down, it says so in the same place, until you say yes to starting the agents with it. It names none of those that were there when you opened the first window.
-- Pi, OpenCode and Hermes have no tiles yet, but they get the shared skills when you start them yourself. Hermes only does if it was on this computer when you shared the skill. If not, share it once more. When Hermes has one of its own with that name, that one stays, unless you share just that one or it took the place of the link. A folder of yours that Hermes has a link to among its skills stays where it is. If it has a link to `~/.agents/skills` or `~/.claude/skills` as a whole, it finds the shared ones there and gets no other link.
+- Pi, OpenCode and Hermes get the shared skills in their tiles, and when you start them yourself. Hermes only does if it was on this computer when you shared the skill. If not, share it once more. When Hermes has one of its own with that name, that one stays, unless you share just that one or it took the place of the link. A folder of yours that Hermes has a link to among its skills stays where it is. If it has a link to `~/.agents/skills` or `~/.claude/skills` as a whole, it finds the shared ones there and gets no other link.
 - Hermes changes skills by itself when it learns something. Through the link, that changes the shared one for all agents, and Border-line asks about it at the next start, as about any other change.
 - A skill you remove or replace is kept. It goes to `~/.local/share/borderline/removed-skills`. If Claude Code had something else under this name before, Border-line says where that is when you remove the shared one.
 

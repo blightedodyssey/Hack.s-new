@@ -76,7 +76,7 @@ func TestCopiesAreSaid(t *testing.T) {
 	s.say("hello")
 	s.wait("You said: hello")
 	end := time.Now().Add(soon)
-	for strings.Count(s.Text(), "1 file not in your folder yet") != 2 {
+	for x := s.Text(); !strings.Contains(x, "1 file not in your folder yet") || !strings.Contains(x, "is told to ask first · 1 file to keep"); x = s.Text() {
 		if time.Now().After(end) {
 			t.Fatalf("the file of the CLI tile is not counted:\n%s", s.Text())
 		}
@@ -700,7 +700,7 @@ func TestCrashInTheFirstTurn(t *testing.T) {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 	}
 	s = w.run(200, 50, "resume")
-	s.wait("› slow", "args: --continue")
+	s.wait("› slow", " --no-server --continue")
 	until(t, "Claude Code to start with its conversation", func() bool { return strings.Contains(w.sent("claude.args"), "--resume ") })
 	s.quit()
 }

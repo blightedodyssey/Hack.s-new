@@ -19,13 +19,14 @@ import (
 // gift is one agent's work on its way to another. Nothing happens to the
 // other agent's copy until the message it goes with is sent.
 type gift struct {
-	from       int
+	from       *pane
 	name       string // of the agent whose work it is
 	label      string // for the prompt and the log
 	coming     bool   // git still collects it
 	ask, reply string // what it was asked, and what it said last
 	change     worktree.Work
 	left       []string          // files that the person left out
+	hidden     []string          // files that can't get there, see worktree.Change.Fitting
 	yes        map[string]string // those that set up a tool and may go in, with the version that the person saw
 	sub        string            // where in a copy the tools are started, see startsIn
 }
@@ -57,7 +58,7 @@ func (a *App) handOff(p *pane) tea.Cmd {
 	}
 	d := &dialog{title: "Hand " + p.Name + "'s work to", pick: func(c choice) tea.Cmd {
 		for _, to := range a.panes {
-			if to.Key == c.value {
+			if to.tag() == c.value {
 				return a.wrapUp(p, to)
 			}
 		}
@@ -69,7 +70,7 @@ func (a *App) handOff(p *pane) tea.Cmd {
 			if to.cli {
 				about = "It is copied, for you to paste into its CLI"
 			}
-			d.items = append(d.items, choice{label: to.Name, about: about, value: to.Key})
+			d.items = append(d.items, choice{label: to.Name, about: about, value: to.tag()})
 		}
 	}
 	a.open(d)
@@ -82,7 +83,7 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 	if a.moving() {
 		return nil
 	}
-	g := gift{from: a.index(from), name: from.Name, sub: from.startsIn()}
+	g := gift{from: from, name: from.Name, sub: from.startsIn()}
 	if !from.cli {
 		g.ask, g.reply = from.lastRequest(), from.lastReply()
 	}
@@ -118,7 +119,13 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 				return m
 			}
 		}
-		if g.ask == "" && g.reply == "" && g.change.Empty() {
+		if into != "" {
+			if g.change, g.hidden, m.err = g.change.Fitting(into); m.err != nil {
+				m.err = fmt.Errorf("the files where %s works could not be read: %w", to.Name, m.err)
+				return m
+			}
+		}
+		if g.ask == "" && g.reply == "" && g.change.Empty() && len(g.hidden) == 0 {
 			m.err = errors.New(g.name + " has nothing to hand over yet")
 			return m
 		}
@@ -200,7 +207,7 @@ func (a *App) askTools(m giftMsg) tea.Cmd {
 		return on(false)
 	}
 	rest := "The files are in " + g.name + "'s copy."
-	if t := a.panes[g.from].tree; t != nil {
+	if t := g.from.tree; t != nil {
 		rest = "The files are in " + textsafe.Line(config.Short(t.Path)) + "."
 	}
 	others := "The rest goes to " + to.Name + "."
@@ -339,6 +346,10 @@ func (g *gift) words(placed bool) string {
 	if len(g.left) > 0 {
 		b.WriteString("\n## Left out by the person, because they set up a tool\n\n")
 		list(g.left)
+	}
+	if len(g.hidden) > 0 {
+		b.WriteString("\n## Not handed over, because a sparse checkout leaves out what it deleted there\n\n")
+		list(g.hidden)
 	}
 	if left := append(append([]string{}, c.Ignored...), c.Repos...); len(left) > 0 {
 		b.WriteString("\n## Not handed over, because git does not track it\n\n")

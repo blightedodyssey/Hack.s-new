@@ -2299,7 +2299,7 @@ func TestHints(t *testing.T) {
 		t.Error("a zoom that nobody saw is still on")
 	}
 	// Ten tiles: only nine have a number, and the row of names still fits.
-	b = window(t, 200, 50, 10)
+	b = window(t, 100, 50, 10)
 	b.shows("1-9 tile", "10 ")
 }
 
@@ -2600,7 +2600,7 @@ func TestOneSignIn(t *testing.T) {
 		t.Errorf("the first Enter opens it: %v, and the second did something: %v", first != nil, p.gen != gen)
 	}
 	p.command = "/nowhere/tool"
-	b.do(restartMsg{p, gen})
+	b.do(restartMsg{p: p, gen: gen})
 	p.state = signedOut
 	if b.keys("enter"); p.gen == gen+1 {
 		t.Error("it does not open again after that")
@@ -2826,12 +2826,19 @@ func TestEnterMakesThePromisedCopy(t *testing.T) {
 	b.keys("down", "enter")
 	is(starts, "")
 
-	wait()
-	b.do(copiesMsg{panes: b.panes[1:], had: true, err: worktree.ErrNoCommit})
-	is(held, "It had a copy before.")
-	b.later(answer.Pause)
-	b.keys("down", "enter")
-	is(starts, "")
+	for _, lost := range []bool{true, false} {
+		wait()
+		p.lost = lost
+		b.do(copiesMsg{panes: b.panes[1:], had: true, err: worktree.ErrNoCommit})
+		why := "Other agents here have copies."
+		if lost {
+			why = "It had a copy before."
+		}
+		is(held, why)
+		b.later(answer.Pause)
+		b.keys("down", "enter")
+		is(starts, "")
+	}
 }
 
 // Enter at the end of a sentence is for the agent, and never a yes to working
@@ -2930,7 +2937,7 @@ func TestLateStarts(t *testing.T) {
 	p, now := b.panes[0], b.agent(0)
 	late := &puppet{}
 	b.do(startedMsg{p: p, gen: p.gen - 1, sess: late})
-	b.do(restartMsg{p, p.gen - 1})
+	b.do(restartMsg{p: p, gen: p.gen - 1})
 	if late.told() != "close" || p.sess != now || now.told() != "" || p.state != ready {
 		t.Errorf("the late one was told %q, the present one %q, state %d", late.told(), now.told(), p.state)
 	}

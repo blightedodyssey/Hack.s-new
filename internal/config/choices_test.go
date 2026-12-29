@@ -27,6 +27,17 @@ func TestChoices(t *testing.T) {
 		t.Errorf("%v %v", i, err)
 	}
 
+	// The tools of the last window. Those that this version doesn't know are left
+	// out, and if none is left, the settings count.
+	for tiles, want := range map[string]string{"antigravity claude claude": "antigravity claude claude", "new antigravity": "antigravity", "new": "claude antigravity", "": "claude antigravity"} {
+		if err := Choose(func(c *Choices) { c.Tiles = strings.Fields(tiles) }); err != nil {
+			t.Fatal(err)
+		}
+		if c, err := set.Chosen(); err != nil || strings.Join(c.Tiles, " ") != want || c.Theme != "omarchy" {
+			t.Errorf("%q: %q %q %v", tiles, c.Tiles, c.Theme, err)
+		}
+	}
+
 	// Nothing in the file keeps a window from opening.
 	for text, broken := range map[string]bool{`{"theme": "purple", "other": 5}`: false, `{"theme": 7}`: true, `{"th`: true} {
 		if err := os.WriteFile(ChoicesPath(), []byte(text), 0o600); err != nil {
