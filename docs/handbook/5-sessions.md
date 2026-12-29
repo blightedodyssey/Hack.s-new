@@ -60,7 +60,7 @@ For a new subject, a new conversation is better than a long one that is nearly f
 
 ## The tool's own CLI
 
-`Ctrl+]` `v` switches a Claude Code or Codex tile between Border-line's built-in view and the tool's own program, with the same conversation.
+`Ctrl+]` `v` switches a Claude Code, Codex or Antigravity tile between Border-line's built-in view and the tool's own program, with the same conversation. Antigravity is the exception: its two views keep their conversations apart. Keep, undo and the copy are the same for both.
 
 ![Claude Code's own CLI in its tile](pictures/owncli.svg)
 
@@ -70,7 +70,7 @@ You need it for things that the built-in view does not have, such as the tool's 
 - Stop it with its own key, usually Esc. Choose the model and the mode there too.
 - The first time, the tool can ask again if you trust the folder. In Claude Code, No is marked first, so go to Yes with the arrow before you press Enter.
 - Back in the built-in view, the agent remembers what was said there, but the tile does not show it.
-- Antigravity only has its own CLI.
+- Antigravity's built-in view can't see what was said in its own CLI, and the other way round.
 
 The switch was tried with the stand-ins, not with real accounts.
 

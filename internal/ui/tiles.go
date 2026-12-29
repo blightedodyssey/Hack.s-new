@@ -34,8 +34,9 @@ const maxTiles = 6
 // one that nobody had.
 func (a *App) newPane(ag agents.Agent, number int) *pane {
 	tool, ag := a.cfg.Tools[ag.Key], a.set(ag)
-	if ag.Start == nil {
-		tool.Mode = "" // which is only about Told
+	switch {
+	case ag.Start == nil, ag.Locked:
+		tool.Mode = "" // which is only about Told. There is no auto mode
 	}
 	taken := func(n int) bool {
 		return slices.ContainsFunc(a.everyone(), func(p *pane) bool { return p.Key == ag.Key && p.number == n })
@@ -152,6 +153,8 @@ func (a *App) knows(key string) (agents.Agent, bool) {
 // asksWhat says in the list of tools what one asks the person.
 func asksWhat(ag agents.Agent) string {
 	switch {
+	case ag.Locked:
+		return "Writes files without asking, so in its own copy. Commands and tools need your yes"
 	case ag.Start != nil:
 		return "Asks first. In the built-in view or in its own CLI"
 	case ag.Asks == "":
@@ -187,14 +190,21 @@ func (a *App) pickTool() tea.Cmd {
 		}
 		d.items = append(d.items, c)
 		tools = append(tools, ag)
+		if ag.Locked {
+			// Its own CLI is a choice of its own here.
+			own := set
+			own.Start, own.Locked = nil, false
+			d.items = append(d.items, choice{label: ag.Name + ", its own CLI", about: asksWhat(own), value: ag.Key + ownScreen, warn: set.Unasked})
+		}
 	}
 	d.items = append(d.items, not...)
 	d.pick = func(c choice) tea.Cmd {
 		if i := slices.IndexFunc(away, func(p *pane) bool { return c.value == "aside "+p.tag() }); i >= 0 {
-			return a.pickPlace(away[i].Agent, away[i], now)
+			return a.pickPlace(away[i].Agent, away[i], now, false)
 		}
-		if i := slices.IndexFunc(tools, func(ag agents.Agent) bool { return c.value == ag.Key }); i >= 0 {
-			return a.pickPlace(tools[i], nil, now)
+		key, own := strings.CutSuffix(c.value, ownScreen)
+		if i := slices.IndexFunc(tools, func(ag agents.Agent) bool { return key == ag.Key }); i >= 0 {
+			return a.pickPlace(tools[i], nil, now, own)
 		}
 		a.flash(c.about)
 		return nil
@@ -228,19 +238,24 @@ func (p *pane) unused() bool {
 	return p.saved().Empty() && p.gift == nil && p.files == 0 && !p.mayUndo()
 }
 
+// ownScreen marks the choice of a tool's own CLI in the list of tools.
+const ownScreen = " cli"
+
 // pickPlace asks if a tool gets a tile of its own or takes the place of one. away
-// is the tile that comes back with it, or nil for a new one.
-func (a *App) pickPlace(ag agents.Agent, away, now *pane) tea.Cmd {
+// is the tile that comes back with it, or nil for a new one. With cli the new
+// one shows the tool's own CLI.
+func (a *App) pickPlace(ag agents.Agent, away, now *pane, cli bool) tea.Cmd {
 	p := away
 	if away == nil {
 		p = a.newPane(ag, 0)
+		p.cli = p.cli || cli
 	}
 	d := &dialog{title: "Open " + p.Name + " where?", ready: a.settled}
 	own := choice{label: "In a new tile", value: "new"}
 	switch {
 	case away != nil:
 		own.about = "As you left it"
-	case !a.cfg.Worktrees:
+	case !a.cfg.Worktrees && !p.needsCopy():
 		own.about = "Directly in your folder. " + a.mixesUp(ag.Key)
 	case slices.ContainsFunc(a.everyone(), func(p *pane) bool { return p.tree != nil }):
 		own.about = "With its own copy of your folder as it is now"
@@ -258,7 +273,7 @@ func (a *App) pickPlace(ag agents.Agent, away, now *pane) tea.Cmd {
 	if s := now.unfinished(); s != "" {
 		about = s + " That stops. " + about
 	}
-	if a.direct(now) && !p.hadCopy() && !p.direct && !p.belongsHere() {
+	if a.direct(now) && !p.needsCopy() && !p.hadCopy() && !p.direct && !p.belongsHere() {
 		about += " " + p.Name + " then works directly in your folder."
 		if ag.Unasked {
 			about += " It " + ag.Asks + "."
@@ -330,7 +345,7 @@ func (a *App) show(p, instead *pane) tea.Cmd {
 		p.tree, p.old = p.old, nil
 	}
 	var start tea.Cmd
-	if p.tree != nil || p.lost || !direct {
+	if p.tree != nil || p.lost || !direct || p.needsCopy() {
 		p.state = waiting
 		start = a.planCopies(p)
 	} else {

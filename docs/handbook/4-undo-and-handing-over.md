@@ -36,8 +36,8 @@ One agent has done something, and another should look at it or go on with it.
 It gets what you last asked the first agent, what that agent said last, and which files it changed. If they fit with what is in its copy, the changed files go there too, and the tile says `Claude Code's files are in Codex's copy now.` If they don't fit there, it gets the changes as text.
 
 - **Changed your mind?** With an empty message, Backspace takes the work out of the prompt again.
-- **From a tool's own CLI**, and so always from Antigravity, only the changed files go along, not what was said.
-- **To Antigravity:** it can't get a message from Border-line. The changed files go into its copy at once, and the rest is on your clipboard: paste it with Ctrl+Shift+V and press Enter there.
+- **From a tool's own CLI**, only the changed files go along, not what was said.
+- **To a tool's own CLI:** it can't get a message from Border-line. The changed files go into its copy at once, and the rest is on your clipboard: paste it with Ctrl+Shift+V and press Enter there.
 - **Look at the changes before you hand them over**, with `Ctrl+]` `k` and then `Not now`. The other agent gets them as they are.
 - **When files in the work can make a tool run something**, such as `.claude/settings.json`, a box shows what they do. `Leave … out` is marked, and hands over the rest.
 - An agent that has not done anything yet has nothing to hand over. One that still works has to finish first.

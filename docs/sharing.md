@@ -103,4 +103,4 @@ Use the version you want. Without one, `npx` may fetch another each time.
 
 **Antigravity** takes MCP servers only from its own settings file, `~/.gemini/config/mcp_config.json`. So it gets those that are on everywhere, after you have seen the change and said yes. The old file is kept beside it. If you say no, `borderline mcp` goes on telling you that the file differs. One that needs a key is left out, because the key would have to be written into that file. Whether Antigravity asks before it uses a server is up to its own settings. Sharing with Antigravity follows Google's documentation, but was not tried with the real tool yet.
 
-`borderline mcp login` starts Codex's own command for the sign-in. For Claude Code and Antigravity, open their own CLI in a tile and type `/mcp`.
+`borderline mcp login` starts Codex's own command for the sign-in. For Claude Code and Antigravity, open their own CLI in a tile and type `/mcp`. Antigravity's built-in view runs locked, so a server that is installed in your home folder does not work there.

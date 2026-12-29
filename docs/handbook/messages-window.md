@@ -93,7 +93,7 @@ These stay for a few seconds. Then the keys are shown again.
 
 **`… only runs in its own CLI. Border-line never drives it.`**
 
-- *Means:* Antigravity has only its own CLI here. There is no built-in view to switch to.
+- *Means:* OpenCode, Pi and Hermes have only their own CLI here. There is no built-in view to switch to.
 - *Do:* Nothing. Type in the tile itself.
 
 **`Start it first.`**

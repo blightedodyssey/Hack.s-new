@@ -75,7 +75,7 @@ func enter(t *testing.T, p *Project) *visit {
 	if err := errors.Join(os.MkdirAll(v.log, 0o755), os.MkdirAll(settings, 0o755)); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(settings, "config.toml"), "tiles = [\"claude\", \"codex\", \"antigravity\"]\n")
+	write(t, filepath.Join(settings, "config.toml"), "tiles = [\"claude\", \"codex\", \"antigravity\"]\n[tools.antigravity]\nview = \"cli\"\n")
 	v.env = []string{
 		"HOME=" + v.home, "PATH=" + v.tools + ":" + filepath.Join(built, "system"), "TMPDIR=" + real(t), "FAKE_LOG=" + v.log,
 		"TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",

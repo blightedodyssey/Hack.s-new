@@ -9,7 +9,7 @@ It starts with what is known to be missing or weak. Then come installing, a test
 **Never tried so far**
 
 - Any real account. Every test uses stand-ins, or the real Claude Code and Codex with a small model inside the test.
-- The real Antigravity CLI. Its tile has only been tried with a stand-in and with other programs that fill the screen.
+- The real Antigravity CLI. Its built-in view and its own CLI have only been tried with stand-ins and with other programs that fill the screen.
 - Your laptop, Omarchy and Alacritty: the size of the text, the menu entry, the shortcut and the drag to copy.
 - Codex's own CLI with a conversation from the built-in view. It needs a signed-in account.
 - A power cut while Border-line writes. A program that is killed at that moment was tried.
@@ -64,7 +64,7 @@ Use a small project you could lose, with git and something not committed in it. 
 | Open it full screen | Three tiles side by side. No text cut off, and each tile in colors of its own |
 | Make the window half as wide, then small | Tiles stack, then show one at a time. Nothing overlaps |
 | A tile says "signed out": press Enter in it | The official tool's own sign-in opens. Afterwards the tile says "ready" |
-| Antigravity's tile | Google's own screen. Sign in there yourself |
+| Antigravity's tile | The built-in view, which says "writes without asking". Sign in first in a terminal: `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy` |
 | Ask Claude Code and Codex to change a file | A box asks first and shows the change. `y`, `n` or `s`, then Enter, answers |
 | Ask for something with a long command or a big change | A yes is refused until you have scrolled through all of it |
 | Type a message while a box asks if the agent may do something, and press Enter | The message waits for the agent. Nothing is approved |
@@ -74,7 +74,7 @@ Use a small project you could lose, with git and something not committed in it. 
 | Esc while one works | It stops, and says so |
 | Ask Codex to run `sleep 300`, and press Esc while it runs | It says that Codex was started again. `pgrep -a sleep` finds nothing, and the conversation goes on |
 | Ask each to start a small web server in the background | The tile says "1 still running" and names it. `Ctrl+]` `s` ends it. `Ctrl+]` `q` before that names it and asks |
-| `Ctrl+]` `a`, a question, Enter | Claude Code and Codex get it. It is copied for Antigravity, and nothing appears there until you paste |
+| `Ctrl+]` `a`, a question, Enter | All three get it |
 | `Ctrl+]` `v` on Claude Code, then again | Its own CLI with the same conversation, then back. The first time, that asks if you trust the folder. No is marked first, so go to Yes with the arrow before Enter |
 | `Ctrl+]` `v` on Codex, then again | The same, also with a question about trust the first time. This has never been tried with a signed-in account |
 | `Ctrl+]` `p`, choose OpenCode, Pi or Hermes, then "In a new tile" | Its own CLI in a new tile, in the folder of its own copy. At the bottom it says if it asks. This was tried with the real tools and a made-up model, never with a signed-in account |
@@ -94,7 +94,8 @@ Use a small project you could lose, with git and something not committed in it. 
 | `borderline mcp add` with a server you know, then ask Claude Code and Codex to use it | Both ask before each use. In another project the server is off |
 | `borderline mcp on NAME --everywhere` | It shows the change to Antigravity's settings and asks. Afterwards Antigravity has the server. This was never tried with the real tool |
 | Go to another window while an agent works | A notification says that it is done, needs you or has stopped. A click on it goes back to Border-line |
-| Give Antigravity some work in its tile | The top of the tile says "working", "needs you" when it asks something, and "ready" at the end. This has never been tried with the real Antigravity |
+| Give Antigravity some work in its tile | It answers bit by bit. It asks before a command and writes files without asking, only in its copy. `Esc` stops it, `Ctrl+]` `m` lists its models, and the bottom of the tile says how full the context is. This has never been tried with the real Antigravity |
+| Quit, `borderline resume`, and send another message to Antigravity | No old answer is there twice, it remembers what was said, and the model is the one you chose |
 | Limits at the bottom of each tile | How much of your plan you have used, the same numbers as in Omarchy's panel |
 | `context` at the bottom of a tile after an answer, then `Ctrl+]` `v`, one more answer, and `/context` for Claude Code or `/status` for Codex | About the same number in its own CLI. Codex says how much is left instead |
 | Drag over text in a tile, wheel, click | Copies, scrolls, moves the focus. A tool that uses the mouse itself gets the drag and the wheel |

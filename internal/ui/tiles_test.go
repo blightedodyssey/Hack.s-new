@@ -753,7 +753,7 @@ func TestAToolThatNeverAsks(t *testing.T) {
 
 	// The box about taking the place of another says so too.
 	c := open(Options{Agents: []agents.Agent{codex}, Config: b.cfg, Direct: true})
-	c.pickPlace(pi, nil, c.pane())
+	c.pickPlace(pi, nil, c.pane(), false)
 	c.shows("Claude Code then works directly", "It never asks before it acts.")
 
 	// Without a git project the folder goes to one that asks.
@@ -900,6 +900,7 @@ func TestAToolThatIsToldToAsk(t *testing.T) {
 		b.env = nil
 		ag, _ := agents.Find("antigravity")
 		out := filepath.Join(b.dir, "args")
+		ownCLIOnly(b.App)
 		tool := b.cfg.Tools["antigravity"]
 		tool.Command = filepath.Join(b.dir, "tool")
 		args, says := told+" --continue", "is told to ask first"

@@ -10,7 +10,7 @@ internal/agents             the list of agents: names, commands, rules, adapters
 internal/pick               suggests an available agent, model and effort from placeholder scores
 internal/provider/claude    Claude Code: JSON lines on stdin and stdout
 internal/provider/codex     Codex: `codex app-server`, JSON-RPC
-internal/provider/acp       OpenCode and Antigravity: Agent Client Protocol v1 over standard input and output (not registered)
+internal/provider/acp       Antigravity, and OpenCode (not registered): Agent Client Protocol v1 over standard input and output
 internal/provider/antigravity  one settings file of Antigravity, and nothing else
 internal/omarchy            usage records, menu entry, shortcut, notifications
 internal/feed               what the tiles do, for the panel in the desktop's bar
@@ -85,7 +85,9 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 
 ## Antigravity as a helper
 
-The window does not start this adapter yet. Antigravity can write before asking, so it only starts in its own Border-line copy and inside a lock: `/usr/bin/bwrap` with Landlock and a system call filter, on Linux 6.12 or newer. If any part of the lock can't be made, Antigravity does not start. It has only been tried with a stand-in, never with the real `agy`.
+This is Antigravity's built-in view, the default for it. Antigravity can write before asking, so it only starts in its own Border-line copy and inside a lock: `/usr/bin/bwrap` with Landlock and a system call filter, on Linux 6.12 or newer. If any part of the lock can't be made, Antigravity does not start, and the tile says why. It has only been tried with a stand-in, never with the real `agy`.
+
+The window treats it as an agent that is `Locked`. Its tile gets a copy even with copies switched off, and starts at the top of that copy. It has no auto mode, and Border-line opens no sign-in for it. Before a start, the project's `.agents/mcp_config.json` goes to the adapter only as far as you have said yes to it. A change to the file during a session is asked about before your next message, but the running program may have seen it already. On a resume it sends all old messages again and forgets the model: the adapter shows none of them and sets the model once more.
 
 Inside the lock there is:
 

@@ -234,6 +234,7 @@ func TestAsideKeepsItsConversation(t *testing.T) {
 func TestAntigravityNeverContinuesAnother(t *testing.T) {
 	b := live{window(t, 200, 50, 1)}
 	b.env = nil
+	ownCLIOnly(b.App)
 	starts, _ := b.lister("agy")
 	b.openTool("Antigravity", "In this tile, instead of Claude Code")
 	b.started(1, starts)
@@ -292,6 +293,7 @@ func TestNeverTheConversationOfAnother(t *testing.T) {
 	for _, tool := range []struct{ key, command string }{{"opencode", "opencode"}, {"antigravity", "agy"}} {
 		b := window(t, 200, 50, 1)
 		b.cfg.Worktrees = false
+		ownCLIOnly(b.App)
 		starts, talks := b.lister(tool.command)
 		b.said(talks, "ses_2", "ses_1")
 
@@ -564,4 +566,11 @@ func TestClosingWaitsForNoAnswer(t *testing.T) {
 	<-asked
 	b.Close()
 	<-over
+}
+
+// ownCLIOnly has Antigravity's tiles show its own CLI.
+func ownCLIOnly(a *App) {
+	tool := a.cfg.Tools["antigravity"]
+	tool.View = "cli"
+	a.cfg.Tools["antigravity"] = tool
 }

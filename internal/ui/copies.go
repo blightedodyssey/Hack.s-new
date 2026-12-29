@@ -329,6 +329,8 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 	for _, p := range none {
 		again := p.why != "" // it was held before, and then the person pressed Enter
 		switch {
+		case p.needsCopy():
+			a.hold(p, strings.TrimSpace(cmp.Or(m.about[p], why)+" "+p.onlyCopy()), false)
 		case m.stays[p] && !taken:
 			taken = true
 			cmds = append(cmds, a.startHere(p))
@@ -363,7 +365,16 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 // copy its tool would not find the conversation again.
 func (p *pane) belongsHere() bool {
 	t := p.saved()
-	return t.Tree == nil && (t.Used || t.ID != "") && !p.lost
+	return t.Tree == nil && (t.Used || t.ID != "") && !p.lost && !p.needsCopy()
+}
+
+// needsCopy reports whether a tile may only start in a copy of its own, also
+// with copies switched off.
+func (p *pane) needsCopy() bool { return p.Locked && !p.cli }
+
+// onlyCopy says why.
+func (p *pane) onlyCopy() string {
+	return p.Name + " writes files without asking, so it only starts in a copy of its own."
 }
 
 // hadCopy reports whether an agent has a copy, or had one that is not used now.

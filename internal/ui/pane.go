@@ -231,6 +231,10 @@ func (a *App) startNow(p *pane) tea.Cmd {
 		p.state = missing
 		return nil
 	}
+	if p.needsCopy() && p.tree == nil {
+		a.hold(p, p.onlyCopy(), false)
+		return nil
+	}
 	if !a.mayStart(p) {
 		return nil
 	}
@@ -246,6 +250,11 @@ func (a *App) startNow(p *pane) tea.Cmd {
 	o := provider.Options{
 		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
 		Servers: shared, Limited: a.trust.Limited, Projects: a.cfg.Projects,
+	}
+	if p.Locked {
+		// The lock is around the whole copy, also when a folder inside the
+		// project was opened.
+		o.Dir, o.Copy, o.Agreed = p.tree.Path, *p.tree, a.agreedMCP(p)
 	}
 	gen, begin, c := p.gen, p.Start, &coming{}
 	p.coming = c

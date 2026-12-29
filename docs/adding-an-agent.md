@@ -32,6 +32,8 @@ It is now in the list on `Ctrl+]` `p`, a tile, a command (`borderline <key>`), a
 
 ## With a built-in view
 
+A tool that writes files without asking is `Locked`: its view only starts in a copy of its own, inside a lock, and has no auto mode. Antigravity is one.
+
 Read the provider's terms first. If driving the tool from another program is a risk for the account, stop here.
 
 Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name the options that say each mode to its own CLI. Then write an adapter in `internal/provider/<name>` with a type that is a `provider.Session`, set `Start`, and add the package to the list in `docs/architecture.md`.

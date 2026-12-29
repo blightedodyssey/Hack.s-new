@@ -25,8 +25,9 @@ view = "built-in"
 mode = "ask"
 
 [tools.antigravity]
-command = "agy"         # this one only has its own CLI, so it has no view and no model. opencode, pi and hermes too
-mode = "ask"            # it is told to ask first. "own": it goes by its own settings
+command = "agy"
+view = "built-in"       # or "cli", its own CLI
+mode = "ask"            # no auto mode. "own": its own CLI goes by its own settings
 
 [keys]
 zoom = "f"              # any name from the table in docs/settings.md
@@ -65,7 +66,8 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 | Tool | When it asks you |
 |---|---|
 | Claude Code, Codex | As the mode says, see above |
-| Antigravity | It is told to ask before it changes a file or runs a command. By itself it begins in an automatic mode that asks less, also outside of its copy. So Border-line starts it with `--settings '{"agentMode":""}'`, which comes before its own settings. That needs version 1.6 or newer. **Nobody has tried yet whether it then really asks**, so look at its first change. What you told it to always allow, it still does without a question. With `mode = "own"` it goes by its own settings alone, and its tile says so |
+| Antigravity, built-in view | Before commands and tools. You can allow one once, or deny it. **It writes files without asking.** So it only starts in a copy of its own, also with `worktrees = false` or when you open it alone by its name, and only [inside a lock](architecture.md#antigravity-as-a-helper). It starts at the top of the copy, also when you opened a folder inside the project. What it changes comes into your folder only with `Ctrl+]` `k`. There is no auto mode. The servers in `.agents/mcp_config.json` start by themselves, so you are asked about that file first |
+| Antigravity, its own CLI | It is told to ask before it changes a file or runs a command. By itself it begins in an automatic mode that asks less, also outside of its copy. So Border-line starts it with `--settings '{"agentMode":""}'`, which comes before its own settings. That needs version 1.6 or newer. **Nobody has tried yet whether it then really asks**, so look at its first change. What you told it to always allow, it still does without a question. With `mode = "own"` it goes by its own settings alone, and its tile says so |
 | OpenCode | Before it changes a file, runs a command or loads a web page. By itself it would not, so Border-line tells it at every start. Agents that you have set up in OpenCode yourself keep their own rules |
 | Pi | **Never.** It changes files and runs commands right away. Its tile says so all the time |
 | Hermes | **Only before commands that it finds dangerous.** It changes files right away. Its tile says so all the time |
@@ -78,7 +80,8 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 - When a tool takes the place of another, that one is put aside. If nothing was said in it, it is closed.
 - A new window opens with the tools of the last window in which you opened or closed one. That counts before `tiles` in the settings. `borderline pi` opens only that one.
 - Without copies, tiles with the same tool work in the same folder, and Antigravity, OpenCode, Hermes and Codex's own CLI only go on with the last conversation of a folder. Before a second one starts there, Border-line asks OpenCode or Hermes which conversation the first one is in, and remembers it. When it can't tell which conversation was whose, the tile begins a new one and says so. It never opens the one of another tile, also not when that one is closed for good.
-- Antigravity's own way to go on with a conversation also looks in the folders above. If you have used it in one of them since, such as your home folder, it can open that conversation instead. So look at what it shows before you write.
+- Antigravity's own CLI goes on with a conversation in a way that also looks in the folders above. If you have used it in one of them since, such as your home folder, it can open that conversation instead. So look at what it shows before you write.
+- Antigravity's built-in view and its own CLI do not share conversations. `Ctrl+]` `p` offers the own CLI as a choice of its own, and `Ctrl+]` `v` changes a tile between the two.
 
 ## Colors
 
@@ -237,7 +240,7 @@ With `XDG_CONFIG_HOME` or `XDG_DATA_HOME` set, Border-line's own files are there
 | `~/.local/share/borderline/to-read` | A long skill, while Border-line asks you about it |
 | `~/.local/share/borderline/servers` | Where the shared MCP servers run. What is in it, they put there |
 | `~/.local/share/borderline/antigravity-servers.json` | What Border-line put into Antigravity's settings |
-| `~/.local/share/borderline/antigravity-helper` | What the Antigravity helper remembers, one folder for each copy. `borderline clean` leaves it. The window does not start this helper yet |
+| `~/.local/share/borderline/antigravity-helper` | What Antigravity remembers of each copy in its built-in view. `borderline clean` leaves it |
 | `~/.local/share/borderline/sessions` | Saved sessions, readable only by you. They hold the last 400 entries of each tile. To forget one, run `borderline clean` for its copies, and then delete its file. `borderline sessions` shows its name. If Border-line can't read a file, `borderline clean` leaves its copies alone until you delete the file. The official tools keep their own records of the same conversations |
 | `~/.local/share/borderline/worktrees` | The agents' copies of your projects |
 | `~/.local/share/borderline/sessions/ID.lock` | How Border-line notices that a window has the session open. The file stays when the window closes, so finding it says nothing. Don't delete it while Border-line runs. `borderline sessions` shows what is open |

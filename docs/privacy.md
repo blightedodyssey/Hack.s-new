@@ -11,7 +11,7 @@ In short:
 | What | Who gets it |
 |---|---|
 | What you write to an agent, and what it reads, runs and answers | The maker of its tool: Anthropic for Claude Code, OpenAI for Codex, Google for Antigravity. If your shell or the settings of the tool name another address, such as `ANTHROPIC_BASE_URL`, it goes there instead. You use each with your own account, under its terms |
-| A message to all | The makers of Claude Code and Codex, and Google if you paste it into Antigravity |
+| A message to all | The makers of the agents that get it: Claude Code, Codex, and Google for Antigravity's built-in view. For its own CLI, Google if you paste it there |
 | Work that you hand to another agent, with what you had asked for and the last answer | The maker of that agent too |
 | What an agent sends to an MCP server | That server, and whoever runs it |
 
@@ -35,7 +35,7 @@ Border-line's files are in `~/.config/borderline` and `~/.local/share/borderline
 | `~/.config/borderline/mcp.json` | The shared MCP servers, and the folders of the projects where each is on. A key that you share with `--pass` or `--bearer` is only named. Everything else is stored as you typed it. Border-line refuses what looks like a key there, but can't recognize every one |
 | `~/.config/borderline/config.toml` | Your settings, if you made the file, such as the folders with your projects |
 | `~/.local/share/borderline/antigravity-servers.json` | The servers that Border-line put into Antigravity's list |
-| `~/.local/share/borderline/antigravity-helper` | What the Antigravity helper remembers of each copy, conversations included. The window does not start this helper yet |
+| `~/.local/share/borderline/antigravity-helper` | What Antigravity remembers of each copy in its built-in view, conversations included |
 | `~/.local/share/borderline/servers` | What the MCP servers put there |
 | `~/.agents/skills` | The skills that all agents share. The folder is not only for Border-line |
 | `~/.local/share/borderline/removed-skills` | Skills you removed or replaced |

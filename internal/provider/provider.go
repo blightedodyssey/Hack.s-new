@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/mcp"
+	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
 // Mode is how much the agent may do without asking.
@@ -271,6 +272,11 @@ type Options struct {
 	// Projects are the folders where the person keeps projects. A tool that is
 	// told what it may read by itself can read them.
 	Projects []string
+	// Copy is the copy of the project that Dir is, and Agreed the project's
+	// .agents/mcp_config.json in it that the person said yes to. Only a tool
+	// that writes without asking reads them.
+	Copy   worktree.Tree
+	Agreed []byte
 }
 
 // outer describes the terminal Border-line itself runs in. A tile is another

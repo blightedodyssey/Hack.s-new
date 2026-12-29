@@ -59,7 +59,7 @@ These stand in the list of tools, and at the bottom of a tile for as long as it 
 
 **`is told to ask first`**
 
-- *Means:* Antigravity. Border-line starts it with the setting that makes it ask. Nobody has tried yet whether it then always does.
+- *Means:* Antigravity's own CLI. Border-line starts it with the setting that makes it ask. Nobody has tried yet whether it then always does.
 - *Do:* Look closely at its first change.
 
 **`asks only if its own settings say so`**

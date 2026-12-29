@@ -270,7 +270,7 @@ func (a *App) begin() tea.Cmd {
 		return nil
 	}
 	one, ask := a.panes[0], false
-	if a.sess == nil && len(a.panes) == 1 && a.opt.Direct {
+	if a.sess == nil && len(a.panes) == 1 && a.opt.Direct && !one.needsCopy() {
 		// One that can change files without asking needs a yes to the folder itself.
 		ask = one.Unasked && a.cfg.Worktrees
 		one.direct = !ask
@@ -302,7 +302,20 @@ func (a *App) begin() tea.Cmd {
 	} else if copies {
 		cmds = append(cmds, a.planCopies(slices.Clone(a.panes)...))
 	} else {
-		cmds = append(cmds, a.startHere(a.panes...))
+		var own, here []*pane
+		for _, p := range a.panes {
+			if p.needsCopy() {
+				own = append(own, p)
+			} else {
+				here = append(here, p)
+			}
+		}
+		if len(here) > 0 {
+			cmds = append(cmds, a.startHere(here...))
+		}
+		if len(own) > 0 {
+			cmds = append(cmds, a.planCopies(own...))
+		}
 	}
 	return tea.Batch(cmds...)
 }

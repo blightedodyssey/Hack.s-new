@@ -76,6 +76,21 @@ func (a *App) newFiles(dir string) func() ([]toolfiles.File, error) {
 	}
 }
 
+// agreedMCP is the project's list of MCP servers in a tile's copy, if the
+// person said yes to it as it is now.
+func (a *App) agreedMCP(p *pane) []byte {
+	file := filepath.Join(p.tree.Path, ".agents", "mcp_config.json")
+	content, err := os.ReadFile(file)
+	if err != nil {
+		return nil
+	}
+	name, err := filepath.Rel(p.dir, file)
+	if err != nil || !a.agreed(a.trust, p.dir, toolfiles.File{Name: filepath.ToSlash(name), Hash: toolfiles.Hash(content)}) {
+		return nil
+	}
+	return content
+}
+
 // allOf is all that such an error says, and the same in each copy.
 func allOf(dir string, err error) string {
 	if u, ok := errors.AsType[toolfiles.Unread](err); ok {
