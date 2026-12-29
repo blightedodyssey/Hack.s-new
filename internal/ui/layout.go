@@ -108,8 +108,9 @@ func split(total, least int, share []float64) []int {
 	return out
 }
 
-// introH is the height of the mascot, greeting and divider in a tile.
-const introH = theme.MascotH + 1
+// introH is the height of the mascot, greeting and divider in a tile, with a row
+// between the name and the mascot.
+const introH = theme.MascotH + 2
 
 // inside returns the parts of a tile: the row for its name, the space for the
 // mascot (empty when the tile is short), the content and the last row.
@@ -121,7 +122,7 @@ func inside(box canvas.Rect, cli bool) (title, intro, body, foot canvas.Rect) {
 	title = canvas.Rect{X: in.X + 1, Y: in.Y, W: in.W - 2, H: 1}
 	foot = canvas.Rect{X: in.X + 1, Y: in.Y + in.H - 1, W: in.W - 2, H: 1}
 	body = canvas.Rect{X: in.X, Y: in.Y + 1, W: in.W, H: in.H - 2}
-	if in.H >= 26 && in.W >= 34 {
+	if in.H >= 27 && in.W >= 34 {
 		intro = canvas.Rect{X: in.X + 1, Y: body.Y, W: in.W - 2, H: introH}
 		body.Y += introH
 		body.H -= introH
