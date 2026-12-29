@@ -76,7 +76,7 @@ func TestCopiesAreSaid(t *testing.T) {
 	s.say("hello")
 	s.wait("You said: hello")
 	end := time.Now().Add(soon)
-	for x := s.Text(); !strings.Contains(x, "1 file not in your folder yet") || !strings.Contains(x, "is told to ask first · 1 file to keep"); x = s.Text() {
+	for x := s.Text(); !strings.Contains(x, "1 file not in your folder yet") || !strings.Contains(x, "is told to ask first · 1 file in its copy"); x = s.Text() {
 		if time.Now().After(end) {
 			t.Fatalf("the file of the CLI tile is not counted:\n%s", s.Text())
 		}
@@ -200,7 +200,7 @@ func TestKeepConflict(t *testing.T) {
 	s.leader("k")
 	s.wait("Put 1 file there")
 	s.answer("2")
-	s.wait("Nothing was written, because notes.txt changed in your folder too")
+	s.wait("Nothing was written, because notes.txt also changed in your folder")
 	s.wait("Two ways to go on", "still in its copy", "~/.local/share/borderline/worktrees/my-app-")
 	w.is("notes.txt", mine)
 	if got := w.git(w.app, "status", "--porcelain"); got != " M notes.txt\n" {
@@ -700,7 +700,7 @@ func TestInterruptedClosing(t *testing.T) {
 	s.wait("I am stuck now.")
 	s.leader("q")
 	s.wait("Stop and quit")
-	s.Press("2", "enter")
+	s.answer("2")
 	s.wait("Saving and tidying up")
 	_ = s.cmd.Process.Signal(syscall.SIGINT)
 	_ = s.cmd.Process.Signal(syscall.SIGHUP)

@@ -407,10 +407,21 @@ In each message, `…` stands for a name, a number or a reason that changes.
 Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read what stands under the question: that is what would happen. If you can't tell what it does, say no and ask the agent.
 
 **`Run this command?`**\
-**`this same command`**
+**`this same command`**\
+**`this command, as a pattern`**
 
-- *Means:* The agent wants to run this command on your computer.
+- *Means:* The agent wants to run this command on your computer. With `this command, as a pattern`, the command holds `*`, so allowing it for the session can also match other commands that fit the same pattern.
 - *Do:* Say yes only if you know what the command does. A no costs nothing: the agent then asks what you would like instead.
+
+**`Outside this agent's folder`**\
+**`Check the file path`**\
+**`Also allows changes anywhere in …`**\
+**`Allows access outside the sandbox`**\
+**`Can change any file`**\
+**`May leave the sandbox`**
+
+- *Means:* The warning above the details comes from Border-line. A path can lead elsewhere, or a yes can allow more than the named file or the usual sandbox.
+- *Do:* Read the path and the full explanation. Press n and Enter if the tool should stay within its usual limits.
 
 **`If you say yes, Codex may run this without its sandbox. It can then use the network, change any file and read your keys and sign-ins.`**
 
@@ -455,9 +466,10 @@ Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read w
 
 **`Make this edit?`**\
 **`Make these edits?`**\
+**`Edit … of …`**\
 **`edits to these files`**
 
-- *Means:* The agent wants to change a file. Green lines come in, red lines go out.
+- *Means:* The agent wants to change a file. Green lines come in, red lines go out. Each numbered edit has its own options. A change marked `replace_all: true` affects every match.
 - *Do:* Read the change. In a copy it does not touch your folder yet.
 
 **`Write this file?`**

@@ -95,6 +95,21 @@ func (p *pane) tag() string {
 // everyone is all tiles, also those that were put aside.
 func (a *App) everyone() []*pane { return slices.Concat(a.panes, a.aside) }
 
+// asideNote says for as long as it is so that tiles are put aside, or "". One
+// that is being closed for good doesn't count.
+func (a *App) asideNote() string {
+	n := 0
+	for _, p := range a.aside {
+		if !p.moving {
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return strconv.Itoa(n) + " put aside · " + a.leaderName() + " " + a.keyFor("tool")
+}
+
 // insert puts a tile between the others.
 func (a *App) insert(p *pane, at int, share float64) {
 	a.panes = slices.Insert(a.panes, at, p)
@@ -164,7 +179,8 @@ func (a *App) pickTool() tea.Cmd {
 	var not []choice
 	for _, ag := range agents.Every() {
 		ag, _ = a.knows(ag.Key)
-		c := choice{label: ag.Name, about: asksWhat(a.set(ag)), value: ag.Key}
+		set := a.set(ag)
+		c := choice{label: ag.Name, about: asksWhat(set), value: ag.Key, warn: set.Unasked}
 		if _, err := exec.LookPath(config.Expand(a.cfg.Tools[ag.Key].Command)); err != nil {
 			not = append(not, choice{label: ag.Name + ", not installed", about: ag.Missing})
 			continue
@@ -200,7 +216,7 @@ func (a *App) asideAbout(p *pane) string {
 		}
 	}
 	if p.files > 0 {
-		about += ". " + plural(p.files, "file") + " to keep"
+		about += ". " + plural(p.files, "file") + " not in your folder yet"
 	}
 	return about
 }
@@ -403,6 +419,9 @@ func (a *App) onClosing(m closingMsg) tea.Cmd {
 	yes := "Close it for good"
 	gone := m.loss
 	gone.Files = m.missing
+	if n := len(gone.Files); n > 0 {
+		body = append(body, p.Name+" has "+plural(n, "file")+" not in your folder yet.")
+	}
 	if gone.Any() {
 		body = append(body, "Closing it for good deletes this: "+textsafe.Line(gone.Error())+".")
 		body = append(body, a.howToKeep(gone, m.tree.Path)...)
@@ -420,7 +439,7 @@ func (a *App) onClosing(m closingMsg) tea.Cmd {
 		body: a.para(body...),
 		items: []choice{
 			{label: "Leave it open"},
-			{label: "Put it aside", about: "It stops and keeps its conversation and files. " + a.leaderName() + " " + a.keyFor("tool") + " brings it back.", value: "aside"},
+			{label: "Put it aside", about: "It stops. Its conversation and files stay as they are. " + a.leaderName() + " " + a.keyFor("tool") + " brings it back.", value: "aside"},
 			{label: yes, about: "Its conversation stays in " + p.Name + "'s own history.", value: "close"},
 		},
 		pick: func(c choice) tea.Cmd {
@@ -471,6 +490,7 @@ func (a *App) closeFor(p *pane, loss worktree.Loss, now *pane) tea.Cmd {
 	}
 	t := *at
 	p.moving = true
+	p.closing = true
 	return tea.Sequence(stop, a.errands.do(func() tea.Msg { return closedMsg{p, t.Remove(loss)} }))
 }
 
@@ -492,6 +512,7 @@ func (a *App) noUndo() string {
 
 func (a *App) onClosed(m closedMsg) {
 	m.p.moving = false
+	m.p.closing = false
 	if m.err == nil {
 		a.forget(m.p)
 	} else {

@@ -340,8 +340,28 @@ func (s screen) settled() {
 func (s screen) quit() string {
 	s.w.t.Helper()
 	s.settled()
-	s.leader("q")
+	s.quitting("ctrl+]")
 	return s.ended()
+}
+
+// quitting presses quit, with a yes to the box about files that are not in the folder.
+// A box about something that would be cut off stays unanswered.
+func (s screen) quitting(leader string) {
+	s.w.t.Helper()
+	s.Press(leader, "q")
+	until(s.w.t, "the end or a question", func() bool {
+		if s.T.Exited() {
+			return true
+		}
+		text := s.Text()
+		if strings.Contains(text, "Saving and tidying up") {
+			return true
+		}
+		return strings.Contains(text, "Quit now?") && !strings.Contains(text, "Looking at the copies")
+	})
+	if text := s.Text(); !s.T.Exited() && strings.Contains(text, "not in your folder yet") && strings.Contains(text, "2 Quit") {
+		s.answer("2")
+	}
 }
 
 func (s screen) quitAfterKeep() string {
@@ -608,7 +628,7 @@ func TestQuitDuringARestart(t *testing.T) {
 		s.wait("I am stuck now.")
 		s.leader(keys...)
 		time.Sleep(time.Duration(i) * 50 * time.Millisecond)
-		s.leader("q")
+		s.quitting("ctrl+]")
 		s.ended()
 		if left := w.left(); len(left) != 0 {
 			t.Errorf("%v: %d processes are left", keys, len(left))
@@ -628,7 +648,7 @@ func TestStuckToolsAreEnded(t *testing.T) {
 	s.Press("esc")
 	s.leader("q")
 	s.wait("Claude Code is still working.", "Codex is still working.", "Stop and quit")
-	s.Press("2", "enter")
+	s.answer("2")
 	s.ended()
 	w.noneLeft()
 }
@@ -1073,7 +1093,7 @@ func TestSettings(t *testing.T) {
 	s := w.open(200, 50)
 	s.wait("Codex ›", "Claude Code (stand-in)", "Each agent has its own copy", "Ctrl+G then", "f zoom tile")
 	s.never("Antigravity")
-	s.Press("ctrl+g", "q")
+	s.quitting("ctrl+g")
 	s.ended()
 }
 

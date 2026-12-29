@@ -305,6 +305,7 @@ func (a *App) settle(m tea.Msg) []string {
 		m.p.tree = &m.at.tree
 	case closedMsg:
 		m.p.moving = false
+		m.p.closing = false
 		if m.err == nil {
 			a.forget(m.p)
 		} else {

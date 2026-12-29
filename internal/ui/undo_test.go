@@ -465,7 +465,7 @@ func TestWhatWentWrongIsOnTheScreen(t *testing.T) {
 	}
 	b.put(p.tree.Path, "new", "theirs\n")
 	b.yes("k")
-	b.shows("because new changed in your folder too, in the same place.", "Two ways to go on.")
+	b.shows("because new also changed in your folder, in the same place.", "Two ways to go on.")
 	b.keys("esc")
 
 	// A question that is open stays open.
@@ -551,7 +551,7 @@ func TestClosingSaysWhatDidNotWork(t *testing.T) {
 	}{
 		{"x", "mine\n", "Taking Claude Code's last changes out of your folder failed. Nothing was written, because new changed in your folder since then, in the same place.", false},
 		{"x", "x\n", "Took Claude Code's last changes back out of ", true},
-		{"k", "mine\n", "Putting Claude Code's changes into your folder failed. Nothing was written, because new changed in your folder too, in the same place. ", true},
+		{"k", "mine\n", "Putting Claude Code's changes into your folder failed. Nothing was written, because new also changed in your folder, in the same place. ", true},
 		{"k", "x\n", "Put 1 file into ", false},
 	} {
 		b := copies(t, 120, 40, 1)

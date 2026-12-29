@@ -412,15 +412,18 @@ func TestQuitWarnsBeforeUndoLost(t *testing.T) {
 		b.shows("A question is open. Press an arrow to choose")
 	})
 
-	t.Run("no warning when unkept work keeps the copy", func(t *testing.T) {
+	t.Run("no undo warning when unkept work keeps the copy, but names unapplied files", func(t *testing.T) {
 		b := copies(t, 200, 50, 2).installed()
 		t.Cleanup(func() { b.Close() })
 		b.kept(0, "kept.txt")
 		b.put(b.panes[0].tree.Path, "wip.txt", "still working\n")
 
-		if !runQuit(b) || b.dialog != nil {
-			t.Fatalf("Ctrl+] q warned even though unkept work keeps the copy and undo:\n%s", b.screen())
+		if runQuit(b) || b.dialog == nil {
+			t.Fatalf("Ctrl+] q did not warn about unapplied file wip.txt:\n%s", b.screen())
 		}
+		b.shows("Quit now?", "Claude Code has 1 file not in your folder yet.", "2 Quit", "stay where they are")
+		b.hides("What you kept from Claude Code stays in your folder")
+		b.hides("Stop and quit")
 	})
 
 	t.Run("small window warns without git and second Ctrl+C quits", func(t *testing.T) {
@@ -686,5 +689,83 @@ func TestSmallWindowQuitWarning(t *testing.T) {
 		if _, ok := cmd().(tea.QuitMsg); !ok {
 			t.Fatalf("Ctrl+C after warning returned %T, want tea.QuitMsg", cmd())
 		}
+	})
+}
+
+// One quit box combines unapplied files and undo warnings, checks live git
+// instead of stale counts, and skips tiles being closed for good.
+func TestQuitUnifiedBoxForUnappliedFilesAndUndo(t *testing.T) {
+	runQuit := func(b *bench) (quit bool) {
+		b.keys("ctrl+]")
+		cmd := b.update(press("q"))
+		var step func(tea.Cmd)
+		step = func(c tea.Cmd) {
+			if c == nil {
+				return
+			}
+			msg := c()
+			switch m := msg.(type) {
+			case nil:
+			case tea.QuitMsg:
+				quit = true
+			case tea.BatchMsg:
+				for _, sub := range m {
+					step(sub)
+				}
+			default:
+				step(b.update(m))
+			}
+		}
+		step(cmd)
+		return quit
+	}
+
+	t.Run("one box shows both undo and unapplied files from live git", func(t *testing.T) {
+		b := copies(t, 200, 50, 2).installed()
+		t.Cleanup(func() { b.Close() })
+		b.kept(0, "kept.txt")
+		// Write directly into Codex's copy without running count() so p.files is still 0.
+		b.put(b.panes[1].tree.Path, "fresh.txt", "just written\n")
+		if b.panes[1].files != 0 {
+			t.Fatalf("precondition failed: codex.files = %d", b.panes[1].files)
+		}
+
+		if runQuit(b) || b.dialog == nil {
+			t.Fatalf("Ctrl+] q quit without showing unified box")
+		}
+		b.shows(
+			"Quit now?",
+			"Codex has 1 file not in your folder yet.",
+			"What you kept from Claude Code stays in your folder",
+			"2 Quit",
+			"Conversations and changes so far stay where they are",
+		)
+		b.hides("Stop and quit")
+		b.hides("are kept")
+
+		// Small window Ctrl+C also reports both.
+		b.keys("esc")
+		b.do(tea.WindowSizeMsg{Width: 31, Height: 13})
+		b.keys("ctrl+c")
+		if !strings.Contains(b.flashText, "Codex has 1 file not in your folder yet.") || !strings.Contains(b.flashText, "What you kept stays in your folder") {
+			t.Fatalf("small window flash missed unified warnings: %q", b.flashText)
+		}
+	})
+
+	t.Run("tile being closed for good is not named in quit box", func(t *testing.T) {
+		b := copies(t, 200, 50, 2).installed()
+		t.Cleanup(func() { b.Close() })
+		b.put(b.panes[1].tree.Path, "gone.txt", "x\n")
+		b.panes[1].files = 1
+		// Start closing Codex for good without letting its remove errand finish yet.
+		closeCmd := b.closeFor(b.panes[1], b.panes[1].tree.Loss(), b.panes[0])
+		if !b.aside[0].closing {
+			t.Fatal("expected closing tile to be marked closing")
+		}
+
+		if !runQuit(b) || b.dialog != nil {
+			t.Fatalf("Ctrl+] q warned about a tile already being closed for good:\n%s", b.screen())
+		}
+		b.run(closeCmd)
 	})
 }

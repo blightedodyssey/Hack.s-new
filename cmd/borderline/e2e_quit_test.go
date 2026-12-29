@@ -53,7 +53,10 @@ func TestQuitWarnsBeforeUndoLost(t *testing.T) {
 		s.wait("I wrote wip.txt")
 		s.settled()
 		s.leader("q")
-		if out := s.ended(); strings.Contains(out, "Quit now?") || !strings.Contains(out, "Open this again with: borderline resume") {
+		s.wait("Quit now?", "Claude Code has 1 file not in your folder yet.", "Quit")
+		s.never("after you quit.")
+		s.answer("2")
+		if out := s.ended(); !strings.Contains(out, "Open this again with: borderline resume") {
 			t.Errorf("the last screen is:\n%s", out)
 		}
 		w.noneLeft()

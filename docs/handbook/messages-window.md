@@ -277,7 +277,7 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 **`Agents read the files here, and a project's own settings can make them run programs. Only say yes to projects you know.`**
 
 - *Means:* You open this folder for the first time. The box is there for every new folder, whatever is in it.
-- *Do:* Choose "Yes, I trust it" only for a project you know. The first choice closes Border-line, and nothing was started.
+- *Do:* Choose "Yes, I trust it and run its programs" only for a project you know. The first choice closes Border-line, and nothing was started.
 
 **`Start the agents anyway?`**\
 **`No, close`**\
@@ -313,13 +313,13 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 **`Quit now?`**\
 **`Stay`**\
 **`Quit`**\
-**`The conversation and what you kept stay`**\
 **`Stop and quit`**\
-**`The conversation and the changes so far are kept`**\
+**`Conversations and changes so far stay where they are`**\
+**`… has … not in your folder yet.`**\
 **`What you kept from … stays in your folder, and Ctrl+] x can't take it back out after you quit.`**
 
-- *Means:* You want to quit, and something would be cut off or stop working. The box names it. If you kept work from an agent whose copy holds nothing else, quitting removes that copy, so `Ctrl+]` `x` can't take the work back out afterwards.
-- *Do:* "Stay" goes back. "Quit" or "Stop and quit" ends it. The conversation and what you kept stay.
+- *Means:* You want to quit, and something would be cut off, an agent has files that are not in your folder yet, or quitting would remove a copy that `Ctrl+]` `x` still needs. The box names it.
+- *Do:* "Stay" goes back. "Stop and quit", or "Quit" when nothing runs, ends it. Conversations and changes so far stay where they are. Files that are not in your folder yet stay in the agent's copy: to put them there first, choose "Stay" and press `Ctrl+]` `k` in that agent's tile. If you kept work from a copy that holds nothing else, quitting removes that copy, so `Ctrl+]` `x` can't take the work back out afterwards.
 
 **`Looking at …'s copy…`**\
 **`Looking at the copies…`**
@@ -345,6 +345,11 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 - *Means:* This is what auto means for this agent.
 - *Do:* Choose `Keep asking me` if you are not sure. [Let an agent work without asking](2-answering-questions.md#let-an-agent-work-without-asking) says more.
+
+**`PgDn … more`**
+
+- *Means:* The list of keys goes on below.
+- *Do:* Press PgDn to see the rest.
 
 **`PgDn … more, then choose`**
 
@@ -423,10 +428,13 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 **`Not ready yet.`**\
 **`One moment`**\
-**`Enter does what the tile says.`**
+**`Enter signs in to …`**\
+**`Enter looks for … again`**\
+**`Enter starts … again`**\
+**`Enter tries again and asks first`**
 
-- *Means:* The tile can't take a message now. What it waits for stands in the tile.
-- *Do:* Read the tile and press Enter, or wait.
+- *Means:* The tile can't take a message now. This is what Enter does instead, and the tile says why.
+- *Do:* Read the tile, then press Enter.
 
 ## The words at the top of a tile
 
@@ -454,8 +462,8 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 **`had an error`**
 
-- *Means:* The tool's own CLI reports that its last turn ended with an error.
-- *Do:* Read its screen in the tile.
+- *Means:* The last turn ended with an error, or the tool's own CLI reports that it did.
+- *Do:* Read the red line or the screen in the tile. A new message clears these words.
 
 **`its own CLI`**
 
@@ -492,7 +500,7 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 - *Do:* Wait a few seconds, then press `Ctrl+]` `r`. The conversation stays.
 
 **`… not in your folder yet · Ctrl+] k`**\
-**`… to keep`**
+**`… in its copy`**
 
 - *Means:* The agent changed files in its copy. Your own folder does not have these changes.
 - *Do:* Press `Ctrl+]` `k` in the tile to look at them and to put them into your folder.
@@ -636,6 +644,12 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 **`A number from above, or your own words`**\
 **`Type your answer here`**\
+**`PgDn to read the rest, or n and Enter to say no`**\
+**`n and Enter to say no`**
+
+- *Means:* A yes is unavailable. You may need to read more, or the tool may have left out details.
+- *Do:* Press PgDn if offered, or type n and press Enter.
+
 **`y or n and Enter, or a message for later`**
 
 - *Means:* This stands in the empty prompt while a question is open.

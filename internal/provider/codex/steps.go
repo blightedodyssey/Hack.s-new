@@ -59,7 +59,7 @@ type item struct {
 
 // step is a step that is running: the turn it began in, and what an approval
 // needs to know about it.
-type step struct{ turn, command, files, diff, server, tool string }
+type step struct{ turn, command, files, diff, warning, server, tool string }
 
 // turnError says why a turn failed or why Codex tries again.
 type turnError struct {
@@ -304,7 +304,7 @@ func (s *Session) remember(it item, turn string) {
 	st := step{turn: turn, command: it.Command, server: it.Server, tool: it.Tool}
 	switch {
 	case it.Type == "fileChange" && len(it.Changes) > 0:
-		st.files, st.diff = changes(s.o.Dir, it.Changes, true)
+		st.files, st.diff, st.warning = changes(s.o.Dir, it.Changes, true)
 	case it.Type != "commandExecution" && it.Type != "mcpToolCall":
 		return
 	}
@@ -312,7 +312,7 @@ func (s *Session) remember(it item, turn string) {
 	s.steps[it.ID] = st
 	var old []string
 	for id, p := range s.pending {
-		if p.method == editAsk && p.itemID == it.ID && (p.about.files != st.files || p.about.diff != st.diff) {
+		if p.method == editAsk && p.itemID == it.ID && (p.about.files != st.files || p.about.diff != st.diff || p.about.warning != st.warning) {
 			old = append(old, id)
 		}
 	}
@@ -357,7 +357,7 @@ func (s *Session) completed(it item, turn string, nested bool) {
 		}
 		s.p.Emit(provider.ToolDone{ID: it.ID, OK: ok, Output: out})
 	case "fileChange":
-		_, diff := changes(s.o.Dir, it.Changes, false)
+		_, diff, _ := changes(s.o.Dir, it.Changes, false)
 		out := ""
 		if it.Status == "declined" {
 			out = "Not changed."
@@ -388,7 +388,7 @@ func describe(dir string, it item) (title, diff string) {
 	case "commandExecution":
 		return "Run " + plainCommand(it.Command), ""
 	case "fileChange":
-		files, diff := changes(dir, it.Changes, false)
+		files, diff, _ := changes(dir, it.Changes, false)
 		return "Edit " + strings.ReplaceAll(files, "\n", ", "), diff
 	case "mcpToolCall":
 		args := string(it.Arguments)
@@ -432,10 +432,10 @@ func plainCommand(c string) string {
 // looks: a file can hold text that looks like a diff. ahead is true while
 // nothing has happened yet. Then it also says which files are outside the
 // agent's folder and which ones would be replaced.
-func changes(dir string, cs []fileChange, ahead bool) (files, diff string) {
+func changes(dir string, cs []fileChange, ahead bool) (files, diff, warning string) {
 	var fs, ds []string
 	for _, c := range cs {
-		name, remark := provider.Place(dir, c.Path)
+		name, remark, risk := provider.CheckPath(dir, c.Path)
 		fresh := "" // a file that should not exist yet
 		switch {
 		case c.Kind.Type == "delete":
@@ -445,7 +445,8 @@ func changes(dir string, cs []fileChange, ahead bool) (files, diff string) {
 		case c.Kind.Type == "add":
 			name, fresh = name+" (new)", c.Path
 		case c.Kind.Move != "":
-			to, r := provider.Place(dir, c.Kind.Move)
+			to, r, moveRisk := provider.CheckPath(dir, c.Kind.Move)
+			risk = cmp.Or(risk, moveRisk)
 			name, fresh = name+" → "+to, c.Kind.Move
 			remark = cmp.Or(remark, r)
 		case c.Diff == "":
@@ -453,6 +454,7 @@ func changes(dir string, cs []fileChange, ahead bool) (files, diff string) {
 		}
 		fs = append(fs, name)
 		if ahead && remark != "" {
+			warning = cmp.Or(warning, risk)
 			fs = append(fs, remark)
 		}
 		if len(cs) > 1 {
@@ -467,7 +469,7 @@ func changes(dir string, cs []fileChange, ahead bool) (files, diff string) {
 		}
 		ds = append(ds, diffLines(c)...)
 	}
-	return strings.Join(fs, "\n"), strings.Join(ds, "\n")
+	return strings.Join(fs, "\n"), strings.Join(ds, "\n"), warning
 }
 
 // diffLines is one change as lines of a diff. For a new or deleted file Codex

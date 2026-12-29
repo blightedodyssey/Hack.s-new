@@ -289,9 +289,10 @@ func (b *bench) quit() error {
 		if time.Since(from) > 10*time.Minute {
 			return fmt.Errorf("it does not end:\n%s", b.s.Text())
 		}
-		// Border-line asks when an agent still works.
-		if strings.Contains(b.s.Text(), "Stop and quit") {
-			if err := b.pick("Stop and quit"); err != nil {
+		// Border-line asks when an agent still works, or has files that are
+		// not in the folder.
+		if text := b.s.Text(); strings.Contains(text, "Quit now?") && !strings.Contains(text, "Looking at the copies") {
+			if err := b.pick("Quit now?"); err != nil {
 				return err
 			}
 			from = time.Now() // the answer is no work of Border-line

@@ -77,7 +77,7 @@ func TestCutOffKeep(t *testing.T) {
 	s.leader("k")
 	s.wait("Put Claude Code's changes into", "M notes.txt", said, command)
 	s.answer("2")
-	s.wait("Nothing was written, because notes.txt changed", "don't give Claude Code a fresh copy")
+	s.wait("Nothing was written, because notes.txt also changed", "don't give Claude Code a fresh copy")
 	s.never("Two ways to go on")
 	w.is("notes.txt", mine)
 	s.quit()
@@ -294,7 +294,7 @@ func TestFolderOfACopyIsDeleted(t *testing.T) {
 	s.leader("k")
 	s.wait("the folder of this copy is gone", branch)
 	s.Press("esc")
-	s.leader("q")
+	s.quitting("ctrl+]")
 	w.contains("quit", s.ended(), "Claude Code has 1 changed file and 1 commit", "the branch "+branch+" in ~/code/my-app")
 	w.contains("clean", w.commandIn("\n", "clean"), "the branch "+branch, "A staged.txt", "commits: 1", "Delete this work for good?")
 	s = w.run(200, 50, "resume")
@@ -322,7 +322,7 @@ func TestCopyThatCannotComeBack(t *testing.T) {
 	s.wait("waiting for you", "Its copy could not be made again")
 	s.wait("Codex", "ready")
 	branch := strings.TrimSpace(w.git(w.app, "branch", "--list", "--format=%(refname:short)", "borderline/*/claude"))
-	s.leader("q")
+	s.quitting("ctrl+]")
 	w.contains("quit", s.ended(), "Claude Code has 1 commit", "the branch "+branch)
 }
 

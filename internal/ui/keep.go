@@ -83,12 +83,20 @@ const (
 )
 
 // explain puts what went wrong with an agent's work into its tile, with how to
-// go on, and a short version into the line at the bottom. While the tile shows
-// the agent's own CLI, its text can't be seen, so there it is a box.
-func (a *App) explain(p *pane, short, why, next string) {
-	p.fail(why)
-	if next != "" {
+// go on, and a short version into the line at the bottom. When whyLast is true
+// (a file clash), the error comes last so the clashing file stays in sight in
+// short tiles; otherwise next comes last so recovery commands stay in sight.
+// While the tile shows the agent's own CLI, its text can't be seen, so there
+// it is a box.
+func (a *App) explain(p *pane, short, why, next string, whyLast bool) {
+	if whyLast && next != "" {
 		p.say(next)
+		p.fail(why)
+	} else {
+		p.fail(why)
+		if next != "" {
+			p.say(next)
+		}
 	}
 	switch {
 	case !p.cli:
@@ -354,19 +362,20 @@ func (a *App) onKept(m keptMsg) tea.Cmd {
 		return said
 	}
 	next := onlyCopy(p, m.cut)
-	if _, clash := errors.AsType[*worktree.Conflict](m.err); clash && m.cut == "" {
+	_, clash := errors.AsType[*worktree.Conflict](m.err)
+	if clash && m.cut == "" {
 		key := a.leaderName() + " "
-		next = "Two ways to go on. Hand " + p.Name + "'s work to the agent whose work you kept (" + key + a.keyFor("handoff") +
-			"), let it put both together and keep that. Or give " + p.Name + " a fresh copy of your folder (" + key + a.keyFor("fresh") + ") and ask it again."
+		next = "Two ways to go on. If another agent made that change, hand it " + p.Name + "'s work (" + key + a.keyFor("handoff") +
+			") and keep what it puts together. If you made it, merge the two by hand from the copy."
 	}
-	a.explain(p, unwritten(m.err), a.kept(m), next)
+	a.explain(p, unwritten(m.err), a.kept(m), next, clash && m.cut == "")
 	return nil
 }
 
 // kept says what came of a keep.
 func (a *App) kept(m keptMsg) string {
 	if m.err != nil {
-		return whyNot(m.err, " changed in your folder too, in the same place. "+
+		return whyNot(m.err, " also changed in your folder, in the same place. "+
 			m.p.Name+"'s version is still in its copy, "+config.Short(m.kept.Tree.Path)+".")
 	}
 	s := "Put " + plural(m.kept.Files, "file") + " into " + config.Short(m.kept.Tree.Root) + ", not committed."
@@ -408,7 +417,7 @@ func onlyCopy(p *pane, cut string) string {
 	if cut == "" {
 		return ""
 	}
-	return cut + "\nUntil then, don't give " + p.Name + " a fresh copy. Its copy may be the only one that is complete."
+	return beforeCommand(cut, "Until then, don't give "+p.Name+" a fresh copy. Its copy may be the only one that is complete.")
 }
 
 // moved says what came of a change to the person's folder. The key that takes it

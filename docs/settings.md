@@ -84,9 +84,9 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 
 On Omarchy, the whole window has the colors of your theme: the frame, the tiles, the agents' characters, and a tool's own CLI as far as it draws with the terminal's colors. When you change the theme, also with Aether, the window changes within a second.
 
-- Each agent has its own color out of the theme, and none has the one of another as long as the theme has enough of them.
-- Text that would be hard to read on the theme's background is made lighter or darker.
-- Red, yellow and green always mean wrong, careful and fine. If a theme uses other colors under those names, Border-line takes its own there. A word or a sign always says the same.
+- Each agent has its own color out of the theme, and none has the one of another as long as the theme has enough of them. A lighter and a darker shade of one color count as the same, and where the theme has no other left, two of its colors are mixed.
+- Text that would be hard to read on the theme's background is made lighter or darker. So are the colors that a tool's own CLI writes with.
+- Red, yellow and green always mean wrong, careful and fine. If a theme uses other colors under those names, or ones so weak that they would look gray once they can be read, Border-line takes its own there. A word or a sign always says the same.
 - `Ctrl+]` `c` goes back to Border-line's own colors, and to the theme again.
 
 Border-line only reads the theme, from `~/.local/state/omarchy/current/theme/colors.toml`. If that is no theme it can read, the window says so and keeps the colors it has.
@@ -159,7 +159,7 @@ A project can bring files that make a tool run something by itself: hooks, serve
 | Answer | What it means |
 |---|---|
 | No, close | Nothing starts |
-| Yes, I trust it | The agents start, and the tools go by those files |
+| Yes, I trust it and run its programs | The agents start, and the tools go by those files |
 | Yes, but don't run its programs | The agents start without those files. Claude Code then doesn't read the project's `CLAUDE.md`, its skills and its helpers, and Codex doesn't read its `AGENTS.md`. Pi doesn't read its `.pi` folder. Antigravity and OpenCode have no option for this, so they don't start in a project with files for them (`.agents`, `.agent`, `_agents`, `_agent` or `.gemini`, and `.opencode`, `opencode.json` or `tui.json`, also with `.jsonc` at the end). Hermes has none that count here: Border-line always keeps it from starting the plugins of a project |
 
 When such a file is new or has changed, Border-line asks again: when you open the folder, before a tool starts, and before an agent gets your next message. Until you say yes, your message stays in the prompt.

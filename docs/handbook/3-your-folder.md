@@ -15,7 +15,7 @@ When an agent has changed something, its tile says so:
 1 file not in your folder yet · Ctrl+] k
 ```
 
-A tile that shows a tool's own CLI, and so always Antigravity's, says `1 file to keep · Ctrl+] k` instead.
+A narrow tile, or one that shows a tool's own CLI, says `1 file in its copy · Ctrl+] k` instead.
 
 ## When an agent changes what sets up a tool
 
@@ -41,12 +41,13 @@ If the agent goes on working, the tile counts only what is new since then.
 
 If the same place changed in your folder and in the copy, **nothing** is written, not even the files that would fit. The tile says which file it is and where the agent's version is:
 
-![Nothing was written, because notes.txt changed in your folder too](pictures/clash.svg)
+![Nothing was written, because notes.txt also changed in your folder too](pictures/clash.svg)
 
-There are two ways to go on:
+There are three ways to go on:
 
 - **You put another agent's work there before:** let that agent put both together. In the tile that says `Nothing was written`, press `Ctrl+]` `h` and choose the agent whose work you kept. Then write `put both together`. When it is done, go to its tile and press `Ctrl+]` `k`. Then give the first agent a fresh copy with `Ctrl+]` `u`, because its work is in your folder now.
-- **You changed the file yourself, or want to start clean:** press `Ctrl+]` `u` for a fresh copy and ask the agent again. This deletes the work in its copy, so open the file named in the tile first if you want to save a part of it.
+- **You changed the file yourself:** open the file in the copy that the tile names, and put the two together by hand.
+- **You want to start clean:** press `Ctrl+]` `u` for a fresh copy and ask the agent again. This deletes the work in its copy, so open the file named in the tile first if you want to save a part of it.
 
 ## Give an agent your newest files
 

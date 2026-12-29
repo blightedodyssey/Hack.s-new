@@ -662,9 +662,9 @@ func (a *App) onFresh(m freshMsg) tea.Cmd {
 	p := m.p
 	if m.err != nil {
 		if now, ok := m.err.(*worktree.Loss); ok {
-			a.explain(p, "Nothing was deleted.", "Nothing was deleted, because the copy changed after you were asked. It now holds "+now.Error()+". To look again, press "+a.leaderName()+" "+a.keyFor("fresh")+".", "")
+			a.explain(p, "Nothing was deleted.", "Nothing was deleted, because the copy changed after you were asked. It now holds "+now.Error()+". To look again, press "+a.leaderName()+" "+a.keyFor("fresh")+".", "", false)
 		} else {
-			a.explain(p, "There is no fresh copy.", "There is no fresh copy: "+m.err.Error(), "")
+			a.explain(p, "There is no fresh copy.", "There is no fresh copy: "+m.err.Error(), "", false)
 		}
 		if !m.at.tree.Exists() {
 			a.hold(p, "Its copy could not be made. It would work directly in your folder.", false)

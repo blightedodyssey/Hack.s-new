@@ -26,9 +26,9 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Do:* Say yes only if you know the programs and addresses in the list.
 
 **`No, close`**\
-**`Yes, I trust it`**
+**`Yes, I trust it and run its programs`**
 
-- *Means:* The first two answers. The first one closes Border-line, and nothing was started. With the second one the tools go by the project's settings.
+- *Means:* The first two answers. The first one closes Border-line, and nothing was started. With the second one the tools go by the project's settings and run its programs.
 - *Do:* Choose the second one only for a project you know.
 
 **`Yes, but don't run its programs`**\

@@ -2,9 +2,11 @@ package theme
 
 import (
 	"image/color"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -299,4 +301,147 @@ func TestMascotsFitTheirCells(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A theme with weak colors: lightened until it can be read, its red is nearly
+// gray, and a tool's own CLI draws with the colors as they are.
+func TestAWeakThemeCanBeRead(t *testing.T) {
+	const weak = `background = "#40434b"
+foreground = "#9a9ca2"
+red = "#8f6a6e"
+green = "#557a52"
+yellow = "#80703a"
+blue = "#5f6c94"
+magenta = "#786a82"
+cyan = "#557c80"
+`
+	// Only the red is weak here, so the three signs do not look alike.
+	one := strings.NewReplacer("#557a52", "#3fa04a", "#80703a", "#e0b040").Replace(weak)
+	for _, colors := range []string{weak, one} {
+		path := filepath.Join(t.TempDir(), "colors.toml")
+		if err := os.WriteFile(path, []byte(colors), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		th, ok := Omarchy(path)
+		if !ok {
+			t.Fatal("no theme")
+		}
+		for _, key := range []string{"claude", "codex", "antigravity", "nobody"} {
+			p := th.Pane(key, "")
+			for _, i := range []int{1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14} {
+				if n := contrast(p.ANSI[i], p.Bg); n < legible {
+					t.Errorf("%s: its own CLI's color %d has a contrast of %.1f", key, i, n)
+				}
+			}
+			for what, c := range map[string]color.Color{
+				"bad": th.Bad, "good": th.Good, "warn": th.Warn,
+				"red": p.ANSI[1], "green": p.ANSI[2], "yellow": p.ANSI[3],
+				"bright red": p.ANSI[9], "bright green": p.ANSI[10], "bright yellow": p.ANSI[11],
+			} {
+				if n := chroma(c); n < faded {
+					t.Errorf("%s: %s is nearly gray, %.3f", key, what, n)
+				}
+			}
+		}
+	}
+}
+
+// Catppuccin Latte with a purple magenta, where the sixth agent got a second
+// purple, and Tokyo Night. Both have colors enough for six agents.
+const latte = `background = "#eff1f5"
+foreground = "#4c4f69"
+accent = "#1e66f5"
+red = "#d20f39"
+yellow = "#df8e1d"
+orange = "#d84e2b"
+green = "#40a02b"
+cyan = "#179299"
+blue = "#1e66f5"
+magenta = "#8839ef"
+`
+
+const night = `background = "#1a1b26"
+foreground = "#a9b1d6"
+accent = "#7aa2f7"
+red = "#f7768e"
+yellow = "#e0af68"
+orange = "#eb927b"
+green = "#9ece6a"
+cyan = "#449dab"
+blue = "#7aa2f7"
+magenta = "#ad8ee6"
+`
+
+func TestNoTwoAgentsLookAlike(t *testing.T) {
+	for name, colors := range map[string]string{"latte": latte, "night": night} {
+		th := themeFrom(t, colors)
+		keys := slices.Sorted(maps.Keys(th.Panes))
+		for i, a := range keys {
+			x := th.Panes[a].Accent
+			for _, b := range keys[i+1:] {
+				if y := th.Panes[b].Accent; distance(x, y) < similar || turn(x, y) < 25 {
+					t.Errorf("%s: %s and %s look alike, %v and %v", name, a, b, x, y)
+				}
+			}
+			for what, c := range map[string]color.Color{"red": th.Bad, "yellow": th.Warn} {
+				if distance(x, c) < similar {
+					t.Errorf("%s: %s looks like %s", name, a, what)
+				}
+			}
+			if n := contrast(x, th.Panes[a].Bg); n < legible {
+				t.Errorf("%s: %s has a contrast of %.1f", name, a, n)
+			}
+		}
+		if got, want := th.Panes["claude"].Accent, th.ANSI[5]; got != want && name == "night" {
+			t.Errorf("claude is %v, not the theme's magenta %v", got, want)
+		}
+	}
+}
+
+// Two colors of the same hue look alike even when one is much lighter than the
+// other (distance >= similar).
+func TestSameHueColorsAreTreatedAsAlike(t *testing.T) {
+	darkPurple := Hex("#4c1d95")
+	lightPurple := Hex("#c4b5fd")
+	if d := distance(darkPurple, lightPurple); d < similar {
+		t.Fatalf("precondition failed: distance %.3f < %.3f", d, similar)
+	}
+	if !alike(darkPurple, lightPurple) {
+		t.Errorf("alike(%v, %v) = false, want true (turn %.1f°)", darkPurple, lightPurple, turn(darkPurple, lightPurple))
+	}
+	if alike(Hex("#4c1d95"), Hex("#16a34a")) {
+		t.Error("purple and green were treated as alike")
+	}
+}
+
+// The frames of the tiles that don't have the keyboard have to be seen too.
+func TestFramesCanBeSeen(t *testing.T) {
+	looks := map[string]Theme{"own": Warm()}
+	for name, colors := range map[string]string{"latte": latte, "night": night} {
+		looks[name] = themeFrom(t, colors)
+	}
+	for name, th := range looks {
+		if n := contrast(th.Edge, th.Bg); n < 3 {
+			t.Errorf("%s: the window's frames have a contrast of %.1f", name, n)
+		}
+		for k := range th.Panes {
+			p := th.Pane(k, "")
+			if n := contrast(p.Edge, p.Bg); n < 3 {
+				t.Errorf("%s: the frame of %s has a contrast of %.1f", name, k, n)
+			}
+		}
+	}
+}
+
+func themeFrom(t *testing.T, colors string) Theme {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "colors.toml")
+	if err := os.WriteFile(path, []byte(colors), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	th, ok := Omarchy(path)
+	if !ok {
+		t.Fatal("no theme")
+	}
+	return th
 }
