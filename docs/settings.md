@@ -84,7 +84,7 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 
 On Omarchy, the whole window has the colors of your theme: the frame, the tiles, the agents' characters, and a tool's own CLI as far as it draws with the terminal's colors. When you change the theme, also with Aether, the window changes within a second.
 
-- Each agent has its own color out of the theme, and none has the one of another as long as the theme has enough of them.
+- Each agent has its own color out of the theme, and none has the one of another as long as the theme has enough of them. A lighter and a darker shade of one color count as the same, and where the theme has no other left, two of its colors are mixed.
 - Text that would be hard to read on the theme's background is made lighter or darker. So are the colors that a tool's own CLI writes with.
 - Red, yellow and green always mean wrong, careful and fine. If a theme uses other colors under those names, or ones so weak that they would look gray once they can be read, Border-line takes its own there. A word or a sign always says the same.
 - `Ctrl+]` `c` goes back to Border-line's own colors, and to the theme again.
