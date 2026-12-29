@@ -89,11 +89,12 @@ type App struct {
 	ticking   bool
 	dirty     bool
 	view      tea.View
-	last      *canvas.Canvas
+	last      *canvas.Canvas // what is on the screen
+	spare     *canvas.Canvas // what was there before, for the next one
 	sel       selection
-	back      time.Time // the person came back to this window
-	pressed   *pane     // where the mouse button that is down was pressed for a tool's own CLI
-	later     []giftMsg // work with a question that has to wait
+	back      time.Time                      // the person came back to this window
+	down      map[tea.MouseButton]buttonDown // the mouse buttons that a tool in a tile holds for pressed
+	later     []giftMsg                      // work with a question that has to wait
 
 	sess    *session.Session
 	held    *session.Held
@@ -121,7 +122,7 @@ type (
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
-	a := &App{opt: o, cfg: o.Config, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}}
+	a := &App{opt: o, cfg: o.Config, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}, down: map[tea.MouseButton]buttonDown{}}
 	a.theme = a.wantedTheme()
 	var removed []string
 	a.env, removed = agents.Env(o.Config.UseAPIKeys)

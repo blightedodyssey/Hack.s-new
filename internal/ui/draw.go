@@ -28,7 +28,7 @@ func (a *App) View() tea.View {
 
 func (a *App) render() tea.View {
 	t := a.theme
-	c := canvas.New(max(1, a.w), max(1, a.h), t.Text, t.Bg)
+	c := a.spare.Again(a.w, a.h, t.Text, t.Bg)
 	var cur *tea.Cursor
 	for _, p := range a.panes {
 		if k := p.ask(); k != nil && p.box.W == 0 {
@@ -67,7 +67,7 @@ func (a *App) render() tea.View {
 	if a.dialog != nil && !a.lay.small {
 		cur = a.drawDialog(c)
 	}
-	a.last = c
+	a.last, a.spare = c, a.last
 	v := tea.NewView(c.Render())
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
