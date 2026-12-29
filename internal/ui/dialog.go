@@ -34,6 +34,8 @@ type dialog struct {
 	// They count from a moment after they came.
 	late bool
 	from time.Time // zero until then
+	// first, if set, is what has to be decided before the tiles that wait can go on.
+	first string
 	// ready, if set, says whether a choice can be made now. Until then the dialog
 	// stays open.
 	ready func() bool

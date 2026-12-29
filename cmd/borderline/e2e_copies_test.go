@@ -334,7 +334,10 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 	t.Run("no commit", func(t *testing.T) {
 		w := newWorld(t)
 		w.git(w.app, "init", "-q")
+		w.put(filepath.Join(w.app, "a.txt"), "mine\n")
 		s := w.open(200, 50)
+		s.wait("Make the first commit of this project?", "~/code/my-app has")
+		s.answer("1")
 		s.wait("Claude Code works directly in ~/code/my-app", "This git project has no commit yet", "waiting for you")
 		s.never("This is not a git project")
 		// What the tile promises is there after the first commit.
@@ -347,6 +350,35 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 		s.wait("I wrote b.txt", "1 file not in your folder yet")
 		if w.read(filepath.Join(w.app, "b.txt")) != "" || w.read(filepath.Join(w.copyOf("codex"), "b.txt")) == "" {
 			t.Error("Codex worked in the person's folder")
+		}
+		s.quit()
+	})
+	t.Run("the first commit", func(t *testing.T) {
+		w := newWorld(t)
+		w.git(w.app, "init", "-q")
+		w.put(filepath.Join(w.app, "a.txt"), "mine\n")
+		s := w.open(200, 50)
+		s.wait("Make the first commit of this project?", "~/code/my-app has")
+		s.answer("2")
+		s.wait("ready", "Each agent has its own copy of ~/code/my-app")
+		s.say("write b.txt")
+		s.wait("I wrote b.txt", "1 file not in your folder yet")
+		if w.read(filepath.Join(w.copyOf("claude"), "a.txt")) != "mine\n" {
+			t.Error("the person's file is not in the copy")
+		}
+		if got := w.git(w.app, "ls-tree", "-r", "HEAD"); got != "" {
+			t.Errorf("in the commit is %q", got)
+		}
+		if got := strings.TrimSpace(w.git(w.app, "status", "--porcelain")); got != "?? a.txt" {
+			t.Errorf("git status says %q", got)
+		}
+		s.settled()
+		s.leader("k")
+		s.wait("A b.txt", "Put 1 file there")
+		s.answer("2")
+		s.wait("Put 1 file into")
+		if w.read(filepath.Join(w.app, "b.txt")) == "" {
+			t.Error("the agent's file is not in the folder")
 		}
 		s.quit()
 	})
