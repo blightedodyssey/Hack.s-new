@@ -102,9 +102,10 @@ type manifest map[string]record
 type record struct {
 	Hash  string    `json:"hash"`
 	Added time.Time `json:"added"`
-	// Hermes got a link too. Only then is something else in its place a change,
-	// because Hermes comes with skills and writes some itself.
-	Hermes bool `json:"hermes,omitempty"`
+	// The folders where Hermes got a link too, one for each HERMES_HOME. Only
+	// there is something else in its place a change, because Hermes comes with
+	// skills and writes some itself.
+	Hermes []string `json:"hermes,omitempty"`
 }
 
 func manifestPath() string { return filepath.Join(config.DataDir(), "skills.json") }
@@ -255,16 +256,19 @@ func Prepare(s *Skill, from string) (*Plan, error) {
 	dir := HermesDir()
 	switch at := filepath.Join(dir, s.Name); seenIn(dir, s.Name) {
 	case nothing:
-		if dir != "" && !same(dir, Pool()) {
-			at := filed(dir, s.Name)
-			if p.Hermes = at == "" || from != "" && same(at, from); p.Hermes {
-				p.HermesMoves = at
-			} else {
-				p.HermesKeeps = at
-			}
+		if dir == "" || same(dir, Pool()) || readsAlong(dir) {
+			break
+		}
+		switch at := filed(dir, s.Name); {
+		case at == "":
+			p.Hermes = true
+		case from != "" && same(at, from) && within(dir, at):
+			p.Hermes, p.HermesMoves = true, at
+		default:
+			p.HermesKeeps = at
 		}
 	case own:
-		if r.Hermes || from != "" && same(at, from) {
+		if slices.Contains(r.Hermes, dir) || from != "" && same(at, from) {
 			p.Hermes, p.HermesMoves = true, at
 		} else {
 			p.HermesKeeps = at
@@ -277,16 +281,55 @@ func Prepare(s *Skill, from string) (*Plan, error) {
 // subject, as those that come with it, or "". With two of the same name it
 // would use neither.
 func filed(dir, name string) string {
-	for _, deep := range []string{"*", "*/*"} {
-		all, _ := filepath.Glob(filepath.Join(dir, deep, name, "SKILL.md"))
-		for _, at := range all {
-			// Hermes puts skills away in hidden folders, and does not look there.
-			if rel, err := filepath.Rel(dir, at); err == nil && !strings.HasPrefix(rel, ".") && !strings.Contains(rel, "/.") {
-				return filepath.Dir(at)
-			}
+	for _, subject := range subjects(dir) {
+		if _, err := os.Stat(filepath.Join(subject, name, "SKILL.md")); err == nil {
+			return filepath.Join(subject, name)
 		}
 	}
 	return ""
+}
+
+// subjects are the folders in the one of Hermes, and those in them. Hermes
+// follows links, so they can be anywhere. It puts skills away in hidden folders,
+// and does not look there.
+func subjects(dir string) (all []string) {
+	at := []string{dir}
+	for range 2 {
+		var next []string
+		for _, folder := range at {
+			found, _ := os.ReadDir(folder)
+			for _, e := range found {
+				p := filepath.Join(folder, e.Name())
+				if fi, err := os.Stat(p); err == nil && fi.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+					next = append(next, p)
+				}
+			}
+		}
+		all, at = append(all, next...), next
+	}
+	return all
+}
+
+// readsAlong reports whether Hermes has a link to the whole set, or to all that
+// Claude Code has. Then it finds a shared skill there, and a link of its own
+// would be a second one.
+func readsAlong(dir string) bool {
+	return slices.ContainsFunc(subjects(dir), func(p string) bool { return same(p, Pool()) || same(p, ClaudeDir()) })
+}
+
+// within reports whether something really lies in a folder. What Hermes only
+// has a link to is the person's, so it is never moved.
+func within(dir, at string) bool {
+	dir, err1 := filepath.EvalSymlinks(dir)
+	at, err2 := filepath.EvalSymlinks(at)
+	rel, err := filepath.Rel(dir, at)
+	return err1 == nil && err2 == nil && err == nil && filepath.IsLocal(rel)
+}
+
+// hermesHas reports whether Hermes finds the shared skill.
+func hermesHas(name string) bool {
+	dir := HermesDir()
+	return seenIn(dir, name) == linked || dir != "" && same(filed(dir, name), filepath.Join(Pool(), name))
 }
 
 // isLink says whether there is a link that leads right to a place, also when
@@ -326,8 +369,11 @@ func (p *Plan) apply() (old []string, err error) {
 	// The record comes first. Without one, nobody could remove the skill again
 	// or would notice a change to it.
 	was, had := m[p.Name]
-	linkedBefore := HermesDir() != "" && isLink(filepath.Join(HermesDir(), p.Name), filepath.Join(Pool(), p.Name))
-	m[p.Name] = record{Hash: hash(p.Files), Added: time.Now().UTC().Truncate(time.Second), Hermes: p.Hermes || was.Hermes || linkedBefore}
+	links, dir := was.Hermes, HermesDir()
+	if p.Hermes || dir != "" && isLink(filepath.Join(dir, p.Name), filepath.Join(Pool(), p.Name)) {
+		links = append(slices.DeleteFunc(slices.Clone(links), func(d string) bool { return d == dir }), dir)
+	}
+	m[p.Name] = record{Hash: hash(p.Files), Added: time.Now().UTC().Truncate(time.Second), Hermes: links}
 	if err := m.save(); err != nil {
 		return nil, err
 	}
@@ -585,12 +631,13 @@ func remove(name string) (old string, err error) {
 	if err != nil {
 		return "", err
 	}
-	if _, ours := m[name]; !ours {
+	r, ours := m[name]
+	if !ours {
 		return "", fmt.Errorf("%q is not one of the skills that were added here", name)
 	}
 	at := filepath.Join(Pool(), name)
 	var links []string
-	for _, dir := range []string{ClaudeDir(), HermesDir()} {
+	for _, dir := range append([]string{ClaudeDir(), HermesDir()}, r.Hermes...) {
 		link := filepath.Join(dir, name)
 		if _, err := os.Readlink(link); dir != "" && err == nil && !same(dir, Pool()) && seenIn(dir, name) != own {
 			links = append(links, link)
@@ -656,14 +703,14 @@ func list(onDisk func(dir string, known ...string) string) ([]Entry, error) {
 		if err != nil && !ours {
 			continue // not a skill
 		}
-		e := Entry{Name: d.Name(), Ours: ours, Claude: seen(d.Name()) != nothing, Hermes: seenIn(HermesDir(), d.Name()) == linked}
+		e := Entry{Name: d.Name(), Ours: ours, Claude: seen(d.Name()) != nothing, Hermes: hermesHas(d.Name())}
 		if s, err := read(os.DirFS(at)); err == nil {
 			e.Description = s.Description
 		}
 		if ours {
 			e.Changed = onDisk(at, r.Hash) != r.Hash
 			e.Swapped = Own(e.Name) != ""
-			e.HermesSwapped = r.Hermes && HermesOwn(e.Name) != ""
+			e.HermesSwapped = slices.Contains(r.Hermes, HermesDir()) && HermesOwn(e.Name) != ""
 			delete(m, e.Name)
 		}
 		top, _, _ := cutHead(text)
@@ -672,7 +719,7 @@ func list(onDisk func(dir string, known ...string) string) ([]Entry, error) {
 	}
 	for name, r := range m {
 		mine := Own(name) != ""
-		out = append(out, Entry{Name: name, Ours: true, Gone: true, Claude: mine, Swapped: mine, HermesSwapped: r.Hermes && HermesOwn(name) != ""})
+		out = append(out, Entry{Name: name, Ours: true, Gone: true, Claude: mine, Swapped: mine, HermesSwapped: slices.Contains(r.Hermes, HermesDir()) && HermesOwn(name) != ""})
 	}
 	slices.SortFunc(out, func(a, b Entry) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil

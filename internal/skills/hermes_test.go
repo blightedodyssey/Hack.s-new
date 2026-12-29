@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -236,5 +237,75 @@ func TestHermesReadsTheSetItself(t *testing.T) {
 	}
 	if _, err := Remove("say-hello"); err != nil {
 		t.Error(err)
+	}
+}
+
+// What is only linked into the folder of Hermes is somewhere else, so it stays
+// where it is.
+func TestHermesHasLinksToFolders(t *testing.T) {
+	name := filepath.Join("say-hello", "SKILL.md")
+	link := func(to, at string) {
+		t.Helper()
+		if err := errors.Join(os.MkdirAll(to, 0o755), os.MkdirAll(filepath.Dir(at), 0o755), os.Symlink(to, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// To the whole set, or to all that Claude Code has.
+	for _, set := range []func() string{Pool, ClaudeDir} {
+		dir := hermes(t)
+		link(set(), filepath.Join(dir, "shared"))
+		from := folder(t, map[string]string{"SKILL.md": good})
+		add(t, from)
+		if l, err := List(); err != nil || len(l) != 1 || !l[0].Hermes || !l[0].Claude {
+			t.Errorf("%+v %v", l, err)
+		}
+		put(t, filepath.Join(Pool(), name), good+"More.\n")
+		if p, old := add(t, filepath.Join(Pool(), "say-hello")); p.Hermes || p.HermesMoves != "" || p.HermesKeeps != "" || len(old) != 0 {
+			t.Errorf("%+v %v", p, old)
+		}
+		if _, err := os.Lstat(filepath.Join(dir, "say-hello")); err == nil {
+			t.Error("Hermes has two of them")
+		}
+		for _, at := range []string{Pool(), ClaudeDir(), filepath.Join(dir, "shared")} {
+			if text(t, filepath.Join(at, name)) != good+"More.\n" {
+				t.Errorf("not in %s", at)
+			}
+		}
+	}
+
+	// To a folder of the person's, which they share a skill from.
+	dir, work := hermes(t), t.TempDir()
+	put(t, filepath.Join(work, name), good)
+	link(work, filepath.Join(dir, "mine"))
+	if p, old := add(t, filepath.Join(work, "say-hello")); p.Hermes || p.HermesKeeps != filepath.Join(dir, "mine", "say-hello") || len(old) != 0 || text(t, filepath.Join(work, name)) != good {
+		t.Errorf("%+v %v", p, old)
+	}
+
+	// Claude Code's own becomes the shared one.
+	dir = hermes(t)
+	link(ClaudeDir(), filepath.Join(dir, "claude"))
+	put(t, filepath.Join(ClaudeDir(), name), good)
+	add(t, filepath.Join(ClaudeDir(), "say-hello"))
+	if l, err := List(); err != nil || len(l) != 1 || !l[0].Hermes || !l[0].Claude || len(others(t)) != 0 {
+		t.Errorf("%+v %v", l, err)
+	}
+}
+
+// Hermes can have several homes. Each has skills of its own.
+func TestHermesHasTwoHomes(t *testing.T) {
+	first := hermes(t)
+	add(t, folder(t, map[string]string{"SKILL.md": good}))
+	second := filepath.Join(t.TempDir(), "[2]")
+	t.Setenv("HERMES_HOME", second)
+	mine := filepath.Join(second, "skills/say-hello/SKILL.md")
+	put(t, mine, "mine")
+	if l := others(t); len(l) != 0 {
+		t.Errorf("its own skill is taken for a change: %+v", l)
+	}
+	if _, err := Remove("say-hello"); err != nil || text(t, mine) != "mine" {
+		t.Error(err)
+	}
+	if _, err := os.Lstat(filepath.Join(first, "say-hello")); !os.IsNotExist(err) {
+		t.Error("the first home still has a link")
 	}
 }

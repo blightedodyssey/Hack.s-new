@@ -350,7 +350,7 @@ func TestWhatIsSaidOfHermes(t *testing.T) {
 	write(t, filepath.Join(mine, "SKILL.md"), "mine")
 	write(t, "greet/SKILL.md", greet)
 	out, err := tell(t, "y\n", "skills", "add", "greet")
-	want(t, out, "Hermes does not get it, because it has another one of its own in ~/.hermes/skills/greet.", "Done.")
+	want(t, out, "Hermes does not get it, because it has another one of its own in ~/.hermes/skills/greet.", "Done. New sessions of every agent but Hermes see it.")
 	if out, _ = tell(t, "", "skills"); err != nil || !strings.Contains(out, "greet  (Claude Code, Codex, Antigravity)") {
 		t.Error(out, err)
 	}
@@ -360,8 +360,10 @@ func TestWhatIsSaidOfHermes(t *testing.T) {
 	if err := os.RemoveAll(mine); err != nil {
 		t.Fatal(err)
 	}
-	if out, err = tell(t, "y\n", "skills", "add", "greet"); err != nil || strings.Contains(out, "Hermes") || !strings.Contains(out, "Done.") {
-		t.Error(out, err)
+	out, err = tell(t, "y\n", "skills", "add", "greet")
+	want(t, out, "Hermes gets a link to it in ~/.hermes/skills.", "Hermes changes skills by itself", "Done. New sessions of every agent see it.")
+	if err != nil {
+		t.Error(err)
 	}
 	if out, _ = tell(t, "", "skills"); !strings.Contains(out, "greet  (Claude Code, Codex, Antigravity, Hermes)") {
 		t.Error(out)

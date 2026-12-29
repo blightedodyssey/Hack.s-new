@@ -228,6 +228,11 @@ func addSkill(in *bufio.Reader, out io.Writer, s *skills.Skill, from string) err
 	}
 	if p.HermesMoves != "" {
 		say(out, "Hermes gets this one too, in place of what is in %s, which is kept.\n", config.Short(p.HermesMoves))
+	} else if p.Hermes {
+		say(out, "Hermes gets a link to it in %s.\n", config.Short(skills.HermesDir()))
+	}
+	if p.Hermes {
+		say(out, "Hermes changes skills by itself when it learns something. That would change this one for all agents, and %s then asks you about it.\n", brand.Title)
 	}
 	if p.HermesKeeps != "" {
 		say(out, "Hermes does not get it, because it has another one of its own in %s.\n", config.Short(p.HermesKeeps))
@@ -246,7 +251,11 @@ func addSkill(in *bufio.Reader, out io.Writer, s *skills.Skill, from string) err
 	if err != nil {
 		return err
 	}
-	say(out, "Done. New sessions of every agent see it.\n")
+	who := "every agent"
+	if p.HermesKeeps != "" {
+		who += " but Hermes"
+	}
+	say(out, "Done. New sessions of %s see it.\n", who)
 	return nil
 }
 
