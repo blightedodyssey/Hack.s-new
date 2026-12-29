@@ -185,7 +185,9 @@ func (b *bench) keys(what string, n int, busy ...int) error {
 	}); err != nil {
 		return err
 	}
-	b.s.Press("ctrl+c")
+	if _, err := b.ear.until("", func() { b.s.Press("ctrl+c") }); err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
 	if err := b.atWork(0, busy...); err != nil {
 		return fmt.Errorf("%s: %w", what, err)
 	}
@@ -198,8 +200,11 @@ func (b *bench) scroll(n int) error {
 	shown := ""
 	return b.time("a page up or down", n, func(i int) (string, func(), error) {
 		now := b.tile(0)
-		if now == shown {
-			return "", nil, errors.New("the page did not move")
+		for end := time.Now().Add(10 * time.Second); now == shown; now = b.tile(0) { // a busy computer is late
+			if time.Now().After(end) {
+				return "", nil, errors.New("the page did not move")
+			}
+			time.Sleep(20 * time.Millisecond)
 		}
 		shown = now
 		return "", func() { b.s.Press([]string{"pgup", "pgdown"}[i%2]) }, nil
