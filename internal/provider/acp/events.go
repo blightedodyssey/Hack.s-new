@@ -166,9 +166,16 @@ func (s *session) request(m envelope) {
 			a.deny = v.OptionID
 		}
 	}
+	if s.mode == ReadOnly {
+		s.answer(m.ID, a.deny)
+		return
+	}
 	// A title or a pattern can describe more than one command. Offer
 	// yes only for a single explicit command, never for a lasting grant.
 	subject, ok := command(t)
+	if !ok && completeInput(t, s.dir) {
+		subject, ok = string(t.RawInput), true
+	}
 	if !ok {
 		a.allow = ""
 		subject = string(m.Params)
@@ -177,6 +184,44 @@ func (s *session) request(m envelope) {
 	key := "permission-" + strconv.Itoa(s.serial)
 	s.asks[key] = a
 	s.p.Emit(provider.Approval{ID: key, Question: "Allow this OpenCode action?", Reason: t.Title, Subject: subject, OnlyNo: a.allow == ""})
+}
+
+// OpenCode also sends a description and cwd with shell requests. Show
+// every field. Never let a repeated key change the action after review.
+func completeInput(t tool, dir string) bool {
+	d := json.NewDecoder(strings.NewReader(string(t.RawInput)))
+	if tok, _ := d.Token(); tok != json.Delim('{') {
+		return false
+	}
+	fields := map[string]string{}
+	for d.More() {
+		key, err := d.Token()
+		name, ok := key.(string)
+		if !ok || err != nil {
+			return false
+		}
+		if _, seen := fields[name]; seen {
+			return false
+		}
+		var value *string
+		if d.Decode(&value) != nil || value == nil {
+			return false
+		}
+		fields[name] = *value
+	}
+	switch t.Kind {
+	case "execute":
+		return len(fields) == 3 && strings.TrimSpace(fields["command"]) != "" && fields["cwd"] == dir && fields["description"] != ""
+	case "edit":
+		if strings.TrimSpace(cmp.Or(fields["path"], fields["filePath"])) == "" {
+			return false
+		}
+		_, write := fields["content"]
+		_, old := fields["oldString"]
+		_, replacement := fields["newString"]
+		return write && len(fields) == 2 || old && replacement && len(fields) == 3
+	}
+	return false
 }
 
 func command(t tool) (string, bool) {

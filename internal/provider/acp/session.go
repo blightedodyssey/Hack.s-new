@@ -1,4 +1,4 @@
-// Package acp connects Potluck to an Agent Client Protocol v1 subprocess.
+// Package acp connects Border-line to an Agent Client Protocol v1 subprocess.
 package acp
 
 import (
@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -20,13 +19,19 @@ import (
 type object = map[string]any
 
 // OpenCode runs its ACP transport, never its interactive terminal. The
-// OpenCode agent (build, plan, ...) is not a Potluck permission mode.
+// OpenCode agent (build, plan, ...) is not a Border-line permission mode.
 func OpenCode(o provider.Options) (provider.Session, error) {
-	if len(o.Servers) != 0 {
-		return nil, errors.New("OpenCode ACP does not support shared servers yet")
+	if o.Mode == "" {
+		o.Mode = provider.Ask
 	}
-	if o.Mode != "" && o.Mode != provider.Ask {
-		return nil, errors.New("OpenCode ACP supports ask mode only")
+	if o.Mode != provider.Ask && o.Mode != ReadOnly {
+		return nil, errors.New("unsupported OpenCode permission mode")
+	}
+	if o.Limited {
+		return nil, errors.New("OpenCode needs a trusted project")
+	}
+	if o.Mode == ReadOnly && len(o.Servers) > 0 {
+		return nil, errors.New("reviewers cannot use shared servers")
 	}
 	if o.Resume != "" && !safeID.MatchString(o.Resume) {
 		return nil, errors.New("invalid ACP session id")
@@ -40,17 +45,23 @@ func OpenCode(o provider.Options) (provider.Session, error) {
 	if o.Env == nil {
 		o.Env = os.Environ()
 	}
-	for _, e := range o.Env {
-		if strings.HasPrefix(e, "OPENCODE_CONFIG_CONTENT=") {
-			return nil, errors.New("OpenCode inline configuration would conflict with ask mode")
-		}
+	servers, err := mcpServers(o)
+	if err != nil {
+		return nil, err
 	}
-	o.Env = append(o.Env[:len(o.Env):len(o.Env)], `OPENCODE_CONFIG_CONTENT={"permission":{"*":"ask"}}`)
+	o.Env, err = openCodeEnv(o.Env, o.Mode)
+	if err != nil {
+		return nil, err
+	}
+	return startACP(o, servers)
+}
+
+func startACP(o provider.Options, servers []object) (provider.Session, error) {
 	p, err := provider.StartPipe(o, []string{"acp"})
 	if err != nil {
 		return nil, err
 	}
-	s := &session{p: p, dir: dir, resume: o.Resume, want: o.Model, asks: make(map[string]permission)}
+	s := &session{mode: o.Mode, servers: servers, p: p, dir: o.Dir, resume: o.Resume, want: o.Model, asks: make(map[string]permission)}
 	err = s.call("initialize", object{"protocolVersion": 1, "clientCapabilities": object{}})
 	p.Listen(s.receive, s.exit)
 	if err != nil {
@@ -63,7 +74,9 @@ func OpenCode(o provider.Options) (provider.Session, error) {
 var safeID = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
 
 type session struct {
-	p *provider.Pipe
+	mode    provider.Mode
+	servers []object
+	p       *provider.Pipe
 	// Serialize events with their state transitions. ID and Close must
 	// remain usable even while the reader is waiting for space in Events.
 	mu                         sync.Mutex
@@ -157,9 +170,9 @@ func (s *session) SetMode(m provider.Mode) error {
 	if s.dead {
 		return provider.ErrGone
 	}
-	e := provider.ModeChanged{Mode: provider.Ask}
-	if m != provider.Ask {
-		e.Refused = "OpenCode ACP supports ask mode only"
+	e := provider.ModeChanged{Mode: s.mode}
+	if m != s.mode {
+		e.Refused = "Restart OpenCode to change its permission mode"
 	}
 	s.p.Emit(e)
 	return nil
@@ -173,14 +186,14 @@ func (s *session) SetModel(model string) error {
 	}
 	if !s.ready {
 		if s.pending == "session/set_config_option" {
-			s.p.Emit(provider.ModelChanged{Model: s.model, Refused: "OpenCode is changing models"})
+			s.p.Emit(provider.ModelChanged{Answer: true, For: model, Model: s.model, Refused: "OpenCode is changing models"})
 			return nil
 		}
 		s.want = model
 		return nil
 	}
 	if s.pending != "" {
-		s.p.Emit(provider.ModelChanged{Model: s.model, Refused: "OpenCode is busy"})
+		s.p.Emit(provider.ModelChanged{Answer: true, For: model, Model: s.model, Refused: "OpenCode is busy"})
 		return nil
 	}
 	return s.choose(model)
@@ -195,7 +208,7 @@ func (s *session) choose(model string) error {
 	if model != "" && model != s.model {
 		reason = "OpenCode did not offer a model selector"
 	}
-	s.p.Emit(provider.ModelChanged{Model: s.model, Refused: reason})
+	s.p.Emit(provider.ModelChanged{Answer: true, For: model, Model: s.model, Refused: reason})
 	s.accept()
 	return nil
 }
@@ -271,7 +284,7 @@ func (s *session) receive(raw json.RawMessage) {
 				why = "OpenCode did not confirm the requested model"
 			}
 		}
-		s.p.Emit(provider.ModelChanged{Model: s.model, Refused: why})
+		s.p.Emit(provider.ModelChanged{Answer: true, For: s.requested, Model: s.model, Refused: why})
 		s.accept()
 		return
 	}
@@ -321,7 +334,7 @@ func (s *session) receive(raw json.RawMessage) {
 
 func (s *session) open(load bool) {
 	method := "session/new"
-	params := object{"cwd": s.dir, "mcpServers": []object{}}
+	params := object{"cwd": s.dir, "mcpServers": s.servers}
 	if load {
 		method = "session/load"
 		params["sessionId"] = s.resume

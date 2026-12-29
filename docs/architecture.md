@@ -81,6 +81,29 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - A helper that Codex began in auto keeps that, whatever the next prompt says. Changing to ask starts Codex again in that case.
 - A turn that Codex begins by itself goes by the rules of the last prompt. A prompt that meets such a turn becomes part of it, and its rules only count for the turns after that. If the turn may work in auto although you chose `ask`, Border-line stops it and sends the prompt again. If the turn has left a command or a helper, Codex has to be started again first, and then you are asked to send it yourself. Codex tells of the prompt's own turn only after it has answered the prompt, and that is how Border-line knows one from the other.
 
+## OpenCode as a helper
+
+The window does not start this adapter yet. For a trusted project, call
+`acp.OpenCode` with the tile's working folder, environment, model, saved
+session ID in `Resume` and enabled servers. Use `provider.Ask`. For a
+reviewer use `acp.ReadOnly` with no servers. Restart to change modes.
+The child gets permission rules at every launch. A reviewer can read
+and search, but the adapter refuses every permission request. This relies
+on the tool enforcing its rules. It is not an OS sandbox.
+
+Read Events until it closes. Wait for Ready, save ID(), then Send one
+prompt at a time. Append Text deltas and match tool steps by ID. Show
+the whole Approval, respect OnlyNo and answer once with Approve. Remove
+a question on Closed. Interrupt cancels a turn. Wait for TurnEnded before
+another prompt or SetModel, and use ModelChanged to confirm the choice.
+Close the session on startup failure and when the tile or window closes.
+The shared provider pipe stops helpers on close and on unexpected exit.
+
+Both new and loaded sessions get ACP stdio and HTTP server descriptions.
+Start local servers in the shared server folder. Private variable references
+are refused because these ACP fields take literal values. Keep launch
+policy separate from the wire protocol when testing another ACP peer.
+
 ## The copies
 
 - A copy starts from the project as it is, with uncommitted edits. `worktree.Start` writes those into a commit that no branch points to.

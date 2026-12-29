@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -52,7 +55,20 @@ func peer(scenario string) {
 	}
 	init := read("initialize")
 	params := init["params"].(object)
-	check(os.Getenv("OPENCODE_CONFIG_CONTENT") == `{"permission":{"*":"ask"}}` && params["protocolVersion"] == 1.0 && len(params["clientCapabilities"].(object)) == 0)
+	var policy struct {
+		Permissions []struct{ Action, Resource, Effect string }
+	}
+	check(json.Unmarshal([]byte(os.Getenv("OPENCODE_CONFIG_CONTENT")), &policy) == nil)
+	for _, action := range []string{"shell", "edit"} {
+		effect := ""
+		for _, r := range policy.Permissions {
+			if r.Action == action && r.Resource == "*" {
+				effect = r.Effect
+			}
+		}
+		check(effect == "ask")
+	}
+	check(params["protocolVersion"] == 1.0 && len(params["clientCapabilities"].(object)) == 0)
 	if scenario == "version" {
 		result(init["id"], object{"protocolVersion": 2})
 		return
@@ -75,7 +91,31 @@ func peer(scenario string) {
 	newSession := read("session/new")
 	params = newSession["params"].(object)
 	cwd, _ := os.Getwd()
-	check(params["cwd"] == cwd && len(params["mcpServers"].([]any)) == 0)
+	check(params["cwd"] == cwd)
+	servers := params["mcpServers"].([]any)
+	if scenario == "servers" {
+		check(len(servers) == 2)
+		local, remote := servers[0].(object), servers[1].(object)
+		check(local["command"] == "/usr/bin/env" && local["args"].([]any)[2] == "helper" && local["env"].([]any)[0].(object)["name"] == "LANG")
+		check(remote["type"] == "http" && remote["url"] == "https://example.org/mcp")
+		result(newSession["id"], object{"sessionId": sid, "configOptions": config("small")})
+		return
+	} else {
+		check(len(servers) == 0)
+	}
+	if scenario == "close-child" || scenario == "crash-child" {
+		child := exec.Command("/bin/sleep", "30")
+		if err := child.Start(); err != nil {
+			panic(err)
+		}
+		result(newSession["id"], object{"sessionId": strconv.Itoa(child.Process.Pid)})
+		if scenario == "close-child" {
+			in.Scan()
+		} else {
+			os.Exit(4)
+		}
+		return
+	}
 	if scenario == "auth" {
 		send(object{"id": newSession["id"], "error": object{"code": -32000, "message": "sign in"}})
 		return
@@ -122,11 +162,16 @@ func peer(scenario string) {
 	}
 	ask := func() {
 		raw := object{"command": "echo a\u200bb\ntrue"}
+		kind := "execute"
+		if scenario == "write" || scenario == "review-write" {
+			kind = "edit"
+			raw = object{"path": "notes.txt", "content": "hello"}
+		}
 		if scenario == "incomplete" {
 			raw = object{"pattern": "echo *"}
 		}
 		send(object{"id": "q", "method": "session/request_permission", "params": object{
-			"sessionId": sid, "toolCall": object{"kind": "execute", "toolCallId": "t1", "rawInput": raw},
+			"sessionId": sid, "toolCall": object{"kind": kind, "toolCallId": "t1", "rawInput": raw},
 			"options": []object{{"kind": "allow_always", "optionId": "forever"}, {"kind": "reject_once", "optionId": "no"}, {"kind": "allow_once", "optionId": "yes"}},
 		}})
 	}
@@ -156,7 +201,7 @@ func peer(scenario string) {
 		ask()
 		answer("")
 		answer("")
-	case "allow":
+	case "allow", "write":
 		answer("yes")
 	default:
 		answer("no")
@@ -176,6 +221,12 @@ func start(t *testing.T, scenario string) provider.Session {
 	}
 	if scenario == "resume" || scenario == "lost" {
 		opts.Resume = "old"
+	}
+	if scenario == "review" || scenario == "review-write" {
+		opts.Mode = "read-only"
+	}
+	if scenario == "servers" {
+		opts.Servers = []mcp.Server{{Name: "local", Command: "helper", Env: map[string]string{"LANG": "C"}}, {Name: "remote", URL: "https://example.org/mcp"}}
 	}
 	s, err := OpenCode(opts)
 	if err != nil {
@@ -353,6 +404,71 @@ func TestCommandNeedsCompleteInput(t *testing.T) {
 	} {
 		if cmd, ok := command(tool{Kind: "execute", RawInput: json.RawMessage(input)}); ok {
 			t.Errorf("offered yes for %s as %q", input, cmd)
+		}
+	}
+}
+
+func TestHelper(t *testing.T) {
+	t.Run("servers", func(t *testing.T) { s := start(t, "servers"); next[provider.Ready](t, s); exited(t, s) })
+	t.Run("write", func(t *testing.T) {
+		s := turn(t, "write")
+		a := next[provider.Approval](t, s)
+		if a.OnlyNo || !strings.Contains(a.Subject, "notes.txt") || !strings.Contains(a.Subject, "hello") {
+			t.Fatal(a)
+		}
+		if err := s.Approve(a.ID, provider.Allow); err != nil {
+			t.Fatal(err)
+		}
+		next[provider.TurnEnded](t, s)
+		exited(t, s)
+	})
+	t.Run("review", func(t *testing.T) {
+		for _, scenario := range []string{"review", "review-write"} {
+			s := turn(t, scenario)
+			next[provider.TurnEnded](t, s)
+			exited(t, s)
+		}
+	})
+}
+
+func TestChildrenEndWithSession(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		return
+	} // Inspect the child via procfs.
+	for _, scenario := range []string{"close-child", "crash-child"} {
+		t.Run(scenario, func(t *testing.T) {
+			s := start(t, scenario)
+			next[provider.Ready](t, s)
+			path := "/proc/" + s.ID() + "/stat"
+			if scenario == "close-child" {
+				if _, err := os.Stat(path); err != nil {
+					t.Fatal(err)
+				}
+				s.Close()
+			} else if next[provider.Exited](t, s).Err == "" {
+				t.Fatal("lost crash")
+			}
+			data, err := os.ReadFile(path)
+			if !os.IsNotExist(err) && (err != nil || !strings.Contains(string(data), ") Z ")) {
+				t.Fatalf("child still running or unreadable: %s %v", s.ID(), err)
+			}
+		})
+	}
+}
+
+func TestOpenCodeInput(t *testing.T) {
+	for input, want := range map[string]bool{
+		`{"command":"pwd","description":"location","cwd":"/project"}`:   true,
+		`{"command":"pwd","description":"location","cwd":"/elsewhere"}`: false,
+		`{"path":"file","oldString":"line","newString":""}`:             true,
+		`{"path":"file","path":"other","content":""}`:                   false,
+	} {
+		kind := "edit"
+		if strings.Contains(input, "command") {
+			kind = "execute"
+		}
+		if completeInput(tool{Kind: kind, RawInput: json.RawMessage(input)}, "/project") != want {
+			t.Error(input)
 		}
 	}
 }
