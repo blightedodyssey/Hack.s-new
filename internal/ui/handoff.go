@@ -344,6 +344,10 @@ func (g *gift) words(placed bool) string {
 		b.WriteString("\n## Not handed over, because git does not track it\n\n")
 		list(left)
 	}
+	if len(c.Links) > 0 {
+		b.WriteString("\n## Submodules that it took out, added or changed, but not in your folder\n\n")
+		list(c.Links)
+	}
 	return strings.TrimRight(b.String(), "\n")
 }
 

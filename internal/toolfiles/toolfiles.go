@@ -21,6 +21,7 @@ var names = []string{
 	".claude", ".mcp.json", // Claude Code
 	".codex",                       // Codex
 	".agents", ".agent", ".gemini", // Antigravity, and skills for all of them
+	"_agents", "_agent", // Antigravity takes these for the same
 	".vscode", ".envrc", ".husky", // the editor, direnv and git
 }
 
