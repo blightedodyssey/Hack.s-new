@@ -38,9 +38,21 @@ umask 022; echo > "$TMPDIR/new"; stat -c %A "$TMPDIR/new"
 [ ! -e fails ]
 `
 
+// The betterleaks of these tests. It checks the exact archive being sent for a
+// fake secret marker and records the flags it was given.
+const fakeBetterleaks = `#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$WORLD/scanned"
+[ ! -e "$WORLD/leak" ] || { echo "leaks found: 1" >&2; exit 1; }
+if tar -xzOf "${@: -1}" 2>/dev/null | grep -q 'FAKE-SECRET-TOKEN'; then
+  echo "leaks found: 1" >&2
+  exit 1
+fi
+`
+
 type world struct {
 	t         *testing.T
 	dir, here string
+	path      string // optional PATH override
 }
 
 func newWorld(t *testing.T) *world {
@@ -51,6 +63,7 @@ func newWorld(t *testing.T) *world {
 	t.Setenv("HOME", w.dir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(w.dir, "config"))
 	w.write("bin/gh", gh)
+	w.write("bin/betterleaks", fakeBetterleaks)
 	w.write("there-bin/go", goThere)
 	w.write("there/.bash_profile", "PATH="+w.dir+"/there-bin:$PATH\n")
 	w.write("there/.bash_logout", "false\n") // the one there can fail too
@@ -90,7 +103,11 @@ func (w *world) run(args ...string) (string, bool) {
 	}
 	cmd := exec.Command(script, args...)
 	cmd.Dir = w.here
-	cmd.Env = append(os.Environ(), "WORLD="+w.dir, "XDG_RUNTIME_DIR="+w.dir, "PATH="+filepath.Join(w.dir, "bin")+":"+os.Getenv("PATH"))
+	path := w.path
+	if path == "" {
+		path = filepath.Join(w.dir, "bin") + ":" + os.Getenv("PATH")
+	}
+	cmd.Env = append(os.Environ(), "WORLD="+w.dir, "XDG_RUNTIME_DIR="+w.dir, "PATH="+path)
 	out, err := cmd.CombinedOutput()
 	return string(out), err == nil
 }
@@ -301,5 +318,112 @@ func TestNothingToTest(t *testing.T) {
 	w := newWorld(t)
 	if out, ok := w.run(); ok || !strings.Contains(out, "Say which packages") || w.asked("codespace") != 0 {
 		t.Errorf("%v\n%s", ok, out)
+	}
+}
+
+// pathWithout returns a PATH with w's bin/gh first and every entry of PATH
+// except any betterleaks executable.
+func pathWithout(t *testing.T, ghDir, name string) string {
+	t.Helper()
+	dirs := []string{ghDir}
+	for i, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if dir == "" {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			dirs = append(dirs, dir)
+			continue
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		clean := filepath.Join(t.TempDir(), "p"+strings.Repeat("x", i%4+1))
+		if err := os.MkdirAll(clean, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if e.Name() == name {
+				continue
+			}
+			_ = os.Symlink(filepath.Join(dir, e.Name()), filepath.Join(clean, e.Name()))
+		}
+		dirs = append(dirs, clean)
+	}
+	return strings.Join(dirs, string(os.PathListSeparator))
+}
+
+func TestWithoutBetterleaks(t *testing.T) {
+	w := newWorld(t)
+	if err := os.Remove(filepath.Join(w.dir, "bin/betterleaks")); err != nil {
+		t.Fatal(err)
+	}
+	w.path = pathWithout(t, filepath.Join(w.dir, "bin"), "betterleaks")
+	out, ok := w.run("./x")
+	if ok || !strings.Contains(out, "Nothing was sent.") || !strings.Contains(out, "go install github.com/betterleaks/betterleaks/v2@v2.0.3") || w.asked("codespace") != 0 {
+		t.Errorf("%v\n%s", ok, out)
+	}
+}
+
+func TestASecretStopsIt(t *testing.T) {
+	w := newWorld(t)
+	w.write("my project/.betterleaks.toml", "[extend]\nuseDefault = true\n")
+	w.write("my project/.gitignore", "/ignored\n.env\n")
+	// Ignored files are not packed, so a secret in .env does not block sending.
+	w.write("my project/.env", "FAKE-SECRET-TOKEN\n")
+	if out, ok := w.run("./x"); !ok {
+		t.Fatalf("ignored secret blocked sending:\n%s", out)
+	}
+	scanned, err := os.ReadFile(filepath.Join(w.dir, "scanned"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCfg := "--config " + filepath.Join(w.here, ".betterleaks.toml")
+	for _, want := range []string{"filesystem", wantCfg, "--no-allow-signatures", "--redact", "--no-banner"} {
+		if !strings.Contains(string(scanned), want) {
+			t.Errorf("betterleaks args missing %q: %s", want, scanned)
+		}
+	}
+
+	// A secret in a file that would be sent stops everything before gh is called.
+	w.write("my project/leak.txt", "FAKE-SECRET-TOKEN\n")
+	before := w.asked("codespace")
+	out, ok := w.run("./x")
+	if ok || !strings.Contains(out, "Nothing was sent.") || w.asked("codespace") != before {
+		t.Errorf("%v\n%s", ok, out)
+	}
+}
+
+func TestRealBetterleaks(t *testing.T) {
+	if _, err := exec.LookPath("betterleaks"); err != nil {
+		testkit.Skip(t, "betterleaks is not installed: %v", err)
+	}
+	w := newWorld(t)
+	if err := os.Remove(filepath.Join(w.dir, "bin/betterleaks")); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := os.ReadFile("../../.betterleaks.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ignore, err := os.ReadFile("../../.gitignore")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.write("my project/.betterleaks.toml", string(cfg))
+	w.write("my project/.gitignore", "/ignored\n"+string(ignore))
+	fakeClaude := "sk-ant-" + "api03-" + strings.Repeat("a", 30)
+	// Ignored secret + allowlisted test value from .betterleaks.toml must pass.
+	w.write("my project/.env", fakeClaude+"\n")
+	w.write("my project/ok.txt", "AKIA"+"ABCDEFGHIJKLMNOP\n")
+	if out, ok := w.run("./x"); !ok {
+		t.Fatalf("clean run failed:\n%s", out)
+	}
+	// Non-ignored secret matching the repo's custom rule must stop before gh.
+	w.write("my project/leak.txt", fakeClaude+"\n")
+	before := w.asked("codespace")
+	out, ok := w.run("./x")
+	if ok || !strings.Contains(out, "Nothing was sent.") || strings.Contains(out, fakeClaude) || w.asked("codespace") != before {
+		t.Errorf("ok=%v asked=%d->%d\n%s", ok, before, w.asked("codespace"), out)
 	}
 }

@@ -8,7 +8,8 @@
 # this folder, also the ones that are not committed. Nothing is pushed.
 # What git ignores is not sent, and no .git. A repository or worktree inside the
 # folder is left out as a whole. When the script can't be sure about a folder
-# inside, it sends nothing and says which one.
+# inside, it sends nothing and says which one. What is about to be sent is also
+# scanned for secrets with betterleaks before anything leaves this computer.
 # All agents share one codespace. It is made when there is none, stops five
 # minutes after the last test, and is deleted after a week without one. So it
 # keeps nothing that is not in this folder too.
@@ -25,6 +26,8 @@ cd "$(git rev-parse --show-toplevel)"
 command -v gh >/dev/null || { echo "This needs GitHub's program gh: https://cli.github.com" >&2; exit 1; }
 
 stop() { echo "Nothing was sent. $*" >&2; exit 1; }
+command -v betterleaks >/dev/null || stop "This needs betterleaks to check for secrets before anything leaves this computer. Install it with:
+  go install github.com/betterleaks/betterleaks/v2@v2.0.3"
 # A folder is sure when git sees it as a plain part of this one. Otherwise what
 # git says is ignored in it can't be trusted.
 declare -A seen=()
@@ -64,6 +67,13 @@ done <"$tmp/all"
 # Never a folder, only the names above. And packed before it is sent, so that
 # what changes during the sending does not slip in.
 tar -czf "$tmp/packed" --null --no-recursion -T "$tmp/list"
+
+# Scan the exact archive about to be sent before anything leaves this computer.
+scan_cfg=()
+[ ! -e "$PWD/.betterleaks.toml" ] || scan_cfg=(--config "$PWD/.betterleaks.toml")
+betterleaks filesystem "${scan_cfg[@]}" --log-level warn \
+  --no-allow-signatures --redact --no-banner "$tmp/packed" ||
+  stop "betterleaks found a secret or could not scan what would be sent."
 
 find_it() {
   gh codespace list -R "$repo" --json name,displayName -q "map(select(.displayName == \"$title\"))[0].name // empty"
