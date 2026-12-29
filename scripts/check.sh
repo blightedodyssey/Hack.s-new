@@ -13,16 +13,21 @@ fi
 echo "==> go vet ./..."
 go vet ./...
 
-echo "==> go test ./..."
-go test ./...
-
 echo "==> betterleaks"
 if command -v betterleaks >/dev/null 2>&1; then
-  betterleaks dir --config .betterleaks.toml .
+  unset BETTERLEAKS_VALIDATE BETTERLEAKS_ANALYZE
+  betterleaks git --config "$ROOT/.betterleaks.toml" \
+    --revision=HEAD --include=merges,commit-messages \
+    --git-max-blob-mib=100 --no-allow-signatures --redact --no-banner .
+  betterleaks fs --config "$ROOT/.betterleaks.toml" \
+    --no-allow-signatures --redact --no-banner .
 else
   echo "WARNING: betterleaks not found on PATH; secret scan was skipped." >&2
-  echo "Install betterleaks to run the .betterleaks.toml scan locally, or set REQUIRE_BETTERLEAKS=1 to fail when missing." >&2
+  echo "Install betterleaks v2.0.3 to run the .betterleaks.toml scan locally, or set REQUIRE_BETTERLEAKS=1 to fail when missing." >&2
   if [[ "${REQUIRE_BETTERLEAKS:-0}" == "1" ]]; then
     exit 1
   fi
 fi
+
+echo "==> go test -count=1 ./..."
+go test -count=1 ./...
