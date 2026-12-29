@@ -16,10 +16,10 @@ import (
 func TestNamed(t *testing.T) {
 	yes := []string{
 		".mcp.json", ".claude/settings.json", ".claude", "sub/.claude/hooks/a.sh", ".codex/config.toml", ".agents/mcp_config.json",
-		".agent/rules/a.md", ".gemini/settings.json", ".vscode/tasks.json", ".envrc", "a/b/.envrc", ".husky/pre-commit",
+		".agent/rules/a.md", "_agents/hooks.json", "a/_agent/mcp_config.json", ".gemini/settings.json", ".vscode/tasks.json", ".envrc", "a/b/.envrc", ".husky/pre-commit",
 		".Claude/settings.json", ".MCP.json", ".claude./settings.json", ".mcp.json ",
 	}
-	no := []string{"main.go", "claude/settings.json", ".claude.md", "docs/mcp.json", "x.mcp.json", ".envrc.example", "Makefile", "CLAUDE.md", ""}
+	no := []string{"main.go", "claude/settings.json", ".claude.md", "docs/mcp.json", "x.mcp.json", "agents/a.md", "_agents.md", ".envrc.example", "Makefile", "CLAUDE.md", ""}
 	all := slices.Concat(yes, no)
 	if got := Named(all); !slices.Equal(got, yes) {
 		t.Errorf("got %q", got)
