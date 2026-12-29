@@ -35,7 +35,7 @@ func filesOf(all []moment) (trees []string) {
 // What a copy had while a hand-over was on its way to it is no such time, as the
 // other one had it by then.
 func (r repo) lastShared(files string, mine, theirs []moment) (string, error) {
-	mine, theirs = withoutBefore(mine), withoutBefore(theirs)
+	mine, theirs = withoutBefore(mine, theirs), withoutBefore(theirs, mine)
 	b, err := r.versions(files, filesOf(theirs))
 	if err != nil || len(b) == 0 {
 		return files, err
@@ -54,10 +54,12 @@ func (r repo) lastShared(files string, mine, theirs []moment) (string, error) {
 }
 
 // withoutBefore leaves out what a copy had between the moment when another agent
-// had a hand-over, and the one when it came.
-func withoutBefore(all []moment) (list []moment) {
+// had a hand-over, and the one when it came. What it handed to the other one in
+// that time stays.
+func withoutBefore(all, others []moment) (list []moment) {
 	for i, m := range all {
-		if !slices.ContainsFunc(all[i+1:], func(later moment) bool { return later.given > 0 && later.given <= m.at }) {
+		onItsWay := slices.ContainsFunc(all[i+1:], func(later moment) bool { return later.given > 0 && later.given <= m.at })
+		if !onItsWay || slices.ContainsFunc(others, func(o moment) bool { return o.given == m.at }) {
 			list = append(list, m)
 		}
 	}

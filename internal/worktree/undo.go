@@ -147,6 +147,10 @@ func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
 			who = append(who, x)
 		}
 	}
+	kept, err := l.who[0].had(r)
+	if err != nil {
+		return nil, err
+	}
 	for i, t := range who {
 		now, err := t.counts(r)
 		if err != nil {
@@ -159,6 +163,7 @@ func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
 		if err != nil {
 			return nil, err
 		}
+		had = givenBy(had, kept)
 		from, tree, again := now.Base, now.Base, false
 		if i == 0 {
 			// The keep before this one is the last then. What counted before it still

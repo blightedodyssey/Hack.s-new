@@ -21,6 +21,8 @@
 //	resize    a window that keeps changing its size (5m), with 100 messages in
 //	          one tile and a full history of 5000 lines in another
 //	large     a project with many files (100000)
+//	typing    how long a key takes until it is on the screen (100 keys each time),
+//	          with nobody at work and with one, two and three agents that write
 //
 // For each it writes CASE.csv with a row for every look at every program, a
 // few rows for each case into summary.csv, and CASE.log with what happened when.
@@ -48,7 +50,7 @@ type options struct {
 	size     int
 	word     time.Duration
 	longRest time.Duration
-	project2 string
+	copied   string        // the project to work in a copy of
 	look     time.Duration // of a profile of the processor
 }
 
@@ -67,16 +69,16 @@ func main() {
 	var o options
 	flag.StringVar(&o.out, "out", ".", "folder for the results")
 	flag.DurationVar(&o.length, "for", 0, "how long idle, busy and resize take")
-	flag.IntVar(&o.n, "n", 0, "how many messages, or files for large")
+	flag.IntVar(&o.n, "n", 0, "how many messages, files for large, or keys for typing")
 	flag.DurationVar(&o.every, "every", 0, "time between two looks (default: a 1000th of the run, 200ms to 5s)")
 	flag.IntVar(&o.w, "w", 200, "columns")
 	flag.IntVar(&o.h, "h", 50, "rows")
-	flag.DurationVar(&o.word, "word", 0, "pause of the stand-ins after each word (default: 1ms, much faster than a real model)")
+	flag.DurationVar(&o.word, "word", 0, "pause of the stand-ins after each word (default: 1ms, much faster than a real model, and 20ms for typing)")
 	flag.IntVar(&o.size, "size", 1000, "characters in each message")
 	flag.DurationVar(&o.longRest, "rest", 30*time.Second, "how long to look on when the work is done")
 	flag.BoolVar(&o.profile, "profile", false, "also write profiles of memory and time")
 	flag.DurationVar(&o.look, "profile-for", 10*time.Second, "how long each profile of the processor takes")
-	flag.StringVar(&o.project2, "project", "", "for typing: a git repository to work in a copy of")
+	flag.StringVar(&o.copied, "project", "", "for typing: a git repository to work in a copy of")
 	flag.StringVar(&o.program, "borderline", "", "a Border-line to measure, instead of building one")
 	flag.Parse()
 	if err := soak(o, flag.Args()); err != nil {
