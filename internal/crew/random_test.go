@@ -36,7 +36,8 @@ type world struct {
 	may      map[Who]bool               // the person let it work in this window
 	freely   map[string]bool            // conversations that may give out tasks without a question
 	stopped  map[Who]bool
-	quiet    bool // the person has stopped all
+	quiet    bool         // the person has stopped all
+	anew     map[Who]bool // and then had this one begin anew, which gets what is left
 	between  int
 	owed     map[Who]map[Who]bool // by task, who has to hear of it
 	proposed map[int]bool
@@ -59,7 +60,7 @@ func newWorld(t *testing.T, seed uint64) *world {
 // opens is a new window. Nothing that was allowed in the old one counts.
 func (w *world) opens() {
 	w.runs, w.took, w.halt = map[Who]int{}, map[int]bool{}, map[int]bool{}
-	w.may, w.freely, w.quiet = map[Who]bool{}, map[string]bool{}, false
+	w.may, w.freely, w.quiet, w.anew = map[Who]bool{}, map[string]bool{}, false, map[Who]bool{}
 }
 
 func (w *world) fail(format string, v ...any) {
@@ -92,7 +93,7 @@ func (w *world) save() {
 		switch {
 		case t.Stopped != "":
 			w.states[t.N] = Halted
-		case w.states[t.N] == Ready && w.written(t.Who) && !w.has(t.Who, func(m *Mail) bool { return !m.human() && m.Kind != Note }) && len(t.Waits) == 0:
+		case w.states[t.N] == Ready && w.written(t.Who) && !w.has(t.Who, func(m *Mail) bool { return !m.Human() && m.Kind != Note }) && len(t.Waits) == 0:
 			w.states[t.N] = "" // the person gets back what they wrote, and then there is nothing to do
 		}
 	}
@@ -140,7 +141,7 @@ func (w *world) stops(who Who, below, person bool) {
 		c := *w.Crew // what it asked, and what it has not got yet from the person, is taken back first
 		c.asks = slices.DeleteFunc(slices.Clone(c.asks), func(q *Ask) bool { return q.From == who })
 		if person {
-			c.mail = slices.DeleteFunc(slices.Clone(c.mail), func(m *Mail) bool { return m.To == who && m.Way == Waiting && m.human() })
+			c.mail = slices.DeleteFunc(slices.Clone(c.mail), func(m *Mail) bool { return m.To == who && m.Way == Waiting && m.Human() })
 		}
 		if c.State(t.N) != Finished {
 			w.stopped[who] = w.stopped[who] || person
@@ -169,7 +170,10 @@ func (w *world) personActs() {
 	case n < 30:
 		who, text := pick(r, w.all()), w.text()
 		w.did("person writes %s to %s", text, who)
-		if w.Write(who, text) {
+		if n := w.Write(who, text); n != 0 {
+			if m := w.mail[len(w.mail)-1]; m.N != n || m.Text != text {
+				w.fail("message %d is %+v", n, *m)
+			}
 			w.person()
 			w.lets(who)
 			w.heardOf[text] = map[string]bool{}
@@ -216,7 +220,7 @@ func (w *world) personActs() {
 		}
 		w.stops(Lead, false, true)
 		w.back(w.StopAll())
-		w.freely, w.quiet = map[string]bool{}, true
+		w.freely, w.quiet, w.anew = map[string]bool{}, true, map[Who]bool{}
 		if len(w.asks) > 0 {
 			w.fail("a question is left")
 		}
@@ -230,9 +234,25 @@ func (w *world) personActs() {
 	case n < 85:
 		who := pick(r, []Who{Lead, "tile"})
 		w.did("person swaps %s", who)
+		w.anew[who] = w.anew[who] || w.begun(who)
 		w.Swap(who)
 		delete(w.freely, w.talk(who))
-	case n < 90 && len(w.tasks) > 0:
+	case n < 87:
+		if who := pick(r, []Who{Lead, "tile"}); w.party(who).Turn == 0 {
+			w.did("person begins anew with %s", who)
+			for text, in := range w.heardOf {
+				if in[w.talk(who)] && w.settled[text] == "" {
+					w.settled[text] = "it was left behind"
+				}
+			}
+			w.Fresh(who)
+			for _, m := range w.mail {
+				if m.To == who && m.Way == Unclear {
+					delete(w.settled, m.Text) // the person still decides about it
+				}
+			}
+		}
+	case n < 91 && len(w.tasks) > 0:
 		if t := pick(r, w.tasks); !t.Asked {
 			w.did("person hands t%d to another", t.N)
 			w.person()
@@ -307,6 +327,9 @@ func (w *world) agentActs(who Who, turn int) {
 		tasks, asked, err := w.Propose(turn, want, r.IntN(4) == 0)
 		w.did("%s proposes %v, files %q: %v, asked %v, %v", who, len(want), want[0].Files, tasks, asked, err)
 		if err != nil {
+			if asked || len(tasks) > 0 {
+				w.fail("it is refused, and still there")
+			}
 			return
 		}
 		if stop && !w.may[who] {
@@ -326,6 +349,9 @@ func (w *world) agentActs(who Who, turn int) {
 		t := pick(r, w.tasks)
 		asked, err := w.Tell(turn, t.Who, w.text())
 		w.did("%s writes to %s: asked %v, %v", who, t.Who, asked, err)
+		if err != nil && asked {
+			w.fail("it is refused, and the person is asked")
+		}
 		if err != nil || asked {
 			return
 		}
@@ -389,7 +415,7 @@ func (w *world) window(sure bool) {
 		for _, a := range due {
 			// Whoever has a message of the person gets that, after a no to more
 			// messages. With a stop of all it is theirs again.
-			if a.Give && !w.written(a.To) {
+			if a.Give && !w.written(a.To) && !w.anew[a.To] {
 				w.fail("the person has stopped all, and %s gets %+v", a.To, a.Mail)
 			}
 		}
@@ -404,7 +430,7 @@ func (w *world) window(sure bool) {
 			w.did("person says %v to more messages", yes)
 			w.person()
 			if w.Calm(yes); !yes {
-				w.quiet = true
+				w.quiet, w.anew = true, map[Who]bool{}
 			}
 		}
 	case a.Halt:
@@ -423,7 +449,7 @@ func (w *world) gives(a Act, sure bool) {
 		w.fail("%s is %s, and gets %+v", a.To, w.State(t.N), a.Mail)
 	}
 	// A task that the person writes to gets what it is about first.
-	wrote := w.has(a.To, func(m *Mail) bool { return m.human() && m.Way == Waiting })
+	wrote := w.has(a.To, func(m *Mail) bool { return m.Human() && m.Way == Waiting })
 	turn, err := w.Begin(a.To, a.Mail.N)
 	if err != nil {
 		w.fail("%v: %+v", err, a)
@@ -439,7 +465,7 @@ func (w *world) gives(a Act, sure bool) {
 	if w.stopped[a.To] {
 		w.fail("the person has stopped %s", a.To)
 	}
-	if !a.Mail.human() {
+	if !a.Mail.Human() {
 		if w.between++; w.between > w.limits.Alone && !wrote {
 			w.fail("%d messages without the person", w.between)
 		}
@@ -480,6 +506,22 @@ func (w *world) gives(a Act, sure bool) {
 		w.reached(a)
 		w.kill()
 		return
+	case n < 97:
+		w.did("  its tool has no conversation any more, and this did not go out")
+		delete(w.runs, a.To)
+		w.Unsent(turn)
+		if w.Lost(a.To); r.IntN(2) == 0 {
+			w.save()
+		}
+		return
+	case n < 98:
+		w.did("  it can't go out for a moment")
+		delete(w.runs, a.To)
+		w.Unsent(turn)
+		if !slices.ContainsFunc(w.Due(), func(x Act) bool { return x.Calm || x.Give && x.To == a.To && x.Mail.N == a.Mail.N }) {
+			w.fail("%s is not due again", a.Mail.Text)
+		}
+		return
 	default:
 		w.did("  person stops it before it goes out")
 		w.stops(a.To, false, true)
@@ -499,7 +541,7 @@ func (w *world) gives(a Act, sure bool) {
 func (w *world) reached(a Act) {
 	in := w.talk(a.To)
 	for _, m := range append(slices.Clone(a.With), a.Mail) {
-		if m.human() {
+		if m.Human() {
 			if w.heardOf[m.Text][in] {
 				w.fail("%s is in %s already", m.Text, in)
 			}
@@ -565,9 +607,13 @@ func (w *world) check() {
 			w.fail("t%d is %s, and open are %v", t.N, s, open)
 		}
 	}
+	before := fmt.Sprintf("%+v", w.Save())
+	if w.settle(); fmt.Sprintf("%+v", w.Save()) != before {
+		w.fail("something followed from this that did not happen. Before it was\n%s", before)
+	}
 	there := map[string]bool{}
 	for _, m := range w.mail {
-		if m.human() {
+		if m.Human() {
 			there[m.Text] = true
 		}
 	}

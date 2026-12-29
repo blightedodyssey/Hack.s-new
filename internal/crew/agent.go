@@ -191,11 +191,8 @@ func (c *Crew) stop(t *Task, from Who, by Stop) {
 	if len(t.Waits) > 0 {
 		t.Waits, t.Later = nil, t.Waits
 	}
-	if t.Cut, t.Stuck = false, ""; t.Stopped != ByPerson {
+	if t.Stuck = ""; t.Stopped != ByPerson {
 		t.Stopped = by
-	}
-	if by == ByPerson {
-		t.awake = false
 	}
 	c.lay(t)
 }

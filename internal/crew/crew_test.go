@@ -270,7 +270,7 @@ func TestRights(t *testing.T) {
 	}
 	// One that waits for its yes is not there yet.
 	n, _, _ := b.Propose(b.turn(Lead), wishes("x"), false)
-	if _, err := b.Tell(b.turn(Lead), named(n[0]), "x"); err == nil || b.Write(named(n[0]), "x") {
+	if _, err := b.Tell(b.turn(Lead), named(n[0]), "x"); err == nil || b.Write(named(n[0]), "x") != 0 {
 		t.Error("it can be written to before it may begin")
 	}
 	if b.GoOn(named(n[0])); b.State(n[0]) != Proposed {
@@ -618,18 +618,24 @@ func TestAfterANoTheyWaitForAWord(t *testing.T) {
 
 func TestWhatThePersonWrote(t *testing.T) {
 	b := start(t, usual)
-	b.ends(Lead, Done, "")
-	b.Write(Lead, "one")
-	b.Write(Lead, "two")
-	b.is("give lead message: one")
+	for _, who := range []Who{Lead, "tile"} {
+		b.ends(who, Done, "")
+		b.Write(who, "one")
+		b.Write(who, "two")
+	}
+	// The lead gets all at once. For the others each is a piece of work.
+	b.is("give lead message: one + message: two", "give tile message: one")
 	b.give(Lead, "one")
+	b.give("tile", "one")
+	b.is()
+	b.ends(Lead, Done, "")
 	b.is()
 
 	// They can take back what has not gone out.
-	if back := b.TakeBack(Lead); len(back) != 1 || back[0].Text != "two" {
+	if back := b.TakeBack("tile"); len(back) != 1 || back[0].Text != "two" {
 		t.Errorf("back came %+v", back)
 	}
-	b.ends(Lead, Done, "")
+	b.ends("tile", Done, "")
 	b.is()
 
 	// The tool does not take it. It is not tried again and again.
@@ -725,12 +731,10 @@ func TestSwap(t *testing.T) {
 	b.is() // the new tool is not up
 	b.Up(Lead, true)
 
-	// The new one gets all that the old one was not through with, the oldest first,
-	// and no more.
-	for _, s := range []string{"begin", "later"} {
-		b.give(Lead, s)
-		b.ends(Lead, Done, "")
-	}
+	// The new one gets all that the old one was not through with, and no more.
+	b.is("give lead message: begin + report: a is done + message: later")
+	b.give(Lead, "begin")
+	b.ends(Lead, Done, "")
 	b.is()
 	if b.party(Lead).Talk != 2 {
 		t.Error("it is the same conversation")
@@ -850,6 +854,25 @@ func TestATurnByItself(t *testing.T) {
 	if b.Woke("nobody") != 0 {
 		t.Error("nobody wakes")
 	}
+
+	// It gets well by itself, after a failure and in a new window.
+	for name, breaks := range map[string]func(b *bench){
+		"a failure": func(b *bench) { b.ends("t1", Failed, "no more credit") },
+		"a close":   func(b *bench) { b.again() },
+	} {
+		b := start(t, usual)
+		b.hands(Lead, "a")
+		b.give("t1", "a")
+		breaks(b)
+		b.Woke("t1")
+		b.ends("t1", Done, "all is well")
+		if b.State(1) != Finished || len(b.Open()) > 0 && b.Open()[0] != Lead {
+			t.Errorf("after %s: it is %s", name, b.State(1))
+		}
+		if !b.has(Lead, func(m *Mail) bool { return m.Kind == Report && m.Text == "all is well" }) {
+			t.Errorf("after %s: the lead does not hear of it", name)
+		}
+	}
 }
 
 // What is due after the window was closed at any moment.
@@ -910,6 +933,76 @@ func TestClosing(t *testing.T) {
 	}
 }
 
+// How deep a task lies is not in the file. It is known again anyway.
+func TestDepthAfterClosing(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a")
+	b.give("t1", "a")
+	b.hands("t1", "a1")
+	b.again()
+	b.GoOn("t2")
+	b.give("t2", "a1")
+	if _, _, err := b.Propose(b.turn("t2"), wishes("x"), false); err == nil {
+		t.Error("it starts others")
+	}
+}
+
+// Nothing that counts in one window only goes over to the next, however the crew
+// gets there.
+func TestNoYesIsSaved(t *testing.T) {
+	b := start(t, usual)
+	b.Propose(b.turn(Lead), wishes("a"), false)
+	b.Yes(1, true)
+	b.give("t1", "a")
+	b.Asks(b.turn("t1"), true)
+	b.Ended(b.turn(Lead), Outcome{Done, ""}, true)
+	c, _, err := Load(b.Save(), usual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range c.everyone() {
+		if p.agreed || p.awake || p.always || p.up || p.asks || p.counts {
+			t.Errorf("%+v", p)
+		}
+	}
+}
+
+// A task goes to another agent also in a window in which it has not worked yet. The
+// line to go on is for the old one, and so is how it ended there.
+func TestHandAfterClosing(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a")
+	b.give("t1", "a")
+	b.ends("t1", Failed, "no more credit")
+	b.again()
+	b.GoOn("t1")
+	b.is("give t1 go on: Go on where you were stopped.")
+	b.Hand(1, "pi", "")
+	b.is("give t1 task: a")
+	if last := b.number(1).Last; last != (Outcome{}) {
+		t.Errorf("it has %+v from another agent", last)
+	}
+	b.give("t1", "a")
+	b.ends("t1", Done, "")
+	b.is()
+
+	b.again()
+	b.Hand(1, "codex", "")
+	b.is("give t1 task: a")
+}
+
+func TestGoOnForNobody(t *testing.T) {
+	b := start(t, usual)
+	b.Propose(b.turn(Lead), wishes("a"), false)
+	before := fmt.Sprintf("%+v", b.Save())
+	b.GoOn("t9")
+	b.GoOn("t1")
+	b.GoOn(Lead) // it works
+	if got := fmt.Sprintf("%+v", b.Save()); got != before {
+		t.Errorf("%s\nbecame\n%s", before, got)
+	}
+}
+
 func TestANoAfterClosing(t *testing.T) {
 	b := start(t, usual)
 	b.Propose(b.turn(Lead), wishes("a", "b"), false)
@@ -950,6 +1043,11 @@ func TestAFileThatDoesNotFit(t *testing.T) {
 	for name, spoil := range map[string]func(s *Saved){
 		"a number below zero":       func(s *Saved) { s.Alone = -1 },
 		"two of the same":           func(s *Saved) { s.Seats[1].Who = Lead },
+		"a task before the first":   func(s *Saved) { s.Tasks[1].Who, s.Tasks[1].N = "t0", 0 },
+		"more tasks than made":      func(s *Saved) { s.Made-- },
+		"two messages as one":       func(s *Saved) { s.Mail[1].N = s.Mail[0].N },
+		"two questions as one":      func(s *Saved) { s.Asks[1].N = s.Asks[0].N },
+		"about a task that is not":  func(s *Saved) { s.Asks[0].Tasks[0] = 9 },
 		"nobody":                    func(s *Saved) { s.Seats[1].Who = "" },
 		"no conversation":           func(s *Saved) { s.Seats[1].Talk = 0 },
 		"a turn from the future":    func(s *Saved) { s.Seats[1].Turn = 99 },
@@ -1015,8 +1113,10 @@ func TestAFileThatDoesNotFit(t *testing.T) {
 		if !strings.HasPrefix(err.Error(), "the saved tasks don't fit together: ") {
 			t.Errorf("%s: %v", name, err)
 		}
-		if !slices.ContainsFunc(back, func(m Mail) bool { return m.Text == "mine" }) {
-			t.Errorf("%s: what the person wrote is gone", name)
+		// All that the person wrote and that no agent has for sure.
+		lost := slices.ContainsFunc(s.Mail, func(m Mail) bool { return m.Way == "lost" })
+		if n := len(back); n == 0 || back[n-1].Text != "mine" || (n == 2) != lost {
+			t.Errorf("%s: back comes %+v", name, back)
 		}
 	}
 }
@@ -1035,4 +1135,597 @@ func TestSaveSharesNothing(t *testing.T) {
 	if got := fmt.Sprintf("%+v", s); got != before {
 		t.Errorf("%s\nbecame\n%s", before, got)
 	}
+}
+
+// Whatever the person does, agents may go on by themselves again.
+func TestEveryWordOfThePersonCounts(t *testing.T) {
+	for name, does := range map[string]func(b *bench){
+		"writes": func(b *bench) { b.Write("t1", "x") },
+		"yes":    func(b *bench) { b.Yes(b.asks[0].N, false) },
+		"no":     func(b *bench) { b.No(b.asks[0].N) },
+		"go on":  func(b *bench) { b.GoOn("tile") },
+		"hands":  func(b *bench) { b.Hand(1, "codex", "") },
+	} {
+		b := start(t, Limits{Working: 3, Tasks: 12, Depth: 2, Alone: 1})
+		b.hands(Lead, "a")
+		b.Propose(b.turn(Lead), wishes("b"), false)
+		b.ends("tile", Cut, "")
+		b.give("t1", "a")
+		b.ends("t1", Done, "")
+		if b.alone != 1 {
+			t.Fatal(b.alone)
+		}
+		if does(b); b.alone != 0 {
+			t.Errorf("%s: %d", name, b.alone)
+		}
+	}
+	b := start(t, usual)
+	b.hands(Lead, "a")
+	b.give("t1", "a")
+	b.ends("t1", Done, "")
+	b.Write("t1", "x")
+	b.Begin("t1", b.next("t1").N)
+	b.again()
+	b.alone = 1
+	if b.Decide(b.unclearOne("x"), true); b.alone != 0 {
+		t.Errorf("a decision: %d", b.alone)
+	}
+}
+
+func TestOnlyWhatIsDueBegins(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a", "b")
+	one, two := b.next("t1").N, b.next("t2").N
+	for to, n := range map[Who]int{"t1": two, "t2": one, Lead: one, "t9": one} {
+		if _, err := b.Begin(to, n); err != ErrNotDue {
+			t.Errorf("%s gets message %d: %v", to, n, err)
+		}
+	}
+}
+
+func TestExactlyAsManyAsAllowed(t *testing.T) {
+	b := start(t, Limits{Working: 3, Tasks: 2, Depth: 1, Alone: 30})
+	b.hands(Lead, "a", "b")
+	if _, asked, err := b.Propose(b.turn(Lead), wishes("c"), false); err == nil || asked {
+		t.Errorf("asked %v, %v", asked, err)
+	}
+}
+
+// One takes files along only when nobody works on them any more.
+func TestFilesOfOneThatWorks(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a")
+	b.give("t1", "a")
+	b.hands("t1", "a1")
+	b.ends("t1", Done, "")
+	again := []Wish{{Title: "b", Text: "b", Agent: "pi", Files: "t1"}}
+	if _, _, err := b.Propose(b.turn(Lead), again, false); err == nil {
+		t.Error("its own task still works")
+	}
+	b.give("t2", "a1")
+	b.ends("t2", Done, "")
+	b.give("t1", "")
+	b.ends("t1", Done, "")
+	b.Write("t1", "x")
+	b.give("t1", "x")
+	if _, _, err := b.Propose(b.turn(Lead), again, false); err == nil {
+		t.Error("it works for the person")
+	}
+	b.ends("t1", Done, "")
+	if _, _, err := b.Propose(b.turn(Lead), again, false); err != nil {
+		t.Error(err)
+	}
+}
+
+// What the person has talked about with a task itself is not reported to others.
+func TestAfterAWordWithThePerson(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a")
+	b.give("t1", "a")
+	b.ends("t1", Done, "a is done")
+	b.ends(Lead, Done, "")
+	b.give(Lead, "a is done")
+	b.ends(Lead, Done, "")
+	b.Write("t1", "and now?")
+	b.give("t1", "and now?")
+	b.ends("t1", Done, "well")
+	b.is()
+	b.Woke("t1")
+	b.ends("t1", Done, "still well")
+	b.is()
+}
+
+// A stop in the moment of a start takes back only what was about to go out there.
+func TestRecallOfOne(t *testing.T) {
+	b := start(t, usual)
+	b.ends(Lead, Done, "")
+	b.ends("tile", Done, "")
+	b.Write(Lead, "x")
+	b.Write("tile", "y")
+	one, _ := b.Begin(Lead, b.next(Lead).N)
+	two, _ := b.Begin("tile", b.next("tile").N)
+	if back := b.Recalled(one); len(back) != 1 || back[0].Text != "x" {
+		t.Errorf("back came %+v", back)
+	}
+	b.Write(Lead, "z") // its tool still runs
+	b.is("give lead message: z")
+	b.Took(two)
+	b.ends("tile", Done, "")
+	b.is("give lead message: z")
+
+	b.hands2(Lead, "z", "a")
+	turn, _ := b.Begin("t1", b.next("t1").N)
+	b.Recalled(turn)
+	b.states(Ready) // it did not fail
+}
+
+// hands2 gives one a message and has it give out tasks.
+func (b *bench) hands2(who Who, message string, texts ...string) {
+	b.t.Helper()
+	b.give(who, message)
+	b.hands(who, texts...)
+}
+
+func TestAToolThatEnds(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a", "b")
+	b.give("t1", "a")
+	b.give("t2", "b")
+	b.Write("t1", "are you there?")
+	b.Gone(b.turn("t1"), "it crashed")
+	b.Gone(b.turn("t2"), "")
+	b.is("give t1 message: are you there?") // that is tried again
+	b.Gone(b.turn(Lead), "")
+	b.Write(Lead, "and you?")
+	b.is("give t1 message: are you there?") // the lead's tool has to start again first
+	b.Up(Lead, true)
+	b.is("give t1 message: are you there?", "give lead message: and you? + report: It ended.")
+}
+
+// What an agent wanted before a stop does not come after it.
+func TestAStopTakesAwayWhatWaited(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a", "b")
+	b.give("t1", "a")
+	b.Tell(b.turn(Lead), "t1", "faster")
+	b.StopTask(b.turn(Lead), "t1")
+	b.Tell(b.turn(Lead), "t1", "slower")
+	b.ends("t1", Done, "")
+	b.is("give t2 task: b", "give t1 message: slower")
+
+	// Also one that the tool had not got yet. What it had is not forgotten.
+	b.give("t1", "slower")
+	b.ends("t1", Done, "")
+	b.Tell(b.turn(Lead), "t1", "one more")
+	turn, _ := b.Begin("t1", b.next("t1").N)
+	b.StopTask(b.turn(Lead), "t1")
+	b.Recalled(turn)
+	b.GoOn("t1")
+	b.is("give t2 task: b")
+	b.Tell(b.turn(Lead), "t1", "that")
+	b.give("t1", "that")
+	b.StopTask(b.turn(Lead), "t1")
+	b.ends("t1", Cut, "")
+	b.is("give t2 task: b")
+	b.GoOn("t1")
+	b.is("give t2 task: b", "give t1 go on: Go on where you were stopped.")
+
+	// Nor does that, when the person stops it once more.
+	b.Stop("t1", false)
+	b.Write("t1", "tell me")
+	b.give("t1", "tell me")
+	b.ends("t1", Done, "")
+	b.is("give t2 task: b")
+	b = start(t, usual)
+	b.ends(Lead, Cut, "")
+	b.GoOn(Lead)
+	b.is("give lead go on: Go on where you were stopped.")
+	b.Stop(Lead, false)
+	b.Write(Lead, "tell me")
+	b.give(Lead, "tell me")
+	b.ends(Lead, Done, "")
+	b.is()
+}
+
+// A question goes away with the one that asked it.
+func TestAStopTakesBackTheQuestion(t *testing.T) {
+	for _, stop := range []func(b *bench){
+		func(b *bench) { b.StopTask(b.turn(Lead), "t1") }, func(b *bench) { b.Stop("t1", false) }, func(b *bench) { b.Stop(Lead, true) },
+	} {
+		b := start(t, usual)
+		b.hands(Lead, "a")
+		b.give("t1", "a")
+		b.Propose(b.turn("t1"), wishes("c"), false)
+		if stop(b); len(b.asks) != 0 || len(b.tasks) != 1 {
+			t.Errorf("%d questions, %d tasks", len(b.asks), len(b.tasks))
+		}
+	}
+	b := start(t, usual)
+	b.Propose(b.turn(Lead), wishes("c"), false)
+	if b.Stop(Lead, false); len(b.asks) != 0 || len(b.tasks) != 0 {
+		t.Errorf("%d questions, %d tasks", len(b.asks), len(b.tasks))
+	}
+}
+
+// Who had a report of a failure gets one when the task goes on after a stop, too.
+func TestAStopAfterAFailure(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a")
+	b.give("t1", "a")
+	b.ends("t1", Failed, "no more tokens")
+	b.ends(Lead, Done, "")
+	b.give(Lead, "no more tokens")
+	b.ends(Lead, Done, "")
+	b.Stop("t1", false)
+	b.GoOn("t1")
+	b.give("t1", "Go on where you were stopped.")
+	b.ends("t1", Done, "a is done")
+	b.is("give lead report: a is done")
+}
+
+// Each unclear message has an answer of its own.
+func TestTwoUnclearMessages(t *testing.T) {
+	b := start(t, Limits{Working: 1, Tasks: 12, Depth: 2, Alone: 30})
+	b.hands(Lead, "a", "b", "c")
+	for _, s := range []string{"a", "b"} {
+		who := Who(map[string]string{"a": "t1", "b": "t2"}[s])
+		b.give(who, s)
+		b.ends(who, Done, s+" is done")
+		b.Write(who, "x"+s)
+	}
+	b.Begin("t1", b.next("t1").N)
+	b.Begin("t2", b.next("t2").N)
+	b.again()
+	b.is()
+	b.GoOn("t3")
+	b.give("t3", "c")
+	b.GoOn("t1")
+	b.GoOn("t2")
+	b.states(NeedsYou, NeedsYou, Working)
+	n := map[string]int{}
+	for _, m := range b.mail {
+		if m.Way == Unclear {
+			n[m.Text] = m.N
+		}
+	}
+	b.Decide(n["xb"], false)
+	b.states(NeedsYou, Finished, Working)
+	b.Decide(n["xa"], true)
+	b.is("give t1 message: xa") // it is the person's, so it needs no room
+	b.Decide(99, true)
+	b.is("give t1 message: xa")
+}
+
+// After closing, a word of an agent needs a yes, and after that it goes out.
+func TestAYesToGoOnAfterClosing(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a")
+	b.give("t1", "a")
+	b.ends("t1", Done, "")
+	b.again()
+	b.Write(Lead, "x")
+	b.give(Lead, "x")
+	if asked, err := b.Tell(b.turn(Lead), "t1", "more"); !asked || err != nil {
+		t.Fatal(asked, err)
+	}
+	b.Yes(b.asks[0].N, false)
+	b.is("give t1 message: more")
+
+	// So does one to a task that the person stopped together with another.
+	b.give("t1", "more")
+	b.hands("t1", "a1")
+	b.Stop("t1", true)
+	b.ends("t1", Cut, "")
+	if asked, _ := b.Tell(b.turn(Lead), "t2", "go"); !asked {
+		t.Error("nobody was asked about t2")
+	}
+}
+
+// Only an agent with a tile can get another conversation like this.
+func TestATaskHasNoSwap(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a")
+	b.give("t1", "a")
+	b.Swap("t1")
+	b.Swap("t9")
+	b.is()
+}
+
+// The answer goes to the one that asked, as long as its turn runs.
+func TestTwoThatAsk(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a")
+	b.give("t1", "a")
+	b.Propose(b.turn(Lead), wishes("b"), false)
+	b.Propose(b.turn("t1"), wishes("c"), false)
+	b.ends(Lead, Done, "")
+	if b.Yes(b.asks[0].N, false) {
+		t.Error("the lead does not wait any more")
+	}
+	if !b.No(b.asks[0].N) {
+		t.Error("t1 still waits")
+	}
+	b.is("give t2 task: b")
+	b.Write(Lead, "x")
+	b.is("give t2 task: b", "give lead message: x + note: The person said yes: you may start t2.")
+}
+
+// A task is not done while something of it is open, and reports at once when that
+// is no longer so.
+func TestWhatKeepsATaskFromReporting(t *testing.T) {
+	ask := func(b *bench) {
+		b.Propose(b.turn("t1"), wishes("c"), false)
+		b.ends("t1", Done, "a is done")
+	}
+	const done = "give lead report: a is done"
+	for name, c := range map[string]struct {
+		opens, closes func(b *bench)
+		state         State
+		want          string
+	}{
+		"a question":                 {ask, func(b *bench) { b.No(b.asks[0].N) }, NeedsYou, done},
+		"a question, and a stop":     {ask, func(b *bench) { b.Stop("t1", false) }, NeedsYou, done},
+		"a task that an agent stops": {func(b *bench) { b.hands("t1", "c"); b.give("t2", "c"); b.ends("t1", Done, "a is done") }, func(b *bench) { b.StopTask(b.turn(Lead), "t2"); b.ends("t2", Cut, ""); b.ends(Lead, Done, "") }, Finishing, done},
+		"a task that they stop":      {func(b *bench) { b.hands("t1", "c"); b.give("t2", "c"); b.ends("t1", Done, "a is done") }, func(b *bench) { b.Stop("t2", false); b.ends("t2", Cut, ""); b.ends(Lead, Done, "") }, Finishing, done},
+	} {
+		b := start(t, usual)
+		b.hands(Lead, "a")
+		b.give("t1", "a")
+		c.opens(b)
+		if got := b.State(1); got != c.state {
+			t.Errorf("%s: it is %s", name, got)
+		}
+		b.ends(Lead, Done, "")
+		if b.due() == done {
+			t.Errorf("%s: it has reported already", name)
+		}
+		b.Write(Lead, "x")
+		b.give(Lead, "x")
+		c.closes(b)
+		if b.turn(Lead) != 0 {
+			b.ends(Lead, Done, "")
+		}
+		if got := b.due(); got != c.want {
+			t.Errorf("%s: due is %s", name, got)
+		}
+	}
+}
+
+func TestWhatTheWindowShows(t *testing.T) {
+	b := start(t, usual)
+	if _, ok := b.Task(1); ok || len(b.Tasks()) > 0 || b.Party("t1").Who != "" || b.Rests("t1") || b.Free("t1") || b.Limits() != usual {
+		t.Error("there is no task yet")
+	}
+	b.hands(Lead, "a", "b")
+	b.give("t1", "a")
+	b.Propose(b.turn("t1"), wishes("a1"), false)
+	b.Propose(b.turn(Lead), wishes("c"), false)
+	b.Yes(b.Questions()[1].N, true)
+	one, _ := b.Task(1)
+	if list := b.Tasks(); one.Text != "a" || len(list) != 4 || list[1].Text != "b" || b.Party("t1").Turn != b.turn("t1") {
+		t.Errorf("%+v, %+v", one, list)
+	}
+	if got := b.Awaits(Lead); !slices.Equal(got, []int{1, 2, 4}) || len(b.Awaits("t1")) > 0 {
+		t.Errorf("the lead waits for %v", got)
+	}
+	if !b.Free(Lead) || b.Free("t1") {
+		t.Error("who may give out tasks is wrong")
+	}
+	if got := b.Mail("t2"); len(got) != 1 || got[0].Text != "b" || got[0].Way != Waiting {
+		t.Errorf("t2 has %+v", got)
+	}
+
+	// Nothing changes by what the window does with it.
+	one.Waits[0], b.Questions()[0].Tasks[0], b.Mail("t2")[0].Text, b.Tasks()[1].Waits[0] = "x", 9, "x", "x"
+	if q := b.Questions(); !slices.Equal(b.Awaits(Lead), []int{1, 2, 4}) || q[0].Tasks[0] != 3 || b.Mail("t2")[0].Text != "b" {
+		t.Error("it was no copy")
+	}
+
+	// After a no to more messages they wait.
+	b.Calm(false)
+	b.ends("t1", Failed, "")
+	b.ends(Lead, Done, "")
+	if !b.Rests(Lead) || b.Rests("t1") || b.Rests("tile") {
+		t.Errorf("who rests is wrong: %v, %v, %v", b.Rests(Lead), b.Rests("t1"), b.Rests("tile"))
+	}
+	if three, _ := b.Task(3); three.Depth() != 2 {
+		t.Errorf("%+v", three)
+	}
+}
+
+// Border-line can have an agent go on that announced something and did not do it.
+func TestPrompt(t *testing.T) {
+	b := start(t, usual)
+	b.Prompt(Lead, "you said so")
+	b.Prompt(Lead, "really")
+	b.Prompt("t9", "x")
+	b.ends(Lead, Done, "")
+	b.is("give lead go on: really")
+	b.Write(Lead, "something else") // takes its place
+	b.is("give lead message: something else")
+	b.give(Lead, "something else")
+	b.ends(Lead, Done, "")
+	b.is()
+
+	// After a stop nothing goes on by itself, also not what waited before it.
+	b.Prompt(Lead, "you said so")
+	b.Stop(Lead, false)
+	b.Prompt(Lead, "really")
+	b.is()
+	b.Write(Lead, "hm")
+	b.is("give lead message: hm")
+
+	// It is one of the messages that go on without the person.
+	b = start(t, Limits{Working: 1, Tasks: 1, Depth: 1, Alone: 1})
+	for i := range 2 {
+		b.ends(Lead, Done, "")
+		if b.Prompt(Lead, "go"); i == 0 {
+			b.give(Lead, "go")
+		}
+	}
+	b.is("calm")
+}
+
+func TestABeginningWithoutTheOldConversation(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a")
+	b.Yes(b.wants(Lead, "b"), true)
+	b.Write(Lead, "later")
+	b.Fresh(Lead) // it works
+	if b.party(Lead).New || b.party(Lead).Talk != 1 {
+		t.Error("it was thrown out of its work")
+	}
+	b.ends(Lead, Cut, "")
+	b.TakeBack(Lead)
+	b.Write(Lead, "and this")
+	b.Fresh(Lead)
+	b.Up(Lead, true)
+	if b.party(Lead).Talk != 2 || b.Free(Lead) {
+		t.Error("the new conversation has what was allowed in the old one")
+	}
+	b.is("give t1 task: a", "give t2 task: b", "give lead message: and this")
+	b.TakeBack(Lead)
+	b.is("give t1 task: a", "give t2 task: b") // what was cut short is not known any more
+	if len(b.Open()) > 0 {
+		t.Error("there is something to go on with")
+	}
+	b.give("t1", "a")
+	b.ends("t1", Done, "a is done")
+	b.is("give t2 task: b", "give lead report: a is done")
+
+	b.Fresh("t1")
+	if b.party("t1").Talk != 1 {
+		t.Error("a task has no other conversation to begin")
+	}
+}
+
+// wants has one ask for a task, and returns the number of the question.
+func (b *bench) wants(who Who, text string) int {
+	b.t.Helper()
+	if _, _, err := b.Propose(b.turn(who), wishes(text), true); err != nil {
+		b.t.Fatal(err)
+	}
+	return b.asks[len(b.asks)-1].N
+}
+
+func TestAConversationThatIsGone(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a")
+	b.give("t1", "a")
+	b.ends("t1", Done, "a is done")
+	b.ends(Lead, Done, "")
+	b.give(Lead, "a is done")
+	b.ends(Lead, Done, "")
+
+	// The tool says so when it is to get the next message.
+	b.Write("t1", "and more")
+	turn, err := b.Begin("t1", b.next("t1").N)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Unsent(turn)
+	b.is("give t1 message: and more")
+	b.Lost("t1")
+	b.Lost("t7")
+	if p := b.party("t1"); p.Talk != 2 {
+		t.Errorf("%+v", p)
+	}
+	b.is("give t1 task: a") // it knows nothing of its task any more
+	b.give("t1", "a")
+	b.ends("t1", Done, "again")
+	b.is("give t1 message: and more")
+
+	// Whoever was stopped stays so.
+	b.Stop(Lead, false)
+	b.Lost(Lead)
+	b.Up(Lead, true)
+	b.Swap("tile") // it works, so the new one begins later
+	if b.party(Lead).Stopped != ByPerson || b.party(Lead).Talk != 2 || b.party("tile").Talk != 1 {
+		t.Errorf("%+v", b.party(Lead))
+	}
+}
+
+// A task that was stopped has to go on with nothing that agents wanted, also when
+// another conversation had it already.
+func TestAStopAndANewConversation(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a")
+	b.give("t1", "a")
+	b.ends("t1", Done, "")
+	b.Tell(b.turn(Lead), "t1", "and this")
+	b.give("t1", "and this")
+	b.Stop("t1", false)
+	b.Lost("t1")
+	b.ends("t1", Cut, "")
+	b.Write("t1", "only that")
+	for _, s := range []string{"a", "only that"} {
+		b.give("t1", s)
+		b.ends("t1", Done, "")
+	}
+	if b.next("t1") != nil {
+		t.Errorf("%+v is left", *b.next("t1"))
+	}
+}
+
+func TestANoteWakesNobody(t *testing.T) {
+	b := start(t, usual)
+	b.Propose(b.turn(Lead), wishes("a"), false)
+	b.Note("t1", "x") // nobody has said yes to it
+	b.Note("t5", "x")
+	b.ends(Lead, Done, "")
+	b.Note(Lead, "the files are gone")
+	b.is("ask")
+	b.Write(Lead, "hm")
+	b.is("ask", "give lead message: hm + note: the files are gone")
+	if len(b.Mail("t1"))+len(b.Mail("t5")) > 0 {
+		t.Error("nobody can get it")
+	}
+}
+
+func TestWhoHears(t *testing.T) {
+	b := start(t, usual)
+	hears := func(want ...bool) {
+		t.Helper()
+		if got := []bool{b.Hears(Lead), b.Hears("t1"), b.Hears("t2")}; !slices.Equal(got, want) {
+			t.Errorf("who hears is %v and not %v", got, want)
+		}
+	}
+	b.hands(Lead, "a")
+	b.Propose(b.turn(Lead), wishes("b"), true)
+	hears(true, true, false)
+	b.Yes(b.asks[0].N, false)
+	b.give("t1", "a")
+	b.give("t2", "b")
+	b.ends("t2", Failed, "")
+	b.Stop("t1", false)
+	hears(true, false, false)
+	b.GoOn("t1")
+	b.GoOn("t2")
+	b.ends(Lead, Failed, "")
+	hears(false, false, true) // t1 is still being stopped
+	b.Swap(Lead)
+	hears(true, false, true)
+	b.again()
+	hears(false, false, false)
+	b.GoOn(Lead)
+	b.GoOn("t2")
+	hears(true, false, true)
+}
+
+// After a no to more messages, another tool alone changes nothing.
+func TestSwapOfOneThatRests(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a")
+	b.give("t1", "a")
+	b.ends(Lead, Done, "")
+	b.Calm(false)
+	b.ends("t1", Done, "a is done")
+	b.Swap(Lead)
+	b.Up(Lead, true)
+	b.is()
+	b.Fresh(Lead)
+	b.Up(Lead, true)
+	b.is()
+	b.Write(Lead, "hm")
+	b.is("give lead message: hm + report: a is done")
 }

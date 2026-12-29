@@ -21,22 +21,24 @@ type Saved struct {
 // Save returns all that has to be kept. It shares nothing with the crew, so it can
 // be written while that goes on.
 func (c *Crew) Save() Saved {
-	s := Saved{Turns: c.turns, Mails: c.mails, Made: c.made, Asked: c.asked, Alone: c.alone}
+	s := Saved{Turns: c.turns, Mails: c.mails, Made: c.made, Asked: c.asked, Alone: c.alone, Asks: c.Questions()}
 	for _, p := range c.seats {
-		s.Seats = append(s.Seats, *p)
+		s.Seats = append(s.Seats, p.saved())
 	}
 	for _, t := range c.tasks {
-		x := *t
-		x.Waits, x.Later = slices.Clone(t.Waits), slices.Clone(t.Later)
+		x := t.copy()
+		x.Party = t.saved()
 		s.Tasks = append(s.Tasks, x)
 	}
 	for _, m := range c.mail {
 		s.Mail = append(s.Mail, *m)
 	}
-	for _, q := range c.asks {
-		s.Asks = append(s.Asks, *q.copy())
-	}
 	return s
+}
+
+// saved leaves out what only counts in one window.
+func (p Party) saved() Party {
+	return Party{Who: p.Who, Talk: p.Talk, Turn: p.Turn, Stopped: p.Stopped, Cut: p.Cut, New: p.New}
 }
 
 // Load makes a crew out of what was saved. Nobody goes on by themselves in it: what
@@ -50,15 +52,15 @@ func Load(s Saved, l Limits) (c *Crew, back []Mail, err error) {
 	c = New(l)
 	if err := c.read(s); err != nil {
 		for _, m := range s.Mail {
-			if m.human() && m.Way != Taken {
+			if m.Human() && m.Way != Taken {
 				back = append(back, m)
 			}
 		}
 		return New(l), back, err
 	}
+	back = c.takeBack((*Mail).fresh)
 	for _, p := range c.everyone() {
 		t := c.task(p.Who)
-		back = append(back, c.takeBack(func(m *Mail) bool { return m.To == p.Who && m.fresh() })...)
 		if p.Stopped == "" && (p.Turn != 0 || t != nil && !t.Asked && t.Stuck == "" && (len(t.Waits) > 0 || c.next(t.Who) != nil)) {
 			p.Cut = true
 		}
@@ -99,7 +101,8 @@ func (c *Crew) read(s Saved) error {
 		if err := party(p); err != nil {
 			return err
 		}
-		c.seats = append(c.seats, &Party{Who: p.Who, Talk: p.Talk, Turn: p.Turn, Stopped: p.Stopped, Cut: p.Cut, New: p.New})
+		p = p.saved()
+		c.seats = append(c.seats, &p)
 	}
 	for _, t := range s.Tasks {
 		if err := party(t.Party); err != nil {
@@ -126,13 +129,11 @@ func (c *Crew) read(s Saved) error {
 				return bad("who waits for %s", t.Who)
 			}
 		}
-		x := t
-		x.Waits, x.Later, x.depth = slices.Clone(t.Waits), slices.Clone(t.Later), 1
-		x.awake, x.always, x.up, x.asks, x.counts, x.agreed = false, false, false, false, false, false
+		t.Party, t.depth = t.saved(), 1
 		if from := c.task(t.By); from != nil {
-			x.depth = from.depth + 1
+			t.depth = from.depth + 1
 		}
-		c.tasks = append(c.tasks, &x)
+		c.tasks = append(c.tasks, &t)
 	}
 	last = 0
 	tasked := map[Who]bool{}
@@ -143,10 +144,10 @@ func (c *Crew) read(s Saved) error {
 			return bad("the number of a message")
 		case c.party(m.To) == nil || t != nil && t.Asked || m.From != Person && (m.App || c.party(m.From) == nil):
 			return bad("message %d is for or from nobody", m.N)
-		case !slices.Contains([]Way{Waiting, Sent, Taken, Unclear}, m.Way) || m.Way == Unclear && !m.human():
+		case !slices.Contains([]Way{Waiting, Sent, Taken, Unclear}, m.Way) || m.Way == Unclear && !m.Human():
 			return bad("how far message %d is", m.N)
 		case !slices.Contains([]Kind{Message, Assignment, Report, GoOn, Note}, m.Kind),
-			m.human() && m.Kind != Message, m.App != (m.Kind == GoOn || m.Kind == Note), m.Held && !m.human(),
+			m.Human() && m.Kind != Message, m.App != (m.Kind == GoOn || m.Kind == Note), m.Held && !m.Human(),
 			m.Kind == Assignment && (t == nil || tasked[m.To] || m.Text != t.Text):
 			return bad("what message %d is", m.N)
 		case m.Way == Sent && (m.Turn == 0 || c.party(m.To).Turn != m.Turn):
@@ -173,9 +174,7 @@ func (c *Crew) read(s Saved) error {
 			}
 			open[n] = true
 		}
-		x := q.copy()
-		x.live = false
-		c.asks = append(c.asks, x)
+		c.asks = append(c.asks, &q)
 	}
 	for _, t := range c.tasks {
 		if t.Asked && !open[t.N] {

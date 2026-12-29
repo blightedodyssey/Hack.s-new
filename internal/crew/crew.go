@@ -57,7 +57,7 @@ type Party struct {
 	Cut     bool `json:"cut,omitempty"` // the window closed before its work was done
 	New     bool `json:"new,omitempty"` // begins a new conversation once this turn is over
 
-	// None of these is ever saved. Whatever a file says, nobody works in a window
+	// None of these is ever saved (see saved). Whatever a file says, nobody works in a window
 	// before the person has said so there.
 	agreed bool // the person let it work in this window
 	awake  bool // and what agents write may wake it
@@ -143,7 +143,8 @@ type Mail struct {
 	Held bool `json:"held,omitempty"`
 }
 
-func (m *Mail) human() bool { return m.From == Person && !m.App }
+// Human reports whether the person wrote it.
+func (m *Mail) Human() bool { return m.From == Person && !m.App }
 
 // Ask is a question to the person. What it is about waits for the answer.
 type Ask struct {
@@ -239,6 +240,19 @@ func (c *Crew) note(to Who, text string) {
 	c.post(Mail{App: true, To: to, Kind: Note, Text: text})
 }
 
+// Note leaves a line for one. It wakes nobody, and goes along with the next message.
+func (c *Crew) Note(to Who, text string) {
+	if c.party(to) != nil && !c.proposed(to) {
+		c.note(to, text)
+	}
+}
+
+// proposed reports whether this is a task that the person has not said yes to yet.
+func (c *Crew) proposed(who Who) bool {
+	t := c.task(who)
+	return t != nil && t.Asked
+}
+
 func (c *Crew) drop(out func(m *Mail) bool) { c.mail = slices.DeleteFunc(c.mail, out) }
 
 // has reports whether there is a message like this for one.
@@ -251,7 +265,7 @@ func (c *Crew) written(who Who) bool {
 	return c.has(who, (*Mail).fresh)
 }
 
-func (m *Mail) fresh() bool { return m.Way == Waiting && m.human() && !m.Held }
+func (m *Mail) fresh() bool { return m.Way == Waiting && m.Human() && !m.Held }
 
 // begun reports whether one has work in its conversation that is not done.
 func (c *Crew) begun(who Who) bool {
@@ -259,9 +273,7 @@ func (c *Crew) begun(who Who) bool {
 }
 
 // awaits reports whether tasks still have to report to one.
-func (c *Crew) awaits(who Who) bool {
-	return slices.ContainsFunc(c.tasks, func(t *Task) bool { return slices.Contains(t.Waits, who) })
-}
+func (c *Crew) awaits(who Who) bool { return len(c.Awaits(who)) > 0 }
 
 // asking reports whether the person has not answered yet what one asked.
 func (c *Crew) asking(who Who) bool {
@@ -275,7 +287,7 @@ func (c *Crew) next(who Who) *Mail {
 		switch {
 		case m.Kind == Assignment:
 			return 0
-		case m.human():
+		case m.Human():
 			return 1
 		}
 		return 2
@@ -290,10 +302,15 @@ func (c *Crew) next(who Who) *Mail {
 }
 
 // along are the messages that go out together with m: notes, and all reports. So
-// the agent knows them when it answers, and needs no turn for each.
+// the agent knows them when it answers, and needs no turn for each. The lead also
+// gets at once all that the person wrote, because what they wrote last can change
+// the rest.
 func (c *Crew) along(m *Mail) (with []*Mail) {
 	for _, x := range c.mail {
-		if x != m && x.To == m.To && x.Way == Waiting && (x.Kind == Note || x.Kind == Report && m.Kind != Assignment) {
+		if x == m || x.To != m.To || x.Way != Waiting {
+			continue
+		}
+		if x.Kind == Note || x.Kind == Report && m.Kind != Assignment || x.Human() && m.Human() && m.To == Lead {
 			with = append(with, x)
 		}
 	}
@@ -442,7 +459,7 @@ func (c *Crew) Due() []Act {
 		if t != nil {
 			places--
 		}
-		if !m.human() {
+		if !m.Human() {
 			alone++
 		}
 		act := Act{Give: true, To: p.Who, Mail: *m}
@@ -472,7 +489,7 @@ func (c *Crew) Begin(to Who, mail int) (turn int, err error) {
 	for _, x := range append(c.along(m), m) {
 		x.Way, x.Turn = Sent, c.turns
 	}
-	if !m.human() {
+	if !m.Human() {
 		c.alone++
 	}
 	p := c.party(to)
@@ -481,7 +498,7 @@ func (c *Crew) Begin(to Who, mail int) (turn int, err error) {
 	if t := c.task(to); t != nil {
 		t.Later = nil
 	}
-	p.Turn, p.asks, p.counts = c.turns, false, false
+	p.Turn, p.asks = c.turns, false
 	return c.turns, nil
 }
 
@@ -489,7 +506,7 @@ func (c *Crew) Begin(to Who, mail int) (turn int, err error) {
 // What they had written before is over then, also for a new conversation.
 func (c *Crew) moveOn(p *Party) {
 	if p.Stopped == ByPerson && c.task(p.Who) == nil {
-		c.drop(func(m *Mail) bool { return m.To == p.Who && m.Way == Taken && m.human() })
+		c.drop(func(m *Mail) bool { return m.To == p.Who && m.Way == Taken && m.Human() })
 	}
 }
 
@@ -507,14 +524,14 @@ func (c *Crew) resume(p *Party) {
 // is done that ran in the background. The turn gets a number like all others.
 func (c *Crew) Woke(who Who) (turn int) {
 	p, t := c.party(who), c.task(who)
-	if p == nil || p.Turn != 0 || t != nil && t.Asked {
+	if p == nil || p.Turn != 0 || c.proposed(who) {
 		return 0
 	}
 	c.turns++
-	p.Turn, p.asks, p.counts = c.turns, false, false
+	p.Turn, p.asks = c.turns, false
 	if t != nil && t.Stopped == "" {
 		t.wait(t.Later...)
-		t.Later, t.Cut = nil, false
+		t.Later = nil
 	}
 	return c.turns
 }
@@ -535,6 +552,10 @@ func (c *Crew) Took(turn int) {
 	}
 }
 
+// Unsent says that the message did not go out after all, for a reason that is over in
+// a moment. So it is due again.
+func (c *Crew) Unsent(turn int) { c.over(turn, "", true) }
+
 // Recalled says that the message did not go out after all, because a stop came
 // first. What the person wrote is theirs again.
 func (c *Crew) Recalled(turn int) (back []Mail) {
@@ -549,7 +570,7 @@ func (c *Crew) Recalled(turn int) (back []Mail) {
 // takeBack returns messages of the person and forgets them.
 func (c *Crew) takeBack(which func(m *Mail) bool) (back []Mail) {
 	c.drop(func(m *Mail) bool {
-		if !m.human() || !which(m) {
+		if !m.Human() || !which(m) {
 			return false
 		}
 		back = append(back, *m)
@@ -573,7 +594,7 @@ func (c *Crew) over(turn int, why string, sure bool) {
 	for _, m := range c.mail {
 		m.Held = m.Held || m.To == p.Who && m.fresh() && why != ""
 	}
-	p.Turn, p.asks = 0, false
+	p.Turn = 0
 	if why != "" {
 		p.up = false
 		if t := c.task(p.Who); t != nil {
@@ -587,7 +608,7 @@ func (c *Crew) over(turn int, why string, sure bool) {
 func (c *Crew) unsend(turn int, sure bool) {
 	for _, m := range c.mail {
 		if m.Turn == turn && m.Way == Sent {
-			if m.Way, m.Turn = Waiting, 0; m.human() && !sure {
+			if m.Way, m.Turn = Waiting, 0; m.Human() && !sure {
 				m.Way = Unclear
 			}
 		}
@@ -609,7 +630,7 @@ func (c *Crew) Ended(turn int, out Outcome, counting bool) {
 	if p == nil {
 		return
 	}
-	p.Turn, p.asks, p.counts = 0, false, counting
+	p.Turn, p.counts = 0, counting
 	t := c.task(p.Who)
 	if t != nil {
 		t.Last = out
@@ -619,8 +640,9 @@ func (c *Crew) Ended(turn int, out Outcome, counting bool) {
 		// It is also through with what was cut short before, because that is in its
 		// conversation, and it went on after it.
 		c.drop(func(m *Mail) bool { return m.To == p.Who && m.Way == Taken })
-		if t != nil && c.next(t.Who) == nil {
-			t.Stuck = "" // it went on by itself after all
+		p.Cut = false
+		if t != nil {
+			t.Stuck = ""
 		}
 	case Failed:
 		// What other agents want would most likely fail as well. What the person
@@ -663,9 +685,9 @@ func (c *Crew) Gone(turn int, why string) {
 	if p == nil {
 		return
 	}
-	p.up = false
+	p.up, why = false, cmp.Or(why, "It ended.")
 	if c.has(p.Who, func(m *Mail) bool { return m.Turn == turn && m.Way == Sent }) {
-		c.over(turn, cmp.Or(why, "It ended."), false)
+		c.over(turn, why, false)
 		return
 	}
 	c.Ended(turn, Outcome{Failed, why}, false)
@@ -682,18 +704,15 @@ func (c *Crew) settle() {
 				q.live = false
 			}
 		}
-		if t := c.task(p.Who); t != nil && t.Stopped != "" {
-			c.lay(t)
-		}
 		if p.New {
 			c.renew(p)
 		}
-	}
-	for again := true; again; {
-		again = false
-		for _, t := range c.tasks {
-			again = c.report(t) || again
+		if t := c.task(p.Who); t != nil && t.Stopped != "" {
+			c.lay(t)
 		}
+	}
+	for _, t := range c.tasks {
+		c.report(t)
 	}
 }
 
@@ -701,25 +720,25 @@ func (c *Crew) settle() {
 // is stays, in case that it goes on.
 func (c *Crew) lay(t *Task) {
 	c.drop(func(m *Mail) bool {
-		return m.To == t.Who && m.Way == Waiting && !m.human() && (m.Kind == Message || m.Kind == GoOn)
+		return m.To == t.Who && m.Way == Waiting && !m.Human() && (m.Kind == Message || m.Kind == GoOn)
 	})
 }
 
 // report brings what came of a task to everyone who waits for it, once there is
 // nothing left to do for it.
-func (c *Crew) report(t *Task) bool {
+func (c *Crew) report(t *Task) {
 	switch {
-	case len(t.Waits) == 0, t.Turn != 0, t.Asked, t.counts:
-		return false
+	case t.Turn != 0, t.counts:
+		return
 	case t.Stuck == "" && (c.cut(&t.Party) || c.next(t.Who) != nil || c.awaits(t.Who) || c.asking(t.Who) || c.unclear(t.Who)):
-		return false
+		return
 	}
-	to := t.Waits
-	t.Waits, t.Later = nil, to
-	for _, w := range to {
+	for _, w := range t.Waits {
 		c.post(Mail{From: t.Who, To: w, Kind: Report, How: t.Last.How, Text: t.Last.Text})
 	}
-	return true
+	if len(t.Waits) > 0 {
+		t.Waits, t.Later = nil, t.Waits
+	}
 }
 
 func (t *Task) wait(who ...Who) {

@@ -4,8 +4,9 @@ import "slices"
 
 // This file has what the person can do. Nothing here is ever called for an agent.
 
-// heard notes that the person did something. So agents may go on by themselves.
-func (c *Crew) heard() { c.alone = 0 }
+// Heard notes that the person did something, such as answering what an agent asks
+// in its turn. So agents may go on by themselves.
+func (c *Crew) Heard() { c.alone = 0 }
 
 // wake lets one work in this window.
 func (c *Crew) wake(who Who) {
@@ -14,16 +15,34 @@ func (c *Crew) wake(who Who) {
 }
 
 // Write is a message of the person. It goes before everything that agents write,
-// and whoever gets it goes on, whatever it was stopped at.
-func (c *Crew) Write(to Who, text string) bool {
-	p, t := c.party(to), c.task(to)
-	if p == nil || t != nil && t.Asked {
-		return false
+// and whoever gets it goes on, whatever it was stopped at. It returns the number of
+// the message, or 0 when there is nobody to get it.
+func (c *Crew) Write(to Who, text string) (mail int) {
+	p := c.party(to)
+	if p == nil || c.proposed(to) {
+		return 0
 	}
-	c.heard()
+	c.Heard()
 	c.wake(to)
+	c.Unprompt(to)
 	c.post(Mail{From: Person, To: to, Kind: Message, Text: text})
-	return true
+	return c.mails
+}
+
+// Prompt has Border-line itself write to one that works or has just worked, such as
+// that it announced something and did not do it. It is no word of the person, and
+// what they write takes its place.
+func (c *Crew) Prompt(who Who, text string) {
+	if p := c.party(who); p == nil || p.Stopped != "" {
+		return
+	}
+	c.Unprompt(who)
+	c.post(Mail{App: true, To: who, Kind: GoOn, Text: text})
+}
+
+// Unprompt takes back a line to go on that did not go out yet.
+func (c *Crew) Unprompt(who Who) {
+	c.drop(func(m *Mail) bool { return m.To == who && m.Way == Waiting && m.Kind == GoOn })
 }
 
 // TakeBack returns what the person has written to one and what did not go out yet.
@@ -40,7 +59,7 @@ func (c *Crew) Decide(mail int, again bool) {
 	if i < 0 {
 		return
 	}
-	c.heard()
+	c.Heard()
 	m := c.mail[i]
 	if !again {
 		c.mail = slices.Delete(c.mail, i, i+1)
@@ -67,7 +86,7 @@ func (c *Crew) Yes(n int, always bool) (live bool) {
 	if q == nil {
 		return false
 	}
-	c.heard()
+	c.Heard()
 	c.asks = slices.DeleteFunc(c.asks, func(x *Ask) bool { return x == q })
 	p := c.party(q.From)
 	if p.Stopped == "" {
@@ -84,7 +103,6 @@ func (c *Crew) Yes(n int, always bool) (live bool) {
 	if !q.live {
 		c.note(q.From, "The person said yes: you may "+q.what()+".")
 	}
-	c.settle()
 	return q.live
 }
 
@@ -94,7 +112,7 @@ func (c *Crew) No(n int) (live bool) {
 	if q == nil {
 		return false
 	}
-	c.heard()
+	c.Heard()
 	c.close(q)
 	if !q.live {
 		c.note(q.From, "The person said no: don't "+q.what()+". Ask them what they would like instead.")
@@ -107,7 +125,7 @@ func (c *Crew) No(n int) (live bool) {
 // they finish what they are at. What they write to each other then waits until the
 // person writes to them.
 func (c *Crew) Calm(goOn bool) {
-	c.heard()
+	c.Heard()
 	if !goOn {
 		for _, p := range c.everyone() {
 			p.awake = false
@@ -120,7 +138,7 @@ func (c *Crew) Calm(goOn bool) {
 // is theirs again.
 func (c *Crew) Stop(who Who, below bool) (back []Mail) {
 	p, t := c.party(who), c.task(who)
-	if p == nil || t != nil && t.Asked {
+	if p == nil || c.proposed(who) {
 		return nil
 	}
 	if back = c.TakeBack(who); t != nil {
@@ -141,8 +159,8 @@ func (c *Crew) Stop(who Who, below bool) (back []Mail) {
 // rest stops an agent with a tile.
 func (c *Crew) rest(p *Party) {
 	c.withdraw(p.Who)
-	p.Stopped, p.Cut, p.awake = ByPerson, false, false
-	c.drop(func(m *Mail) bool { return m.To == p.Who && m.Way == Waiting && m.Kind == GoOn })
+	p.Stopped = ByPerson
+	c.Unprompt(p.Who)
 }
 
 // StopAll stops the lead and every task. The other agents with a tile go on with
@@ -181,11 +199,11 @@ func (c *Crew) Open() (list []Who) {
 
 // GoOn lets one go on with what was stopped, cut short, or could not begin.
 func (c *Crew) GoOn(who Who) {
-	p, t := c.party(who), c.task(who)
-	if p == nil || p.Turn != 0 || t != nil && t.Asked {
+	p := c.party(who)
+	if p == nil || p.Turn != 0 || c.proposed(who) {
 		return
 	}
-	c.heard()
+	c.Heard()
 	c.wake(who)
 	c.resume(p)
 	if c.next(who) == nil && c.begun(who) {
@@ -196,9 +214,30 @@ func (c *Crew) GoOn(who Who) {
 
 // Swap has an agent with a tile begin a new conversation, which can be with another
 // tool. It keeps no yes that was given before, and gets once more all that the old
-// conversation was not through with.
+// conversation was not through with, also when it rested because that had failed.
 func (c *Crew) Swap(who Who) {
 	if p := c.party(who); p != nil && c.task(who) == nil {
+		p.New, p.awake = true, p.awake || c.begun(who)
+		c.settle()
+	}
+}
+
+// Fresh begins a new conversation for one that does not work, and leaves behind
+// what the old one knows. Only what did not go out yet comes with it.
+func (c *Crew) Fresh(who Who) {
+	p := c.party(who)
+	if p == nil || p.Turn != 0 || c.task(who) != nil {
+		return
+	}
+	c.drop(func(m *Mail) bool { return m.To == who && m.Way == Taken })
+	p.New, p.Cut = true, false
+	c.settle()
+}
+
+// Lost says that the tool has no conversation any more. So it begins a new one like
+// after a swap, a task also, but nobody goes on because of that.
+func (c *Crew) Lost(who Who) {
+	if p := c.party(who); p != nil && !c.proposed(who) {
 		p.New = true
 		c.settle()
 	}
@@ -211,7 +250,7 @@ func (c *Crew) Hand(n int, agent, model string) {
 	if t == nil || t.Asked {
 		return
 	}
-	c.heard()
+	c.Heard()
 	c.wake(t.Who)
 	c.resume(&t.Party)
 	t.Agent, t.Model, t.New = agent, model, true
@@ -226,7 +265,7 @@ func (c *Crew) renew(p *Party) {
 	c.drop(func(m *Mail) bool { return m.To == p.Who && m.Kind == GoOn })
 	for _, m := range c.mail {
 		if m.To == p.Who && m.Way != Unclear { // the old one may have done what that says
-			m.Held = m.human() && (m.Held || m.Way != Waiting)
+			m.Held = m.Human() && (m.Held || m.Way != Waiting)
 			m.Way, m.Turn = Waiting, 0
 		}
 	}
