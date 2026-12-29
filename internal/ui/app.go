@@ -100,6 +100,7 @@ type App struct {
 	back      time.Time                      // the person came back to this window
 	down      map[tea.MouseButton]buttonDown // the mouse buttons that a tool in a tile holds for pressed
 	later     []giftMsg                      // work with a question that has to wait
+	unplanned []*pane                        // whether they get copies is a question that has to wait
 
 	sess    *session.Session
 	held    *session.Held
@@ -457,7 +458,7 @@ func (a *App) tickIfNeeded() tea.Cmd {
 func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := a.update(m)
 	a.showCovered()
-	cmd = tea.Batch(cmd, a.sendLate())
+	cmd = tea.Batch(cmd, a.sendLate(), a.planLate())
 	news := a.sendNews()
 	if err := a.saver.failed(); err != nil {
 		a.flash("This session could not be saved: " + err.Error())
@@ -520,6 +521,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.onPlan(m)
 	case copiesMsg:
 		return a.onCopies(m)
+	case begunMsg:
+		return a.onBegun(m)
 	case foldersMsg:
 		a.onFolders(m)
 	case usageMsg:

@@ -72,7 +72,7 @@ func TestCutOffKeep(t *testing.T) {
 	w.put(filepath.Join(w.app, "notes.txt"), mine)
 
 	said := "Changing files in ~/code/my-app was cut off"
-	command := "git restore --source=refs/borderline/before-keep/7 --worktree -- ."
+	command := "git restore --overlay --source=refs/borderline/before-keep/7 --worktree -- :/"
 	s.leader("z")
 	s.leader("k")
 	s.wait("Put Claude Code's changes into", "M notes.txt", said, command)
@@ -91,14 +91,19 @@ func TestCutOffKeep(t *testing.T) {
 		s.quit()
 	}
 	w.contains("clean", w.commandIn("\n\n", "clean"), said, command, "Delete the files as they were for good")
+	// A new file of the person's stays, also when git knows of it.
+	w.put(filepath.Join(w.app, "new.txt"), "mine\n")
+	w.git(w.app, "add", "new.txt")
 	w.git(w.app, strings.Fields(command)[1:]...)
 	w.is("notes.txt", first)
+	w.is("new.txt", "mine\n")
+	w.git(w.app, "rm", "-q", "-f", "new.txt")
 	w.contains("clean", w.commandIn("y\n\n", "clean"), "Removed what was left of changing files in ~/code/my-app")
 	if out := w.command("clean"); strings.Contains(out, "cut off") || w.exists(filepath.Join(w.app, ".git/.borderline-keep-7")) {
 		t.Errorf("%s", out)
 	}
 	s = w.run(200, 50, "resume", id)
-	s.wait("ready")
+	s.wait("ready │")
 	s.leader("k")
 	s.wait("Put 1 file there")
 	s.answer("2")

@@ -320,6 +320,13 @@ func TestLostBeforeTheTurn(t *testing.T) {
 		return r.seq
 	}
 	then := <-moment
+	// The connection is opened beside all this, and on a busy machine only now.
+	for i := 0; asked() < 2; i++ {
+		if i > 20000 {
+			t.Fatal("the connection was not opened")
+		}
+		time.Sleep(time.Millisecond)
+	}
 	before := asked()
 	then()
 	again := asked() != before // for a second stop
