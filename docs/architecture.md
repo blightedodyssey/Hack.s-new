@@ -8,7 +8,7 @@ internal/ui                 the window: tiles, prompt, actions
 internal/agents             the list of agents: names, commands, rules, adapters
 internal/provider/claude    Claude Code: JSON lines on stdin and stdout
 internal/provider/codex     Codex: `codex app-server`, JSON-RPC
-internal/provider/acp       OpenCode: Agent Client Protocol v1 over standard input and output (not registered)
+internal/provider/acp       OpenCode and Antigravity: Agent Client Protocol v1 over standard input and output (not registered)
 internal/provider/antigravity  one settings file of Antigravity, and nothing else
 internal/omarchy            usage records, menu entry, shortcut, notifications
 internal/feed               what the tiles do, for the panel in the desktop's bar
@@ -81,15 +81,25 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - A helper that Codex began in auto keeps that, whatever the next prompt says. Changing to ask starts Codex again in that case.
 - A turn that Codex begins by itself goes by the rules of the last prompt. A prompt that meets such a turn becomes part of it, and its rules only count for the turns after that. If the turn may work in auto although you chose `ask`, Border-line stops it and sends the prompt again. If the turn has left a command or a helper, Codex has to be started again first, and then you are asked to send it yourself. Codex tells of the prompt's own turn only after it has answered the prompt, and that is how Border-line knows one from the other.
 
+## Antigravity as a helper
+
+Antigravity can write before asking. This adapter requires a separate
+Border-line copy and /usr/bin/bwrap. Only that copy is mounted writable
+among the host files. Even an approved edit cannot write through a link
+to the original. Network and existing services are still reachable.
+Review the exact project MCP file before starting. If the tool needs
+to write elsewhere it may fail. There is no unrestricted fallback.
+
 ## OpenCode as a helper
 
 The window does not start this adapter yet. For a trusted project, call
 `acp.OpenCode` with the tile's working folder, environment, model, saved
-session ID in `Resume` and enabled servers. Use `provider.Ask`. For a
-reviewer use `acp.ReadOnly` with no servers. Restart to change modes.
-The child gets permission rules at every launch. A reviewer can read
-and search, but the adapter refuses every permission request. This relies
-on the tool enforcing its rules. It is not an OS sandbox.
+session ID in `Resume` and enabled servers. Use only `provider.Ask`. OpenCode 1.x gets permission rules
+for every launch, with project settings, formatters, language servers
+and delegation disabled. A saved session in another mode must switch
+to build first. Trust the installed tool and its global settings.
+There is no read-only mode. Plugins can run outside ACP and there is
+no OS sandbox. A command can change files outside the project.
 
 Read Events until it closes. Wait for Ready, save ID(), then Send one
 prompt at a time. Append Text deltas and match tool steps by ID. Show

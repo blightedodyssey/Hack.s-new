@@ -24,7 +24,7 @@ func agyPeer(init object, read func(string) object, send func(object)) {
 		write("server")
 	}
 	reply := func(q, data object) { send(object{"id": q["id"], "result": data}) }
-	reply(init, object{"protocolVersion": 1, "agentCapabilities": object{"loadSession": true}})
+	reply(init, object{"protocolVersion": 1, "agentInfo": object{"version": "0.9"}, "agentCapabilities": object{"loadSession": true}})
 	open := read("")
 	p := open["params"].(object)
 	cwd, _ := os.Getwd()
@@ -43,10 +43,19 @@ func agyPeer(init object, read func(string) object, send func(object)) {
 	if sid == "saved" {
 		set := read("session/set_model")
 		check(set["params"].(object)["modelId"] == "chosen" && set["params"].(object)["sessionId"] == sid)
+		if os.Getenv("FAIL_MODEL") == "1" {
+			send(object{"id": set["id"], "error": object{"code": -32000, "message": "sign in"}})
+			buf := make([]byte, 1)
+			os.Stdin.Read(buf)
+			return
+		}
 		reply(set, object{})
 	}
 	prompt := read("session/prompt")
 	write("unasked")
+	check(os.WriteFile("link-out", []byte("outside"), 0600) != nil)
+	send(object{"id": "edit", "method": "session/request_permission", "params": object{"sessionId": sid, "toolCall": object{"kind": "edit", "toolCallId": "link", "rawInput": object{"path": "link-out", "content": "new"}}, "options": []object{{"kind": "allow_once", "optionId": "yes"}}}})
+	check(read("")["result"].(object)["outcome"].(object)["outcome"] == "cancelled")
 	for i, kind := range []string{"execute", "execute", "mcp", "mcp"} {
 		id := strconv.Itoa(i)
 		raw := object{"command": "pwd"}
@@ -82,6 +91,10 @@ func TestAntigravity(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := provider.Options{Command: exe, Dir: tree.Path, Env: []string{"ACP_TEST=agy", "COPY=" + tree.Path}}
+	outside := filepath.Join(root, "original")
+	if err := os.Symlink(outside, filepath.Join(tree.Path, "link-out")); err != nil {
+		t.Fatal(err)
+	}
 	var approved []byte
 	refuse := func(o provider.Options, why string) {
 		t.Helper()
@@ -105,7 +118,7 @@ func TestAntigravity(t *testing.T) {
 	refuse(bad, "copy")
 	tree = original
 	bad = o
-	bad.Mode = ReadOnly
+	bad.Mode = "read-only"
 	refuse(bad, "read-only")
 	bad.Mode = "plan"
 	refuse(bad, "read-only")
@@ -130,6 +143,16 @@ func TestAntigravity(t *testing.T) {
 			t.Fatal(err)
 		}
 		next[provider.TurnStarted](t, s)
+		edit := next[provider.Approval](t, s)
+		if !strings.Contains(edit.Question, "outside") || !strings.Contains(edit.Diff, "new") {
+			t.Fatal(edit)
+		}
+		if err := s.Approve(edit.ID, provider.Deny); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(outside); !os.IsNotExist(err) {
+			t.Fatal("escaped copy")
+		}
 		for i, d := range []provider.Decision{provider.Allow, provider.Deny, provider.Allow, provider.AllowSession} {
 			a := next[provider.Approval](t, s)
 			if a.Session != "" || a.OnlyNo || !strings.Contains(a.Question, "Antigravity") || i >= 2 && !strings.Contains(a.Subject, "hello") {
@@ -167,6 +190,17 @@ func TestAntigravity(t *testing.T) {
 		t.Fatal("server started")
 	}
 	run(o, config, "chosen")
+	o.Env = append(o.Env, "FAIL_MODEL=1")
+	failed, err := Antigravity(o, tree, data, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer failed.Close()
+	if e := next[provider.ModelChanged](t, failed); e.Refused == "" {
+		t.Fatal(e)
+	}
+	next[provider.SignedOut](t, failed)
+	exited(t, failed)
 	if _, err := os.Stat(filepath.Join(tree.Path, "server")); err != nil {
 		t.Fatal(err)
 	}

@@ -13,7 +13,7 @@ import (
 
 // Antigravity runs only in the helper's assigned Border-line worktree.
 // Pass nil until the person agrees to the exact project MCP file.
-// A copy separates ordinary edits. It is not a sandbox for commands.
+// Bubblewrap limits direct file writes to the copy. Network access remains.
 func Antigravity(o provider.Options, tree worktree.Tree, data string, agreed []byte) (provider.Session, error) {
 	if o.Mode != "" && o.Mode != provider.Ask {
 		return nil, errors.New("Antigravity cannot enforce read-only work, even in plan mode.")
