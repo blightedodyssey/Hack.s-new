@@ -38,7 +38,7 @@ borderline \- Claude Code, Codex and Antigravity side by side in one terminal wi
 .RI [ command ]
 .YS
 .SH DESCRIPTION
-Border-line starts the official tools of three coding agents and shows them in tiles, all in one window.
+Border-line starts the official tools of coding agents and shows them in tiles, all in one window.
 In a git project each agent gets its own copy, a git worktree, so they can't overwrite each other.
 Only with
 .B worktrees
@@ -46,7 +46,9 @@ off in the settings do they all work in your folder.
 You choose what goes from a copy into your folder.
 Claude Code and Codex are told to ask before they change files or run commands, unless you turn on auto for one of them.
 What only reads can run without a question, and so can what you allowed for good in a tool's own settings.
-Antigravity goes by its own settings.
+Antigravity is told to ask, which nobody has tried yet.
+Pi never asks, and Hermes only sometimes.
+Their tiles say so.
 .PP
 Border-line makes no model calls of its own, and it never reads, copies or stores a sign\-in token.
 It is unfinished, and not safe for real work yet.
@@ -208,7 +210,9 @@ Saved sessions, the agents' copies, and the rest that Border-line keeps.
 .TP
 .I ~/.agents/skills
 The shared skills, with a link to each in
-.IR ~/.claude/skills .
+.I ~/.claude/skills
+and, if you have Hermes, in
+.IR ~/.hermes/skills .
 .TP
 .I /usr/share/doc/borderline/docs/settings.md
 All settings, keys and files.

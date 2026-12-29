@@ -4,13 +4,13 @@ import (
 	"cmp"
 	"errors"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
@@ -26,9 +26,33 @@ import (
 const (
 	yesAll     = "yes"
 	yesLimited = "limited"
-
-	withoutPrograms = "Without its programs, Claude Code and Codex also don't read its CLAUDE.md and AGENTS.md."
 )
+
+// without says what else is different when a project's programs must not run.
+func (a *App) without() string {
+	s := "Claude Code and Codex then also don't read its CLAUDE.md, AGENTS.md, skills and helpers."
+	var not []string
+	for _, p := range a.panes {
+		if goesBy(p.Agent, a.dir) != "" && !slices.Contains(not, p.Agent.Name) {
+			not = append(not, p.Agent.Name)
+		}
+	}
+	switch len(not) {
+	case 0:
+		return s
+	case 1:
+		return not[0] + " doesn't start then, because it has no option against the files for it here. " + s
+	}
+	return and(not) + " don't start then, because they have no option against the files for them here. " + s
+}
+
+// goesBy is a file or folder of a project that a tool goes by in any case, or "".
+func goesBy(ag agents.Agent, dir string) string {
+	if i := slices.IndexFunc(ag.Unlimited, func(name string) bool { return toolfiles.Has(dir, name) }); i >= 0 {
+		return ag.Unlimited[i]
+	}
+	return ""
+}
 
 // newFiles looks for those in a folder that the person has not agreed to as they
 // are. It is made here and can run anywhere.
@@ -89,8 +113,8 @@ func (a *App) enter() tea.Cmd {
 		d.title = "Do you still trust this folder?"
 		d.body = a.para(config.Short(a.dir), "", "The settings of its tools have changed since you said yes, or are new.")
 	}
-	d.items = []choice{{label: "No, close"}, {label: "Yes, I trust it", value: yesAll, read: true}, {label: "Yes, but don't run its programs", value: yesLimited, read: true}}
-	d.body = a.both(d.body, a.whatRuns(list, err), a.para("", withoutPrograms))
+	d.items = []choice{{label: "No, close"}, {label: "Yes, I trust it", value: yesAll, read: true}, {label: "Yes, but don't run its programs", about: a.without(), value: yesLimited, read: true}}
+	d.body = a.both(d.body, a.whatRuns(list, err))
 	d.pick = func(c choice) tea.Cmd {
 		if c.value == "" {
 			return tea.Quit
@@ -127,9 +151,9 @@ func (a *App) onDecide(m decideMsg) {
 	}
 	const about = "The agents start again and keep their conversations. What one is doing now is stopped."
 	a.found(m.d, dialog{
-		body: a.both(a.para(config.Short(a.dir), "", now), a.whatRuns(m.list, m.err), a.para("", withoutPrograms)),
+		body: a.both(a.para(config.Short(a.dir), "", now), a.whatRuns(m.list, m.err)),
 		items: []choice{{label: "Leave it as it is"}, {label: "Yes, I trust it", about: about, value: yesAll, read: true},
-			{label: "Yes, but don't run its programs", about: about, value: yesLimited, read: true}},
+			{label: "Yes, but don't run its programs", about: about + " " + a.without(), value: yesLimited, read: true}},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "" {
 				return nil
@@ -189,14 +213,19 @@ func (a *App) remember(how func(string, session.Trust) error) func() tea.Msg {
 
 // whatRuns says what the files make the tools do.
 func (a *App) whatRuns(list []toolfiles.File, err error) func(w int) []canvas.Line {
-	var show []toolFile
+	var first, rest []toolFile
 	for _, f := range list {
 		says := f.Says
 		if len(says) == 0 {
 			says = []string{"a tool runs this"}
 		}
-		show = append(show, toolFile{name: f.Name, says: says})
+		if show := (toolFile{name: f.Name, says: says}); f.Leads {
+			first = append(first, show)
+		} else {
+			rest = append(rest, show)
+		}
 	}
+	show := append(first, rest...)
 	var parts []func(w int) []canvas.Line
 	if len(show) > 0 {
 		parts = append(parts, a.para("", "This is what they do. "+byItself, ""), a.aboutTools(show))
@@ -222,8 +251,8 @@ func (a *App) both(parts ...func(w int) []canvas.Line) func(w int) []canvas.Line
 // that an agent has changed. If not, it says why or asks.
 func (a *App) mayStart(p *pane) bool {
 	if a.trust.Limited {
-		if i := slices.IndexFunc(p.Unlimited, func(name string) bool { return toolfiles.Has(p.dir, name) }); i >= 0 {
-			a.notStarted(p, p.Name+" does what "+p.Unlimited[i]+" in this project says and has no option against that. You said that the project's programs must not run.")
+		if name := goesBy(p.Agent, p.dir); name != "" {
+			a.notStarted(p, p.Name+" does what "+name+" in this project says and has no option against that. You said that the project's programs must not run.")
 			return false
 		}
 		return true
@@ -237,6 +266,16 @@ func (a *App) mayStart(p *pane) bool {
 		a.notStarted(p, "The settings of the tools in its folder have changed, or are new. It starts once you say yes to them.")
 	})
 	return false
+}
+
+// nothingNew reports whether a tool can run in its folder without a question, as
+// mayStart does, but only looks.
+func (a *App) nothingNew(p *pane) bool {
+	if a.trust.Limited {
+		return goesBy(p.Agent, p.dir) == ""
+	}
+	list, err := a.newFiles(p.dir)()
+	return len(list) == 0 && err == nil
 }
 
 // again is an open question about files that have changed, for all agents that
@@ -316,12 +355,13 @@ func (a *App) askAgain(p *pane, list []toolfiles.File, err error, yes func() tea
 // changedMsg says that a prompt was not sent, because files that set up the
 // tools are not what the person agreed to.
 type changedMsg struct {
-	p    *pane
-	gen  int
-	now  *giving
-	m    message
-	list []toolfiles.File
-	err  error
+	p      *pane
+	gen    int
+	now    *giving
+	m      message
+	placed bool // the files of its work are in the agent's copy
+	list   []toolfiles.File
+	err    error
 }
 
 // unseen looks for such files before a prompt goes out.
@@ -329,7 +369,7 @@ func (a *App) unseen(p *pane, m message, now *giving) func() tea.Msg {
 	look, gen := a.newFiles(p.dir), p.gen
 	return func() tea.Msg {
 		if list, err := look(); len(list) > 0 || err != nil {
-			return changedMsg{p, gen, now, m, list, err}
+			return changedMsg{p, gen, now, m, false, list, err}
 		}
 		return nil
 	}
@@ -340,6 +380,7 @@ func (a *App) onChanged(c changedMsg) tea.Cmd {
 	back := func() {
 		p.say(p.Name + " did not get your message, because the settings of the tools in its folder have changed. Send it again to see them.")
 		p.over = ending{why: notGot}
+		c.sayPlaced()
 		a.takeBack(notGivenMsg{p: p, now: c.now, m: c.m})
 	}
 	// Another agent can have asked about the same files meanwhile.
@@ -348,18 +389,25 @@ func (a *App) onChanged(c changedMsg) tea.Cmd {
 		return a.deliver(p, c.m)
 	}
 	if c.now.stopped() || p.gen != c.gen || p.sess == nil {
-		return a.onNotGiven(notGivenMsg{p: p, now: c.now, m: c.m})
+		return a.onNotGiven(notGivenMsg{p: p, now: c.now, m: c.m, placed: c.placed})
 	}
 	a.askAgain(p, c.list, c.err, func() tea.Cmd {
 		if p.gen != c.gen || p.sess == nil {
 			p.say(p.Name + " did not get your message, because it has started again.")
 			p.over = ending{why: notGot}
+			c.sayPlaced()
 			a.takeBack(notGivenMsg{p: p, now: c.now, m: c.m})
 			return nil
 		}
 		return a.deliver(p, c.m)
 	}, back)
 	return nil
+}
+
+func (c changedMsg) sayPlaced() {
+	if c.placed {
+		c.p.say(inCopy(c.p, c.m.gift))
+	}
 }
 
 // agreedMsg says that files that set up the tools have come into a folder with
@@ -370,17 +418,20 @@ type agreedMsg struct {
 	then tea.Msg
 }
 
-// comeWith are the files that are new in a folder because of a change that the
-// person said yes to, with the scripts that they name. yes holds their paths in
-// the change, which begin at root. A tool can have another name for such a file,
-// when it starts in a folder below or when there are links. What else is new
-// there is still asked about, also a file that was put together with what the
-// folder had, because nobody has seen that.
-func comeWith(c worktree.Change, yes []string, root, dir string, look func() ([]toolfiles.File, error)) []toolfiles.File {
+// comeWith are the files that a change has brought into a folder and that the
+// person said yes to. yes holds their paths in the change, which begin at root. A
+// tool can have another name for such a file, when it starts in a folder below or
+// when there are links. t is what the person had agreed to before.
+//
+// The box has shown all of a new file, and of another one only what changes. The
+// rest of that one counts only if they had agreed to it before. So everything else
+// that is new there is still asked about, also a script that was there and that
+// nothing had named.
+func (a *App) comeWith(t session.Trust, c worktree.Change, yes []string, root, dir string, look func() ([]toolfiles.File, error)) []toolfiles.File {
 	if len(yes) == 0 {
 		return nil
 	}
-	came, other, named := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	came, other := map[string]bool{}, map[string]bool{}
 	list, _ := look() // what can't be looked at now is asked about later
 	for _, name := range c.Paths() {
 		is, err := os.Stat(filepath.Join(root, filepath.FromSlash(name)))
@@ -392,25 +443,16 @@ func comeWith(c worktree.Change, yes []string, root, dir string, look func() ([]
 			if err != nil || !os.SameFile(is, fi) {
 				continue
 			}
-			text, err := c.Text(name)
-			if err != nil || f.Hash != toolfiles.Hash(text) {
+			text, err1 := c.Text(name)
+			was, err2 := c.Before(name)
+			if err1 != nil || err2 != nil || f.Hash != toolfiles.Hash(text) || was != nil && !a.agreed(t, dir, toolfiles.File{Name: f.Name, Hash: toolfiles.Hash(was)}) {
 				other[f.Name] = true
-				continue
-			}
-			if !slices.Contains(yes, name) {
-				continue
-			}
-			came[f.Name] = true
-			if len(f.Says) > 0 {
-				for _, s := range toolfiles.Scripts(f.Name, text) {
-					named[s] = true
-				}
+			} else if slices.Contains(yes, name) {
+				came[f.Name] = true
 			}
 		}
 	}
-	return slices.DeleteFunc(list, func(f toolfiles.File) bool {
-		return other[f.Name] || !came[f.Name] && (len(f.Says) > 0 || !named[f.Name] && !named[path.Join(path.Dir(f.Name), toolfiles.AllGo)])
-	})
+	return slices.DeleteFunc(list, func(f toolfiles.File) bool { return other[f.Name] || !came[f.Name] })
 }
 
 func (a *App) onAgreed(m agreedMsg) tea.Cmd {

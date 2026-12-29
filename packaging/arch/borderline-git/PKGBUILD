@@ -77,7 +77,11 @@ package() {
   install -Dm644 packaging/arch/completions/borderline.bash "$pkgdir/usr/share/bash-completion/completions/borderline"
   install -Dm644 packaging/arch/completions/_borderline "$pkgdir/usr/share/zsh/site-functions/_borderline"
   install -Dm644 packaging/arch/completions/borderline.fish "$pkgdir/usr/share/fish/vendor_completions.d/borderline.fish"
-  install -Dm644 README.md -t "$pkgdir/usr/share/doc/borderline"
-  install -Dm644 docs/{settings,sharing,architecture,adding-an-agent}.md -t "$pkgdir/usr/share/doc/borderline/docs"
-  install -Dm644 NOTICE THIRD-PARTY-NOTICES.txt -t "$pkgdir/usr/share/licenses/$pkgname"
+  install -Dm644 README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md -t "$pkgdir/usr/share/doc/borderline"
+  install -Dm644 docs/*.md -t "$pkgdir/usr/share/doc/borderline/docs"
+  install -Dm644 docs/handbook/*.md -t "$pkgdir/usr/share/doc/borderline/docs/handbook"
+  install -Dm644 docs/handbook/pictures/*.svg -t "$pkgdir/usr/share/doc/borderline/docs/handbook/pictures"
+  install -Dm644 LICENSE NOTICE THIRD-PARTY-NOTICES.txt -t "$pkgdir/usr/share/licenses/$pkgname"
+  # The README leads to them.
+  ln -s "../../licenses/$pkgname/"{LICENSE,THIRD-PARTY-NOTICES.txt} "$pkgdir/usr/share/doc/borderline"
 }

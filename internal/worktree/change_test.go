@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -649,6 +650,43 @@ func TestRepositoriesInTheCopy(t *testing.T) {
 	}
 }
 
+// What an agent does to a submodule itself does not get into the project. So it is named
+// for as long as the project has it otherwise.
+func TestSubmodulesThatChange(t *testing.T) {
+	t.Parallel()
+	lib := project(t)
+	root := project(t)
+	for _, name := range []string{"gone", "moved", "deleted", "other", "same"} {
+		run(t, root, "submodule", "add", "-q", lib, name)
+	}
+	commitAll(t, root)
+	tr := create(t, root, "claude")
+	if c := changes(t, tr); len(c.Links) > 0 {
+		t.Fatalf("a new copy: %v", c.Links)
+	}
+	run(t, tr.Path, "rm", "-q", "gone")
+	run(t, tr.Path, "mv", "moved", "to")
+	if err := os.Remove(filepath.Join(tr.Path, "deleted")); err != nil {
+		t.Fatal(err)
+	}
+	run(t, tr.Path, "update-index", "--cacheinfo", "160000,"+strings.Repeat("1", 40)+",other")
+	c := changes(t, tr)
+	if list(c.Links) != "A to|D deleted|D gone|D moved|M other" || list(c.Files) != "M .gitmodules" || len(c.Repos) > 0 {
+		t.Errorf("%v, files %v, repositories %v", c.Links, c.Files, c.Repos)
+	}
+	run(t, tr.Path, "commit", "-qam", "submodules")
+	tr = keep(t, tr)
+	if c := changes(t, tr); list(c.Links) != "A to|D deleted|D gone|D moved|M other" || !c.Empty() {
+		t.Errorf("after the keep: %v, files %v", c.Links, c.Files)
+	}
+	run(t, root, "checkout", "-q", "--", ".gitmodules")
+	run(t, root, "rm", "-q", "gone")
+	run(t, root, "mv", "moved", "to")
+	if c := changes(t, tr); list(c.Links) != "D deleted|M other" {
+		t.Errorf("the person did it too: %v", c.Links)
+	}
+}
+
 // The repository of a submodule stays in git's own folder for the copy when the
 // agent takes the submodule out again. What it committed there is nowhere else.
 func TestASubmoduleThatWasTakenOut(t *testing.T) {
@@ -936,7 +974,50 @@ func TestPatchShowsWhatAttributesHide(t *testing.T) {
 			t.Errorf("%q is not in %s", l, c.Patch)
 		}
 	}
-	if o, err := c.Only([]string{"x"}); err != nil || !strings.Contains(string(o.Patch), "+2") || strings.Contains(string(o.Patch), "+3") {
-		t.Errorf("only x is %v, %s", err, o.Patch)
+	if o, err := c.Shown([]string{"x"}, false); err != nil || !strings.Contains(string(o), "+2") || strings.Contains(string(o), "+3") {
+		t.Errorf("only x is %v, %s", err, o)
+	}
+}
+
+// Shown has all of the files that it is asked for, whatever else is in the change.
+func TestShown(t *testing.T) {
+	t.Parallel()
+	root := project(t, "file", "was a file\n", "folder/x", "was in a folder\n", "gone", "was there\n")
+	a := create(t, root, "a")
+	for _, name := range []string{"file", "folder", "gone"} {
+		if err := os.RemoveAll(filepath.Join(a.Path, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(t, a.Path, "file/x", "is in a folder\n")
+	put(t, a.Path, "folder", "is a file\n")
+	put(t, a.Path, "odd", "some text\n\x00\n")
+	c := changes(t, a)
+	for _, x := range []struct {
+		paths []string
+		text  bool
+		want  []string
+	}{
+		{[]string{"file/x"}, false, []string{"+is in a folder"}},
+		{[]string{"file"}, false, []string{"-was a file"}},
+		{[]string{"file", "file/x"}, false, []string{"-was a file", "+is in a folder"}},
+		{[]string{"folder"}, false, []string{"+is a file"}},
+		{[]string{"folder/x"}, false, []string{"-was in a folder"}},
+		{[]string{"gone"}, false, []string{"-was there"}},
+		{[]string{"odd"}, false, []string{"Binary files "}},
+		{[]string{"odd"}, true, []string{"+some text", "+\x00"}},
+		{[]string{"other"}, true, nil},
+		{nil, true, nil},
+	} {
+		o, err := c.Shown(x.paths, x.text)
+		var got []string
+		for l := range strings.Lines(string(o)) {
+			if l = strings.TrimSuffix(l, "\n"); strings.HasPrefix(l, "Binary") || len(l) > 1 && strings.ContainsAny(l[:1], "+-") && !strings.HasPrefix(l, "+++") && !strings.HasPrefix(l, "---") {
+				got = append(got, l)
+			}
+		}
+		if err != nil || !slices.EqualFunc(got, x.want, strings.HasPrefix) {
+			t.Errorf("%q, %v: %q %v, want %q", x.paths, x.text, got, err, x.want)
+		}
 	}
 }

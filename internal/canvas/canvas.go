@@ -90,23 +90,49 @@ func (l Line) Width() int {
 // Canvas is a grid of cells.
 type Canvas struct {
 	W, H int
-	buf  uv.ScreenBuffer
+	buf  uv.Buffer
+	all  uv.Line // the cells of all rows, one after the other
 }
 
 // New makes a canvas filled with bg.
-func New(w, h int, fg, bg color.Color) *Canvas {
+func New(w, h int, fg, bg color.Color) *Canvas { return (*Canvas)(nil).Again(w, h, fg, bg) }
+
+// Again makes one like New, out of this one when it has the same size. A window
+// has more than a megabyte of cells, too much to throw away for every key. This
+// one can be nil, and nobody may need what is on it any more.
+func (c *Canvas) Again(w, h int, fg, bg color.Color) *Canvas {
 	w, h = max(1, w), max(1, h)
-	c := &Canvas{W: w, H: h, buf: uv.NewScreenBuffer(w, h)}
-	c.Fill(Rect{0, 0, w, h}, fg, bg)
+	if c == nil || c.W != w || c.H != h {
+		c = &Canvas{W: w, H: h, all: make(uv.Line, w*h)}
+		for y := range h {
+			c.buf.Lines = append(c.buf.Lines, c.all[y*w:(y+1)*w:(y+1)*w])
+		}
+	}
+	cell := space(fg, bg)
+	for i := range c.all {
+		c.all[i] = cell
+	}
 	return c
+}
+
+func space(fg, bg color.Color) uv.Cell {
+	return uv.Cell{Content: " ", Width: 1, Style: uv.Style{Fg: fg, Bg: bg}}
 }
 
 // Fill paints an area with spaces.
 func (c *Canvas) Fill(r Rect, fg, bg color.Color) {
-	cell := uv.Cell{Content: " ", Width: 1, Style: uv.Style{Fg: fg, Bg: bg}}
+	cell := space(fg, bg)
+	from, to := max(0, r.X), min(c.W, r.X+r.W)
+	if from >= to {
+		return
+	}
 	for y := max(0, r.Y); y < min(c.H, r.Y+r.H); y++ {
-		for x := max(0, r.X); x < min(c.W, r.X+r.W); x++ {
-			c.buf.SetCell(x, y, &cell)
+		row := c.buf.Lines[y]
+		// These two also look for a wide character that only half lies in the area.
+		row.Set(from, &cell)
+		row.Set(to-1, &cell)
+		for x := from + 1; x < to-1; x++ {
+			row[x] = cell
 		}
 	}
 }

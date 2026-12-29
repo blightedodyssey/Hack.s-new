@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -18,6 +19,8 @@ type Last struct {
 	// is the one that was asked for. The others have some of the same work. It
 	// leaves the project, so there it has to count as new again.
 	Steps []Step
+	// Goes is what an undo would do in the project's folder now, see Change.Into.
+	Goes Change
 	// Newer lists those of the files that are not in the agent's copy as they
 	// were kept, because it went on. That version is nowhere after this.
 	Newer []string
@@ -106,14 +109,11 @@ func (t Tree) Last(others ...Tree) (Last, error) {
 	if err := l.list(r); err != nil {
 		return Last{}, err
 	}
-	before, after := l.From, l.To
-	switch f, err := fit(l.root, l.Change); {
-	case err == nil:
-		before, after = f.was, f.now
-	case !isConflict(err): // that one is said when the person says yes
-		return Last{}, err
+	f, err := fit(l.root, l.Change)
+	if l.Goes, err = f.goesOr(l.Change, err); err != nil {
+		return Last{}, err // a conflict is said when the person says yes
 	}
-	if l.Steps, err = l.steps(r, before, after); err != nil {
+	if l.Steps, err = l.steps(r, l.Goes.From, l.Goes.To); err != nil {
 		return Last{}, err
 	}
 	l.Steps = slices.DeleteFunc(l.Steps, func(s Step) bool { return !slices.Contains(l.who, s.Was) })
@@ -131,9 +131,14 @@ func isConflict(err error) bool {
 // steps finds out where the copies count from when this keep is out of the
 // project again, which has these files before and after that.
 //
-// What comes back into it counts for every copy that once had it, and what goes
-// is new again. So nothing counts as in the project that is not there, whoever
-// had brought it. Only what the person took out by hand is not offered again.
+// If nothing else was kept or taken back since, each copy counts from where it did
+// before the keep. So it offers what it did then. Otherwise the person has seen more
+// since, and only what goes or comes back now is decided again: by where the copy
+// counted from before the keep, and by what it had after that.
+//
+// When git does not have that, it goes by what the copy began with and ever had. When an
+// older keep was taken back meanwhile, both count: too much is offered then, but nothing is
+// lost.
 //
 // There are also steps for copies that nobody named, see others.
 func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
@@ -147,38 +152,86 @@ func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
 			who = append(who, x)
 		}
 	}
-	for i, t := range who {
-		now, err := t.counts(r)
+	kept, err := l.who[0].had(r)
+	if err != nil {
+		return nil, err
+	}
+	moves, err := r.moves(l.keep)
+	if err != nil {
+		return nil, err
+	}
+	now, last := slices.Clone(who), true // nothing came after this keep
+	stand := 0                           // how many copies count from there or from something after it
+	for i := range now {
+		if now[i], err = now[i].counts(r); err != nil {
+			return nil, err
+		}
+		t := now[i]
+		if m, ok := moves[t.name()]; ok {
+			last = last && (t.Base == m.to || t.Base == m.from) // the latter without a ref
+			ok, err := r.passed(t, m.to)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				stand++
+			}
+		} else {
+			last = last && t.Base == t.First
+		}
+	}
+	for i, t := range now {
+		if i > 0 && (t.First == "" || t.Path != "" && !t.Left()) {
+			continue // there is no telling, or it is gone for good
+		}
+		had, err := t.had(r)
 		if err != nil {
 			return nil, err
 		}
-		if i > 0 && (now.First == "" || now.First == now.Base || t.Path != "" && !t.Left()) {
-			continue // nothing of it was kept, there is no telling, or it is gone for good
-		}
-		had, err := now.had(r)
-		if err != nil {
-			return nil, err
-		}
-		from, tree, again := now.Base, now.Base, false
-		if i == 0 {
+		had = givenBy(had, kept)
+		m, ever := moves[t.name()], had
+		at := slices.IndexFunc(had, func(h moment) bool { return h.files == m.had }) // not if it was made again
+		since := append([]moment{{files: m.from}}, had[at+1:]...)
+
+		from, tree, began, again := t.Base, t.Base, t.First, false
+		switch {
+		case last && at >= 0:
+			from, tree, had, began = m.from, m.from, since, ""
+		case i == 0:
 			// The keep before this one is the last then. What counted before it still
 			// does, and what counted since then only if it is there.
 			from = l.keep.before
-			if again, err = r.madeAgain(l.keep.id, now.Base); err != nil {
+			if again, err = r.madeAgain(l.keep.id, t.Base); err != nil {
 				return nil, err
 			}
 			if tree = from; again {
 				tree = t.First
 			}
-			if tree, err = r.follow(tree, []string{now.Base}, "", after, ""); err != nil {
+			if tree, err = r.follow(tree, []moment{{files: t.Base}}, "", after, ""); err != nil {
+				return nil, err
+			}
+		case at >= 0:
+			ok, err := r.passed(t, m.from)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				had, began = since, m.from
+			}
+		}
+		if tree, err = r.follow(tree, had, before, after, began); err != nil {
+			return nil, err
+		}
+		if i > 0 && at >= 0 && stand < len(moves) {
+			// An older keep was taken back since, or a copy is gone. So something can count
+			// for this one because another one had taken it out, while nobody is against it
+			// any more.
+			if tree, err = r.follow(tree, ever, before, after, t.First); err != nil {
 				return nil, err
 			}
 		}
-		if tree, err = r.follow(tree, filesOf(had), before, after, t.First); err != nil {
-			return nil, err
-		}
 		// All that counted as in the project, and does it still?
-		still, err := r.follow(t.First, []string{from}, "", tree, "")
+		still, err := r.follow(t.First, []moment{{files: from}}, "", tree, "")
 		if err != nil {
 			return nil, err
 		}
@@ -190,19 +243,41 @@ func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
 		if len(left) > 0 {
 			about = leaves
 		}
+		about += "\n\n" + byUndo
 		if again { // and the undo after this one has to know that too
 			about += "\n\n" + madeAgain
 		}
+		lost := i == 0 || len(left) > 0 || from != t.Base
 		if from, err = r.counting(tree, about, from); err != nil {
 			return nil, err
 		}
-		if i > 0 && from == now.Base {
+		if i > 0 && from == t.Base {
 			continue
 		}
-		now.Base = from
-		steps = append(steps, Step{t, now, i == 0 || len(left) > 0})
+		t.Base = from
+		steps = append(steps, Step{who[i], t, lost})
 	}
 	return steps, nil
+}
+
+// moves returns what a keep did to where the copies count from, by their names.
+// There are none for a keep of the first versions.
+func (r repo) moves(k lastKeep) (map[string]move, error) {
+	out, err := r.ask("log", "-1", "--no-show-signature", "--format=%b", k.was, "--")
+	list, _ := strings.CutPrefix(strings.TrimSpace(out), movedOn+"\n")
+	moves := map[string]move{}
+	for l := range strings.Lines(list) {
+		if f := append(strings.Fields(l), k.id); len(f) > 3 {
+			moves[f[0]] = move{f[0], f[1], f[2], f[3]}
+		}
+	}
+	return moves, err
+}
+
+// passed reports whether a copy has counted from there.
+func (r repo) passed(t Tree, start string) (bool, error) {
+	out, err := r.ask("log", "--first-parent", "--no-show-signature", "--format=%H", t.First+".."+t.Base, "--")
+	return start == t.First || slices.Contains(strings.Fields(out), start), err
 }
 
 // madeAgain reports whether the folder was made again between two starting points.
@@ -238,20 +313,51 @@ func (t Tree) newer(r repo, base string, files []string) ([]string, error) {
 // leaves is the message of a starting point that lost files because of an undo.
 const leaves = "Some of this is out of the project again"
 
+// byUndo comes below the message of each one that an undo made. What it lost can
+// also be something that the copy began with.
+const byUndo = "Because of an undo"
+
+// start is a starting point that a copy had.
+type start struct {
+	files  string
+	undone bool // an undo led to the next one
+}
+
+// starts returns those of a copy, the oldest first, if an undo is among them.
+func (r repo) starts(t Tree) ([]start, error) {
+	some, err := r.saying(t, byUndo)
+	if err != nil || len(some) == 0 {
+		return nil, err
+	}
+	out, err := r.ask("log", "--first-parent", "--reverse", "--no-show-signature", "--format=%H", t.First+".."+t.Base, "--")
+	list := []start{{files: t.First}}
+	for id := range strings.FieldsSeq(out) {
+		list[len(list)-1].undone = slices.Contains(some, id)
+		list = append(list, start{files: id})
+	}
+	return list, err
+}
+
+// saying lists the starting points of a copy with these words in their messages.
+func (r repo) saying(t Tree, words string) ([]string, error) {
+	if t.First == "" || t.First == t.Base {
+		return nil, nil
+	}
+	out, err := r.ask("log", "--first-parent", "--fixed-strings", "--grep="+words, "--no-show-signature", "--format=%H", t.First+".."+t.Base, "--")
+	return strings.Fields(out), err
+}
+
 // outAgain lists the commits of a copy if an undo for another agent has taken
 // some of its work out of the project, and no keep has brought that back since.
 // To git they still lead to the starting point. These are all of its commits:
 // a file can have had another name when it was committed.
 func (r repo) outAgain(t Tree, ends []string) ([]string, error) {
-	if t.First == "" || t.First == t.Base {
-		return nil, nil
-	}
-	out, err := r.ask("log", "--first-parent", "--fixed-strings", "--grep="+leaves, "--no-show-signature", "--format=%H", t.First+".."+t.Base, "--")
+	lost, err := r.saying(t, leaves)
 	if err != nil {
 		return nil, err
 	}
 	know := reader{repo: r}
-	for id := range strings.FieldsSeq(out) {
+	for _, id := range lost {
 		left, err := r.diff(id, id+"^")
 		if err != nil {
 			return nil, err
@@ -280,14 +386,14 @@ func (r repo) outAgain(t Tree, ends []string) ([]string, error) {
 }
 
 // edited returns a tree with other files in some places, as git update-index
-// takes them.
+// takes them. Without a tree it begins with none.
 func (r repo) edited(tree, entries string) (string, error) {
 	r, done, err := r.staging()
 	if err != nil {
 		return "", err
 	}
 	defer done()
-	if _, err := r.do("", "read-tree", tree); err != nil {
+	if _, err := r.do("", "read-tree", cmp.Or(tree, "--empty")); err != nil {
 		return "", err
 	}
 	if _, err := r.do(entries, "update-index", "-z", "--replace", "--index-info"); err != nil {

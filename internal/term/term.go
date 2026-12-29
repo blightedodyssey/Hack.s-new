@@ -80,6 +80,7 @@ type Tile struct {
 
 	// screen guards the emulated screen while it is written or copied.
 	screen sync.Mutex
+	fg, bg color.Color // the default ones it has, also guarded by screen
 
 	mu       sync.Mutex // never held while waiting for screen
 	frame    Frame
@@ -112,7 +113,8 @@ type inputQueue struct {
 
 const (
 	maxQueued = 8 << 20
-	maxPiece  = 128
+	maxPiece  = 64
+	maxLetter = 64      // bytes; the longest emoji take about 40
 	maxAsked  = 8 << 10 // bytes; setting all 256 colors takes 6 KB
 )
 
@@ -159,18 +161,12 @@ func Start(o Options) (*Tile, error) {
 	}
 	t.emu = cvt.NewSafeEmulator(o.W, o.H)
 	t.emu.SetScrollbackSize(scrollbackLines)
-	t.emu.SetDefaultForegroundColor(o.Fg)
-	t.emu.SetDefaultBackgroundColor(o.Bg)
-	t.emu.SetForegroundColor(o.Fg)
-	t.emu.SetBackgroundColor(o.Bg)
-	for i, c := range o.ANSI {
-		if c != nil {
-			t.emu.SetIndexedColor(i, c)
-		}
-	}
+	t.paint()
 	noPictures(t.emu.Emulator)
 	shortWork(t.emu.Emulator)
 	t.emu.RegisterOscHandler(7501, t.reports.hear)
+	// The address of a link is not visible, and every character would keep it.
+	t.emu.RegisterOscHandler(8, func([]byte) bool { return true })
 	t.emu.SetCallbacks(cvt.Callbacks{
 		Bell:        func() { t.bell.Store(true) },
 		EnableMode:  func(m ansi.Mode) { t.mode(m, true) },
@@ -223,19 +219,30 @@ func shortWork(e *cvt.Emulator) {
 	e.RegisterDcsHandler(ansi.Command(0, '+', 'q'), func(_ ansi.Params, b []byte) bool { return len(b) > maxAsked })
 }
 
-// piece is how much of b is written at once. The window waits for the screen
-// meanwhile, and a few bytes can be a lot of work, so each code is a piece of
-// its own. Long text is cut as well, but never inside a character.
-func piece(b []byte) int {
+// piece returns how much of b is written at once, and where the next piece
+// begins. The window waits for the screen meanwhile, and a few bytes can be a
+// lot of work, so each code is a piece of its own. Long text is cut as well, but
+// never inside a character. The exception is a letter with accents without end,
+// which would take up memory for as long as the tile keeps its line. The rest of
+// that one is left out.
+func piece(b []byte) (end, next int) {
 	for i := 0; i < len(b); {
 		r, n := utf8.DecodeRune(b[i:])
 		// A byte that is no text can be a code as well: 0x9b is ESC [.
 		if i > 0 && (r == 0x1b || r == utf8.RuneError && n == 1 || i >= maxPiece && r < utf8.RuneSelf) {
-			return i
+			return i, i
+		}
+		if i+n < len(b) && b[i+n] >= utf8.RuneSelf {
+			letter, _ := ansi.FirstGraphemeCluster(b[i:], ansi.GraphemeWidth)
+			if n = len(letter); n > maxLetter {
+				for end = i + maxLetter; !utf8.RuneStart(b[end]); end-- {
+				}
+				return end, i + n
+			}
 		}
 		i += n
 	}
-	return len(b)
+	return len(b), len(b)
 }
 
 // The answer to "what are you" with and without sixel pictures (4). It is
@@ -313,11 +320,11 @@ func (t *Tile) pumpOutput() {
 			b = append(b, "\x1b[?2026l"...)
 		}
 		for len(b) > 0 {
-			i := piece(b)
+			end, next := piece(b)
 			t.screen.Lock()
-			_, _ = t.emu.Write(b[:i])
+			_, _ = t.emu.Write(b[:end])
 			t.screen.Unlock()
-			b = b[i:]
+			b = b[next:]
 		}
 		t.poke()
 		if err != nil {
@@ -422,7 +429,6 @@ func (t *Tile) snapshot() {
 			if cell.Content == "" || cell.Width <= 0 {
 				cell.Content, cell.Width = " ", 1
 			}
-			cell.Link = uv.Link{} // a link's address is not visible, so drop it
 			cell.Style.Fg = t.color(cell.Style.Fg, t.opts.Fg)
 			cell.Style.Bg = t.color(cell.Style.Bg, t.opts.Bg)
 			if x+cell.Width > w {
@@ -458,12 +464,14 @@ func (t *Tile) snapshot() {
 // fit makes the character in a cell as wide as the cell. The emulator, like the
 // tool, counts an emoji or a joined letter as one. Most terminals, and the
 // window, add up its parts, so it would move everything to its right. Where the
-// parts don't fit, the character is shown as cut off.
+// parts don't fit, the character is shown as cut off. What can't be seen is
+// taken out, because it could carry a message into whatever a drag copies.
 func fit(s string, w int) string {
-	if canvas.Width(s) == w {
+	seen := textsafe.Clean(s)
+	if seen == s && canvas.Width(s) == w {
 		return s
 	}
-	s = canvas.Truncate(textsafe.Clean(s), w)
+	s = canvas.Truncate(seen, w)
 	return s + strings.Repeat(" ", w-canvas.Width(s))
 }
 
@@ -537,6 +545,41 @@ func (t *Tile) Resize(w, h int) {
 	t.screen.Unlock()
 	_ = pty.Setsize(t.pty, &pty.Winsize{Cols: uint16(w), Rows: uint16(h)})
 	t.poke()
+}
+
+// paint tells the emulated screen which colors it has, so a tool that asks for
+// them gets the right answer.
+func (t *Tile) paint() {
+	emu := t.emu.Emulator
+	// A tool that goes back to the default color has it as a color of its own
+	// from then on, so what looks like the default has to change as well.
+	fg, bg := emu.ForegroundColor() == t.fg, emu.BackgroundColor() == t.bg
+	t.fg, t.bg = t.opts.Fg, t.opts.Bg
+	emu.SetDefaultForegroundColor(t.fg)
+	emu.SetDefaultBackgroundColor(t.bg)
+	if fg {
+		emu.SetForegroundColor(nil)
+	}
+	if bg {
+		emu.SetBackgroundColor(nil)
+	}
+	for i, c := range t.opts.ANSI {
+		if c != nil {
+			emu.SetIndexedColor(i, c)
+		}
+	}
+}
+
+// SetColors changes the colors while the tool runs. What it drew with the
+// terminal's own colors changes at once. What it drew with colors of its own
+// stays. A tool that asked the terminal to say so hears when the background
+// goes from dark to light or back.
+func (t *Tile) SetColors(fg, bg color.Color, ansi [16]color.Color) {
+	t.screen.Lock()
+	t.opts.Fg, t.opts.Bg, t.opts.ANSI = fg, bg, ansi
+	t.paint()
+	t.screen.Unlock()
+	t.snapshot()
 }
 
 // Key passes on a key the person pressed while this tile had the focus.

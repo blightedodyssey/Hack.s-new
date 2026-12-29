@@ -21,6 +21,7 @@ type Loss struct {
 	Files   []string // as in Change, since the last keep
 	Commits int      // that no other branch holds
 	Repos   []string // folders that are git repositories of their own
+	Links   []string // submodules, as in Change
 	Ignored []string // files and folders that git ignores
 	Unread  []string // folders that can't be read
 	Err     error    // set when not all of this could be found out
@@ -32,7 +33,7 @@ type Loss struct {
 
 // Any reports whether something would be lost. Not knowing counts as a yes.
 func (l Loss) Any() bool {
-	return len(l.Files) > 0 || l.Commits > 0 || len(l.Repos) > 0 || len(l.Ignored) > 0 || len(l.Unread) > 0 || l.Err != nil
+	return len(l.Files) > 0 || l.Commits > 0 || len(l.Repos) > 0 || len(l.Links) > 0 || len(l.Ignored) > 0 || len(l.Unread) > 0 || l.Err != nil
 }
 
 // more reports whether anything would be lost that is not in shown.
@@ -68,6 +69,7 @@ func (l Loss) Error() string {
 	}
 	count(len(l.Files), "changed file")
 	count(l.Commits, "commit")
+	count(len(l.Links), "changed submodule")
 	names(l.Repos, " (a git repository of its own)", "more such folder")
 	names(l.Ignored, "", "more ignored file")
 	names(l.Unread, " (can't be read)", "more such folder")
@@ -112,7 +114,7 @@ func (t Tree) Loss() Loss {
 	case known && isDir(t.Path) && lockedBy(c.gitDir) != unfinished:
 		var change Change
 		change, l.Err = t.compare(c, t.Base)
-		l.Files, l.Repos, l.Ignored, l.Unread = change.Files, change.Repos, change.Ignored, change.Unread
+		l.Files, l.Repos, l.Links, l.Ignored, l.Unread = change.Files, change.Repos, change.Links, change.Ignored, change.Unread
 		deltas = change.deltas
 	case known: // its folder is gone, or Again did not get to its end
 		deltas, l.Err = c.from(t.Root).staged(t.Base)
@@ -127,6 +129,9 @@ func (t Tree) Loss() Loss {
 	// new to them when it leaves that.
 	for _, f := range t.Missing(l.Files) {
 		l.each["only here: "+f] = true
+	}
+	for _, s := range l.Links {
+		l.each["submodule: "+s] = true
 	}
 	for _, p := range slices.Concat(l.Repos, l.Ignored, l.Unread) {
 		t.look(p, l.each)

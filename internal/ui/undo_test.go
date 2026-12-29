@@ -88,6 +88,90 @@ func (b *bench) kept(i int, name string) {
 	}
 }
 
+// The line at the bottom ends with the key that takes a keep back. A long path
+// must not push that out of a narrow window.
+func TestTheKeyIsNotCutOff(t *testing.T) {
+	for w, want := range map[int]string{
+		84:  "Put 1 file into your folder, not committed. Ctrl+] x takes that back out.",
+		200: "Put 1 file into ~/.agentop/first-try, not committed. Ctrl+] x takes that back out.",
+	} {
+		b := window(t, w, 60, 3)
+		root := filepath.Join(os.Getenv("HOME"), ".agentop", "first-try")
+		p := b.panes[1]
+		b.run(b.moved(p, b.App.kept(keptMsg{p: p, kept: worktree.Kept{Tree: worktree.Tree{Root: root}, Files: 1}}), root))
+		b.shows("~/.agentop/first-try") // in the tile
+		if row := b.last.Plain(b.lay.hint); strings.TrimSpace(row) != want {
+			t.Errorf("%d columns: %q", w, row)
+		}
+	}
+}
+
+// Some of an agent's work can't get into the folder. The box names that and does not say
+// that it is there already.
+func TestKeepNamesWhatStays(t *testing.T) {
+	b := copies(t, 120, 50, 1)
+	git := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	}
+	git(b.dir, "sparse-checkout", "set", "--no-cone", "/*", "!/text")
+	there := b.panes[0].tree.Path
+	b.put(there, "new", "x\n")
+	if err := errors.Join(os.Remove(filepath.Join(there, "text")), os.Mkdir(filepath.Join(there, "lib"), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	git(there, "update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat("1", 40)+",lib")
+	stays := []string{"Claude Code deleted text. Your folder leaves that out (sparse checkout)", "git rm --sparse",
+		"Claude Code added the submodule lib. Submodules stay as they are in your folder"}
+	b.keys("ctrl+]", "k")
+	b.shows(append(stays, "A new", "Put 1 file there")...)
+	b.hides("D text")
+	b.hides("already in your folder")
+	b.agree()
+	if !b.has("new") {
+		t.Fatal("the rest did not get there")
+	}
+	b.keys("ctrl+]", "k")
+	b.shows(append(stays, "Claude Code changed nothing that can be put into your folder.")...)
+	b.hides("already in your folder")
+	if got := b.news(0); got != "D text" {
+		t.Errorf("new in the copy: %s", got)
+	}
+	b.keys("esc")
+	b.keys("ctrl+]", "u")
+	b.shows("This would be deleted for good: 1 changed file and 1 changed submodule.")
+}
+
+// A file that the other copy leaves out doesn't keep the rest from it.
+func TestHandOverNamesWhatStays(t *testing.T) {
+	b := copies(t, 120, 50, 2)
+	from, to := b.panes[0].tree.Path, b.panes[1].tree.Path
+	cmd := exec.Command("git", "sparse-checkout", "set", "--no-cone", "/*", "!/text")
+	cmd.Dir = to
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	b.put(from, "new", "x\n")
+	if err := os.Remove(filepath.Join(from, "text")); err != nil {
+		t.Fatal(err)
+	}
+	b.hand(0, "1")
+	b.shows("Claude Code's work, 1 file")
+	b.write("Go on")
+	b.keys("enter")
+	if s := b.agent(1).told(); !strings.Contains(s, "- A new\n\nThese changes are already in your folder") ||
+		!strings.Contains(s, "a sparse checkout leaves out what it deleted there\n\n- D text") {
+		t.Errorf("it heard %q", s)
+	}
+	if _, err := os.Stat(filepath.Join(to, "new")); err != nil {
+		t.Error(err)
+	}
+}
+
 // news lists what counts as new in an agent's copy.
 func (b *bench) news(i int) string {
 	b.Helper()
@@ -414,7 +498,7 @@ func TestAnUndoThatFailed(t *testing.T) {
 		"Putting Claude Code's changes into your folder failed. ":       keptMsg{p: b.panes[0], err: half, cut: "It was cut off:\ngit restore"},
 		"Taking Claude Code's last changes out of your folder failed. ": undoneMsg{p: b.panes[0], err: half, cut: "It was cut off:\ngit restore"},
 	} {
-		want := []string{what + "This went wrong in the middle, so your folder is not as it was before: disk gone", "It was cut off:", "git restore"}
+		want := []string{what + "This went wrong in the middle, so your folder is not as it was before: disk gone.", "It was cut off:", "git restore"}
 		if got := b.settle(m); !slices.Equal(got, want) {
 			t.Errorf("%q", got)
 		}

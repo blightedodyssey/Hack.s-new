@@ -14,6 +14,7 @@ import (
 type moment struct {
 	files string // a tree or a commit
 	at    int64  // when it was
+	given int64  // by another agent right after the moment before. It is when that one had it
 }
 
 func filesOf(all []moment) (trees []string) {
@@ -30,7 +31,11 @@ func filesOf(all []moment) (trees []string) {
 // The time matters. When a line goes to another agent, which takes it out and
 // hands that back, both had the line and both had none. Then no line is what they
 // have in common, and the same line is new the next time.
+//
+// What a copy had while a hand-over was on its way to it is no such time, as the
+// other one had it by then.
 func (r repo) lastShared(files string, mine, theirs []moment) (string, error) {
+	mine, theirs = withoutBefore(mine, theirs), withoutBefore(theirs, mine)
 	b, err := r.versions(files, filesOf(theirs))
 	if err != nil || len(b) == 0 {
 		return files, err
@@ -46,6 +51,19 @@ func (r repo) lastShared(files string, mine, theirs []moment) (string, error) {
 		}
 	}
 	return r.each(files, both, func(know *reader, path string) delta { return know.lastIn(a[path], b[path], mine, theirs) })
+}
+
+// withoutBefore leaves out what a copy had between the moment when another agent
+// had a hand-over, and the one when it came. What it handed to the other one in
+// that time stays.
+func withoutBefore(all, others []moment) (list []moment) {
+	for i, m := range all {
+		onItsWay := slices.ContainsFunc(all[i+1:], func(later moment) bool { return later.given > 0 && later.given <= m.at })
+		if !onItsWay || slices.ContainsFunc(others, func(o moment) bool { return o.given == m.at }) {
+			list = append(list, m)
+		}
+	}
+	return list
 }
 
 // versions returns the versions of each file that is not the same in all of these
@@ -84,19 +102,19 @@ func (r repo) each(files string, paths []string, f func(know *reader, path strin
 	if err != nil {
 		return "", err
 	}
-	fix := ""
+	var fix strings.Builder
 	for _, d := range now {
 		if id, ok := ids[d.path]; ok {
 			d.newID = id
 		}
 		if d.new != d.old || d.newID != d.oldID {
-			fix += d.after()
+			fix.WriteString(d.after())
 		}
 	}
-	if fix == "" {
+	if fix.Len() == 0 {
 		return files, nil
 	}
-	return r.edited(files, fix)
+	return r.edited(files, fix.String())
 }
 
 // version is what a file is after a change.
@@ -260,6 +278,7 @@ func (r *reader) edits(d delta) edits {
 type compare struct {
 	edits  edits
 	places []place
+	noEnd  bool // a line without an end is among these edits
 }
 
 func (r *reader) compare(d delta) (both compare, ok bool) {
@@ -366,6 +385,7 @@ func placesIn(patch string) (both compare, err error) {
 		case l[0] == '+':
 			new, last = append(new, l[1:]), &new
 		case l[0] == '\\' && len(*last) > 0: // the line before it has no end
+			both.noEnd = true
 			end := &(*last)[len(*last)-1]
 			*end = strings.TrimSuffix(*end, "\n")
 		}

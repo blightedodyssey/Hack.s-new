@@ -28,7 +28,7 @@ var actions = []action{
 	{"zoom", "z", "Zoom this tile, or show all again"},
 	{"all", "a", "Write the next message to every agent"},
 	{"view", "v", "Switch between the built-in view and the tool's own CLI"},
-	{"stop", "s", "Stop what the agent is doing (also Esc)"},
+	{"stop", "s", "Stop the agent, or what it left running"},
 	{"model", "m", "Choose the model"},
 	{"mode", "o", "Switch between asking first and auto, where the agent works by itself"},
 	{"handoff", "h", "Hand this agent's work to another"},
@@ -39,10 +39,13 @@ var actions = []action{
 	{"expand", "e", "Show more or less detail in the log"},
 	{"new", "n", "Start a new conversation"},
 	{"restart", "r", "Restart the tool, keeping the conversation"},
+	{"tool", "p", "Pick a tool, for a new tile or in place of this one"},
+	{"close", "w", "Close this tile, or put it aside for later"},
 	{"trust", "t", "Decide again if this project's own programs may run"},
 	{"wider", ">", "Make this tile larger (also right and down)"},
 	{"narrower", "<", "Make this tile smaller (also left and up)"},
 	{"even", "=", "Make all tiles the same size"},
+	{"colors", "c", "Follow your Omarchy theme, or not"},
 	{"help", "?", "Show all keys"},
 	{"quit", "q", "Quit"},
 }
@@ -442,6 +445,10 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 		return a.newConversation(p)
 	case "restart":
 		return a.restart(p)
+	case "tool":
+		return a.pickTool()
+	case "close":
+		return a.closeTile(p)
 	case "trust":
 		return a.decideAgain()
 	case "wider", "narrower":
@@ -450,6 +457,8 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 		for i := range a.share {
 			a.share[i] = 1
 		}
+	case "colors":
+		return a.otherColors()
 	case "help":
 		a.help()
 	case "quit":
@@ -472,16 +481,16 @@ func (a *App) resize(more bool) {
 }
 
 func (a *App) help() {
-	t := a.theme
-	key := canvas.Style{Fg: t.Accent, Bold: true}
-	say := canvas.Style{Fg: t.Text}
-	muted := canvas.Style{Fg: t.Muted}
-	line := func(k, what string) canvas.Line {
-		return canvas.Line{{Text: k + strings.Repeat(" ", max(1, 13-canvas.Width(k))), Style: key}, {Text: what, Style: say}}
-	}
 	a.open(&dialog{
 		title: "Keys",
 		body: func(w int) []canvas.Line {
+			t := a.theme
+			key := canvas.Style{Fg: t.Accent, Bold: true}
+			say := canvas.Style{Fg: t.Text}
+			muted := canvas.Style{Fg: t.Muted}
+			line := func(k, what string) canvas.Line {
+				return canvas.Line{{Text: k + strings.Repeat(" ", max(1, 13-canvas.Width(k))), Style: key}, {Text: what, Style: say}}
+			}
 			var out []canvas.Line
 			add := func(l canvas.Line) { out = append(out, wrap(l, w, 13)...) }
 			out = append(out, wrap(canvas.Line{{Text: a.whereLong(), Style: muted}}, w, 0)...)

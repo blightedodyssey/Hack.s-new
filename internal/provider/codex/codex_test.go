@@ -485,6 +485,11 @@ func TestInterruptFailCrash(t *testing.T) {
 	if d := find[provider.TextDone](ev); d == nil || d.ID != "cut-0" || d.Text != "" {
 		t.Errorf("the message that was cut off stays: %+v", d)
 	}
+	for _, e := range ev {
+		if d, ok := e.(provider.TextDone); ok && d.ID == "cut-1" {
+			t.Error("half an answer is gone, and no other one came")
+		}
+	}
 	_ = r.Send("signout", "")
 	if ev, _ := r.end(t); find[provider.SignedOut](ev) == nil {
 		t.Errorf("%+v", ev)

@@ -14,10 +14,10 @@ func overlap(a, b canvas.Rect) bool {
 
 // Every size of window: all parts lie inside it and never cover each other.
 func TestLayoutEverySize(t *testing.T) {
-	shares := [][]float64{{1, 1, 1, 1}, {3, 0.4, 0.4, 1}, {0.4, 3, 1, 0.4}}
+	shares := [][]float64{{1, 1, 1, 1, 1, 1}, {3, 0.4, 0.4, 1, 3, 0.4}, {0.4, 3, 1, 0.4, 0.4, 3}}
 	for w := 1; w <= 260; w += 3 {
 		for h := 1; h <= 90; h++ {
-			for n := 1; n <= 4; n++ {
+			for n := 1; n <= maxTiles; n++ {
 				for _, zoom := range []bool{false, true} {
 					share := shares[(w+h)%3]
 					focus := (w + h) % n
@@ -77,6 +77,14 @@ func TestLayoutOnTheLaptop(t *testing.T) {
 	}
 	if l := arrange(80, 24, 3, 1, false, 1, even); l.how != single || l.panes[1].W == 0 || l.strip.W == 0 {
 		t.Errorf("small window: %+v", l)
+	}
+	// Five tiles are three above two, and each row shares its own width.
+	l := arrange(166, 50, 5, 0, false, 1, []float64{1, 1, 1, 3, 1})
+	if p := l.panes; l.how != grid || p[0].Y != p[2].Y || p[3].Y != p[4].Y || p[3].Y <= p[0].Y || p[3].X != p[0].X || p[0].W < 50 || p[3].W < 2*p[4].W {
+		t.Errorf("five tiles: %+v", l)
+	}
+	if l := arrange(166, 50, 4, 0, false, 1, []float64{1, 1, 1, 1}); l.how != columns {
+		t.Errorf("four tiles: %+v", l)
 	}
 }
 

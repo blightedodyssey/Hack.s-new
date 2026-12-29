@@ -151,9 +151,12 @@ type (
 		Mode    Mode
 		Refused string
 	}
-	// ModelChanged says which model is in use, and why another was refused.
+	// ModelChanged says which model is in use. When it answers a SetModel, For is what
+	// was asked for, and Refused is why it was refused.
 	ModelChanged struct {
 		Model   string
+		Answer  bool
+		For     string
 		Refused string
 	}
 	// Exited means the tool ended.

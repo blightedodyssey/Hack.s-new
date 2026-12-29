@@ -89,6 +89,7 @@ type bench struct {
 	s         *e2e.Screen
 	cmd       *exec.Cmd
 	drew      atomic.Int64 // bytes that the window wrote to the terminal
+	ear       ear
 	meter     *meter
 	profiles  int
 	photos    sync.WaitGroup // profiles that are not finished
@@ -219,7 +220,7 @@ func (b *bench) start(args ...string) error {
 	}
 	b.cmd = exec.Command(filepath.Join(b.bin, "borderline"), args...)
 	b.cmd.Dir, b.cmd.Env = b.app, append(slices.Clip(b.env), fmt.Sprintf("SOAK_PROFILES_FROM=%d", b.profiles+1))
-	s, err := e2e.OpenTap(b.cmd, b.w, b.h, func(p []byte) { b.drew.Add(int64(len(p))) })
+	s, err := e2e.OpenTap(b.cmd, b.w, b.h, func(p []byte) { b.drew.Add(int64(len(p))); b.ear.hear(p) })
 	if err != nil {
 		return err
 	}

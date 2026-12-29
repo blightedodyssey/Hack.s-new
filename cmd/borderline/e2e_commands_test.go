@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
+	"github.com/blightedodyssey/hack.s/internal/config"
 )
 
 // Help, and looking after sessions, work whatever is wrong with the settings.
@@ -106,6 +107,17 @@ func TestLoginGoesOn(t *testing.T) {
 	}
 }
 
+// Asked for by name, an agent is not passed over: a script has to notice.
+func TestLoginOfOneThatCannot(t *testing.T) {
+	person(t, "agy")
+	for key, want := range map[string]string{"claude": "Claude Code: not installed. Install", "antigravity": "does not do this for agy"} {
+		err := sign(config.Default(agents.Rules()), "login", []string{key})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", key, err)
+		}
+	}
+}
+
 // Ctrl+C ends the sign-in that has the terminal, and nothing else.
 func TestLoginGoesOnAfterCtrlC(t *testing.T) {
 	w := newWorld(t, "FAKE_SIGNED_OUT=1").project()
@@ -120,6 +132,51 @@ func TestLoginGoesOnAfterCtrlC(t *testing.T) {
 	s.Press("ctrl+c")
 	s.wait("claude did not finish", "Codex: opening its own sign-in")
 	s.ended()
+}
+
+// Border-line can get the same Ctrl+C later than the tool, which has ended by
+// then. It must not count for the next agent.
+func TestCtrlCThatComesLate(t *testing.T) {
+	w := newWorld(t).project()
+	claude, codex := filepath.Join(w.home, "claude-ends"), filepath.Join(w.home, "codex-waits")
+	w.program(claude, `cd "$FAKE_LOG"
+[ "$2" = status ] && exit 1
+: >opened
+(until [ -e next ]; do sleep 0.01; done; kill -INT $PPID; : >late) &
+exit 1`)
+	w.program(codex, `cd "$FAKE_LOG"
+if [ "$2" = status ]; then
+	[ -e opened ] || exit 1
+	: >next
+	exec sleep 600
+fi
+: >next
+until [ -e late ]; do sleep 0.01; done`)
+	w.config("[tools.claude]\ncommand = \"" + claude + "\"\n[tools.codex]\ncommand = \"" + codex + "\"\n")
+	s := w.run(120, 40, "login")
+	s.wait("claude did not finish", "Codex: opening its own sign-in", "did not work for Claude Code")
+	s.ended()
+	s.never("cut short")
+}
+
+// It can also come while the tool is still asked whether it is signed in. Then
+// there is no answer, and the sign-in must not open all the same.
+func TestCtrlCBeforeTheSignIn(t *testing.T) {
+	w := newWorld(t, "FAKE_SIGNED_OUT=1").project()
+	slow := filepath.Join(w.home, "slow-claude")
+	w.program(slow, `trap '' INT
+echo "$2" >> "$FAKE_LOG/asked"
+exec sleep 600`)
+	w.config("[tools.claude]\ncommand = \"" + slow + "\"\n")
+	s := w.run(120, 40, "login")
+	until(t, "the question to the tool", func() bool { return w.sent("asked") != "" })
+	s.Press("ctrl+c")
+	s.wait("Claude Code: the question was cut short", "Codex: opening its own sign-in")
+	s.ended()
+	if got := w.sent("asked"); got != "status\n" {
+		t.Errorf("Claude Code was started for %q", got)
+	}
+	w.noneLeft()
 }
 
 // Names of files and folders can hold codes for the terminal. An agent can

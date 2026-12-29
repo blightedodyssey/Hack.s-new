@@ -24,13 +24,13 @@ type Tool struct {
 	Command string `toml:"command"`
 	View    string `toml:"view"` // "built-in" or "cli"
 	Model   string `toml:"model"`
-	Mode    string `toml:"mode"` // "ask" or "auto"
+	Mode    string `toml:"mode"` // "ask", and "auto" or "own"
 }
 
 // Config is the whole settings file.
 type Config struct {
 	Leader     string            `toml:"leader"`
-	Theme      string            `toml:"theme"` // "borderline" or "omarchy"
+	Theme      string            `toml:"theme"` // "omarchy" or "own"
 	Tiles      []string          `toml:"tiles"`
 	UseAPIKeys bool              `toml:"use_api_keys"`
 	Worktrees  bool              `toml:"worktrees"`
@@ -49,6 +49,9 @@ type Rule struct {
 	// CLIOnly agents have no built-in view, and their model and mode belong
 	// to their own screen.
 	CLIOnly bool
+	// Own is set for one of these that is told to ask first. With "own" as its
+	// mode it is not.
+	Own bool
 }
 
 // Sample is a settings file with every setting switched off.
@@ -59,7 +62,7 @@ var Sample string
 // Default is what applies without a settings file.
 func Default(rules []Rule) Config {
 	c := Config{
-		Leader: "ctrl+]", Theme: "borderline", Worktrees: true, Notify: "all",
+		Leader: "ctrl+]", Theme: "omarchy", Worktrees: true, Notify: "all",
 		Projects: []string{"~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"},
 		Keys:     map[string]string{}, Tools: map[string]Tool{},
 	}
@@ -94,6 +97,8 @@ func Home() error {
 	}
 	return nil
 }
+
+var themes = map[string]bool{"omarchy": true, "own": true}
 
 // Load reads the settings file. A missing file is fine. A wrong one is an
 // error, not ignored: a typo in a safety setting should be noticed.
@@ -173,8 +178,8 @@ func (c *Config) check(path string, rules []Rule) error {
 	bad := func(name, got string, want ...string) error {
 		return fmt.Errorf("%s: %s is %q, but it can only be %s", path, name, got, strings.Join(want, " or "))
 	}
-	if c.Theme != "borderline" && c.Theme != "omarchy" {
-		return bad("theme", c.Theme, "borderline", "omarchy")
+	if !themes[c.Theme] {
+		return bad("theme", c.Theme, "omarchy", "own")
 	}
 	if c.Notify != "all" && c.Notify != "needs-you" && c.Notify != "off" {
 		return bad("notify", c.Notify, "all", "needs-you", "off")
@@ -199,7 +204,10 @@ func (c *Config) check(path string, rules []Rule) error {
 			if t.View != "cli" {
 				return fmt.Errorf("%s: tools.%s.view can only be cli, because Border-line never drives this agent", path, r.Key)
 			}
-			if t.Model != "" || t.Mode != "" {
+			if r.Own && t.Mode != "ask" && t.Mode != "own" {
+				return bad("tools."+r.Key+".mode", t.Mode, "ask", "own")
+			}
+			if t.Model != "" || t.Mode != "" && !r.Own {
 				return fmt.Errorf("%s: set the model and mode of %s in its own CLI, not here", path, r.Key)
 			}
 			continue

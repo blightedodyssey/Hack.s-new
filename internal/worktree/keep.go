@@ -1,6 +1,9 @@
 package worktree
 
-import "errors"
+import (
+	"errors"
+	"strings"
+)
 
 // Kept is what a keep did.
 type Kept struct {
@@ -13,8 +16,8 @@ type Kept struct {
 // the agent did after the change was read still counts as new. The error is
 // that of Put.
 //
-// allow gets what of the change is not in the project yet, as it is now, and with
-// an error of its nothing is written.
+// allow gets what this really does in the project, see Into, and with an error of
+// its nothing is written.
 //
 // The files move first. If the computer stops before the copy is marked, its
 // work counts as new, and nothing of it gets deleted.
@@ -62,14 +65,33 @@ const undoes = "The files before that: "
 
 const broughtBack = "Brought back to the project"
 
+// movedOn begins the list in the commit with the files from before a keep. Each
+// line is a move. The first one is that of the copy itself, and does not say where
+// it counts from now, because that commit is not there yet.
+const movedOn = "Where the copies count from:"
+
 func (t Tree) kept(r repo, c Change, w written) (Tree, error) {
+	moves, err := t.movesOn(r, w)
+	if err != nil {
+		return t, err
+	}
+	had, err := t.has(r, moment{files: c.To})
+	if err != nil {
+		return t, err
+	}
+	now := refs{t.hadRef(): had}
+	list := movedOn + "\n" + strings.Join([]string{t.name(), t.Base, had}, " ")
+	for _, m := range moves {
+		now[baseRefs+m.name] = m.to
+		list += "\n" + strings.Join([]string{m.name, m.from, m.had, m.to}, " ")
+	}
 	msg, was := broughtBack, ""
 	if w.files > 0 {
 		then, err := r.commit(w.then, "The files after a keep")
 		if err != nil {
 			return t, err
 		}
-		if was, err = r.commit(w.was, "The files before a keep", then); err != nil {
+		if was, err = r.commit(w.was, "The files before a keep\n\n"+list, then); err != nil {
 			return t, err
 		}
 		msg += "\n\n" + undoes + was
@@ -90,14 +112,7 @@ func (t Tree) kept(r repo, c Change, w written) (Tree, error) {
 	if err != nil {
 		return t, err
 	}
-	now, err := t.movesOn(r, w)
-	if err != nil {
-		return t, err
-	}
 	now[t.ref()] = base
-	if now[t.hadRef()], err = t.has(r, c.To); err != nil {
-		return t, err
-	}
 	if err := r.update(now); err != nil {
 		return t, err
 	}

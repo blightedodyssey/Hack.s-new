@@ -165,12 +165,13 @@ func (w window) early() bool {
 func (w window) look(try func(time.Duration) error) {
 	w.v.Helper()
 	for end := time.Now().Add(soon); ; {
+		over := w.T.Exited() // asked first, because it can still write until then
 		err := try(100 * time.Millisecond)
 		if err == nil {
 			*w.last = ""
 			return
 		}
-		if w.T.Exited() || time.Now().After(end) {
+		if over || time.Now().After(end) {
 			w.v.Fatal(err)
 		}
 		if again := *w.last; again != "" && w.early() {

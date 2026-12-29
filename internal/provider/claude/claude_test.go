@@ -254,12 +254,12 @@ func TestModeChosenWhileStarting(t *testing.T) {
 func TestModels(t *testing.T) {
 	r := open(t, provider.Options{Model: "opus"})
 	_ = r.SetModel("haiku")
-	if m := faketest.Next[provider.ModelChanged](t, r); m != (provider.ModelChanged{Model: "claude-haiku-5-5"}) {
+	if m := faketest.Next[provider.ModelChanged](t, r); m != (provider.ModelChanged{Model: "claude-haiku-5-5", Answer: true, For: "haiku"}) {
 		t.Errorf("%+v", m)
 	}
 	_ = r.SetModel("gone")
 	ev := faketest.Until(t, r, "an answer", func(e provider.Event) bool { _, ok := e.(provider.ModelChanged); return ok })
-	if m := ev[len(ev)-1]; m != (provider.ModelChanged{Model: "claude-haiku-5-5", Refused: "Model 'gone' not found"}) {
+	if m := ev[len(ev)-1]; m != (provider.ModelChanged{Model: "claude-haiku-5-5", Answer: true, For: "gone", Refused: "Model 'gone' not found"}) {
 		t.Errorf("%+v", m)
 	}
 	if n := count[provider.Notice](ev); n != 0 {
@@ -377,7 +377,7 @@ func TestCLIArgs(t *testing.T) {
 func TestServersThatDidNotStart(t *testing.T) {
 	r := open(t, provider.Options{})
 	how := func(gone, far string) string {
-		return `{"type":"system","subtype":"init","mcp_servers":[{"name":"gone","status":"` + gone + `"},{"name":"far","status":"` + far + `"},{"name":"fine","status":"connected"}]}`
+		return `{"type":"system","subtype":"init","mcp_servers":[{"name":"gone","status":"` + gone + `"},{"name":"far","status":"` + far + `"},{"name":"claude.ai Far Too","status":"` + far + `"},{"name":"fine","status":"connected"}]}`
 	}
 	_ = r.Send("raw "+how("pending", "needs-auth")+"\n"+how("failed", "needs-auth")+"\n"+how("failed", "connected"), "")
 	ev, _ := r.end(t)
@@ -388,8 +388,8 @@ func TestServersThatDidNotStart(t *testing.T) {
 		}
 	}
 	want := []string{
-		"The MCP server far needs a sign-in, in Claude Code's own CLI with /mcp, so Claude Code goes on without it.",
-		"The MCP server gone did not start, so Claude Code goes on without it.",
+		"Claude Code goes on without MCP servers that need a sign-in: far, Far Too. To sign in, type /mcp in its own CLI.",
+		"Claude Code goes on without MCP servers that did not start: gone.",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("%q", got)

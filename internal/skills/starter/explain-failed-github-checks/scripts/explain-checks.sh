@@ -17,7 +17,7 @@ no() { echo "GitHub did not answer: $(head -n 3 <<<"$1" | cut -c 1-300)"; exit 2
 runs=$(ask 'repos/{owner}/{repo}/actions/runs' -f branch="$branch" -f per_page=30 --jq '
 	[.workflow_runs[] | select(.conclusion != "skipped")] | group_by(.workflow_id) | map(max_by(.run_number)) | .[]
 	| [.id, .conclusion // .status, .head_sha[:7], .created_at, .name] | @tsv' 2>&1) || no "$runs"
-[ -n "$runs" ] || { echo "No checks have run for the branch $branch."; exit 0; }
+[ -n "$runs" ] || { echo "GitHub Actions has run nothing for the branch $branch. Checks of other services are not looked at here."; exit 0; }
 
 tmp=${TMPDIR:-/tmp}
 find "$tmp" -maxdepth 1 -type f -user "$(id -u)" -name 'borderline-checks.*' -mmin +1440 -delete 2>/dev/null

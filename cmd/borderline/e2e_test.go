@@ -281,13 +281,14 @@ func (s screen) look(try func(time.Duration) error) {
 	s.w.t.Helper()
 	const step = 100 * time.Millisecond
 	for begin := time.Now(); ; {
+		over := s.T.Exited() // asked first, because it can still write until then
 		err := try(step)
 		waited := time.Since(begin)
 		switch {
 		case err == nil:
 			*s.last = ""
 			return
-		case s.T.Exited(), waited > soon:
+		case over, waited > soon:
 			s.w.t.Fatal(strings.Replace(err.Error(), "waited "+step.String(), "waited "+waited.Round(step).String(), 1))
 		case *s.last != "" && s.early():
 			again := *s.last
@@ -505,7 +506,7 @@ func TestNothingIsTypedIntoACLI(t *testing.T) {
 	if k := w.sent("agy.keys"); k != "" {
 		t.Fatalf("Border-line sent %q to Antigravity", k)
 	}
-	if a := w.sent("agy.args"); a != "\n" {
+	if a := w.sent("agy.args"); a != "--settings {\"agentMode\":\"\"} --no-server\n" {
 		t.Errorf("Antigravity was started with %q", a)
 	}
 	// Now the person types and pastes.
@@ -790,7 +791,7 @@ func TestResume(t *testing.T) {
 		t.Errorf("%s", out)
 	}
 	s = w.run(200, 50, "resume")
-	s.wait("You said: first words", "args: --continue")
+	s.wait("You said: first words", " --no-server --continue")
 	s.say("more")
 	s.wait("You said: more")
 	if !strings.Contains(w.sent("claude.args"), "--resume") {
@@ -1056,7 +1057,7 @@ func TestModelsAndModes(t *testing.T) {
 
 func TestSettings(t *testing.T) {
 	w := newWorld(t).project().config("theme = \"purple\"\n")
-	if out := w.command(); !strings.Contains(out, `theme is "purple", but it can only be borderline or omarchy`) {
+	if out := w.command(); !strings.Contains(out, `theme is "purple", but it can only be omarchy or own`) {
 		t.Errorf("%s", out)
 	}
 	w.config("tiles = [\"codex\", \"claude\"]\nleader = \"ctrl+g\"\n[keys]\nzoom = \"f\"\n[tools.claude]\nview = \"cli\"\n")

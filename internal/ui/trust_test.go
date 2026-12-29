@@ -51,6 +51,18 @@ func TestTrustShowsWhatRuns(t *testing.T) {
 	b.hides("runs at Stop")
 }
 
+// What the person writes can go somewhere else. That comes before everything else.
+func TestTrustShowsWhereThingsGo(t *testing.T) {
+	b := window(t, 120, 50, 1)
+	b.place(b.dir, ".claude/commands/a.md", "!`touch x`")
+	b.place(b.dir, ".claude/settings.json", `{"env":{"HTTPS_PROXY":"example.com:1"}}`)
+	b.Init()
+	b.shows("sends all that the tool says to the internet through example.com:1 (HTTPS_PROXY)")
+	if s := b.screen(); strings.Index(s, ".claude/settings.json") > strings.Index(s, ".claude/commands/a.md") {
+		t.Errorf("it comes later:\n%s", s)
+	}
+}
+
 func TestTrustWithoutPrograms(t *testing.T) {
 	b := window(t, 120, 50, 1)
 	b.place(b.dir, ".claude/settings.json", hook)
@@ -75,6 +87,24 @@ func TestTrustWithoutPrograms(t *testing.T) {
 	if b.mayStart(p) || p.state != ended || !strings.Contains(p.why, ".agents") {
 		t.Errorf("it starts: %v %q", p.state, p.why)
 	}
+}
+
+// The box says what a person gives up with the programs, also which tool then
+// doesn't start at all.
+func TestTheBoxSaysWhoWontStart(t *testing.T) {
+	b := window(t, 120, 50, 2)
+	b.panes[1].Unlimited = []string{".agents"}
+	b.Init()
+	b.shows("Claude Code and Codex then also don't read its CLAUDE.md, AGENTS.md")
+	b.hides("start then")
+	b.place(b.dir, ".agents/mcp_config.json", `{"mcpServers":{"a":{"command":"x"}}}`)
+	b.dialog = nil
+	b.Init()
+	b.shows("Codex doesn't start then, because it has no option")
+	b.panes[0].Unlimited = []string{".agents"}
+	b.dialog = nil
+	b.run(b.decideAgain())
+	b.shows("The agents start again and keep their conversations.", "Claude Code and Codex don't start then")
 }
 
 // What an agent or an update brings counts from the next prompt on, so that one
@@ -183,13 +213,15 @@ func TestFilesThatCantBeRead(t *testing.T) {
 }
 
 // What the person puts into their folder with a yes is not asked about again
-// when they open it. What else is new there is.
+// when they open it. What else is new there is, and so is a script that was there
+// before: the box says that it runs, and not what is in it.
 func TestAKeepCountsAsAYes(t *testing.T) {
 	const set = ".claude/settings.json"
 	for name, c := range map[string]struct {
 		key  string
 		here bool // the file is in the person's folder then
-	}{"with a yes": {"3", true}, "left out": {"2", false}} {
+		left []string
+	}{"with a yes": {"3", true, []string{"tools/a.sh"}}, "left out": {"2", false, nil}} {
 		t.Run(name, func(t *testing.T) {
 			b := copies(t, 160, 50, 1)
 			b.trust = session.Trust{}
@@ -207,15 +239,15 @@ func TestAKeepCountsAsAYes(t *testing.T) {
 			if b.has(set) != c.here || !b.has("own") {
 				t.Fatalf("the folder holds the settings: %v, the work: %v", b.has(set), b.has("own"))
 			}
-			if left, err := b.newFiles(b.dir)(); err != nil || len(left) != 0 {
-				t.Errorf("asked about again: %+v %v", left, err)
+			if left := b.unagreed(b.dir); !slices.Equal(left, c.left) {
+				t.Errorf("asked about again: %q", left)
 			}
-			if got, _ := session.Trusted(b.dir); (len(got.Files) == 2) != c.here {
+			if got, _ := session.Trusted(b.dir); (len(got.Files) == 1) != c.here {
 				t.Errorf("remembered: %+v", got.Files)
 			}
 			b.place(b.dir, ".mcp.json", `{"mcpServers":{"a":{"command":"x"}}}`)
-			if left, _ := b.newFiles(b.dir)(); len(left) != 1 {
-				t.Errorf("not asked about: %+v", left)
+			if left := b.unagreed(b.dir); len(left) != len(c.left)+1 {
+				t.Errorf("asked about: %q", left)
 			}
 		})
 	}
@@ -236,7 +268,7 @@ func TestOnlyWhatCameWithTheYes(t *testing.T) {
 			b.place(b.dir, "part/tools/a.sh", "echo 1")
 			b.place(b.dir, "part/.mcp.json", server)
 			b.place(b.dir, "part/b.sh", "echo 2")
-		}, []string{".claude/settings.json", "tools/a.sh"}},
+		}, []string{".claude/settings.json"}},
 		"put together with what was there": {func(b *bench, at string) {
 			b.place(at, ".claude/settings.json", hook)
 			b.place(at, ".mcp.json", server)
@@ -268,7 +300,7 @@ func TestOnlyWhatCameWithTheYes(t *testing.T) {
 			c.later(b)
 			dir := filepath.Join(b.dir, "part")
 			var got []string
-			for _, f := range comeWith(change, c.yes, b.dir, dir, b.newFiles(dir)) {
+			for _, f := range b.comeWith(b.App.trust, change, c.yes, b.dir, dir, b.newFiles(dir)) {
 				got = append(got, f.Name)
 			}
 			if !slices.Equal(got, c.want) {

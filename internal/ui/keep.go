@@ -2,7 +2,6 @@ package ui
 
 import (
 	"errors"
-	"image/color"
 	"slices"
 	"strings"
 	"time"
@@ -23,12 +22,12 @@ type changesMsg struct {
 	p       *pane
 	tree    worktree.Tree
 	change  worktree.Change
-	sub     string     // see startsIn
-	missing []string   // of its files, in the person's folder
-	cut     string     // see cutOffs
-	tools   []toolFile // which of the missing ones need a yes of their own
-	first   []byte     // the patch of these, if there are any
-	rest    []byte     // and that of the others
+	sub     string   // see startsIn
+	missing []string // of its files, in the person's folder
+	hidden  []string // see worktree.Change.Fitting
+	cut     string   // see cutOffs
+	tools   setUp    // what needs a yes of its own
+	rest    []byte   // the patch of everything else
 	err     error
 }
 
@@ -39,6 +38,7 @@ type keptMsg struct {
 	err  error
 	// agreed are the files that set up a tool and came with a yes.
 	agreed []toolfiles.File
+	some   bool // without what sets up a tool
 }
 
 // still reports whether an agent's copy counts from where it did when the
@@ -57,7 +57,7 @@ func (a *App) still(p *pane, t worktree.Tree) bool {
 
 // halfway is moving for what waits by itself until that is over.
 func (a *App) halfway() bool {
-	return slices.ContainsFunc(a.panes, func(p *pane) bool { return p.moving })
+	return slices.ContainsFunc(a.everyone(), func(p *pane) bool { return p.moving })
 }
 
 // moving reports whether files are on their way into or out of the person's
@@ -120,17 +120,16 @@ func (a *App) keep(p *pane) tea.Cmd {
 	d := a.look(p, "Put "+p.Name+"'s changes into "+textsafe.Line(config.Short(t.Root))+"?")
 	return a.errands.do(func() tea.Msg {
 		m := changesMsg{d: d, p: p, tree: t, sub: sub, cut: cutOffs(t.Root, t.Root, t.Path)}
+		var goes worktree.Change
 		if m.change, m.err = t.Changes(); m.err == nil {
+			m.change, m.hidden, m.err = m.change.Fitting(t.Root)
+		}
+		if m.err == nil {
 			m.missing = t.Missing(m.change.Files)
-			m.tools, m.err = toolFiles(m.change, t.Root, sub)
+			goes, m.err = m.change.Into(t.Root)
 		}
-		if m.err == nil && len(m.tools) > 0 {
-			m.first, m.err = linesOf(m.change, m.tools)
-		}
-		if m.err == nil && len(m.tools) > 0 {
-			var rest worktree.Change
-			rest, m.err = m.change.Without(toolNames(m.tools))
-			m.rest = rest.Patch
+		if m.err == nil {
+			m.tools, m.rest, m.err = apart(m.change, goes, t.Root, sub)
 		}
 		return m
 	})
@@ -177,6 +176,15 @@ func (a *App) onChanges(m changesMsg) {
 	if n := m.change.Unread; len(n) > 0 {
 		stays = append(stays, names(n)+" can't be read, so that stays in the copy.")
 	}
+	if n := pathsOf(m.hidden, 'D'); len(n) > 0 {
+		stays = append(stays, p.Name+" deleted "+names(n)+". Your folder leaves that out (sparse checkout), but the project still has it. Only git can delete it there: git rm --sparse")
+	}
+	if n := pathsOf(m.hidden, 'A', 'M', 'T'); len(n) > 0 {
+		stays = append(stays, "Until then "+names(n)+" stays in the copy, because it takes the place of that.")
+	}
+	if n := m.change.Links; len(n) > 0 {
+		stays = append(stays, p.Name+" "+submodules(n)+". Submodules stay as they are in your folder, also when .gitmodules changes. Do that part yourself with git.")
+	}
 	if len(m.missing) == 0 {
 		said := p.Name + " has nothing new for your folder."
 		if !m.change.Empty() {
@@ -191,12 +199,10 @@ func (a *App) onChanges(m changesMsg) {
 		return
 	}
 	const how = "As edits that are not committed. "
-	tools := toolNames(m.tools)
-	tools = slices.DeleteFunc(tools, func(name string) bool {
-		return !slices.ContainsFunc(m.missing, func(f string) bool { return strings.HasSuffix(f, " "+name) && len(f) == len(name)+2 })
-	})
+	tools := toolNames(m.tools.files)
+	others := slices.DeleteFunc(slices.Clone(m.missing), func(f string) bool { return slices.Contains(tools, f[2:]) })
 	items := []choice{{label: "Not now"}}
-	if n := len(m.missing) - len(tools); n > 0 && len(tools) > 0 {
+	if n := len(others); n > 0 && len(tools) > 0 {
 		items = append(items, choice{label: "Put " + plural(n, "file") + " there, without what sets up a tool", about: how + orNothing, value: "some", read: true})
 	}
 	all := choice{label: "Put " + plural(len(m.missing), "file") + " there", about: how + orNothing, value: "yes", read: true}
@@ -204,18 +210,14 @@ func (a *App) onChanges(m changesMsg) {
 		all.label += ", also what sets up a tool"
 	}
 	items = append(items, all)
-	if tooLong(m.first) && len(tools) > 0 {
+	if tooLong(m.tools.patch) {
 		items = items[:len(items)-1]
 		stays = append(stays, "What sets up a tool is too long to be shown here, so Border-line can't put it there. Copy it yourself after you have read it.")
-	}
-	patch := m.change.Patch
-	if len(m.tools) > 0 {
-		patch = m.rest
 	}
 	a.found(m.d, dialog{
 		body: a.listed(listing{
 			cut: m.cut, files: m.missing, already: len(m.change.Files) - len(m.missing),
-			tools: m.tools, notes: stays, color: a.theme.Warn, first: m.first, patch: patch, path: t.Path,
+			tools: m.tools, notes: stays, careful: true, patch: m.rest, path: t.Path,
 		}),
 		items: items,
 		pick: func(c choice) tea.Cmd {
@@ -223,9 +225,9 @@ func (a *App) onChanges(m changesMsg) {
 				return nil
 			}
 			p.moving = true
-			dir, look := a.dir, a.newFiles(a.dir)
+			dir, look, trust := a.dir, a.newFiles(a.dir), a.trust
 			return a.errands.do(func() tea.Msg {
-				change, yes := m.change, m.tools
+				change, yes := m.change, m.tools.files
 				if c.value == "some" {
 					yes = nil
 					var err error
@@ -233,29 +235,57 @@ func (a *App) onChanges(m changesMsg) {
 						return keptMsg{p: p, kept: worktree.Kept{Tree: t}, err: err}
 					}
 				}
-				k, err := t.Keep(change, onlyAsked(yes, t.Root, m.sub))
+				var went worktree.Change
+				asked := onlyAsked(yes, t.Root, m.sub)
+				k, err := t.Keep(change, func(c worktree.Change) error { went = c; return asked(c) })
 				if err != nil {
 					return keptMsg{p: p, kept: k, cut: cutOffs(t.Root, t.Root), err: err}
 				}
-				return keptMsg{p: p, kept: k, agreed: comeWith(change, toolNames(yes), t.Root, dir, look)}
+				agreed := a.comeWith(trust, went, toolNames(yes), t.Root, dir, look)
+				return keptMsg{p: p, kept: k, agreed: agreed, some: c.value == "some"}
 			})
 		},
 	})
+}
+
+// pathsOf returns the files of a list as in worktree.Change that have one of these letters,
+// without it.
+func pathsOf(files []string, letters ...byte) (paths []string) {
+	for _, f := range files {
+		if slices.Contains(letters, f[0]) {
+			paths = append(paths, f[2:])
+		}
+	}
+	return paths
+}
+
+// submodules says what an agent did to them.
+func submodules(links []string) string {
+	var all []string
+	if n := pathsOf(links, 'D'); len(n) > 0 {
+		all = append(all, "took out the submodule "+names(n))
+	}
+	if n := pathsOf(links, 'A'); len(n) > 0 {
+		all = append(all, "added the submodule "+names(n))
+	}
+	if n := pathsOf(links, 'M', 'T'); len(n) > 0 {
+		all = append(all, "changed the submodule "+names(n))
+	}
+	return and(all)
 }
 
 const orNothing = "If any part does not fit, nothing is written."
 
 // listing is a change as a dialog shows it.
 type listing struct {
-	cut     string     // see cutOffs
-	files   []string   // as in worktree.Change
-	already int        // how many more are in the person's folder
-	tools   []toolFile // which of them set up a tool
-	notes   []string   // what else there is to know
-	color   color.Color
-	first   []byte // the patch of what sets up a tool, for a yes that needs all of it
-	patch   []byte
-	path    string // where all of it can be read
+	cut     string   // see cutOffs
+	files   []string // as in worktree.Change
+	already int      // how many more are in the person's folder
+	tools   setUp    // what sets up a tool, for a yes that needs all of it
+	notes   []string // what else there is to know
+	careful bool     // the notes are about something that can go wrong
+	patch   []byte   // of everything else
+	path    string   // where all of it can be read
 }
 
 // maxPatch is how many rows of changed lines a dialog shows. All of them have
@@ -269,8 +299,12 @@ func (a *App) colors() palette {
 }
 
 func (a *App) listed(l listing) func(w int) []canvas.Line {
-	pal := a.colors()
 	return func(w int) []canvas.Line {
+		pal := a.colors() // as they are when this is drawn
+		note := canvas.Style{Fg: pal.muted}
+		if l.careful {
+			note.Fg = pal.warn
+		}
 		var out []canvas.Line
 		if l.cut != "" {
 			out = append(plainRows(l.cut, w, canvas.Style{Fg: pal.warn}), nil)
@@ -288,20 +322,20 @@ func (a *App) listed(l listing) func(w int) []canvas.Line {
 		if l.already > 0 {
 			out = append(out, canvas.Line{{Text: plural(l.already, "more file") + " already in your folder", Style: canvas.Style{Fg: pal.muted}}})
 		}
-		if len(l.tools) > 0 {
+		if len(l.tools.files) > 0 {
 			out = append(out, nil)
 			out = append(out, wrap(canvas.Line{{Text: byItself, Style: canvas.Style{Fg: pal.warn}}}, w, 0)...)
-			out = append(out, a.aboutTools(l.tools)(w)...)
+			out = append(out, a.aboutTools(l.tools.files)(w)...)
 		}
 		if len(l.notes) > 0 {
 			out = append(out, nil)
 		}
 		for _, n := range l.notes {
-			out = append(out, wrap(canvas.Line{{Text: n, Style: canvas.Style{Fg: l.color}}}, w, 0)...)
+			out = append(out, wrap(canvas.Line{{Text: n, Style: note}}, w, 0)...)
 		}
 		out = append(out, nil)
 		rest := "The files are in " + textsafe.Line(config.Short(l.path)) + "."
-		out = append(out, toolRows(l.first, w, rest, pal)...)
+		out = append(out, toolRows(l.tools.patch, w, rest, pal)...)
 		return append(out, patchRows(string(l.patch), w, maxPatch, rest, pal)...)
 	}
 }
@@ -311,7 +345,7 @@ func (a *App) onKept(m keptMsg) tea.Cmd {
 	p.moving = false
 	if m.err == nil {
 		p.tree = &m.kept.Tree
-		said := a.moved(p, a.kept(m))
+		said := a.moved(p, a.kept(m), m.kept.Tree.Root)
 		if len(m.agreed) > 0 {
 			return tea.Batch(a.alsoAgree(a.dir, m.agreed, nil), said)
 		}
@@ -337,6 +371,8 @@ func (a *App) kept(m keptMsg) string {
 	switch {
 	case m.kept.After != nil:
 		return s + " The copy could not be marked as kept, so the same files will be offered again: " + m.kept.After.Error()
+	case m.kept.Files == 0 && m.some:
+		return "Nothing was written. The rest is in your folder already, or can't be there without what sets up a tool."
 	case m.kept.Files == 0:
 		return "Your folder already had all of that, so nothing was written."
 	}
@@ -358,10 +394,12 @@ func whyNot(err error, clash string) string {
 		return "Nothing was written, because " + names(c.Files) + clash
 	}
 	if _, half := errors.AsType[worktree.Halfway](err); half {
-		return "This went wrong in the middle, so your folder is not as it was before: " + err.Error()
+		return "This went wrong in the middle, so your folder is not as it was before: " + sentence(err)
 	}
-	return "Nothing was written into your folder: " + err.Error()
+	return "Nothing was written into your folder: " + sentence(err)
 }
+
+func sentence(err error) string { return strings.TrimSuffix(err.Error(), ".") + "." }
 
 // onlyCopy says how to go on when some files are half changed, see cutOffs.
 func onlyCopy(p *pane, cut string) string {
@@ -371,9 +409,13 @@ func onlyCopy(p *pane, cut string) string {
 	return cut + "\nUntil then, don't give " + p.Name + " a fresh copy. Its copy may be the only one that is complete."
 }
 
-// moved says what came of a change to the person's folder.
-func (a *App) moved(p *pane, s string) tea.Cmd {
+// moved says what came of a change to the person's folder. The key that takes it
+// back is at the end, so in a narrow window the line at the bottom has no path.
+func (a *App) moved(p *pane, s, root string) tea.Cmd {
 	p.say(s)
+	if canvas.Width(s) > a.lay.hint.W {
+		s = strings.Replace(s, config.Short(root), "your folder", 1)
+	}
 	a.flash(s)
 	return a.recount()
 }
@@ -383,7 +425,7 @@ func (a *App) moved(p *pane, s string) tea.Cmd {
 func (a *App) recount() tea.Cmd {
 	a.save()
 	var cmds []tea.Cmd
-	for _, x := range a.panes {
+	for _, x := range a.everyone() {
 		cmds = append(cmds, a.count(x))
 	}
 	return tea.Batch(cmds...)

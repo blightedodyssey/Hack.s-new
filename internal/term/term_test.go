@@ -122,12 +122,60 @@ func TestPieces(t *testing.T) {
 	} {
 		var got []string
 		for b := []byte(strings.Join(want, "")); len(b) > 0; {
-			i := piece(b)
-			got = append(got, string(b[:i]))
-			b = b[i:]
+			end, next := piece(b)
+			got = append(got, string(b[:end]))
+			b = b[next:]
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
+// A letter can have accents without end. The rest of them is left out.
+func TestOneLetterIsNotLong(t *testing.T) {
+	b := []byte("xe" + strings.Repeat("\u0301", 1000) + "y")
+	end, next := piece(b)
+	if got := string(b[:end]); got != "xe"+strings.Repeat("\u0301", 31) || string(b[next:]) != "y" {
+		t.Errorf("%d bytes are written, and %d left", end, len(b)-next)
+	}
+}
+
+// What a tool prints is kept for every character of thousands of lines. None may
+// take up more than a real one does.
+func TestCharactersStaySmall(t *testing.T) {
+	tl, _ := start(t, `printf '\033]8;;https://example.org/%0999d\033\\link\033]8;;\033\\ '
+		for i in {1..1500}; do many+='\314\201'; done; printf "a${many}b🏴󠁧󠁢󠁥󠁮󠁧󠁿c\r\n\r\n\r\n"; read end`, 20, 3)
+	waitFor(t, "the lines to go by", func() bool { return tl.emu.ScrollbackLen() == 1 })
+	var got strings.Builder
+	for x := range 12 {
+		c := tl.emu.ScrollbackCellAt(x, 0)
+		if c == nil {
+			continue
+		}
+		if len(c.Content) > 64 || c.Link.URL != "" {
+			t.Errorf("one character takes up %d bytes, and %d for its link", len(c.Content), len(c.Link.URL))
+		}
+		got.WriteString(c.Content)
+	}
+	// How many accents are left depends on how much was read at once.
+	if strings.ReplaceAll(got.String(), "\u0301", "") != "link ab🏴󠁧󠁢󠁥󠁮󠁧󠁿c" {
+		t.Errorf("%q", got.String())
+	}
+}
+
+// What can't be seen must not get into the window, where a drag would copy it.
+func TestOnlyWhatIsSeen(t *testing.T) {
+	for _, x := range []struct {
+		in   string
+		w    int
+		want string
+	}{
+		{"a", 1, "a"}, {"é", 1, "é"}, {"e\u0301", 1, "e\u0301"}, {"漢", 2, "漢"}, {"❤️", 2, "❤ "},
+		{"a\u200b", 1, "a"}, {"a\U000e0041\U000e0042", 1, "a"}, {"\u3164", 2, "  "},
+	} {
+		if got := fit(x.in, x.w); got != x.want {
+			t.Errorf("%q: %q, want %q", x.in, got, x.want)
 		}
 	}
 }
@@ -380,6 +428,59 @@ func TestPaneColorsAndResize(t *testing.T) {
 	}
 	tl.Resize(61, 17)
 	waitFor(t, "the new size", func() bool { return strings.Contains(screen(tl), "17 61") })
+}
+
+// The desktop's theme can change while a tool runs, and after it has ended.
+func TestNewColors(t *testing.T) {
+	day := theme.Warm().Panes["antigravity"]
+	day.Text, day.Bg, day.ANSI[4] = theme.Hex("#202020"), theme.Hex("#fafafa"), theme.Hex("#0030c0")
+	check := func(tl *Tile) {
+		t.Helper()
+		tl.SetColors(day.Text, day.Bg, day.ANSI)
+		f := tl.Frame()
+		if f.Cells[0].Style.Fg != day.ANSI[4] || f.Cells[0].Style.Bg != day.Bg || f.Cells[6].Style.Fg != day.Text {
+			t.Errorf("cells keep the old colors: %v %v", f.Cells[0].Style, f.Cells[6].Style)
+		}
+		if red := f.Cells[12].Style.Fg; red != theme.Hex("#ff0000") {
+			t.Errorf("the tool's own red became %v", red)
+		}
+	}
+	const words = `stty raw -echo; printf '\033[34mblue\033[0m plain \033[38;2;255;0;0mred\033[0m'; `
+
+	tl, tp := start(t, words+`read -rn1; printf '\033]11;?\007'; sleep 5`, 40, 10)
+	waitFor(t, "text", func() bool { return strings.Contains(screen(tl), "red") })
+	check(tl)
+	if got := tp.String(); got != "" {
+		t.Errorf("a tool that didn't ask was sent %q", got)
+	}
+	tl.Key(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	waitFor(t, "the new background", func() bool { return strings.Contains(tp.String(), "11;rgb:fafa/fafa/fafa") })
+
+	tl, tp = start(t, `printf '\033[?2031h'; `+words+`sleep 5`, 40, 10)
+	waitFor(t, "text", func() bool { return strings.Contains(screen(tl), "red") })
+	check(tl)
+	waitFor(t, "word of the change", func() bool { return strings.HasSuffix(tp.String(), "\x1b[?997;2n") })
+
+	tl, _ = start(t, words, 40, 10)
+	waitFor(t, "the end", func() bool { return tl.Exited() })
+	check(tl)
+
+	// Many tools go back to the default colors, which is no color of their own.
+	tl, tp = start(t, `printf '\033[?2031h\033]110\007\033]111\007'; `+words+`read -rd x; printf '\033]10;?\007\033]11;?\007'; sleep 5`, 40, 10)
+	waitFor(t, "text", func() bool { return strings.Contains(screen(tl), "red") })
+	check(tl)
+	waitFor(t, "word of the change", func() bool { return strings.HasSuffix(tp.String(), "\x1b[?997;2n") })
+	tl.Key(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	waitFor(t, "the new colors", func() bool {
+		return strings.Contains(tp.String(), "10;rgb:2020/2020/2020") && strings.Contains(tp.String(), "11;rgb:fafa/fafa/fafa")
+	})
+
+	// A background that a tool has chosen stays.
+	tl, tp = start(t, `printf '\033]11;#123456\007'; `+words+`read -rn1; printf '\033]11;?\007'; sleep 5`, 40, 10)
+	waitFor(t, "text", func() bool { return strings.Contains(screen(tl), "red") })
+	tl.SetColors(day.Text, day.Bg, day.ANSI)
+	tl.Key(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	waitFor(t, "its own background", func() bool { return strings.Contains(tp.String(), "11;rgb:1212/3434/5656") })
 }
 
 func TestScrollback(t *testing.T) {
