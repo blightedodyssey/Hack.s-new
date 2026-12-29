@@ -308,6 +308,16 @@ func TestChangesOfMind(t *testing.T) {
 			a cut x 6
 			a keep
 			a undo`, "a -x a1"},
+		"a line taken back by the first one, and two undos": {`
+			a line x 1 a1
+			a commit
+			a give b
+			b keep
+			a reset
+			a keep
+			b undo
+			a undo
+			b line x 1 b2`, "a -x a1, a +x 1, b -x a1, b +x b2"},
 		"a hand-over while another one is on its way": {`
 			a ins x 0 a1
 			a collect 1

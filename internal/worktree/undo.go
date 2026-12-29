@@ -156,8 +156,8 @@ func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
 		if err != nil {
 			return nil, err
 		}
-		if i > 0 && (now.First == "" || now.First == now.Base || t.Path != "" && !t.Left()) {
-			continue // nothing of it was kept, there is no telling, or it is gone for good
+		if i > 0 && (now.First == "" || t.Path != "" && !t.Left()) {
+			continue // there is no telling, or it is gone for good
 		}
 		had, err := now.had(r)
 		if err != nil {
