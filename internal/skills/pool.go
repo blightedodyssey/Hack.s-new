@@ -739,13 +739,17 @@ func list(onDisk func(dir string, known ...string) string) ([]Entry, error) {
 		return nil, err
 	}
 	var names []string
+	known := map[string]bool{real(Pool()): true}
+	for _, d := range dirs {
+		known[real(filepath.Join(Pool(), d.Name()))] = true
+	}
 	for _, d := range dirs {
 		if strings.HasPrefix(d.Name(), unfinished) {
 			continue
 		}
 		names = append(names, d.Name())
 		if _, ours := m[d.Name()]; !ours {
-			names = append(names, further(d.Name())...)
+			names = append(names, further(d.Name(), known)...)
 		}
 	}
 	var out []Entry
@@ -778,10 +782,20 @@ func list(onDisk func(dir string, known ...string) string) ([]Entry, error) {
 	return out, nil
 }
 
+// real is where a path leads when all links are followed.
+func real(at string) string {
+	to, err := filepath.EvalSymlinks(at)
+	if err != nil {
+		return at
+	}
+	return to
+}
+
 // further lists the folders below one of the set. Codex takes skills from them
 // too: six folders down and through links, but not from hidden ones, and from no
-// more than 2000. A skill that Border-line added is compared as a whole.
-func further(name string) (all []string) {
+// more than 2000. A skill that Border-line added is compared as a whole. known
+// are the folders that are listed already, which a link can lead back to.
+func further(name string, known map[string]bool) (all []string) {
 	if strings.HasPrefix(name, ".") {
 		return nil
 	}
@@ -793,9 +807,12 @@ func further(name string) (all []string) {
 		dirs, _ := os.ReadDir(filepath.Join(Pool(), all[i]))
 		for _, d := range dirs {
 			sub := all[i] + "/" + d.Name()
-			if fi, err := os.Stat(filepath.Join(Pool(), sub)); err == nil && fi.IsDir() && !strings.HasPrefix(d.Name(), ".") {
-				all = append(all, sub)
+			at := filepath.Join(Pool(), sub)
+			if fi, err := os.Stat(at); err != nil || !fi.IsDir() || strings.HasPrefix(d.Name(), ".") || known[real(at)] {
+				continue
 			}
+			known[real(at)] = true
+			all = append(all, sub)
 		}
 	}
 	return all[1:]

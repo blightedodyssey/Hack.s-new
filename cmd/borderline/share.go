@@ -104,7 +104,7 @@ func listSkills(out io.Writer) error {
 		var who []string
 		for _, ag := range agents.All {
 			deeper := strings.Contains(e.Name, "/") // only Codex is known to look there
-			if ag.Key == "claude" && e.Claude || ag.Key != "claude" && !e.Gone && (!deeper || ag.Key == "codex") {
+			if ag.Key == "codex" && !e.Gone || !deeper && (ag.Key == "claude" && e.Claude || ag.Key != "claude" && !e.Gone) {
 				who = append(who, ag.Name)
 			}
 		}

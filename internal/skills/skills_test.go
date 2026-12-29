@@ -1053,11 +1053,17 @@ func TestNewSkillsFurtherDown(t *testing.T) {
 			t.Errorf("%s is named", not)
 		}
 	}
-	// One of ours is compared as a whole.
+	if i := slices.IndexFunc(got, func(n string) bool { return strings.HasPrefix(n, "link/round/") }); i >= 0 {
+		t.Errorf("%s is one that is named already", got[i])
+	}
+	// One of ours is compared as a whole, also when a link leads to Claude Code's.
+	if err := errors.Join(os.MkdirAll(ClaudeDir(), 0o755), os.Symlink(ClaudeDir(), filepath.Join(pool, "claude"))); err != nil {
+		t.Fatal(err)
+	}
 	add(t, folder(t, map[string]string{"SKILL.md": good}))
 	put(t, filepath.Join(pool, "say-hello/more/SKILL.md"), good)
-	if slices.Contains(names(), "say-hello/more") {
-		t.Error("a part of a shared one counts as new")
+	if got := names(); slices.Contains(got, "say-hello/more") || slices.Contains(got, "claude/say-hello") {
+		t.Errorf("a shared one counts as new: %q", got)
 	}
 }
 
