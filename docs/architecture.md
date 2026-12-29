@@ -8,7 +8,7 @@ internal/ui                 the window: tiles, prompt, actions
 internal/agents             the list of agents: names, commands, rules, adapters
 internal/provider/claude    Claude Code: JSON lines on stdin and stdout
 internal/provider/codex     Codex: `codex app-server`, JSON-RPC
-internal/provider/acp       OpenCode: Agent Client Protocol v1 over standard input and output (not registered)
+internal/provider/acp       OpenCode and Antigravity: Agent Client Protocol v1 over standard input and output (not registered)
 internal/provider/antigravity  one settings file of Antigravity, and nothing else
 internal/omarchy            usage records, menu entry, shortcut, notifications
 internal/feed               what the tiles do, for the panel in the desktop's bar
@@ -80,6 +80,15 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - A stop has to end the commands too, and the tools' own stop does not. Claude Code lists what is in its background and ends each one when asked. Codex has no such request outside its experimental ones, so Border-line starts it again with the same conversation. It does that only when a command of the stopped turn is left, or any command when the conversation had no turn to stop. Codex does not tell of one that it was just starting, so Border-line also looks for programs that began during the turn.
 - A helper that Codex began in auto keeps that, whatever the next prompt says. Changing to ask starts Codex again in that case.
 - A turn that Codex begins by itself goes by the rules of the last prompt. A prompt that meets such a turn becomes part of it, and its rules only count for the turns after that. If the turn may work in auto although you chose `ask`, Border-line stops it and sends the prompt again. If the turn has left a command or a helper, Codex has to be started again first, and then you are asked to send it yourself. Codex tells of the prompt's own turn only after it has answered the prompt, and that is how Border-line knows one from the other.
+
+## Antigravity as a helper
+
+Antigravity can write before asking. This adapter requires a separate
+Border-line copy and /usr/bin/bwrap. Only that copy is mounted writable
+among the host files. Even an approved edit cannot write through a link
+to the original. Network and existing services are still reachable.
+Review the exact project MCP file before starting. If the tool needs
+to write elsewhere it may fail. There is no unrestricted fallback.
 
 ## OpenCode as a helper
 

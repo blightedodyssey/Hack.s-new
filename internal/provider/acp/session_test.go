@@ -54,6 +54,10 @@ func peer(scenario string) {
 		return []object{{"category": "model", "id": "choose", "type": "select", "currentValue": model, "options": []object{{"name": "Small", "value": "small"}, {"name": "Large", "value": "large"}}}}
 	}
 	init := read("initialize")
+	if scenario == "agy" {
+		agyPeer(init, read, send)
+		return
+	}
 	params := init["params"].(object)
 	var policy struct {
 		Permission map[string]string

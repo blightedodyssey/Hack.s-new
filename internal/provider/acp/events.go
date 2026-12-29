@@ -35,7 +35,7 @@ func (s *session) update(params json.RawMessage) {
 		return
 	}
 	u := v.Update
-	if u.SessionUpdate == "current_mode_update" && u.CurrentModeID != "build" && s.pending != "session/set_mode" {
+	if s.name == "OpenCode" && u.SessionUpdate == "current_mode_update" && u.CurrentModeID != "build" && s.pending != "session/set_mode" {
 		s.abort("OpenCode changed permission modes")
 		return
 	}
@@ -80,7 +80,7 @@ func (s *session) step(t tool) {
 			return
 		}
 		s.tools[id] = true
-		s.emit(provider.ToolStarted{ID: id, Title: cmp.Or(t.Title, t.Kind, "OpenCode tool")})
+		s.emit(provider.ToolStarted{ID: id, Title: cmp.Or(t.Title, t.Kind, s.name+" tool")})
 	} else if !active {
 		return
 	}
@@ -181,6 +181,15 @@ func (s *session) request(m envelope) {
 	// A title or a pattern can describe more than one command. Offer
 	// yes only for a single explicit command, never for a lasting grant.
 	subject, ok := command(t)
+	if s.name == "Antigravity" && t.Kind == "mcp" {
+		var call struct {
+			Server, Tool string
+			Arguments    map[string]any
+		}
+		if json.Unmarshal(t.RawInput, &call) == nil && call.Server != "" && call.Tool != "" && call.Arguments != nil {
+			subject, ok = string(t.RawInput), true
+		}
+	}
 	if !ok && completeInput(t, s.dir) {
 		subject, ok = string(t.RawInput), true
 	}
@@ -191,7 +200,7 @@ func (s *session) request(m envelope) {
 	s.serial++
 	key := "permission-" + strconv.Itoa(s.serial)
 	s.asks[key] = a
-	approval := provider.Approval{ID: key, Question: "Allow this OpenCode action?", Reason: t.Title, Subject: subject, OnlyNo: a.allow == ""}
+	approval := provider.Approval{ID: key, Question: "Allow this " + s.name + " action?", Reason: t.Title, Subject: subject, OnlyNo: a.allow == ""}
 	if ok && t.Kind == "execute" {
 		approval.Question = "Commands can change files outside this folder. " + approval.Question
 	}
@@ -309,7 +318,7 @@ func (s *session) reject(m envelope) {
 	} else {
 		s.p.Write(object{"jsonrpc": "2.0", "id": m.ID, "error": object{"code": -32601, "message": "Method not supported"}})
 	}
-	s.emit(provider.Notice{Text: provider.NotShown("OpenCode", m.Method)})
+	s.emit(provider.Notice{Text: provider.NotShown(s.name, m.Method)})
 }
 
 func (s *session) answer(id json.RawMessage, option string) error {
