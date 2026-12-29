@@ -6,7 +6,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+
+	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
 )
 
 // The gh of these tests. What it is told to run there, it runs here, but keeps
@@ -17,7 +20,7 @@ case $2 in
 list) [ ! -e "$WORLD/forbidden" ] || { echo "HTTP 403" >&2; exit 1; }
       cat "$WORLD/made" 2>/dev/null || true ;;
 create) echo made-up-name | tee "$WORLD/made" ;;
-ssh) while [ "$1" != -- ]; do shift; done; shift; HOME=$WORLD/there exec bash -c "${*//\/var\/tmp/$WORLD/there}" ;;
+ssh) while [ "$1" != -- ]; do shift; done; shift; HOME=$WORLD/there exec bash -c "${*//\/tmp\/tests/$WORLD/there/tests}" ;;
 esac
 `
 
@@ -27,6 +30,7 @@ echo "go $GOTOOLCHAIN"
 printf '<%s>' "$@"; echo
 find . -type f -o -type l | sort
 echo "for the tests: ${TMPDIR#$WORLD}, with $(ls "$TMPDIR" | wc -l) in it"
+umask 022; echo > "$TMPDIR/new"; stat -c %A "$TMPDIR/new"
 [ ! -e fails ]
 `
 
@@ -96,9 +100,14 @@ func TestTheFolderIsTestedAsItIs(t *testing.T) {
 	if err := os.Remove(filepath.Join(w.here, "old.go")); err != nil {
 		t.Fatal(err)
 	}
+	// The rule that /tmp has in a codespace: everybody may change new files.
+	rule := []byte{2, 0, 0, 0, 1, 0, 7, 0, 255, 255, 255, 255, 4, 0, 5, 0, 255, 255, 255, 255, 32, 0, 6, 0, 255, 255, 255, 255}
+	if err := syscall.Setxattr(filepath.Join(w.dir, "there"), "system.posix_acl_default", rule, 0); err != nil {
+		testkit.Skip(t, "this disk has no such rules: %v", err)
+	}
 	out, ok := w.run("-run", `Test"A B"|$C`, "./x")
 	if want := "go go1.2.3\n" + `<test><-race><-count=1><-timeout><13m><-run><Test"A B"|$C><./x>` +
-		"\n./.github/workflows/test.yml\n./.gitignore\n./new one.go\nfor the tests: /there/tests, with 0 in it\nAll passed.\n"; !ok || !strings.HasSuffix(out, want) {
+		"\n./.github/workflows/test.yml\n./.gitignore\n./new one.go\nfor the tests: /there/tests, with 0 in it\n-rw-r--r--\nAll passed.\n"; !ok || !strings.HasSuffix(out, want) {
 		t.Errorf("%v, got\n%s\nwant\n%s", ok, out, want)
 	}
 	// What is gone here goes there too. So does what a test left, also locked.

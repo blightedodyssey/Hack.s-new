@@ -47,13 +47,16 @@ exec 8>~/.testing
 flock -n 8 || { echo "Another test is running there. This one comes next."; flock 8; }
 # Always the same folder, so that Go only builds what is new.
 rm -rf ~/tested; mkdir ~/tested; cd ~/tested
-# And one for what the tests write. Not in /tmp: in a codespace that has rules of
-# its own (a default ACL), so that everybody may change each new file. Not at
-# home: Border-line writes ~ for that. The tests notice both. One that was broken
-# off can leave a locked folder there.
-export TMPDIR=/var/tmp/tests
+# And one for what the tests write, in /tmp as everywhere else. In a codespace
+# /tmp hands a rule down (a default ACL) that lets everybody change each new
+# file, and the tests notice. So the rule is taken off this folder. A test that
+# was broken off can leave a locked folder there.
+export TMPDIR=/tmp/tests
 [ ! -e $TMPDIR ] || chmod -R u+rwx $TMPDIR
-rm -rf $TMPDIR; mkdir $TMPDIR
+rm -rf $TMPDIR; mkdir $TMPDIR; chmod 755 $TMPDIR
+python3 -c 'import os, sys
+folder, rule = sys.argv[1], "system.posix_acl_default"
+if rule in os.listxattr(folder): os.removexattr(folder, rule)' $TMPDIR
 tar -xz
 export GOTOOLCHAIN=go$(sed -n "s/.*go-version: '\(.*\)'/\1/p" .github/workflows/test.yml)
 setsid go test -race -count=1 -timeout 13m "$@" 8>&- &
