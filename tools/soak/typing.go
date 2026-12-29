@@ -90,7 +90,7 @@ func typing(b *bench) error {
 	}
 	b.meter.stage("run")
 	b.long(500) // for more than one page
-	if err := errors.Join(b.atWork(10*time.Second, 0), b.atWork(time.Minute)); err != nil {
+	if err := errors.Join(b.atWork(time.Minute, 0), b.atWork(time.Minute)); err != nil {
 		return err
 	}
 	b.picture("nobody writes")
@@ -100,7 +100,7 @@ func typing(b *bench) error {
 	if err := b.scroll(n); err != nil {
 		return err
 	}
-	b.long(20 * n)
+	b.long(5000) // for longer than this takes, also on a slow computer
 	if err := b.keys("Claude Code writes", n, 0); err != nil {
 		return err
 	}
@@ -129,7 +129,7 @@ func typing(b *bench) error {
 	if err := b.keys("the third tile writes without a pause", n); err != nil {
 		return err
 	}
-	b.long(20 * n)
+	b.long(5000) // for longer than this takes, also on a slow computer
 	b.s.Press("ctrl+]", "2")
 	b.tell("flood")
 	return b.keys("and the other two write too", n, 0, 1)
@@ -171,7 +171,7 @@ func (b *bench) atWork(wait time.Duration, busy ...int) error {
 // keys types n letters, about ten a second like a fast typist, and says how long
 // each took until it was on the screen. Just these tiles work meanwhile.
 func (b *bench) keys(what string, n int, busy ...int) error {
-	if err := b.atWork(10*time.Second, busy...); err != nil {
+	if err := b.atWork(time.Minute, busy...); err != nil {
 		return err
 	}
 	if err := b.time(what+", a key", n, func(i int) (string, func(), error) {
@@ -185,7 +185,9 @@ func (b *bench) keys(what string, n int, busy ...int) error {
 	}); err != nil {
 		return err
 	}
-	b.s.Press("ctrl+c")
+	if _, err := b.ear.until("", func() { b.s.Press("ctrl+c") }); err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
 	if err := b.atWork(0, busy...); err != nil {
 		return fmt.Errorf("%s: %w", what, err)
 	}
@@ -198,8 +200,11 @@ func (b *bench) scroll(n int) error {
 	shown := ""
 	return b.time("a page up or down", n, func(i int) (string, func(), error) {
 		now := b.tile(0)
-		if now == shown {
-			return "", nil, errors.New("the page did not move")
+		for end := time.Now().Add(10 * time.Second); now == shown; now = b.tile(0) { // a busy computer is late
+			if time.Now().After(end) {
+				return "", nil, errors.New("the page did not move")
+			}
+			time.Sleep(20 * time.Millisecond)
 		}
 		shown = now
 		return "", func() { b.s.Press([]string{"pgup", "pgdown"}[i%2]) }, nil

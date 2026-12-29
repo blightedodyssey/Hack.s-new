@@ -186,7 +186,7 @@ func (a *App) unchanged(was []worktree.Tree) []spot {
 func (a *App) onUndone(m undoneMsg) tea.Cmd {
 	set(m.spots, m.done.Trees, false)
 	if m.err == nil {
-		return a.moved(m.p, m.said())
+		return a.moved(m.p, m.said(), m.done.Trees[0].Root)
 	}
 	next := onlyCopy(m.p, m.cut)
 	if _, clash := errors.AsType[*worktree.Conflict](m.err); clash && m.cut == "" {

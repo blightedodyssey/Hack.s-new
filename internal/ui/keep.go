@@ -306,7 +306,7 @@ func (a *App) onKept(m keptMsg) tea.Cmd {
 	p.moving = false
 	if m.err == nil {
 		p.tree = &m.kept.Tree
-		said := a.moved(p, a.kept(m))
+		said := a.moved(p, a.kept(m), m.kept.Tree.Root)
 		if len(m.agreed) > 0 {
 			return tea.Batch(a.alsoAgree(a.dir, m.agreed, nil), said)
 		}
@@ -370,9 +370,13 @@ func onlyCopy(p *pane, cut string) string {
 	return cut + "\nUntil then, don't give " + p.Name + " a fresh copy. Its copy may be the only one that is complete."
 }
 
-// moved says what came of a change to the person's folder.
-func (a *App) moved(p *pane, s string) tea.Cmd {
+// moved says what came of a change to the person's folder. The key that takes it
+// back is at the end, so in a narrow window the line at the bottom has no path.
+func (a *App) moved(p *pane, s, root string) tea.Cmd {
 	p.say(s)
+	if canvas.Width(s) > a.lay.hint.W {
+		s = strings.Replace(s, config.Short(root), "your folder", 1)
+	}
 	a.flash(s)
 	return a.recount()
 }
