@@ -527,7 +527,19 @@ func TestNothingIsTypedIntoACLI(t *testing.T) {
 	if k := w.sent("agy.keys"); k != want {
 		t.Errorf("Antigravity got %q, want %q", k, want)
 	}
-	s.quit()
+	// It can still draw these keys, and a tool that draws seems to be at work. Then
+	// the app asks first.
+	s.settled()
+	s.leader("q")
+	until(t, "the app to end", func() bool {
+		if strings.Contains(s.Text(), "Antigravity is still working.") {
+			s.Press("esc")
+			s.gone("Quit now?")
+			s.settled()
+			s.leader("q")
+		}
+		return s.T.Exited()
+	})
 }
 
 func TestStopQueueAndCrash(t *testing.T) {
