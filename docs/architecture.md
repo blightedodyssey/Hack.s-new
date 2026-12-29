@@ -152,7 +152,7 @@ copies and files. Crew only says what should happen next.
   answer. Only the person can say `Yes` or `No`, by question number.
 - Read `Due` again after each change. It repeats outstanding actions.
   Show Ask and Calm to the person. For Halt interrupt the named turn.
-  For Give call `Begin(a.To, a.Mail.N)`. On error discard the stale action.
+  For Give call `Begin(a.To, a.Mail.N, a.With...)`. On error discard the stale action.
   **Persist Save() before sending anything.** Send Mail and With together
   through the adapter. Never type into a tool's own CLI.
 - Keep the turn number for replies. Call `Took` on acceptance, then `Ended`

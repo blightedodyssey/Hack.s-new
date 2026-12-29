@@ -8,3 +8,7 @@ coverage.out
 # Passwords and keys, also for who has no list of their own.
 .env
 .env.*
+*.env
+.envrc
+*.pem
+*.key

@@ -545,6 +545,7 @@ func (c *Crew) Woke(who Who) (turn int) {
 	if t != nil && t.Stopped == "" {
 		t.wait(t.Later...)
 		t.Later = nil
+		t.Last = Outcome{}
 	}
 	return c.turns
 }
@@ -664,6 +665,11 @@ func (c *Crew) Ended(turn int, out Outcome, counting bool) {
 			p.awake = false
 		} else if !c.written(p.Who) {
 			t.stick()
+		}
+	case Cut:
+		// A turn the tool started by itself has no Taken message to mark it cut off.
+		if p.Stopped == "" && !c.begun(p.Who) {
+			p.Cut = true
 		}
 	}
 	c.settle()

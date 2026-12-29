@@ -125,7 +125,29 @@ func TestAbsentWriterAndThirdCompany(t *testing.T) {
 	}
 	a["codex"] = Plan{10, 10, true}
 	r, ok = Choose(Task{Kind: Review, Writer: "OpenAI"}, a)
-	if !ok || r.Best.Company == "OpenAI" || !strings.Contains(r.Why, "different company") {
+	if !ok || r.Best.Company == "OpenAI" || r.Other.Company == "OpenAI" || !strings.Contains(r.Why, "different company") {
+		t.Fatal(r)
+	}
+}
+
+func TestHonestyAboutPlaceholdersAndWriter(t *testing.T) {
+	a := map[string]Plan{"codex": {}, "claude": {}, "antigravity": {}}
+
+	// Placeholder scores are disclosed in both the reason and the result fields.
+	r, ok := Choose(Task{Kind: PlanWork}, a)
+	if !ok || !r.Placeholders || r.Date != table.Date || !strings.Contains(r.Why, "placeholder") {
+		t.Fatal(r)
+	}
+
+	// Naming the writing agent resolves to its company so it never reviews itself.
+	r, ok = Choose(Task{Kind: Review, Writer: "codex"}, a)
+	if !ok || r.Best.Company == "OpenAI" || r.Other.Company == "OpenAI" || !strings.Contains(r.Why, "different company") {
+		t.Fatal(r)
+	}
+
+	// An unrecognized writer does not claim the reviewer is from another company.
+	r, ok = Choose(Task{Kind: Review, Writer: "Acme"}, a)
+	if !ok || strings.Contains(r.Why, "different company") || !strings.Contains(r.Why, "not in this list") {
 		t.Fatal(r)
 	}
 }

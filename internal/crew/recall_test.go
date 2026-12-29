@@ -172,3 +172,46 @@ func TestSeatBeforeTask(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWokeCutOffResumesWithoutDuplicateReport(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a")
+	b.give("t1", "a")
+	b.ends("t1", Done, "first done")
+	b.ends(Lead, Done, "")
+	b.give(Lead, "first done")
+	b.ends(Lead, Done, "")
+
+	// Reopening during a turn the tool started by itself leaves it cut off.
+	// GoOn must tell it to continue instead of replaying the old report.
+	if b.Woke("t1") == 0 {
+		t.Fatal("did not wake")
+	}
+	b.again()
+	if b.State(1) != CutOff {
+		t.Fatalf("got %s, want cut off", b.State(1))
+	}
+	b.GoOn("t1")
+	for _, m := range b.Mail(Lead) {
+		if m.Kind == Report {
+			t.Fatalf("replayed old report: %+v", m)
+		}
+	}
+	b.give("t1", "Go on where you were stopped.")
+	b.ends("t1", Done, "second done")
+	b.GoOn(Lead)
+	b.is("give lead report: second done")
+
+	// Cutting off a self-started turn without closing also stays cut off.
+	b.give(Lead, "second done")
+	b.ends(Lead, Done, "")
+	turn := b.Woke("t1")
+	b.Ended(turn, Outcome{How: Cut}, false)
+	if b.State(1) != CutOff {
+		t.Fatalf("got %s, want cut off", b.State(1))
+	}
+	b.GoOn("t1")
+	b.give("t1", "Go on where you were stopped.")
+	b.ends("t1", Done, "third done")
+	b.is("give lead report: third done")
+}

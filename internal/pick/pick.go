@@ -54,8 +54,10 @@ func (p Plan) more(q Plan) bool {
 
 type Choice struct{ Agent, Company, Model, Effort string }
 type Result struct {
-	Best, Other Choice // Other is zero if only one company is available.
-	Why         string
+	Best, Other  Choice // Other is zero if only one company is available.
+	Why          string
+	Placeholders bool   // true while scores.json holds placeholder numbers
+	Date         string // date of the embedded score table
 }
 
 type row struct {
@@ -77,40 +79,70 @@ func init() {
 	}
 }
 
+// writerCompany resolves a company or agent name against the table so an
+// unrecognized writer is never claimed to belong to another company.
+func writerCompany(name string) (string, bool) {
+	for _, r := range table.Rows {
+		if strings.EqualFold(r.Company, name) || strings.EqualFold(r.Agent, name) {
+			return r.Company, true
+		}
+	}
+	return "", false
+}
+
 // Choose uses only the keys in available. It returns false for an unknown
 // kind or when no listed model is available. A recommendation spends nothing.
 func Choose(t Task, available map[string]Plan) (Result, bool) {
 	if t.Size > High || t.Risk > High {
 		return Result{}, false
 	}
-	writer := ""
+	rawWriter, writer, knownWriter := "", "", false
 	if t.Kind == Review {
-		writer = strings.TrimSpace(t.Writer)
+		rawWriter = strings.TrimSpace(t.Writer)
+		if rawWriter != "" {
+			writer, knownWriter = writerCompany(rawWriter)
+		}
 	}
 	best, balanced := rank(t, available, writer)
 	why := "This model has the highest score for " + string(t.Kind) + "."
+	if table.Placeholders {
+		why = "This model leads the placeholder scores for " + string(t.Kind) + "."
+	}
 	if best.Agent == "" && writer != "" {
-		best, _ = rank(t, available, "")
+		best, _ = rank(t, available)
 		why = "Only the writer’s company is available to review this work."
 	} else if writer != "" {
 		why = "This reviewer comes from a different company than the writer."
+	} else if rawWriter != "" && !knownWriter {
+		why = "The writer’s company is not in this list, so this model leads for review."
 	} else if balanced {
 		why = "The scores are close and this agent has a larger share of its plan left."
 	}
 	if best.Agent == "" {
 		return Result{}, false
 	}
-	other, _ := rank(t, available, best.Company)
-	return Result{best, other, why}, true
+	other, _ := rank(t, available, best.Company, writer)
+	if other.Agent == "" && writer != "" {
+		other, _ = rank(t, available, best.Company)
+	}
+	return Result{Best: best, Other: other, Why: why, Placeholders: table.Placeholders, Date: table.Date}, true
 }
 
 // Compare to a fixed leader so a chain of near ties cannot promote a poor fit.
 // A missing balance leaves the leader in place. Equal scores use file order.
-func rank(t Task, a map[string]Plan, exclude string) (Choice, bool) {
+func rank(t Task, a map[string]Plan, exclude ...string) (Choice, bool) {
+	excluded := func(company string) bool {
+		for _, e := range exclude {
+			if e != "" && strings.EqualFold(company, e) {
+				return true
+			}
+		}
+		return false
+	}
 	var leader row
 	var eligible []row
 	for _, r := range table.Rows {
-		if _, ok := a[r.Agent]; !ok || strings.EqualFold(r.Company, exclude) || r.Scores[t.Kind] <= 0 {
+		if _, ok := a[r.Agent]; !ok || excluded(r.Company) || r.Scores[t.Kind] <= 0 {
 			continue
 		}
 		eligible = append(eligible, r)

@@ -133,8 +133,14 @@ const secret = "made-up-secret"
 
 func TestNothingPrivateIsSent(t *testing.T) {
 	w := newWorld(t)
-	w.write("my project/.gitignore", "/ignored\n.env\n")
-	w.write("my project/.env", secret)
+	ignore, err := os.ReadFile("../../.gitignore")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.write("my project/.gitignore", "/ignored\n"+string(ignore))
+	for _, name := range []string{".env", ".env.local", "local.env", ".envrc", "cert.pem", "secret.key"} {
+		w.write("my project/"+name, secret)
+	}
 
 	// Folders inside with a repository of their own.
 	w.git("init", "-q", "nested")
@@ -198,6 +204,16 @@ func TestAFolderThatIsNotSureStopsIt(t *testing.T) {
 		"a bare repository": {"bare", func(w *world) {
 			w.git("init", "-q", "--bare", "bare")
 		}},
+		"a bare repository without refs": {"norefs", func(w *world) {
+			w.write("my project/norefs/HEAD", "ref: refs/heads/main\n")
+			w.write("my project/norefs/objects/info", "")
+			w.write("my project/norefs/config", secret)
+		}},
+		"a copied worktree gitdir": {"wtdir", func(w *world) {
+			w.write("my project/wtdir/HEAD", "ref: refs/heads/main\n")
+			w.write("my project/wtdir/gitdir", "/tmp/worktree/.git\n")
+			w.write("my project/wtdir/config", secret)
+		}},
 		"a folder that is a link now": {"linked", func(w *world) {
 			w.write("my project/linked/old.go", "")
 			w.git("add", "linked")
@@ -225,7 +241,7 @@ func TestAFolderThatIsNotSureStopsIt(t *testing.T) {
 				w.write("my project/"+c.folder+"/.env", secret)
 			}
 			out, ok := w.run("./x")
-			if ok || !strings.Contains(out, "Nothing was sent.") || !strings.Contains(out, c.folder) || w.asked("codespace ssh") != 0 {
+			if ok || !strings.Contains(out, "Nothing was sent.") || !strings.Contains(out, c.folder) || w.asked("codespace") != 0 {
 				t.Errorf("%v\n%s", ok, out)
 			}
 		})

@@ -286,6 +286,7 @@ func TestMascotsFitTheirCells(t *testing.T) {
 	arts := map[string]Art{}
 	for name, th := range map[string]Theme{"own": Warm(), "day": themeOf(t, palettes["day"])} {
 		arts[name+" header"] = th.Mascot
+		arts[name+" tiny"] = tinyAurora(th.Accent)
 		for k, p := range th.Panes {
 			arts[name+" "+k] = p.Mascot
 		}
@@ -461,6 +462,13 @@ func TestAurora(t *testing.T) {
 		}
 		if open[0][12] != Hex("#f53b9e") || open[5][17] != Hex("#0997ac") || open[4][1] != th.Accent || open[4][22] != th.Accent {
 			t.Fatal("body or hands")
+		}
+	}
+	for name, th := range map[string]Theme{"own": Warm(), "day": themeOf(t, palettes["day"])} {
+		for _, c := range []color.Color{Hex("#f53b9e"), Hex("#0997ac")} {
+			if n := contrast(c, th.Bg); n < 3 {
+				t.Errorf("%s: Aurora color %v has contrast %.2f on %v", name, c, n, th.Bg)
+			}
 		}
 	}
 }

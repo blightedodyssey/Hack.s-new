@@ -203,10 +203,14 @@ func (c *Crew) GoOn(who Who) {
 	if p == nil || p.Turn != 0 || c.proposed(who) {
 		return
 	}
+	t := c.task(who)
+	// A cut-off turn the tool started by itself has no Taken mail, so remember
+	// that it was interrupted before resume clears Cut and Stopped.
+	wasCut := p.Cut && (t == nil || t.Last.How != Done) || t != nil && t.Stopped != "" && t.Last.How == Cut
 	c.Heard()
 	c.wake(who)
 	c.resume(p)
-	if c.next(who) == nil && c.begun(who) {
+	if c.next(who) == nil && (c.begun(who) || wasCut) {
 		c.post(Mail{App: true, To: who, Kind: GoOn, Text: "Go on where you were stopped."})
 	}
 	c.settle()

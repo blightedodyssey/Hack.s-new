@@ -636,15 +636,17 @@ Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read w
 - *Means:* These labels describe the work used to compare models.
 - *Do:* Choose the kind of work closest to your task.
 
-**`This model has the highest score for ….`**
+**`This model has the highest score for ….`**\
+**`This model leads the placeholder scores for ….`**
 
-- *Means:* This model leads for that kind of work.
+- *Means:* This model leads for that kind of work. Placeholder scores are rough starting values rather than measured benchmarks.
 - *Do:* Check that it has enough usage left.
 
 **`Only the writer’s company is available to review this work.`**\
-**`This reviewer comes from a different company than the writer.`**
+**`This reviewer comes from a different company than the writer.`**\
+**`The writer’s company is not in this list, so this model leads for review.`**
 
-- *Means:* The choice of reviewer takes the writer’s company into account.
+- *Means:* The choice of reviewer takes the writer’s company into account when it is recognized.
 - *Do:* Check the company if you need an independent review.
 
 **`The scores are close and this agent has a larger share of its plan left.`**
