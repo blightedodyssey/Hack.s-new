@@ -2442,6 +2442,8 @@ func TestNoCopies(t *testing.T) {
 	}{
 		{worktree.ErrNoRepo, false, true, "This is not a git project"},
 		{worktree.ErrNoCommit, false, true, "has no commit yet"},
+		{worktree.ErrNewBranch, false, true, "This branch has no commit yet"},
+		{worktree.ErrHome, false, true, "Your whole home folder is one git project"},
 		{errIgnored, false, true, "git ignores this folder"},
 		{worktree.ErrNoRepo, true, false, "This is not a git project"},
 		{errors.New("disk full"), true, false, "disk full"},
@@ -2456,6 +2458,9 @@ func TestNoCopies(t *testing.T) {
 			}
 		}
 		b.do(copiesMsg{panes: b.panes, had: c.had, err: c.err})
+		if c.err == worktree.ErrNoCommit {
+			b.keys("esc") // the question about it
+		}
 		if got := b.panes[0].state == missing; got != c.starts { // it tried to start
 			t.Errorf("%v: the first agent is in state %d", c.err, b.panes[0].state)
 		}
@@ -2807,6 +2812,8 @@ func TestEnterMakesThePromisedCopy(t *testing.T) {
 			p.sess, p.state, p.why, p.command = nil, waiting, "", "/nowhere/tool"
 		}
 		b.do(copiesMsg{panes: b.panes, err: worktree.ErrNoCommit})
+		is(waiting, "")
+		b.keys("esc")
 		is(held, "After the first commit, Enter gives this one its own copy.")
 		b.focus = 1
 	}
@@ -2830,6 +2837,7 @@ func TestEnterMakesThePromisedCopy(t *testing.T) {
 		wait()
 		p.lost = lost
 		b.do(copiesMsg{panes: b.panes[1:], had: true, err: worktree.ErrNoCommit})
+		b.keys("esc") // the question about it
 		why := "Other agents here have copies."
 		if lost {
 			why = "It had a copy before."
@@ -2838,6 +2846,129 @@ func TestEnterMakesThePromisedCopy(t *testing.T) {
 		b.later(answer.Pause)
 		b.keys("down", "enter")
 		is(starts, "")
+	}
+}
+
+// In a project without a commit there is one question before anything starts.
+// Keys that were meant for an agent don't answer it, and Enter alone is a no.
+// When the commit does not work, nothing starts by itself.
+func TestTheFirstCommitIsAQuestion(t *testing.T) {
+	const starts = missing // because there is no such tool
+	for _, c := range []struct {
+		name  string
+		later bool // the pause is over
+		keys  []string
+		want  [3]state
+		why   string
+	}{
+		{"Enter too early", false, []string{"enter"}, [3]state{waiting, waiting, waiting}, ""},
+		{"the end of a sentence", false, []string{"2", "enter"}, [3]state{waiting, waiting, waiting}, ""},
+		{"Enter", true, []string{"enter"}, [3]state{starts, held, held}, "This git project has no commit yet"},
+		{"Esc", false, []string{"esc"}, [3]state{starts, held, held}, "This git project has no commit yet"},
+		// There is no git here.
+		{"yes", true, []string{"down", "enter"}, [3]state{held, held, held}, "The copy could not be made: the first commit did not work: git is not installed"},
+	} {
+		b := window(t, 200, 50, 3)
+		for _, p := range b.panes {
+			p.sess, p.state, p.command = nil, waiting, "/nowhere/tool"
+		}
+		b.do(copiesMsg{panes: b.panes, root: "/home/me/new", err: worktree.ErrNoCommit})
+		b.shows("Make the first commit of this project?", "/home/me/new has none", "Not now", "Make an empty first commit", "This project has no commit yet")
+		b.hides("Making a copy")
+		if c.later {
+			b.later(answer.Pause)
+		}
+		b.keys(c.keys...)
+		if open := b.dialog != nil; open != (c.want[0] == waiting) {
+			t.Errorf("%s: a question is open: %v", c.name, open)
+		}
+		for i, p := range b.panes {
+			if p.state != c.want[i] || i > 0 && !strings.Contains(p.why, c.why) {
+				t.Errorf("%s: agent %d is in state %d, %q", c.name, i, p.state, p.why)
+			}
+		}
+	}
+}
+
+// The question about the first commit waits while the person looks at something else.
+func TestTheFirstCommitWaitsForTheOtherBox(t *testing.T) {
+	path := os.Getenv("PATH")
+	b := window(t, 200, 50, 2)
+	t.Setenv("PATH", path)
+	git := func(args string) {
+		cmd := exec.Command("git", strings.Fields(args)...)
+		cmd.Dir = b.dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	}
+	git("init -q")
+	for _, p := range b.panes {
+		p.sess, p.state, p.command = nil, waiting, "/nowhere/tool"
+	}
+	const question = "Make the first commit of this project?"
+	b.keys("ctrl+]", "?")
+	for _, p := range b.panes {
+		b.run(b.planCopies(p))
+	}
+	b.hides(question)
+	if b.dialog == nil || b.panes[0].state != waiting || b.panes[1].state != waiting {
+		t.Errorf("the agents are in state %d and %d", b.panes[0].state, b.panes[1].state)
+	}
+	b.keys("esc")
+	b.shows(question)
+	b.keys("esc")
+	if b.dialog != nil || b.panes[0].state != missing || b.panes[1].state != held {
+		t.Errorf("after a no the agents are in state %d and %d", b.panes[0].state, b.panes[1].state)
+	}
+
+	// The person can have made it by then.
+	b.panes[1].state = waiting
+	b.keys("ctrl+]", "?")
+	b.run(b.planCopies(b.panes[1]))
+	git("-c user.name=t -c user.email=t@localhost commit -q --allow-empty -m start")
+	b.keys("esc")
+	b.hides(question)
+	if b.panes[1].tree == nil {
+		t.Errorf("there is no copy, and the agent is in state %d", b.panes[1].state)
+	}
+}
+
+// Somebody once typed git init in their home folder, and git takes every folder in it
+// for a part of that project.
+func TestNoCopiesOfTheHomeFolder(t *testing.T) {
+	path := os.Getenv("PATH")
+	b := window(t, 200, 50, 2)
+	t.Setenv("PATH", path)
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	b.put(home, "a key", "x")
+	if err := os.Mkdir(filepath.Join(home, "new"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const about = "git init in this folder makes it a project of its own"
+	for _, commit := range []bool{false, true} {
+		for _, args := range [][]string{{"init", "-q"}, {"-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "--allow-empty", "-m", "start"}}[:1+map[bool]int{true: 1}[commit]] {
+			cmd := exec.Command("git", args...)
+			cmd.Dir = home
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+		}
+		for _, dir := range []string{home, filepath.Join(home, "new")} {
+			for _, p := range b.panes {
+				p.sess, p.state, p.command, p.tree, p.why = nil, waiting, "/nowhere/tool", nil, ""
+			}
+			b.dir = dir
+			b.run(b.planCopies(b.panes...))
+			why := b.panes[1].why
+			if b.dialog != nil || b.panes[1].state != held || !strings.Contains(why, "also your keys") || strings.Contains(why, about) != (dir != home) {
+				t.Errorf("commit %v, %s: %q", commit, dir, why)
+			}
+		}
 	}
 }
 
@@ -3318,10 +3449,21 @@ func TestUnsentWordsAreSaved(t *testing.T) {
 
 // The person hears what the agents can't see.
 func TestWhatTheCopiesLack(t *testing.T) {
-	b := window(t, 200, 50, 2)
-	b.do(copiesMsg{panes: b.panes, repos: []string{"lib"}, unread: []string{"a", "b", "c", "d"}, err: worktree.ErrNoRepo})
-	b.shows("Empty in the agents' copies, because they are git projects of their own: lib",
-		"Not in the agents' copies, because they can't be read: a, b, c and 1 more")
+	some := lack{repos: []string{"lib"}, unread: []string{"a", "b", "c", "d"}}
+	said := []string{"Empty or missing in the agents' copies, because they are git projects: lib",
+		"Old or missing in the agents' copies, because they can't be read: a, b, c and 1 more"}
+
+	// These can be new when an agent gets a fresh copy.
+	b := copies(t, 200, 50, 1)
+	at := place{*b.panes[0].tree, b.panes[0].dir}
+	b.do(freshMsg{p: b.panes[0], at: at, lack: some})
+	b.shows(said...)
+	b.do(freshMsg{p: b.panes[0], at: at, lack: lack{err: errors.New("disk trouble")}})
+	b.shows("Folders can be missing in the agents' copies: disk trouble.")
+
+	b = window(t, 200, 50, 2)
+	b.do(copiesMsg{panes: b.panes, lack: some, err: worktree.ErrNoRepo})
+	b.shows(said...)
 }
 
 // While git makes a copy, what is missing in it is not the agent's work.

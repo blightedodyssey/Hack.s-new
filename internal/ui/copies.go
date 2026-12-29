@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,6 +33,7 @@ type planMsg struct {
 	about map[*pane]string // why one agent can't have a copy
 	stays map[*pane]bool   // goes on in the person's folder
 	had   bool             // the session had copies before
+	root  string           // the top folder of the project
 	err   error            // no copies can be made
 }
 
@@ -42,9 +44,46 @@ type copiesMsg struct {
 	about map[*pane]string // what became of single copies
 	stays map[*pane]bool
 	had   bool
-	// What the copies lack: git projects of their own, and what can't be read.
+	lack  lack
+	root  string
+	err   error
+	asked bool // about the first commit, and it was a no
+}
+
+// lack is what the copies don't have, or not as it is in the project: git
+// projects of their own, and folders that can't be read.
+type lack struct {
 	repos, unread []string
 	err           error
+}
+
+func lackOf(root string) (l lack) {
+	l.repos, l.unread, l.err = worktree.NotCopied(root)
+	return l
+}
+
+// sayLack tells the person, in this tile, because the agents don't know it.
+func (a *App) sayLack(p *pane, l lack) {
+	for _, x := range []struct {
+		why  string
+		dirs []string
+	}{
+		{"Empty or missing in the agents' copies, because they are git projects: ", l.repos},
+		{"Old or missing in the agents' copies, because they can't be read: ", l.unread},
+	} {
+		n := len(x.dirs)
+		if n == 0 {
+			continue
+		}
+		names := textsafe.Line(strings.Join(x.dirs[:min(n, 3)], ", "))
+		if n > 3 {
+			names += " and " + strconv.Itoa(n-3) + " more"
+		}
+		a.inform(p, x.why+names, false)
+	}
+	if l.err != nil {
+		a.inform(p, "Folders can be missing in the agents' copies: "+sentence(l.err), false)
+	}
 }
 
 // place is a copy, and the folder in it that matches the person's folder.
@@ -107,11 +146,16 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 			return m
 		}
 		var root, base string
-		if root, m.err = worktree.Root(dir); m.err != nil {
-			return m
+		root, m.err = worktree.Root(dir)
+		if root != "" && root != dir && worktree.Ignored(root, dir) {
+			m.err = errIgnored // a commit would not help
+		} else if m.err == nil || errors.Is(m.err, worktree.ErrNoCommit) {
+			if all, err := worktree.TakesHome(root); all || err != nil {
+				m.err = cmp.Or(err, worktree.ErrHome)
+			}
 		}
-		if root != dir && worktree.Ignored(root, dir) {
-			m.err = errIgnored
+		if m.err != nil {
+			m.root = root
 			return m
 		}
 		if base, m.err = worktree.Start(root); m.err != nil {
@@ -134,7 +178,7 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 
 func (a *App) onPlan(m planMsg) tea.Cmd {
 	if m.err != nil || len(m.new)+len(m.again) == 0 {
-		return a.onCopies(copiesMsg{panes: m.panes, there: m.there, about: m.about, stays: m.stays, had: m.had, err: m.err})
+		return a.onCopies(copiesMsg{panes: m.panes, there: m.there, about: m.about, stays: m.stays, had: m.had, root: m.root, err: m.err})
 	}
 	old := map[*pane]worktree.Tree{}
 	for p, t := range m.new {
@@ -183,7 +227,7 @@ func (a *App) onPlan(m planMsg) tea.Cmd {
 		}
 		if len(m.new) > 0 {
 			for _, t := range m.new {
-				out.repos, out.unread, _ = worktree.NotCopied(t.Root)
+				out.lack = lackOf(t.Root)
 				break
 			}
 		}
@@ -197,6 +241,13 @@ func (a *App) onPlan(m planMsg) tea.Cmd {
 // person counts on copies. Such a tile is held until the person says yes to
 // that in a box. Enter alone is not a yes: it can end a sentence for the agent.
 func (a *App) onCopies(m copiesMsg) tea.Cmd {
+	if errors.Is(m.err, worktree.ErrNoCommit) && !m.asked {
+		if a.dialog != nil {
+			a.unplanned = append(a.unplanned, m.panes...)
+			return nil
+		}
+		return a.offerCommit(m)
+	}
 	var cmds []tea.Cmd
 	var none []*pane
 	for _, p := range m.panes {
@@ -213,19 +264,7 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 		}
 		cmds = append(cmds, a.start(p), a.count(p))
 	}
-	lack := func(why string, dirs []string) {
-		n := len(dirs)
-		if n == 0 {
-			return
-		}
-		names := textsafe.Line(strings.Join(dirs[:min(n, 3)], ", "))
-		if n > 3 {
-			names += " and " + strconv.Itoa(n-3) + " more"
-		}
-		a.inform(a.reader(), why+names, false)
-	}
-	lack("Empty in the agents' copies, because they are git projects of their own: ", m.repos)
-	lack("Not in the agents' copies, because they can't be read: ", m.unread)
+	a.sayLack(a.reader(), m.lack)
 	why, later, plain := "", "", true
 	switch {
 	case m.err == nil:
@@ -234,6 +273,14 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 	case errors.Is(m.err, worktree.ErrNoCommit):
 		why = "This git project has no commit yet, so there are no copies."
 		later = " After the first commit, Enter gives this one its own copy."
+	case errors.Is(m.err, worktree.ErrNewBranch):
+		why = "This branch has no commit yet, so there are no copies."
+		later = " After its first commit, Enter gives this one its own copy."
+	case errors.Is(m.err, worktree.ErrHome):
+		why = "Your whole home folder is one git project, so there are no copies: each would have all of it, also your keys."
+		if a.dir != m.root {
+			why += " git init in this folder makes it a project of its own."
+		}
 	case errors.Is(m.err, errIgnored):
 		why = "git ignores this folder, so it can't be copied."
 	default:
@@ -297,6 +344,59 @@ func (p *pane) belongsHere() bool {
 
 // hadCopy reports whether an agent has a copy, or had one that is not used now.
 func (p *pane) hadCopy() bool { return p.tree != nil || p.old != nil || p.lost }
+
+// offerCommit asks whether Border-line should make the first commit of a project,
+// because git makes no copies without one, and not everybody knows git. Nothing
+// starts before the answer.
+func (a *App) offerCommit(m copiesMsg) tea.Cmd {
+	no := func() tea.Cmd {
+		m.asked = true
+		return a.onCopies(m)
+	}
+	a.open(&dialog{
+		title: "Make the first commit of this project?",
+		first: "This project has no commit yet",
+		body: a.para("Each agent can have its own copy of your files, so that they don't get in each other's way. git makes such copies only when a project has a commit, and "+textsafe.Line(config.Short(m.root))+" has none yet.",
+			"", "Border-line can make an empty one. Your files stay as they are and are not in it. The copies get all that git does not ignore, also a .env. What should stay out has to be in .gitignore first."),
+		items: []choice{
+			{label: "Not now", about: "Then at most one agent starts by itself, directly in your folder."},
+			{label: "Make an empty first commit", about: "Then the agents get copies.", value: "yes"},
+		},
+		pick: func(c choice) tea.Cmd {
+			if c.value == "" {
+				return no()
+			}
+			return a.errands.do(func() tea.Msg { return begunMsg{m, worktree.Begin(m.root)} })
+		},
+		cancel: no,
+		from:   a.clock().Add(answer.Pause),
+	})
+	return nil
+}
+
+// planLate goes on with the tiles whose question had to wait for another box.
+func (a *App) planLate() tea.Cmd {
+	if a.dialog != nil || len(a.unplanned) == 0 {
+		return nil
+	}
+	panes := a.unplanned
+	a.unplanned = nil
+	return a.planCopies(panes...) // the commit can be there by now
+}
+
+// begunMsg says that the first commit is there, or why not.
+type begunMsg struct {
+	copies copiesMsg // what was known before
+	err    error
+}
+
+func (a *App) onBegun(m begunMsg) tea.Cmd {
+	if m.err == nil {
+		return a.planCopies(m.copies.panes...)
+	}
+	m.copies.err = fmt.Errorf("the first commit did not work: %w", m.err)
+	return a.onCopies(m.copies)
+}
 
 // hold keeps an agent from starting in the person's folder. What waited for it
 // was meant for an agent with a copy, so it goes back to the person.
@@ -372,9 +472,10 @@ func (a *App) whereLong() string {
 
 // freshMsg says that an agent's copy was made anew.
 type freshMsg struct {
-	p   *pane
-	at  place
-	err error
+	p    *pane
+	at   place
+	lack lack
+	err  error
 }
 
 // fresh gives an agent a new copy of the folder as it is now. It is how the
@@ -440,6 +541,7 @@ func (a *App) onLoss(m lossMsg) {
 				}
 				if t, out.err = worktree.Planned(t.Root, base, config.DataDir(), id, p.tag()).InPlaceOf(t).Create(); out.err == nil {
 					out.at, out.err = placeIn(t, dir)
+					out.lack = lackOf(t.Root)
 				}
 				return out
 			}))
@@ -463,6 +565,7 @@ func (a *App) onFresh(m freshMsg) tea.Cmd {
 	} else {
 		p.tree, p.dir, p.files = &m.at.tree, m.at.dir, 0
 		a.mention(p, p.Name+" has a fresh copy of your folder.")
+		a.sayLack(p, m.lack)
 	}
 	a.save()
 	return a.start(p)
