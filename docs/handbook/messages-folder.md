@@ -575,6 +575,11 @@ git makes copies only of a project that has a commit. In a project without one, 
 - *Means:* This agent's work is not in your folder. Its copy was kept, at the place named here.
 - *Do:* Open the session with `borderline resume` and press `Ctrl+]` `k`, or let `borderline clean` delete it.
 
+**`The copy for … was kept, so that you can try the undo again: …`**
+
+- *Means:* Border-line was closed while files were on their way out of your folder, and that did not work. Without the copy there would be nothing left to try it with.
+- *Do:* Open the session with `borderline resume` and press `Ctrl+]` `x`.
+
 **`The copy for … was kept, because it could not be checked or removed (…): …`**
 
 - *Means:* Border-line could not find out if the copy still holds work, so it was kept.
