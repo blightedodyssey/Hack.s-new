@@ -291,7 +291,7 @@ func (a *App) settle(m tea.Msg) []string {
 		m.p.moving = false
 		if m.err == nil {
 			a.forget(m.p)
-		} else if !m.quiet {
+		} else {
 			return []string{m.said()}
 		}
 	case placedMsg:
@@ -319,11 +319,15 @@ func (a *App) settle(m tea.Msg) []string {
 }
 
 // tidyUp removes the tile's copy, unless something would be lost with it.
-// Then it says what and where. The session remembers the copy in both cases:
-// opening it again makes a new one in the same place, which is where the
-// agent expects its conversation.
+// If the copy still has a keep that Ctrl+] x can take back out, only the
+// folder and branch go away and its git refs stay for resume.
 func (p *pane) tidyUp() string {
-	err := p.tree.Remove(worktree.Loss{})
+	var err error
+	if p.tree.CanUndo() {
+		err = p.tree.Park()
+	} else {
+		err = p.tree.Remove(worktree.Loss{})
+	}
 	if err == nil {
 		return ""
 	}

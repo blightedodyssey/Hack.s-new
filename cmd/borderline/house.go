@@ -91,7 +91,7 @@ func clean(stdin io.Reader, out io.Writer) error {
 				found++
 				say(out, "%s\n  %s\n", about, d)
 			}
-			if t.Tree == nil || !t.Tree.Left() {
+			if t.Tree == nil || !t.Tree.Left() || t.Tree.Parked() {
 				continue
 			}
 			found++

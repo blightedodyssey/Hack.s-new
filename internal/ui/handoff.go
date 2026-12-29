@@ -406,6 +406,7 @@ func (a *App) onGift(m giftMsg) tea.Cmd {
 	if m.text != "" {
 		s := "Copied " + m.gift.label + ". Paste it into " + m.to.Name + " with Ctrl+Shift+V."
 		if m.placed {
+			m.to.files = max(m.to.files, len(m.gift.change.Files))
 			s = "Copied " + m.gift.label + ", and the files are in " + m.to.Name + "'s copy. Paste with Ctrl+Shift+V."
 		}
 		if m.why != "" {

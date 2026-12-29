@@ -312,7 +312,19 @@ func (t Tree) Remove(shown Loss) error {
 	if l := t.Loss(); l.more(shown) {
 		return &l
 	}
-	return t.discard()
+	return t.discard(false)
+}
+
+// Park deletes the copy's folder and branch when nothing would be lost, but
+// keeps its git refs so a resumed session can still undo its last keep.
+func (t Tree) Park() error {
+	if !t.made() {
+		return fmt.Errorf("%s with the branch %q is not a copy that Border-line made, so it stays", t.Path, t.Branch)
+	}
+	if l := t.Loss(); l.Any() {
+		return &l
+	}
+	return t.discard(true)
 }
 
 // made reports whether the names are those that Planned gives. A damaged
@@ -322,8 +334,9 @@ func (t Tree) made() bool {
 	return name != "" && slices.ContainsFunc(prefixes, func(p string) bool { return t.Branch == p+"/"+filepath.Base(session)+"/"+name })
 }
 
-// discard deletes the copy without another question.
-func (t Tree) discard() error {
+// discard deletes the copy without another question. With keepUndo, the refs
+// that record past keeps stay so the copy can be reopened for undo later.
+func (t Tree) discard(keepUndo bool) error {
 	if !isProject(t.Root) {
 		// It is gone, and its branches with it.
 		if err := t.setAside(); err != nil {
@@ -357,7 +370,7 @@ func (t Tree) discard() error {
 	if known {
 		at = linked(c.gitDir)
 	}
-	if err := t.forget(r, at); err != nil {
+	if err := t.forget(r, at, keepUndo); err != nil {
 		return err
 	}
 	return t.removeFolder()
@@ -365,7 +378,7 @@ func (t Tree) discard() error {
 
 // forget takes the copy out of git's list, and deletes its branch. at is where
 // the list has the copy, or "" when it does not.
-func (t Tree) forget(r repo, at string) error {
+func (t Tree) forget(r repo, at string, keepUndo bool) error {
 	defer r.list()()
 	if at != "" {
 		// Twice, because git locks a copy until it is finished. This takes out
@@ -375,8 +388,10 @@ func (t Tree) forget(r repo, at string) error {
 			return err
 		}
 	}
-	if err := r.update(refs{t.ref(): "", t.hadRef(): ""}); err != nil {
-		return err
+	if !keepUndo {
+		if err := r.update(refs{t.ref(): "", t.hadRef(): ""}); err != nil {
+			return err
+		}
 	}
 	where, err := r.ask("for-each-ref", "--format=%(worktreepath)", "refs/heads/"+t.Branch)
 	if err != nil {
