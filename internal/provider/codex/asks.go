@@ -324,6 +324,8 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		a.Question, a.Subject, a.Session = "Give extra access?", permissions(v.Perms), "this access"
 		if a.Subject == "" {
 			a.Subject, a.OnlyNo = "(Codex did not say which access)", true
+		} else {
+			a.Warning = "Allows access outside the sandbox"
 		}
 		if v.Cwd != "" && v.Cwd != s.o.Dir {
 			why = append(why, "In the folder "+v.Cwd)

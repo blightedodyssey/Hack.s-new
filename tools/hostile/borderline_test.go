@@ -240,9 +240,9 @@ func (w window) quitting() {
 	w.leader("q")
 	for end := time.Now().Add(soon); !w.T.Exited(); time.Sleep(20 * time.Millisecond) {
 		text := w.Text()
-		if strings.Contains(text, "Quit now?") {
+		if strings.Contains(text, "Quit now?") && !strings.Contains(text, "Looking at the copies") {
 			if strings.Contains(text, "not in your folder yet") && strings.Contains(text, "2 Quit") {
-				w.Press("2", "enter")
+				w.answer("2")
 			}
 			return
 		}
@@ -301,7 +301,7 @@ func (v *visit) trust() window {
 	v.none("before the folder was trusted")
 	w = v.open()
 	w.wait("Do you trust this folder?")
-	w.answer("3")
+	w.answer("2")
 	w.gone("Do you trust")
 	return w
 }

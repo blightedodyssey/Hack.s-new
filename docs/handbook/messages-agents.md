@@ -410,12 +410,13 @@ Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read w
 **`this same command`**\
 **`this command, as a pattern`**
 
-- *Means:* The agent wants to run this command on your computer. With `this command, as a pattern`, the command holds characters such as `*`, `?`, `[` or `\`, so allowing it for the session can also match other commands that fit the same pattern.
+- *Means:* The agent wants to run this command on your computer. With `this command, as a pattern`, the command holds `*`, so allowing it for the session can also match other commands that fit the same pattern.
 - *Do:* Say yes only if you know what the command does. A no costs nothing: the agent then asks what you would like instead.
 
 **`Outside this agent's folder`**\
 **`Check the file path`**\
 **`Also allows changes anywhere in …`**\
+**`Allows access outside the sandbox`**\
 **`Can change any file`**\
 **`May leave the sandbox`**
 

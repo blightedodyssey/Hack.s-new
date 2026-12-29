@@ -479,67 +479,6 @@ func (a *App) pickModel(p *pane) {
 	a.open(d)
 }
 
-// askQuit quits, after a question when that would cut something off, or when
-// files are not in the person's folder yet.
-func (a *App) askQuit() tea.Cmd {
-	var open []string
-	for _, p := range a.panes {
-		if s := p.unfinished(); s != "" {
-			open = append(open, s)
-		}
-	}
-	quit := "Quit"
-	if len(open) > 0 {
-		quit = "Stop and quit"
-	}
-	open = append(open, a.notInFolder()...)
-	if len(open) == 0 {
-		return tea.Quit
-	}
-	a.open(&dialog{
-		title: "Quit now?",
-		body:  a.para(open...),
-		items: []choice{{label: "Stay"}, {label: quit, about: "Conversations and changes so far stay where they are", value: "quit"}},
-		pick: func(c choice) tea.Cmd {
-			if c.value == "quit" {
-				return tea.Quit
-			}
-			return nil
-		},
-	})
-	return nil
-}
-
-// notInFolder names the agents whose files are not in the person's folder yet.
-func (a *App) notInFolder() []string {
-	var say []string
-	for _, p := range a.everyone() {
-		if p.files > 0 {
-			say = append(say, p.Name+" has "+plural(p.files, "file")+" not in your folder yet.")
-		}
-	}
-	return say
-}
-
-// quitSmall is all that Ctrl+C does in a window that is too small. There is no
-// room for the question of askQuit, so what would be cut off is said before the
-// second press.
-func (a *App) quitSmall() tea.Cmd {
-	if time.Since(a.ctrlC) < 2*time.Second {
-		return tea.Quit
-	}
-	a.ctrlC = time.Now()
-	say := []string{"Press Ctrl+C again to quit."}
-	for _, p := range a.panes {
-		if s := p.unfinished(); s != "" {
-			say = append(say, s)
-		}
-	}
-	say = append(say, a.notInFolder()...)
-	a.flash(strings.Join(say, " "))
-	return nil
-}
-
 // foldersMsg brings the projects Border-line knows of.
 type foldersMsg struct {
 	d     *dialog

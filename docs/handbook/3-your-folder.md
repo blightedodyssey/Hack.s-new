@@ -6,7 +6,7 @@ In a git project, Border-line makes a copy of the project for each agent. So two
 
 - A copy starts with your files as they are right now, also with edits that you have not committed.
 - Files that git ignores are **not** in it, such as `.env` or installed packages. An agent may have to install packages again in its copy.
-- Submodules, and other git projects inside yours, are empty in it.
+- Submodules, and other git projects inside yours, are empty in it, or not there at all.
 - The copies are in `~/.local/share/borderline/worktrees`. You can look at them with any program.
 
 When an agent has changed something, its tile says so:
@@ -63,7 +63,9 @@ This would be deleted for good: 1 changed file.
 
 ## Without copies
 
-There are no copies when the folder is not a git project, or has no commit yet. Then the first agent works in your folder itself, and the others wait:
+git makes copies only of a project that has a commit. When yours has none, Border-line asks if it should make an empty one. Before you say yes, it shows what the copies would get. [The first commit](messages-folder.md#the-first-commit) explains that box.
+
+There are no copies when the folder is not a git project, when you answer that question with `Not now`, or when your whole home folder is one git project. Then at most one agent works in your folder itself, and the others wait:
 
 ![Codex and Antigravity wait, because Claude Code already works in the folder](pictures/held.svg)
 

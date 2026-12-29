@@ -28,15 +28,15 @@ In each message, `…` stands for a name, a number or a reason that changes.
 **`No, close`**\
 **`Yes, I trust it and run its programs`**
 
-- *Means:* The first and last answers. The first one closes Border-line, and nothing was started. With the last one the tools go by the project's settings and run its programs.
-- *Do:* Choose the last one only for a project you know.
+- *Means:* The first two answers. The first one closes Border-line, and nothing was started. With the second one the tools go by the project's settings and run its programs.
+- *Do:* Choose the second one only for a project you know.
 
 **`Yes, but don't run its programs`**\
 **`Claude Code and Codex then also don't read its CLAUDE.md, AGENTS.md, skills and helpers.`**\
 **`… doesn't start then, because it has no option against the files for it here. …`**\
 **`… don't start then, because they have no option against the files for them here. …`**
 
-- *Means:* The second answer. The tools start without the project's own settings. They can't leave out only a part, so they don't read what the project tells its agents either. Antigravity and OpenCode have no such option at all. If the project has files for them, they don't start.
+- *Means:* With this answer the tools start without the project's own settings. They can't leave out only a part, so they don't read what the project tells its agents either. Antigravity and OpenCode have no such option at all. If the project has files for them, they don't start.
 - *Do:* Choose it for a project that you want to look at and don't know. If the agents need to know something from those files, tell them.
 
 **`Looking at the settings of its tools…`**

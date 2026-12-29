@@ -398,6 +398,22 @@ func TestNoTwoAgentsLookAlike(t *testing.T) {
 	}
 }
 
+// Two colors of the same hue look alike even when one is much lighter than the
+// other (distance >= similar).
+func TestSameHueColorsAreTreatedAsAlike(t *testing.T) {
+	darkPurple := Hex("#4c1d95")
+	lightPurple := Hex("#c4b5fd")
+	if d := distance(darkPurple, lightPurple); d < similar {
+		t.Fatalf("precondition failed: distance %.3f < %.3f", d, similar)
+	}
+	if !alike(darkPurple, lightPurple) {
+		t.Errorf("alike(%v, %v) = false, want true (turn %.1f°)", darkPurple, lightPurple, turn(darkPurple, lightPurple))
+	}
+	if alike(Hex("#4c1d95"), Hex("#16a34a")) {
+		t.Error("purple and green were treated as alike")
+	}
+}
+
 // The frames of the tiles that don't have the keyboard have to be seen too.
 func TestFramesCanBeSeen(t *testing.T) {
 	looks := map[string]Theme{"own": Warm()}

@@ -66,6 +66,8 @@ type pane struct {
 	files                int  // in the copy that are not in the person's folder yet
 	counting, countAgain bool // see count
 	moving               bool // files are on their way into the copy or the person's folder, or out of that
+	keeping              bool // a keep is on its way into the person's folder
+	closing              bool // the tile is being closed for good while its copy is deleted
 	listening            bool // see whenQuiet
 
 	// gen counts starts. Messages from an earlier start are ignored.

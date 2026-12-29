@@ -83,14 +83,21 @@ const (
 )
 
 // explain puts what went wrong with an agent's work into its tile, with how to
-// go on, and a short version into the line at the bottom. The error comes last
-// in the tile so it stays in sight even when the tile is short. While the tile
-// shows the agent's own CLI, its text can't be seen, so there it is a box.
-func (a *App) explain(p *pane, short, why, next string) {
-	if next != "" {
+// go on, and a short version into the line at the bottom. When whyLast is true
+// (a file clash), the error comes last so the clashing file stays in sight in
+// short tiles; otherwise next comes last so recovery commands stay in sight.
+// While the tile shows the agent's own CLI, its text can't be seen, so there
+// it is a box.
+func (a *App) explain(p *pane, short, why, next string, whyLast bool) {
+	if whyLast && next != "" {
 		p.say(next)
+		p.fail(why)
+	} else {
+		p.fail(why)
+		if next != "" {
+			p.say(next)
+		}
 	}
-	p.fail(why)
 	switch {
 	case !p.cli:
 		a.flash(short + " See " + p.Name + "'s tile.")
@@ -226,6 +233,7 @@ func (a *App) onChanges(m changesMsg) {
 				return nil
 			}
 			p.moving = true
+			p.keeping = true
 			dir, look, trust := a.dir, a.newFiles(a.dir), a.trust
 			return a.errands.do(func() tea.Msg {
 				change, yes := m.change, m.tools.files
@@ -344,6 +352,7 @@ func (a *App) listed(l listing) func(w int) []canvas.Line {
 func (a *App) onKept(m keptMsg) tea.Cmd {
 	p := m.p
 	p.moving = false
+	p.keeping = false
 	if m.err == nil {
 		p.tree = &m.kept.Tree
 		said := a.moved(p, a.kept(m), m.kept.Tree.Root)
@@ -353,12 +362,13 @@ func (a *App) onKept(m keptMsg) tea.Cmd {
 		return said
 	}
 	next := onlyCopy(p, m.cut)
-	if _, clash := errors.AsType[*worktree.Conflict](m.err); clash && m.cut == "" {
+	_, clash := errors.AsType[*worktree.Conflict](m.err)
+	if clash && m.cut == "" {
 		key := a.leaderName() + " "
 		next = "Two ways to go on. If another agent made that change, hand it " + p.Name + "'s work (" + key + a.keyFor("handoff") +
 			") and keep what it puts together. If you made it, merge the two by hand from the copy."
 	}
-	a.explain(p, unwritten(m.err), a.kept(m), next)
+	a.explain(p, unwritten(m.err), a.kept(m), next, clash && m.cut == "")
 	return nil
 }
 
@@ -407,7 +417,7 @@ func onlyCopy(p *pane, cut string) string {
 	if cut == "" {
 		return ""
 	}
-	return cut + "\nUntil then, don't give " + p.Name + " a fresh copy. Its copy may be the only one that is complete."
+	return beforeCommand(cut, "Until then, don't give "+p.Name+" a fresh copy. Its copy may be the only one that is complete.")
 }
 
 // moved says what came of a change to the person's folder. The key that takes it

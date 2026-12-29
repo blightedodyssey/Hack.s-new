@@ -237,7 +237,7 @@ func (w *world) open(cols, rows int, args ...string) screen {
 	if strings.Contains(s.Text(), "more, then choose") { // the window is small
 		s.Press("pgdown")
 	}
-	s.answer("3")
+	s.answer("2")
 	s.gone("Do you trust")
 	return s
 }
@@ -350,11 +350,27 @@ func (s screen) quitting(leader string) {
 	s.w.t.Helper()
 	s.Press(leader, "q")
 	until(s.w.t, "the end or a question", func() bool {
-		return s.T.Exited() || strings.Contains(s.Text(), "Quit now?") || strings.Contains(s.Text(), "Saving and tidying up")
+		if s.T.Exited() {
+			return true
+		}
+		text := s.Text()
+		if strings.Contains(text, "Saving and tidying up") {
+			return true
+		}
+		return strings.Contains(text, "Quit now?") && !strings.Contains(text, "Looking at the copies")
 	})
 	if text := s.Text(); !s.T.Exited() && strings.Contains(text, "not in your folder yet") && strings.Contains(text, "2 Quit") {
-		s.Press("2", "enter")
+		s.answer("2")
 	}
+}
+
+func (s screen) quitAfterKeep() string {
+	s.w.t.Helper()
+	s.settled()
+	s.leader("q")
+	s.wait("Quit now?", "stays in your folder", "after you quit.")
+	s.answer("2")
+	return s.ended()
 }
 
 func (s screen) ended() string {
@@ -723,7 +739,7 @@ func TestKeepAndHandOff(t *testing.T) {
 	s.wait("There is no change of Codex's that Border-line can take back out.")
 	s.Press("esc")
 	// So both copies can go without a question.
-	if end := s.quit(); strings.Contains(end, "copy was kept") || strings.Contains(end, "have not put into") {
+	if end := s.quitAfterKeep(); strings.Contains(end, "copy was kept") || strings.Contains(end, "have not put into") {
 		t.Errorf("%s", end)
 	}
 	if out := w.commandIn("n\n", "clean"); !strings.Contains(out, "Nothing is left over.") {
@@ -1096,7 +1112,7 @@ func TestPickFolder(t *testing.T) {
 	s.wait("~/code/my-app")
 	s.Press("enter")
 	s.wait("Do you trust this folder?", "~/code/my-app")
-	s.answer("3")
+	s.answer("2")
 	s.wait("Each agent has its own copy of ~/code/my-app")
 	s.quit()
 	w.app = app

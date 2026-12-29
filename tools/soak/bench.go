@@ -238,7 +238,7 @@ func (b *bench) open(third string) error {
 	if err := b.s.Wait(time.Minute, "Do you trust this folder?"); err != nil {
 		return err
 	}
-	if err := b.pick("Do you trust this folder?", "3"); err != nil {
+	if err := b.pick("Do you trust this folder?"); err != nil {
 		return err
 	}
 	from := time.Now()
@@ -249,13 +249,13 @@ func (b *bench) open(third string) error {
 	return nil
 }
 
-// pick takes choice key of a box. Border-line doesn't
+// pick takes the second choice of a box, which is the yes. Border-line doesn't
 // count an answer that comes before the box can have been read, or while a busy
 // computer holds up the window. Then the number is in the prompt.
-func (b *bench) pick(title, key string) error {
+func (b *bench) pick(title string) error {
 	for end := time.Now().Add(time.Minute); ; {
 		time.Sleep(time.Second)
-		b.s.Press(key, "enter")
+		b.s.Press("2", "enter")
 		if b.s.Gone(2*time.Second, title) == nil || b.s.T.Exited() {
 			return nil
 		}
@@ -291,8 +291,8 @@ func (b *bench) quit() error {
 		}
 		// Border-line asks when an agent still works, or has files that are
 		// not in the folder.
-		if strings.Contains(b.s.Text(), "Quit now?") {
-			if err := b.pick("Quit now?", "2"); err != nil {
+		if text := b.s.Text(); strings.Contains(text, "Quit now?") && !strings.Contains(text, "Looking at the copies") {
+			if err := b.pick("Quit now?"); err != nil {
 				return err
 			}
 			from = time.Now() // the answer is no work of Border-line

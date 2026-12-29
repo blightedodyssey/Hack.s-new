@@ -34,8 +34,8 @@ func TestTrustShowsWhatRuns(t *testing.T) {
 	b.place(b.dir, "tools/a.sh", "echo 1")
 	b.Init()
 	b.shows("Do you trust this folder?", ".claude/settings.json", "runs at Stop: tools/a.sh", "tools/a.sh", "a tool runs this",
-		"1 No, close", "2 Yes, but don't run its programs", "3 Yes, I trust it and run its programs")
-	b.run(b.dialog.pick(b.dialog.items[2]))
+		"1 No, close", "2 Yes, I trust it and run its programs", "3 Yes, but don't run its programs")
+	b.run(b.dialog.pick(b.dialog.items[1]))
 	b.dialog = nil
 	if got, ok := session.Trusted(b.dir); !ok || got.Limited || len(got.Files) != 2 {
 		t.Fatalf("%+v", got)
@@ -67,7 +67,7 @@ func TestTrustWithoutPrograms(t *testing.T) {
 	b := window(t, 120, 50, 1)
 	b.place(b.dir, ".claude/settings.json", hook)
 	b.Init()
-	b.run(b.dialog.pick(b.dialog.items[1]))
+	b.run(b.dialog.pick(b.dialog.items[2]))
 	b.dialog = nil
 	if got, ok := session.Trusted(b.dir); !ok || !got.Limited || len(got.Files) != 0 {
 		t.Fatalf("%+v", got)

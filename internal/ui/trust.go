@@ -121,8 +121,8 @@ func (a *App) enter() tea.Cmd {
 	}
 	d.items = []choice{
 		{label: "No, close"},
-		{label: "Yes, but don't run its programs", about: a.without(), value: yesLimited, read: true},
 		{label: "Yes, I trust it and run its programs", value: yesAll, read: true},
+		{label: "Yes, but don't run its programs", about: a.without(), value: yesLimited, read: true},
 	}
 	d.body = a.both(d.body, a.whatRuns(list, err))
 	d.pick = func(c choice) tea.Cmd {
@@ -164,8 +164,8 @@ func (a *App) onDecide(m decideMsg) {
 		body: a.both(a.para(config.Short(a.dir), "", now), a.whatRuns(m.list, m.err)),
 		items: []choice{
 			{label: "Leave it as it is"},
-			{label: "Yes, but don't run its programs", about: about + " " + a.without(), value: yesLimited, read: true},
 			{label: "Yes, I trust it and run its programs", about: about, value: yesAll, read: true},
+			{label: "Yes, but don't run its programs", about: about + " " + a.without(), value: yesLimited, read: true},
 		},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "" {

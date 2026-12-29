@@ -402,6 +402,8 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 		head, text = "Making a copy of the project", "Each agent gets its own, so they can't overwrite each other."
 		if p.decides.open() {
 			head, text = "The settings of its tools have changed", "Answer the question about that first."
+		} else if a.dialog != nil && a.dialog.first != "" {
+			head, text = a.dialog.first, "Answer the question about that first."
 		}
 	case held:
 		head, enter = "Not started yet", "Enter tries again and asks first"

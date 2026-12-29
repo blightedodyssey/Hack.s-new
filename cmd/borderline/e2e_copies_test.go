@@ -180,7 +180,7 @@ func TestUndo(t *testing.T) {
 	s.wait("ready", "1 file not in your folder yet")
 	keep()
 	w.is("new.txt", written)
-	s.quit()
+	s.quitAfterKeep()
 }
 
 // When the person changed the same lines, nothing is written, and there are
@@ -230,7 +230,7 @@ func TestKeepConflict(t *testing.T) {
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app")
 	w.is("notes.txt", mine+"A line from Claude Code\n")
-	s.quit()
+	s.quitAfterKeep()
 }
 
 // After Claude Code's work was kept, it can still be handed over, files
@@ -254,7 +254,7 @@ func TestHandOffAfterKeep(t *testing.T) {
 	s.wait("› go on")
 	until(t, "the file in Codex's copy", func() bool { return w.exists(filepath.Join(w.copyOf("codex"), "new.txt")) })
 	s.settled()
-	s.quit()
+	s.quitAfterKeep()
 }
 
 // Files git does not track are not brought back, so they are named, and the
@@ -325,7 +325,7 @@ func TestSubfolder(t *testing.T) {
 	if w.read(filepath.Join(sub, "here.txt")) == "" {
 		t.Error("the file is not in the subfolder")
 	}
-	s.quit()
+	s.quitAfterKeep()
 }
 
 // Where there can be no copies, one agent works in the folder, the others
@@ -334,7 +334,10 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 	t.Run("no commit", func(t *testing.T) {
 		w := newWorld(t)
 		w.git(w.app, "init", "-q")
+		w.put(filepath.Join(w.app, "a.txt"), "mine\n")
 		s := w.open(200, 50)
+		s.wait("Make the first commit of this project?", "~/code/my-app has")
+		s.answer("1")
 		s.wait("Claude Code works directly in ~/code/my-app", "This git project has no commit yet", "waiting for you")
 		s.never("This is not a git project")
 		// What the tile promises is there after the first commit.
@@ -349,6 +352,35 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 			t.Error("Codex worked in the person's folder")
 		}
 		s.quit()
+	})
+	t.Run("the first commit", func(t *testing.T) {
+		w := newWorld(t)
+		w.git(w.app, "init", "-q")
+		w.put(filepath.Join(w.app, "a.txt"), "mine\n")
+		s := w.open(200, 50)
+		s.wait("Make the first commit of this project?", "~/code/my-app has")
+		s.answer("2")
+		s.wait("ready", "Each agent has its own copy of ~/code/my-app")
+		s.say("write b.txt")
+		s.wait("I wrote b.txt", "1 file not in your folder yet")
+		if w.read(filepath.Join(w.copyOf("claude"), "a.txt")) != "mine\n" {
+			t.Error("the person's file is not in the copy")
+		}
+		if got := w.git(w.app, "ls-tree", "-r", "HEAD"); got != "" {
+			t.Errorf("in the commit is %q", got)
+		}
+		if got := strings.TrimSpace(w.git(w.app, "status", "--porcelain")); got != "?? a.txt" {
+			t.Errorf("git status says %q", got)
+		}
+		s.settled()
+		s.leader("k")
+		s.wait("A b.txt", "Put 1 file there")
+		s.answer("2")
+		s.wait("Put 1 file into")
+		if w.read(filepath.Join(w.app, "b.txt")) == "" {
+			t.Error("the agent's file is not in the folder")
+		}
+		s.quitAfterKeep()
 	})
 	t.Run("ignored folder", func(t *testing.T) {
 		w := newWorld(t).project()
@@ -488,9 +520,8 @@ func TestFilesThatCannotBeDeleted(t *testing.T) {
 	s.wait("Put 1 file there")
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app")
-	s.quitting("ctrl+]")
 	said := "Some files of a deleted copy can't be deleted (device or resource busy). Nothing in them is needed any more: ~/.local/share/borderline/worktrees/my-app-"
-	out := s.ended()
+	out := s.quitAfterKeep()
 	w.contains("quit", out, said, "borderline resume ")
 	w.contains("clean", w.command("clean"), said)
 	if strings.Contains(out, "was kept") || w.branches() != "" {
@@ -516,7 +547,7 @@ func TestQuitWhileCopiesAreMade(t *testing.T) {
 		s := w.run(200, 50, ".")
 		s.Wait(time.Second, "Do you trust this folder?")
 		if strings.Contains(s.Text(), "Do you trust") {
-			s.answer("3")
+			s.answer("2")
 		}
 		until(t, "the first copy", func() bool { return len(w.copies()) > 0 })
 		_ = s.cmd.Process.Signal(sig)
@@ -726,12 +757,12 @@ func TestMovedProject(t *testing.T) {
 	}
 	s = w.run(200, 50, "resume", id, at)
 	s.wait("Do you trust this folder?", "~/code/elsewhere") // it is another folder now
-	s.answer("3")
+	s.answer("2")
 	s.wait("ready", "Each agent has its own copy of ~/code/elsewhere", "1 file not in your folder yet")
 	s.leader("k")
 	s.wait("Put 1 file there")
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/elsewhere")
 	w.is("mine.txt", w.read(filepath.Join(w.copyOf("claude"), "mine.txt")))
-	s.quit()
+	s.quitAfterKeep()
 }

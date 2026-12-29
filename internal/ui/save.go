@@ -201,15 +201,30 @@ func (a *App) Close() []string {
 	var wg sync.WaitGroup
 	all := a.everyone()
 	left := make([]string, len(all))
+	removed := make([]bool, len(all))
 	for i, p := range all {
 		if p.tree == nil && p.old != nil && p.old.Left() {
 			p.tree = p.old // it was not used, but may hold work
 		}
 		if p.tree != nil {
-			wg.Go(func() { left[i] = p.tidyUp() })
+			wg.Go(func() {
+				left[i] = p.tidyUp()
+				removed[i] = left[i] == ""
+			})
 		}
 	}
 	wg.Wait()
+	for i, gone := range removed {
+		if !gone {
+			continue
+		}
+		a.dropUndoOffer(all[i])
+		for j := range x.Tiles[i].Log {
+			if x.Tiles[i].Log[j].Kind == "notice" {
+				x.Tiles[i].Log[j].Text = stripUndoOffer(x.Tiles[i].Log[j].Text)
+			}
+		}
+	}
 	said = append(said, slices.DeleteFunc(left, func(s string) bool { return s == "" })...)
 
 	unused := len(a.others) == 0 && x.Draft == ""
@@ -271,6 +286,7 @@ func (a *App) settle(m tea.Msg) []string {
 		}
 	case keptMsg:
 		m.p.moving = false
+		m.p.keeping = false
 		if m.err != nil {
 			m.p.fail(a.kept(m))
 			return failed("Putting "+m.p.Name+"'s changes into your folder", a.kept(m), m.cut)
@@ -289,9 +305,10 @@ func (a *App) settle(m tea.Msg) []string {
 		m.p.tree = &m.at.tree
 	case closedMsg:
 		m.p.moving = false
+		m.p.closing = false
 		if m.err == nil {
 			a.forget(m.p)
-		} else if !m.quiet {
+		} else {
 			return []string{m.said()}
 		}
 	case placedMsg:
@@ -319,9 +336,6 @@ func (a *App) settle(m tea.Msg) []string {
 }
 
 // tidyUp removes the tile's copy, unless something would be lost with it.
-// Then it says what and where. The session remembers the copy in both cases:
-// opening it again makes a new one in the same place, which is where the
-// agent expects its conversation.
 func (p *pane) tidyUp() string {
 	err := p.tree.Remove(worktree.Loss{})
 	if err == nil {

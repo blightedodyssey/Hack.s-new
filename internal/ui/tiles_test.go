@@ -341,7 +341,8 @@ func TestClosingEndsTheUndo(t *testing.T) {
 	b.shows("Close Claude Code's tile?", "can't take it out any more")
 }
 
-// Work that was handed over goes with the tile, and that is said.
+// Work that was handed over stays with a tile when it is put aside and comes
+// back with it.
 func TestAsideWithWorkOfAnother(t *testing.T) {
 	b := copies(t, 200, 50, 2).installed()
 	b.put(b.panes[1].tree.Path, "of codex", "x\n")
@@ -352,7 +353,10 @@ func TestAsideWithWorkOfAnother(t *testing.T) {
 	b.shows("Close Claude Code's tile?")
 	b.pick("Put it aside")
 	b.openTool("Claude Code, as you left it", "In a new tile")
-	b.shows("Codex's work is no longer attached. Hand it over again")
+	b.shows("Codex's work, 1 file")
+	if b.pane().gift == nil || b.pane().gift.name != "Codex" {
+		t.Fatalf("pending hand-over did not come back with tile: %+v", b.pane().gift)
+	}
 }
 
 // The bell of a tile rings on until the person was there.

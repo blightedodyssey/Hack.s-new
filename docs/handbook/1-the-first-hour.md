@@ -37,7 +37,7 @@ git commit -m 'First commit'
 
 If git says `Please tell me who you are`, run the two lines that it shows, with your own name and address, and then the last line again.
 
-The commit matters. Without one there are no copies, and only the first agent starts by itself.
+The commit matters. Without one there are no copies. In a project that has none, Border-line [asks if it should make an empty one](messages-folder.md#the-first-commit).
 
 ## Open it
 

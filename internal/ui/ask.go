@@ -34,8 +34,8 @@ type ask struct {
 
 	// An approval is laid out once for each width, because a change can be
 	// thousands of rows long.
-	laid      askBox
-	laidW, of int
+	laid             askBox
+	laidW, laidH, of int
 }
 
 func (a *App) asked(p *pane, k *ask) tea.Cmd {
@@ -442,13 +442,42 @@ func (b askBox) rowsOf(options []int) int {
 
 func (a *App) layoutAsk(p *pane, k *ask, r canvas.Rect) askBox {
 	b := k.laid
-	if k.approval == nil || k.laidW != r.W || k.of != len(p.asks) {
+	if k.approval == nil || k.laidW != r.W || k.laidH != r.H || k.of != len(p.asks) {
 		b.title, b.body, b.asks, b.ends = a.askRows(p, k, r.W-4)
+		all := len(b.title) + len(b.body) + 4 // and borders, an empty row, the keys
+		b.h = min(r.H, max(all, 6))
+		b.bare = b.h < all && r.H < 9
+		avail := b.h - 3
+		if b.bare {
+			avail = b.h - 1
+		}
+		// Keep at least one detail row so a long pinned warning never makes an
+		// approval impossible to read and answer in a small window. The full
+		// wrapped heading moves to the top of the scrolling body so it must
+		// still be read before yes counts.
+		if q := k.approval; q != nil && len(b.body) > 0 && len(b.title) >= avail && avail >= 2 {
+			w := r.W - 4
+			head := canvas.Style{Fg: p.colors.warn, Bold: true}
+			one := func(s string) canvas.Line {
+				s = textsafe.Reveal(strings.ReplaceAll(s, "\n", " "))
+				return canvas.Line{{Text: canvas.Truncate(s, w), Style: head}}
+			}
+			full := b.title
+			switch {
+			case q.Warning != "" && avail >= 3:
+				b.title = []canvas.Line{one(q.Question), one(q.Warning)}
+			case q.Warning != "":
+				b.title = []canvas.Line{one(q.Warning)}
+			default:
+				b.title = []canvas.Line{one(q.Question)}
+			}
+			b.body = append(append(slices.Clone(full), nil), b.body...)
+		}
 		if k.laidW != r.W || len(k.laid.body) != len(b.body) {
 			// None of these rows count as read, so reading begins at the top.
 			k.scroll = 0
 		}
-		k.laidW, k.of = r.W, len(p.asks)
+		k.laidW, k.laidH, k.of = r.W, r.H, len(p.asks)
 	}
 	all := len(b.title) + len(b.body) + 4 // and borders, an empty row, the keys
 	b.h = min(r.H, max(all, 6))

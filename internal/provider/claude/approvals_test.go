@@ -375,9 +375,9 @@ func TestLongCommandAndItsRule(t *testing.T) {
 		{long, "echo *", "Bash: echo *"},
 		{long, long + "extra", "Bash: " + long + "extra"},
 		{long + "*", long + "*", "this command, as a pattern"},
-		{"if [ -f x ]; then\n" + long + "fi", "if [ -f x ]; then\n" + long + "fi", "this command, as a pattern"},
-		{long + "ls file?", long + "ls file?", "this command, as a pattern"},
-		{long + `echo a\nb`, long + `echo a\nb`, "this command, as a pattern"},
+		{"if [ -f x ]; then\n" + long + "fi", "if [ -f x ]; then\n" + long + "fi", "this same command"},
+		{long + "ls file?", long + "ls file?", "this same command"},
+		{long + `echo a\nb`, long + `echo a\nb`, "this same command"},
 		{"echo x", "echo x", "Bash: echo x"},
 	} {
 		raw, _ := json.Marshal(map[string]string{"command": c.command})

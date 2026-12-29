@@ -229,7 +229,7 @@ func forSession(dir string, r permission) (rules []rule, covers string) {
 	if len(rules) == 1 && rules[0].Tool == r.Tool && (r.Tool == "Bash" || r.Tool == "PowerShell") {
 		text := rules[0].Content
 		if (len(text) > 80 || strings.Contains(text, "\n")) && text == str(fields(r.Input), "command") {
-			if strings.ContainsAny(text, "*?[]\\") {
+			if strings.Contains(text, "*") {
 				return rules, "this command, as a pattern"
 			}
 			return rules, "this same command"
