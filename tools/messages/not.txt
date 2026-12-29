@@ -165,6 +165,7 @@ These changes are not in your folder. This is the diff:
 ## Left out by the person, because they set up a tool
 ## Not handed over, because git does not track it
 ## Submodules that it took out, added or changed, but not in your folder
+## Not handed over, because a sparse checkout leaves out what it deleted there
 
 # Words that other programs use, commands and names
 hyprctl dispatch "hl.dsp.focus({ window = \"address:$1\" })" >/dev/null 2>&1 || hyprctl dispatch focuswindow "address:$1"
@@ -191,6 +192,7 @@ deleted file mode
 new mode
 new file mode
 Binary files
+--format=%(objectmode) %(objectname) 0…09%(path)
 --format=%(refname:lstrip=3) %(contents:subject)
 No such file or directory
 lazy fetching disabled
