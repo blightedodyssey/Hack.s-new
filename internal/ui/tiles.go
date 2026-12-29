@@ -39,6 +39,9 @@ func (a *App) newPane(ag agents.Agent, number int) *pane {
 	}
 	if number == 0 {
 		number = a.closed[ag.Key] + 1
+		for taken(number) || slices.Contains(a.left[ag.Key], number) { // or alone would take that conversation for its own
+			number++
+		}
 	}
 	for taken(number) {
 		number++

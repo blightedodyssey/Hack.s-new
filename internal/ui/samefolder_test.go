@@ -337,6 +337,31 @@ func TestAConversationThatWasGivenUp(t *testing.T) {
 	}
 }
 
+// The same when the tile is then closed for good, before anything was said in the
+// new one. The next tile must not take its place.
+func TestAGivenUpConversationOfAClosedTile(t *testing.T) {
+	b := live{window(t, 200, 50, 2)}
+	b.env = nil
+	b.cfg.Worktrees = false
+	starts, talks := b.lister("opencode")
+	b.openTool("OpenCode", "In this tile, instead of Claude Code")
+	b.started(1, starts)
+	b.keys("enter")
+	b.said(talks, "ses_closed")
+	b.keys("ctrl+]", "n")
+	b.started(2, starts)
+	b.keys("ctrl+]", "w")
+	if b.dialog != nil {
+		b.pick("Close it for good")
+	}
+	b.openTool("OpenCode", "In a new tile")
+	b.started(3, starts)
+	b.keys("enter", "ctrl+]", "r") // Enter, but the tool began no conversation
+	if got := b.started(4, starts); !slices.Equal(got, []string{"", "", "", ""}) {
+		t.Errorf("started with %q", got)
+	}
+}
+
 // While a tool is asked which conversation was the last one, another tile can
 // begin one.
 func TestAnAnswerThatCanBeAboutAnother(t *testing.T) {

@@ -315,6 +315,22 @@ func TestAWaitingMessageStaysWithItsTile(t *testing.T) {
 	}
 }
 
+// The same for one that comes back when its tile is gone already.
+func TestAMessageThatComesBackTooLate(t *testing.T) {
+	b := copies(t, 200, 50, 2).installed()
+	p := b.pane()
+	b.keys("ctrl+]", "w")
+	b.pick("Close it for good")
+	b.do(notGivenMsg{p: p, m: message{shown: "only for claude", text: "only for claude"}})
+	if b.pane().Key != "codex" || !b.edit.Empty() {
+		t.Errorf("%q is in the prompt of %s", b.edit.String(), b.pane().Name)
+	}
+	b.keys("up")
+	if b.edit.String() != "only for claude" {
+		t.Errorf("Up brings %q", b.edit.String())
+	}
+}
+
 // A keep can't be undone once the copy that it came from is gone.
 func TestClosingEndsTheUndo(t *testing.T) {
 	b := copies(t, 200, 50, 2).installed()

@@ -768,7 +768,7 @@ func noLonger(work ...*gift) string {
 // that has to stay apart from what the prompt holds.
 func (a *App) giveBack(p *pane, all string, apart bool) {
 	if !slices.Contains(a.everyone(), p) { // its tile was closed for good meanwhile
-		p = a.pane()
+		p, apart = a.pane(), true // the agent that is here now must not get it with an Enter
 	}
 	// While a question is open, Enter would take it for the answer.
 	if a.pane() == p && !a.all && a.edit.Empty() && !a.edit.secret && len(p.asks) == 0 && !apart {
