@@ -186,7 +186,14 @@ func (t Tree) movesOn(r repo, w written) (refs, error) {
 		if err != nil {
 			return nil, err
 		}
-		if now[x.ref()], err = r.onTo(x.Base, givenBy(had, mine), w.then, w.was); err != nil {
+		out, err := r.saying(x, byUndo)
+		if err != nil {
+			return nil, err
+		}
+		for i := range out {
+			out[i] += "^"
+		}
+		if now[x.ref()], err = r.onTo(x.Base, givenBy(had, mine), w.then, w.was, out...); err != nil {
 			return nil, err
 		}
 	}
@@ -207,8 +214,8 @@ func givenBy(had, by []moment) []moment {
 }
 
 // onTo returns a starting point with what a copy had and the project has.
-func (r repo) onTo(base string, had []moment, project, before string) (string, error) {
-	files, err := r.follow(base, had, before, project, "")
+func (r repo) onTo(base string, had []moment, project, before string, out ...string) (string, error) {
+	files, err := r.follow(base, had, before, project, "", out...)
 	if err != nil {
 		return "", err
 	}

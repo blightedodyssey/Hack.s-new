@@ -318,6 +318,45 @@ func TestChangesOfMind(t *testing.T) {
 			b undo
 			a undo
 			b line x 1 b2`, "a -x a1, a +x 1, b -x a1, b +x b2"},
+		"a line taken out, and a keep taken back and done again": {`
+			b ins x 5 b1
+			b keep
+			a fresh
+			a cut x 6
+			a collect 1
+			b undo
+			b keep`, "a -x b1"},
+		"the same with two keeps, and after one of its own": {`
+			b ins x 5 b1
+			b keep
+			b ins x 0 b2
+			b keep
+			a fresh
+			a new q a9
+			a keep
+			a cut x 7
+			a cut x 1
+			a collect 1
+			b undo
+			b undo
+			b keep`, "a -x b1, a -x b2"},
+		"a file taken out, and a keep taken back and done again": {`
+			b new n b1
+			b keep
+			a fresh
+			a del n
+			a collect 1
+			b undo
+			b keep`, "a -n b1"},
+		"a line taken out, kept, and written again by another one": {`
+			b ins x 5 b1
+			b keep
+			a fresh
+			a cut x 6
+			a keep
+			b cut x 6
+			b ins x 5 b1
+			b keep`, ""},
 		"a hand-over while another one is on its way": {`
 			a ins x 0 a1
 			a collect 1
