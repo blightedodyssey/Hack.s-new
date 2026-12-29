@@ -9,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
+
+	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
@@ -24,14 +26,11 @@ func OpenCode(o provider.Options) (provider.Session, error) {
 	if o.Mode == "" {
 		o.Mode = provider.Ask
 	}
-	if o.Mode != provider.Ask && o.Mode != ReadOnly {
+	if o.Mode != provider.Ask {
 		return nil, errors.New("unsupported OpenCode permission mode")
 	}
 	if o.Limited {
 		return nil, errors.New("OpenCode needs a trusted project")
-	}
-	if o.Mode == ReadOnly && len(o.Servers) > 0 {
-		return nil, errors.New("reviewers cannot use shared servers")
 	}
 	if o.Resume != "" && !safeID.MatchString(o.Resume) {
 		return nil, errors.New("invalid ACP session id")
@@ -49,7 +48,7 @@ func OpenCode(o provider.Options) (provider.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	o.Env, err = openCodeEnv(o.Env, o.Mode)
+	o.Env, err = openCodeEnv(o.Env)
 	if err != nil {
 		return nil, err
 	}
@@ -61,8 +60,16 @@ func startACP(o provider.Options, servers []object) (provider.Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	key, value := p.ChildMark()
+	for _, server := range servers {
+		if env, ok := server["env"].([]object); ok {
+			server["env"] = append(env, object{"name": key, "value": value})
+		}
+	}
 	s := &session{mode: o.Mode, servers: servers, p: p, dir: o.Dir, resume: o.Resume, want: o.Model, asks: make(map[string]permission)}
+	s.mu.Lock()
 	err = s.call("initialize", object{"protocolVersion": 1, "clientCapabilities": object{}})
+	s.mu.Unlock()
 	p.Listen(s.receive, s.exit)
 	if err != nil {
 		p.Close()
@@ -79,6 +86,11 @@ type session struct {
 	p       *provider.Pipe
 	// Serialize events with their state transitions. ID and Close must
 	// remain usable even while the reader is waiting for space in Events.
+	batch                      []provider.Event
+	delivered                  chan struct{}
+	timer                      *time.Timer
+	generation                 int
+	failure                    string
 	mu                         sync.Mutex
 	id                         atomic.Value
 	dir, resume, want          string
@@ -103,13 +115,21 @@ func (s *session) call(method string, params object) error {
 	err := s.p.Write(object{"jsonrpc": "2.0", "id": s.next, "method": method, "params": params})
 	if err == nil {
 		s.pending = method
+		limit := time.Minute
+		if method == "session/prompt" {
+			limit = 30 * time.Minute
+		}
+		s.arm(limit)
 	}
 	return err
 }
 
 func (s *session) Send(text, others string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.post()
+	if len(s.batch) >= 256 {
+		return errors.New("ACP window is busy")
+	}
 	if s.dead {
 		return provider.ErrGone
 	}
@@ -122,7 +142,7 @@ func (s *session) Send(text, others string) error {
 	}
 	blocks = append(blocks, object{"type": "text", "text": text})
 	s.tools = make(map[string]bool)
-	s.p.Emit(provider.TurnStarted{})
+	s.emit(provider.TurnStarted{})
 	err := s.call("session/prompt", object{"sessionId": s.ID(), "prompt": blocks})
 	if err != nil {
 		s.finish(provider.TurnEnded{Err: err.Error()})
@@ -132,11 +152,12 @@ func (s *session) Send(text, others string) error {
 
 func (s *session) Interrupt() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.pending != "session/prompt" || s.stopping {
+	defer s.post()
+	if s.dead || s.pending != "session/prompt" || s.stopping {
 		return nil
 	}
 	s.stopping = true
+	s.arm(2 * time.Second)
 	s.withdraw()
 	return s.p.Write(object{"jsonrpc": "2.0", "method": "session/cancel", "params": object{"sessionId": s.ID()}})
 }
@@ -145,28 +166,36 @@ func (s *session) finish(end provider.TurnEnded) {
 	s.withdraw()
 	for id, active := range s.tools {
 		if active {
-			s.p.Emit(provider.ToolDone{ID: id, OK: false})
+			s.emit(provider.ToolDone{ID: id, OK: false})
 		}
 	}
 	s.tools = nil
 	end.Interrupted = end.Interrupted || s.stopping
 	s.stopping = false
-	s.p.Emit(end)
+	s.emit(end)
 }
 
 func (s *session) exit(why string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.flush()
+	s.disarm()
 	s.dead = true
+	why = cmp.Or(s.failure, why)
+	if s.pending == "session/set_config_option" {
+		s.emit(provider.ModelChanged{Answer: true, For: s.requested, Model: s.model, Refused: cmp.Or(why, "OpenCode stopped before answering")})
+	}
 	if s.pending == "session/prompt" {
 		s.finish(provider.TurnEnded{Err: cmp.Or(why, "OpenCode stopped before answering")})
 	}
-	s.p.Emit(provider.Exited{Err: why})
+	s.emit(provider.Exited{Err: why})
 }
 
 func (s *session) SetMode(m provider.Mode) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.post()
+	if len(s.batch) >= 256 {
+		return errors.New("ACP window is busy")
+	}
 	if s.dead {
 		return provider.ErrGone
 	}
@@ -174,26 +203,29 @@ func (s *session) SetMode(m provider.Mode) error {
 	if m != s.mode {
 		e.Refused = "Restart OpenCode to change its permission mode"
 	}
-	s.p.Emit(e)
+	s.emit(e)
 	return nil
 }
 
 func (s *session) SetModel(model string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.post()
+	if len(s.batch) >= 256 {
+		return errors.New("ACP window is busy")
+	}
 	if s.dead {
 		return provider.ErrGone
 	}
 	if !s.ready {
 		if s.pending == "session/set_config_option" {
-			s.p.Emit(provider.ModelChanged{Answer: true, For: model, Model: s.model, Refused: "OpenCode is changing models"})
+			s.emit(provider.ModelChanged{Answer: true, For: model, Model: s.model, Refused: "OpenCode is changing models"})
 			return nil
 		}
 		s.want = model
 		return nil
 	}
 	if s.pending != "" {
-		s.p.Emit(provider.ModelChanged{Answer: true, For: model, Model: s.model, Refused: "OpenCode is busy"})
+		s.emit(provider.ModelChanged{Answer: true, For: model, Model: s.model, Refused: "OpenCode is busy"})
 		return nil
 	}
 	return s.choose(model)
@@ -208,7 +240,7 @@ func (s *session) choose(model string) error {
 	if model != "" && model != s.model {
 		reason = "OpenCode did not offer a model selector"
 	}
-	s.p.Emit(provider.ModelChanged{Answer: true, For: model, Model: s.model, Refused: reason})
+	s.emit(provider.ModelChanged{Answer: true, For: model, Model: s.model, Refused: reason})
 	s.accept()
 	return nil
 }
@@ -216,7 +248,7 @@ func (s *session) choose(model string) error {
 func (s *session) accept() {
 	if !s.ready {
 		s.ready = true
-		s.p.Emit(provider.Ready{Model: s.model, Models: s.models})
+		s.emit(provider.Ready{Model: s.model, Models: s.models})
 	}
 }
 
@@ -232,7 +264,7 @@ type envelope struct {
 
 func (s *session) receive(raw json.RawMessage) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.flush()
 	var m envelope
 	if json.Unmarshal(raw, &m) != nil || m.JSONRPC != "2.0" || s.dead {
 		return
@@ -245,12 +277,16 @@ func (s *session) receive(raw json.RawMessage) {
 		}
 		return
 	}
-	if s.pending == "" || string(m.ID) != strconv.Itoa(s.next) {
+	var reply float64
+	if s.pending == "" || json.Unmarshal(m.ID, &reply) != nil || reply != float64(s.next) {
 		return
 	}
 	method := s.pending
+	s.disarm()
 	s.pending = ""
 	var result struct {
+		Modes                 *struct{ CurrentModeID string }
+		AgentInfo             struct{ Version string }
 		ProtocolVersion       int
 		AgentCapabilities     struct{ LoadSession bool }
 		SessionID, StopReason string
@@ -262,6 +298,18 @@ func (s *session) receive(raw json.RawMessage) {
 		why = cmp.Or(m.Error.Message, fmt.Sprintf("ACP error %d", m.Error.Code))
 	case json.Unmarshal(m.Result, &result) != nil || string(m.Result) == "null":
 		why = "Invalid reply from OpenCode to " + method
+	}
+	if m.Error != nil && m.Error.Code == -32000 {
+		s.dead = true
+		go s.p.Stop()
+		if method == "session/prompt" {
+			s.finish(provider.TurnEnded{Err: why})
+		}
+		if method == "session/set_config_option" {
+			s.emit(provider.ModelChanged{Answer: true, For: s.requested, Model: s.model, Refused: why})
+		}
+		s.emit(provider.SignedOut{Reason: why})
+		return
 	}
 	if method == "session/prompt" {
 		end := provider.TurnEnded{Err: why}
@@ -284,17 +332,12 @@ func (s *session) receive(raw json.RawMessage) {
 				why = "OpenCode did not confirm the requested model"
 			}
 		}
-		s.p.Emit(provider.ModelChanged{Answer: true, For: s.requested, Model: s.model, Refused: why})
+		s.emit(provider.ModelChanged{Answer: true, For: s.requested, Model: s.model, Refused: why})
 		s.accept()
 		return
 	}
-	if m.Error != nil && m.Error.Code == -32000 {
-		s.dead = true
-		s.p.Emit(provider.SignedOut{Reason: why})
-		return
-	}
 	if method == "session/load" && m.Error != nil && m.Error.Code == -32002 {
-		s.p.Emit(provider.Notice{Text: "OpenCode could not find the saved conversation. Starting a new one."})
+		s.emit(provider.Notice{Text: "OpenCode could not find the saved conversation. Starting a new one."})
 		s.open(false)
 		return
 	}
@@ -303,26 +346,34 @@ func (s *session) receive(raw json.RawMessage) {
 		return
 	}
 	if method == "initialize" {
-		if result.ProtocolVersion != 1 {
+		if result.ProtocolVersion != 1 || (result.AgentInfo.Version != "" && !strings.HasPrefix(result.AgentInfo.Version, "1.")) {
 			s.fail("OpenCode did not agree to ACP version 1")
 			return
 		}
 		if s.resume != "" && !result.AgentCapabilities.LoadSession {
-			s.p.Emit(provider.Notice{Text: "OpenCode cannot load saved conversations. Starting a new one."})
+			s.emit(provider.Notice{Text: "OpenCode cannot load saved conversations. Starting a new one."})
 		}
 		s.open(s.resume != "" && result.AgentCapabilities.LoadSession)
 		return
 	}
-	id := result.SessionID
-	if method == "session/load" {
-		id = s.resume
+	if method != "session/set_mode" {
+		id := result.SessionID
+		if method == "session/load" {
+			id = s.resume
+		}
+		if !safeID.MatchString(id) {
+			s.fail("OpenCode returned an invalid session id")
+			return
+		}
+		s.id.Store(id)
+		s.configure(result.ConfigOptions)
+		if result.Modes != nil && result.Modes.CurrentModeID != "build" {
+			if err := s.call("session/set_mode", object{"sessionId": id, "modeId": "build"}); err != nil {
+				s.fail(err.Error())
+			}
+			return
+		}
 	}
-	if !safeID.MatchString(id) {
-		s.fail("OpenCode returned an invalid session id")
-		return
-	}
-	s.id.Store(id)
-	s.configure(result.ConfigOptions)
 	if s.want != "" && s.want != s.model {
 		if err := s.choose(s.want); err != nil {
 			s.fail(err.Error())
@@ -346,7 +397,8 @@ func (s *session) open(load bool) {
 
 func (s *session) fail(why string) {
 	s.dead = true
-	s.p.Emit(provider.Notice{Bad: true, Text: why})
+	go s.p.Stop()
+	s.emit(provider.Notice{Bad: true, Text: why})
 }
 
 // The model selector may group options by backend.
@@ -375,4 +427,66 @@ func (s *session) configure(options []configOption) {
 		}
 		return
 	}
+}
+
+// Publish each transition in order. The window can stop reading while
+// it calls Interrupt, so never wait for it with the session locked.
+func (s *session) emit(e provider.Event) { s.batch = append(s.batch, e) }
+
+// Window calls return immediately, even if the reader is still sending.
+// Only the pipe reader waits for delivery, keeping back pressure on the peer.
+func (s *session) post() {
+	if s.delivered == nil && len(s.batch) > 0 {
+		s.delivered = make(chan struct{})
+		go func() { s.mu.Lock(); s.drain() }()
+	}
+	s.mu.Unlock()
+}
+
+func (s *session) flush() {
+	if done := s.delivered; done != nil {
+		s.mu.Unlock()
+		<-done
+		return
+	}
+	s.delivered = make(chan struct{})
+	s.drain()
+}
+
+func (s *session) drain() {
+	for len(s.batch) > 0 {
+		batch := s.batch
+		s.batch = nil
+		s.mu.Unlock()
+		for _, e := range batch {
+			s.p.Emit(e)
+		}
+		s.mu.Lock()
+	}
+	close(s.delivered)
+	s.delivered = nil
+	s.mu.Unlock()
+}
+
+func (s *session) disarm() {
+	s.generation++
+	if s.timer != nil {
+		s.timer.Stop()
+	}
+}
+func (s *session) arm(limit time.Duration) {
+	s.disarm()
+	n := s.generation
+	s.timer = time.AfterFunc(limit, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if n == s.generation && !s.dead {
+			s.abort("ACP request timed out")
+		}
+	})
+}
+func (s *session) abort(why string) {
+	s.dead = true
+	s.failure = why
+	go s.p.Stop()
 }

@@ -54,10 +54,11 @@ type Pipe struct {
 	emu    sync.Mutex
 	stderr []byte
 
-	events chan Event
-	quit   chan struct{}
-	evmu   sync.RWMutex // held for writing only to close events
-	ended  bool
+	events  chan Event
+	quit    chan struct{}
+	evmu    sync.Mutex
+	sending sync.WaitGroup
+	ended   bool
 }
 
 // StartPipe runs a tool. Nothing it says is read until Listen is called, so an
@@ -168,8 +169,9 @@ func (p *Pipe) Listen(line func(json.RawMessage), last func(err string)) {
 		last(strings.Join(said, "\n"))
 		p.evmu.Lock()
 		p.ended = true
-		close(p.events)
 		p.evmu.Unlock()
+		p.sending.Wait()
+		close(p.events)
 	}()
 }
 
@@ -227,11 +229,14 @@ func messages(text []byte, line func(json.RawMessage)) bool {
 // Emit hands an event to the window. It gives up when the session is closed,
 // so a tool can always be stopped. After the tool has ended it does nothing.
 func (p *Pipe) Emit(e Event) {
-	p.evmu.RLock()
-	defer p.evmu.RUnlock()
+	p.evmu.Lock()
 	if p.ended {
+		p.evmu.Unlock()
 		return
 	}
+	p.sending.Add(1)
+	p.evmu.Unlock()
+	defer p.sending.Done()
 	select {
 	case p.events <- e:
 	case <-p.quit:
@@ -320,4 +325,23 @@ func (p *Pipe) Close() {
 		p.tool.Stop(syscall.SIGTERM, p.done, grace)
 	})
 	p.endsBy(time.Second)
+}
+
+// ChildMark lets a peer forward the same cleanup mark to local helpers
+// even if it builds their environment from scratch.
+func (p *Pipe) ChildMark() (string, string) {
+	for i := len(p.cmd.Env) - 1; i >= 0; i-- {
+		if v, ok := strings.CutPrefix(p.cmd.Env[i], procs.Variable+"="); ok {
+			return procs.Variable, v
+		}
+	}
+	return procs.Variable, ""
+}
+
+// Stop ends a failed peer while keeping the final events readable.
+func (p *Pipe) Stop() {
+	p.hangUp()
+	if !p.endsBy(700 * time.Millisecond) {
+		p.tool.Stop(syscall.SIGTERM, p.done, grace)
+	}
 }

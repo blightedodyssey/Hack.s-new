@@ -85,11 +85,12 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 
 The window does not start this adapter yet. For a trusted project, call
 `acp.OpenCode` with the tile's working folder, environment, model, saved
-session ID in `Resume` and enabled servers. Use `provider.Ask`. For a
-reviewer use `acp.ReadOnly` with no servers. Restart to change modes.
-The child gets permission rules at every launch. A reviewer can read
-and search, but the adapter refuses every permission request. This relies
-on the tool enforcing its rules. It is not an OS sandbox.
+session ID in `Resume` and enabled servers. Use only `provider.Ask`. OpenCode 1.x gets permission rules
+for every launch, with project settings, formatters, language servers
+and delegation disabled. A saved session in another mode must switch
+to build first. Trust the installed tool and its global settings.
+There is no read-only mode. Plugins can run outside ACP and there is
+no OS sandbox. A command can change files outside the project.
 
 Read Events until it closes. Wait for Ready, save ID(), then Send one
 prompt at a time. Append Text deltas and match tool steps by ID. Show

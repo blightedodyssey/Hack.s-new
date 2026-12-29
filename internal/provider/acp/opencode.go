@@ -8,31 +8,23 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
-// ReadOnly is fixed at launch. A reviewer cannot grant even one exception.
-const ReadOnly provider.Mode = "read-only"
-
-// ACP itself doesn't set tool permissions. Set them on every child, including
-// resume. The active agent can override the global rules, so set both.
-func openCodeEnv(env []string, mode provider.Mode) ([]string, error) {
+// OpenCode 1.x merges agent rules after global permissions. Project
+// modes can override both, so leave project configuration out.
+func openCodeEnv(env []string) ([]string, error) {
 	for _, e := range env {
 		k, _, _ := strings.Cut(e, "=")
 		switch k {
-		case "OPENCODE_CONFIG_CONTENT", "OPENCODE_CONFIG", "OPENCODE_PERMISSION":
+		case "OPENCODE_CONFIG_CONTENT", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_PERMISSION", "OPENCODE_DISABLE_PROJECT_CONFIG":
 			return nil, fmt.Errorf("%s conflicts with OpenCode permissions", k)
 		}
 	}
-	var rules []object
-	for _, action := range []string{"*", "edit", "shell", "bash", "execute", "subagent", "external_directory", "skill", "webfetch", "websearch"} {
-		rules = append(rules, object{"action": action, "resource": "*", "effect": "ask"})
+	rules := map[string]string{"*": "ask", "edit": "ask", "write": "ask", "bash": "ask", "shell": "ask", "execute": "ask", "external_directory": "ask", "task": "deny", "subagent": "deny"}
+	agents := object{}
+	for _, name := range []string{"build", "plan", "general", "explore", "compaction", "title", "summary"} {
+		agents[name] = object{"permission": rules}
 	}
-	if mode == ReadOnly {
-		for _, action := range []string{"read", "glob", "grep", "list"} {
-			rules = append(rules, object{"action": action, "resource": "*", "effect": "allow"})
-		}
-	}
-	agent := object{"permissions": rules}
-	policy, err := json.Marshal(object{"default_agent": "build", "update": "disable", "permissions": rules, "agents": object{"build": agent, "general": agent}})
-	return append(env[:len(env):len(env)], "OPENCODE_CONFIG_CONTENT="+string(policy)), err
+	policy, err := json.Marshal(object{"permission": rules, "agent": agents, "default_agent": "build", "autoupdate": false, "formatter": false, "lsp": false})
+	return append(env[:len(env):len(env)], "OPENCODE_DISABLE_PROJECT_CONFIG=1", "OPENCODE_CONFIG_CONTENT="+string(policy)), err
 }
 
 func mcpServers(o provider.Options) ([]object, error) {

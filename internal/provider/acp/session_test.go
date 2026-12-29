@@ -56,24 +56,30 @@ func peer(scenario string) {
 	init := read("initialize")
 	params := init["params"].(object)
 	var policy struct {
-		Permissions []struct{ Action, Resource, Effect string }
+		Permission map[string]string
+		Agent      map[string]struct{ Permission map[string]string }
+		Autoupdate *bool
 	}
 	check(json.Unmarshal([]byte(os.Getenv("OPENCODE_CONFIG_CONTENT")), &policy) == nil)
-	for _, action := range []string{"shell", "edit"} {
-		effect := ""
-		for _, r := range policy.Permissions {
-			if r.Action == action && r.Resource == "*" {
-				effect = r.Effect
-			}
+	check(policy.Autoupdate != nil && !*policy.Autoupdate && os.Getenv("OPENCODE_DISABLE_PROJECT_CONFIG") == "1")
+	for _, key := range []string{"*", "edit", "write", "bash", "external_directory"} {
+		check(policy.Permission[key] == "ask")
+		for _, name := range []string{"build", "plan", "general", "explore"} {
+			check(policy.Agent[name].Permission[key] == "ask")
 		}
-		check(effect == "ask")
 	}
 	check(params["protocolVersion"] == 1.0 && len(params["clientCapabilities"].(object)) == 0)
-	if scenario == "version" {
-		result(init["id"], object{"protocolVersion": 2})
+	if scenario == "v2" {
+		result(init["id"], object{"protocolVersion": 1, "agentInfo": object{"version": "2.6.7"}})
+		in.Scan()
 		return
 	}
-	result(init["id"], object{"protocolVersion": 1, "agentCapabilities": object{"loadSession": true}})
+	if scenario == "version" {
+		result(init["id"], object{"protocolVersion": 2})
+		in.Scan()
+		return
+	}
+	result(init["id"], object{"protocolVersion": 1, "agentInfo": object{"version": "1.19.6"}, "agentCapabilities": object{"loadSession": true}})
 	sid := "ses_1"
 	update := func(id string, u object) {
 		send(object{"method": "session/update", "params": object{"sessionId": id, "update": u}})
@@ -83,7 +89,10 @@ func peer(scenario string) {
 		check(load["params"].(object)["sessionId"] == "old")
 		update("old", object{"sessionUpdate": "agent_message_chunk", "content": object{"type": "text", "text": "old text"}})
 		if scenario == "resume" {
-			result(load["id"], object{})
+			result(load["id"], object{"modes": object{"currentModeId": "custom"}})
+			set := read("session/set_mode")
+			check(set["params"].(object)["modeId"] == "build")
+			result(set["id"], object{})
 			return
 		}
 		send(object{"id": load["id"], "error": object{"code": -32002, "message": "gone"}})
@@ -97,6 +106,8 @@ func peer(scenario string) {
 		check(len(servers) == 2)
 		local, remote := servers[0].(object), servers[1].(object)
 		check(local["command"] == "/usr/bin/env" && local["args"].([]any)[2] == "helper" && local["env"].([]any)[0].(object)["name"] == "LANG")
+		mark := local["env"].([]any)[1].(object)
+		check(mark["name"] == "BORDERLINE_TILE" && mark["value"] != "" && mark["value"] == os.Getenv("BORDERLINE_TILE"))
 		check(remote["type"] == "http" && remote["url"] == "https://example.org/mcp")
 		result(newSession["id"], object{"sessionId": sid, "configOptions": config("small")})
 		return
@@ -118,6 +129,7 @@ func peer(scenario string) {
 	}
 	if scenario == "auth" {
 		send(object{"id": newSession["id"], "error": object{"code": -32000, "message": "sign in"}})
+		in.Scan()
 		return
 	}
 	if scenario == "bad-id" {
@@ -126,6 +138,9 @@ func peer(scenario string) {
 	result(newSession["id"], object{"sessionId": sid, "configOptions": config("small")})
 	switch scenario {
 	case "lost", "bad-id":
+		if scenario == "bad-id" {
+			in.Scan()
+		}
 		return
 	case "model":
 		change := read("session/set_config_option")
@@ -141,6 +156,50 @@ func peer(scenario string) {
 	parts := params["prompt"].([]any)
 	check(params["sessionId"] == sid && len(parts) == 2 && parts[0].(object)["text"] == "notes" && parts[1].(object)["text"] == "hello")
 	end := func(reason string) { result(prompt["id"], object{"stopReason": reason}) }
+	if scenario == "tools" || scenario == "questions" || scenario == "ambiguous" {
+		for i := 0; i < 1025; i++ {
+			id := strconv.Itoa(i)
+			if scenario == "tools" {
+				update(sid, object{"sessionUpdate": "tool_call", "toolCallId": id})
+				continue
+			}
+			options := []object{{"kind": "allow_once", "optionId": "one"}}
+			if scenario == "ambiguous" {
+				options = append(options, object{"kind": "allow_once", "optionId": "two"})
+			}
+			send(object{"method": "session/request_permission", "id": id, "params": object{"sessionId": sid, "toolCall": object{"kind": "execute", "toolCallId": id, "rawInput": object{"command": "pwd"}}, "options": options}})
+			if scenario == "ambiguous" {
+				check(read("")["result"].(object)["outcome"].(object)["outcome"] == "cancelled")
+				end("end_turn")
+				return
+			}
+		}
+		in.Scan()
+		return
+	}
+	if scenario == "switch" {
+		update(sid, object{"sessionUpdate": "current_mode_update", "currentModeId": "custom"})
+		in.Scan()
+		return
+	}
+	if scenario == "silent" {
+		in.Scan()
+		return
+	}
+	if scenario == "flood" {
+		for i := 0; i < 300; i++ {
+			update(sid, object{"sessionUpdate": "agent_message_chunk", "content": object{"type": "text", "text": "x"}})
+		}
+		read("session/cancel")
+		in.Scan()
+		return
+	}
+	if scenario == "outside" {
+		send(object{"id": 1, "method": "session/request_permission", "params": object{"sessionId": sid, "toolCall": object{"kind": "edit", "toolCallId": "e", "rawInput": object{"filePath": "../away", "oldString": "old", "newString": "new"}}, "options": []object{{"kind": "allow_once", "optionId": "yes"}}}})
+		check(read("")["result"].(object)["outcome"].(object)["outcome"] == "cancelled")
+		end("end_turn")
+		return
+	}
 	if scenario == "stream" {
 		result(900, object{"stopReason": "end_turn"})
 		for _, id := range []string{"other", sid} {
@@ -163,7 +222,7 @@ func peer(scenario string) {
 	ask := func() {
 		raw := object{"command": "echo a\u200bb\ntrue"}
 		kind := "execute"
-		if scenario == "write" || scenario == "review-write" {
+		if scenario == "write" {
 			kind = "edit"
 			raw = object{"path": "notes.txt", "content": "hello"}
 		}
@@ -222,9 +281,7 @@ func start(t *testing.T, scenario string) provider.Session {
 	if scenario == "resume" || scenario == "lost" {
 		opts.Resume = "old"
 	}
-	if scenario == "review" || scenario == "review-write" {
-		opts.Mode = "read-only"
-	}
+
 	if scenario == "servers" {
 		opts.Servers = []mcp.Server{{Name: "local", Command: "helper", Env: map[string]string{"LANG": "C"}}, {Name: "remote", URL: "https://example.org/mcp"}}
 	}
@@ -352,13 +409,13 @@ func TestUnknown(t *testing.T) {
 }
 
 func TestStart(t *testing.T) {
-	for _, scenario := range []string{"model", "auth", "bad-id", "version", "resume", "lost"} {
+	for _, scenario := range []string{"model", "auth", "bad-id", "version", "v2", "resume", "lost"} {
 		t.Run(scenario, func(t *testing.T) {
 			s := start(t, scenario)
 			switch scenario {
 			case "auth":
 				next[provider.SignedOut](t, s)
-			case "version", "bad-id":
+			case "version", "v2", "bad-id":
 				if n := next[provider.Notice](t, s); !n.Bad || s.ID() != "" {
 					t.Fatal(n)
 				}
@@ -422,13 +479,17 @@ func TestHelper(t *testing.T) {
 		next[provider.TurnEnded](t, s)
 		exited(t, s)
 	})
-	t.Run("review", func(t *testing.T) {
-		for _, scenario := range []string{"review", "review-write"} {
-			s := turn(t, scenario)
-			next[provider.TurnEnded](t, s)
-			exited(t, s)
+	for _, env := range [][]string{{"OPENCODE_CONFIG_DIR=/tmp"}, {}} {
+		o := provider.Options{Command: "/bin/false", Env: env}
+		if len(env) == 0 {
+			o.Mode = "read-only"
 		}
-	})
+		if session, err := OpenCode(o); err == nil {
+			session.Close()
+			t.Error("accepted unsafe launch")
+		}
+	}
+
 }
 
 func TestChildrenEndWithSession(t *testing.T) {
@@ -458,10 +519,12 @@ func TestChildrenEndWithSession(t *testing.T) {
 
 func TestOpenCodeInput(t *testing.T) {
 	for input, want := range map[string]bool{
-		`{"command":"pwd","description":"location","cwd":"/project"}`:   true,
-		`{"command":"pwd","description":"location","cwd":"/elsewhere"}`: false,
-		`{"path":"file","oldString":"line","newString":""}`:             true,
-		`{"path":"file","path":"other","content":""}`:                   false,
+		`{"filePath":"x","oldString":"a","newString":"b","replaceAll":true}`:       true,
+		`{"command":"pwd","workdir":"/project","timeout":1000,"background":false}`: true,
+		`{"command":"pwd","description":"location","cwd":"/project"}`:              true,
+		`{"command":"pwd","description":"location","cwd":"/elsewhere"}`:            false,
+		`{"path":"file","oldString":"line","newString":""}`:                        true,
+		`{"path":"file","path":"other","content":""}`:                              false,
 	} {
 		kind := "edit"
 		if strings.Contains(input, "command") {
@@ -470,5 +533,107 @@ func TestOpenCodeInput(t *testing.T) {
 		if completeInput(tool{Kind: kind, RawInput: json.RawMessage(input)}, "/project") != want {
 			t.Error(input)
 		}
+	}
+}
+
+func TestOutside(t *testing.T) {
+	s := turn(t, "outside")
+	a := next[provider.Approval](t, s)
+	if a.OnlyNo || !strings.Contains(a.Question, "outside") || !strings.Contains(a.Diff, "new") {
+		t.Error(a)
+	}
+	if err := s.Approve(a.ID, provider.AllowSession); err != nil {
+		t.Fatal(err)
+	}
+	next[provider.TurnEnded](t, s)
+	exited(t, s)
+}
+func TestFlood(t *testing.T) {
+	s := turn(t, "flood")
+	until := time.Now().Add(time.Second)
+	for len(s.Events()) < 256 && time.Now().Before(until) {
+		time.Sleep(time.Millisecond)
+	}
+	done := make(chan error, 1)
+	go func() {
+		if err := s.SetMode(provider.Ask); err != nil {
+			done <- err
+			return
+		}
+		done <- s.Interrupt()
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("reader locked")
+	}
+	for i := 0; i < 256; i++ {
+		next[provider.Text](t, s)
+	}
+	for {
+		select {
+		case e, ok := <-s.Events():
+			if !ok {
+				t.Fatal("missing end")
+			}
+			if end, ok := e.(provider.TurnEnded); ok {
+				if !end.Interrupted {
+					t.Fatal(end)
+				}
+				return
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("cancel ignored")
+		}
+	}
+}
+
+func TestPeerLimits(t *testing.T) {
+	for _, scenario := range []string{"tools", "questions", "ambiguous", "switch"} {
+		t.Run(scenario, func(t *testing.T) {
+			s := turn(t, scenario)
+			deadline := time.After(5 * time.Second)
+			for {
+				select {
+				case e, ok := <-s.Events():
+					if !ok {
+						t.Fatal("missing end")
+					}
+					switch v := e.(type) {
+					case provider.Approval:
+						if scenario == "ambiguous" {
+							t.Fatal(v)
+						}
+					case provider.TurnEnded:
+						if (v.Err == "") != (scenario == "ambiguous") {
+							t.Fatal(v)
+						}
+						return
+					}
+				case <-deadline:
+					t.Fatal("peer not stopped")
+				}
+			}
+		})
+	}
+}
+
+func TestNoReply(t *testing.T) {
+	s := turn(t, "silent").(*session)
+	s.mu.Lock()
+	if s.timer == nil {
+		s.mu.Unlock()
+		t.Fatal("no prompt deadline")
+	}
+	s.arm(time.Millisecond)
+	s.mu.Unlock()
+	if end := next[provider.TurnEnded](t, s); end.Err == "" {
+		t.Fatal(end)
+	}
+	if e := next[provider.Exited](t, s); e.Err == "" {
+		t.Fatal(e)
 	}
 }

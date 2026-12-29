@@ -562,14 +562,12 @@ and its new contents. Allow only that action. Refuse if anything is missing.
 **`Restart OpenCode to change its permission mode`**
 
 The helper sets its own rules on every start. Leave the named override out
-of the helper's environment. Start a new helper in ask or read-only mode.
+of the helper's environment. Use ask mode. Plugins can write files without a question, so there is no read-only mode.
 
 **`OpenCode needs a trusted project`**\
-**`reviewers cannot use shared servers`**\
 **`ACP cannot forward private variables by name for …`**
 
-Leave the helper off in a project you don't trust. For a reviewer, leave
-all shared servers off. For other helpers, leave out servers that need
+Leave the helper off in a project you don't trust. Leave out servers that need
 private variables. Don't put their values in the settings.
 
 **`invalid ACP session id`**\
@@ -604,3 +602,22 @@ The turn ended without a complete answer. Check what changed before trying again
 
 The programs could not complete a request. Check that the tool supports
 version 1 of the Agent Client Protocol and the requested operation.
+
+**`ACP request timed out`**\
+**`Too many ACP tools`**\
+**`Too many ACP questions`**
+
+The helper stopped after a missing reply or too many requests.
+Check what changed in the folder before starting again.
+
+**`ACP window is busy`**
+
+Let the window catch up and try again.
+
+**`OpenCode changed permission modes`**
+
+The helper left build mode and stopped. Check the tool's settings.
+
+**`Commands can change files outside this folder.`**
+
+Read the whole command before deciding. Say no if unsure.
