@@ -209,10 +209,10 @@ func TestFoldersThatCannotBeRead(t *testing.T) {
 			for _, n := range names {
 				_ = os.Chmod(filepath.Join(tr.Path, n), mode)
 			}
-			if c := changes(t, tr); list(c.Files) != "M a.txt" || list(c.Unread) != "half|names only|new\nline|notes/deep|build/ours" {
+			if c := changes(t, tr); list(c.Files) != "M a.txt" || list(c.Unread) != "build/ours|half|names only|new\nline|notes/deep" {
 				t.Errorf("%v: files %v, can't be read %v", mode, c.Files, c.Unread)
 			}
-			if err := tr.Remove(Loss{}); !isLoss(err) || !strings.HasPrefix(err.Error(), "1 changed file, half (can't be read), ") || !tr.Exists() {
+			if err := tr.Remove(Loss{}); !isLoss(err) || !strings.HasPrefix(err.Error(), "1 changed file, build/ours (can't be read), ") || !tr.Exists() {
 				t.Errorf("%v: %v", mode, err)
 			}
 		}

@@ -409,6 +409,7 @@ func (r repo) ignored(s *snapshot, files []entry) error {
 			s.unread = append(s.unread, p)
 		}
 	}
+	slices.Sort(s.unread) // git warns in the order in which the disk lists folders
 	return err
 }
 
