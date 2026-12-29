@@ -124,7 +124,7 @@ Start with [architecture.md](architecture.md). The parts where a mistake would h
 3. `borderline skills` and `borderline mcp` list what is shared. Take out each with `borderline skills remove NAME` and `borderline mcp remove NAME`, and say yes to the change of Antigravity's settings. A backup of those is next to them. Do this before the next step, because afterwards nothing knows any more what Border-line added.
 4. Run `rmdir ~/.local/share/borderline/worktrees`. If it says that the folder is not empty, a copy is still there: go back to the first step.
 5. Delete what is left of Border-line, and nothing else. Another program with this name can keep its own things in the same folders, also its sign-ins. [settings.md](settings.md) says what each of these is:
-   - `~/.local/bin/borderline`
+   - `~/.local/bin/borderline`, or the package, with `sudo pacman -R borderline-git`
    - in `~/.config/borderline`: `config.toml` and `mcp.json`
    - in `~/.local/share/borderline`: `sessions`, `servers`, `removed-skills`, `to-read`, `skills.json`, `other-skills`, `choices.json`, `antigravity-servers.json` and `trusted.json`
    - these two folders, if they are empty then

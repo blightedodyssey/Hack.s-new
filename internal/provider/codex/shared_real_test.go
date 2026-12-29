@@ -113,24 +113,25 @@ func TestRealSharedServerAtAnAddress(t *testing.T) {
 }
 
 func TestRealSharedSkills(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
 	t.Setenv("XDG_DATA_HOME", "")
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	all, err := skills.Starters()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, s := range all {
-		p, err := skills.Prepare(s, "")
+	madeReady = func(string) {
+		all, err := skills.Starters()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := p.Apply(); err != nil {
-			t.Fatal(err)
+		for _, s := range all {
+			p, err := skills.Prepare(s, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.Apply(); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
-	r := real(t, provider.Options{Mode: provider.Ask, Env: []string{"HOME=" + home}})
+	defer func() { madeReady = nil }()
+	r := real(t, provider.Options{Mode: provider.Ask})
 	faketest.Next[provider.Ready](t, r)
 	names := make(chan string, 1)
 	if err := r.call("skills/list", map[string]any{"cwds": []string{r.dir}}, func(b json.RawMessage, e string) { names <- string(b) + e }); err != nil {

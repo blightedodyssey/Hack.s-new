@@ -37,6 +37,7 @@ type keptMsg struct {
 	err  error
 	// agreed are the files that set up a tool and came with a yes.
 	agreed []toolfiles.File
+	some   bool // without what sets up a tool
 }
 
 // still reports whether an agent's copy counts from where it did when the
@@ -211,7 +212,7 @@ func (a *App) onChanges(m changesMsg) {
 				return nil
 			}
 			p.moving = true
-			dir, look := a.dir, a.newFiles(a.dir)
+			dir, look, trust := a.dir, a.newFiles(a.dir), a.trust
 			return a.errands.do(func() tea.Msg {
 				change, yes := m.change, m.tools.files
 				if c.value == "some" {
@@ -223,18 +224,12 @@ func (a *App) onChanges(m changesMsg) {
 				}
 				var went worktree.Change
 				asked := onlyAsked(yes, t.Root, m.sub)
-				before, unread := look()
 				k, err := t.Keep(change, func(c worktree.Change) error { went = c; return asked(c) })
 				if err != nil {
 					return keptMsg{p: p, kept: k, cut: cutOffs(t.Root, t.Root), err: err}
 				}
-				agreed := comeWith(went, toolNames(yes), t.Root, dir, look)
-				// The change can be put together with what the person has not seen in
-				// their own folder, and they saw nothing of that here either.
-				agreed = slices.DeleteFunc(agreed, func(f toolfiles.File) bool {
-					return unread != nil || slices.ContainsFunc(before, func(b toolfiles.File) bool { return b.Name == f.Name })
-				})
-				return keptMsg{p: p, kept: k, agreed: agreed}
+				agreed := a.shownWhole(trust, went, t.Root, dir, comeWith(went, toolNames(yes), t.Root, dir, look))
+				return keptMsg{p: p, kept: k, agreed: agreed, some: c.value == "some"}
 			})
 		},
 	})
@@ -337,6 +332,8 @@ func (a *App) kept(m keptMsg) string {
 	switch {
 	case m.kept.After != nil:
 		return s + " The copy could not be marked as kept, so the same files will be offered again: " + m.kept.After.Error()
+	case m.kept.Files == 0 && m.some:
+		return "Nothing was written. The rest is in your folder already, or can't be there without what sets up a tool."
 	case m.kept.Files == 0:
 		return "Your folder already had all of that, so nothing was written."
 	}

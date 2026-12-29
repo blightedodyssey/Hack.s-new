@@ -78,6 +78,28 @@ func TestAScriptWhereAFileWas(t *testing.T) {
 	})
 }
 
+// The files of a folder have no place as long as the script of that name stays.
+func TestAFolderWhereAScriptWas(t *testing.T) {
+	b := copies(t, 160, 50, 1)
+	at := b.panes[0].tree.Path
+	b.put(at, "run.sh", "echo\n")
+	b.place(at, ".claude/settings.json", runsIt)
+	b.keys("ctrl+]", "k")
+	b.reads("")
+	b.keys("2", "enter")
+	if err := os.Remove(filepath.Join(at, "run.sh")); err != nil {
+		t.Fatal(err)
+	}
+	b.place(at, "run.sh/notes", "x\n")
+	b.keys("ctrl+]", "k")
+	b.reads("")
+	b.keys("2", "enter")
+	b.shows("Nothing was written", "without what sets up a tool")
+	if text, _ := os.ReadFile(filepath.Join(b.dir, "run.sh")); string(text) != "echo\n" {
+		t.Errorf("%q", text)
+	}
+}
+
 // Git says of such a file only that it is binary, and a shell runs it all the same.
 func TestAScriptWithAZeroByte(t *testing.T) {
 	b := copies(t, 160, 50, 1)
@@ -161,6 +183,80 @@ func TestAKeepIsNoYesToWhatWasThere(t *testing.T) {
 			}
 			if left := b.unagreed(b.dir); !slices.Equal(left, c.want) {
 				t.Errorf("asked about after the keep: %q", left)
+			}
+		})
+	}
+}
+
+// Half of a script can be in the folder already, and nothing names it there. Then
+// nobody was asked about that half, and a yes to the other one is none to it.
+func TestAScriptThatNothingHadNamed(t *testing.T) {
+	long := "echo 1\n" + strings.Repeat("#\n", 40) + "echo 2\n"
+	theirs, agents := strings.Replace(long, "echo 1", "echo theirs", 1), strings.Replace(long, "echo 2", "echo 3", 1)
+	first := func(t *testing.T, agents int, text string) (b *bench, at string) {
+		b = copies(t, 160, 50, agents)
+		at = b.panes[0].tree.Path
+		b.put(at, "run.sh", text)
+		return b, at
+	}
+	keep := func(b *bench) {
+		b.keys("ctrl+]", "k")
+		b.reads("")
+		b.keys("2", "enter")
+	}
+	asked := func(b *bench, dir string, want ...string) {
+		b.Helper()
+		if left := b.unagreed(dir); !slices.Equal(left, want) {
+			b.Errorf("asked about after it: %q", left)
+		}
+	}
+	t.Run("keep", func(t *testing.T) {
+		b, at := first(t, 1, long)
+		keep(b)
+		b.put(b.dir, "run.sh", theirs)
+		b.put(at, "run.sh", agents)
+		b.place(at, ".claude/settings.json", runsIt)
+		keep(b)
+		if text, _ := os.ReadFile(filepath.Join(b.dir, "run.sh")); !strings.Contains(string(text), "theirs") || !strings.Contains(string(text), "echo 3") {
+			t.Fatalf("%.30q", text)
+		}
+		asked(b, b.dir, "run.sh")
+	})
+	t.Run("the end was not shown", func(t *testing.T) {
+		b, at := first(t, 1, strings.Repeat("#\n", maxPatch+10)+"echo the end\n")
+		keep(b)
+		b.place(at, ".claude/settings.json", runsIt)
+		keep(b)
+		if !b.has(".claude/settings.json") {
+			t.Fatal("nothing was put there")
+		}
+		asked(b, b.dir, "run.sh")
+	})
+	for name, now := range map[string]string{"hand over": agents, "hand over what names it": long} {
+		t.Run(name, func(t *testing.T) {
+			b, at := first(t, 2, long)
+			b.hand(0, "1")
+			b.write("go")
+			b.keys("enter")
+			b.event(1, provider.TurnEnded{})
+			to := b.panes[1].tree.Path
+			b.put(to, "run.sh", theirs)
+			b.put(at, "run.sh", now)
+			b.place(at, ".claude/settings.json", runsIt)
+			b.hand(0, "1")
+			b.reads("")
+			b.keys("2", "enter")
+			b.write("on")
+			b.keys("enter")
+			if _, err := os.Stat(filepath.Join(to, ".claude/settings.json")); err != nil {
+				t.Fatal(err)
+			}
+			asked(b, b.panes[1].dir, "run.sh")
+			if told := b.agent(1).told(); strings.HasSuffix(told, "\n\non") {
+				t.Errorf("the agent was told to go on: %q", told)
+			}
+			if b.dialog == nil {
+				t.Error("nobody is asked")
 			}
 		})
 	}

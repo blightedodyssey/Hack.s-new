@@ -267,6 +267,9 @@ type Options struct {
 	// Limited keeps the tool from everything that the project's own files set
 	// up. Otherwise the person has seen it and agreed to it.
 	Limited bool
+	// Projects are the folders where the person keeps projects. A tool that is
+	// told what it may read by itself can read them.
+	Projects []string
 }
 
 // outer describes the terminal Border-line itself runs in. A tile is another

@@ -2826,12 +2826,19 @@ func TestEnterMakesThePromisedCopy(t *testing.T) {
 	b.keys("down", "enter")
 	is(starts, "")
 
-	wait()
-	b.do(copiesMsg{panes: b.panes[1:], had: true, err: worktree.ErrNoCommit})
-	is(held, "It had a copy before.")
-	b.later(answer.Pause)
-	b.keys("down", "enter")
-	is(starts, "")
+	for _, lost := range []bool{true, false} {
+		wait()
+		p.lost = lost
+		b.do(copiesMsg{panes: b.panes[1:], had: true, err: worktree.ErrNoCommit})
+		why := "Other agents here have copies."
+		if lost {
+			why = "It had a copy before."
+		}
+		is(held, why)
+		b.later(answer.Pause)
+		b.keys("down", "enter")
+		is(starts, "")
+	}
 }
 
 // Enter at the end of a sentence is for the agent, and never a yes to working

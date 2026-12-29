@@ -22,6 +22,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/term"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/theme"
+	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
@@ -208,7 +209,7 @@ func (a *App) startNow(p *pane) tea.Cmd {
 	p.wasReady = false
 	o := provider.Options{
 		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
-		Servers: shared, Limited: a.trust.Limited,
+		Servers: shared, Limited: a.trust.Limited, Projects: a.cfg.Projects,
 	}
 	gen, begin, c := p.gen, p.Start, &coming{}
 	p.coming = c
@@ -287,7 +288,7 @@ func (a *App) startCLI(p *pane, shared []mcp.Server) tea.Cmd {
 
 // runCLI is startCLI once the conversation is known.
 func (a *App) runCLI(p *pane, shared []mcp.Server) tea.Cmd {
-	c := agents.CLI{Resume: p.id, Model: p.want, Mode: p.mode, Used: p.used, Servers: shared, Dir: p.dir, Limited: a.trust.Limited}
+	c := agents.CLI{Resume: p.id, Model: p.want, Mode: p.mode, Used: p.used, Servers: shared, Dir: p.dir, Limited: a.trust.Limited, Projects: a.cfg.Projects, Command: p.command}
 	p.newID = false
 	if p.id == "" && p.NewID != nil {
 		p.id, p.newID = p.NewID(), true
@@ -840,7 +841,7 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 // deliver brings the prompt to the agent, unless the settings of its tools have
 // changed. Then the person decides first.
 func (a *App) deliver(p *pane, m message) tea.Cmd {
-	s, g := p.sess, m.gift
+	s, g, gen, trust := p.sess, m.gift, p.gen, a.trust
 	now := &giving{}
 	p.giving = now
 	unseen, look, dir := a.unseen(p, m, now), a.newFiles(p.dir), p.dir
@@ -874,6 +875,17 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 		placed, why, err := g.place(to, func(t worktree.Tree, w worktree.Work, ok func(worktree.Change) error) error {
 			return a.putIn(t, w, func(c worktree.Change) error { went = c; return ok(c) })
 		})
+		var agreed []toolfiles.File
+		if placed {
+			agreed = a.shownWhole(trust, went, to.Path, dir, comeWith(went, slices.Collect(maps.Keys(g.yes)), to.Path, dir, look))
+			list, err := look()
+			list = slices.DeleteFunc(list, func(f toolfiles.File) bool {
+				return slices.ContainsFunc(agreed, func(x toolfiles.File) bool { return x.Name == f.Name && x.Hash == f.Hash })
+			})
+			if len(list) > 0 || err != nil {
+				return agreedMsg{dir, agreed, changedMsg{p, gen, now, m, list, err}}
+			}
+		}
 		if err != nil || !now.finish() {
 			return notGivenMsg{p, now, m, placed, err}
 		}
@@ -882,7 +894,7 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 		}
 		switch {
 		case placed:
-			return agreedMsg{dir, comeWith(went, slices.Collect(maps.Keys(g.yes)), to.Path, dir, look), noteMsg{p, g.name + "'s files are in " + p.Name + "'s copy now.", false}}
+			return agreedMsg{dir, agreed, noteMsg{p, g.name + "'s files are in " + p.Name + "'s copy now.", false}}
 		case why != "":
 			return noteMsg{p, p.Name + " got " + g.name + "'s changes as text, because " + why + ".", false}
 		}

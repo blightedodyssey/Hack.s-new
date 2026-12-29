@@ -48,6 +48,7 @@ type found struct {
 	notes    []string // what else can be said about it
 	commands []command
 	files    []string // what else can be the name of a file with more settings
+	points   []string // the files and places that a tool reads because a setting names them
 }
 
 type command struct {
@@ -273,11 +274,23 @@ func (f *found) text(at []string, key, v string) {
 		f.say("holds a %s", key)
 	case strings.Contains(v, "://"):
 		f.say("names the address %s for %s", address(v), key)
+		if leadsOut(key, v) { // it can be the name of a file all the same
+			f.points = append(f.points, v)
+		}
 	case strings.HasSuffix(strings.ToLower(key), "mode"):
 		f.say("sets %s to %s", key, v)
+	case leadsOut(key, v):
+		f.say("names %s for %s", v, key)
+		f.files, f.points = append(f.files, v), append(f.points, v)
 	default:
 		f.files = append(f.files, v)
 	}
+}
+
+// leadsOut reports whether a setting names a file for a tool to read, or a place
+// that may lie outside of the project.
+func leadsOut(key, v string) bool {
+	return strings.HasSuffix(strings.ToLower(key), "_file") || strings.HasPrefix(v, "~") || strings.HasPrefix(v, "/") || strings.Contains(v, "../")
 }
 
 // starts reports whether a key names something that is run.

@@ -3,6 +3,7 @@ account/rateLimits/read
 account/rateLimits/updated
 account/read
 account/updated
+activePermissionProfile
 additionalDetails
 agentMessage
 agentPath

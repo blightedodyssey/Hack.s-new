@@ -6,6 +6,7 @@ package agents
 import (
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/blightedodyssey/hack.s/internal/config"
@@ -29,6 +30,10 @@ type CLI struct {
 	Servers []mcp.Server
 	Dir     string // where it runs
 	Limited bool   // see provider.Options
+	// Projects are the folders where the person keeps projects, and Command is
+	// how the agent is started. See provider.Options.
+	Projects []string
+	Command  string
 }
 
 // Agent describes one official tool.
@@ -164,7 +169,9 @@ var All = []Agent{
 		Key: "codex", Name: "Codex", Command: "codex", Usage: "codex", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(codex.Start(o)) },
 		Args: func(c CLI) []string {
-			a := codex.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers, c.Dir, c.Limited)
+			a := codex.CLIArgs(provider.Options{
+				Command: c.Command, Resume: c.Resume, Model: c.Model, Mode: c.Mode, Servers: c.Servers, Dir: c.Dir, Projects: c.Projects, Limited: c.Limited,
+			})
 			if c.Resume == "" && c.Used {
 				a = append([]string{"resume", "--last"}, a...)
 			}
@@ -174,9 +181,8 @@ var All = []Agent{
 			return append(a, "--no-daemon")
 		},
 		Modes: map[provider.Mode][]string{
-			provider.Ask: {"--ask-for-approval", "on-request", "--sandbox", "read-only", "-c", `approvals_reviewer="user"`},
-			provider.Auto: {"--ask-for-approval", "on-request", "--sandbox", "workspace-write", "-c", `approvals_reviewer="auto_review"`,
-				"-c", "sandbox_workspace_write.network_access=false", "-c", "sandbox_workspace_write.writable_roots=[]"},
+			provider.Ask:  {"--ask-for-approval", "on-request", "-c", `approvals_reviewer="user"`, "-c", "default_permissions=" + strconv.Quote(codex.AskProfile)},
+			provider.Auto: {"--ask-for-approval", "on-request", "-c", `approvals_reviewer="auto_review"`, "-c", "default_permissions=" + strconv.Quote(codex.AutoProfile)},
 		},
 		AutoMeans: "Codex then changes files in its folder and in /tmp, and runs commands there, without a question or a review. Its own automatic reviewer only decides about steps that need more, such as the network.",
 		Has:       func(name string) []string { return []string{"mcp", "get", name, "--json"} },
@@ -208,8 +214,11 @@ var All = []Agent{
 		// It then says whether it works, waits or is done. Otherwise it asks the
 		// terminal first, and Border-line never answers. "brief" leaves out
 		// what it works on.
-		Env:     []string{"AGY_CLI_OSC7501=on", "AGY_CLI_OSC7501_MESSAGES=brief"},
-		APIKeys: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "AGY_ADC_AUTH"},
+		Env: []string{"AGY_CLI_OSC7501=on", "AGY_CLI_OSC7501_MESSAGES=brief"},
+		// The gateway's address counts too: with it, a company pays. Those from
+		// USE_ENTERPRISE on are from Google's documentation and not tried.
+		APIKeys: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_ENTERPRISE",
+			"AGY_ADC_AUTH", "AGY_LLM_GATEWAY_URL", "AGY_LLM_GATEWAY_API_KEY"},
 		Missing: "Install the Antigravity CLI from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli agy",
 	},
 }

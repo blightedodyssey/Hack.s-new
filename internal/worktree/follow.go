@@ -29,11 +29,15 @@ import (
 // was are the files of the project before that, if only what has changed since then
 // counts. now are those it has.
 //
+// out are what the copy counted from before an undo took some of that out. When a
+// line of those comes back, and the copy began with it, it counts as before.
+// Otherwise nobody would hear that the agent had taken it out.
+//
 // An undo also has first, what the copy began with. Then every line that left the
 // project is out, except for those, and every line that came back is in if the copy
 // ever had it, and no hand-over took it out. So nothing counts as in the project that
 // has left it.
-func (r repo) follow(base string, had []moment, was, now, first string) (string, error) {
+func (r repo) follow(base string, had []moment, was, now, first string, out ...string) (string, error) {
 	changed, err := r.diff(base, now)
 	if err != nil || len(changed) == 0 {
 		return base, err
@@ -44,6 +48,7 @@ func (r repo) follow(base string, had []moment, was, now, first string) (string,
 			trees = append(trees, more)
 		}
 	}
+	trees = append(trees, out...)
 	all, err := r.versions(base, trees)
 	if err != nil {
 		return "", err
@@ -68,8 +73,9 @@ func (r repo) follow(base string, had []moment, was, now, first string) (string,
 			s.was, vs = &vs[0], vs[1:]
 		}
 		if first != "" {
-			s.first = &vs[0]
+			s.first, vs = &vs[0], vs[1:]
 		}
+		s.out = vs
 		v, lines := know.follow(s)
 		if lines != nil {
 			know.make(path, lines)
@@ -100,6 +106,7 @@ type turn struct {
 	given      []bool   // by a hand-over, right after the one before
 	was, first *version // or nil
 	now        version
+	out        []version
 }
 
 // follow returns the version that a copy counts from after a turn. If there are
@@ -134,10 +141,11 @@ func (know *reader) follow(s turn) (v version, lines []string) {
 
 func (s turn) each(f func(version) version) turn {
 	s.base, s.now = f(s.base), f(s.now)
-	had := s.had
-	s.had = nil
-	for _, v := range had {
-		s.had = append(s.had, f(v))
+	for _, list := range []*[]version{&s.had, &s.out} {
+		*list = slices.Clone(*list)
+		for i, v := range *list {
+			(*list)[i] = f(v)
+		}
 	}
 	for _, p := range []**version{&s.was, &s.first} {
 		if *p != nil {
@@ -154,7 +162,7 @@ func (s turn) whole() version {
 	switch {
 	case s.now == s.base, s.was != nil && *s.was == s.now:
 		return s.base
-	case s.did(isNow):
+	case s.did(isNow), s.again(isNow):
 		return s.now
 	case s.first == nil:
 		return s.base
@@ -197,6 +205,12 @@ func (s turn) did(asNow func(version) bool) bool {
 // ever reports, for an undo, whether the copy ever had what the project has now.
 func (s turn) ever(asNow func(version) bool) bool {
 	return s.first != nil && (asNow(*s.first) || slices.ContainsFunc(s.had, asNow))
+}
+
+// again reports whether something is back that the copy began with, and that an
+// undo had taken out of the project.
+func (s turn) again(asNow func(version) bool) bool {
+	return asNow(s.had[0]) && slices.ContainsFunc(s.out, asNow) && !undone(s.had, s.given, asNow)
 }
 
 // gone is git's id for no file.
@@ -268,6 +282,7 @@ type sides struct {
 	baseWas, nowWas  []int // in the project before, if that matters
 	had              []held
 	given            []bool // see turn
+	again            []bool // lines of the project that turn.again is true for
 }
 
 // held is a file as the copy had it at a moment.
@@ -325,6 +340,18 @@ func (know *reader) sides(s turn) (f sides, isText bool) {
 	f.baseNow, f.nowBase = inNow.of(len(f.base)), inNow.flip().of(len(f.now))
 	if s.was != nil {
 		f.baseWas, f.nowWas = inWas.of(len(f.base)), wasNow.flip().of(len(f.now))
+	}
+	in := func(v version) []int {
+		m, ok := know.match(v, s.now)
+		m.none = m.none || !ok
+		return m.flip().of(len(f.now))
+	}
+	f.again = make([]bool, len(f.now))
+	for _, v := range s.out {
+		began, was := in(s.had[0]), in(v)
+		for i := range f.again {
+			f.again[i] = f.again[i] || began[i] >= 0 && was[i] >= 0
+		}
 	}
 	numbers := 0
 	for i, m := range all {
@@ -439,7 +466,7 @@ func (f sides) comes(undo bool, since struct{ base, now []int }, stays []bool) [
 		for i, at := range h.now {
 			switch {
 			case at < 0 || comes[i] || used[h.number[at]] || !f.came(i) || undone(f.had, f.given, f.in(i)):
-			case undo || did(f.had[since.now[i]:], f.in(i)):
+			case undo || f.again[i] || did(f.had[since.now[i]:], f.in(i)):
 				comes[i], used[h.number[at]] = true, true
 			}
 		}

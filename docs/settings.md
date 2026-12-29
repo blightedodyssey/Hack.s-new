@@ -31,7 +31,7 @@ command = "agy"         # this one only has its own CLI, so it has no view, mode
 zoom = "f"              # any name from the table in docs/settings.md
 ```
 
-An address such as `ANTHROPIC_BASE_URL` is always passed on to the tools, whatever `use_api_keys` says.
+An address such as `ANTHROPIC_BASE_URL` is always passed on to the tools, whatever `use_api_keys` says. The one exception is `AGY_LLM_GATEWAY_URL`, because it switches Antigravity to a company's account. If your company wants your work to go through its gateway, set `use_api_keys = true`.
 
 Some settings in your terminal make a tool charge a company or API account instead of your plan. Unless `use_api_keys` is true, Border-line keeps those it knows from the tools and tells you which were set. It can't see what is in the tools' own files. Claude Code can find another account there too (`apiKeyHelper` or `env` in its settings, or a profile in `~/.config/anthropic`). To see which account it uses, type `/status` in Claude Code's own CLI.
 
@@ -46,6 +46,14 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 
 - Border-line passes the mode every time it starts a tool, and to Codex with every message, so another default in the tool's own settings does not apply. Nor do the network access and the extra folders that `[sandbox_workspace_write]` in Codex's settings can give to every sandbox. If Claude Code changes its mode by itself, Border-line puts it back and tells you.
 - **Rules you saved in a tool's own settings still count**, in both modes. A command that Claude Code or Codex was once told to always allow (for Codex in `~/.codex/rules`) runs without a question here too.
+- **Codex reads by itself only what work on a project needs**, in either mode: the project and its repository, the folders in `projects` above, the system (such as `/usr` and `/etc`), programming tools and what they have fetched, skills, how your desktop looks, and `Pictures`. The rest of your home folder isn't there for it, so also not `~/.ssh`, sign-in files, browsers and documents. It has to ask for that. The whole list is in `internal/provider/codex/reads.go`.
+  - A command that you say yes to runs outside of the sandbox. It can read everything, so it can push over SSH or use `gh`. In auto, its reviewer can say yes too.
+  - A folder in `projects` that holds keys or sign-ins, such as your whole home folder, does not count.
+  - If you open such a folder as the project, Codex can read all of it but the keys and sign-ins that Border-line knows of. They stay closed after a yes as well, and such a command has no network and can't reach your desktop. So `git push` doesn't work there. The same goes for a folder that a link from there leads to, such as one for your dotfiles. A sign-in that you make after the tile was opened is not closed until the next start.
+  - What lies in a project, such as a `.env`, it can read. The same goes for `~/.gitconfig` and the `config.toml` of Cargo and mise, so keep no password in them. A command also sees the variables that you set in your shell. Shared servers run outside of its sandbox.
+  - Git works in there without a question, also in its worktrees and submodules. It doesn't where git's own folder lies elsewhere and doesn't name the project, as after `git init --separate-git-dir`, nor in a worktree of a project with `*`, `?`, `[` or `]` in its path.
+  - If `.git`, `.codex` or `.agents` in the project is a link, Codex itself refuses to work in auto. In `ask` it works, but git doesn't if `.git` leads out of the project.
+- How much Codex thinks is set with `/model` in its own CLI. If nothing is set there and the model would think at `low`, its built-in view asks for `medium`. That uses more of your limit than `low`.
 - Claude Code takes on a new mode at once, Codex with its next turn. Until then the tile shows the old one. Esc stops the turn. If Codex had just gone on by itself in auto when you send your next message, Border-line stops that and sends the message again. If one of its helpers still works in auto, changing to `ask` starts Codex again with the same conversation.
 
 ## Tools and tiles

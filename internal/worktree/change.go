@@ -176,6 +176,20 @@ func (c Change) Text(path string) ([]byte, error) {
 	return []byte(out), err
 }
 
+// Before returns a file as it was before the change, or nothing if it was not there.
+func (c Change) Before(path string) ([]byte, error) {
+	d := c.at(path)
+	if d.old == "" || d.old == absent || d.old == ownRepo {
+		return nil, nil
+	}
+	r, err := open(c.root)
+	if err != nil {
+		return nil, err
+	}
+	out, err := r.ask("cat-file", "blob", d.oldID)
+	return append([]byte{}, out...), err
+}
+
 // list fills in the files.
 func (c *Change) list(r repo) (err error) {
 	c.deltas, err = r.diff(c.From, c.To)

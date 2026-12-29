@@ -39,6 +39,8 @@ go build -o ~/.local/bin/borderline ./cmd/borderline
 borderline setup
 ```
 
+On Arch and Omarchy you can build a package instead, which also brings a manual page and completions for bash, zsh and fish: run `makepkg -si` in `packaging/arch/borderline-git`, then `borderline setup`. It takes what is on GitHub now. Delete `~/.local/bin/borderline` if you have built that before, or your shell may go on starting it.
+
 `setup` first shows what is there and what is missing. Then it asks, one question after the other: to sign in to Claude Code and Codex, to add a menu entry and a shortcut to Omarchy, and to make a settings file. It shows each edit of your Omarchy files before it makes it, and keeps a backup. What is there already it skips, so you can run it again at any time. `borderline setup --undo` takes the menu entry and the shortcut out again.
 
 If something does not work, `borderline status` shows the same check, with what to do about it. It names none of your projects, so you can show it to someone who helps you.
@@ -93,7 +95,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 - What is said there is remembered by the tool, but the built-in view does not show it.
 - Emoji made of several parts, and joined letters as in Hindi and Thai, often don't fit there and show as `…`. The built-in view shows them.
 - Copying with a tool's own shortcut inside a tile does not reach your clipboard. Drag over the text instead. If the tool uses the mouse itself, it gets the drag. Then Shift+drag should work: most terminals, Alacritty too, make their own selection with it. That one goes across all tiles, and nobody has tried it here yet.
-- Codex looks around without a question, inside a sandbox that can only read. It has to ask before it changes a file or uses the network. It has no setting that asks before every command.
+- Codex looks around without a question, inside a sandbox that can only read. It has to ask before it changes a file or uses the network, and before it looks at anything outside of your projects, the system and programming tools. It has no setting that asks before every command.
 - The built-in view can't ask for a password. So a command that needs one, such as `sudo`, fails right away, and the agent is told why.
 - When a tile closes, everything its tool started ends too, such as a development server in the background. Only a browser stays open, and what you opened from it. If Border-line itself is killed, the tools end with it. What they started ends when you open the session again, or with `borderline clean`.
 - A few programs can't be found, so they go on until you end them yourself: those that overwrite their environment, such as Redis and nginx, and those that can't be looked into, such as `ssh-agent`.
@@ -125,4 +127,4 @@ This is a personal project. It is not made, checked or endorsed by Anthropic, Op
 
 ## Licence
 
-Copyright 2026 blightedodyssey. [Apache License 2.0](LICENSE): you may use, change and share it, also commercially, as long as you keep the licence and the copyright notice and say what you changed. It comes without any warranty. The licence is for Border-line itself. The names and tools of others stay theirs.
+Copyright 2026 blightedodyssey. [Apache License 2.0](LICENSE): you may use, change and share it, also commercially, as long as you keep the licence and the copyright notice and say what you changed. It comes without any warranty. The licence is for Border-line itself. The names and tools of others stay theirs. So does what others wrote in it: [their licences](THIRD-PARTY-NOTICES.txt).
