@@ -53,15 +53,15 @@ func OpenCode(o provider.Options) (provider.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return startACP(o, servers)
+	return startACP(o, servers, "OpenCode")
 }
 
-func startACP(o provider.Options, servers []object) (provider.Session, error) {
+func startACP(o provider.Options, servers []object, name string) (provider.Session, error) {
 	p, err := provider.StartPipe(o, []string{"acp"})
 	if err != nil {
 		return nil, err
 	}
-	s := &session{mode: o.Mode, servers: servers, p: p, dir: o.Dir, resume: o.Resume, want: o.Model, asks: make(map[string]permission)}
+	s := &session{name: name, mode: o.Mode, servers: servers, p: p, dir: o.Dir, resume: o.Resume, want: o.Model, asks: make(map[string]permission)}
 	err = s.call("initialize", object{"protocolVersion": 1, "clientCapabilities": object{}})
 	p.Listen(s.receive, s.exit)
 	if err != nil {
@@ -74,6 +74,7 @@ func startACP(o provider.Options, servers []object) (provider.Session, error) {
 var safeID = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
 
 type session struct {
+	name    string
 	mode    provider.Mode
 	servers []object
 	p       *provider.Pipe
@@ -159,7 +160,7 @@ func (s *session) exit(why string) {
 	defer s.mu.Unlock()
 	s.dead = true
 	if s.pending == "session/prompt" {
-		s.finish(provider.TurnEnded{Err: cmp.Or(why, "OpenCode stopped before answering")})
+		s.finish(provider.TurnEnded{Err: cmp.Or(why, s.name+" stopped before answering")})
 	}
 	s.p.Emit(provider.Exited{Err: why})
 }
@@ -172,7 +173,7 @@ func (s *session) SetMode(m provider.Mode) error {
 	}
 	e := provider.ModeChanged{Mode: s.mode}
 	if m != s.mode {
-		e.Refused = "Restart OpenCode to change its permission mode"
+		e.Refused = "Restart " + s.name + " to change its permission mode"
 	}
 	s.p.Emit(e)
 	return nil
@@ -185,28 +186,32 @@ func (s *session) SetModel(model string) error {
 		return provider.ErrGone
 	}
 	if !s.ready {
-		if s.pending == "session/set_config_option" {
-			s.p.Emit(provider.ModelChanged{Answer: true, For: model, Model: s.model, Refused: "OpenCode is changing models"})
+		if s.pending == "session/set_config_option" || s.pending == "session/set_model" {
+			s.p.Emit(provider.ModelChanged{Answer: true, For: model, Model: s.model, Refused: s.name + " is changing models"})
 			return nil
 		}
 		s.want = model
 		return nil
 	}
 	if s.pending != "" {
-		s.p.Emit(provider.ModelChanged{Answer: true, For: model, Model: s.model, Refused: "OpenCode is busy"})
+		s.p.Emit(provider.ModelChanged{Answer: true, For: model, Model: s.model, Refused: s.name + " is busy"})
 		return nil
 	}
 	return s.choose(model)
 }
 
 func (s *session) choose(model string) error {
+	if s.name == "Antigravity" && model != "" && (model != s.model || !s.ready && s.resume != "") {
+		s.requested = model
+		return s.call("session/set_model", object{"sessionId": s.ID(), "modelId": model})
+	}
 	if s.configID != "" && model != "" && model != s.model {
 		s.requested = model
 		return s.call("session/set_config_option", object{"sessionId": s.ID(), "configId": s.configID, "value": model})
 	}
 	reason := ""
 	if model != "" && model != s.model {
-		reason = "OpenCode did not offer a model selector"
+		reason = s.name + " did not offer a model selector"
 	}
 	s.p.Emit(provider.ModelChanged{Answer: true, For: model, Model: s.model, Refused: reason})
 	s.accept()
@@ -251,6 +256,10 @@ func (s *session) receive(raw json.RawMessage) {
 	method := s.pending
 	s.pending = ""
 	var result struct {
+		Models struct {
+			CurrentModelID  string
+			AvailableModels []struct{ ModelID, Name string }
+		}
 		ProtocolVersion       int
 		AgentCapabilities     struct{ LoadSession bool }
 		SessionID, StopReason string
@@ -261,7 +270,7 @@ func (s *session) receive(raw json.RawMessage) {
 	case m.Error != nil:
 		why = cmp.Or(m.Error.Message, fmt.Sprintf("ACP error %d", m.Error.Code))
 	case json.Unmarshal(m.Result, &result) != nil || string(m.Result) == "null":
-		why = "Invalid reply from OpenCode to " + method
+		why = "Invalid reply from " + s.name + " to " + method
 	}
 	if method == "session/prompt" {
 		end := provider.TurnEnded{Err: why}
@@ -271,17 +280,29 @@ func (s *session) receive(raw json.RawMessage) {
 			case "cancelled":
 				end.Interrupted = true
 			default:
-				end.Err = "OpenCode stopped: " + cmp.Or(result.StopReason, "missing stop reason")
+				end.Err = s.name + " stopped: " + cmp.Or(result.StopReason, "missing stop reason")
 			}
 		}
 		s.finish(end)
+		return
+	}
+	if method == "session/set_model" {
+		if why == "" {
+			s.model = s.requested
+		}
+		s.p.Emit(provider.ModelChanged{Answer: true, For: s.requested, Model: s.model, Refused: why})
+		if why != "" && !s.ready {
+			s.fail(why)
+			return
+		}
+		s.accept()
 		return
 	}
 	if method == "session/set_config_option" {
 		if why == "" {
 			s.configure(result.ConfigOptions)
 			if s.model != s.requested {
-				why = "OpenCode did not confirm the requested model"
+				why = s.name + " did not confirm the requested model"
 			}
 		}
 		s.p.Emit(provider.ModelChanged{Answer: true, For: s.requested, Model: s.model, Refused: why})
@@ -294,7 +315,7 @@ func (s *session) receive(raw json.RawMessage) {
 		return
 	}
 	if method == "session/load" && m.Error != nil && m.Error.Code == -32002 {
-		s.p.Emit(provider.Notice{Text: "OpenCode could not find the saved conversation. Starting a new one."})
+		s.p.Emit(provider.Notice{Text: s.name + " could not find the saved conversation. Starting a new one."})
 		s.open(false)
 		return
 	}
@@ -304,11 +325,11 @@ func (s *session) receive(raw json.RawMessage) {
 	}
 	if method == "initialize" {
 		if result.ProtocolVersion != 1 {
-			s.fail("OpenCode did not agree to ACP version 1")
+			s.fail(s.name + " did not agree to ACP version 1")
 			return
 		}
 		if s.resume != "" && !result.AgentCapabilities.LoadSession {
-			s.p.Emit(provider.Notice{Text: "OpenCode cannot load saved conversations. Starting a new one."})
+			s.p.Emit(provider.Notice{Text: s.name + " cannot load saved conversations. Starting a new one."})
 		}
 		s.open(s.resume != "" && result.AgentCapabilities.LoadSession)
 		return
@@ -318,12 +339,19 @@ func (s *session) receive(raw json.RawMessage) {
 		id = s.resume
 	}
 	if !safeID.MatchString(id) {
-		s.fail("OpenCode returned an invalid session id")
+		s.fail(s.name + " returned an invalid session id")
 		return
 	}
 	s.id.Store(id)
 	s.configure(result.ConfigOptions)
-	if s.want != "" && s.want != s.model {
+	if s.name == "Antigravity" && result.Models.CurrentModelID != "" {
+		s.model = result.Models.CurrentModelID
+		s.models = nil
+		for _, m := range result.Models.AvailableModels {
+			s.models = append(s.models, provider.Model{ID: m.ModelID, Name: m.Name})
+		}
+	}
+	if s.want != "" && (s.want != s.model || s.name == "Antigravity" && method == "session/load") {
 		if err := s.choose(s.want); err != nil {
 			s.fail(err.Error())
 		}

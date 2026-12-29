@@ -604,3 +604,22 @@ The turn ended without a complete answer. Check what changed before trying again
 
 The programs could not complete a request. Check that the tool supports
 version 1 of the Agent Client Protocol and the requested operation.
+
+## Antigravity helper
+
+**`Antigravity cannot enforce read-only work, even in plan mode.`**\
+**`Antigravity needs a trusted project`**\
+**`Antigravity writes without asking. It needs its own copy of the project.`**
+
+Use a separate copy of a project you trust. Choose another reviewer if
+you need a guarantee that it cannot edit files.
+
+**`Antigravity starts servers from .agents/mcp_config.json automatically. Review and approve that file first.`**
+
+Read the server commands in the copy before launch. Leave the helper
+off if you do not want those programs to run.
+
+**`Allow this Antigravity action?`**
+
+Check the command or the server, tool and arguments. A yes covers this
+one request. Deny it if the details are incomplete.

@@ -72,7 +72,7 @@ func (s *session) step(t tool) {
 	}
 	if active, seen := s.tools[id]; !seen {
 		s.tools[id] = true
-		s.p.Emit(provider.ToolStarted{ID: id, Title: cmp.Or(t.Title, t.Kind, "OpenCode tool")})
+		s.p.Emit(provider.ToolStarted{ID: id, Title: cmp.Or(t.Title, t.Kind, s.name+" tool")})
 	} else if !active {
 		return
 	}
@@ -173,6 +173,15 @@ func (s *session) request(m envelope) {
 	// A title or a pattern can describe more than one command. Offer
 	// yes only for a single explicit command, never for a lasting grant.
 	subject, ok := command(t)
+	if s.name == "Antigravity" && t.Kind == "mcp" {
+		var call struct {
+			Server, Tool string
+			Arguments    map[string]any
+		}
+		if json.Unmarshal(t.RawInput, &call) == nil && call.Server != "" && call.Tool != "" && call.Arguments != nil {
+			subject, ok = string(t.RawInput), true
+		}
+	}
 	if !ok && completeInput(t, s.dir) {
 		subject, ok = string(t.RawInput), true
 	}
@@ -183,7 +192,7 @@ func (s *session) request(m envelope) {
 	s.serial++
 	key := "permission-" + strconv.Itoa(s.serial)
 	s.asks[key] = a
-	s.p.Emit(provider.Approval{ID: key, Question: "Allow this OpenCode action?", Reason: t.Title, Subject: subject, OnlyNo: a.allow == ""})
+	s.p.Emit(provider.Approval{ID: key, Question: "Allow this " + s.name + " action?", Reason: t.Title, Subject: subject, OnlyNo: a.allow == ""})
 }
 
 // OpenCode also sends a description and cwd with shell requests. Show
@@ -248,7 +257,7 @@ func (s *session) reject(m envelope) {
 	} else {
 		s.p.Write(object{"jsonrpc": "2.0", "id": m.ID, "error": object{"code": -32601, "message": "Method not supported"}})
 	}
-	s.p.Emit(provider.Notice{Text: provider.NotShown("OpenCode", m.Method)})
+	s.p.Emit(provider.Notice{Text: provider.NotShown(s.name, m.Method)})
 }
 
 func (s *session) answer(id json.RawMessage, option string) error {
