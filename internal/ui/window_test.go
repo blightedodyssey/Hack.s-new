@@ -962,8 +962,13 @@ func TestTheFirstChoiceDoesNoHarm(t *testing.T) {
 			b.do(lastMsg{d: b.dialog, p: p, trees: []worktree.Tree{*p.tree}, last: worktree.Last{Change: worktree.Change{Files: []string{"D x"}}}})
 		},
 		"fresh": func() { b.fresh(p); b.do(lossMsg{d: b.dialog, p: p, loss: worktree.Loss{Files: []string{"A x"}}}) },
-		"quit":  func() { p.state = working; b.askQuit(); p.state = ready },
-		"auto":  func() { b.switchMode(p) },
+		"quit": func() {
+			p.state = working
+			b.askQuit()
+			b.do(quitMsg{d: b.dialog, open: []string{"Claude Code is still working."}})
+			p.state = ready
+		},
+		"auto": func() { b.switchMode(p) },
 	} {
 		b.dialog = nil
 		open()

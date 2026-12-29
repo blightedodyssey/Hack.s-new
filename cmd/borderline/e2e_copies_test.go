@@ -700,7 +700,7 @@ func TestInterruptedClosing(t *testing.T) {
 	s.wait("I am stuck now.")
 	s.leader("q")
 	s.wait("Stop and quit")
-	s.Press("2", "enter")
+	s.answer("2")
 	s.wait("Saving and tidying up")
 	_ = s.cmd.Process.Signal(syscall.SIGINT)
 	_ = s.cmd.Process.Signal(syscall.SIGHUP)

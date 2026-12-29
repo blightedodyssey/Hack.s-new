@@ -648,7 +648,7 @@ func TestStuckToolsAreEnded(t *testing.T) {
 	s.Press("esc")
 	s.leader("q")
 	s.wait("Claude Code is still working.", "Codex is still working.", "Stop and quit")
-	s.Press("2", "enter")
+	s.answer("2")
 	s.ended()
 	w.noneLeft()
 }

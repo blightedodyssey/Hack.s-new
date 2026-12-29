@@ -537,7 +537,7 @@ func TestQuestionsOutliveTheTurn(t *testing.T) {
 		{"id":0,"method":"item/permissions/requestApproval","params":{"threadId":"helper","itemId":"c","permissions":{"network":{"enabled":true}}}}
 		{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"1","status":"completed"}}}`)
 	w.expect(provider.TurnStarted{},
-		provider.Approval{ID: "0", Question: "Give extra access?", Subject: "Use the network", Reason: "A helper agent asks for this.", Session: "this access"},
+		provider.Approval{ID: "0", Question: "Give extra access?", Warning: "Allows access outside the sandbox", Subject: "Use the network", Reason: "A helper agent asks for this.", Session: "this access"},
 		provider.TurnEnded{})
 	if err := w.Approve("0", provider.Deny); err != nil {
 		t.Error(err)
