@@ -125,14 +125,23 @@ func TestTakesHome(t *testing.T) {
 	run(t, filepath.Join(home, "code/app"), "init", "-q")
 	takes := func(dir string, want bool) {
 		t.Helper()
-		if got, err := TakesHome(dir); got != want || err != nil {
-			t.Errorf("%s: %v %v", dir, got, err)
+		if got := TakesHome(dir); got != want {
+			t.Errorf("%s: %v", dir, got)
 		}
 	}
 	takes(home, true)
 	takes(filepath.Join(home, "code/app"), false)
-	put(t, home, ".gitignore", "*\n")
-	takes(home, false) // only what the person adds one by one
+	// Also a link to it, a folder that it is in, and a home folder that is a link.
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(home, link); err != nil {
+		t.Fatal(err)
+	}
+	takes(link, true)
+	takes(filepath.Dir(home), true)
+	t.Setenv("HOME", link)
+	takes(home, true)
+	takes(link, true)
+	takes(filepath.Join(home, "code/app"), false)
 }
 
 func TestRoot(t *testing.T) {
@@ -1140,18 +1149,59 @@ func TestStrayOfASubmodule(t *testing.T) {
 	}
 }
 
-// What is staged goes into the copies too, and "git add ." in the home folder stages
-// all of it. Then nothing there counts as new.
-func TestTakesHomeWhatIsStaged(t *testing.T) {
-	home, err := filepath.EvalSymlinks(t.TempDir())
+// A home folder is never copied, whatever git holds of it or ignores there.
+func TestTakesHomeWhateverGitHolds(t *testing.T) {
+	const commit = "-c user.name=t -c user.email=t@localhost commit -q --allow-empty -m start"
+	for name, c := range map[string]struct {
+		ignore string
+		git    []string
+	}{
+		"all staged":                   {git: []string{"add ."}},
+		"a commit, then all staged":    {git: []string{commit, "add ."}},
+		"everything committed":         {git: []string{"add .", commit}},
+		"all but one file ignored":     {ignore: "*\n", git: []string{commit}},
+		"nothing new, the key ignored": {ignore: ".ssh/\n", git: []string{"add .", commit}},
+	} {
+		home, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("HOME", home)
+		put(t, home, ".ssh/id", "a key")
+		put(t, home, ".gitignore", c.ignore)
+		run(t, home, "init", "-q")
+		for _, args := range c.git {
+			run(t, home, strings.Fields(args)...)
+		}
+		if !TakesHome(home) {
+			t.Errorf("%s: it is copied", name)
+		}
+	}
+}
+
+// The window asks before it makes a copy. Making one does not count on that,
+// also not for a copy from before whose folder is gone.
+func TestNoCopyOfTheHomeFolderIsMade(t *testing.T) {
+	root := project(t, ".ssh/id", "a key")
+	data := t.TempDir()
+	base := strings.TrimSpace(run(t, root, "rev-parse", "HEAD"))
+	old, err := Create(root, base, data, session, "a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", home)
-	put(t, home, ".ssh/id", "a key")
-	run(t, home, "init", "-q")
-	run(t, home, "add", ".")
-	if got, err := TakesHome(home); !got || err != nil {
-		t.Errorf("%v %v", got, err)
+	if err := os.RemoveAll(old.Path); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", root)
+	if err := old.Again(); err != ErrHome {
+		t.Errorf("again: %v", err)
+	}
+	if _, err := Create(root, base, data, session, "b"); err != ErrHome {
+		t.Errorf("a new one: %v", err)
+	}
+	for _, name := range []string{old.Path, filepath.Join(filepath.Dir(old.Path), "b")} {
+		if _, err := os.Lstat(name); err == nil {
+			t.Errorf("%s is there", name)
+		}
 	}
 }

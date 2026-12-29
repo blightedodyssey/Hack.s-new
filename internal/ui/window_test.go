@@ -2935,6 +2935,35 @@ func TestTheFirstCommitWaitsForTheOtherBox(t *testing.T) {
 	}
 }
 
+// When the first commit does not work, every tile waits, whatever git said. Also
+// the one whose conversation is in the folder itself.
+func TestAFailedFirstCommitStartsNobody(t *testing.T) {
+	for _, err := range []error{worktree.ErrNoRepo, worktree.ErrNewBranch, worktree.ErrNoCommit, errors.New("disk full")} {
+		b := window(t, 200, 50, 3)
+		for _, p := range b.panes {
+			p.sess, p.state, p.command = nil, waiting, "/nowhere/tool"
+		}
+		b.do(begunMsg{copiesMsg{panes: b.panes, stays: map[*pane]bool{b.panes[0]: true}, root: b.dir, err: worktree.ErrNoCommit}, err})
+		if b.dialog != nil {
+			t.Errorf("%v: there is a question", err)
+		}
+		for i, p := range b.panes {
+			if p.state != held || !strings.Contains(p.why, "the first commit did not work: "+err.Error()) {
+				t.Errorf("%v: agent %d is in state %d, %q", err, i, p.state, p.why)
+			}
+		}
+	}
+}
+
+// A file in a folder for passwords holds one, whatever its own name is.
+func TestPasswordFilesInFolders(t *testing.T) {
+	said := strings.Join(whatGoesIn([]worktree.File{{Path: "secrets/prod.yaml"}, {Path: "a/Credentials/gcp.json"}, {Path: "passwords/db.txt"}, {Path: "main.go"}}), "\n")
+	const want = "These names often hold passwords or keys: secrets/prod.yaml, a/Credentials/gcp.json, passwords/db.txt\n"
+	if !strings.Contains(said, want) {
+		t.Errorf("%s", said)
+	}
+}
+
 // Before the first commit the person sees what the copies would get, with the names
 // that often hold a password first. A yes only counts when all of it was shown.
 func TestTheFirstCommitShowsWhatGoesIn(t *testing.T) {
@@ -3030,6 +3059,10 @@ func TestNoCopiesOfTheHomeFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	const about = "git init in this folder makes it a project of its own"
+	link := filepath.Join(t.TempDir(), "link") // to the home folder, so it counts as that
+	if err := os.Symlink(home, link); err != nil {
+		t.Fatal(err)
+	}
 	for _, commit := range []bool{false, true} {
 		for _, args := range [][]string{{"init", "-q"}, {"-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "--allow-empty", "-m", "start"}}[:1+map[bool]int{true: 1}[commit]] {
 			cmd := exec.Command("git", args...)
@@ -3038,14 +3071,14 @@ func TestNoCopiesOfTheHomeFolder(t *testing.T) {
 				t.Fatalf("%v\n%s", err, out)
 			}
 		}
-		for _, dir := range []string{home, filepath.Join(home, "new")} {
+		for _, dir := range []string{home, link, filepath.Join(home, "new")} {
 			for _, p := range b.panes {
 				p.sess, p.state, p.command, p.tree, p.why = nil, waiting, "/nowhere/tool", nil, ""
 			}
 			b.dir = dir
 			b.run(b.planCopies(b.panes...))
 			why := b.panes[1].why
-			if b.dialog != nil || b.panes[1].state != held || !strings.Contains(why, "also your keys") || strings.Contains(why, about) != (dir != home) {
+			if b.dialog != nil || b.panes[1].state != held || !strings.Contains(why, "also your keys") || strings.Contains(why, about) != (dir == filepath.Join(home, "new")) {
 				t.Errorf("commit %v, %s: %q", commit, dir, why)
 			}
 		}

@@ -41,12 +41,12 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Means:* The project has commits, or had them, but not on the branch you are on. This can be a new branch without history, a project that was only fetched, or a lost last commit. Border-line makes no commit here.
 - *Do:* In a terminal, look with `git status` and `git log --all`. Switch to a branch with a commit, or make one, and press Enter in the tiles that wait.
 
-**`Your whole home folder is one git project, so there are no copies: each would have all of it, also your keys.`**\
+**`Your whole home folder is one git project, so there are no copies: each could have all of it, also your keys.`**\
 **`git init in this folder makes it a project of its own.`**\
 **`this git project is the whole home folder`**
 
-- *Means:* At some time `git init` was run in your home folder, so git takes all below it for one project. A copy would hold your keys and sign-ins.
-- *Do:* If this folder should be a project, run `git init` in it and start Border-line again. If the `.git` folder in your home folder is a mistake, look what is in it before you move it away. If you keep settings in it on purpose, let git ignore the rest with a `.gitignore`.
+- *Means:* At some time `git init` was run in your home folder, so git takes all below it for one project. A copy could hold your keys and sign-ins. No copy is made of it, also when you keep only a few settings in that git on purpose.
+- *Do:* If this folder should be a project, run `git init` in it and start Border-line again. If the `.git` folder in your home folder is a mistake, look what is in it before you move it away.
 
 **`git ignores this folder, so it can't be copied.`**\
 **`git ignores this folder`**

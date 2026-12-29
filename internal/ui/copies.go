@@ -159,8 +159,8 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 		if root != "" && root != dir && worktree.Ignored(root, dir) {
 			m.err = errIgnored // a commit would not help
 		} else if m.err == nil || errors.Is(m.err, worktree.ErrNoCommit) {
-			if all, err := worktree.TakesHome(root); all || err != nil {
-				m.err = cmp.Or(err, worktree.ErrHome)
+			if worktree.TakesHome(root) {
+				m.err = worktree.ErrHome
 			}
 		}
 		if errors.Is(m.err, worktree.ErrNoCommit) {
@@ -293,8 +293,8 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 		why = "This branch has no commit yet, so there are no copies."
 		later = " After its first commit, Enter gives this one its own copy."
 	case errors.Is(m.err, worktree.ErrHome):
-		why = "Your whole home folder is one git project, so there are no copies: each would have all of it, also your keys."
-		if a.dir != m.root {
+		why = "Your whole home folder is one git project, so there are no copies: each could have all of it, also your keys."
+		if !worktree.TakesHome(a.dir) { // git init in the home folder would not help
 			why += " git init in this folder makes it a project of its own."
 		}
 	case errors.Is(m.err, errIgnored):
@@ -394,8 +394,9 @@ func (a *App) offerCommit(m copiesMsg) tea.Cmd {
 	return nil
 }
 
-// secretName is how files are often called that hold a password or a key.
-var secretName = regexp.MustCompile(`(?i)(^|/)(\.env|\.netrc|\.npmrc|id_(rsa|ecdsa|ed25519))[^/]*$|\.(pem|key|p12|pfx)$|(secret|credential|password)[^/]*$`)
+// secretName is how files, or the folders they are in, are often called when
+// they hold a password or a key.
+var secretName = regexp.MustCompile(`(?i)(^|/)(\.env|\.netrc|\.npmrc|id_(rsa|ecdsa|ed25519))[^/]*$|\.(pem|key|p12|pfx)$|(secret|credential|password)`)
 
 // whatGoesIn says what the copies would get: the names to look at first, then
 // the folders and files at the top, the largest first.
@@ -485,7 +486,11 @@ func (a *App) onBegun(m begunMsg) tea.Cmd {
 	if m.err == nil {
 		return a.planCopies(m.copies.panes...)
 	}
-	m.copies.err = fmt.Errorf("the first commit did not work: %w", m.err)
+	// No agent starts by itself now, also not one whose conversation is in the
+	// folder. What git said must not read as a reason that lets one, so it is
+	// not wrapped.
+	m.copies.err = fmt.Errorf("the first commit did not work: %v", m.err)
+	m.copies.stays = nil
 	return a.onCopies(m.copies)
 }
 
@@ -623,8 +628,8 @@ func (a *App) onLoss(m lossMsg) {
 			return tea.Sequence(stop, a.errands.do(func() tea.Msg {
 				out := freshMsg{p: p, at: place{t, was}}
 				// A new copy, so the same holds as for the first ones.
-				if all, err := worktree.TakesHome(t.Root); all || err != nil {
-					out.err = cmp.Or(err, worktree.ErrHome)
+				if worktree.TakesHome(t.Root) {
+					out.err = worktree.ErrHome
 					return out
 				}
 				base, err := worktree.Start(t.Root)

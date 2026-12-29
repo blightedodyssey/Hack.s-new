@@ -89,35 +89,16 @@ func Root(dir string) (string, error) {
 	return root, ErrNoCommit
 }
 
-// TakesHome reports whether copies of a project would have all of the person's home
-// folder. Some people keep a few of their settings in git there, and let git ignore
-// the rest. That is no problem.
-func TakesHome(root string) (bool, error) {
+// TakesHome reports whether a project at dir has all of the person's home folder
+// in it. Such a one is never copied, also when somebody keeps only a few settings
+// in git there: one "git add ." puts keys and sign-ins into it.
+func TakesHome(dir string) bool {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return false, nil
+		return false
 	}
-	if real, err := filepath.EvalSymlinks(home); err == nil {
-		home = real
-	}
-	if rel, err := filepath.Rel(root, home); err != nil || !filepath.IsLocal(rel) {
-		return false, nil
-	}
-	r, err := open(root)
-	if err != nil {
-		return false, err
-	}
-	fresh, err := r.ask("ls-files", "--others", "--exclude-standard", "--directory", "-z", "--", home)
-	if fresh != "" || err != nil {
-		return fresh != "", err
-	}
-	// Before the first commit, "git add ." has made nothing of it safe.
-	head, err := r.resolve("HEAD^{commit}")
-	if head != "" || err != nil {
-		return false, err
-	}
-	staged, err := r.ask("ls-files", "-z", "--", home)
-	return staged != "", err
+	rel, err := filepath.Rel(real(dir), real(home))
+	return err == nil && filepath.IsLocal(rel)
 }
 
 // File is one that the copies of a project without a commit would get.
@@ -332,6 +313,9 @@ func copyName(p string) string {
 
 // Create makes a planned copy. When it fails, it leaves nothing behind.
 func (t Tree) Create() (Tree, error) {
+	if TakesHome(t.Root) {
+		return Tree{}, ErrHome
+	}
 	if both := t.Root + t.Path; !utf8.ValidString(both) || strings.Contains(both, "\n") {
 		return Tree{}, fmt.Errorf("the name of a folder in %q can't be saved, so there can't be a copy of it. Rename it to use copies", both)
 	}
@@ -479,6 +463,9 @@ func (t Tree) Known() error {
 // the agent committed or staged is in it. Until it is through, the copy counts as
 // one without a folder.
 func (t Tree) Again() error {
+	if TakesHome(t.Root) {
+		return ErrHome
+	}
 	r, err := open(t.Root)
 	if err != nil {
 		return err
