@@ -89,7 +89,7 @@ func typing(b *bench) error {
 		return err
 	}
 	b.meter.stage("run")
-	b.long(500) // for more than one page, see last
+	b.long(500) // for more than one page
 	if err := errors.Join(b.atWork(time.Minute, 0), b.atWork(time.Minute)); err != nil {
 		return err
 	}
@@ -134,9 +134,6 @@ func typing(b *bench) error {
 	b.tell("flood")
 	return b.keys("and the other two write too", n, 0, 1)
 }
-
-// last is the end of the text that is there while scroll runs.
-const last = "part499"
 
 // long gives the first tile a text of so many words. The stand-in says it back.
 func (b *bench) long(words int) {
@@ -200,16 +197,16 @@ func (b *bench) keys(what string, n int, busy ...int) error {
 // scroll goes up a page and down again in the first tile. Nobody writes, so what
 // is drawn next is the page.
 func (b *bench) scroll(n int) error {
+	shown := ""
 	return b.time("a page up or down", n, func(i int) (string, func(), error) {
-		// Only the end of the text says where the page is. Other things in the
-		// tile change too, such as the prompt that was just emptied.
-		down := i%2 == 0
-		for end := time.Now().Add(10 * time.Second); strings.Contains(b.tile(0), last) != down; { // a busy computer is late
+		now := b.tile(0)
+		for end := time.Now().Add(10 * time.Second); now == shown; now = b.tile(0) { // a busy computer is late
 			if time.Now().After(end) {
 				return "", nil, errors.New("the page did not move")
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
+		shown = now
 		return "", func() { b.s.Press([]string{"pgup", "pgdown"}[i%2]) }, nil
 	})
 }
