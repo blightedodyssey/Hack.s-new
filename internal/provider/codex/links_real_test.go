@@ -84,7 +84,19 @@ func TestRealRepositories(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for name, want := range map[string]string{"main": "of the main one", "copy": "of the main one", "main/sub": "of the part", "says1": "", "says2": "", "says3": ""} {
+	// This one bends the note that leads back with links.
+	for from, to := range map[string]string{"says4/a/b/m": "../../../main/.git/modules/sub", "says4/sub": "."} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, from)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(to, filepath.Join(root, from)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "says4", ".git"), []byte("gitdir: a/b/m\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"main": "of the main one", "copy": "of the main one", "main/sub": "of the part", "says1": "", "says2": "", "says3": "", "says4": ""} {
 		r := real(t, provider.Options{Dir: filepath.Join(root, name)})
 		faketest.Next[provider.Ready](t, r)
 		_, done := r.does(t, provider.Allow, shell("git log --format=%s; echo end", false))

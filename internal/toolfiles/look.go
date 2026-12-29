@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
 // File is a file that sets up a tool, or a script that such a file names.
@@ -158,7 +160,8 @@ func Repository(dir string) []string {
 			_, none := os.Stat(filepath.Join(git, "objects"))
 			return err == nil && none == nil
 		}
-		back := func(to string) bool { return to != "" && place(from(git, to)) == place(top) }
+		// git goes by where its folder really is, and not by the links on the way.
+		back := func(to string) bool { return to != "" && place(from(place(git), to)) == place(top) }
 		common, copied := filepath.Dir(filepath.Dir(git)), filepath.Base(filepath.Dir(git)) == "worktrees"
 		note, _ := os.ReadFile(filepath.Join(git, "gitdir"))
 		switch {
@@ -359,6 +362,9 @@ func (l *looker) file(name, at string, exec bool) {
 	for strings.HasPrefix(below, "../") {
 		up, below = up+"../", below[3:]
 	}
+	for _, p := range f.points {
+		l.leads(name, p)
+	}
 	f.change(l.short)
 	for _, s := range f.scripts(below) {
 		l.named = append(l.named, path.Join(up, s), s)
@@ -376,6 +382,33 @@ func (l *looker) file(name, at string, exec bool) {
 			break
 		}
 	}
+}
+
+// leads takes in a link that a setting names. The name can look harmless while
+// the link leads out of the project, and it can lead somewhere else later.
+func (l *looker) leads(name, to string) {
+	to = homes.ReplaceAllLiteralString(to, l.home+"/")
+	base := filepath.Dir(filepath.Join(l.dir, filepath.FromSlash(name)))
+	at, says := base+"/"+to, filepath.Join(resolved(base), to)
+	if filepath.IsAbs(to) {
+		at, says = to, filepath.Clean(to)
+	}
+	real := place(at) // not made shorter first, because a link can stand before a ".."
+	if real == "" || real == says || slices.ContainsFunc(l.tops, func(top string) bool {
+		in, err := filepath.Rel(top, real)
+		return err == nil && filepath.IsLocal(in)
+	}) {
+		return
+	}
+	as, err := filepath.Rel(l.dir, at)
+	if err != nil {
+		return
+	}
+	if as = filepath.ToSlash(as); l.kept[as+" leads"] {
+		return
+	}
+	l.kept[as+" leads"] = true
+	l.keep(File{Name: as, Hash: Hash([]byte("leads to " + real)), Says: []string{textsafe.RevealLine("leads to " + real + ", and " + name + " names it")}})
 }
 
 // resolved is a folder without links on the way to it.
