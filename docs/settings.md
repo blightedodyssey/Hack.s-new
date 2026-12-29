@@ -145,7 +145,7 @@ What you say yes to when you put an agent's work into your folder, or hand it to
 - What it can't look at, it tells you once in each window.
 - A file that comes while an agent works is only seen before your next message.
 - In a tool's own CLI, Border-line only looks before the tool starts.
-- A project's settings can change where Claude Code sends what you write and your sign-in, with variables such as `ANTHROPIC_BASE_URL` or `HTTPS_PROXY`, or with a hook of the type `http`. That comes first when Border-line asks about a project. Only say yes if you know the address, for example that of your company.
+- A project's settings can change where Claude Code sends what you write and your sign-in, with variables such as `ANTHROPIC_BASE_URL` or `HTTPS_PROXY`, or with a hook of the type `http` or `mcp_tool`. That comes first when Border-line asks about a project. A server with an address can also get variables of yours, and Border-line names them. Only say yes if you know the address, for example that of your company.
 - Folders below can have settings of their own, which Border-line does not look at. Claude Code takes them when you type `/cd` in its own CLI, and does not ask you about them.
 - To answer differently, press `Ctrl+]` `t`. The agents then start again and keep their conversations.
 - When the project's programs don't run, each tile says so at the bottom, if there is room.
