@@ -11,6 +11,8 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 **The window**
 
 - Claude Code, Codex and Antigravity in one terminal window: side by side, stacked, or one at a time, whatever fits.
+- Tiles open with their tools asleep and start each tool only when you first use it.
+- Each agent has its own color, and the header shows Aurora in the active agent's colors.
 - Two views for Claude Code and Codex: one drawn by Border-line, and the tool's own CLI. `Ctrl+]` `v` changes between them. Antigravity always runs in its own CLI.
 - OpenCode, Pi and Hermes in their own CLI: `Ctrl+]` `p` opens any of the six tools in a new tile or in place of one, also the same one twice. `Ctrl+]` `w` puts a tile aside or closes it for good.
 - One message to all agents with `Ctrl+]` `a`. A tool's own CLI doesn't get it. There it is copied for you to paste.
@@ -23,6 +25,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 - Claude Code and Codex ask before they change files, and before commands that do more than read, unless you turn on auto or have allowed something for good in the tool's own settings. [docs/settings.md](docs/settings.md#modes) says what each mode means.
 - OpenCode and Antigravity are told to ask too. For Antigravity nobody has tried yet whether it does. Pi never asks and Hermes only before some commands, and their tiles say so. A tool that can change files without asking needs your yes before it works directly in your folder.
 - You answer with a word and Enter, so no single key can approve anything. A yes only counts when all of the command or change has been on your screen.
+- Quitting asks first when an agent still has files not in your folder or when quitting would lose `Ctrl+]` `x` undo.
 - When you open a folder, Border-line shows which of its files make a tool run something, such as hooks and MCP servers. When they change where a tool sends what you write, or whose account it uses, that comes first. You can also say "Yes, but don't run its programs". It asks again when such a file changes.
 - Codex reads by itself only what work on projects needs. For the rest of your home folder, with your keys, sign-ins and documents, it has to ask, unless you open that folder as the project. [docs/settings.md](docs/settings.md#modes) has the list.
 - Settings in your terminal that would make a tool charge a company or API account are kept from the tools, unless you set `use_api_keys = true`.
@@ -68,3 +71,8 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 - In a window that is too small to show a tile, pressing Ctrl+C twice quits.
 - When a tool ends, its tile shows the last thing it printed.
 - Limits are read as Omarchy 4 writes them.
+- Long approval commands are shown once with `PgDn` when needed, with path and sandbox warnings in the heading and each edit beside its own options.
+- Colors and a tool's own CLI text stay readable in weak themes, and tiles put aside stay in sight.
+- Switching a tile to another tool keeps hand-overs, removal errors, and `Ctrl+]` `x` undo.
+- Quitting waits for a running undo, keeps its copy if it fails, and keeps the undo warning in small or low windows until all of the box has been on screen.
+- Stopping a tool no longer leaves behind a helper program that Linux was still loading.
