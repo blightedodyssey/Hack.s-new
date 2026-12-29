@@ -164,6 +164,8 @@ func (p *pane) status() (string, bool) {
 		return "needs you", true
 	case p.atWork():
 		return "working", false
+	case p.state == asleep:
+		return "asleep", false
 	case p.state == idle:
 		return "", false
 	case p.state == starting, p.state == waiting:
@@ -230,6 +232,12 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 
 // hello is the greeting, which only suits a tile that takes a prompt.
 func (p *pane) hello() string {
+	if p.state == asleep {
+		if p.cli {
+			return "Enter or click to start"
+		}
+		return "Type to start"
+	}
 	if p.usable() || p.state == idle {
 		return p.look.Greeting
 	}
@@ -245,7 +253,7 @@ func (p *pane) about() string {
 		return "Not installed"
 	case ended:
 		return "Stopped"
-	case held:
+	case held, asleep:
 		return "Not started yet"
 	case idle, waiting, starting:
 		return "One moment"
@@ -355,7 +363,7 @@ func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 	if card := a.card(p, r.W); len(card) > 0 {
 		below = append(below, card...)
 	}
-	if p.files > 0 && p.state == ready {
+	if p.files > 0 && (p.state == ready || p.state == asleep) {
 		l := a.toKeep(p, " not in your folder yet")
 		if l.Width() > r.W {
 			l = a.toKeep(p, " in its copy")
@@ -403,6 +411,11 @@ func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 func (a *App) card(p *pane, w int) []canvas.Line {
 	head, text, enter := "", p.why, ""
 	switch p.state {
+	case asleep:
+		head = "Type a message to start " + p.Name
+		if p.cli {
+			head = "Press Enter or click to start " + p.Name
+		}
 	case waiting:
 		head, text = "Making a copy of the project", "Each agent gets its own, so they can't overwrite each other."
 		if p.decides.open() {
@@ -478,7 +491,7 @@ func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 			short = canvas.Line{{Text: p.Asks, Style: st}}
 			own = append(own, canvas.Span{Text: " · ", Style: muted}, short[0])
 		}
-		if p.mode == provider.Auto && p.Start != nil {
+		if p.mode == provider.Auto && p.Start != nil && p.state != asleep {
 			// What the person changed in there since, nobody here knows.
 			short = canvas.Line{{Text: "started in auto", Style: auto}}
 			own = append(own, canvas.Span{Text: " · ", Style: auto}, short[0])
@@ -654,6 +667,8 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 	switch {
 	case a.all:
 		accent, label, hint = t.Accent, "All", a.reachHint()
+	case inTile && p.state == asleep:
+		accent, hint = t.Edge, "Enter or click to start."
 	case inTile && p.tile == nil:
 		accent, hint = t.Edge, p.enterDoes()
 	case inTile && p.state == ended:

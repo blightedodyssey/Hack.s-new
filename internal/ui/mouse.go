@@ -75,6 +75,11 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 		x, y := e.X-p.body.X, e.Y-p.body.Y
 		switch m := m.(type) {
 		case tea.MouseClickMsg:
+			if p.cli && (p.state == asleep || p.state == waiting) && m.Button == tea.MouseLeft {
+				a.setAll(false)
+				a.setFocus(a.focused, i)
+				return a.use(p)
+			}
 			if !focused {
 				// The click that chooses a tile does nothing else, so it can't
 				// press a button by accident.

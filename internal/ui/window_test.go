@@ -1797,7 +1797,7 @@ func TestSecretText(t *testing.T) {
 // goes out with the work. What ends in the background moves nobody.
 func TestHandOver(t *testing.T) {
 	b := window(t, 200, 50, 3)
-	b.panes[2].cli = true
+	b.ownCLI(2, "")
 	hand := func(from, to string) (done tea.Cmd) {
 		b.keys("ctrl+]")
 		b.write(from)
@@ -2467,6 +2467,7 @@ func TestNoCopies(t *testing.T) {
 		if c.err == worktree.ErrNoCommit {
 			b.keys("esc") // the question about it
 		}
+		b.wakeTiles()
 		if got := b.panes[0].state == missing; got != c.starts { // it tried to start
 			t.Errorf("%v: the first agent is in state %d", c.err, b.panes[0].state)
 		}
