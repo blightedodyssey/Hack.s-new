@@ -1018,6 +1018,49 @@ func TestNewSkillsOfOthers(t *testing.T) {
 	said()
 }
 
+// Codex also takes skills from folders further down. This is what 0.175 and 0.180
+// list when they are asked.
+func TestNewSkillsFurtherDown(t *testing.T) {
+	h := home(t)
+	pool := filepath.Join(h, ".agents/skills")
+	names := func() (all []string) {
+		for _, e := range others(t) {
+			if e.New {
+				all = append(all, e.Name)
+			}
+		}
+		return all
+	}
+	if names() != nil {
+		t.Fatal("something is there")
+	}
+	far := filepath.Join(h, "far")
+	for _, at := range []string{"talking/deep", "top", "top/inner", "a/b/c/d/e/f", "a/b/c/d/e/f/g", ".hidden/x", "a/.git/x"} {
+		put(t, filepath.Join(pool, at, "SKILL.md"), good)
+	}
+	put(t, filepath.Join(far, "x/SKILL.md"), good)
+	if err := errors.Join(os.Symlink(far, filepath.Join(pool, "link")), os.Symlink(pool, filepath.Join(far, "round"))); err != nil {
+		t.Fatal(err)
+	}
+	got := names()
+	for _, want := range []string{"talking/deep", "top", "top/inner", "a/b/c/d/e/f", "link/x"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("%s is not named", want)
+		}
+	}
+	for _, not := range []string{"a/b/c/d/e/f/g", ".hidden/x", "a/.git/x"} {
+		if slices.Contains(got, not) {
+			t.Errorf("%s is named", not)
+		}
+	}
+	// One of ours is compared as a whole.
+	add(t, folder(t, map[string]string{"SKILL.md": good}))
+	put(t, filepath.Join(pool, "say-hello/more/SKILL.md"), good)
+	if slices.Contains(names(), "say-hello/more") {
+		t.Error("a part of a shared one counts as new")
+	}
+}
+
 // What Claude Code had before the first time is the one to go back to.
 func TestWhereClaudesOwnWent(t *testing.T) {
 	h := home(t)

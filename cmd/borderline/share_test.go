@@ -1009,7 +1009,7 @@ func TestWhatClaudeHadBefore(t *testing.T) {
 		t.Fatal(out, err)
 	}
 	at := skills.Before("greet")
-	if out, err := tell(t, "", "skills", "remove", "greet"); err != nil || at == "" || !strings.Contains(out, "The one that Claude Code had before is in "+config.Short(at)+"\n") {
+	if out, err := tell(t, "", "skills", "remove", "greet"); err != nil || at == "" || !strings.Contains(out, "What Claude Code had under this name before is in "+config.Short(at)+"\n") {
 		t.Errorf("%q: %s %v", at, out, err)
 	}
 }

@@ -71,13 +71,13 @@ func skill(args []string, stdin io.Reader, out io.Writer) error {
 		if old != "" {
 			say(out, "What was there is now in %s\n", config.Short(old))
 		}
+		if before != "" { // also when a link could not go, because the next time nothing knows it
+			say(out, "What Claude Code had under this name before is in %s\n", config.Short(before))
+		}
 		if err != nil {
 			return err
 		}
 		say(out, "%s is not shared any more.\n", args[1])
-		if before != "" {
-			say(out, "The one that Claude Code had before is in %s\n", config.Short(before))
-		}
 		if own := skills.Own(args[1]); own != "" {
 			say(out, "Claude Code still has one with this name, which %s did not put there: %s\n", brand.Title, config.Short(own))
 		}
@@ -103,7 +103,8 @@ func listSkills(out io.Writer) error {
 		sum += e.Tokens
 		var who []string
 		for _, ag := range agents.All {
-			if ag.Key == "claude" && e.Claude || ag.Key != "claude" && !e.Gone {
+			deeper := strings.Contains(e.Name, "/") // only Codex is known to look there
+			if ag.Key == "claude" && e.Claude || ag.Key != "claude" && !e.Gone && (!deeper || ag.Key == "codex") {
 				who = append(who, ag.Name)
 			}
 		}

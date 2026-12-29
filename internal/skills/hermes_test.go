@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -337,5 +338,110 @@ func TestHermesHomeCantBeWritten(t *testing.T) {
 	}
 	if l, err := List(); err != nil || len(l) != 0 {
 		t.Errorf("%+v %v", l, err)
+	}
+}
+
+// Claude Code's own can be a link to the one of Hermes. When both are moved
+// away, a link says nothing any more about what it had.
+func TestClaudesOwnIsALinkToHermes(t *testing.T) {
+	r := rename
+	t.Cleanup(func() { rename = r })
+	const mine, newer = good + "Mine.\n", good + "Newer.\n"
+	for _, place := range []string{"say-hello", "talking/say-hello"} {
+		for _, late := range []bool{false, true} { // Hermes was somewhere else at first
+			for _, far := range []bool{false, true} { // on another disk
+				at, claude := filepath.Join(hermes(t), place), filepath.Join(ClaudeDir(), "say-hello")
+				put(t, filepath.Join(at, "SKILL.md"), mine)
+				if err := errors.Join(os.MkdirAll(ClaudeDir(), 0o755), os.Symlink(at, claude)); err != nil {
+					t.Fatal(err)
+				}
+				rename = func(from, to string) error {
+					if far && from == at {
+						return syscall.EXDEV
+					}
+					return r(from, to)
+				}
+				if late {
+					t.Setenv("HERMES_HOME", t.TempDir())
+				}
+				add(t, claude)
+				if late {
+					t.Setenv("HERMES_HOME", "")
+					add(t, at)
+				}
+				add(t, folder(t, map[string]string{"SKILL.md": newer}))
+				before := Before("say-hello")
+				if text(t, filepath.Join(claude, "SKILL.md")) != newer || text(t, filepath.Join(before, "SKILL.md")) != mine {
+					t.Errorf("%s, late %v, far %v: not in %s", place, late, far, before)
+				}
+				if _, err := Remove("say-hello"); err != nil || text(t, filepath.Join(before, "SKILL.md")) != mine {
+					t.Errorf("%s, late %v, far %v: gone with the shared one: %v", place, late, far, err)
+				}
+			}
+		}
+	}
+}
+
+// Each has one of its own in place of the link. Only Claude Code's counts.
+func TestWhatClaudeHadIsNotWhatHermesHad(t *testing.T) {
+	dir := hermes(t)
+	claude, its := filepath.Join(ClaudeDir(), "say-hello"), filepath.Join(dir, "say-hello")
+	had := func() string { return text(t, filepath.Join(Before("say-hello"), "SKILL.md")) }
+	both := func(gone ...string) {
+		t.Helper()
+		for _, at := range append(gone, claude, its) {
+			if err := os.RemoveAll(at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		put(t, filepath.Join(claude, "SKILL.md"), good+"Claude Code's.\n")
+		put(t, filepath.Join(its, "SKILL.md"), good+"Hermes's.\n")
+	}
+	put(t, filepath.Join(claude, "SKILL.md"), good+"First.\n")
+	add(t, claude)
+	both()
+	if l := others(t); len(l) != 1 || !l[0].Swapped || !l[0].HermesSwapped || l[0].New {
+		t.Errorf("%+v", l)
+	}
+	from := filepath.Join(Pool(), "say-hello")
+	if _, old := add(t, from); len(old) != 2 || had() != good+"First.\n" || len(others(t)) != 0 {
+		t.Errorf("%v, and it had %q", old, had())
+	}
+	// Without that first one it is the next, also when Hermes can't be served.
+	both(Before("say-hello"))
+	r := rename
+	t.Cleanup(func() { rename = r })
+	rename = func(from, to string) error {
+		if from == its {
+			return os.ErrPermission
+		}
+		return r(from, to)
+	}
+	s, err := Read(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Prepare(s, from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old, err := p.Apply(); !errors.Is(err, os.ErrPermission) || len(old) != 1 || had() != good+"Claude Code's.\n" {
+		t.Errorf("%v %v, and it had %q", old, err, had())
+	}
+	if l := others(t); len(l) != 1 || l[0].Swapped || !l[0].HermesSwapped {
+		t.Errorf("%+v", l)
+	}
+}
+
+// A link that stays is told once, also when it is in the list of links too.
+func TestALinkThatStaysIsToldOnce(t *testing.T) {
+	hermes(t)
+	add(t, folder(t, map[string]string{"SKILL.md": good}))
+	r := removeLink
+	t.Cleanup(func() { removeLink = r })
+	n := 0
+	removeLink = func(string) error { n++; return os.ErrPermission }
+	if _, err := Remove("say-hello"); !errors.Is(err, os.ErrPermission) || n != 2 {
+		t.Errorf("%d times: %v", n, err)
 	}
 }

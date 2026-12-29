@@ -415,9 +415,15 @@ func (p *Plan) apply() (old []string, err error) {
 		}
 	}
 	if p.Hermes && seenIn(HermesDir(), p.Name) != linked { // it can be Claude Code's folder too
+		its := same(r.Own, p.HermesMoves) // Claude Code had a link to that one
 		to, err := p.link(HermesDir(), p.HermesMoves)
 		if to != "" {
 			old = append(old, to)
+			if its && !same(r.Own, to) { // the link leads nowhere now, or to the shared one
+				r.Own = to
+				m[p.Name] = r
+				failed = errors.Join(failed, m.save())
+			}
 		}
 		if err != nil {
 			failed = errors.Join(failed, fmt.Errorf("Hermes does not have %s: %w", p.Name, err))
@@ -676,7 +682,7 @@ func remove(name string) (old string, err error) {
 	var links []string
 	for _, dir := range append([]string{ClaudeDir(), HermesDir()}, r.Hermes...) {
 		link := filepath.Join(dir, name)
-		if _, err := os.Readlink(link); dir != "" && err == nil && !same(dir, Pool()) && seenIn(dir, name) != own {
+		if _, err := os.Readlink(link); dir != "" && err == nil && !same(dir, Pool()) && seenIn(dir, name) != own && !slices.Contains(links, link) {
 			links = append(links, link)
 		}
 	}
@@ -732,18 +738,25 @@ func list(onDisk func(dir string, known ...string) string) ([]Entry, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	var out []Entry
+	var names []string
 	for _, d := range dirs {
 		if strings.HasPrefix(d.Name(), unfinished) {
 			continue
 		}
-		at := filepath.Join(Pool(), d.Name())
-		r, ours := m[d.Name()]
+		names = append(names, d.Name())
+		if _, ours := m[d.Name()]; !ours {
+			names = append(names, further(d.Name())...)
+		}
+	}
+	var out []Entry
+	for _, name := range names {
+		at := filepath.Join(Pool(), name)
+		r, ours := m[name]
 		text, err := peek(filepath.Join(at, "SKILL.md"))
 		if err != nil && !ours {
 			continue // not a skill
 		}
-		e := Entry{Name: d.Name(), Ours: ours, Claude: seen(d.Name()) != nothing, Hermes: hermesHas(d.Name())}
+		e := Entry{Name: name, Ours: ours, Claude: seen(name) != nothing, Hermes: hermesHas(name)}
 		if s, err := read(os.DirFS(at)); err == nil {
 			e.Description = s.Description
 		}
@@ -763,6 +776,29 @@ func list(onDisk func(dir string, known ...string) string) ([]Entry, error) {
 	}
 	slices.SortFunc(out, func(a, b Entry) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil
+}
+
+// further lists the folders below one of the set. Codex takes skills from them
+// too: six folders down and through links, but not from hidden ones, and from no
+// more than 2000. A skill that Border-line added is compared as a whole.
+func further(name string) (all []string) {
+	if strings.HasPrefix(name, ".") {
+		return nil
+	}
+	all = []string{name}
+	for i := 0; i < len(all) && len(all) < 2000; i++ {
+		if strings.Count(all[i], "/") == 5 {
+			continue
+		}
+		dirs, _ := os.ReadDir(filepath.Join(Pool(), all[i]))
+		for _, d := range dirs {
+			sub := all[i] + "/" + d.Name()
+			if fi, err := os.Stat(filepath.Join(Pool(), sub)); err == nil && fi.IsDir() && !strings.HasPrefix(d.Name(), ".") {
+				all = append(all, sub)
+			}
+		}
+	}
+	return all[1:]
 }
 
 // peek reads a text that anyone could have put there. A pipe would let it wait
