@@ -179,8 +179,8 @@ func TestInPlaceOf(t *testing.T) {
 	b.shows("Codex 2 is still working. That stops. Codex 2 is put aside")
 	b.pick("In this tile, instead of Codex 2")
 	b.tiles("Claude Code, Codex | Codex 2")
-	if !strings.HasSuffix(sess.told(), "close") || old.sess != nil || len(old.queue) != 0 || b.edit.String() != "later" {
-		t.Errorf("%q %v %q", sess.told(), old.queue, b.edit.String())
+	if !strings.HasSuffix(sess.told(), "close") || old.sess != nil || len(old.queue) != 0 || !b.edit.Empty() || !slices.Equal(old.unsent, []string{"later"}) {
+		t.Errorf("%q %v %q, and %q in the prompt of another", sess.told(), old.queue, old.unsent, b.edit.String())
 	}
 	if s := b.snapshot(); len(s.Tiles) != 3 || !s.Tiles[2].Aside || s.Tiles[2].Number != 2 || s.Tiles[0].Aside {
 		t.Errorf("%+v", s.Tiles)
@@ -196,7 +196,11 @@ func TestInPlaceOf(t *testing.T) {
 	if old.tree.Path != was || old.state != ready || old.sess == nil {
 		t.Errorf("%+v %v", old.tree, old.state)
 	}
-	b.shows("› hello")
+	b.shows("› hello", "The waiting message was not sent. Press Up")
+	b.keys("up")
+	if b.edit.String() != "later" {
+		t.Errorf("Up brings %q", b.edit.String())
+	}
 }
 
 // What closing a tile for good deletes is said before, and is all that is
@@ -285,6 +289,29 @@ func TestClosingKeepsWhatWasNotSent(t *testing.T) {
 	b.giveBack(p, "on its way", false)
 	if s := b.snapshot(); !slices.Equal(s.Tiles[0].Waiting, []string{"typed and never sent", "on its way"}) {
 		t.Errorf("%q", s.Tiles[0].Waiting)
+	}
+}
+
+// Nor does it get to another agent: the prompt is the one of the next tile then.
+func TestAWaitingMessageStaysWithItsTile(t *testing.T) {
+	for _, how := range []string{"Put it aside", "Close it for good"} {
+		b := copies(t, 200, 50, 2).installed()
+		b.write("one")
+		b.keys("enter")
+		b.write("only for claude")
+		b.keys("enter", "ctrl+]", "w")
+		b.pick(how)
+		if b.pane().Key != "codex" || !b.edit.Empty() {
+			t.Errorf("%s: %q is in the prompt of %s", how, b.edit.String(), b.pane().Name)
+		}
+		b.keys("enter")
+		if s := b.pane().sess.(*puppet).told(); s != "" {
+			t.Errorf("%s: %s got %q", how, b.pane().Name, s)
+		}
+		b.keys("up")
+		if b.edit.String() != "only for claude" {
+			t.Errorf("%s: Up brings %q", how, b.edit.String())
+		}
 	}
 }
 
@@ -448,19 +475,26 @@ func TestFilesOfATileThatIsAside(t *testing.T) {
 	}
 }
 
-// With no copies, a second tool waits for a yes to work in the same folder, and
-// never opens the conversation of the other tile.
-func TestAnotherToolInTheSameFolder(t *testing.T) {
+// noProject is a window with one tile in a folder that is no git project. git
+// itself is there.
+func noProject(t *testing.T) *bench {
+	t.Helper()
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
 	}
 	b := window(t, 200, 50, 1)
 	b.opt.Agents = append(b.opt.Agents, agents.All[1])
-	b.installed()
 	if err := os.Symlink(git, filepath.Join(os.Getenv("PATH"), "git")); err != nil {
 		t.Fatal(err)
 	}
+	return b.installed()
+}
+
+// With no copies, a second tool waits for a yes to work in the same folder, and
+// never opens the conversation of the other tile.
+func TestAnotherToolInTheSameFolder(t *testing.T) {
+	b := noProject(t)
 	b.openTool("Claude Code", "In a new tile")
 	second := b.panes[1]
 	if second.state != held || second.sess != nil {
@@ -491,6 +525,27 @@ func TestAnotherToolInTheSameFolder(t *testing.T) {
 	b.agree()
 	if third.sess == nil || third.dir != b.dir {
 		t.Errorf("it is %v in %s", third.state, third.dir)
+	}
+}
+
+// One that waits for a yes to the folder can come back in place of the one that
+// works there. Then it is the only one, and the box says where it works.
+func TestInPlaceOfTheOneInTheFolder(t *testing.T) {
+	b := noProject(t)
+	b.openTool("Codex", "In a new tile")
+	p := b.pane()
+	if p.state != held {
+		t.Fatalf("it is %v", p.state)
+	}
+	p.unsent = []string{"for later"}
+	b.keys("ctrl+]", "w")
+	b.pick("Put it aside")
+	b.keys("ctrl+]", "p")
+	b.pick("Codex, as you left it")
+	b.shows("Codex then works directly in your folder.")
+	b.pick("In this tile")
+	if p.sess == nil || !p.saved().Direct {
+		t.Errorf("it is %v, %+v", p.state, p.saved())
 	}
 }
 
@@ -550,6 +605,105 @@ func TestGoingOnInTheFolderItself(t *testing.T) {
 	c = again(func(s *session.Session) { s.Tiles[0].Dropped = []string{"The copy is not used."} })
 	if p := c.panes[0]; p.tree == nil || p.dir == b.dir {
 		t.Errorf("it works in %s", p.dir)
+	}
+}
+
+// One tile that was opened again works in the person's folder only when it did
+// before, or the person said so. Everything else gets a copy.
+func TestWhereATileGoesOn(t *testing.T) {
+	b := copies(t, 200, 50, 1).installed()
+	open := func(x session.Tile, git bool) *pane {
+		t.Helper()
+		s := session.New(b.dir)
+		x.Provider, x.View = "claude", "built-in"
+		s.Tiles = []session.Tile{x}
+		a, err := New(Options{Dir: b.dir, Agents: b.opt.Agents, Config: b.cfg, Theme: b.theme, Session: s})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &bench{T: t, App: a, time: b.time}
+		a.clock, a.after = func() time.Time { return c.time }, b.after
+		c.do(tea.WindowSizeMsg{Width: 200, Height: 50})
+		bin := filepath.Join(os.Getenv("PATH"), "git")
+		if !git {
+			if err := os.Rename(bin, bin+".away"); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = os.Rename(bin+".away", bin) }()
+		}
+		c.run(a.begin())
+		t.Cleanup(func() { _ = a.saver.wait() })
+		return c.pane()
+	}
+	for name, c := range map[string]struct {
+		tile session.Tile
+		copy bool
+	}{
+		"closed before it had a copy": {session.Tile{Waiting: []string{"later"}}, true},
+		"with a copy that is lost":    {session.Tile{Used: true, Dropped: []string{"The copy is not used."}}, true},
+		"with a yes":                  {session.Tile{Direct: true}, false},
+		"with a conversation there":   {session.Tile{ID: "claude-id"}, false},
+	} {
+		if p := open(c.tile, true); p.sess == nil || (p.tree != nil) != c.copy || (p.dir != b.dir) != c.copy {
+			t.Errorf("%s: it works in %s, with the copy %+v", name, p.dir, p.tree)
+		}
+		if p := open(c.tile, false); (p.sess != nil) == c.copy || (p.state == held) != c.copy {
+			t.Errorf("%s, and no git: it is %v in %s", name, p.state, p.dir)
+		}
+	}
+
+	// The yes goes into the session.
+	p := open(session.Tile{}, false)
+	if p.state != held || p.saved().Direct {
+		t.Fatalf("%v %+v", p.state, p.saved())
+	}
+}
+
+// One whose copy is lost does not get into the folder in place of another either.
+func TestALostCopyInPlaceOf(t *testing.T) {
+	b := noProject(t)
+	b.write("hello")
+	b.keys("enter")
+	p := b.newPane(b.opt.Agents[0], 0)
+	p.lost, p.unsent, p.state = true, []string{"for later"}, ended
+	b.aside = append(b.aside, p)
+	b.openTool("Claude Code 2, as you left it", "In this tile, instead of Claude Code")
+	if p.state != held || p.sess != nil {
+		t.Errorf("it is %v in %s", p.state, p.dir)
+	}
+}
+
+// The yes in the box counts for the next window too, and one that was never given
+// does not.
+func TestTheYesToTheFolderIsKept(t *testing.T) {
+	b := noProject(t)
+	b.panes[0].lost = true // so that there is a question
+	b.panes[0].sess, b.panes[0].id, b.panes[0].Start = nil, "", b.opt.Agents[0].Start
+	b.run(b.planCopies(b.panes[0]))
+	p := b.pane()
+	if p.state != held || p.saved().Direct {
+		t.Fatalf("%v %+v", p.state, p.saved())
+	}
+	b.keys("enter")
+	b.agree()
+	if p.sess == nil || !p.saved().Direct {
+		t.Errorf("%v %+v", p.state, p.saved())
+	}
+}
+
+// When the others have copies, none is started in the folder because git is gone:
+// the box has promised a copy.
+func TestAPromisedCopy(t *testing.T) {
+	b := copies(t, 200, 50, 2).installed()
+	b.keys("ctrl+]", "p")
+	b.pick("Codex")
+	b.shows("With its own copy of your folder as it is now")
+	if err := os.RemoveAll(filepath.Join(b.dir, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	b.pick("In a new tile")
+	if p := b.pane(); p.state != held || p.sess != nil || !strings.Contains(p.why, "Other agents here have copies. Now it would work directly") {
+		t.Errorf("%s is %v: %s", p.Name, p.state, p.why)
 	}
 }
 

@@ -42,8 +42,10 @@
       "provider": "codex",
       "view": "cli",
       "number": 2,
-      "aside": true
+      "aside": true,
+      "direct": true
     }
   ],
-  "closed": {"claude": 3}
+  "closed": {"claude": 3},
+  "left": {"codex": [1, 3]}
 }

@@ -60,6 +60,7 @@ type pane struct {
 	tree    *worktree.Tree // the copy it works in, or nil when it works in the person's folder
 	old     *worktree.Tree // a copy the session remembers but that can't be used now
 	lost    bool           // the session has a copy or a conversation of it that can't be read
+	direct  bool           // the person wants it to work in their folder itself
 
 	files                int  // in the copy that are not in the person's folder yet
 	counting, countAgain bool // see count
@@ -200,10 +201,13 @@ func (a *App) startNow(p *pane) tea.Cmd {
 	if p.cli {
 		return a.startCLI(p, shared)
 	}
+	if p.latest && p.id == "" && !a.alone(p) {
+		a.newTalk(p, whichOne)
+	}
 	p.loading()
 	p.wasReady = false
 	o := provider.Options{
-		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "" && a.alone(p),
+		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
 		Servers: shared, Limited: a.trust.Limited,
 	}
 	gen, begin, c := p.gen, p.Start, &coming{}
@@ -274,7 +278,7 @@ func (a *App) startCLI(p *pane, shared []mcp.Server) tea.Cmd {
 	switch {
 	case !p.used || p.NewID != nil && p.id != "":
 	case !a.alone(p) && p.id == "":
-		a.newTalk(p, "Another tile with "+p.Agent.Command+" also has a conversation in this folder, and nobody can tell which one was whose. So this is a new one. The earlier ones stay in its own history.")
+		a.newTalk(p, whichOne)
 	case p.Last != nil && a.alone(p):
 		return a.lookUp(p)
 	}

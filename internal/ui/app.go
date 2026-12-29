@@ -59,9 +59,10 @@ type App struct {
 	heard   []string
 	changed *again // the open question about files that set up the tools
 	panes   []*pane
-	aside   []*pane        // tiles that the person has put aside, which run nothing
-	closed  map[string]int // see session.Session
-	share   []float64      // of the space, for each tile
+	aside   []*pane          // tiles that the person has put aside, which run nothing
+	closed  map[string]int   // see session.Session
+	left    map[string][]int // the same
+	share   []float64        // of the space, for each tile
 	focus   int
 	zoom    bool
 	all     bool // the prompt goes to every agent
@@ -167,7 +168,7 @@ func New(o Options) (*App, error) {
 
 // restore puts back what a saved session had.
 func (a *App) restore() {
-	a.closed = maps.Clone(a.sess.Closed)
+	a.closed, a.left = maps.Clone(a.sess.Closed), maps.Clone(a.sess.Left)
 	for _, t := range a.sess.Tiles {
 		ag, ok := a.knows(t.Provider)
 		if !ok {
@@ -184,6 +185,7 @@ func (a *App) restore() {
 			a.insert(p, len(a.panes), 1)
 		}
 		p.id, p.used, p.latest = t.ID, t.Used, t.Used && t.ID == ""
+		p.direct = t.Direct
 		p.cli = p.Start == nil || t.View == "cli"
 		a.dropped(p.Name, t)
 		if t.Model != "" {
@@ -263,7 +265,11 @@ func (a *App) begin() tea.Cmd {
 		})
 		return nil
 	}
-	copies := a.cfg.Worktrees && (len(a.panes) > 1 || a.sess == nil && !a.opt.Direct)
+	one := a.panes[0]
+	if a.sess == nil && len(a.panes) == 1 {
+		one.direct = a.opt.Direct
+	}
+	copies := a.cfg.Worktrees && (len(a.panes) > 1 || !one.direct && !one.belongsHere())
 	if a.sess == nil {
 		a.sess = session.New(a.dir)
 		var err error

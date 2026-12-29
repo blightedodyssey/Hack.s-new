@@ -239,6 +239,16 @@ func (a *App) mayStart(p *pane) bool {
 	return false
 }
 
+// nothingNew reports whether a tool can run in its folder without a question, as
+// mayStart does, but only looks.
+func (a *App) nothingNew(p *pane) bool {
+	if a.trust.Limited {
+		return !slices.ContainsFunc(p.Unlimited, func(name string) bool { return toolfiles.Has(p.dir, name) })
+	}
+	list, err := a.newFiles(p.dir)()
+	return len(list) == 0 && err == nil
+}
+
 // again is an open question about files that have changed, for all agents that
 // wait for the answer.
 type again struct {

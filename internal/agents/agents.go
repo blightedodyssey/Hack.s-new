@@ -249,7 +249,7 @@ func Env(keepKeys bool) (env, removed []string) {
 
 // looksLikeKey finds the variables that can hold a key or choose an account.
 // The tools with AnyKey know the names of hundreds, and new ones all the time.
-var looksLikeKey = regexp.MustCompile(`(?:^|_)(?:API_?KEY|KEY|KEY_ID|TOKEN|PAT|SECRET|CREDENTIALS|BEARER_TOKEN_BEDROCK)(?:_JSON|_\d+)?$|^AWS_(?:PROFILE|ROLE_ARN|WEB_IDENTITY_TOKEN_FILE|CONTAINER_CREDENTIALS_(?:FULL|RELATIVE)_URI)$|^(?:GOOGLE_CLOUD|GCP|GCLOUD)_PROJECT$|^GOOGLE_VERTEX_|^OPENCODE_AUTH_CONTENT$`)
+var looksLikeKey = regexp.MustCompile(`(?:^|_)(?:API_?KEYS?|KEY|KEY_ID|TOKEN|PAT|SECRET|CREDENTIALS(?:_FILE)?|BEARER_TOKEN_BEDROCK)(?:_JSON|_\d+)?$|^AWS_(?:(?:DEFAULT_)?PROFILE|CONFIG_FILE|ROLE_ARN|WEB_IDENTITY_TOKEN_FILE|CONTAINER_CREDENTIALS_(?:FULL|RELATIVE)_URI)$|^(?:GOOGLE_CLOUD|GCP|GCLOUD|VERTEXAI|CLOUDSDK_CORE)_PROJECT$|^(?:GOOGLE|ANTHROPIC)_VERTEX_|^OPENCODE_AUTH_CONTENT$`)
 
 // noKeys look like one, but every shell or desktop has them.
 var noKeys = []string{"STARSHIP_SESSION_KEY", "XDG_ACTIVATION_TOKEN"}

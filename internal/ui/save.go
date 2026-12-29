@@ -132,7 +132,7 @@ func (a *App) snapshot() *session.Session {
 		x.Tiles = append(x.Tiles, t)
 	}
 	x.Tiles = append(x.Tiles, a.others...)
-	x.Closed = maps.Clone(a.closed)
+	x.Closed, x.Left = maps.Clone(a.closed), maps.Clone(a.left)
 	x.Draft = ""
 	if !a.edit.secret {
 		x.Draft = a.edit.String()
@@ -159,6 +159,8 @@ func (p *pane) saved() session.Tile {
 	if at := cmp.Or(p.tree, p.old); at != nil {
 		tr := *at
 		t.Tree = &tr
+	} else {
+		t.Direct = p.direct
 	}
 	for _, e := range p.log {
 		t.Log = append(t.Log, e.Entry)
