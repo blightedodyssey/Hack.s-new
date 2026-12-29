@@ -105,12 +105,20 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 - Ctrl+C empties the prompt. When it is empty, it stops the agent, or quits when you press it twice. In a tool's own CLI it goes to the tool.
 - `context 62% · 5h 6% · 7d 5%` at the bottom of a tile means that the conversation is 62% full, and that you have used 6% of your plan's limit for 5 hours, and 5% of the one for 7 days.
 
+## More about it
+
+- [CHANGELOG.md](CHANGELOG.md): what is new
+- [docs/privacy.md](docs/privacy.md): what is stored, what is sent and how to delete it
+- [SECURITY.md](SECURITY.md): how to report a security fault in private
+
 ## For developers
 
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to take part
 - [docs/architecture.md](docs/architecture.md): the parts and the rules between them
 - [docs/adding-an-agent.md](docs/adding-an-agent.md): how to add a fourth one
 - [docs/settings.md](docs/settings.md): settings and keys
 - [docs/sharing.md](docs/sharing.md): shared skills and MCP servers
+- [docs/releasing.md](docs/releasing.md): versions, the format of saved sessions, and how to make a release
 - [docs/after-tool-updates.md](docs/after-tool-updates.md): what to look at when Claude Code, Codex or Antigravity is new
 
 ```
