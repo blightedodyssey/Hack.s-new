@@ -83,10 +83,8 @@ func Look(dir string) ([]File, error) {
 	}
 	// They come last: a script can also lie next to the settings, where nothing
 	// else shows that it is started.
-	for i := 0; i < len(l.named); i++ { // a plugin can name more of them
-		if dir, ok := strings.CutSuffix(l.named[i], AllIn); ok {
-			l.plugin(path.Clean(dir))
-		}
+	if l.list {
+		l.plugins()
 	}
 	for _, s := range l.named {
 		l.script(s)
@@ -252,11 +250,16 @@ type looker struct {
 	seen   map[string]bool
 	kept   map[string]bool // the names in files
 	named  []string        // what these files name
+	list   bool            // there is a list of plugins
+	listed []listed        // what such lists name
 	files  []File
 	unread Unread
 	steps  int // the names that were looked at
 	full   bool
 }
+
+// listed is a folder that a list of plugins names, as it stands there.
+type listed struct{ list, name string }
 
 // some takes in what counts of a .claude folder that is not in the project's own
 // folder.
@@ -311,28 +314,90 @@ func (l *looker) add(name string) {
 	}
 }
 
-// plugin takes in a folder that a setting names as a plugin, or as one that holds
-// them. That can be the project itself, and then not all of it counts.
-func (l *looker) plugin(dir string) {
-	if strings.Trim(dir, "./") != "" {
-		l.add(dir)
-		return
+// plugins takes in what the plugins of a project start: each such file in it.
+func (l *looker) plugins() {
+	all := l.tops[0]
+	if in(all, l.home) { // the home folder is a repository
+		all = l.dir
 	}
-	at := filepath.Join(l.dir, filepath.FromSlash(dir))
-	in, err := os.ReadDir(at)
-	l.missing(err)
-	all := []string{dir}
-	for _, e := range in {
-		// One of them can be the folder itself that is looked at.
-		if name, err := filepath.Rel(l.dir, filepath.Join(at, e.Name())); err == nil && e.IsDir() {
-			all = append(all, filepath.ToSlash(name))
+	// What was installed or copied there is a lot, and only counts if it is named.
+	left := func(at string) bool {
+		for _, name := range []string{"node_modules", ".git", ".claude/worktrees"} {
+			if strings.Contains(at+"/", "/"+name+"/") && !slices.ContainsFunc(l.listed, func(f listed) bool { return strings.Contains("/"+f.name+"/", "/"+path.Base(name)+"/") }) {
+				return true
+			}
+		}
+		return false
+	}
+	// one takes in a folder that is a plugin, or holds them.
+	one := func(at string) {
+		all := []string{at}
+		in, _ := os.ReadDir(at)
+		for _, e := range in {
+			all = append(all, filepath.Join(at, e.Name()))
+		}
+		for _, at := range all {
+			if fi, err := l.stat(at); err == nil && fi.IsDir() {
+				for _, n := range plugin {
+					l.from(filepath.Join(at, n))
+				}
+			}
 		}
 	}
-	for _, dir := range all {
-		for _, n := range inPlugin {
-			l.add(path.Join(dir, n))
+	folders := 0
+	_ = filepath.WalkDir(all, func(at string, e fs.DirEntry, err error) error {
+		switch {
+		case l.full:
+			return filepath.SkipAll
+		case err != nil: // a tool can't read it either
+		case e.IsDir():
+			if folders++; folders > 4*most {
+				l.tooMany()
+			}
+			if left(strings.TrimPrefix(at, all)) {
+				return filepath.SkipDir
+			}
+		case Plugin(at):
+			l.from(at)
+		case e.Type()&fs.ModeSymlink != 0:
+			if real := place(at); real != "" && (!in(resolved(all), real) || left(strings.TrimPrefix(real, resolved(all)))) {
+				one(at)
+			}
+		}
+		return nil
+	})
+	// In a copy, a list can also name a folder of the repository that it belongs to.
+	for _, f := range l.listed {
+		name := f.name
+		if at := homes.FindStringIndex(name); at != nil && at[0] == 0 {
+			name = l.home + "/" + name[at[1]:]
+		}
+		list := []string{name}
+		if !filepath.IsAbs(name) {
+			list = nil
+			for _, from := range []string{l.dir, all, filepath.Dir(f.list), filepath.Dir(filepath.Dir(f.list))} {
+				list = append(list, filepath.Join(from, name))
+			}
+		}
+		for _, at := range list {
+			if real := place(at); real != "" && !in(resolved(all), real) && slices.ContainsFunc(l.own, func(top string) bool { return in(top, real) }) {
+				one(at)
+			}
 		}
 	}
+}
+
+// from takes in a file by its full path.
+func (l *looker) from(at string) {
+	if name, err := filepath.Rel(l.dir, at); err == nil {
+		l.add(filepath.ToSlash(name))
+	}
+}
+
+// in reports whether something lies in a folder, or is that folder.
+func in(folder, at string) bool {
+	rel, err := filepath.Rel(folder, at)
+	return err == nil && filepath.IsLocal(rel)
 }
 
 // root is the part of a name that says which tool reads it. The folder of one
@@ -394,6 +459,10 @@ func (l *looker) file(name, at string, exec bool) {
 	}
 	// The names in it are relative to the folder that it was found in, or to the
 	// one that the tool is started in.
+	l.list = l.list || Plugins([]string{name})
+	for _, v := range f.folders {
+		l.listed = append(l.listed, listed{at, v})
+	}
 	up, below := "", name
 	for strings.HasPrefix(below, "../") {
 		up, below = up+"../", below[3:]
@@ -549,6 +618,9 @@ func counts(name string, content []byte, exec bool, f *found) bool {
 		// Here a setting that says nothing to us can matter too.
 		switch base {
 		case ".mcp.json", "config.toml", "opencode.json", "opencode.jsonc", "tui.json", "tui.jsonc", "plugins.json":
+			return true
+		}
+		if Plugin(base) && !strings.Contains(name, ".vscode/") {
 			return true
 		}
 		return strings.HasPrefix(base, "settings.") && !strings.Contains(name, ".vscode/")

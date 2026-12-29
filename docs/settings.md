@@ -195,7 +195,7 @@ When such a file is new or has changed, Border-line asks again: when you open th
 What you say yes to when you put an agent's work into your folder, or hand it to another agent, isn't asked about a second time. A file that was put together with what the folder already had is, because you haven't seen it like that. So is a script that was there already and that the new files only name.
 
 - It looks at `.claude`, `.mcp.json`, `.codex`, `.agents`, `.agent`, `_agents`, `_agent`, `.gemini`, `.opencode`, `opencode.json`, `tui.json`, `.pi`, `.vscode`, `.envrc` and `.husky`, in the folder and above it up to the top of the repository. In `.opencode` it skips `node_modules`, which OpenCode fills itself. `.mcp.json` counts in every folder above, because Claude Code takes it from there. Without a repository so do the helpers, commands and skills in `.claude`, and in an agent's copy Claude Code also takes these and `settings.local.json` from the project itself.
-- A `plugins.json` for Antigravity can name any folder of the project as a plugin. What sets up a tool in there counts too.
+- A `plugins.json` for Antigravity can name any folder of the project as a plugin. With one of them, every `hooks.json`, `mcp_config.json`, `mcp.json` and `sidecars.json` in the project counts, wherever it lies, and the scripts that these name. Only `node_modules` and `.git` are left out, unless the list names them.
 - It follows a command to the scripts that it names, but not from one script to the next. What a command only reads or fills, such as a database or a log, doesn't count. Nor does a program that you start yourself from `.vscode`.
 - What it can't look at, it tells you once in each window.
 - A file that comes while an agent works is only seen before your next message.

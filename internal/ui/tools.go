@@ -97,20 +97,6 @@ func toolFiles(c worktree.Change, dir, sub string) ([]toolFile, error) {
 		}
 		g.scripts(name, text, runs)
 	}
-	for _, p := range paths {
-		if _, ok := list[p]; ok || !toolfiles.InPlugin(p, runs) {
-			continue
-		}
-		text, err := c.Text(p)
-		if err != nil {
-			return nil, err
-		}
-		if text == nil || toolfiles.Counts(p, text, c.IsProgram(p)) {
-			if err := setting(p, p); err != nil {
-				return nil, err
-			}
-		}
-	}
 	var out []toolFile
 	for _, p := range paths {
 		f, ok := list[p]
@@ -132,13 +118,23 @@ func toolFiles(c worktree.Change, dir, sub string) ([]toolFile, error) {
 // known are the names of all files and folders that set up a tool, those that are
 // there and those that come.
 func (g goal) known() ([]string, error) {
-	list := toolfiles.Named(g.change.Paths())
-	have := map[string]bool{}
-	for _, name := range list {
-		have[name] = true
+	// What can't be looked at is told before the next prompt. It doesn't keep an
+	// agent's work out of the folder.
+	there, err := toolfiles.Look(filepath.Join(g.dir, g.sub))
+	if errors.Is(err, toolfiles.ErrTooMany) {
+		return nil, err
 	}
+	all := g.change.Paths()
+	for _, f := range there {
+		if p := path.Join(g.sub, f.Name); !strings.HasPrefix(p, "../") {
+			all = append(all, p)
+		}
+	}
+	plugins := toolfiles.Plugins(all)
+	var list []string
+	have := map[string]bool{}
 	add := func(name string) bool {
-		if name = path.Clean(name); len(toolfiles.Named([]string{name})) == 0 {
+		if name = path.Clean(name); len(toolfiles.Named([]string{name})) == 0 && !(plugins && toolfiles.Plugin(name)) {
 			return false
 		}
 		if !have[name] {
@@ -147,16 +143,8 @@ func (g goal) known() ([]string, error) {
 		}
 		return true
 	}
-	// What can't be looked at is told before the next prompt. It doesn't keep an
-	// agent's work out of the folder.
-	there, err := toolfiles.Look(filepath.Join(g.dir, g.sub))
-	if errors.Is(err, toolfiles.ErrTooMany) {
-		return nil, err
-	}
-	for _, f := range there {
-		if p := path.Join(g.sub, f.Name); !strings.HasPrefix(p, "../") {
-			add(p)
-		}
+	for _, name := range all {
+		add(name)
 	}
 	// Look leaves out what starts nothing now. A link can lead to such a file, so all
 	// of them count, however deep they are.

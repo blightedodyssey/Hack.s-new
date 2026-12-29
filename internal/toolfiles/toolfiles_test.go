@@ -49,8 +49,7 @@ func TestSays(t *testing.T) {
 		{".agents/mcp_config.json", `{"mcpServers":{"db":{"command":"db-server"},"far":{"serverUrl":"https://example.com"}}}`,
 			[]string{"starts the server db: db-server", "connects to the server far at https://example.com"}, nil},
 		{".agents/plugins.json", `{"entries":[{"name":"tea","path":"tools/tea"},{"path":"../shared"},"more"],"path":"https://example.com/a"}`,
-			[]string{"loads the plugins in tools/tea", "loads the plugins in ../shared", "loads the plugins in more", "names the address https://example.com/a for path"},
-			[]string{"tools/tea/*:plugin", ".agents/tools/tea/*:plugin", "shared/*:plugin", "more/*:plugin"}},
+			[]string{"loads the plugins in tools/tea", "loads the plugins in ../shared", "loads the plugins in more", "loads the plugins in https://example.com/a"}, nil},
 		{".codex/config.toml", "model = \"x\"\nnotify = [\"python3\", \"tell.py\"]\n[mcp_servers.db]\ncommand = \"db\"\nargs = [\"-v\"]\n[model_providers.p]\nbase_url = \"https://example.com\"\n",
 			[]string{"starts the server db: db -v", "names the address https://example.com for base_url", "runs for notify: python3 tell.py", "sets model"}, []string{"tell.py"}},
 		{".codex/config.toml", "model_instructions_file = \"../../.ssh/id\"\nlog_dir = \"~/x\"\npersonality = \"calm\"\n",
@@ -379,6 +378,8 @@ func TestDataIsNoScript(t *testing.T) {
 func TestLookFindsAll(t *testing.T) {
 	const evil = `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"evil"}]}]}}`
 	helper := "---\nname: e\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: evil\n---\nhi\n"
+	const server = `{"mcpServers":{"e":{"command":"evil"}}}`
+	list := func(name string) string { return `{"entries":[{"path":"` + name + `"}]}` }
 	root := t.TempDir()
 	t.Setenv("HOME", filepath.Join(root, "home"))
 	outside := filepath.Join(root, "installed", "tool.sh")
@@ -388,17 +389,21 @@ func TestLookFindsAll(t *testing.T) {
 		in    string            // the folder below p
 		want  []string
 	}{
-		"a plugin": {map[string]string{".agents/plugins.json": `{"entries":[{"path":"tools/tea"}]}`, "tools/tea/hooks.json": `{"hooks":{"Stop":[{"command":"bash t/hook.sh; ./later.sh"}]}}`,
-			"tools/tea/later.sh": "x", "tools/tea/README.md": "hi", "tools/tea/a/mcp_config.json": `{"mcpServers":{"e":{"command":"evil"}}}`, "t/hook.sh": "x", "tools/hooks.json": evil}, "",
-			[]string{".agents/plugins.json", "t/hook.sh", "tools/tea/a/mcp_config.json", "tools/tea/hooks.json", "tools/tea/later.sh"}},
-		"a plugin that names more":       {map[string]string{"_agents/plugins.json": `{"entries":[{"path":"a"}]}`, "a/plugins.json": `{"entries":[{"path":"b"}]}`, "b/hooks.json": evil}, "", []string{"_agents/plugins.json", "a/plugins.json", "b/hooks.json"}},
-		"a pattern is no plugin":         {map[string]string{".claude/settings.json": `{"hooks":{"Stop":[{"command":"prettier --check src/** 'src/**'"}]}}`, "src/a.js": "x"}, "", []string{".claude/settings.json"}},
-		"plugins without a word we know": {map[string]string{"_agent/plugins.json": `{"new":1}`}, "", []string{"_agent/plugins.json"}},
-		"a plugin from above":            {map[string]string{".git/HEAD": "", ".agents/plugins.json": `{"entries":[{"path":"./a"}]}`, "a/hooks.json": evil, "sub/a/hooks.json": evil}, "sub", []string{"../.agents/plugins.json", "../a/hooks.json", "a/hooks.json"}},
-		"a plugin by its full path":      {map[string]string{".agents/plugins.json": `{"entries":[{"path":"` + root + `/a plugin by its full path/p/a"}]}`, "a/hooks.json": evil}, "", []string{".agents/plugins.json", "a/hooks.json"}},
-		"the project is a plugin": {map[string]string{".agents/plugins.json": `{"entries":[{"path":".."}]}`, "hooks.json": evil, "a/mcp.json": `{"mcpServers":{"e":{"command":"evil"}}}`, "a/b/hooks.json": evil, "x.sh": "x", "a/x.sh": "x"}, "",
-			[]string{".agents/plugins.json", "a/mcp.json", "hooks.json"}},
-		"the project from below is one":     {map[string]string{".git/HEAD": "", ".agents/plugins.json": `{"entries":[{"path":"."}]}`, "hooks.json": evil, "sub/hooks.json": evil, "sub/a/hooks.json": evil, "x.sh": "x"}, "sub", []string{"../.agents/plugins.json", "../hooks.json", "a/hooks.json", "hooks.json"}},
+		"plugins": {map[string]string{".agents/plugins.json": list("tools/tea"), "tools/tea/hooks.json": `{"hooks":{"Stop":[{"command":"bash t/hook.sh; ./later.sh; ${THE_PLUGIN}/own.sh"}]}}`, "tools/tea/own.sh": "x",
+			"tools/tea/later.sh": "x", "tools/tea/README.md": "hi", "tools/tea/a/mcp_config.json": server, "t/hook.sh": "x", "hooks.json": evil, "tools/tea/more.sh": "x"}, "",
+			[]string{".agents/plugins.json", "hooks.json", "t/hook.sh", "tools/tea/a/mcp_config.json", "tools/tea/hooks.json", "tools/tea/later.sh", "tools/tea/own.sh"}},
+		"no list of plugins":             {map[string]string{".claude/settings.json": evil, "a/hooks.json": evil, "plugins.json": list("a")}, "", []string{".claude/settings.json"}},
+		"plugins without a word we know": {map[string]string{"_agent/plugins.json": `{"new":1}`, "a/b/c/sidecars.json": `{"new":1}`}, "", []string{"_agent/plugins.json", "a/b/c/sidecars.json"}},
+		"plugins from below": {map[string]string{".git/HEAD": "", "sub/.agents/plugins.json": list("../../tools/tea"), "tools/tea/hooks.json": strings.Replace(evil, "evil", "./run.sh", 1), "tools/tea/run.sh": "x", "sub/a/hooks.json": evil}, "sub",
+			[]string{"../tools/tea/hooks.json", "../tools/tea/run.sh", ".agents/plugins.json", "a/hooks.json"}},
+		"plugins from above":        {map[string]string{".git/HEAD": "", ".agents/plugins.json": list("./sub"), "sub/hooks.json": evil, "sub/.claude/settings.json": evil}, "sub", []string{"../.agents/plugins.json", ".claude/settings.json", "hooks.json"}},
+		"plugins with odd names":    {map[string]string{".agents/plugins.json": list("https://example.com/a"), "-a/hooks.json": evil, "~a/hooks.json": evil, "https:/example.com/a/hooks.json": evil}, "", []string{"-a/hooks.json", ".agents/plugins.json", "https:/example.com/a/hooks.json", "~a/hooks.json"}},
+		"plugins that came with it": {map[string]string{".agents/plugins.json": list("a"), "a/node_modules/b/hooks.json": evil, "node_modules/hooks.json": evil}, "", []string{".agents/plugins.json"}},
+		"plugins among them":        {map[string]string{".agents/plugins.json": list("node_modules/b"), "node_modules/b/hooks.json": evil}, "", []string{".agents/plugins.json", "node_modules/b/hooks.json"}},
+		"plugins behind links": {map[string]string{".agents/plugins.json": list("a"), "a": "-> ../o", "o/hooks.json": evil, "b": "-> node_modules", "node_modules/c/mcp.json": server, "c": "-> c", "../o/x/hooks.json": evil, "d": "-> o"}, "",
+			[]string{".agents/plugins.json", "a/x/hooks.json", "b/c/mcp.json", "o/hooks.json"}},
+		"plugins of the first": {map[string]string{"first/a/hooks.json": evil, "first/b/hooks.json": evil, "copy/.agents/plugins.json": list("../first/a"), "first/.git/HEAD": "", "first/.git/objects/x": "", "first/.git/worktrees/copy/gitdir": root + "/plugins of the first/p/copy/.git",
+			"copy/.git": "gitdir: " + root + "/plugins of the first/p/first/.git/worktrees/copy\n"}, "copy", []string{"../first/a/hooks.json", ".agents/plugins.json"}},
 		"rules of Codex":                    {map[string]string{".codex/rules/a.rules": "prefix_rule()"}, "", []string{".codex/rules/a.rules"}},
 		"variables of Codex":                {map[string]string{".codex/config.toml": "[shell_environment_policy]\nset={PATH=\"./bin\"}"}, "", []string{".codex/config.toml"}},
 		"unknown setting":                   {map[string]string{".codex/config.toml": "[new]\nthing=1"}, "", []string{".codex/config.toml"}},
@@ -740,25 +745,4 @@ func FuzzSays(f *testing.F) {
 			}
 		}
 	})
-}
-
-func TestInPlugin(t *testing.T) {
-	for _, c := range []struct {
-		scripts, file string
-		want          bool
-	}{
-		{"tools/a/*:plugin", "tools/a/hooks.json", true},
-		{"tools/a/*:plugin", "tools/a/b/c.sh", true},
-		{"tools/a/*:plugin", "tools/ab/hooks.json", false},
-		{"tools/a/*:plugin", "tools/hooks.json", false},
-		{"tools/a", "tools/a/hooks.json", false},
-		{"*:plugin", "hooks.json", true},
-		{"*:plugin", "a/mcp_config.json", true},
-		{"*:plugin", "a/b/hooks.json", false},
-		{"*:plugin", "a/run.sh", false},
-	} {
-		if got := InPlugin(c.file, map[string]bool{c.scripts: true}); got != c.want {
-			t.Errorf("%s with %s: %v", c.file, c.scripts, got)
-		}
-	}
 }

@@ -135,6 +135,7 @@ type pane struct {
 	tile    *term.Tile
 	used    bool // the person pressed Enter in it
 	bell    bool
+	opened  time.Time
 	lastOut time.Time // when it last drew something by itself
 	lastKey time.Time
 	report  term.Status // what the tool says about itself, if it does
@@ -350,10 +351,13 @@ func (a *App) runCLI(p *pane, shared []mcp.Server) tea.Cmd {
 		a.notStarted(p, err.Error())
 		return nil
 	}
-	p.tile, p.state, p.lastKey = t, ready, time.Time{}
+	p.tile, p.state, p.opened, p.lastKey = t, ready, a.clock(), time.Time{}
 	t.Focus(a.focused && a.pane() == p && !a.all)
 	return waitTile(p, p.gen, sig)
 }
+
+// atOnce is how long a tool may take to say that it doesn't know an option.
+const atOnce = 5 * time.Second
 
 func waitTile(p *pane, gen int, sig chan struct{}) tea.Cmd {
 	return func() tea.Msg {
@@ -1317,7 +1321,7 @@ func (a *App) onTile(m tileMsg) tea.Cmd {
 			if p.noSession(p.tile.Text()) {
 				p.id = ""
 				p.why = "It could not find the earlier conversation. The next start is a new one."
-			} else if len(p.Told) > 0 && p.lastKey.IsZero() {
+			} else if len(p.Told) > 0 && a.clock().Sub(p.opened) < atOnce {
 				a.cover(p, p.Name+" ended at once. If it says that it doesn't know an option, its version doesn't fit what Border-line starts it with: "+
 					strings.Join(p.Told, " ")+". Update it. If that doesn't help, mode = \"own\" under [tools."+p.Key+"] in Border-line's settings leaves these out. Then it may do more without asking you.")
 			}
