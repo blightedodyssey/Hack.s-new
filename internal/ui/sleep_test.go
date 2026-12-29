@@ -233,11 +233,11 @@ func TestClipboardShortcutsWakeCLI(t *testing.T) {
 				t.Fatalf("no paste target: %s", b.flashText)
 			}
 			b.started(1, starts)
-			b.waitFor("ready", b.screen)
+			b.waitFor("ready", p.tile.Text)
 			b.do(tea.PasteMsg{Content: "once"})
-			b.waitFor("once", b.screen)
-			if len(starts()) != 1 || strings.Count(b.screen(), "once") != 1 {
-				t.Fatal(b.screen())
+			b.waitFor("once", p.tile.Text)
+			if len(starts()) != 1 || strings.Count(p.tile.Text(), "once") != 1 {
+				t.Fatal(p.tile.Text())
 			}
 		})
 	}
@@ -257,9 +257,9 @@ func TestPasteDuringCopy(t *testing.T) {
 	b.do(tea.PasteMsg{Content: "actual-paste"})
 	b.run(b.prepared(p))
 	b.started(1, starts)
-	b.waitFor("ready", b.screen)
-	b.waitFor("actual-paste", b.screen)
-	if strings.Count(b.screen(), "actual-paste") != 1 || strings.Contains(p.tile.Text(), "from clipboard") {
+	b.waitFor("ready", p.tile.Text)
+	b.waitFor("actual-paste", p.tile.Text)
+	if strings.Count(p.tile.Text(), "actual-paste") != 1 || strings.Contains(p.tile.Text(), "from clipboard") {
 		t.Fatal(p.tile.Text())
 	}
 }
