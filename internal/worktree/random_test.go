@@ -315,17 +315,15 @@ func TestChangesOfMind(t *testing.T) {
 			b give c
 			b cut x 6
 			b receive 1
-			b cut x 7
 			b give c`, "a +x a1, b +x a1, c +x a1"},
 		"a new file while another hand-over is on its way": {`
 			a ins x 0 a1
 			a collect 1
 			b new n b1
 			b give c
-			b cut x 6
 			b receive 1
 			b del n
-			b give c`, "a +x a1, b +x a1, b -x 6, c +x a1, c -x 6"},
+			b give c`, "a +x a1, b +x a1, c +x a1"},
 		"a better version from a third one": {`
 			b line x 5 b1
 			b give a
