@@ -135,9 +135,10 @@ These stand in the list of tools, and at the bottom of a tile for as long as it 
 - *Do:* Read what the other two do.
 
 **`Put it aside`**\
-**`It stops and keeps its conversation and files. Ctrl+] p brings it back.`**
+**`It stops. Its conversation and files stay as they are. Ctrl+] p brings it back.`**\
+**`… has … not in your folder yet.`**
 
-- *Means:* The tile goes away and nothing is deleted.
+- *Means:* The tile goes away and nothing is deleted. Files that are not in your folder yet do not go there.
 - *Do:* Choose this if you are not sure.
 
 **`Close it for good`**\

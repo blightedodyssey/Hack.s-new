@@ -490,10 +490,15 @@ func (a *App) askQuit() tea.Cmd {
 	if len(open) == 0 {
 		return tea.Quit
 	}
+	for _, p := range a.everyone() {
+		if p.files > 0 {
+			open = append(open, p.Name+" has "+plural(p.files, "file")+" not in your folder yet.")
+		}
+	}
 	a.open(&dialog{
 		title: "Quit now?",
 		body:  a.para(open...),
-		items: []choice{{label: "Stay"}, {label: "Stop and quit", about: "The conversation and the changes so far are kept", value: "quit"}},
+		items: []choice{{label: "Stay"}, {label: "Stop and quit", about: "Conversations and changes so far stay where they are", value: "quit"}},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "quit" {
 				return tea.Quit

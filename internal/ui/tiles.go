@@ -400,6 +400,9 @@ func (a *App) onClosing(m closingMsg) tea.Cmd {
 	yes := "Close it for good"
 	gone := m.loss
 	gone.Files = m.missing
+	if n := len(gone.Files); n > 0 {
+		body = append(body, p.Name+" has "+plural(n, "file")+" not in your folder yet.")
+	}
 	if gone.Any() {
 		body = append(body, "Closing it for good deletes this: "+textsafe.Line(gone.Error())+".")
 		body = append(body, a.howToKeep(gone, m.tree.Path)...)
@@ -417,7 +420,7 @@ func (a *App) onClosing(m closingMsg) tea.Cmd {
 		body: a.para(body...),
 		items: []choice{
 			{label: "Leave it open"},
-			{label: "Put it aside", about: "It stops and keeps its conversation and files. " + a.leaderName() + " " + a.keyFor("tool") + " brings it back.", value: "aside"},
+			{label: "Put it aside", about: "It stops. Its conversation and files stay as they are. " + a.leaderName() + " " + a.keyFor("tool") + " brings it back.", value: "aside"},
 			{label: yes, about: "Its conversation stays in " + p.Name + "'s own history.", value: "close"},
 		},
 		pick: func(c choice) tea.Cmd {

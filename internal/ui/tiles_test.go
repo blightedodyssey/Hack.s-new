@@ -940,3 +940,24 @@ func TestTheListOfTools(t *testing.T) {
 	b.shows("Install Hermes as")
 	b.tiles("Claude Code | ")
 }
+
+// Before a yes that stops an agent, the person reads whose files are not in
+// their folder.
+func TestBoxesNameFilesThatAreNotInTheFolder(t *testing.T) {
+	b := window(t, 80, 30, 3)
+	b.panes[1].files = 1
+	b.event(0, provider.Approval{ID: "1", Question: "Run?", Subject: "ls"})
+	b.keys("ctrl+]")
+	b.write("q")
+	b.shows("Quit now?", "Codex has 1 file not in your folder yet.", "stay where they are")
+	b.hides("Claude Code has")
+	b.hides("are kept")
+}
+
+func TestClosingNamesFilesThatAreNotInTheFolder(t *testing.T) {
+	b := copies(t, 200, 50, 2).installed()
+	b.put(b.panes[0].tree.Path, "new", "x\n")
+	b.keys("ctrl+]", "w")
+	b.shows("Claude Code has 1 file not in your folder yet.", "stay as they are")
+	b.hides("keeps its conversation")
+}

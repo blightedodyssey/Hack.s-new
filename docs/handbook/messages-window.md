@@ -312,10 +312,11 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 **`Quit now?`**\
 **`Stay`**\
 **`Stop and quit`**\
-**`The conversation and the changes so far are kept`**
+**`Conversations and changes so far stay where they are`**\
+**`… has … not in your folder yet.`**
 
 - *Means:* You want to quit, but something would be cut off. The box names it.
-- *Do:* "Stay" goes back. "Stop and quit" ends it. The conversation and the files changed so far are kept.
+- *Do:* "Stay" goes back. "Stop and quit" ends it. Nothing is deleted. Files that are not in your folder yet stay in the agent's copy: to put them there first, choose "Stay" and press `Ctrl+]` `k` in that agent's tile.
 
 **`Looking at …'s copy…`**
 
