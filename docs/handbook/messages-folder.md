@@ -219,6 +219,18 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Means:* Border-line puts into your folder what git would take into a commit, also new files. Files that git ignores are not among that, and neither are repositories inside the project.
 - *Do:* If you need one, copy it by hand. The box or `borderline clean` names the folder of the copy.
 
+**`… deleted …. Your folder leaves that out (sparse checkout), but the project still has it. Only git can delete it there: git rm --sparse`**
+
+- *Means:* git is set up to show you only a part of this project (a sparse checkout). The agent deleted a file from the part that you don't see. Border-line can't delete a file that is not there, so the project still has it.
+- *Do:* If the file should go, run `git rm --sparse FILE` in your folder. If you don't know why it should, ask the agent first.
+
+**`… took out the submodule …. Submodules stay as they are in your folder, also when .gitmodules changes. Do that part yourself with git.`**\
+**`… added the submodule …. Submodules stay as they are in your folder, also when .gitmodules changes. Do that part yourself with git.`**\
+**`… changed the submodule …. Submodules stay as they are in your folder, also when .gitmodules changes. Do that part yourself with git.`**
+
+- *Means:* A submodule is another git project inside this one. Border-line puts files into your folder, but not such a project. If the file `.gitmodules`, which lists them, is among the changes, it goes there without the rest.
+- *Do:* Ask the agent for the git commands that do the same in your folder, read them, and run them yourself in a terminal. Or choose `Not now` and leave the submodule as it was.
+
 **`… already in your folder`**\
 **`more file`**
 
@@ -302,6 +314,11 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Do:* First get your folder right, as the text above says. Leave the agent's copy alone until then.
 
 ## Why something could not be written
+
+**`nothing was written, because a sparse checkout leaves some files out that would go away. Take them out with git: …`**
+
+- *Means:* The change deletes files that your folder doesn't show, because git is set up to show only a part of the project. All of the change is still in the agent's copy.
+- *Do:* Run `git rm --sparse FILE` for each file named, and put the changes there again.
 
 **`nothing was written, because the changes don't fit these files as they are now: …`**
 

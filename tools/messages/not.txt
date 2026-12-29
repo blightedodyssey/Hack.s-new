@@ -164,6 +164,7 @@ These changes are already in your folder, not committed.
 These changes are not in your folder. This is the diff:
 ## Left out by the person, because they set up a tool
 ## Not handed over, because git does not track it
+## Submodules that it took out, added or changed, but not in your folder
 
 # Words that other programs use, commands and names
 hyprctl dispatch "hl.dsp.focus({ window = \"address:$1\" })" >/dev/null 2>&1 || hyprctl dispatch focuswindow "address:$1"
