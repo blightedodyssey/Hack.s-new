@@ -110,8 +110,9 @@ func tools() []string {
 	}
 	// What stands in a bin folder is often a small start for what lies beside it.
 	for _, p := range filepath.SplitList(os.Getenv("PATH")) {
-		if filepath.Base(p) == "bin" {
-			all = append(all, filepath.Join(filepath.Dir(p), "lib"))
+		lib := filepath.Join(filepath.Dir(p), "lib")
+		if at := place(p); filepath.Base(at) == "bin" && place(lib) == filepath.Join(filepath.Dir(at), "lib") { // no link to anywhere else
+			all = append(all, lib)
 		}
 	}
 	// Skills, and what the person tells every agent.

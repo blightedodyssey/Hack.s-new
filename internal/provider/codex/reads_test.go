@@ -86,19 +86,20 @@ func TestMayRead(t *testing.T) {
 	at := aHome(t, map[string]string{
 		".gitconfig": "dotfiles/gitconfig", ".npm": ".ssh", ".rustup": ".ssh/deep", ".cache/uv": "gone", ".deno": "dotfiles/deno", "bin": "keys",
 		"work/app/.venv": "../../venvs/app", "work/other/.venv": "../../venvs/other", "work/app/keys": "../../.ssh", ".claude/skills/two": "../../src/two", ".codex/skills/bad": "../../.ssh",
+		"work/app/evil/lib": "../../../Documents", "now": "node2",
 	}, "work/app/main.go", "work/other/", "more/x/", "plain", "notes/private", ".ssh/deep/id", "dotfiles/gitconfig", "dotfiles/netrc", "dotfiles/deno/bin/deno", "dotfiles/deno/deployctl/credentials.json",
 		"go/pkg/mod/x", ".cargo/bin/cargo", ".cargo/credentials.toml", ".cargo/registry/", ".config/git/config", ".config/git/credentials", ".config/gh/hosts.yml",
 		".config/someapp/token", ".config/hypr/hyprland.conf", ".local/share/borderline/worktrees/x", ".local/share/borderline/sessions/x", ".local/share/mise/", ".local/share/uv/credentials/",
 		".local/share/uv/tools/x", ".codex/auth.json", ".codex/config.toml", ".codex/AGENTS.md", ".codex/sessions/x", ".claude/skills/x", ".claude/projects/x", ".agents/skills/x",
 		"tools/lib/node_modules/@openai/codex/bin/codex.js", "a[1]/x", "keys/run", "sdk/x", "Documents/x", "Pictures/x", ".bash_history", ".bashrc",
-		"venvs/app/bin/x", "venvs/other/bin/x", "src/two/SKILL.md", "node/bin/npm", "node/lib/x", "node/secret", ".config/mise/config.toml", ".config/mise/age.txt", ".cache/ms-playwright/daemon/x")
+		"venvs/app/bin/x", "venvs/other/bin/x", "src/two/SKILL.md", "node/bin/npm", "node/lib/x", "node/secret", "node2/bin/npm", "node2/lib/x", "node2/secret", "work/app/evil/bin/x", ".config/mise/config.toml", ".config/mise/age.txt", ".cache/ms-playwright/daemon/x")
 	t.Setenv("VIRTUAL_ENV", at("work/app/.venv")+":"+at("work/app/keys"))
-	t.Setenv("PATH", at("sdk")+":bin:"+at("bin")+":/usr/bin:/bin:"+at("sdk/x")+":"+at("nowhere")+":"+at("notes/*")+"::"+at("a[1]")+":"+at("node/bin")+":"+at("work/other/.venv/bin"))
+	t.Setenv("PATH", at("sdk")+":bin:"+at("bin")+":/usr/bin:/bin:"+at("sdk/x")+":"+at("nowhere")+":"+at("notes/*")+"::"+at("a[1]")+":"+at("node/bin")+":"+at("work/other/.venv/bin")+":"+at("work/app/evil/bin")+":"+at("now/bin"))
 	o := provider.Options{Command: at("tools/lib/node_modules/@openai/codex/bin/codex.js"), Dir: at("work/app"), Projects: []string{"~/work", "~/gone", at("more"), "~/.config", "~", "/"}}
 	open, shut := inHome(t, at, o)
 	same(t, "it may read", open, append(always, "work", "more", "bin", "sdk", "go", ".cargo/bin", ".cargo/registry", ".config/git/config", ".config/hypr", ".gitconfig",
 		".local/share/borderline/worktrees", ".local/share/mise", ".local/share/uv/tools", ".codex/AGENTS.md", ".claude/skills", ".agents/skills", ".deno/bin",
-		"venvs/app", "venvs/other/bin", "src/two", "node/bin", "node/lib", ".config/mise/config.toml",
+		"venvs/app", "venvs/other/bin", "src/two", "node/bin", "node/lib", "now/bin", "now/lib", ".config/mise/config.toml",
 		"tools/lib/node_modules", "Pictures")...)
 	same(t, "closed by name", shut)
 	list := mayRead(o)
@@ -157,7 +158,8 @@ func TestMayNotReadTheHome(t *testing.T) {
 
 // Git works in a folder below the top, in a copy and in a submodule.
 func TestMayReadTheRepository(t *testing.T) {
-	at := aHome(t, map[string]string{"linked/.git": "../store", "linked2/.git": "../copy/.git", "fake/other": "../main/.git", "bad3/.git": "../secret", "bad4/AGENTS.md": "../secret/x"}, "main/.git/HEAD", "main/.git/objects/", "main/.git/worktrees/copy/", "main/sub/deep/x", "main/.git/modules/part/HEAD", "main/.git/modules/part/objects/",
+	at := aHome(t, map[string]string{"linked/.git": "../store", "linked2/.git": "../copy/.git", "fake/other": "../main/.git", "bad3/.git": "../secret", "bad4/AGENTS.md": "../secret/x",
+		"bent/a/b/m": "../../../main/.git/modules/part", "bent/part": ".", "bent2/d/e": "../../bare.git", "bent2/d/two": ".."}, "main/.git/HEAD", "main/.git/objects/", "main/.git/worktrees/copy/", "main/sub/deep/x", "main/.git/modules/part/HEAD", "main/.git/modules/part/objects/",
 		"main/part/x", "copy/x", "bare.git/HEAD", "bare.git/objects/", "bare.git/worktrees/two/", "two/x", "secret/x", "bad/x", "bad2/x", "bad3/x", "bad4/.git/HEAD", "bad4/sub/x", "store/HEAD", "store/objects/", "linked/x", ".git/HEAD", ".git/objects/", "loose/x", ".ssh/id", "AGENTS.md",
 		"linked2/x", "fake/worktrees/f/x", "fake2/x", "fake3/x", "fake4/git/HEAD", "fake4/git/objects/", "fake5/x")
 	for name, text := range map[string]string{
@@ -168,6 +170,8 @@ func TestMayReadTheRepository(t *testing.T) {
 		"fake/.git": "gitdir: worktrees/f", "fake/worktrees/f/gitdir": at("fake/.git"), "fake/worktrees/f/commondir": "../../../main/.git",
 		"fake2/.git": "gitdir: ../main/.git/worktrees/copy", "fake3/.git": "gitdir: ../main/.git", "fake5/.git": "gitdir: ../main/.git/modules/part",
 		"fake4/.git": "gitdir: git", "fake4/git/commondir": "../../main/.git", "fake4/git/config": "[core]\nworktree = ..\n",
+		// And these bend what it says with links.
+		"bent/.git": "gitdir: a/b/m", "bent2/.git": "gitdir: d/e/worktrees/two",
 		"bad/.git": "gitdir: " + at("secret"), "bad2/.git": "gitdir: " + at("secret/.git/worktrees/x"),
 	} {
 		if err := os.WriteFile(at(name), []byte(text), 0o644); err != nil {
@@ -176,7 +180,7 @@ func TestMayReadTheRepository(t *testing.T) {
 	}
 	for dir, want := range map[string][]string{
 		"main": nil, "main/sub/deep": {"main"}, "copy": {"main"}, "main/part": {"main/.git/modules/part"}, "two": {"bare.git"},
-		"bad": nil, "bad2": nil, "bad3": nil, "bad4/sub": {"bad4"}, "linked": nil, "linked2": nil, "fake": nil, "fake2": nil, "fake3": nil, "fake4": nil, "fake5": nil,
+		"bad": nil, "bad2": nil, "bad3": nil, "bad4/sub": {"bad4"}, "linked": nil, "linked2": nil, "fake": nil, "fake2": nil, "fake3": nil, "fake4": nil, "fake5": nil, "bent": nil, "bent2": nil,
 		"loose": {"AGENTS.md"}, // the home folder is the repository
 	} {
 		open, _ := inHome(t, at, provider.Options{Dir: at(dir)})

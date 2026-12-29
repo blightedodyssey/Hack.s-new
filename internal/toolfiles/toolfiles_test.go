@@ -440,6 +440,50 @@ func TestLookFindsAll(t *testing.T) {
 	}
 }
 
+// A setting can name a link that looks harmless and leads out of the project.
+func TestLookSaysWhereALinkLeads(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, "p")
+	put(t, filepath.Join(home, "private", "id"), "x")
+	put(t, filepath.Join(home, "private", "other"), "x")
+	put(t, filepath.Join(dir, "docs", "rules.md"), "x")
+	put(t, filepath.Join(dir, ".codex", "plain.md"), "x")
+	link := func(from, to string) {
+		_ = os.Remove(filepath.Join(dir, from))
+		if err := os.Symlink(to, filepath.Join(dir, from)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link(".codex/inside.md", "../docs/rules.md")
+	link(".codex/deep", "../../private/deep/er")
+	for value, want := range map[string]string{
+		"notes.md": ".codex/notes.md", "./notes.md": ".codex/notes.md", "../.codex/notes.md": ".codex/notes.md", dir + "/.codex/notes.md": ".codex/notes.md", "~/p/.codex/notes.md": ".codex/notes.md",
+		"plain.md": "", "inside.md": "", "gone.md": "", "../../private/id": "", "~/private/id": "", // the question shows these as they are
+	} {
+		link(".codex/notes.md", "../../private/id")
+		put(t, filepath.Join(dir, ".codex", "config.toml"), "model_instructions_file = \""+value+"\"\n")
+		all := look(t, dir)
+		first, says := all[".codex/notes.md"], "leads to "+filepath.Join(resolved(home), "private", "id")+", and .codex/config.toml names it"
+		if want == "" && len(all) == 1 {
+			continue
+		}
+		if len(all) != 2 || !slices.Equal(first.Says, []string{says}) {
+			t.Errorf("%s: %+v", value, all)
+		}
+		link(".codex/notes.md", "../../private/other")
+		if again := look(t, dir)[".codex/notes.md"]; again.Hash == "" || again.Hash == first.Hash {
+			t.Errorf("%s: it leads somewhere else now, and nobody is asked", value)
+		}
+	}
+	// The ".." comes after what the link leads to.
+	put(t, filepath.Join(home, "private", "deep", "er", "x"), "x")
+	put(t, filepath.Join(dir, ".codex", "config.toml"), "model_instructions_file = \"deep/../../id\"\n")
+	if all := look(t, dir); len(all) != 2 {
+		t.Errorf("%+v", all)
+	}
+}
+
 // Links can make a few files look like very many.
 func TestLookEnds(t *testing.T) {
 	root := t.TempDir()
