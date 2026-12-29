@@ -90,7 +90,9 @@ func dir(env, fallback, name string) string {
 }
 
 // Path is where the settings file is.
-func Path() string { return filepath.Join(dir("XDG_CONFIG_HOME", ".config", brand.Name), "config.toml") }
+func Path() string {
+	return filepath.Join(dir("XDG_CONFIG_HOME", ".config", brand.Name), "config.toml")
+}
 
 // DataDir is where sessions and worktrees are kept.
 func DataDir() string {
