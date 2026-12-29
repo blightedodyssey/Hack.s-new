@@ -307,7 +307,7 @@ func TestAsideWithWorkOfAnother(t *testing.T) {
 	b.shows("Close Claude Code's tile?")
 	b.pick("Put it aside")
 	b.openTool("Claude Code, as you left it", "In a new tile")
-	b.shows("Codex's work is no longer attached to your message.")
+	b.shows("Codex's work is no longer attached. Hand it over again")
 }
 
 // The bell of a tile rings on until the person was there.
