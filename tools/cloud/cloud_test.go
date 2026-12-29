@@ -9,14 +9,15 @@ import (
 	"testing"
 )
 
-// The gh of these tests. What it is told to run there, it runs here.
+// The gh of these tests. What it is told to run there, it runs here, but keeps
+// it away from this computer's own folders.
 const gh = `#!/usr/bin/env bash
 echo "$*" | head -1 >> "$WORLD/asked"
 case $2 in
 list) [ ! -e "$WORLD/forbidden" ] || { echo "HTTP 403" >&2; exit 1; }
       cat "$WORLD/made" 2>/dev/null || true ;;
 create) echo made-up-name | tee "$WORLD/made" ;;
-ssh) while [ "$1" != -- ]; do shift; done; shift; HOME=$WORLD/there exec bash -c "$*" ;;
+ssh) while [ "$1" != -- ]; do shift; done; shift; HOME=$WORLD/there exec bash -c "${*//\/var\/tmp/$WORLD/there}" ;;
 esac
 `
 
@@ -97,12 +98,12 @@ func TestTheFolderIsTestedAsItIs(t *testing.T) {
 	}
 	out, ok := w.run("-run", `Test"A B"|$C`, "./x")
 	if want := "go go1.2.3\n" + `<test><-race><-count=1><-timeout><13m><-run><Test"A B"|$C><./x>` +
-		"\n./.github/workflows/test.yml\n./.gitignore\n./new one.go\nfor the tests: /there/tmp, with 0 in it\nAll passed.\n"; !ok || !strings.HasSuffix(out, want) {
+		"\n./.github/workflows/test.yml\n./.gitignore\n./new one.go\nfor the tests: /there/tests, with 0 in it\nAll passed.\n"; !ok || !strings.HasSuffix(out, want) {
 		t.Errorf("%v, got\n%s\nwant\n%s", ok, out, want)
 	}
 	// What is gone here goes there too. So does what a test left, also locked.
-	w.write("there/tmp/left/locked/x", "")
-	if err := os.Chmod(filepath.Join(w.dir, "there/tmp/left/locked"), 0o500); err != nil {
+	w.write("there/tests/left/locked/x", "")
+	if err := os.Chmod(filepath.Join(w.dir, "there/tests/left/locked"), 0o500); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(w.here, "new one.go")); err != nil {
