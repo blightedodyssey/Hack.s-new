@@ -100,15 +100,33 @@ func (a *App) drawHeader(c *canvas.Canvas) {
 	t, r := a.theme, a.lay.header
 	name := canvas.Style{Fg: t.Accent, Bold: true}
 	muted := canvas.Style{Fg: t.Muted}
-	where := a.where()
+	where, aside := a.where(), a.asideNote()
+	hands := t.Accent
+	if !a.all && len(a.panes) > 0 {
+		hands = a.pane().look.Accent
+	}
 	if !a.lay.big {
 		x := r.X + 1
-		x += c.Text(x, r.Y, r.W, theme.BorderPostSmall+" ", canvas.Style{Fg: t.Accent})
+		theme.DrawTinyAurora(c, x, r.Y, t.Bg, hands)
+		x += 4
 		x += c.Text(x, r.Y, r.W, brand.Title+"  ", name)
-		c.Text(x, r.Y, r.X+r.W-x, canvas.Truncate(where, r.X+r.W-x), muted)
+		end := r.X + r.W
+		if aside != "" {
+			if w := canvas.Width(aside); end-w-1 < x {
+				aside, _, _ = strings.Cut(aside, " · ")
+			}
+			if w := canvas.Width(aside); end-w-1 >= x {
+				end -= w + 1
+				c.Text(end, r.Y, r.X+r.W-end, aside, muted)
+				end -= 2
+			}
+		}
+		if end > x {
+			c.Text(x, r.Y, end-x, canvas.Truncate(where, end-x), muted)
+		}
 		return
 	}
-	t.Mascot.Draw(c, r.X+2, r.Y+1, t.Bg, a.blink())
+	theme.Aurora(hands).Draw(c, r.X+2, r.Y+1, t.Bg, a.blink())
 	x, w := r.X+theme.MascotW+6, r.W-theme.MascotW-6
 	c.Text(x, r.Y+2, w, brand.Title, name)
 	line := greeting(time.Now()) + "."
@@ -116,7 +134,11 @@ func (a *App) drawHeader(c *canvas.Canvas) {
 		line += " " + where
 	}
 	c.Text(x, r.Y+3, w, canvas.Truncate(line, w), muted)
-	c.Text(x, r.Y+4, w, canvas.Truncate(a.summary(), w), muted)
+	doing := a.summary()
+	if aside != "" {
+		doing = strings.TrimPrefix(doing+" · "+aside, " · ")
+	}
+	c.Text(x, r.Y+4, w, canvas.Truncate(doing, w), muted)
 }
 
 // summary says what the agents are doing, only when there is something.
@@ -154,7 +176,7 @@ func (p *pane) status() (string, bool) {
 		return "not installed", true
 	case p.state == ended:
 		return "stopped", true
-	case p.report.State == term.Failed:
+	case p.report.State == term.Failed, p.over.failed:
 		return "had an error", true
 	case p.cli && p.report.State == "":
 		return "its own CLI", false
@@ -336,7 +358,7 @@ func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 	if p.files > 0 && p.state == ready {
 		l := a.toKeep(p, " not in your folder yet")
 		if l.Width() > r.W {
-			l = a.toKeep(p, " to keep")
+			l = a.toKeep(p, " in its copy")
 		}
 		below = append(below, l)
 	}
@@ -385,6 +407,8 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 		head, text = "Making a copy of the project", "Each agent gets its own, so they can't overwrite each other."
 		if p.decides.open() {
 			head, text = "The settings of its tools have changed", "Answer the question about that first."
+		} else if a.dialog != nil && a.dialog.first != "" {
+			head, text = a.dialog.first, "Answer the question about that first."
 		}
 	case held:
 		head, enter = "Not started yet", "Enter tries again and asks first"
@@ -463,8 +487,8 @@ func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 			dot := canvas.Line{{Text: " · ", Style: muted}}
 			views = append(views,
 				slices.Concat(own, dot, a.toKeep(p, " not in your folder yet")),
-				slices.Concat(own, dot, a.toKeep(p, " to keep")),
-				slices.Concat(own, dot, canvas.Line{{Text: plural(p.files, "file") + " to keep", Style: canvas.Style{Fg: p.look.Text}}}))
+				slices.Concat(own, dot, a.toKeep(p, " in its copy")),
+				slices.Concat(own, dot, canvas.Line{{Text: plural(p.files, "file") + " in its copy", Style: canvas.Style{Fg: p.look.Text}}}))
 		}
 		views = append(views, own, short)
 	}
@@ -606,7 +630,20 @@ func (a *App) drawStrip(c *canvas.Canvas) {
 	}
 }
 
-const enterHint = "Enter does what the tile says."
+// enterDoes is what the empty prompt says for a tile that takes no message.
+func (p *pane) enterDoes() string {
+	switch {
+	case p.state == signedOut && p.Login != nil:
+		return "Enter signs in to " + p.Name
+	case p.state == missing:
+		return "Enter looks for " + p.Name + " again"
+	case p.state == ended:
+		return "Enter starts " + p.Name + " again"
+	case p.state == held:
+		return "Enter tries again and asks first"
+	}
+	return p.hello()
+}
 
 func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 	r, p, t := a.lay.prompt, a.pane(), a.theme
@@ -618,7 +655,7 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 	case a.all:
 		accent, label, hint = t.Accent, "All", a.reachHint()
 	case inTile && p.tile == nil:
-		accent, hint = t.Edge, enterHint
+		accent, hint = t.Edge, p.enterDoes()
 	case inTile && p.state == ended:
 		accent, hint = t.Edge, "This CLI has closed. Enter starts it again."
 	case inTile:
@@ -631,15 +668,25 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 		if len(k.now().Options) == 0 {
 			hint = "Type your answer here"
 		}
+	case k != nil && k.approval.OnlyNo:
+		hint = "n and Enter to say no"
+	case k != nil && k.visible == 0:
+		hint = "Zoom this tile or enlarge the window to answer"
+	case k != nil && !k.gate.Seen():
+		hint = "PgDn to read the rest, or n and Enter to say no"
 	case k != nil:
 		hint = "y or n and Enter, or a message for later"
 	case !p.usable() && p.state != idle:
-		hint = enterHint
+		hint = p.enterDoes()
 	}
-	c.Border(r, canvas.Style{Fg: accent, Bold: !inTile})
+	asleep := inTile
+	if a.dialog != nil { // what is typed now goes to the box
+		accent, hint, asleep = t.Edge, "", true
+	}
+	c.Border(r, canvas.Style{Fg: accent, Bold: !asleep})
 	x := r.X + 2
 	st := canvas.Style{Fg: accent, Bold: true}
-	if inTile {
+	if asleep {
 		st = canvas.Style{Fg: t.Muted}
 	}
 	n := c.Text(x, r.Y+1, r.W-4, label+" › ", st)

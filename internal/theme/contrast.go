@@ -7,15 +7,23 @@ import (
 
 // legible is the contrast that text needs on its background, from the Web
 // Content Accessibility Guidelines (level AA). Black on white has 21. A border
-// only has to be visible.
+// needs less, but that of a tile without the keyboard still has to be seen.
 const (
 	legible = 4.5
-	visible = 1.3
+	visible = 3
 )
 
 // similar is how close two colors can be, by distance, before they look like
 // one. The orange and the red of most themes are a little further apart.
 const similar = 0.06
+
+// faded is the least color that red, yellow or green needs to still look like
+// it. Making a weak one lighter or darker can take that away.
+const faded = 0.05
+
+// sameHue is how many degrees apart two agents' colors can be and still pass
+// for one, such as a lighter and a darker purple.
+const sameHue = 25
 
 var black, white = Hex("#000000"), Hex("#ffffff")
 
@@ -95,6 +103,12 @@ func distance(a, b color.Color) float64 {
 	return math.Hypot(math.Hypot(x[0]-y[0], x[1]-y[1]), x[2]-y[2])
 }
 
+// chroma is how far a color is from gray.
+func chroma(c color.Color) float64 {
+	x := oklab(c)
+	return math.Hypot(x[1], x[2])
+}
+
 // meaning is c if it is the same sort of color as ours, and else ours. Red,
 // yellow and green say what is wrong, what needs care and what is fine, and no
 // theme may change that, such as one that has a blue for its red.
@@ -102,12 +116,23 @@ func meaning(c, ours color.Color) color.Color {
 	if c == nil {
 		return ours
 	}
-	x, y := oklab(c), oklab(ours)
-	turn := math.Abs(math.Atan2(x[2], x[1]) - math.Atan2(y[2], y[1]))
-	if gray := math.Hypot(x[1], x[2]) < 0.04; gray || min(turn, 2*math.Pi-turn) > 40*math.Pi/180 {
+	if gray := chroma(c) < 0.04; gray || turn(c, ours) > 40 {
 		return ours
 	}
 	return c
+}
+
+// turn is how far apart the hues of two colors are, in degrees.
+func turn(a, b color.Color) float64 {
+	x, y := oklab(a), oklab(b)
+	d := math.Abs(math.Atan2(x[2], x[1])-math.Atan2(y[2], y[1])) * 180 / math.Pi
+	return min(d, 360-d)
+}
+
+// alike reports whether two agents' colors would pass for one: they are close,
+// or they have one hue.
+func alike(a, b color.Color) bool {
+	return distance(a, b) < similar || chroma(a) >= faded && chroma(b) >= faded && turn(a, b) < sameHue
 }
 
 // nearest is the distance from c to the closest of these colors.

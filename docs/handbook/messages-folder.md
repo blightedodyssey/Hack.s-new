@@ -5,6 +5,7 @@ About the copies in which the agents work, and about putting their changes into 
 In each message, `…` stands for a name, a number or a reason that changes.
 
 - [Why there is no copy](#why-there-is-no-copy)
+- [The first commit](#the-first-commit)
 - [Looking at an agent's changes](#looking-at-an-agents-changes)
 - [After putting changes into your folder](#after-putting-changes-into-your-folder)
 - [Why something could not be written](#why-something-could-not-be-written)
@@ -30,8 +31,22 @@ In each message, `…` stands for a name, a number or a reason that changes.
 **`After the first commit, Enter gives this one its own copy.`**\
 **`this git project has no commit yet`**
 
-- *Means:* git has nothing yet from which a copy could be made.
-- *Do:* Make a first commit in a terminal. Then press Enter in the tiles that wait, and each gets a copy.
+- *Means:* git has nothing yet from which a copy could be made. You see this after you answered [the question about the first commit](#the-first-commit) with no.
+- *Do:* Press Enter in a tile that waits, and Border-line asks again. Or make a first commit in a terminal and then press Enter, and each gets a copy.
+
+**`This branch has no commit yet, so there are no copies.`**\
+**`After its first commit, Enter gives this one its own copy.`**\
+**`this branch has no commit yet`**
+
+- *Means:* The project has commits, or had them, but not on the branch you are on. This can be a new branch without history, a project that was only fetched, or a lost last commit. Border-line makes no commit here.
+- *Do:* In a terminal, look with `git status` and `git log --all`. Switch to a branch with a commit, or make one, and press Enter in the tiles that wait.
+
+**`Your whole home folder is one git project, so there are no copies: each could have all of it, also your keys.`**\
+**`git init in this folder makes it a project of its own.`**\
+**`this git project is the whole home folder`**
+
+- *Means:* At some time `git init` was run in your home folder, so git takes all below it for one project. A copy could hold your keys and sign-ins. No copy is made of it, also when you keep only a few settings in that git on purpose.
+- *Do:* If this folder should be a project, run `git init` in it and start Border-line again. If the `.git` folder in your home folder is a mistake, look what is in it before you move it away.
 
 **`git ignores this folder, so it can't be copied.`**\
 **`git ignores this folder`**
@@ -71,15 +86,20 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Means:* Somebody deleted the folder of this copy. Border-line made it again with all that was committed or staged in it.
 - *Do:* Look if something is missing. What was neither committed nor staged is gone.
 
-**`Empty in the agents' copies, because they are git projects of their own:`**
+**`Empty or missing in the agents' copies, because they are git projects:`**
 
-- *Means:* These folders are git projects of their own, such as submodules. The agents see them empty.
+- *Means:* These folders are git projects of their own, such as submodules. The agents see them empty, or not at all.
 - *Do:* If an agent needs one, open that folder by itself with Border-line.
 
-**`Not in the agents' copies, because they can't be read:`**
+**`Old or missing in the agents' copies, because they can't be read:`**
 
-- *Means:* You are not allowed to read these folders, so the agents don't have them.
+- *Means:* You are not allowed to read these folders. What you changed in them is not in the copies: the agents see them as in your last commit, or not at all.
 - *Do:* If they are needed, change their rights in a terminal and give the agent a fresh copy with `Ctrl+]` `u`.
+
+**`Folders can be missing in the agents' copies: …`**
+
+- *Means:* Border-line could not look which folders the copies lack. The reason stands behind the colon.
+- *Do:* Run `git status` in your folder. It shows the same problem. Then give the agent a fresh copy with `Ctrl+]` `u`.
 
 **`git is not installed, or not in your PATH`**\
 **`the copies need git … or newer, and this is ….…`**
@@ -168,6 +188,53 @@ In each message, `…` stands for a name, a number or a reason that changes.
 
 - *Means:* git was asked to store your files for a copy, and stored fewer than it should. Nothing was changed.
 - *Do:* Try again. If it stays, look at `git status` and at how much room is left on the disk.
+
+## The first commit
+
+git makes copies only of a project that has a commit. In a project without one, Border-line asks before anything starts.
+
+**`Make the first commit of this project?`**\
+**`This project has no commit yet`**
+
+- *Means:* The agents wait for your answer. Nothing was committed and nothing runs yet. While the box is open, the tiles say this.
+- *Do:* Read the whole box. PgDn shows the rest of it.
+
+**`Each agent can have its own copy of your files, so that they don't get in each other's way. git makes such copies only when a project has a commit, and … has none yet.`**\
+**`That is more than the folder you opened: the copies get all of that project.`**
+
+- *Means:* The name in the box is the top folder of the git project. It can be a folder above the one you opened.
+- *Do:* If that is not the project you meant, choose `Not now`. `git init` in your folder makes it a project of its own.
+
+**`Border-line can make an empty one. Your files stay as they are and are not in it. The copies get all that git does not ignore, also a .env. What should stay out has to be in .gitignore first.`**
+
+- *Means:* The commit holds no file. The copies hold your files all the same, and the agents can read them. To make a copy, git also stores them in the project's `.git`.
+- *Do:* If something should stay out, choose `Not now`, name it in `.gitignore`, and press Enter in a tile that waits.
+
+**`These names often hold passwords or keys: …`**\
+**`The copies would get …, …:`**\
+**`and … more, none of them larger`**\
+**`There are no files in it yet.`**
+
+- *Means:* What would be in each copy: how many files, how large they are together, and the folders and files at the top, the largest first. Border-line judges by the name only, so a password can also be in a file that is not named there.
+- *Do:* Look for passwords, keys and large files that the agents don't need. Name them in `.gitignore` before you say yes.
+
+**`Make an empty first commit`**\
+**`Then the agents get copies.`**\
+**`Then at most one agent starts by itself, directly in your folder.`**
+
+- *Means:* The two choices. The second line under them belongs to `Not now`. A yes only counts when all of the box has been on your screen.
+- *Do:* Choose `Make an empty first commit` if the list is right. If the project is on GitHub already, choose `Not now` and get it with `git pull` first.
+
+**`Empty first commit, so that agents can have copies`**\
+**`commit (initial): by Border-line`**
+
+- *Means:* This is the message of that commit, as `git log` shows it. The second line is what `git reflog` says about it.
+- *Do:* Nothing. `git update-ref -d HEAD` takes it away again, as long as it is your only commit, and leaves your files alone.
+
+**`the first commit did not work: …`**
+
+- *Means:* git refused to make the commit. The reason stands behind the colon. No agent starts by itself.
+- *Do:* Mend the reason, then press Enter in a tile.
 
 ## Looking at an agent's changes
 
@@ -287,16 +354,16 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Means:* The files are in your folder. Only Border-line's own note about it could not be written.
 - *Do:* Nothing is lost. If the same files are offered again, say yes: files that are there already are not written twice.
 
-**`Nothing was written, because … changed in your folder too, in the same place. …'s version is still in its copy, ….`**\
+**`Nothing was written, because … also changed in your folder, in the same place. …'s version is still in its copy, ….`**\
 **`Nothing was written.`**
 
 - *Means:* You, or another agent whose work you kept, changed the same lines. Border-line does not choose between two versions, so your folder is as it was.
 - *Do:* Take one of the two ways that the tile names: [when changes don't fit](3-your-folder.md#when-changes-dont-fit).
 
-**`Two ways to go on. Hand …'s work to the agent whose work you kept (Ctrl+] h), let it put both together and keep that. Or give … a fresh copy of your folder (Ctrl+] u) and ask it again.`**
+**`Two ways to go on. If another agent made that change, hand it …'s work (Ctrl+] h) and keep what it puts together. If you made it, merge the two by hand from the copy.`**
 
 - *Means:* How to go on when two agents, or you and an agent, changed the same place.
-- *Do:* The first way keeps both. The second one is simpler when the change was small, but the agent's own version is deleted with its copy.
+- *Do:* Either way keeps both. To start over instead, see [when changes don't fit](3-your-folder.md#when-changes-dont-fit).
 
 **`Nothing was written into your folder: …`**
 
@@ -368,7 +435,7 @@ In each message, `…` stands for a name, a number or a reason that changes.
 
 ## When Border-line was cut off in the middle
 
-**`Changing files in … was cut off, so some of them may have changed and others not. This gets the files back as they were just before that, and undoes what you changed there since. Run it in that folder: git restore --source=… --worktree -- .`**\
+**`Changing files in … was cut off, so some of them may have changed and others not. This gets the files back as they were just before that, and undoes what you changed there since. New files that were put there stay. Run it in that folder: git restore --overlay --source=… --worktree -- :/`**\
 **`When everything is right again, borderline clean takes this message away.`**
 
 - *Means:* The computer or Border-line stopped while files were being written. git still has your files as they were.
@@ -507,6 +574,11 @@ In each message, `…` stands for a name, a number or a reason that changes.
 
 - *Means:* This agent's work is not in your folder. Its copy was kept, at the place named here.
 - *Do:* Open the session with `borderline resume` and press `Ctrl+]` `k`, or let `borderline clean` delete it.
+
+**`The copy for … was kept, so that you can try the undo again: …`**
+
+- *Means:* Border-line was closed while files were on their way out of your folder, and that did not work. Without the copy there would be nothing left to try it with.
+- *Do:* Open the session with `borderline resume` and press `Ctrl+]` `x`.
 
 **`The copy for … was kept, because it could not be checked or removed (…): …`**
 

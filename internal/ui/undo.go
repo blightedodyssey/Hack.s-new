@@ -148,6 +148,7 @@ func (a *App) onLast(m lastMsg) {
 				now = append(now, s.Now)
 			}
 			set(spots, now, true)
+			p.undoing = true
 			a.saver.put(a.snapshot())
 			return a.errands.do(func() tea.Msg {
 				out := undoneMsg{p: p, spots: spots, done: worktree.Undone{Trees: was}}
@@ -185,14 +186,16 @@ func (a *App) unchanged(was []worktree.Tree) []spot {
 
 func (a *App) onUndone(m undoneMsg) tea.Cmd {
 	set(m.spots, m.done.Trees, false)
+	m.p.undoing = false
 	if m.err == nil {
 		return a.moved(m.p, m.said(), m.done.Trees[0].Root)
 	}
 	next := onlyCopy(m.p, m.cut)
-	if _, clash := errors.AsType[*worktree.Conflict](m.err); clash && m.cut == "" {
+	_, clash := errors.AsType[*worktree.Conflict](m.err)
+	if clash && m.cut == "" {
 		next = "If you kept another agent's work after this, take that out first (" + a.leaderName() + " " + a.keyFor("undo") + " in its tile). Otherwise edit the file yourself."
 	}
-	a.explain(m.p, unwritten(m.err), m.said(), next)
+	a.explain(m.p, unwritten(m.err), m.said(), next, clash && m.cut == "")
 	return a.recount()
 }
 

@@ -162,3 +162,28 @@ func TestOwnColors(t *testing.T) {
 		t.Errorf("a new window doesn't begin with the desktop's colors: %v", err)
 	}
 }
+
+func TestAuroraHands(t *testing.T) {
+	for _, h := range []int{26, 45} {
+		b := window(t, 170, h, 2)
+		for _, focus := range []int{0, 1, -1} {
+			b.all = focus < 0
+			want := b.theme.Accent
+			if !b.all {
+				b.focus = focus
+				want = b.pane().look.Accent
+			}
+			b.dirty = true
+			b.screen()
+			x, y := b.lay.header.X+1, 0
+			if b.lay.big {
+				x++
+				y = 3
+			}
+			cell := b.last.At(x, y)
+			if cell == nil || cell.Style.Fg != want && cell.Style.Bg != want {
+				t.Fatalf("height %d focus %d: %v, want %v", h, focus, cell, want)
+			}
+		}
+	}
+}

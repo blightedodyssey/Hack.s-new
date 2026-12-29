@@ -30,6 +30,8 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 **Your project**
 
 - When you open the tiles in a git project, each agent works in a copy of its own. You choose what goes into your folder, and it goes there as edits that are not committed.
+- In a project without a commit, Border-line asks if it should make an empty one, and shows before what the copies would get.
+- No copies are made of a whole home folder that is one git project.
 - `Ctrl+]` `x` takes an agent's last changes out of your folder again. What you changed since then stays.
 - `Ctrl+]` `h` hands the work of one agent to another.
 - `borderline resume` opens the last session of a folder again, also with a message that you had not sent when you quit.

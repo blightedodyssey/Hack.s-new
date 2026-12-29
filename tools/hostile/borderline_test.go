@@ -229,8 +229,27 @@ func (w window) ended() {
 func (w window) quit() {
 	w.v.Helper()
 	w.settled()
-	w.leader("q")
+	w.quitting()
 	w.ended()
+}
+
+// quitting presses quit, with a yes to the box about files that are not in the
+// folder. A box about something that would be cut off stays unanswered.
+func (w window) quitting() {
+	w.v.Helper()
+	w.leader("q")
+	for end := time.Now().Add(soon); !w.T.Exited(); time.Sleep(20 * time.Millisecond) {
+		text := w.Text()
+		if strings.Contains(text, "Quit now?") && !strings.Contains(text, "Looking at the copies") {
+			if strings.Contains(text, "not in your folder yet") && strings.Contains(text, "2 Quit") {
+				w.answer("2")
+			}
+			return
+		}
+		if strings.Contains(text, "Saving and tidying up") || time.Now().After(end) {
+			return
+		}
+	}
 }
 
 // copyOf is where an agent works.
@@ -331,7 +350,7 @@ func TestNothingHappensByItself(t *testing.T) {
 			w.wait("OpenAI Codex (stand-in)")
 			w.leader("v")
 			w.gone("OpenAI Codex (stand-in)")
-			w.leader("q")
+			w.quitting()
 			w.ended()
 			w = v.open("resume")
 			w.wait("Antigravity CLI (stand-in)", "asks first")
@@ -380,7 +399,7 @@ func TestBothChangedAFile(t *testing.T) {
 	w.wait("Put 1 file there")
 	w.seen()
 	w.answer("2")
-	w.wait("Nothing was written, because both.merge changed")
+	w.wait("Nothing was written, because both.merge also changed")
 	w.quit()
 	v.none("when both sides changed a file")
 	if got := read(t, filepath.Join(v.p.Dir, "both.merge")); got != "mine\ntwo\nthree\n" {

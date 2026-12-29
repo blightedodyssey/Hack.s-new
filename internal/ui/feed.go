@@ -60,8 +60,9 @@ func (a *App) tileID(p *pane) string { return fmt.Sprintf("%s.%d", p.tag(), p.ge
 
 // ending is how it went with a tile, until its next turn.
 type ending struct {
-	why  string
-	free time.Time // when the limit that ended it starts again
+	why    string
+	free   time.Time // when the limit that ended it starts again
+	failed bool      // the turn ended with an error, which the top of the tile says
 }
 
 // How a message or a start can go wrong, as in the notifications.
@@ -75,7 +76,7 @@ const (
 func (a *App) howEnded(p *pane, failed bool) ending {
 	if failed {
 		why, free := a.whyFailed(p)
-		return ending{why, free}
+		return ending{why, free, true}
 	}
 	return ending{why: "Its turn is over"}
 }

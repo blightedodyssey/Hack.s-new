@@ -80,18 +80,18 @@ func palette(hex ...string) (p [16]color.Color) {
 // test checks that its colors can be read and told apart.
 func Warm() Theme {
 	t := Theme{
-		Bg: Hex("#211f1c"), BgHi: Hex("#2b2925"), Edge: Hex("#4a463f"),
+		Bg: Hex("#211f1c"), BgHi: Hex("#2b2925"), Edge: Hex("#77746f"),
 		Text: Hex("#f4efe4"), Muted: Hex("#b3aa9b"),
 		Accent: Hex("#d68aa3"), Good: Hex("#a3b88c"), Bad: Hex("#ee7b6b"), Warn: Hex("#ecc252"),
-		Mascot: borderPost(),
 		ANSI: palette("#211f1c", "#ee7b6b", "#a3b88c", "#ecc252", "#8fb4cf", "#c9a0b8", "#94bdb0", "#d9cfc0",
 			"#7d6f63", "#f0a596", "#bccfa6", "#f0cd87", "#adcbe0", "#dcb9cd", "#b1d3c8", "#f4efe4"),
 	}
+	t.Mascot = Aurora(t.Accent)
 	t.Panes = map[string]Pane{
 		"claude": {
 			Name: "Claude Code", Glyph: "◆", Greeting: "What shall we grow?",
 			Omarchy: "magenta", // yellow is also what warnings have there
-			Bg:      Hex("#2b2723"), BgHi: Hex("#38322c"), Edge: Hex("#5a4a40"),
+			Bg:      Hex("#2b2723"), BgHi: Hex("#38322c"), Edge: Hex("#7b6e66"),
 			Text: Hex("#f4efe4"), Muted: Hex("#bcab9b"), Accent: Hex("#dbb592"),
 			Touches: []color.Color{Hex("#dbb592"), Hex("#ecc252"), Hex("#a3b88c")},
 			Mascot:  clayPot(), Drawn: potIn,
@@ -101,7 +101,7 @@ func Warm() Theme {
 		"codex": {
 			Name: "Codex", Glyph: "●", Greeting: "Ready when you are.",
 			Omarchy: "green",
-			Bg:      Hex("#141515"), BgHi: Hex("#212424"), Edge: Hex("#3d4240"),
+			Bg:      Hex("#141515"), BgHi: Hex("#212424"), Edge: Hex("#696d6b"),
 			Text: Hex("#f3f5f4"), Muted: Hex("#a9b0ad"), Accent: Hex("#3fd0a4"),
 			Touches: []color.Color{Hex("#3fd0a4"), Hex("#f3f5f4"), Hex("#c4cbc8")},
 			Mascot:  codexMascot(), Drawn: codexIn,
@@ -111,7 +111,7 @@ func Warm() Theme {
 		"antigravity": {
 			Name: "Antigravity", Glyph: "▲", Greeting: "Ready for liftoff.",
 			Omarchy: "blue",
-			Bg:      Hex("#171b30"), BgHi: Hex("#232946"), Edge: Hex("#3c4670"),
+			Bg:      Hex("#171b30"), BgHi: Hex("#232946"), Edge: Hex("#636b8d"),
 			Text: Hex("#eef1fb"), Muted: Hex("#a9b3d6"), Accent: Hex("#8ab4f8"),
 			Touches: []color.Color{Hex("#f28b82"), Hex("#fdd663"), Hex("#81c995"), Hex("#b79cf5")},
 			Mascot:  antigravityMascot(), Drawn: antigravityIn,
@@ -121,7 +121,7 @@ func Warm() Theme {
 		"opencode": {
 			Name: "OpenCode", Glyph: "■", Greeting: "Where do we start?",
 			Omarchy: "cyan",
-			Bg:      Hex("#161e20"), BgHi: Hex("#223033"), Edge: Hex("#3b5055"),
+			Bg:      Hex("#161e20"), BgHi: Hex("#223033"), Edge: Hex("#5d6f73"),
 			Text: Hex("#edf4f5"), Muted: Hex("#a5b8bc"), Accent: Hex("#74cfe0"),
 			Touches: []color.Color{Hex("#74cfe0"), Hex("#edf4f5")},
 			Mascot:  opencodeMascot(), Drawn: opencodeIn,
@@ -131,7 +131,7 @@ func Warm() Theme {
 		"pi": {
 			Name: "Pi", Glyph: "π", Greeting: "Small tool, big plans?",
 			Omarchy: "bright_magenta",
-			Bg:      Hex("#1c1826"), BgHi: Hex("#2a2438"), Edge: Hex("#4a4060"),
+			Bg:      Hex("#1c1826"), BgHi: Hex("#2a2438"), Edge: Hex("#6e6680"),
 			Text: Hex("#f1edf8"), Muted: Hex("#b2a8c6"), Accent: Hex("#c3a3f0"),
 			Touches: []color.Color{Hex("#c3a3f0"), Hex("#f1edf8")},
 			Mascot:  piMascot(), Drawn: piIn,
@@ -141,7 +141,7 @@ func Warm() Theme {
 		"hermes": {
 			Name: "Hermes", Glyph: "»", Greeting: "What shall I carry?",
 			Omarchy: "orange",
-			Bg:      Hex("#251a1e"), BgHi: Hex("#35262b"), Edge: Hex("#5a434b"),
+			Bg:      Hex("#251a1e"), BgHi: Hex("#35262b"), Edge: Hex("#7b696f"),
 			Text: Hex("#f7ecef"), Muted: Hex("#c4a9b1"), Accent: Hex("#e8a0b4"),
 			Touches: []color.Color{Hex("#e8a0b4"), Hex("#f7ecef")},
 			Mascot:  hermesMascot(), Drawn: hermesIn,
@@ -293,7 +293,13 @@ func omarchy(text string) (Theme, bool) {
 	if strongest(all) == black { // on light, darker ones of ours are all brown
 		t.Bad, t.Warn, t.Good = Hex("#b3261e"), Hex("#8a5600"), Hex("#1d7a3c")
 	}
-	signs := []color.Color{clear(meaning(named("red"), t.Bad)), clear(meaning(named("yellow"), t.Warn)), clear(meaning(named("green"), t.Good))}
+	sign := func(theirs, ours color.Color) color.Color {
+		if c := clear(meaning(theirs, ours)); chroma(c) >= faded {
+			return c
+		}
+		return clear(ours)
+	}
+	signs := []color.Color{sign(named("red"), t.Bad), sign(named("yellow"), t.Warn), sign(named("green"), t.Good)}
 	if closest(signs) < similar {
 		signs = []color.Color{clear(t.Bad), clear(t.Warn), clear(t.Good)}
 	}
@@ -305,6 +311,20 @@ func omarchy(text string) (Theme, bool) {
 		}
 		if c == nil || i == 8 && c == bg {
 			c = clear(t.ANSI[i])
+		}
+		t.ANSI[i] = c
+	}
+	// A tool's own CLI writes with the six colors and their bright ones, so
+	// those have to be readable in a tile. Black, white and the grays stay: a
+	// tool also fills with them.
+	signed := map[int]color.Color{1: t.Bad, 2: t.Good, 3: t.Warn}
+	for _, i := range []int{1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14} {
+		if contrast(t.ANSI[i], all[1]) >= legible {
+			continue
+		}
+		c := clearer(t.ANSI[i], legible, all[1:2])
+		if s := signed[i%8]; s != nil && chroma(c) < faded {
+			c = s
 		}
 		t.ANSI[i] = c
 	}
@@ -326,6 +346,22 @@ func omarchy(text string) (Theme, bool) {
 	for _, c := range free {
 		paler = append(paler, clear(Mix(c, t.Text, 0.5)))
 	}
+	var agents []color.Color
+	open := func(c color.Color) bool {
+		return c != nil && nearest(c, []color.Color{t.Bad, t.Warn}) >= similar &&
+			!slices.ContainsFunc(agents, func(x color.Color) bool { return alike(x, c) })
+	}
+	// A mix of two of the theme's colors is one more, as long as it doesn't
+	// look like a warning.
+	var mixed []color.Color
+	for i, c := range free {
+		for _, d := range append(free[i+1:len(free):len(free)], t.Bad) {
+			m := clear(Mix(c, d, 0.5))
+			if chroma(m) >= faded && turn(m, t.Bad) >= sameHue && turn(m, t.Warn) >= sameHue {
+				mixed = append(mixed, m)
+			}
+		}
+	}
 	for _, k := range slices.Sorted(maps.Keys(t.Panes)) {
 		p := t.Panes[k]
 		p.Bg, p.BgHi, p.Edge, p.Text, p.Muted = paneBg, paneHi, t.Edge, t.Text, t.Muted
@@ -333,8 +369,24 @@ func omarchy(text string) (Theme, bool) {
 		if p.Omarchy == "orange" {
 			want = orange
 		}
-		p.Accent = apart(apart(want, free, taken), paler, taken)
-		taken = append(taken, p.Accent)
+		p.Accent = nil
+		if open(want) {
+			p.Accent = want
+		}
+		for _, from := range [][]color.Color{free, mixed} {
+			if p.Accent != nil {
+				break
+			}
+			for _, c := range from {
+				if open(c) && (p.Accent == nil || nearest(c, taken) > nearest(p.Accent, taken)) {
+					p.Accent = c
+				}
+			}
+		}
+		if p.Accent == nil { // the theme has no more
+			p.Accent = apart(apart(want, free, taken), paler, taken)
+		}
+		agents, taken = append(agents, p.Accent), append(taken, p.Accent)
 		p.Touches = []color.Color{p.Accent, apart(nil, free, []color.Color{p.Accent, p.Text, t.Bad, t.Warn})}
 		p.ANSI = t.ANSI
 		if p.Drawn != nil {
@@ -342,7 +394,7 @@ func omarchy(text string) (Theme, bool) {
 		}
 		t.Panes[k] = p
 	}
-	t.Mascot = postIn(t.Pane("", ""))
+	t.Mascot = Aurora(t.Accent)
 	return t, true
 }
 

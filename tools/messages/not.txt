@@ -217,3 +217,4 @@ commit (initial):
 not a git repository (or any
 must be run in a work tree
 dubious ownership
+not now

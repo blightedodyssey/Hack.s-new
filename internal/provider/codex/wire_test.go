@@ -154,7 +154,7 @@ func TestChanges(t *testing.T) {
 		if err := json.Unmarshal([]byte(c.change), &f); err != nil {
 			t.Fatal(err)
 		}
-		if files, diff := changes(dir, []fileChange{f}, true); files != c.files || diff != c.diff {
+		if files, diff, _ := changes(dir, []fileChange{f}, true); files != c.files || diff != c.diff {
 			t.Errorf("%s\n got %q %q\nwant %q %q", c.what, files, diff, c.files, c.diff)
 		}
 	}
@@ -163,12 +163,12 @@ func TestChanges(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "big.txt"), make([]byte, 2<<20), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if files, _ := changes(dir, []fileChange{big}, true); !strings.HasSuffix(files, "It would be replaced. What is in it now can't be shown.") {
+	if files, _, _ := changes(dir, []fileChange{big}, true); !strings.HasSuffix(files, "It would be replaced. What is in it now can't be shown.") {
 		t.Errorf("%q", files)
 	}
 	two := []fileChange{{Path: "a", Diff: "x\n"}, {Path: "b", Diff: "y\n"}}
 	two[0].Kind.Type, two[1].Kind.Type = "add", "delete"
-	if files, diff := changes(dir, two, true); files != "a (new)\nb (delete)" || diff != "@@ a (new)\n+x\n@@ b (delete)\n-y" {
+	if files, diff, _ := changes(dir, two, true); files != "a (new)\nb (delete)" || diff != "@@ a (new)\n+x\n@@ b (delete)\n-y" {
 		t.Errorf("%q %q", files, diff)
 	}
 }
@@ -190,19 +190,19 @@ func TestApprovals(t *testing.T) {
 	}{
 		{"a command", "", "item/commandExecution/requestApproval",
 			`{"threadId":"me","itemId":"c","kind":"command","command":"/bin/bash -lc 'rm x'","cwd":"DIR","reason":"To clean up","availableDecisions":["accept","cancel"]}`,
-			provider.Approval{Question: "Run this command?", Subject: "/bin/bash -lc 'rm x'", Reason: "To clean up\n" + mayLeave}},
+			provider.Approval{Warning: "May leave the sandbox", Question: "Run this command?", Subject: "/bin/bash -lc 'rm x'", Reason: "To clean up\n" + mayLeave}},
 		{"a command that may be allowed for longer", "", "item/commandExecution/requestApproval",
 			`{"threadId":"me","itemId":"c","command":"rm x","environmentId":"local","availableDecisions":["accept","acceptForSession",{"acceptWithExecpolicyAmendment":{}},"cancel"]}`,
-			provider.Approval{Question: "Run this command?", Subject: "rm x", Reason: mayLeave, Session: "this same command"}},
+			provider.Approval{Warning: "May leave the sandbox", Question: "Run this command?", Subject: "rm x", Reason: mayLeave, Session: "this same command"}},
 		{"a command with parts that Border-line does not know", "", "item/commandExecution/requestApproval",
 			`{"threadId":"me","itemId":"c","command":"rm x","environmentId":"cloud","runAs":"root","new":null}`,
-			provider.Approval{Question: "Run this command?", Subject: "rm x", Reason: "environmentId: \"cloud\"\nrunAs: \"root\"\n" + mayLeave, Session: "this same command"}},
+			provider.Approval{Warning: "May leave the sandbox", Question: "Run this command?", Subject: "rm x", Reason: "environmentId: \"cloud\"\nrunAs: \"root\"\n" + mayLeave, Session: "this same command"}},
 		{"a kind of command that Border-line does not know", "", "item/commandExecution/requestApproval",
 			`{"threadId":"me","itemId":"c","kind":"remoteShell","command":"rm x"}`,
-			provider.Approval{Question: "Run this command?", Subject: "rm x", Reason: mayLeave + "\nBorder-line does not know this kind of request: remoteShell", OnlyNo: true}},
+			provider.Approval{Warning: "May leave the sandbox", Question: "Run this command?", Subject: "rm x", Reason: mayLeave + "\nBorder-line does not know this kind of request: remoteShell", OnlyNo: true}},
 		{"a command in another folder", "", "item/commandExecution/requestApproval",
 			`{"threadId":"me","itemId":"c","command":"rm x","cwd":"/srv","reason":null}`,
-			provider.Approval{Question: "Run this command?", Subject: "rm x", Reason: "In the folder /srv\n" + mayLeave, Session: "this same command"}},
+			provider.Approval{Warning: "May leave the sandbox", Question: "Run this command?", Subject: "rm x", Reason: "In the folder /srv\n" + mayLeave, Session: "this same command"}},
 		{"a command that is not named", "", "item/commandExecution/requestApproval",
 			`{"threadId":"me","itemId":"c","command":null}`,
 			provider.Approval{Question: "Run this command?", Subject: "(Codex did not say which command)", OnlyNo: true}},
@@ -220,10 +220,13 @@ func TestApprovals(t *testing.T) {
 			provider.Approval{Question: "Make these edits?", Subject: "a.txt (new)", Diff: "+x", Reason: "Because", Session: "edits to these files"}},
 		{"an edit that opens a folder", edit, "item/fileChange/requestApproval",
 			`{"threadId":"me","itemId":"e","grantRoot":"/srv"}`,
-			provider.Approval{Question: "Make these edits?", Subject: "a.txt (new)", Diff: "+x", Reason: "This also allows changes anywhere in /srv", Session: "edits to these files"}},
+			provider.Approval{Warning: "Outside this agent's folder · Also allows changes anywhere in /srv", Question: "Make these edits?", Subject: "a.txt (new)", Diff: "+x", Reason: "This also allows changes anywhere in /srv", Session: "edits to these files"}},
+		{"an edit outside that also opens its parent folder", strings.Replace(edit, "a.txt", "/etc/x", 1), "item/fileChange/requestApproval",
+			`{"threadId":"me","itemId":"e","grantRoot":"/etc"}`,
+			provider.Approval{Warning: "Outside this agent's folder · Also allows changes anywhere in /etc", Question: "Make these edits?", Subject: "/etc/x (new)\nThis is outside this agent's folder.", Diff: "+x", Reason: "This also allows changes anywhere in /etc", Session: "edits to these files"}},
 		{"an edit outside", strings.Replace(edit, "a.txt", "/etc/x", 1), "item/fileChange/requestApproval",
 			`{"threadId":"me","itemId":"e"}`,
-			provider.Approval{Question: "Make these edits?", Subject: "/etc/x (new)\nThis is outside this agent's folder.", Diff: "+x", Session: "edits to these files"}},
+			provider.Approval{Warning: "Outside this agent's folder", Question: "Make these edits?", Subject: "/etc/x (new)\nThis is outside this agent's folder.", Diff: "+x", Session: "edits to these files"}},
 		{"an edit that grew", edit + `{"method":"item/fileChange/patchUpdated","params":{"threadId":"me","itemId":"e","changes":[{"path":"b.txt","kind":{"type":"add"},"diff":"y\n"}]}}`, "item/fileChange/requestApproval",
 			`{"threadId":"me","itemId":"e"}`,
 			provider.Approval{Question: "Make these edits?", Subject: "b.txt (new)", Diff: "+y", Session: "edits to these files"}},
@@ -239,10 +242,10 @@ func TestApprovals(t *testing.T) {
 			provider.Approval{Question: "Make these edits?", Subject: "a.txt (new)", Diff: "+x", Reason: "A helper agent asks for this.", Session: "edits to these files"}},
 		{"more access", "", "item/permissions/requestApproval",
 			`{"threadId":"me","itemId":"c","reason":"To install","permissions":{"network":{"enabled":true},"fileSystem":{"write":["/etc"]},"new":null}}`,
-			provider.Approval{Question: "Give extra access?", Subject: "Use the network\nfileSystem: {\"write\":[\"/etc\"]}", Reason: "To install", Session: "this access"}},
+			provider.Approval{Warning: "Allows access outside the sandbox", Question: "Give extra access?", Subject: "Use the network\nfileSystem: {\"write\":[\"/etc\"]}", Reason: "To install", Session: "this access"}},
 		{"more access in another folder", "", "item/permissions/requestApproval",
 			`{"threadId":"me","itemId":"c","cwd":"/srv","permissions":{"network":{"enabled":true}}}`,
-			provider.Approval{Question: "Give extra access?", Subject: "Use the network", Reason: "In the folder /srv", Session: "this access"}},
+			provider.Approval{Warning: "Allows access outside the sandbox", Question: "Give extra access?", Subject: "Use the network", Reason: "In the folder /srv", Session: "this access"}},
 		{"access that is not named", "", "item/permissions/requestApproval",
 			`{"threadId":"me","itemId":"c","permissions":{"network":null}}`,
 			provider.Approval{Question: "Give extra access?", Subject: "(Codex did not say which access)", OnlyNo: true}},
@@ -281,7 +284,7 @@ func TestApprovalInAProjectWithKeys(t *testing.T) {
 	w := wire(t, provider.Ask)
 	w.shut = true
 	w.hear(`{"id":0,"method":"item/commandExecution/requestApproval","params":{"threadId":"me","itemId":"c","command":"rm x"}}`)
-	w.expect(provider.Approval{ID: "0", Question: "Run this command?", Subject: "rm x", Session: "this same command",
+	w.expect(provider.Approval{Warning: "Can change any file", ID: "0", Question: "Run this command?", Subject: "rm x", Session: "this same command",
 		Reason: "If you say yes, this can change any file. It still has no network, can't reach other programs such as your desktop, and can't read the keys and sign-ins that Border-line knows of, because some of them are in this folder."})
 }
 
@@ -534,7 +537,7 @@ func TestQuestionsOutliveTheTurn(t *testing.T) {
 		{"id":0,"method":"item/permissions/requestApproval","params":{"threadId":"helper","itemId":"c","permissions":{"network":{"enabled":true}}}}
 		{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"1","status":"completed"}}}`)
 	w.expect(provider.TurnStarted{},
-		provider.Approval{ID: "0", Question: "Give extra access?", Subject: "Use the network", Reason: "A helper agent asks for this.", Session: "this access"},
+		provider.Approval{ID: "0", Question: "Give extra access?", Warning: "Allows access outside the sandbox", Subject: "Use the network", Reason: "A helper agent asks for this.", Session: "this access"},
 		provider.TurnEnded{})
 	if err := w.Approve("0", provider.Deny); err != nil {
 		t.Error(err)

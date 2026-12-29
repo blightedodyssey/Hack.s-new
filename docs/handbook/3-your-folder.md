@@ -6,7 +6,7 @@ In a git project, Border-line makes a copy of the project for each agent. So two
 
 - A copy starts with your files as they are right now, also with edits that you have not committed.
 - Files that git ignores are **not** in it, such as `.env` or installed packages. An agent may have to install packages again in its copy.
-- Submodules, and other git projects inside yours, are empty in it.
+- Submodules, and other git projects inside yours, are empty in it, or not there at all.
 - The copies are in `~/.local/share/borderline/worktrees`. You can look at them with any program.
 
 When an agent has changed something, its tile says so:
@@ -15,7 +15,7 @@ When an agent has changed something, its tile says so:
 1 file not in your folder yet · Ctrl+] k
 ```
 
-A tile that shows a tool's own CLI, and so always Antigravity's, says `1 file to keep · Ctrl+] k` instead.
+A narrow tile, or one that shows a tool's own CLI, says `1 file in its copy · Ctrl+] k` instead.
 
 ## When an agent changes what sets up a tool
 
@@ -41,12 +41,13 @@ If the agent goes on working, the tile counts only what is new since then.
 
 If the same place changed in your folder and in the copy, **nothing** is written, not even the files that would fit. The tile says which file it is and where the agent's version is:
 
-![Nothing was written, because notes.txt changed in your folder too](pictures/clash.svg)
+![Nothing was written, because notes.txt also changed in your folder too](pictures/clash.svg)
 
-There are two ways to go on:
+There are three ways to go on:
 
 - **You put another agent's work there before:** let that agent put both together. In the tile that says `Nothing was written`, press `Ctrl+]` `h` and choose the agent whose work you kept. Then write `put both together`. When it is done, go to its tile and press `Ctrl+]` `k`. Then give the first agent a fresh copy with `Ctrl+]` `u`, because its work is in your folder now.
-- **You changed the file yourself, or want to start clean:** press `Ctrl+]` `u` for a fresh copy and ask the agent again. This deletes the work in its copy, so open the file named in the tile first if you want to save a part of it.
+- **You changed the file yourself:** open the file in the copy that the tile names, and put the two together by hand.
+- **You want to start clean:** press `Ctrl+]` `u` for a fresh copy and ask the agent again. This deletes the work in its copy, so open the file named in the tile first if you want to save a part of it.
 
 ## Give an agent your newest files
 
@@ -62,7 +63,9 @@ This would be deleted for good: 1 changed file.
 
 ## Without copies
 
-There are no copies when the folder is not a git project, or has no commit yet. Then the first agent works in your folder itself, and the others wait:
+git makes copies only of a project that has a commit. When yours has none, Border-line asks if it should make an empty one. Before you say yes, it shows what the copies would get. [The first commit](messages-folder.md#the-first-commit) explains that box.
+
+There are no copies when the folder is not a git project, when you answer that question with `Not now`, or when your whole home folder is one git project. Then at most one agent works in your folder itself, and the others wait:
 
 ![Codex and Antigravity wait, because Claude Code already works in the folder](pictures/held.svg)
 

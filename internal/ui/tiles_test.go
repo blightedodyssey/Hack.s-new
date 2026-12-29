@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"errors"
+	"image/color"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/answer"
+	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
@@ -339,7 +341,8 @@ func TestClosingEndsTheUndo(t *testing.T) {
 	b.shows("Close Claude Code's tile?", "can't take it out any more")
 }
 
-// Work that was handed over goes with the tile, and that is said.
+// Work that was handed over stays with a tile when it is put aside and comes
+// back with it.
 func TestAsideWithWorkOfAnother(t *testing.T) {
 	b := copies(t, 200, 50, 2).installed()
 	b.put(b.panes[1].tree.Path, "of codex", "x\n")
@@ -350,7 +353,10 @@ func TestAsideWithWorkOfAnother(t *testing.T) {
 	b.shows("Close Claude Code's tile?")
 	b.pick("Put it aside")
 	b.openTool("Claude Code, as you left it", "In a new tile")
-	b.shows("Codex's work is no longer attached. Hand it over again")
+	b.shows("Codex's work, 1 file")
+	if b.pane().gift == nil || b.pane().gift.name != "Codex" {
+		t.Fatalf("pending hand-over did not come back with tile: %+v", b.pane().gift)
+	}
 }
 
 // The bell of a tile rings on until the person was there.
@@ -481,12 +487,12 @@ func TestFilesOfATileThatIsAside(t *testing.T) {
 	n.run(a.begin())
 	t.Cleanup(func() { _ = a.saver.wait() })
 	n.keys("ctrl+]", "p")
-	n.shows("Claude Code, as you left it", "1 file to keep")
+	n.shows("Claude Code, as you left it", "1 file not in your folder yet")
 	n.keys("esc")
 	n.put(b.dir, "new", "x\n") // the person has it now
 	n.run(n.recount())
 	n.keys("ctrl+]", "p")
-	if strings.Contains(n.screen(), "to keep") {
+	if strings.Contains(n.screen(), "not in your folder") || strings.Contains(n.screen(), "to keep") {
 		t.Errorf("it still counts:\n%s", n.screen())
 	}
 }
@@ -939,4 +945,161 @@ func TestTheListOfTools(t *testing.T) {
 	b.pick("Hermes, not installed")
 	b.shows("Install Hermes as")
 	b.tiles("Claude Code | ")
+}
+
+// Before a yes that stops an agent, the person reads whose files are not in
+// their folder.
+func TestBoxesNameFilesThatAreNotInTheFolder(t *testing.T) {
+	b := window(t, 80, 30, 3)
+	b.panes[1].files = 1
+	b.event(0, provider.Approval{ID: "1", Question: "Run?", Subject: "ls"})
+	b.keys("ctrl+]")
+	b.write("q")
+	b.shows("Quit now?", "Codex has 1 file not in your folder yet.", "stay where they are")
+	b.hides("Claude Code has")
+	b.hides("are kept")
+}
+
+func TestClosingNamesFilesThatAreNotInTheFolder(t *testing.T) {
+	b := copies(t, 200, 50, 2).installed()
+	b.put(b.panes[0].tree.Path, "new", "x\n")
+	b.keys("ctrl+]", "w")
+	b.shows("Claude Code has 1 file not in your folder yet.", "stay as they are")
+	b.hides("keeps its conversation")
+}
+
+// Files that are not in the folder are easy to forget, so quitting asks about
+// them also when nothing runs.
+func TestQuitAsksAboutFilesThatAreNotInTheFolder(t *testing.T) {
+	b := window(t, 80, 30, 3)
+	b.panes[1].files = 2
+	if b.askQuit() != nil || b.dialog == nil {
+		t.Fatal("it quits without a question")
+	}
+	b.shows("Quit now?", "Codex has 2 files not in your folder yet.", "2 Quit")
+	b.hides("Stop and quit")
+
+	b.dialog, b.panes[1].files = nil, 0
+	if b.askQuit() == nil || b.dialog != nil {
+		t.Errorf("with nothing to lose it asks: %+v", b.dialog)
+	}
+}
+
+// colorOf is the color that a text on the screen is written in.
+func (b *bench) colorOf(text string) color.Color {
+	b.Helper()
+	for y, row := range strings.Split(b.screen(), "\n") {
+		if before, _, ok := strings.Cut(row, text); ok {
+			return b.last.At(canvas.Width(before), y).Style.Fg
+		}
+	}
+	b.Fatalf("%q is not on screen:\n%s", text, b.screen())
+	return nil
+}
+
+func TestTheListOfToolsWarnsAboutToolsThatDoNotAsk(t *testing.T) {
+	b := window(t, 80, 30, 2)
+	for _, name := range []string{"claude", "codex", "agy", "opencode", "pi", "hermes"} {
+		if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), name), nil, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.keys("ctrl+]", "p")
+	for _, text := range []string{"never asks before it acts", "asks only before commands"} {
+		if b.colorOf(text) != b.theme.Warn {
+			t.Errorf("%q does not have the color of a warning", text)
+		}
+	}
+	if b.colorOf("Asks first") == b.theme.Warn {
+		t.Error("a tool that asks first is shown as a warning")
+	}
+}
+
+func TestATilePutAsideStaysInSight(t *testing.T) {
+	for _, w := range []int{200, 120, 80} {
+		b := window(t, w, 30, 3)
+		b.hides("put aside")
+		b.putAside(b.panes[1], b.panes[0])
+		b.putAside(b.panes[1], b.panes[0])
+		b.relayout()
+		b.shows("2 put aside · Ctrl+] p")
+		b.flash("Something else")
+		b.shows("2 put aside · Ctrl+] p")
+		b.aside[0].moving = true // it is being closed for good
+		b.shows("1 put aside · Ctrl+] p")
+	}
+	// In a narrow window, the put-aside note never writes over Border-line.
+	for _, sz := range [][2]int{{40, 16}, {32, 14}} {
+		b := window(t, sz[0], sz[1], 2)
+		b.putAside(b.panes[1], b.panes[0])
+		b.relayout()
+		b.shows("Border-line", "1 put aside")
+	}
+}
+
+// With a box open, what is typed goes to the box, so the prompt below looks
+// asleep.
+func TestThePromptSleepsWhileABoxIsOpen(t *testing.T) {
+	b := window(t, 120, 40, 3)
+	frame := func() (color.Color, color.Color) {
+		b.screen()
+		r := b.lay.prompt
+		return b.last.At(r.X, r.Y).Style.Fg, b.last.At(r.X+2, r.Y+1).Style.Fg
+	}
+	b.open(&dialog{title: "A box", items: []choice{{label: "Close"}}})
+	if edge, name := frame(); edge != b.theme.Edge || name != b.theme.Muted {
+		t.Errorf("the prompt is as bright as before: %v %v", edge, name)
+	}
+	b.keys("esc")
+	if edge, _ := frame(); edge != b.pane().look.Accent {
+		t.Errorf("the prompt stays asleep: %v", edge)
+	}
+}
+
+func TestThePromptNamesWhatEnterDoes(t *testing.T) {
+	for _, c := range []struct {
+		state state
+		want  string
+	}{
+		{signedOut, "Enter signs in to Claude Code"},
+		{missing, "Enter looks for Claude Code again"},
+		{ended, "Enter starts Claude Code again"},
+		{held, "Enter tries again and asks first"},
+	} {
+		b := window(t, 80, 30, 2)
+		p := b.pane()
+		p.state = c.state
+		r := b.screen()
+		rows := strings.Split(r, "\n")
+		if got := rows[b.lay.prompt.Y+1]; !strings.Contains(got, c.want) {
+			t.Errorf("the prompt says %q, not %q", got, c.want)
+		}
+	}
+}
+
+func TestATileSaysThatItsTurnFailed(t *testing.T) {
+	b := window(t, 80, 30, 2)
+	b.event(0, provider.TurnStarted{})
+	b.event(0, provider.TurnEnded{Err: "stream disconnected"})
+	b.shows("had an error")
+	b.event(0, provider.TurnStarted{})
+	b.hides("had an error")
+	b.event(0, provider.TurnEnded{})
+	b.hides("had an error")
+}
+
+func TestTheListOfKeysShowsThatItGoesOn(t *testing.T) {
+	b := window(t, 80, 30, 3)
+	b.help()
+	b.shows("rows more")
+	for range 20 {
+		b.do(tea.KeyPressMsg{Code: tea.KeyPgDown})
+		b.screen()
+	}
+	b.hides("rows more")
+	b.shows("Scroll")
+
+	b = window(t, 200, 80, 3)
+	b.help()
+	b.hides("rows more")
 }
