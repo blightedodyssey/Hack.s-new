@@ -143,7 +143,33 @@ func TestKeepNamesWhatStays(t *testing.T) {
 	}
 	b.keys("esc")
 	b.keys("ctrl+]", "u")
-	b.shows("This would be deleted for good: 1 changed file.")
+	b.shows("This would be deleted for good: 1 changed file and 1 changed submodule.")
+}
+
+// A file that the other copy leaves out doesn't keep the rest from it.
+func TestHandOverNamesWhatStays(t *testing.T) {
+	b := copies(t, 120, 50, 2)
+	from, to := b.panes[0].tree.Path, b.panes[1].tree.Path
+	cmd := exec.Command("git", "sparse-checkout", "set", "--no-cone", "/*", "!/text")
+	cmd.Dir = to
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	b.put(from, "new", "x\n")
+	if err := os.Remove(filepath.Join(from, "text")); err != nil {
+		t.Fatal(err)
+	}
+	b.hand(0, "1")
+	b.shows("Claude Code's work, 1 file")
+	b.write("Go on")
+	b.keys("enter")
+	if s := b.agent(1).told(); !strings.Contains(s, "- A new\n\nThese changes are already in your folder") ||
+		!strings.Contains(s, "a sparse checkout leaves out what it deleted there\n\n- D text") {
+		t.Errorf("it heard %q", s)
+	}
+	if _, err := os.Stat(filepath.Join(to, "new")); err != nil {
+		t.Error(err)
+	}
 }
 
 // news lists what counts as new in an agent's copy.

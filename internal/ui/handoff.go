@@ -26,6 +26,7 @@ type gift struct {
 	ask, reply string // what it was asked, and what it said last
 	change     worktree.Work
 	left       []string          // files that the person left out
+	hidden     []string          // files that can't get there, see worktree.Change.Fitting
 	yes        map[string]string // those that set up a tool and may go in, with the version that the person saw
 	sub        string            // where in a copy the tools are started, see startsIn
 }
@@ -118,7 +119,13 @@ func (a *App) wrapUp(from, to *pane) tea.Cmd {
 				return m
 			}
 		}
-		if g.ask == "" && g.reply == "" && g.change.Empty() {
+		if into != "" {
+			if g.change, g.hidden, m.err = g.change.Fitting(into); m.err != nil {
+				m.err = fmt.Errorf("the files where %s works could not be read: %w", to.Name, m.err)
+				return m
+			}
+		}
+		if g.ask == "" && g.reply == "" && g.change.Empty() && len(g.hidden) == 0 {
 			m.err = errors.New(g.name + " has nothing to hand over yet")
 			return m
 		}
@@ -339,6 +346,10 @@ func (g *gift) words(placed bool) string {
 	if len(g.left) > 0 {
 		b.WriteString("\n## Left out by the person, because they set up a tool\n\n")
 		list(g.left)
+	}
+	if len(g.hidden) > 0 {
+		b.WriteString("\n## Not handed over, because a sparse checkout leaves out what it deleted there\n\n")
+		list(g.hidden)
 	}
 	if left := append(append([]string{}, c.Ignored...), c.Repos...); len(left) > 0 {
 		b.WriteString("\n## Not handed over, because git does not track it\n\n")
