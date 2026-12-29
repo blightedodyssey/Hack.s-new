@@ -165,13 +165,21 @@ func (t Tree) others(r repo) (list []Tree, err error) {
 	return list, err
 }
 
+// move is what a keep changed about where a copy counts from.
+type move struct {
+	name string
+	from string // the starting point before that
+	had  string // the last moment that the copy had by then
+	to   string // the starting point after it
+}
+
 // movesOn finds the starting points that move on after a keep of this copy. The
 // project has more now of what the other copies of the session had, also those
 // whose folder is gone.
 //
 // Only what the keep has changed there counts. What the person changes by hand
 // must not lead to a change that nobody made.
-func (t Tree) movesOn(r repo, w written) (refs, error) {
+func (t Tree) movesOn(r repo, w written) (moves []move, err error) {
 	others, err := t.others(r)
 	if err != nil {
 		return nil, err
@@ -180,7 +188,6 @@ func (t Tree) movesOn(r repo, w written) (refs, error) {
 	if err != nil {
 		return nil, err
 	}
-	now := refs{}
 	for _, x := range others {
 		had, err := x.had(r)
 		if err != nil {
@@ -190,11 +197,13 @@ func (t Tree) movesOn(r repo, w written) (refs, error) {
 		if err != nil {
 			return nil, err
 		}
-		if now[x.ref()], err = r.onTo(x.Base, givenBy(had, mine), w.then, w.was, out...); err != nil {
+		to, err := r.onTo(x.Base, givenBy(had, mine), w.then, w.was, out...)
+		if err != nil {
 			return nil, err
 		}
+		moves = append(moves, move{x.name(), x.Base, had[len(had)-1].files, to})
 	}
-	return now, nil
+	return moves, nil
 }
 
 // givenBy returns what a copy had, with the hand-overs marked that came from the

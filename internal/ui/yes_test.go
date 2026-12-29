@@ -256,6 +256,13 @@ func TestAScriptThatNothingHadNamed(t *testing.T) {
 				t.Errorf("the agent was told to go on: %q", told)
 			}
 			b.shows("These files are new", "run.sh")
+			b.keys("esc")
+			b.shows("Claude Code's files are in Codex's copy already.")
+			if got := b.edit.String(); got != "on" {
+				t.Errorf("in the prompt: %q", got)
+			}
+			b.keys("enter")
+			b.shows("These files are new", "run.sh")
 			b.later(answer.Pause)
 			b.keys("down", "enter")
 			if told := b.agent(1).told(); !strings.HasSuffix(told, "\n\non") || !strings.Contains(told, "already in your folder") {
@@ -263,6 +270,76 @@ func TestAScriptThatNothingHadNamed(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The box shows what changes, so a line that is there already is not in it. When
+// that line goes away before the files come, they would bring it: something that
+// the yes was not about.
+func TestAYesIsAlsoToWhatWasThere(t *testing.T) {
+	text := func(first, last string) string { return first + "\n" + strings.Repeat("#\n", 40) + last + "\n" }
+	agreed, both, more := text("echo 1", "echo 2"), text("echo both", "echo 2"), text("echo both", "echo 3")
+	first := func(t *testing.T, agents int) (b *bench, at string) {
+		b = copies(t, 160, 50, agents)
+		at = b.panes[0].tree.Path
+		b.put(at, "run.sh", agreed)
+		b.place(at, ".claude/settings.json", runsIt)
+		return b, at
+	}
+	yes := func(b *bench) {
+		b.reads("")
+		b.keys("2", "enter")
+	}
+	t.Run("keep", func(t *testing.T) {
+		b, at := first(t, 1)
+		b.keys("ctrl+]", "k")
+		yes(b)
+		b.put(b.dir, "run.sh", both)
+		b.put(at, "run.sh", more)
+		b.keys("ctrl+]", "k")
+		if b.reads("echo both") {
+			t.Fatal("the box shows it, so there is nothing to test")
+		}
+		b.put(b.dir, "run.sh", agreed)
+		b.keys("2", "enter")
+		if got, _ := os.ReadFile(filepath.Join(b.dir, "run.sh")); string(got) != agreed {
+			t.Errorf("%.30q was put there", got)
+		}
+	})
+	t.Run("hand over", func(t *testing.T) {
+		b, at := first(t, 2)
+		to := b.panes[1].tree.Path
+		b.hand(0, "1")
+		yes(b)
+		b.write("go")
+		b.keys("enter")
+		b.put(to, "run.sh", both)
+		b.put(at, "run.sh", more)
+		b.hand(0, "1")
+		if b.reads("echo both") {
+			t.Fatal("the box shows it, so there is nothing to test")
+		}
+		b.keys("2", "enter")
+		b.write("on")
+		b.keys("enter")
+		b.put(to, "run.sh", agreed)
+		b.event(1, provider.TurnEnded{})
+		if got, _ := os.ReadFile(filepath.Join(to, "run.sh")); string(got) != agreed {
+			t.Errorf("%.30q was put there", got)
+		}
+		if told := b.agent(1).told(); strings.HasSuffix(told, "\n\non") {
+			t.Errorf("the agent was told to go on: %q", told)
+		}
+		if !b.reads("echo both") {
+			t.Fatal("the next box does not show it")
+		}
+		b.keys("2", "enter")
+		if got, _ := os.ReadFile(filepath.Join(to, "run.sh")); string(got) != more {
+			t.Errorf("after the yes there is %.30q", got)
+		}
+		if told := b.agent(1).told(); !strings.HasSuffix(told, "\n\non") {
+			t.Errorf("the agent was told after the yes: %q", told)
+		}
+	})
 }
 
 // A message that the tool did not take is back with the person.

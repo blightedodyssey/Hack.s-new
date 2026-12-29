@@ -839,7 +839,7 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 				return slices.ContainsFunc(agreed, func(x toolfiles.File) bool { return x.Name == f.Name && x.Hash == f.Hash })
 			})
 			if len(list) > 0 || err != nil {
-				return agreedMsg{dir, agreed, changedMsg{p, gen, now, m, list, err}}
+				return agreedMsg{dir, agreed, changedMsg{p, gen, now, m, true, list, err}}
 			}
 		}
 		if err != nil || !now.finish() {
@@ -920,13 +920,19 @@ func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 		p.say("Stopped before " + p.Name + " got this.")
 	}
 	if m.placed {
-		p.say(m.m.gift.name + "'s files are in " + p.Name + "'s copy already.")
+		p.say(inCopy(p, m.m.gift))
 	}
 	a.takeBack(m)
 	if ok {
 		return tea.Batch(a.count(p), a.askTools(giftMsg{to: p, wait: m.m.gift, gift: *m.m.gift, tools: ask.setUp}))
 	}
 	return a.count(p)
+}
+
+// inCopy says that files went into an agent's copy, but the message with them
+// did not reach the agent.
+func inCopy(p *pane, g *gift) string {
+	return g.name + "'s files are in " + p.Name + "'s copy already."
 }
 
 // takeBack puts such a message back into the prompt, or in front of those that

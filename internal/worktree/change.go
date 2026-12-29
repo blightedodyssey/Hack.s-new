@@ -149,10 +149,12 @@ func (c Change) at(path string) delta {
 	return delta{}
 }
 
-// Version tells what a file is after the change from everything else it can be.
+// Version tells what a change does to a file from everything else it can do. What
+// was there before belongs to it: a person who has seen what changes has not seen
+// what was the same.
 func (c Change) Version(path string) string {
 	d := c.at(path)
-	return d.new + " " + d.newID
+	return d.old + " " + d.oldID + " " + d.new + " " + d.newID
 }
 
 // IsLink reports whether a file is a link after the change. Text is what it leads
