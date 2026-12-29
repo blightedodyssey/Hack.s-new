@@ -248,6 +248,27 @@ const leaves = "Some of this is out of the project again"
 // also be something that the copy began with.
 const byUndo = "Because of an undo"
 
+// start is a starting point that a copy had.
+type start struct {
+	files  string
+	undone bool // an undo led to the next one
+}
+
+// starts returns those of a copy, the oldest first, if an undo is among them.
+func (r repo) starts(t Tree) ([]start, error) {
+	some, err := r.saying(t, byUndo)
+	if err != nil || len(some) == 0 {
+		return nil, err
+	}
+	out, err := r.ask("log", "--first-parent", "--reverse", "--no-show-signature", "--format=%H", t.First+".."+t.Base, "--")
+	list := []start{{files: t.First}}
+	for id := range strings.FieldsSeq(out) {
+		list[len(list)-1].undone = slices.Contains(some, id)
+		list = append(list, start{files: id})
+	}
+	return list, err
+}
+
 // saying lists the starting points of a copy with these words in their messages.
 func (r repo) saying(t Tree, words string) ([]string, error) {
 	if t.First == "" || t.First == t.Base {

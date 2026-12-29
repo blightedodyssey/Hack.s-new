@@ -228,7 +228,7 @@ func (a *App) onChanges(m changesMsg) {
 				if err != nil {
 					return keptMsg{p: p, kept: k, cut: cutOffs(t.Root, t.Root), err: err}
 				}
-				agreed := a.shownWhole(trust, went, t.Root, dir, comeWith(went, toolNames(yes), t.Root, dir, look))
+				agreed := a.comeWith(trust, went, toolNames(yes), t.Root, dir, look)
 				return keptMsg{p: p, kept: k, agreed: agreed, some: c.value == "some"}
 			})
 		},
