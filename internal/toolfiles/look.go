@@ -42,11 +42,16 @@ var ErrTooMany = fmt.Errorf("there are more than %d files in it that set up tool
 //
 // The result is good to compare with an earlier one. With an error it is not
 // complete.
-func Look(dir string) ([]File, error) {
+func Look(dir string) ([]File, error) { return lookIn(dir, false) }
+
+// LookForPlugins is Look for a folder that is about to get a list of plugins.
+func LookForPlugins(dir string) ([]File, error) { return lookIn(dir, true) }
+
+func lookIn(dir string, list bool) ([]File, error) {
 	dir = filepath.Clean(dir)
 	home, _ := os.UserHomeDir()
 	top, main := repository(dir)
-	l := looker{dir: dir, real: resolved(dir), home: home, seen: map[string]bool{}, kept: map[string]bool{}}
+	l := looker{dir: dir, real: resolved(dir), home: home, list: list, seen: map[string]bool{}, kept: map[string]bool{}}
 	l.tops = []string{cmp.Or(top, dir), resolved(cmp.Or(top, dir))}
 	if main != "" {
 		l.tops = append(l.tops, main, resolved(main))
@@ -84,6 +89,10 @@ func Look(dir string) ([]File, error) {
 	// They come last: a script can also lie next to the settings, where nothing
 	// else shows that it is started.
 	if l.list {
+		for _, name := range l.passed {
+			delete(l.seen, name)
+			l.add(name)
+		}
 		l.plugins()
 	}
 	for _, s := range l.named {
@@ -252,6 +261,7 @@ type looker struct {
 	named  []string        // what these files name
 	list   bool            // there is a list of plugins
 	listed []listed        // what such lists name
+	passed []string        // the files that only count with such a list
 	files  []File
 	unread Unread
 	full   bool
@@ -331,8 +341,8 @@ func (l *looker) plugins() {
 	}
 	// What a list names comes first. It can be left out below, or be a folder of the
 	// repository that this one is a copy of.
-	for i := 0; i < len(l.listed); i++ { // a plugin can have a list too
-		f := l.listed[i]
+	walked := map[string]bool{}
+	for _, f := range l.listed {
 		name := f.name
 		if at := homes.FindStringIndex(name); at != nil && at[0] == 0 {
 			name = l.home + "/" + name[at[1]:]
@@ -349,14 +359,20 @@ func (l *looker) plugins() {
 		}
 		for _, at := range list {
 			real := place(at)
+			if real == "" || walked[real] {
+				continue
+			}
+			walked[real] = true
 			switch {
-			case real == "":
 			case in(resolved(all), real):
 				if rel, _ := filepath.Rel(resolved(all), real); left(filepath.Join(all, rel)) {
 					l.below(filepath.Join(all, rel))
 				}
+			case in(real, l.real): // with this folder it holds other projects, or other copies of this one
 			case slices.ContainsFunc(l.own, func(top string) bool { return in(top, real) }):
 				l.below(at)
+			case in(all, at): // a link on the way leads out of the project
+				l.near(at)
 			}
 		}
 	}
@@ -372,7 +388,8 @@ func (l *looker) below(folder string) {
 }
 
 // maxFolders is how many folders are gone through for plugins. It takes a second.
-const maxFolders = 100000
+// Only a test changes it.
+var maxFolders = 100000
 
 // walk goes through a folder for the files of plugins.
 func (l *looker) walk(folder string, left func(at string) bool) {
@@ -410,7 +427,9 @@ func (l *looker) near(folder string) {
 	all := []string{folder}
 	in, _ := os.ReadDir(folder)
 	for _, e := range in {
-		all = append(all, filepath.Join(folder, e.Name()))
+		if e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
+			all = append(all, filepath.Join(folder, e.Name()))
+		}
 	}
 	for _, at := range all {
 		if l.folders++; l.folders > maxFolders {
@@ -428,8 +447,13 @@ func (l *looker) near(folder string) {
 	}
 }
 
-// from takes in a file by its full path.
+// from takes in a file of a plugin by its full path, once for all links to it.
 func (l *looker) from(at string) {
+	if real := "plugin " + place(at); l.seen[real] {
+		return
+	} else {
+		l.seen[real] = true
+	}
 	if name, err := filepath.Rel(l.dir, at); err == nil {
 		l.add(filepath.ToSlash(name))
 	}
@@ -486,12 +510,15 @@ func (l *looker) file(name, at string, exec bool) {
 	byItself := !strings.Contains("/"+name, "/.vscode/") || Plugin(name) && !editors(name)
 	sum, err := peek(at, func(b []byte) bool {
 		f, byItself = read(name, b), byItself || bytes.Contains(b, []byte("folderOpen"))
-		return counts(name, b, exec, f)
+		return counts(name, b, exec, f) || l.list && Plugin(name) && !editors(name)
 	})
 	if err != nil {
 		l.fail(err)
 	}
 	if sum == "" {
+		if Plugin(name) {
+			l.passed = append(l.passed, name)
+		}
 		return
 	}
 	l.keep(File{Name: name, Hash: sum, Says: f.lines()})
@@ -661,7 +688,7 @@ func counts(name string, content []byte, exec bool, f *found) bool {
 		case ".mcp.json", "config.toml", "opencode.json", "opencode.jsonc", "tui.json", "tui.jsonc", "plugins.json":
 			return true
 		}
-		if Plugin(base) && !editors(name) {
+		if Plugin(base) && antigravity[strings.ToLower(path.Base(root(name)))] {
 			return true
 		}
 		return strings.HasPrefix(base, "settings.") && !strings.Contains(name, ".vscode/")
@@ -669,6 +696,10 @@ func counts(name string, content []byte, exec bool, f *found) bool {
 	return exec || bytes.HasPrefix(content, []byte("#!")) || program("./"+base) && path.Ext(base) != "" ||
 		base == ".envrc" || strings.Contains(name, ".husky/")
 }
+
+// antigravity are the folders that it takes for its own. Elsewhere the files of a
+// plugin only count with a list of plugins.
+var antigravity = map[string]bool{".agents": true, ".agent": true, "_agents": true, "_agent": true, ".gemini": true}
 
 // editors reports whether a file is the editor's own list of servers. The person
 // starts these there.

@@ -675,6 +675,70 @@ func TestWhereATileGoesOn(t *testing.T) {
 	}
 }
 
+// One that can change files without asking works in the person's folder only after
+// a yes to that.
+func TestAToolThatNeverAsks(t *testing.T) {
+	b := copies(t, 200, 50, 1).installed()
+	pi, codex := b.opt.Agents[0], agents.All[1]
+	pi.Unasked, pi.Asks, codex.Start = true, "never asks before it acts", pi.Start
+	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), codex.Command), nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	open := func(o Options) *bench {
+		t.Helper()
+		o.Dir, o.Theme = b.dir, b.theme
+		a, err := New(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &bench{T: t, App: a, time: b.time}
+		a.clock, a.after = func() time.Time { return c.time }, b.after
+		c.do(tea.WindowSizeMsg{Width: 200, Height: 50})
+		c.run(a.begin())
+		t.Cleanup(func() { _ = a.saver.wait() })
+		return c
+	}
+	named := Options{Agents: []agents.Agent{pi}, Config: b.cfg, Direct: true}
+	for _, yes := range []bool{false, true} {
+		c := open(named)
+		p := c.pane()
+		if p.state != held || p.sess != nil {
+			t.Fatalf("it is %v without a yes", p.state)
+		}
+		c.shows("Let Claude Code work directly in your folder?", "Claude Code never asks before it acts.")
+		if yes {
+			c.pick("Start Claude Code in your folder")
+		} else {
+			c.pick("Don't start it")
+			if p.sess != nil {
+				t.Fatal("it starts after a no")
+			}
+			c.keys("enter")
+		}
+		if p.sess == nil || (p.dir == b.dir) != yes || p.saved().Direct != yes {
+			t.Errorf("yes %v: it works in %s, %+v", yes, p.dir, p.saved())
+		}
+	}
+	// With copies switched off in the settings, that is the yes.
+	off := named
+	off.Config.Worktrees = false
+	if c := open(off); c.pane().sess == nil || c.pane().dir != b.dir {
+		t.Errorf("without copies it is %v", c.pane().state)
+	}
+
+	// Without a git project the folder goes to one that asks.
+	if err := os.RemoveAll(filepath.Join(b.dir, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	c := open(Options{Agents: []agents.Agent{pi}, Config: b.cfg})
+	c.shows("Let Claude Code work directly in your folder?", "This is not a git project", "never asks before it acts")
+	c = open(Options{Agents: []agents.Agent{pi, codex}, Config: b.cfg})
+	if p, q := c.panes[0], c.panes[1]; p.state != held || q.sess == nil {
+		t.Errorf("%v %v", p.state, q.state)
+	}
+	c.shows("Another agent already works in your folder")
+}
+
 // One whose copy is lost does not get into the folder in place of another either.
 func TestALostCopyInPlaceOf(t *testing.T) {
 	b := noProject(t)

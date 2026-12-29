@@ -244,14 +244,17 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 		direct = " Now it would work directly in your folder."
 	}
 	taken := slices.ContainsFunc(a.panes, func(p *pane) bool { return p.worksDirectly() && !slices.Contains(none, p) })
-	slices.SortStableFunc(none, func(x, y *pane) int {
-		if m.stays[x] == m.stays[y] {
+	// The folder goes to one that has its conversation there, or else to one that asks.
+	last := func(p *pane) int {
+		switch {
+		case m.stays[p]:
 			return 0
-		} else if m.stays[x] {
-			return -1
+		case !p.Unasked:
+			return 1
 		}
-		return 1
-	})
+		return 2
+	}
+	slices.SortStableFunc(none, func(x, y *pane) int { return last(x) - last(y) })
 	for _, p := range none {
 		again := p.why != "" // it was held before, and then the person pressed Enter
 		switch {
@@ -266,7 +269,7 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 			a.hold(p, why+" It had a copy before."+direct, again)
 		case m.had:
 			a.hold(p, why+" Other agents here have copies."+direct, again)
-		case plain && !taken && again:
+		case plain && !taken && (again || p.Unasked):
 			a.hold(p, why+direct, true)
 		case plain && !taken:
 			taken = true
@@ -304,10 +307,14 @@ func (a *App) hold(p *pane, why string, ask bool) {
 	if !ask || a.dialog != nil {
 		return
 	}
+	text := []string{why}
+	if p.Unasked {
+		text = append(text, "", p.Name+" "+p.Asks+".")
+	}
 	a.open(&dialog{
 		title: "Let " + p.Name + " work directly in your folder?",
-		body:  a.para(why),
-		items: []choice{{label: "Don't start it"}, {label: "Start " + p.Name + " in your folder", value: "yes"}},
+		body:  a.para(text...),
+		items: []choice{{label: "Don't start it", about: "Enter in its tile tries again to give it a copy of its own"}, {label: "Start " + p.Name + " in your folder", value: "yes"}},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "" || p.state != held {
 				return nil

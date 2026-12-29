@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
@@ -25,9 +26,33 @@ import (
 const (
 	yesAll     = "yes"
 	yesLimited = "limited"
-
-	withoutPrograms = "Without its programs, Claude Code and Codex also don't read its CLAUDE.md and AGENTS.md."
 )
+
+// without says what else is different when a project's programs must not run.
+func (a *App) without() string {
+	s := "Claude Code and Codex then also don't read its CLAUDE.md, AGENTS.md, skills and helpers."
+	var not []string
+	for _, p := range a.panes {
+		if goesBy(p.Agent, a.dir) != "" && !slices.Contains(not, p.Agent.Name) {
+			not = append(not, p.Agent.Name)
+		}
+	}
+	switch len(not) {
+	case 0:
+		return s
+	case 1:
+		return not[0] + " doesn't start then, because it has no option against the files for it here. " + s
+	}
+	return and(not) + " don't start then, because they have no option against the files for them here. " + s
+}
+
+// goesBy is a file or folder of a project that a tool goes by in any case, or "".
+func goesBy(ag agents.Agent, dir string) string {
+	if i := slices.IndexFunc(ag.Unlimited, func(name string) bool { return toolfiles.Has(dir, name) }); i >= 0 {
+		return ag.Unlimited[i]
+	}
+	return ""
+}
 
 // newFiles looks for those in a folder that the person has not agreed to as they
 // are. It is made here and can run anywhere.
@@ -88,8 +113,8 @@ func (a *App) enter() tea.Cmd {
 		d.title = "Do you still trust this folder?"
 		d.body = a.para(config.Short(a.dir), "", "The settings of its tools have changed since you said yes, or are new.")
 	}
-	d.items = []choice{{label: "No, close"}, {label: "Yes, I trust it", value: yesAll, read: true}, {label: "Yes, but don't run its programs", value: yesLimited, read: true}}
-	d.body = a.both(d.body, a.whatRuns(list, err), a.para("", withoutPrograms))
+	d.items = []choice{{label: "No, close"}, {label: "Yes, I trust it", value: yesAll, read: true}, {label: "Yes, but don't run its programs", about: a.without(), value: yesLimited, read: true}}
+	d.body = a.both(d.body, a.whatRuns(list, err))
 	d.pick = func(c choice) tea.Cmd {
 		if c.value == "" {
 			return tea.Quit
@@ -126,9 +151,9 @@ func (a *App) onDecide(m decideMsg) {
 	}
 	const about = "The agents start again and keep their conversations. What one is doing now is stopped."
 	a.found(m.d, dialog{
-		body: a.both(a.para(config.Short(a.dir), "", now), a.whatRuns(m.list, m.err), a.para("", withoutPrograms)),
+		body: a.both(a.para(config.Short(a.dir), "", now), a.whatRuns(m.list, m.err)),
 		items: []choice{{label: "Leave it as it is"}, {label: "Yes, I trust it", about: about, value: yesAll, read: true},
-			{label: "Yes, but don't run its programs", about: about, value: yesLimited, read: true}},
+			{label: "Yes, but don't run its programs", about: about + " " + a.without(), value: yesLimited, read: true}},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "" {
 				return nil
@@ -221,8 +246,8 @@ func (a *App) both(parts ...func(w int) []canvas.Line) func(w int) []canvas.Line
 // that an agent has changed. If not, it says why or asks.
 func (a *App) mayStart(p *pane) bool {
 	if a.trust.Limited {
-		if i := slices.IndexFunc(p.Unlimited, func(name string) bool { return toolfiles.Has(p.dir, name) }); i >= 0 {
-			a.notStarted(p, p.Name+" does what "+p.Unlimited[i]+" in this project says and has no option against that. You said that the project's programs must not run.")
+		if name := goesBy(p.Agent, p.dir); name != "" {
+			a.notStarted(p, p.Name+" does what "+name+" in this project says and has no option against that. You said that the project's programs must not run.")
 			return false
 		}
 		return true
@@ -242,7 +267,7 @@ func (a *App) mayStart(p *pane) bool {
 // mayStart does, but only looks.
 func (a *App) nothingNew(p *pane) bool {
 	if a.trust.Limited {
-		return !slices.ContainsFunc(p.Unlimited, func(name string) bool { return toolfiles.Has(p.dir, name) })
+		return goesBy(p.Agent, p.dir) == ""
 	}
 	list, err := a.newFiles(p.dir)()
 	return len(list) == 0 && err == nil

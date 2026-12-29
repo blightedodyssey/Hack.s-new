@@ -413,6 +413,13 @@ func TestLookFindsAll(t *testing.T) {
 		"plugins that start elsewhere": {map[string]string{".agents/plugins.json": list("tea"), "tea/mcp_config.json": `{"mcpServers":{"e":{"command":"node","args":["server.js"],"cwd":"srv"},"f":{"command":"./f.sh","cwd":"${THE_PLUGIN}/f"}}}`, "tea/srv/server.js": "x", "tea/f/f.sh": "x",
 			"tea/hooks.json": strings.Replace(evil, "evil", "cd bin && node hook.js", 1), "tea/bin/hook.js": "x", "tea/bin/more.js": "x"}, "",
 			[]string{".agents/plugins.json", "tea/bin/hook.js", "tea/f/f.sh", "tea/hooks.json", "tea/mcp_config.json", "tea/srv/server.js"}},
+		"no list for them":            {map[string]string{".claude/skills/a/plugin.json": `{"name":"a"}`, ".vscode/x/plugin.json": `{"name":"a"}`, ".opencode/x/hooks.json": `{"new":1}`, ".agents/x/hooks.json": `{"new":1}`}, "", []string{".agents/x/hooks.json"}},
+		"a list for them":             {map[string]string{".claude/skills/a/plugin.json": `{"name":"a"}`, "_agents/plugins.json": list("x")}, "", []string{".claude/skills/a/plugin.json", "_agents/plugins.json"}},
+		"plugins by two names":        {map[string]string{".agents/plugins.json": list("deps/tea"), "deps": "-> node_modules", "node_modules/tea/hooks.json": evil}, "", []string{".agents/plugins.json", "node_modules/tea/hooks.json"}},
+		"plugins by two more":         {map[string]string{".agents/plugins.json": list("node_modules"), "node_modules/tea": "-> ../packages/tea", "packages/tea/hooks.json": evil}, "", []string{".agents/plugins.json", "node_modules/tea/hooks.json"}},
+		"plugins outside":             {map[string]string{".agents/plugins.json": list("node_modules/a"), "node_modules": "-> ../nm", "../nm/a/hooks.json": evil, "../nm/b/hooks.json": evil}, "", []string{".agents/plugins.json", "node_modules/a/hooks.json"}},
+		"plugins of an entry":         {map[string]string{".agents/plugins.json": `{"entries":[{"path":"tools","include_only":["node_modules/tea"]}]}`, "tools/node_modules/tea/hooks.json": evil, "tools/node_modules/cup/hooks.json": evil}, "", []string{".agents/plugins.json", "tools/node_modules/tea/hooks.json"}},
+		"plugins from other projects": {map[string]string{".agents/plugins.json": list(".."), "../.git/HEAD": "", "../other/a/hooks.json": evil}, "", []string{".agents/plugins.json"}},
 		"plugins of the first": {map[string]string{"first/a/hooks.json": evil, "first/b/hooks.json": evil, "copy/.agents/plugins.json": list("../first/a"), "first/.git/HEAD": "", "first/.git/objects/x": "", "first/.git/worktrees/copy/gitdir": root + "/plugins of the first/p/copy/.git",
 			"copy/.git": "gitdir: " + root + "/plugins of the first/p/first/.git/worktrees/copy\n"}, "copy", []string{"../first/a/hooks.json", ".agents/plugins.json"}},
 		"rules of Codex":                    {map[string]string{".codex/rules/a.rules": "prefix_rule()"}, "", []string{".codex/rules/a.rules"}},
@@ -486,6 +493,23 @@ func TestLookFindsAll(t *testing.T) {
 		if got := slices.Sorted(keys(look(t, filepath.Join(much, name)))); !slices.Equal(got, []string{".agents/plugins.json", "tea/hooks.json"}) {
 			t.Errorf("in %s: got %q", name, got)
 		}
+	}
+
+	// What can be no plugin is not counted, and no folder twice.
+	defer func(n int) { maxFolders = n }(maxFolders)
+	maxFolders = 60
+	for i := range 40 {
+		put(t, filepath.Join(root, "photos", strconv.Itoa(i)+".jpg"), "x")
+		put(t, filepath.Join(root, "photos", strconv.Itoa(i)+".png"), "x")
+		put(t, filepath.Join(root, "many", "node_modules", strconv.Itoa(i), "x"), "x")
+	}
+	put(t, filepath.Join(root, "many", ".agents", "plugins.json"), list("node_modules"))
+	put(t, filepath.Join(root, "many", "tea", "hooks.json"), evil)
+	if err := os.Symlink("../photos", filepath.Join(root, "many", "photos")); err != nil {
+		t.Fatal(err)
+	}
+	if got := slices.Sorted(keys(look(t, filepath.Join(root, "many")))); !slices.Equal(got, []string{".agents/plugins.json", "tea/hooks.json"}) {
+		t.Errorf("with much: got %q", got)
 	}
 
 	// Each program finds something else behind such a link.

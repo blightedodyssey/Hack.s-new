@@ -51,23 +51,27 @@ func toolFiles(c worktree.Change, dir, sub string) ([]toolFile, error) {
 	}
 	// What can't be looked at is told before the next prompt. It doesn't keep an
 	// agent's work out of the folder.
-	there, err := toolfiles.Look(filepath.Join(dir, sub))
-	if errors.Is(err, toolfiles.ErrTooMany) {
+	if err := g.look(toolfiles.Look); err != nil {
 		return nil, err
-	}
-	for _, f := range there {
-		if p := path.Join(sub, f.Name); !strings.HasPrefix(p, "../") {
-			g.there = append(g.there, p)
-		}
 	}
 	known, runs := g.known(), map[string]bool{}
 	as := g.names(known)
-	// A list of plugins can come with the change, also by another name.
+	// A list of plugins can come with the change, also by another name, or a link to
+	// one that is there.
 	names := slices.Clone(known)
 	for _, p := range paths {
 		names = append(names, under(as, p))
 	}
+	for at, name := range as {
+		if _, err := os.Stat(filepath.Join(dir, at, "plugins.json")); err == nil {
+			names = append(names, name+"/plugins.json")
+		}
+	}
 	if g.plugins = toolfiles.Plugins(names); g.plugins {
+		// What is there without a list has been left out.
+		if err := g.look(toolfiles.LookForPlugins); err != nil {
+			return nil, err
+		}
 		known = g.known()
 		as = g.names(known)
 	}
@@ -125,6 +129,21 @@ func toolFiles(c worktree.Change, dir, sub string) ([]toolFile, error) {
 		}
 	}
 	return out, nil
+}
+
+// look finds the files in the folder that set up a tool now.
+func (g *goal) look(find func(string) ([]toolfiles.File, error)) error {
+	there, err := find(filepath.Join(g.dir, g.sub))
+	if errors.Is(err, toolfiles.ErrTooMany) {
+		return err
+	}
+	g.there = nil
+	for _, f := range there {
+		if p := path.Join(g.sub, f.Name); !strings.HasPrefix(p, "../") {
+			g.there = append(g.there, p)
+		}
+	}
+	return nil
 }
 
 // known are the names of all files and folders that set up a tool, those that are

@@ -109,6 +109,8 @@ func TestAnyTool(t *testing.T) {
 	s.quit()
 	// Unless one is named.
 	s = w.run(220, 60, "hermes")
+	s.wait("Let Hermes work directly in your folder?", "Hermes asks only before commands it finds dangerous.")
+	s.choose("Start Hermes in your folder")
 	s.wait("Hermes Agent (stand-in)", "asks only before commands it finds dangerous")
 	s.never("OpenCode")
 	s.quit()

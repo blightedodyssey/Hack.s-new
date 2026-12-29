@@ -50,7 +50,7 @@ If something does not work, `borderline status` shows the same check, with what 
 | Command | What it does |
 |---|---|
 | `borderline` | Open the tiles in this folder. In a git project each agent gets its own copy |
-| `borderline claude` | Open one agent, or `codex`, `antigravity`, `opencode`, `pi` or `hermes`. It works **directly in the folder**, without a copy |
+| `borderline claude` | Open one agent, or `codex`, `antigravity`, `opencode`, `pi` or `hermes`. It works **directly in the folder**, without a copy. One that can change files without asking, such as Pi, needs your yes to that first |
 | `borderline resume` | Open the last session of this folder again, also with what you had written and not sent |
 | `borderline resume ID FOLDER` | The same after you moved the project or renamed your home folder |
 | `borderline sessions` | List saved sessions, and which are open |

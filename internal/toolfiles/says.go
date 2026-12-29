@@ -51,6 +51,7 @@ type found struct {
 	points   []string // the files and places that a tool reads because a setting names them
 	folders  []string // the folders with plugins, as they stand in a list of them
 	list     bool     // it is such a list
+	within   string   // the folder of the entry in it that is looked at
 }
 
 type command struct {
@@ -183,6 +184,9 @@ func (f *found) walk(at []string, v any) {
 	case string:
 		if f.list { // it has more ways to name a folder than are known here
 			f.folders = append(f.folders, v)
+			if f.within != "" {
+				f.folders = append(f.folders, f.within+"/"+v)
+			}
 		}
 		f.text(at, key, v)
 	case bool:
@@ -197,6 +201,10 @@ func (f *found) object(at []string, m map[string]any) {
 	dir, _ := m["cwd"].(string)
 	if options, ok := m["options"].(map[string]any); ok && dir == "" {
 		dir, _ = options["cwd"].(string)
+	}
+	if within, ok := m["path"].(string); ok && f.list {
+		defer func(was string) { f.within = was }(f.within)
+		f.within = within
 	}
 	done := map[string]bool{"cwd": true}
 	for _, k := range []string{"command", "program", "runtimeExecutable"} {
