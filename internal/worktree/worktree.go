@@ -27,6 +27,12 @@ import (
 var (
 	ErrNoRepo   = errors.New("this is not a git project")
 	ErrNoCommit = errors.New("this git project has no commit yet")
+	// ErrNewBranch is for a project where only this branch has none, or where
+	// git has lost the last one.
+	ErrNewBranch = errors.New("this branch has no commit yet")
+	// ErrHome is for one that is mostly there because somebody once typed git init
+	// in their home folder.
+	ErrHome = errors.New("this git project is the whole home folder")
 )
 
 // Tree is one agent's copy. It is part of the file of a session, so a change to
@@ -42,8 +48,8 @@ type Tree struct {
 }
 
 // Root returns the top folder of the git project dir is in. The error is
-// ErrNoRepo, ErrNoCommit, or what is wrong with git, in plain words. With
-// ErrNoCommit there is a folder too.
+// ErrNoRepo, ErrNoCommit, ErrNewBranch, or what is wrong with git, in plain words.
+// Without a commit there is a folder too.
 func Root(dir string) (string, error) {
 	if err := checkVersion(); err != nil {
 		return "", err
@@ -66,10 +72,43 @@ func Root(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if head == "" {
-		return root, ErrNoCommit
+	if head != "" {
+		return root, nil
 	}
-	return root, nil
+	any, err := r.ask("for-each-ref", "--count=1")
+	if err != nil {
+		return "", err
+	}
+	log, err := r.ask("rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD")
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(strings.TrimSuffix(log, "\n")); any != "" || err == nil {
+		return root, ErrNewBranch
+	}
+	return root, ErrNoCommit
+}
+
+// TakesHome reports whether copies of a project would have all of the person's home
+// folder. Some people keep a few of their settings in git there, and let git ignore
+// the rest. That is no problem.
+func TakesHome(root string) (bool, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false, nil
+	}
+	if real, err := filepath.EvalSymlinks(home); err == nil {
+		home = real
+	}
+	if rel, err := filepath.Rel(root, home); err != nil || !filepath.IsLocal(rel) {
+		return false, nil
+	}
+	r, err := open(root)
+	if err != nil {
+		return false, err
+	}
+	fresh, err := r.ask("ls-files", "--others", "--exclude-standard", "--directory", "-z", "--", home)
+	return fresh != "", err
 }
 
 // Begin gives a project its first commit. It is empty: the copies get the files
@@ -95,6 +134,11 @@ func Begin(dir string) error {
 	}
 	// The zeros mean that the branch must not be there yet.
 	_, err = r.do("", "update-ref", "-m", "commit (initial): by Border-line", "HEAD", id, strings.Repeat("0", len(id)))
+	if err != nil {
+		if _, now := Root(dir); now == nil {
+			return nil // another window was faster
+		}
+	}
 	return err
 }
 

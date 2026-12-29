@@ -45,7 +45,7 @@ func (h Halfway) Error() string { return h.Err.Error() }
 //
 // While that happens, the files as they were are also a commit under
 // refs/borderline/before-keep/. If the computer stops in the middle, this gets
-// them back: git restore --source=<that ref> --worktree -- :/
+// them back: git restore --overlay --source=<that ref> --worktree -- :/
 //
 // The error is a *Conflict when the change does not fit, and Halfway when the
 // folder is not as it was. With every other error nothing was written.

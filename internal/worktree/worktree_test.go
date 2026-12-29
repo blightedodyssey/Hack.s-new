@@ -69,6 +69,70 @@ func TestBegin(t *testing.T) {
 	if err := Begin(t.TempDir()); err != ErrNoRepo {
 		t.Errorf("without a project: %v", err)
 	}
+
+	// Two windows can ask at the same time, and get two answers.
+	dir := t.TempDir()
+	run(t, dir, "init", "-q")
+	said := make(chan error)
+	for range 4 {
+		go func() { said <- Begin(dir) }()
+	}
+	for range 4 {
+		if err := <-said; err != nil {
+			t.Errorf("another one was faster: %v", err)
+		}
+	}
+	if got := strings.TrimSpace(run(t, dir, "rev-list", "--count", "HEAD")); got != "1" {
+		t.Errorf("there are %s commits", got)
+	}
+}
+
+// An empty commit would be wrong where git has others: on a new branch, in a project
+// that was only fetched, or where the last one got lost.
+func TestBeginOnlyInANewProject(t *testing.T) {
+	for name, make := range map[string]func(dir string){
+		"a new branch": func(dir string) { run(t, dir, "checkout", "-q", "--orphan", "new") },
+		"only fetched": func(dir string) {
+			run(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+			run(t, dir, "update-ref", "-d", "HEAD")
+			_ = os.RemoveAll(filepath.Join(dir, ".git", "logs"))
+		},
+		"a lost one": func(dir string) { run(t, dir, "update-ref", "-d", "HEAD") },
+	} {
+		dir := project(t, "x", "x")
+		make(dir)
+		if got, err := Root(dir); err != ErrNewBranch || got != dir {
+			t.Errorf("%s: %q %v", name, got, err)
+		}
+		if err := Begin(dir); err != ErrNewBranch {
+			t.Errorf("%s: %v", name, err)
+		}
+		if _, err := try(dir, "rev-parse", "--verify", "-q", "HEAD"); err == nil {
+			t.Errorf("%s: there is a commit now", name)
+		}
+	}
+}
+
+func TestTakesHome(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	put(t, home, "code/app/x", "x")
+	put(t, home, ".ssh/id", "a key")
+	run(t, home, "init", "-q")
+	run(t, filepath.Join(home, "code/app"), "init", "-q")
+	takes := func(dir string, want bool) {
+		t.Helper()
+		if got, err := TakesHome(dir); got != want || err != nil {
+			t.Errorf("%s: %v %v", dir, got, err)
+		}
+	}
+	takes(home, true)
+	takes(filepath.Join(home, "code/app"), false)
+	put(t, home, ".gitignore", "*\n")
+	takes(home, false) // only what the person adds one by one
 }
 
 func TestRoot(t *testing.T) {

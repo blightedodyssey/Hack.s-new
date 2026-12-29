@@ -142,6 +142,10 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 		root, m.err = worktree.Root(dir)
 		if root != "" && root != dir && worktree.Ignored(root, dir) {
 			m.err = errIgnored // a commit would not help
+		} else if m.err == nil || errors.Is(m.err, worktree.ErrNoCommit) {
+			if all, err := worktree.TakesHome(root); all || err != nil {
+				m.err = cmp.Or(err, worktree.ErrHome)
+			}
 		}
 		if m.err != nil {
 			m.root = root
@@ -230,7 +234,11 @@ func (a *App) onPlan(m planMsg) tea.Cmd {
 // person counts on copies. Such a tile is held until the person says yes to
 // that in a box. Enter alone is not a yes: it can end a sentence for the agent.
 func (a *App) onCopies(m copiesMsg) tea.Cmd {
-	if errors.Is(m.err, worktree.ErrNoCommit) && !m.asked && a.dialog == nil {
+	if errors.Is(m.err, worktree.ErrNoCommit) && !m.asked {
+		if a.dialog != nil {
+			a.unplanned = append(a.unplanned, m.panes...)
+			return nil
+		}
 		return a.offerCommit(m)
 	}
 	var cmds []tea.Cmd
@@ -258,6 +266,14 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 	case errors.Is(m.err, worktree.ErrNoCommit):
 		why = "This git project has no commit yet, so there are no copies."
 		later = " After the first commit, Enter gives this one its own copy."
+	case errors.Is(m.err, worktree.ErrNewBranch):
+		why = "This branch has no commit yet, so there are no copies."
+		later = " After its first commit, Enter gives this one its own copy."
+	case errors.Is(m.err, worktree.ErrHome):
+		why = "Your whole home folder is one git project, so there are no copies: each would have all of it, also your keys."
+		if a.dir != m.root {
+			why += " git init in this folder makes it a project of its own."
+		}
 	case errors.Is(m.err, errIgnored):
 		why = "git ignores this folder, so it can't be copied."
 	default:
@@ -301,10 +317,10 @@ func (a *App) offerCommit(m copiesMsg) tea.Cmd {
 		title: "Make the first commit of this project?",
 		first: "This project has no commit yet",
 		body: a.para("Each agent can have its own copy of your files, so that they don't get in each other's way. git makes such copies only when a project has a commit, and "+textsafe.Line(config.Short(m.root))+" has none yet.",
-			"", "Border-line can make an empty one. Your files stay as they are and are not in it, but they are in the copies."),
+			"", "Border-line can make an empty one. Your files stay as they are and are not in it. The copies get all that git does not ignore, also a .env. What should stay out has to be in .gitignore first."),
 		items: []choice{
-			{label: "Not now", about: "Then only one agent can work without asking you, directly in your folder."},
-			{label: "Make an empty first commit", about: "Then each agent starts in its own copy.", value: "yes"},
+			{label: "Not now", about: "Then at most one agent starts by itself, directly in your folder."},
+			{label: "Make an empty first commit", about: "Then the agents get copies.", value: "yes"},
 		},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "" {
@@ -316,6 +332,16 @@ func (a *App) offerCommit(m copiesMsg) tea.Cmd {
 		from:   a.clock().Add(answer.Pause),
 	})
 	return nil
+}
+
+// planLate goes on with the tiles whose question had to wait for another box.
+func (a *App) planLate() tea.Cmd {
+	if a.dialog != nil || len(a.unplanned) == 0 {
+		return nil
+	}
+	panes := a.unplanned
+	a.unplanned = nil
+	return a.planCopies(panes...) // the commit can be there by now
 }
 
 // begunMsg says that the first commit is there, or why not.

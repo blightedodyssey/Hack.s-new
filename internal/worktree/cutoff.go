@@ -107,7 +107,7 @@ func (c CutOff) running() bool {
 func (c CutOff) Error() string {
 	return "Changing files in " + config.Short(c.Dir) + " was cut off, so some of them may have changed and others not. " +
 		"This gets the files back as they were just before that, and undoes what you changed there since. New files that were put there stay. Run it in that folder:\n" +
-		"git restore --source=" + c.Ref + " --worktree -- :/"
+		"git restore --overlay --source=" + c.Ref + " --worktree -- :/"
 }
 
 // Remove deletes the files as they were.
