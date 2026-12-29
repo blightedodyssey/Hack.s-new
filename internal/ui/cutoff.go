@@ -24,7 +24,21 @@ func cutOffs(root string, in ...string) string {
 	if len(say) == 0 {
 		return ""
 	}
-	return strings.Join(say, "\n") + "\nWhen everything is right again, " + brand.Name + " clean takes this message away."
+	return beforeCommand(strings.Join(say, "\n"), "When everything is right again, "+brand.Name+" clean takes this message away.")
+}
+
+// beforeCommand puts extra before the final "Run it in that folder:\ngit restore ..."
+// lines so the recovery command stays at the bottom of short tiles.
+func beforeCommand(text, extra string) string {
+	const marker = "Run it in that folder:\n"
+	if i := strings.LastIndex(text, marker); i >= 0 {
+		head := strings.TrimRight(text[:i], " \n")
+		if head != "" {
+			head += "\n"
+		}
+		return head + extra + "\n" + text[i:]
+	}
+	return text + "\n" + extra
 }
 
 // lookForCutOffs says it at the start, before somebody builds on such files.

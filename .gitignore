@@ -5,3 +5,10 @@ coverage.out
 /packaging/arch/*/*
 !/packaging/arch/*/PKGBUILD
 !/packaging/arch/completions/*
+# Passwords and keys, also for who has no list of their own.
+.env
+.env.*
+*.env
+.envrc
+*.pem
+*.key

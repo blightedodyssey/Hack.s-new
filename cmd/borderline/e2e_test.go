@@ -274,6 +274,20 @@ func (s screen) early() bool {
 	return slices.ContainsFunc(early, func(says string) bool { return strings.Contains(text, says) })
 }
 
+func (s screen) retryEarly() {
+	s.w.t.Helper()
+	if *s.last == "" || !s.early() {
+		return
+	}
+	again := *s.last
+	*s.last = ""
+	s.w.t.Logf("the window did not count %q, so it is typed again", again)
+	for range again {
+		s.Press("backspace")
+	}
+	s.answer(strings.TrimSpace(again))
+}
+
 // look waits until try finds what it looks for. When a slow machine has held up
 // the window, it doesn't count an answer from meanwhile, and says so. Then the
 // answer is typed again, as a person would.
@@ -291,13 +305,7 @@ func (s screen) look(try func(time.Duration) error) {
 		case over, waited > soon:
 			s.w.t.Fatal(strings.Replace(err.Error(), "waited "+step.String(), "waited "+waited.Round(step).String(), 1))
 		case *s.last != "" && s.early():
-			again := *s.last
-			*s.last = ""
-			s.w.t.Logf("the window did not count %q, so it is typed again", again)
-			for range again {
-				s.Press("backspace")
-			}
-			s.answer(strings.TrimSpace(again))
+			s.retryEarly()
 		}
 	}
 }
@@ -340,7 +348,36 @@ func (s screen) settled() {
 func (s screen) quit() string {
 	s.w.t.Helper()
 	s.settled()
+	s.quitting("ctrl+]")
+	return s.ended()
+}
+
+// quitting presses quit, with a yes to the box about files that are not in the folder.
+// A box about something that would be cut off stays unanswered.
+func (s screen) quitting(leader string) {
+	s.w.t.Helper()
+	s.Press(leader, "q")
+	until(s.w.t, "the end or a question", func() bool {
+		if s.T.Exited() {
+			return true
+		}
+		text := s.Text()
+		if strings.Contains(text, "Saving and tidying up") {
+			return true
+		}
+		return strings.Contains(text, "Quit now?") && !strings.Contains(text, "Looking at the copies")
+	})
+	if text := s.Text(); !s.T.Exited() && strings.Contains(text, "not in your folder yet") && strings.Contains(text, "2 Quit") {
+		s.answer("2")
+	}
+}
+
+func (s screen) quitAfterKeep() string {
+	s.w.t.Helper()
+	s.settled()
 	s.leader("q")
+	s.wait("Quit now?", "stays in your folder", "after you quit.")
+	s.answer("2")
 	return s.ended()
 }
 
@@ -348,11 +385,13 @@ func (s screen) ended() string {
 	s.w.t.Helper()
 	end := time.Now().Add(soon)
 	for !s.T.Exited() {
+		s.retryEarly()
 		if time.Now().After(end) {
 			s.w.t.Fatalf("still running:\n%s", s.Text())
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	*s.last = ""
 	return s.Text()
 }
 
@@ -599,7 +638,7 @@ func TestQuitDuringARestart(t *testing.T) {
 		s.wait("I am stuck now.")
 		s.leader(keys...)
 		time.Sleep(time.Duration(i) * 50 * time.Millisecond)
-		s.leader("q")
+		s.quitting("ctrl+]")
 		s.ended()
 		if left := w.left(); len(left) != 0 {
 			t.Errorf("%v: %d processes are left", keys, len(left))
@@ -619,7 +658,7 @@ func TestStuckToolsAreEnded(t *testing.T) {
 	s.Press("esc")
 	s.leader("q")
 	s.wait("Claude Code is still working.", "Codex is still working.", "Stop and quit")
-	s.Press("2", "enter")
+	s.answer("2")
 	s.ended()
 	w.noneLeft()
 }
@@ -710,7 +749,7 @@ func TestKeepAndHandOff(t *testing.T) {
 	s.wait("There is no change of Codex's that Border-line can take back out.")
 	s.Press("esc")
 	// So both copies can go without a question.
-	if end := s.quit(); strings.Contains(end, "copy was kept") || strings.Contains(end, "have not put into") {
+	if end := s.quitAfterKeep(); strings.Contains(end, "copy was kept") || strings.Contains(end, "have not put into") {
 		t.Errorf("%s", end)
 	}
 	if out := w.commandIn("n\n", "clean"); !strings.Contains(out, "Nothing is left over.") {
@@ -1064,7 +1103,7 @@ func TestSettings(t *testing.T) {
 	s := w.open(200, 50)
 	s.wait("Codex ›", "Claude Code (stand-in)", "Each agent has its own copy", "Ctrl+G then", "f zoom tile")
 	s.never("Antigravity")
-	s.Press("ctrl+g", "q")
+	s.quitting("ctrl+g")
 	s.ended()
 }
 

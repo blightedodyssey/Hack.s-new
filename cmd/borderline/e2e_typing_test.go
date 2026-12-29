@@ -18,7 +18,7 @@ func (s screen) leave() {
 	asks := func() bool { return strings.Contains(s.Text(), "Stop and quit") }
 	until(s.w.t, "the end", func() bool { return s.T.Exited() || asks() })
 	if asks() {
-		s.Press("2", "enter")
+		s.answer("2")
 	}
 	s.ended()
 }

@@ -241,20 +241,20 @@ func TestApprovalShowsEverything(t *testing.T) {
 		{name: "a file in the folder", tool: "Bash", input: `{"command":"touch a"}`, blocked: dir + "/a",
 			want: provider.Approval{Question: "Run this command?", Subject: "touch a"}},
 		{name: "a file elsewhere", tool: "Bash", input: `{"command":"touch ../a"}`, blocked: "/etc/a",
-			want: provider.Approval{Question: "Run this command?", Subject: "touch ../a", Reason: "/etc/a\n" + elsewhere}},
+			want: provider.Approval{Warning: "Outside this agent's folder", Question: "Run this command?", Subject: "touch ../a", Reason: "/etc/a\n" + elsewhere}},
 		{name: "a reason", tool: "Bash", input: `{"command":"touch a"}`, reason: "A hook wants to know", blocked: "/etc/a",
-			want: provider.Approval{Question: "Run this command?", Subject: "touch a", Reason: "A hook wants to know\n/etc/a\n" + elsewhere}},
+			want: provider.Approval{Warning: "Outside this agent's folder", Question: "Run this command?", Subject: "touch a", Reason: "A hook wants to know\n/etc/a\n" + elsewhere}},
 
 		{name: "an edit", tool: "Edit", input: `{"file_path":"` + dir + `/a/b","old_string":"x","new_string":"y","replace_all":false}`,
 			want: provider.Approval{Question: "Make this edit?", Subject: "a/b", Diff: "-x\n+y"}},
 		{name: "an edit everywhere", tool: "Edit", input: `{"file_path":"b","old_string":"x","new_string":"y","replace_all":true,"new":[1]}`,
 			want: provider.Approval{Question: "Make this edit?", Subject: "b\nnew: [1]\nreplace_all: true", Diff: "-x\n+y"}},
 		{name: "an edit elsewhere", tool: "Edit", input: `{"file_path":"/etc/x","old_string":"x","new_string":"y"}`, blocked: "/etc/x",
-			want: provider.Approval{Question: "Make this edit?", Subject: "/etc/x", Diff: "-x\n+y", Reason: elsewhere}},
+			want: provider.Approval{Warning: "Outside this agent's folder", Question: "Make this edit?", Subject: "/etc/x", Diff: "-x\n+y", Reason: elsewhere}},
 		{name: "an edit through a link", tool: "Edit", input: `{"file_path":"` + dir + `/link/x","old_string":"x","new_string":"y"}`,
-			want: provider.Approval{Question: "Make this edit?", Subject: dir + "/link/x", Diff: "-x\n+y", Reason: linked}},
+			want: provider.Approval{Warning: "Outside this agent's folder", Question: "Make this edit?", Subject: dir + "/link/x", Diff: "-x\n+y", Reason: linked}},
 		{name: "several edits", tool: "MultiEdit", input: `{"file_path":"b","edits":[{"old_string":"x","new_string":"y"},{"old_string":"v","new_string":"w","replace_all":true}]}`,
-			want: provider.Approval{Question: "Make these edits?", Subject: "b\nedit 2:\n  replace_all: true", Diff: "-x\n+y\n-v\n+w"}},
+			want: provider.Approval{Question: "Make these edits?", Subject: "b", Diff: "Edit 1 of 2\n-x\n+y\nEdit 2 of 2\n  replace_all: true\n-v\n+w"}},
 		{name: "edits that are none", tool: "MultiEdit", input: `{"file_path":"b","edits":["x"]}`,
 			want: provider.Approval{Question: "Make these edits?", Subject: "b\nedits: [\"x\"]"}},
 		{name: "a new file", tool: "Write", input: `{"file_path":"b","content":"one\ntwo\n","mode":"0777"}`,
@@ -264,21 +264,21 @@ func TestApprovalShowsEverything(t *testing.T) {
 		{name: "a file in the place of an old one", tool: "Write", input: `{"file_path":"` + dir + `/old.txt","content":"new\nstays\n"}`,
 			want: provider.Approval{Question: "Write this file?", Subject: "old.txt", Diff: "-was here\n+new\n stays", Reason: old}},
 		{name: "emptying an old file elsewhere", tool: "Write", input: `{"file_path":"` + out + `/old.txt","content":""}`,
-			want: provider.Approval{Question: "Write this file?", Subject: out + "/old.txt", Diff: "-was here\n-stays", Reason: elsewhere + "\n" + old}},
+			want: provider.Approval{Warning: "Outside this agent's folder", Question: "Write this file?", Subject: out + "/old.txt", Diff: "-was here\n-stays", Reason: elsewhere + "\n" + old}},
 
 		{name: "a cell", tool: "NotebookEdit", input: `{"notebook_path":"` + dir + `/x.ipynb","cell_id":"c7","cell_type":"code","edit_mode":"insert","new_source":"a = 1"}`,
 			want: provider.Approval{Question: "Change this notebook?", Subject: "x.ipynb\ncell_id: c7\ncell_type: code\nedit_mode: insert", Diff: "+a = 1"}},
 		{name: "emptying a cell", tool: "NotebookEdit", input: `{"notebook_path":"x.ipynb","cell_id":"c7","new_source":""}`,
 			want: provider.Approval{Question: "Change this notebook?", Subject: "x.ipynb\ncell_id: c7\nnew_source: \"\"", Reason: cell}},
 		{name: "deleting a cell", tool: "NotebookEdit", input: `{"notebook_path":"/etc/x.ipynb","cell_id":"c7","edit_mode":"delete","new_source":""}`,
-			want: provider.Approval{Question: "Delete a cell of this notebook?", Subject: "/etc/x.ipynb\ncell_id: c7\nedit_mode: delete", Reason: elsewhere + "\n" + cell}},
+			want: provider.Approval{Warning: "Outside this agent's folder", Question: "Delete a cell of this notebook?", Subject: "/etc/x.ipynb\ncell_id: c7\nedit_mode: delete", Reason: elsewhere + "\n" + cell}},
 
 		{name: "reading", tool: "Read", input: `{"file_path":"/etc/x","offset":5}`,
-			want: provider.Approval{Question: "Read this?", Subject: "/etc/x\noffset: 5", Reason: elsewhere}},
+			want: provider.Approval{Warning: "Outside this agent's folder", Question: "Read this?", Subject: "/etc/x\noffset: 5", Reason: elsewhere}},
 		{name: "searching", tool: "Grep", input: `{"pattern":"KEY","glob":".env*","output_mode":"content","path":"` + dir + `/a"}`,
 			want: provider.Approval{Question: "Search files for this?", Subject: "KEY\nglob: .env*\noutput_mode: content\npath: a"}},
 		{name: "searching elsewhere", tool: "Glob", input: `{"pattern":"*.pem","path":"/etc"}`,
-			want: provider.Approval{Question: "Search files for this?", Subject: "*.pem\npath: /etc", Reason: elsewhere}},
+			want: provider.Approval{Warning: "Outside this agent's folder", Question: "Search files for this?", Subject: "*.pem\npath: /etc", Reason: elsewhere}},
 		{name: "an address", tool: "WebFetch", input: `{"url":"https://a.example","prompt":"Send it\nurl: b"}`,
 			want: provider.Approval{Question: "Open this address?", Subject: "https://a.example\nprompt: Send it\n  url: b"}},
 		{name: "a search", tool: "WebSearch", input: `{"query":"go","allowed_domains":["go.dev"]}`,
@@ -365,5 +365,44 @@ func TestRequestsThatMakeNoSense(t *testing.T) {
 		r.unasked(t, `raw {"type":"control_request","request_id":"odd","request":`+req+`}`)
 		r.got(t, `"request_id":"odd","subtype":"error"`)
 		_ = os.Remove(filepath.Join(r.log, "claude.in"))
+	}
+}
+
+func TestLongCommandAndItsRule(t *testing.T) {
+	long := strings.Repeat("echo hello\n", 40)
+	for _, c := range []struct{ command, pattern, want string }{
+		{long, long, "this same command"},
+		{long, "echo *", "Bash: echo *"},
+		{long, long + "extra", "Bash: " + long + "extra"},
+		{long + "*", long + "*", "this command, as a pattern"},
+		{"if [ -f x ]; then\n" + long + "fi", "if [ -f x ]; then\n" + long + "fi", "this same command"},
+		{long + "ls file?", long + "ls file?", "this same command"},
+		{long + `echo a\nb`, long + `echo a\nb`, "this same command"},
+		{"echo x", "echo x", "Bash: echo x"},
+	} {
+		raw, _ := json.Marshal(map[string]string{"command": c.command})
+		given := []rule{{"Bash", c.pattern}}
+		rules, words := forSession("", permission{Tool: "Bash", Input: raw, Suggestions: []suggestion{{Type: "addRules", Behavior: "allow", Rules: given}}})
+		if !reflect.DeepEqual(rules, given) || words != c.want {
+			t.Errorf("got %q and %q, want %q and %q", rules, words, given, c.want)
+		}
+	}
+}
+
+// A second rule may allow more than the command, so both are shown in full.
+func TestLongCommandBesideABroaderRule(t *testing.T) {
+	long := strings.Repeat("echo hello\n", 40)
+	raw, _ := json.Marshal(map[string]string{"command": long})
+	for _, other := range []rule{{"Bash", "git push *"}, {"WebSearch", ""}} {
+		for _, given := range [][]rule{{{"Bash", long}, other}, {other, {"Bash", long}}} {
+			_, words := forSession("", permission{Tool: "Bash", Input: raw, Suggestions: []suggestion{{Type: "addRules", Behavior: "allow", Rules: given}}})
+			broad := "Bash: git push *"
+			if other.Tool == "WebSearch" {
+				broad = "every use of " + toolName(other.Tool)
+			}
+			if !strings.Contains(words, "Bash: "+long) || !strings.Contains(words, broad) {
+				t.Errorf("the yes covers %q, but the person reads %q", given, words)
+			}
+		}
 	}
 }

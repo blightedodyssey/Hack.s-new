@@ -135,9 +135,10 @@ These stand in the list of tools, and at the bottom of a tile for as long as it 
 - *Do:* Read what the other two do.
 
 **`Put it aside`**\
-**`It stops and keeps its conversation and files. Ctrl+] p brings it back.`**
+**`It stops. Its conversation and files stay as they are. Ctrl+] p brings it back.`**\
+**`… has … not in your folder yet.`**
 
-- *Means:* The tile goes away and nothing is deleted.
+- *Means:* The tile goes away and nothing is deleted. Files that are not in your folder yet do not go there.
 - *Do:* Choose this if you are not sure.
 
 **`Close it for good`**\
@@ -180,6 +181,11 @@ These stand in the list of tools, and at the bottom of a tile for as long as it 
 
 - *Means:* The agent, or something it started, still wrote into the copy. So your yes was to something else.
 - *Do:* Bring the tile back with `Ctrl+]` `p`, look at the changes, and close it again.
+
+**`… put aside · Ctrl+] p`**
+
+- *Means:* This stands at the top of the window for as long as a tile is put aside, with the number of them.
+- *Do:* Press `Ctrl+]` `p` to bring one back, or leave it.
 
 ## Which conversation goes on
 

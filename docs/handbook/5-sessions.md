@@ -6,7 +6,7 @@ A session is one Border-line window with its tiles, its conversations and its co
 
 Press `Ctrl+]` `q`. Ctrl+C twice does it too, when the prompt is empty and the agent does not work. While it works, the first Ctrl+C stops it.
 
-If an agent still works, or something it started still runs, Border-line names it and asks first:
+If an agent still works, something it started still runs, or it has files that are not in your folder yet, Border-line names it and asks first:
 
 ![Quit now? Claude Code still runs Serve the page](pictures/quit.svg)
 

@@ -224,6 +224,17 @@ func forSession(dir string, r permission) (rules []rule, covers string) {
 			}
 		}
 	}
+	// Only shorten one rule for the exact command the person is reading.
+	// A shorter or wider pattern, a different tool or another rule must be shown in full.
+	if len(rules) == 1 && rules[0].Tool == r.Tool && (r.Tool == "Bash" || r.Tool == "PowerShell") {
+		text := rules[0].Content
+		if (len(text) > 80 || strings.Contains(text, "\n")) && text == str(fields(r.Input), "command") {
+			if strings.Contains(text, "*") {
+				return rules, "this command, as a pattern"
+			}
+			return rules, "this same command"
+		}
+	}
 	return rules, strings.Join(said, ", ")
 }
 

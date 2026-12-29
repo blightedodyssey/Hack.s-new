@@ -354,9 +354,9 @@ func TestAKeepThatFailed(t *testing.T) {
 		hides []string
 	}{
 		{"refused", keptMsg{err: errors.New("disk full")}, []string{"Nothing was written into your folder: disk full"}, []string{never, fresh}},
-		{"in conflict", keptMsg{err: clash}, []string{"Nothing was written, because a.txt changed", fresh}, []string{never}},
+		{"in conflict", keptMsg{err: clash}, []string{"Nothing was written, because a.txt also changed", fresh}, []string{never}},
 		{"in the middle", keptMsg{err: worktree.Halfway{Err: errors.New("disk gone")}, cut: cut}, []string{"your folder is not as it was before: disk gone", cut, never}, []string{fresh, "Nothing was written"}},
-		{"in conflict with half of another", keptMsg{err: clash, cut: cut}, []string{"Nothing was written, because a.txt changed", cut, never}, []string{fresh}},
+		{"in conflict with half of another", keptMsg{err: clash, cut: cut}, []string{"Nothing was written, because a.txt also changed", cut, never}, []string{fresh}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := window(t, 200, 60, 1)
@@ -962,8 +962,13 @@ func TestTheFirstChoiceDoesNoHarm(t *testing.T) {
 			b.do(lastMsg{d: b.dialog, p: p, trees: []worktree.Tree{*p.tree}, last: worktree.Last{Change: worktree.Change{Files: []string{"D x"}}}})
 		},
 		"fresh": func() { b.fresh(p); b.do(lossMsg{d: b.dialog, p: p, loss: worktree.Loss{Files: []string{"A x"}}}) },
-		"quit":  func() { p.state = working; b.askQuit(); p.state = ready },
-		"auto":  func() { b.switchMode(p) },
+		"quit": func() {
+			p.state = working
+			b.askQuit()
+			b.do(quitMsg{d: b.dialog, open: []string{"Claude Code is still working."}})
+			p.state = ready
+		},
+		"auto": func() { b.switchMode(p) },
 	} {
 		b.dialog = nil
 		open()
@@ -2218,7 +2223,7 @@ func TestUse(t *testing.T) {
 	is(map[int]string{
 		120: "its own CLI · started in auto · 3 files not in your folder yet · Ctrl+] k 5h 82%, resets 13:00 · 7d 31%",
 		100: "its own CLI · started in auto · 3 files not in your folder yet · Ctrl+] k 5h 82% · 7d 31%",
-		66:  "its own CLI · started in auto · 3 files to keep 5h 82% · 7d 31%",
+		70:  "its own CLI · started in auto · 3 files in its copy 5h 82% · 7d 31%",
 		48:  "its own CLI · started in auto 5h 82% · 7d 31%",
 	})
 	// Nor does the age of old numbers.
@@ -2226,7 +2231,7 @@ func TestUse(t *testing.T) {
 	is(map[int]string{
 		90: "its own CLI · 3 files not in your folder yet · Ctrl+] k 7d 31% (23 hours ago)",
 		70: "its own CLI · 3 files not in your folder yet · Ctrl+] k",
-		40: "its own CLI · 3 files to keep",
+		40: "its own CLI · 3 files in its copy",
 		20: "its own CLI",
 	})
 }
@@ -2320,7 +2325,7 @@ func TestWorkToKeepInNarrowTiles(t *testing.T) {
 			line, _, _ := strings.Cut(s[strings.LastIndex(s, "12 files ")+len("12 files "):], "│")
 			line = strings.TrimSpace(line)
 			seen[line] = true
-			if line != "to keep · Ctrl+] k" && line != "not in your folder yet · Ctrl+] k" && (line != "to keep" || !p.cli || p.box.W > 46) {
+			if line != "in its copy · Ctrl+] k" && line != "not in your folder yet · Ctrl+] k" && (line != "in its copy" || !p.cli || p.box.W > 50) {
 				t.Fatalf("%s's tile is %d wide and says %q", p.Name, p.box.W, line)
 			}
 		}
@@ -3869,5 +3874,68 @@ func TestTrustIsAnErrand(t *testing.T) {
 	// Or the window has closed by then.
 	if got := b.settle(flashMsg("not remembered")); !slices.Equal(got, []string{"not remembered"}) {
 		t.Errorf("at the end it says %q", got)
+	}
+}
+
+// A clash need not be another agent's work. The person may have edited the file.
+// The line naming the clashing file must stay in sight even in short stacked tiles.
+func TestKeepNamesTheClashInAShortTile(t *testing.T) {
+	for _, sz := range [][3]int{{80, 35, 3}, {80, 30, 3}, {80, 24, 2}, {120, 40, 3}, {40, 16, 1}} {
+		b := window(t, sz[0], sz[1], sz[2])
+		p := b.pane()
+		p.files = 1
+		b.do(keptMsg{p: p, kept: worktree.Kept{Tree: worktree.Tree{Root: "/project", Path: "/copies/project/claude"}}, err: &worktree.Conflict{Files: []string{"notes.txt"}}})
+		b.shows("notes.txt")
+		b.flash("")
+		b.shows("notes.txt")
+		if sz[0] >= 80 {
+			b.shows("notes.txt also changed")
+		}
+		if sz[0] == 80 && sz[2] == 3 {
+			b.shows("notes.txt also changed in your folder")
+		}
+		b.do(tea.WindowSizeMsg{Width: 200, Height: 50})
+		b.hides("the agent whose work you kept")
+		b.shows("by hand", "If another agent")
+	}
+}
+
+// A half-finished keep or undo must leave the git restore command visible in
+// the tile, including at 80x35 (3 tiles) and smaller windows.
+func TestHalfFinishedKeepKeepsGitRestoreVisible(t *testing.T) {
+	cut := beforeCommand(
+		"Changing files in ~/code/my-app was cut off, so some of them may have changed and others not. "+
+			"This gets the files back as they were just before that, and undoes what you changed there since. Run it in that folder:\n"+
+			"git restore --source=refs/borderline/before-keep/7 --worktree -- .",
+		"When everything is right again, borderline clean takes this message away.",
+	)
+	half := worktree.Halfway{Err: errors.New("disk full")}
+	for _, sz := range [][3]int{{80, 35, 3}, {60, 20, 3}, {40, 16, 1}, {40, 16, 3}, {32, 14, 1}, {32, 14, 3}} {
+		for _, kind := range []string{"keep", "undo"} {
+			b := window(t, sz[0], sz[1], sz[2])
+			p := b.pane()
+			if kind == "keep" {
+				b.do(keptMsg{p: p, kept: worktree.Kept{Tree: worktree.Tree{Root: "/project", Path: "/copies/project/claude"}}, err: half, cut: cut})
+			} else {
+				b.do(undoneMsg{p: p, err: half, cut: cut})
+			}
+			// Rejoin wrapped rows inside the tile so narrow wraps still check the full command.
+			screen := b.screen()
+			var joined strings.Builder
+			for _, row := range strings.Split(screen, "\n") {
+				if row = strings.TrimSpace(row); strings.HasPrefix(row, "│") && strings.HasSuffix(row, "│") {
+					joined.WriteString(strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(row, "│"), "│")))
+					joined.WriteByte(' ')
+				}
+			}
+			compact := strings.ReplaceAll(joined.String(), " ", "")
+			want := "gitrestore--source=refs/borderline/before-keep/7--worktree--."
+			if !strings.Contains(compact, want) {
+				t.Errorf("%dx%d (%d tiles, %s): git restore command pushed out of sight:\n%s", sz[0], sz[1], sz[2], kind, screen)
+			}
+			if sz[0] >= 80 {
+				b.shows("git restore --source=refs/borderline/before-keep/7 --worktree -- .")
+			}
+		}
 	}
 }

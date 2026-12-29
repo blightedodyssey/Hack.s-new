@@ -407,10 +407,21 @@ In each message, `…` stands for a name, a number or a reason that changes.
 Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read what stands under the question: that is what would happen. If you can't tell what it does, say no and ask the agent.
 
 **`Run this command?`**\
-**`this same command`**
+**`this same command`**\
+**`this command, as a pattern`**
 
-- *Means:* The agent wants to run this command on your computer.
+- *Means:* The agent wants to run this command on your computer. With `this command, as a pattern`, the command holds `*`, so allowing it for the session can also match other commands that fit the same pattern.
 - *Do:* Say yes only if you know what the command does. A no costs nothing: the agent then asks what you would like instead.
+
+**`Outside this agent's folder`**\
+**`Check the file path`**\
+**`Also allows changes anywhere in …`**\
+**`Allows access outside the sandbox`**\
+**`Can change any file`**\
+**`May leave the sandbox`**
+
+- *Means:* The warning above the details comes from Border-line. A path can lead elsewhere, or a yes can allow more than the named file or the usual sandbox.
+- *Do:* Read the path and the full explanation. Press n and Enter if the tool should stay within its usual limits.
 
 **`If you say yes, Codex may run this without its sandbox. It can then use the network, change any file and read your keys and sign-ins.`**
 
@@ -455,9 +466,10 @@ Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read w
 
 **`Make this edit?`**\
 **`Make these edits?`**\
+**`Edit … of …`**\
 **`edits to these files`**
 
-- *Means:* The agent wants to change a file. Green lines come in, red lines go out.
+- *Means:* The agent wants to change a file. Green lines come in, red lines go out. Each numbered edit has its own options. A change marked `replace_all: true` affects every match.
 - *Do:* Read the change. In a copy it does not touch your folder yet.
 
 **`Write this file?`**
@@ -546,3 +558,98 @@ Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read w
 
 - *Means:* The folder of the project holds keys or sign-ins, as your home folder does. So Codex keeps these closed after a yes too, and the command stays without a network.
 - *Do:* Say yes if the command may change files. If it needs the network, such as `git push`, run it yourself in another terminal.
+
+## Messages between agents
+
+**`This turn is over, so nothing was done.`**\
+**`The person stopped this. You can't start or wake other agents until the person writes to you. End your turn.`**
+
+- *Means:* The turn ended or you stopped the work.
+- *Do:* Write to the agent again if you want it to continue.
+
+**`You have no such thread.`**\
+**`Your thread can't start others.`**\
+**`Name at least one thread.`**\
+**`One window can have … threads, and there are ….`**\
+**`Thread … has no title, no task or no agent.`**
+
+- *Means:* An agent asked for a thread it cannot use or left out part of the assignment.
+- *Do:* Check the thread name and limit. Give each job a title, instructions and an agent.
+
+**`… is not done yet. Wait for its report first.`**\
+**`Say what you want to tell it.`**
+
+- *Means:* The files are still in use or the message is empty.
+- *Do:* Wait for the report, then send the instructions.
+
+**`The person stopped …. Ask them before you go on with that.`**\
+**`Another agent stopped ….`**\
+**`You were stopped before the person answered whether you may ….`**
+
+- *Means:* Work stopped before the next step.
+- *Do:* Check what finished before you ask again.
+
+**`It did not start.`**\
+**`It failed.`**\
+**`It ended.`**
+
+- *Means:* The tool did not start or stopped during a turn.
+- *Do:* Check the last output and any changed files before retrying.
+
+**`The person said yes: you may ….`**\
+**`The person said no: don't …. Ask them what they would like instead.`**\
+**`Go on where you were stopped.`**
+
+- *Means:* The agent received your answer or a request to resume.
+- *Do:* Check the next report before starting the same job again.
+
+**`the saved tasks don't fit together: …`**\
+**`a negative number`**\
+**`… is there twice, or is nobody`**\
+**`the turn of …`**\
+**`who stopped …`**\
+**`the number of …`**\
+**`the order of …`**\
+**`where … comes from`**\
+**`the end of …`**\
+**`… has begun without a yes`**\
+**`who waits for …`**\
+**`the number of a message`**\
+**`message … is for or from nobody`**\
+**`how far message … is`**\
+**`what message … is`**\
+**`the turn of message …`**\
+**`who question … is about`**\
+**`nobody asks about …`**
+
+- *Means:* The saved tasks, messages or questions disagree. The last words name the part that failed the check.
+- *Do:* Keep the saved session for inspection. Open an earlier copy or start a new session.
+
+## Choosing an agent
+
+**`small change`**\
+**`large change`**\
+**`code questions`**\
+**`web research`**\
+**`text sorting`**
+
+- *Means:* These labels describe the work used to compare models.
+- *Do:* Choose the kind of work closest to your task.
+
+**`This model has the highest score for ….`**\
+**`This model leads the placeholder scores for ….`**
+
+- *Means:* This model leads for that kind of work. Placeholder scores are rough starting values rather than measured benchmarks.
+- *Do:* Check that it has enough usage left.
+
+**`Only the writer’s company is available to review this work.`**\
+**`This reviewer comes from a different company than the writer.`**\
+**`The writer’s company is not in this list, so this model leads for review.`**
+
+- *Means:* The choice of reviewer takes the writer’s company into account when it is recognized.
+- *Do:* Check the company if you need an independent review.
+
+**`The scores are close and this agent has a larger share of its plan left.`**
+
+- *Means:* Usage left broke a near tie.
+- *Do:* Choose another agent if you prefer its model.

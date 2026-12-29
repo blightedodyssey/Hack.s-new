@@ -14,8 +14,14 @@ import (
 // After a link, ".." means another folder to the system than in the text of the
 // path. A tool can go by either, so a file that depends on it has both named.
 func Place(dir, file string) (name, remark string) {
+	name, remark, _ = CheckPath(dir, file)
+	return name, remark
+}
+
+// CheckPath also returns a short warning for the part that stays on screen.
+func CheckPath(dir, file string) (name, remark, warning string) {
 	if file == "" {
-		return "", ""
+		return "", "", ""
 	}
 	full := whole(dir, file)
 	root, _ := follow(dir)
@@ -23,17 +29,23 @@ func Place(dir, file string) (name, remark string) {
 	other, okToo := follow(full)
 	switch {
 	case !ok && !okToo:
-		return filepath.Clean(full), "It leads through too many links to tell which file it means. They may go round in a circle."
+		return filepath.Clean(full), "It leads through too many links to tell which file it means. They may go round in a circle.", "Check the file path"
 	case !ok:
 		real = other // nothing can be written the other way
 	case !okToo:
 		other = real
 	}
 	name, remark = seen(root, filepath.Clean(full), real)
+	if remark != "" {
+		warning = "Outside this agent's folder"
+	}
 	if other != real {
+		if warning == "" {
+			warning = "Check the file path"
+		}
 		remark = strings.TrimSpace(remark + "\nIt has \"..\" after a link, so it can also mean " + other + ".")
 	}
-	return name, remark
+	return name, remark, warning
 }
 
 // seen names the file that a path really leads to, as seen from the folder root.

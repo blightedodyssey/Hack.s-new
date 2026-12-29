@@ -41,16 +41,17 @@ type planMsg struct {
 
 // copiesMsg says where each agent works.
 type copiesMsg struct {
-	panes []*pane // that it is about
-	there map[*pane]place
-	about map[*pane]string // what became of single copies
-	stays map[*pane]bool
-	had   bool
-	lack  lack
-	root  string
-	first firstCommit
-	err   error
-	asked bool // about the first commit, and it was a no
+	panes     []*pane // that it is about
+	there     map[*pane]place
+	recreated map[*pane]bool   // replaced an earlier copy without undo history
+	about     map[*pane]string // what became of single copies
+	stays     map[*pane]bool
+	had       bool
+	lack      lack
+	root      string
+	first     firstCommit
+	err       error
+	asked     bool // about the first commit, and it was a no
 }
 
 // firstCommit is what the person is told before it is made.
@@ -206,7 +207,7 @@ func (a *App) onPlan(m planMsg) tea.Cmd {
 	a.saver.put(a.snapshot())
 	dir := a.dir
 	return a.errands.do(func() tea.Msg {
-		out := copiesMsg{panes: m.panes, there: m.there, about: m.about, stays: m.stays, had: m.had}
+		out := copiesMsg{panes: m.panes, there: m.there, recreated: map[*pane]bool{}, about: m.about, stays: m.stays, had: m.had}
 		if out.err = a.saver.wait(); out.err != nil {
 			return out
 		}
@@ -238,6 +239,9 @@ func (a *App) onPlan(m planMsg) tea.Cmd {
 			if err != nil {
 				out.about[p] = because(notMade, err)
 				continue
+			}
+			if _, hadOld := old[p]; hadOld {
+				out.recreated[p] = true
 			}
 			out.there[p] = at
 		}
@@ -271,10 +275,14 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 		if !ok {
 			// What the session remembers stays in it, but isn't used.
 			p.old, p.tree = p.tree, nil
+			a.dropUndoOffer(p)
 			none = append(none, p)
 			continue
 		}
 		p.tree, p.dir = &at.tree, at.dir
+		if m.recreated[p] {
+			a.dropUndoOffer(p)
+		}
 		if s := m.about[p]; s != "" {
 			a.inform(p, s, false)
 		}
@@ -654,9 +662,9 @@ func (a *App) onFresh(m freshMsg) tea.Cmd {
 	p := m.p
 	if m.err != nil {
 		if now, ok := m.err.(*worktree.Loss); ok {
-			a.explain(p, "Nothing was deleted.", "Nothing was deleted, because the copy changed after you were asked. It now holds "+now.Error()+". To look again, press "+a.leaderName()+" "+a.keyFor("fresh")+".", "")
+			a.explain(p, "Nothing was deleted.", "Nothing was deleted, because the copy changed after you were asked. It now holds "+now.Error()+". To look again, press "+a.leaderName()+" "+a.keyFor("fresh")+".", "", false)
 		} else {
-			a.explain(p, "There is no fresh copy.", "There is no fresh copy: "+m.err.Error(), "")
+			a.explain(p, "There is no fresh copy.", "There is no fresh copy: "+m.err.Error(), "", false)
 		}
 		if !m.at.tree.Exists() {
 			a.hold(p, "Its copy could not be made. It would work directly in your folder.", false)
@@ -665,9 +673,30 @@ func (a *App) onFresh(m freshMsg) tea.Cmd {
 		}
 	} else {
 		p.tree, p.dir, p.files = &m.at.tree, m.at.dir, 0
+		a.dropUndoOffer(p)
 		a.mention(p, p.Name+" has a fresh copy of your folder.")
 		a.sayLack(p, m.lack)
 	}
 	a.save()
 	return a.start(p)
+}
+
+// dropUndoOffer removes the stale undo hint from past keep notices in a tile's
+// log once its copy can no longer undo them.
+func (a *App) dropUndoOffer(p *pane) {
+	for _, e := range p.log {
+		if e.Kind == "notice" {
+			if next := stripUndoOffer(e.Text); next != e.Text {
+				e.Text = next
+				e.w = 0
+			}
+		}
+	}
+}
+
+func stripUndoOffer(text string) string {
+	if head, tail, ok := strings.Cut(text, ", not committed. "); ok && strings.HasSuffix(tail, " takes that back out.") {
+		return head + ", not committed."
+	}
+	return text
 }

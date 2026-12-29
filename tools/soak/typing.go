@@ -194,19 +194,18 @@ func (b *bench) keys(what string, n int, busy ...int) error {
 	return nil
 }
 
-// scroll goes up a page and down again in the first tile. Nobody writes, so what
-// is drawn next is the page.
+// scroll goes up a page and down again in the first tile. Only a page that is up
+// says how many rows are newer. Each key waits until that shows where the one
+// before it has to lead. Another change in the tile, such as the prompt that
+// empties late, would let the next key overtake the page.
 func (b *bench) scroll(n int) error {
-	shown := ""
 	return b.time("a page up or down", n, func(i int) (string, func(), error) {
-		now := b.tile(0)
-		for end := time.Now().Add(10 * time.Second); now == shown; now = b.tile(0) { // a busy computer is late
+		for end := time.Now().Add(10 * time.Second); strings.Contains(b.tile(0), " newer row") != (i%2 == 1); { // a busy computer is late
 			if time.Now().After(end) {
 				return "", nil, errors.New("the page did not move")
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
-		shown = now
 		return "", func() { b.s.Press([]string{"pgup", "pgdown"}[i%2]) }, nil
 	})
 }

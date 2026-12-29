@@ -95,6 +95,21 @@ func (p *pane) tag() string {
 // everyone is all tiles, also those that were put aside.
 func (a *App) everyone() []*pane { return slices.Concat(a.panes, a.aside) }
 
+// asideNote says for as long as it is so that tiles are put aside, or "". One
+// that is being closed for good doesn't count.
+func (a *App) asideNote() string {
+	n := 0
+	for _, p := range a.aside {
+		if !p.moving {
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return strconv.Itoa(n) + " put aside · " + a.leaderName() + " " + a.keyFor("tool")
+}
+
 // insert puts a tile between the others.
 func (a *App) insert(p *pane, at int, share float64) {
 	a.panes = slices.Insert(a.panes, at, p)
@@ -164,7 +179,8 @@ func (a *App) pickTool() tea.Cmd {
 	var not []choice
 	for _, ag := range agents.Every() {
 		ag, _ = a.knows(ag.Key)
-		c := choice{label: ag.Name, about: asksWhat(a.set(ag)), value: ag.Key}
+		set := a.set(ag)
+		c := choice{label: ag.Name, about: asksWhat(set), value: ag.Key, warn: set.Unasked}
 		if _, err := exec.LookPath(config.Expand(a.cfg.Tools[ag.Key].Command)); err != nil {
 			not = append(not, choice{label: ag.Name + ", not installed", about: ag.Missing})
 			continue
@@ -200,9 +216,16 @@ func (a *App) asideAbout(p *pane) string {
 		}
 	}
 	if p.files > 0 {
-		about += ". " + plural(p.files, "file") + " to keep"
+		about += ". " + plural(p.files, "file") + " not in your folder yet"
 	}
 	return about
+}
+
+// unused reports whether a tile holds nothing to keep or come back to:
+// nothing in its session, no pending hand-over, no unkept files, and no kept
+// work whose undo would be lost with its copy.
+func (p *pane) unused() bool {
+	return p.saved().Empty() && p.gift == nil && p.files == 0 && !p.mayUndo()
 }
 
 // pickPlace asks if a tool gets a tile of its own or takes the place of one. away
@@ -229,7 +252,7 @@ func (a *App) pickPlace(ag agents.Agent, away, now *pane) tea.Cmd {
 		own = choice{label: "Nowhere, leave it as it is"}
 	}
 	about := now.Name + " is put aside, with its conversation and files. " + a.leaderName() + " " + a.keyFor("tool") + " brings it back."
-	if now.saved().Empty() {
+	if now.unused() {
 		about = "Nothing was said in " + now.Name + "'s tile, so it is closed."
 	}
 	if s := now.unfinished(); s != "" {
@@ -292,8 +315,8 @@ func (a *App) show(p, instead *pane) tea.Cmd {
 	var cmds []tea.Cmd
 	before := []chan struct{}{p.ending} // it can have been put aside a moment ago
 	if instead != nil {
-		if instead.saved().Empty() {
-			cmds = append(cmds, a.closeFor(instead, worktree.Loss{}, true, p))
+		if instead.unused() {
+			cmds = append(cmds, a.closeFor(instead, worktree.Loss{}, p))
 		} else {
 			cmds = append(cmds, a.putAside(instead, p))
 		}
@@ -340,18 +363,14 @@ func (a *App) sameNext() tea.Cmd {
 }
 
 // putAside stops a tile's tool and takes the tile out of the window. The
-// keyboard goes to now, as in remove. Messages that wait stay with the tile: in
-// the prompt, the next Enter would send them to another agent.
+// keyboard goes to now, as in remove. Messages that wait and any pending
+// hand-over stay with the tile so bringing it back restores them.
 func (a *App) putAside(p, now *pane) tea.Cmd {
 	stop := a.stop(p)
 	p.state, p.why, p.bell, p.report = ended, "", false, term.Status{}
 	a.remove(p, now)
 	a.aside = append(a.aside, p)
 	a.unqueue(p)
-	if p.gift != nil {
-		p.say(noLonger(p.gift))
-		p.gift = nil
-	}
 	return stop
 }
 
@@ -400,6 +419,9 @@ func (a *App) onClosing(m closingMsg) tea.Cmd {
 	yes := "Close it for good"
 	gone := m.loss
 	gone.Files = m.missing
+	if n := len(gone.Files); n > 0 {
+		body = append(body, p.Name+" has "+plural(n, "file")+" not in your folder yet.")
+	}
 	if gone.Any() {
 		body = append(body, "Closing it for good deletes this: "+textsafe.Line(gone.Error())+".")
 		body = append(body, a.howToKeep(gone, m.tree.Path)...)
@@ -417,7 +439,7 @@ func (a *App) onClosing(m closingMsg) tea.Cmd {
 		body: a.para(body...),
 		items: []choice{
 			{label: "Leave it open"},
-			{label: "Put it aside", about: "It stops and keeps its conversation and files. " + a.leaderName() + " " + a.keyFor("tool") + " brings it back.", value: "aside"},
+			{label: "Put it aside", about: "It stops. Its conversation and files stay as they are. " + a.leaderName() + " " + a.keyFor("tool") + " brings it back.", value: "aside"},
 			{label: yes, about: "Its conversation stays in " + p.Name + "'s own history.", value: "close"},
 		},
 		pick: func(c choice) tea.Cmd {
@@ -434,7 +456,7 @@ func (a *App) onClosing(m closingMsg) tea.Cmd {
 				cmd = a.putAside(p, nil)
 				a.flash(p.Name + " is put aside. " + a.leaderName() + " " + a.keyFor("tool") + " brings it back.")
 			} else {
-				cmd = a.closeFor(p, m.loss, false, nil)
+				cmd = a.closeFor(p, m.loss, nil)
 			}
 			a.save()
 			return tea.Batch(cmd, a.sameNext())
@@ -445,15 +467,14 @@ func (a *App) onClosing(m closingMsg) tea.Cmd {
 
 // closedMsg says what came of closing a tile for good.
 type closedMsg struct {
-	p     *pane
-	quiet bool // the person was not told that something is deleted
-	err   error
+	p   *pane
+	err error
 }
 
 // closeFor closes a tile for good, with this loss that the person agreed to.
 // Until its copy is gone, it counts as put aside. The keyboard goes to now, as in
 // remove.
-func (a *App) closeFor(p *pane, loss worktree.Loss, quiet bool, now *pane) tea.Cmd {
+func (a *App) closeFor(p *pane, loss worktree.Loss, now *pane) tea.Cmd {
 	if !p.saved().Empty() {
 		a.leaves(p)
 		if a.closed == nil {
@@ -469,7 +490,8 @@ func (a *App) closeFor(p *pane, loss worktree.Loss, quiet bool, now *pane) tea.C
 	}
 	t := *at
 	p.moving = true
-	return tea.Sequence(stop, a.errands.do(func() tea.Msg { return closedMsg{p, quiet, t.Remove(loss)} }))
+	p.closing = true
+	return tea.Sequence(stop, a.errands.do(func() tea.Msg { return closedMsg{p, t.Remove(loss)} }))
 }
 
 // forget takes a closed tile out of the session. What was written to it and not
@@ -490,9 +512,10 @@ func (a *App) noUndo() string {
 
 func (a *App) onClosed(m closedMsg) {
 	m.p.moving = false
+	m.p.closing = false
 	if m.err == nil {
 		a.forget(m.p)
-	} else if !m.quiet {
+	} else {
 		a.flash(m.said() + " " + a.leaderName() + " " + a.keyFor("tool") + " brings it back.")
 	}
 	a.save()
