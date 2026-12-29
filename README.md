@@ -38,6 +38,8 @@ go build -o ~/.local/bin/borderline ./cmd/borderline
 borderline setup
 ```
 
+On Arch and Omarchy you can build a package instead, which also brings a manual page and completions for bash, zsh and fish: run `makepkg -si` in `packaging/arch/borderline-git`, then `borderline setup`. It takes what is on GitHub now. Delete `~/.local/bin/borderline` if you have built that before, or your shell may go on starting it.
+
 `setup` first shows what is there and what is missing. Then it asks, one question after the other: to sign in to Claude Code and Codex, to add a menu entry and a shortcut to Omarchy, and to make a settings file. It shows each edit of your Omarchy files before it makes it, and keeps a backup. What is there already it skips, so you can run it again at any time. `borderline setup --undo` takes the menu entry and the shortcut out again.
 
 If something does not work, `borderline status` shows the same check, with what to do about it. It names none of your projects, so you can show it to someone who helps you.
