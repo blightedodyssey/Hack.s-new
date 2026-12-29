@@ -159,6 +159,55 @@ func TestSparseCheckout(t *testing.T) {
 	}
 }
 
+// To take out a file that the folder doesn't show, somebody has to tell git. Until then
+// the project has it, so it counts as work that is only in the copy.
+func TestSparseCheckoutLosesNothing(t *testing.T) {
+	t.Parallel()
+	root := project(t, "in/a.txt", "a\n", "in/c.txt", "c\n", "out/b.txt", "b\n")
+	run(t, root, "sparse-checkout", "set", "in")
+	tr := create(t, root, "claude")
+	run(t, tr.Path, "sparse-checkout", "disable")
+	run(t, tr.Path, "rm", "-q", "in/c.txt", "out/b.txt")
+	c := changes(t, tr)
+	if got := list(tr.Missing(c.Files)); got != "D in/c.txt|D out/b.txt" {
+		t.Errorf("missing: %s", got)
+	}
+	if w, err := tr.Waiting(); err != nil || list(w) != "D in/c.txt|D out/b.txt" {
+		t.Errorf("waiting: %v %v", w, err)
+	}
+	was := state(t, root)
+	_, err := tr.Keep(c, all)
+	if h, ok := errors.AsType[Hidden](err); !ok || list(h.Files) != "out/b.txt" || !exists(root, "in/c.txt") {
+		t.Fatalf("it went there: %v", err)
+	}
+	hidden, err := c.Hidden()
+	if err != nil || list(hidden) != "out/b.txt" {
+		t.Fatalf("hidden: %v %v", hidden, err)
+	}
+	rest, err := c.Without(hidden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := tr.Keep(rest, all)
+	if err != nil || k.After != nil || exists(root, "in/c.txt") || state(t, root) != was {
+		t.Fatalf("%v %v", err, k.After)
+	}
+	tr = k.Tree
+	if w, err := tr.Waiting(); err != nil || list(w) != "D out/b.txt" {
+		t.Errorf("waiting after the keep: %v %v", w, err)
+	}
+	if l := tr.Loss(); list(l.Files) != "D out/b.txt" {
+		t.Errorf("a loss of %v", l)
+	}
+	run(t, root, "rm", "-q", "--sparse", "out/b.txt")
+	if w, err := tr.Waiting(); err != nil || len(w) > 0 {
+		t.Errorf("waiting although it is gone: %v %v", w, err)
+	}
+	if hidden, err := changes(t, tr).Hidden(); err != nil || len(hidden) > 0 {
+		t.Errorf("hidden although it is gone: %v %v", hidden, err)
+	}
+}
+
 func TestPlannedIsWhatCreateMakes(t *testing.T) {
 	t.Parallel()
 	for _, branch := range []string{"", "borderline"} {

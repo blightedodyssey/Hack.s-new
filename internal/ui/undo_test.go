@@ -106,6 +106,46 @@ func TestTheKeyIsNotCutOff(t *testing.T) {
 	}
 }
 
+// Some of an agent's work can't get into the folder. The box names that and does not say
+// that it is there already.
+func TestKeepNamesWhatStays(t *testing.T) {
+	b := copies(t, 120, 50, 1)
+	git := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	}
+	git(b.dir, "sparse-checkout", "set", "--no-cone", "/*", "!/text")
+	there := b.panes[0].tree.Path
+	b.put(there, "new", "x\n")
+	if err := errors.Join(os.Remove(filepath.Join(there, "text")), os.Mkdir(filepath.Join(there, "lib"), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	git(there, "update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat("1", 40)+",lib")
+	stays := []string{"Claude Code deleted text. Your folder leaves that out (sparse checkout)", "git rm --sparse",
+		"Claude Code added the submodule lib. Submodules stay as they are in your folder"}
+	b.keys("ctrl+]", "k")
+	b.shows(append(stays, "A new", "Put 1 file there")...)
+	b.hides("D text")
+	b.hides("already in your folder")
+	b.agree()
+	if !b.has("new") {
+		t.Fatal("the rest did not get there")
+	}
+	b.keys("ctrl+]", "k")
+	b.shows(append(stays, "Claude Code changed nothing that can be put into your folder.")...)
+	b.hides("already in your folder")
+	if got := b.news(0); got != "D text" {
+		t.Errorf("new in the copy: %s", got)
+	}
+	b.keys("esc")
+	b.keys("ctrl+]", "u")
+	b.shows("This would be deleted for good: 1 changed file.")
+}
+
 // news lists what counts as new in an agent's copy.
 func (b *bench) news(i int) string {
 	b.Helper()

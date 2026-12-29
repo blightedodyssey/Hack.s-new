@@ -186,7 +186,7 @@ var All = []Agent{
 		// a yes. It runs nothing.
 		Shared: antigravity.Shared,
 		// It starts the servers that such a file names at the first prompt.
-		Unlimited: []string{".agents", ".agent", ".gemini"},
+		Unlimited: []string{".agents", ".agent", "_agents", "_agent", ".gemini"},
 		// It then says whether it works, waits or is done. Otherwise it asks the
 		// terminal first, and Border-line never answers. "brief" leaves out
 		// what it works on.

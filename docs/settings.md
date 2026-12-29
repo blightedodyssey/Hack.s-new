@@ -135,17 +135,19 @@ A project can bring files that make a tool run something by itself: hooks, serve
 |---|---|
 | No, close | Nothing starts |
 | Yes, I trust it | The agents start, and the tools go by those files |
-| Yes, but don't run its programs | The agents start without those files. Claude Code then doesn't read the project's `CLAUDE.md`, its skills and its helpers, and Codex doesn't read its `AGENTS.md`. Antigravity has no option for this, so it doesn't start in a project with files for it (`.agents`, `.agent` or `.gemini`) |
+| Yes, but don't run its programs | The agents start without those files. Claude Code then doesn't read the project's `CLAUDE.md`, its skills and its helpers, and Codex doesn't read its `AGENTS.md`. Antigravity has no option for this, so it doesn't start in a project with files for it (`.agents`, `.agent`, `_agents`, `_agent` or `.gemini`) |
 
 When such a file is new or has changed, Border-line asks again: when you open the folder, before a tool starts, and before an agent gets your next message. Until you say yes, your message stays in the prompt.
 
 What you say yes to when you put an agent's work into your folder, or hand it to another agent, isn't asked about a second time. A file that was put together with what the folder already had is, because you haven't seen it like that. So is a script that was there already and that the new files only name.
 
-- It looks at `.claude`, `.mcp.json`, `.codex`, `.agents`, `.agent`, `.gemini`, `.vscode`, `.envrc` and `.husky`, in the folder and above it up to the top of the repository. `.mcp.json` counts in every folder above, because Claude Code takes it from there. Without a repository so do the helpers, commands and skills in `.claude`, and in an agent's copy Claude Code also takes these and `settings.local.json` from the project itself.
+- It looks at `.claude`, `.mcp.json`, `.codex`, `.agents`, `.agent`, `_agents`, `_agent`, `.gemini`, `.vscode`, `.envrc` and `.husky`, in the folder and above it up to the top of the repository. `.mcp.json` counts in every folder above, because Claude Code takes it from there. Without a repository so do the helpers, commands and skills in `.claude`, and in an agent's copy Claude Code also takes these and `settings.local.json` from the project itself.
 - It follows a command to the scripts that it names, but not from one script to the next. What a command only reads or fills, such as a database or a log, doesn't count. Nor does a program that you start yourself from `.vscode`.
 - What it can't look at, it tells you once in each window.
 - A file that comes while an agent works is only seen before your next message.
 - In a tool's own CLI, Border-line only looks before the tool starts.
+- A project's settings can change where Claude Code sends what you write and your sign-in, with variables such as `ANTHROPIC_BASE_URL` or `HTTPS_PROXY`, or with a hook of the type `http`. That comes first when Border-line asks about a project. Only say yes if you know the address, for example that of your company.
+- Folders below can have settings of their own, which Border-line does not look at. Claude Code takes them when you type `/cd` in its own CLI, and does not ask you about them.
 - To answer differently, press `Ctrl+]` `t`. The agents then start again and keep their conversations.
 - When the project's programs don't run, each tile says so at the bottom, if there is room.
 

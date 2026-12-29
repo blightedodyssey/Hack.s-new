@@ -21,11 +21,23 @@ type Conflict struct {
 }
 
 func (c Conflict) Error() string {
-	list := c.Files
-	if len(list) > 5 {
-		list = append(list[:5:5], fmt.Sprintf("%d more", len(c.Files)-5))
+	return "nothing was written, because the changes don't fit these files as they are now: " + strings.Join(some(c.Files), ", ")
+}
+
+// Hidden means that a change takes files out of a folder that a sparse checkout leaves
+// out there already, see Change.Hidden. Nothing was written.
+type Hidden struct{ Files []string }
+
+func (h Hidden) Error() string {
+	return "nothing was written, because a sparse checkout leaves some files out that would go away. Take them out with git: " + strings.Join(some(h.Files), ", ")
+}
+
+// some is the beginning of a long list, and how many more there are.
+func some(list []string) []string {
+	if len(list) <= 5 {
+		return list
 	}
-	return "nothing was written, because the changes don't fit these files as they are now: " + strings.Join(list, ", ")
+	return append(list[:5:5], fmt.Sprintf("%d more", len(list)-5))
 }
 
 // Halfway means that writing failed and undoing it failed too. It says where
@@ -130,6 +142,9 @@ func fit(dir string, c Change) (f fitted, err error) {
 	}
 	if f.deltas, err = r.diff(f.was, f.now); err != nil || len(f.deltas) == 0 {
 		return f, err
+	}
+	if hidden, err := r.hidden(out(f.deltas)); err != nil || len(hidden) > 0 {
+		return f, cmp.Or(err, error(Hidden{hidden}))
 	}
 	bad, err := r.elsewhere(f.deltas, c, f.was)
 	if err != nil {

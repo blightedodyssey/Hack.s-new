@@ -34,10 +34,10 @@ import (
 // out, it counts as before. Otherwise nobody would hear that the agent had taken it
 // out. When a keep had taken it out, the person has seen that.
 //
-// An undo also has first, what the copy began with. Then every line that left the
-// project is out, except for those, and every line that came back is in if the copy
-// ever had it, and no hand-over took it out. So nothing counts as in the project that
-// has left it.
+// An undo also has first, what the copy counted from before the keep that is undone, or
+// what it began with. steps says which of them. Then every line that left the project is
+// out, except for those, and every line that came back is in if it is one of those, or if
+// the copy ever had it and no hand-over took it out.
 func (r repo) follow(base string, had []moment, was, now, first string, out ...start) (string, error) {
 	changed, err := r.diff(base, now)
 	if err != nil || len(changed) == 0 {
@@ -173,7 +173,7 @@ func (s turn) whole() version {
 		return s.now
 	case s.first == nil:
 		return s.base
-	case s.base.mode == absent && undone(s.had, s.given, isNow):
+	case s.base.mode == absent && *s.first != s.now && undone(s.had, s.given, isNow):
 		return s.base
 	case s.ever(isNow):
 		return s.now
@@ -197,7 +197,7 @@ func (s turn) about(is func(version) bool) bool {
 	so := is(s.now)
 	asNow := func(v version) bool { return is(v) == so }
 	changed := !asNow(s.base) && (s.was == nil || !s.was.usual() || !asNow(*s.was))
-	if changed && (s.did(asNow) || s.ever(asNow) && !(so && undone(s.had, s.given, asNow))) {
+	if changed && (s.did(asNow) || s.ever(asNow) && (!so || asNow(*s.first) || !undone(s.had, s.given, asNow))) {
 		return so
 	}
 	return is(s.base)
@@ -484,8 +484,9 @@ func (f sides) comes(undo bool, since struct{ base, now []int }, stays []bool) [
 	comes := make([]bool, len(f.now))
 	for _, h := range slices.Backward(f.had) {
 		for i, at := range h.now {
+			began := undo && f.had[0].now[i] >= 0
 			switch {
-			case at < 0 || comes[i] || used[h.number[at]] || !f.came(i) || undone(f.had, f.given, f.in(i)):
+			case at < 0 || comes[i] || used[h.number[at]] || !f.came(i) || !began && undone(f.had, f.given, f.in(i)):
 			case undo || f.again[i] || did(f.had[since.now[i]:], f.in(i)):
 				comes[i], used[h.number[at]] = true, true
 			}

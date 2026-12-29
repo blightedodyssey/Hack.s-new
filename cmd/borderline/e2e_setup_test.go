@@ -111,6 +111,23 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+// What a project sets for a tool must not decide whether somebody is signed in, or
+// where a sign-in goes. The person has not said yes to it then.
+func TestAProjectHasNoSayInTheSignIn(t *testing.T) {
+	w := newWorld(t).project().installed()
+	w.program(filepath.Join(w.home, "tools", "claude"), `echo "$* in $PWD" >> "$HOME/ran"`)
+	w.config("[tools.claude]\ncommand = \"~/tools/claude\"\n")
+	for _, args := range [][]string{{"status"}, {"login", "claude"}, {"logout", "claude"}} {
+		w.command(args...)
+	}
+	ran, err := os.ReadFile(filepath.Join(w.home, "ran"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	has(t, string(ran), "auth status in "+w.home+"\n", "auth login --claudeai in "+w.home+"\n", "auth logout in "+w.home+"\n")
+	hasNot(t, string(ran), "in "+w.app)
+}
+
 // Broken settings are no reason to say nothing else. A mistake in the keys is
 // one too: Border-line does not start with it. People show this to others who
 // help them, so it never names their home folder.
