@@ -229,8 +229,30 @@ func (w *world) run(cols, rows int, args ...string) screen {
 	return screen{s, w, cmd, new(string)}
 }
 
-// open starts the program and trusts the folder.
+// open is for tests that need running tools. trust leaves them asleep.
 func (w *world) open(cols, rows int, args ...string) screen {
+	w.t.Helper()
+	s := w.trust(cols, rows, args...)
+	if len(args) > 0 && (args[0] == "claude" || args[0] == "antigravity") {
+		s.startTools("1")
+	} else {
+		s.startTools("123")
+	}
+	return s
+}
+
+// Use the restart shortcut so no text gets into the prompt or a CLI.
+func (s screen) startTools(tiles string) {
+	s.w.t.Helper()
+	s.wait("asleep")
+	for _, tile := range tiles {
+		s.leader(string(tile))
+		s.leader("r")
+	}
+	s.leader("1")
+}
+
+func (w *world) trust(cols, rows int, args ...string) screen {
 	w.t.Helper()
 	s := w.run(cols, rows, args...)
 	s.wait("Do you trust this folder?")
@@ -459,6 +481,38 @@ func (w *world) clipboard(want string) {
 	})
 }
 
+func TestStartOnUse(t *testing.T) {
+	w := newWorld(t).project()
+	s := w.trust(200, 50)
+	s.until("three sleeping tiles", func() bool { return strings.Count(s.Text(), "asleep") == 3 })
+	if w.sent("claude.args")+w.sent("codex.args")+w.sent("agy.args") != "" {
+		t.Fatal("a tool started when its copy was made")
+	}
+	s.Type("h")
+	s.wait("ready", "Claude Code › h")
+	s.Press("enter")
+	s.wait("You said: h")
+	s.quit()
+	before := w.sent("claude.args")
+	if before == "" || w.sent("codex.args")+w.sent("agy.args") != "" {
+		t.Fatal("typing in one tile should start just its tool")
+	}
+	s = w.run(200, 50, "resume")
+	s.wait("You said: h", "asleep")
+	s.leader("3")
+	s.Press("enter")
+	s.wait("Antigravity CLI (stand-in)")
+	s.say("only this")
+	s.wait("You said: only this")
+	if got := w.sent("agy.keys"); got != "only this\r" {
+		t.Errorf("CLI received %q", got)
+	}
+	if w.sent("codex.args") != "" || w.sent("claude.args") != before {
+		t.Errorf("unexpected start on resume, Claude log %d to %d bytes, Codex %d", len(before), len(w.sent("claude.args")), len(w.sent("codex.args")))
+	}
+	s.quit()
+}
+
 func TestFirstRun(t *testing.T) {
 	w := newWorld(t).project()
 	s := w.open(200, 50)
@@ -494,6 +548,7 @@ func TestFirstRun(t *testing.T) {
 	})
 	// A trusted folder is not asked about again.
 	s = w.run(200, 50)
+	s.startTools("123")
 	s.wait("ready", "Antigravity CLI (stand-in)")
 	s.never("Do you trust")
 	s.quit()
@@ -835,6 +890,7 @@ func TestResume(t *testing.T) {
 		t.Errorf("%s", out)
 	}
 	s = w.run(200, 50, "resume")
+	s.startTools("123")
 	s.wait("You said: first words", " --no-server --continue")
 	s.say("more")
 	s.wait("You said: more")
@@ -865,7 +921,8 @@ func (w *world) commandIn(stdin string, args ...string) string {
 func TestOutsideGit(t *testing.T) {
 	w := newWorld(t)
 	w.put(filepath.Join(w.app, "a.txt"), "a\n")
-	s := w.open(200, 50)
+	s := w.trust(200, 50)
+	s.startTools("1")
 	s.wait("ready", "waiting for you", "Not started yet", "This is not a git project", "Claude Code works directly in ~/code/my-app")
 	if w.sent("codex.args")+w.sent("agy.args") != "" {
 		t.Error("agents that share a folder started without asking")
@@ -1105,7 +1162,10 @@ func TestSettings(t *testing.T) {
 		t.Errorf("%s", out)
 	}
 	w.config("tiles = [\"codex\", \"claude\"]\nleader = \"ctrl+g\"\n[keys]\nzoom = \"f\"\n[tools.claude]\nview = \"cli\"\n")
-	s := w.open(200, 50)
+	s := w.trust(200, 50)
+	s.wait("asleep")
+	s.Press("ctrl+g", "r")
+	s.Press("ctrl+g", "2", "enter", "ctrl+g", "1")
 	s.wait("Codex ›", "Claude Code (stand-in)", "Each agent has its own copy", "Ctrl+G then", "f zoom tile")
 	s.never("Antigravity")
 	s.quitting("ctrl+g")
@@ -1144,6 +1204,7 @@ func TestClean(t *testing.T) {
 	}
 	s.quit()
 	s = w.run(200, 50)
+	s.startTools("123")
 	s.wait("ready")
 	s.say("write kept.txt")
 	s.wait("I wrote kept.txt")

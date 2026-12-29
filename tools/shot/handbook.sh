@@ -24,7 +24,7 @@ in_new() {
 git_project='cd ~/code/first-try; git config --global user.name You; git config --global user.email you@example.com
 git init -q -b main; printf "one\ntwo\n" > notes.txt; echo "# First try" > README.md; git add .; git commit -qm "First commit"; '
 window='"$t/shot" -w 160 -h 45 "$@" -- borderline'
-open=(wait:trust sleep:1500ms press:2 press:enter wait:Antigravity wait:ready sleep:1500ms)
+open=(wait:trust sleep:1500ms press:2 press:enter wait:Antigravity wait:asleep sleep:1500ms)
 key='press:ctrl+]'
 edit=('type:edit notes.txt: add a line' press:enter 'wait:Make this edit?' sleep:1s)
 kept=(type:y press:enter 'wait:not in your folder yet')
@@ -33,7 +33,7 @@ put=("${yes[@]}" 'wait:takes that back out' sleep:1s)
 
 in_new a bash -c "$git_project$window" _ wait:trust sleep:1500ms "shot:$out/trust.svg" "${open[@]:2}" sleep:1s "shot:$out/window.svg" \
 	"$key" press:a sleep:300ms "shot:$out/all.svg" "$key" press:a "$key" press:1 \
-	"$key" press:o sleep:500ms "shot:$out/auto.svg" press:esc \
+	"$key" press:o 'wait:without asking you' sleep:500ms "shot:$out/auto.svg" press:esc \
 	"$key" press:v sleep:2s "shot:$out/owncli.svg" &
 in_new b bash -c "$git_project$window" _ "${open[@]}" "${edit[@]}" "shot:$out/question.svg" "${kept[@]}" \
 	"$key" press:k 'wait:Not now' "shot:$out/keep.svg" press:esc \
@@ -46,7 +46,7 @@ in_new e bash -c "$git_project$window" _ "${open[@]}" 'type:limits please' press
 in_new f bash -c "$git_project$window" _ "${open[@]}" 'type:crash now' press:enter 'wait:Enter starts it again' sleep:300ms "shot:$out/stopped.svg" press:enter sleep:3s \
 	'type:serve a page' press:enter 'wait:still running' "$key" press:q sleep:500ms "shot:$out/quit.svg" &
 in_new g bash -c "cd ~/code/first-try; echo hi > notes.txt; $window" _ wait:trust sleep:1500ms press:2 press:enter sleep:3s "shot:$out/held.svg" &
-in_new h bash -c "export FAKE_SIGNED_OUT=1; $git_project$window" _ "${open[@]:0:4}" 'wait:signed out' sleep:1s "shot:$out/signedout.svg" &
+in_new h bash -c "export FAKE_SIGNED_OUT=1; $git_project$window" _ "${open[@]}" "$key" press:2 "$key" press:r 'wait:signed out' sleep:1s "shot:$out/signedout.svg" &
 in_new i bash -c "$git_project"'mkdir ~/skill
 printf -- "---\nname: tidy-notes\ndescription: Sort the notes by date.\n---\nSort them.\n" > ~/skill/SKILL.md
 echo y | borderline skills add ~/skill > ~/said; echo "one more line" >> ~/.agents/skills/tidy-notes/SKILL.md; '"$window" _ \

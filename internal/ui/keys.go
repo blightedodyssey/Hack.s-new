@@ -259,11 +259,15 @@ func (a *App) promptKey(p *pane, name string, k tea.KeyPressMsg) tea.Cmd {
 	a.types()
 	before := a.edit.String()
 	a.edit.Key(k)
-	if a.edit.String() != before {
+	changed := a.edit.String() != before
+	if changed {
 		a.edited = a.typing
 	}
 	if before == "" && !a.edit.Empty() {
 		a.begins(a.asking())
+	}
+	if changed && !a.edit.Empty() && !a.all {
+		return a.use(p)
 	}
 	return nil
 }
@@ -335,9 +339,17 @@ func (a *App) paste(m tea.PasteMsg) tea.Cmd {
 	a.leader = false
 	p := a.pane()
 	if p.cli && !a.all {
-		if p.tile != nil {
+		if m.Content == "" {
+			return nil
+		}
+		if p.canPaste() {
 			p.bell = false
 			p.tile.Paste(m)
+		} else if p.state == asleep || p.state == starting || p.state == waiting {
+			p.pastes = append(p.pastes, m)
+			return a.use(p)
+		} else {
+			a.flash("The tool is not running. Paste again when ready.")
 		}
 		return nil
 	}
@@ -350,6 +362,9 @@ func (a *App) paste(m tea.PasteMsg) tea.Cmd {
 	}
 	a.edit.Insert(m.Content)
 	a.syncSecret()
+	if !a.all && m.Content != "" {
+		return a.use(p)
+	}
 	return nil
 }
 
@@ -420,10 +435,15 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 		return a.switchView(p)
 	case "stop":
 		return a.interrupt(p)
-	case "model":
+	case "model", "mode":
+		if !p.cli && (p.state == asleep || p.state == waiting || p.state == starting) {
+			p.onReady = act
+			return a.use(p)
+		}
+		if act == "mode" {
+			return a.switchMode(p)
+		}
 		a.pickModel(p)
-	case "mode":
-		return a.switchMode(p)
 	case "handoff":
 		return a.handOff(p)
 	case "keep":

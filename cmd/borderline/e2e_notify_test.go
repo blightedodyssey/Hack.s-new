@@ -67,7 +67,8 @@ func TestNotifications(t *testing.T) {
 func TestReportsEnd(t *testing.T) {
 	w := newWorld(t, "SSH_TTY=").project().config("tiles = [\"claude\", \"antigravity\"]\n[tools.claude]\nview = \"cli\"\n")
 	told := w.news()
-	s := w.open(200, 50)
+	s := w.trust(200, 50)
+	s.startTools("12")
 	s.wait("Claude Code (stand-in)", "Antigravity CLI (stand-in)", "You are typing in the tile")
 	typed := func(text string) {
 		t.Helper()

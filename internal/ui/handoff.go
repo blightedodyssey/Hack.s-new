@@ -404,19 +404,26 @@ func (a *App) onGift(m giftMsg) tea.Cmd {
 		return a.askTools(m)
 	}
 	if m.text != "" {
+		wake := a.use(m.to)
 		s := "Copied " + m.gift.label + ". Paste it into " + m.to.Name + " with Ctrl+Shift+V."
 		if m.placed {
 			m.to.files = max(m.to.files, len(m.gift.change.Files))
 			s = "Copied " + m.gift.label + ", and the files are in " + m.to.Name + "'s copy. Paste with Ctrl+Shift+V."
 		}
+		if !m.to.canPaste() {
+			s = waitToPaste(m.to.Name)
+			if m.placed {
+				s += " The files are in " + m.to.Name + "'s copy."
+			}
+		}
 		if m.why != "" {
 			s += " The files go along as text, because " + m.why + "."
 		}
 		a.flash(s)
-		return tea.Batch(tea.SetClipboard(m.text), a.count(m.to))
+		return tea.Batch(wake, tea.SetClipboard(m.text), a.count(m.to))
 	}
 	m.to.gift = &m.gift
-	return nil
+	return a.use(m.to)
 }
 
 func (a *App) index(p *pane) int {

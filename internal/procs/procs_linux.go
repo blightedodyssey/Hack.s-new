@@ -2,7 +2,9 @@ package procs
 
 import (
 	"bytes"
+	"errors"
 	"io"
+	"io/fs"
 	"iter"
 	"os"
 	"path/filepath"
@@ -97,14 +99,29 @@ func (t *Tool) helpers() iter.Seq[*os.Process] {
 // loading begins between two reads, the rest is missing, so nearly always there
 // is only one.
 //
-// A program shows none while it is being loaded, see commandLine. That can also
-// happen again and again, with one that hands over to another one all the time.
+// A program shows none while it is being loaded, see commandLine, or Linux even
+// refuses to open it. That can also happen again and again, with one that hands
+// over to another one all the time.
 func environ(dir string, room []byte) []byte {
+	var refused time.Time // since when, without an answer in between
+	last := false
 	for end := time.Now().Add(time.Second); time.Now().Before(end); {
 		f, err := os.Open(dir + "/environ")
+		if errors.Is(err, fs.ErrPermission) && !last && own(dir) {
+			if refused.IsZero() {
+				refused = time.Now()
+			}
+			// What is being loaded is at work. What sleeps gets one more try,
+			// because it can have been loaded just now.
+			if last = !atWork(dir) || time.Since(refused) > loading; !last {
+				time.Sleep(time.Millisecond)
+			}
+			continue
+		}
 		if err != nil {
 			break
 		}
+		refused, last = time.Time{}, false
 		n, _ := f.Read(room)
 		env := room[:n:n]
 		if n == len(room) {
@@ -117,6 +134,24 @@ func environ(dir string, room []byte) []byte {
 		}
 	}
 	return nil
+}
+
+// loading is how long Linux may refuse a program that is at work before it
+// counts as one that nobody may look into. Some milliseconds have been seen on
+// a busy machine.
+const loading = 100 * time.Millisecond
+
+// own reports whether a program runs as this user. No other one is worth a
+// second try, and there are many of those.
+func own(dir string) bool {
+	var s syscall.Stat_t
+	return syscall.Stat(dir, &s) == nil && int(s.Uid) == os.Geteuid()
+}
+
+// atWork reports whether a program runs or waits for the disk.
+func atWork(dir string) bool {
+	f := stat(dir)
+	return len(f) > 0 && (f[0] == "R" || f[0] == "D")
 }
 
 // hasNone reports whether a program was started without any environment. Linux

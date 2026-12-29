@@ -79,7 +79,7 @@ func (a *App) give(p *pane, m message) tea.Cmd {
 	if p.state != ready || p.sess == nil || len(p.queue) > 0 || m.gift != nil && a.halfway() {
 		p.queue = append(p.queue, m)
 		p.scroll = 0
-		return a.lookAgain(p)
+		return tea.Batch(a.use(p), a.lookAgain(p))
 	}
 	return tea.Sequence(a.lookAgain(p), a.send(p, m))
 }
@@ -103,9 +103,25 @@ func (a *App) submitAll(text string) tea.Cmd {
 	a.setAll(false)
 	var say []string
 	if len(to.paste) > 0 {
-		a.setFocus(a.focused, a.index(to.paste[0]))
+		var targets, waitingFor []*pane
+		for _, p := range to.paste {
+			cmds = append(cmds, a.use(p))
+			if p.canPaste() {
+				targets = append(targets, p)
+			} else {
+				waitingFor = append(waitingFor, p)
+			}
+		}
 		cmds = append(cmds, tea.SetClipboard(text))
-		say = append(say, "Copied. Paste it into "+and(paneNames(to.paste))+" with Ctrl+Shift+V and press Enter there.")
+		if len(targets) == 0 {
+			a.setFocus(a.focused, a.index(waitingFor[0]))
+		} else {
+			a.setFocus(a.focused, a.index(targets[0]))
+			say = append(say, "Copied. Paste it into "+and(paneNames(targets))+" with Ctrl+Shift+V and press Enter there.")
+		}
+		if len(waitingFor) > 0 {
+			say = append(say, waitToPaste(and(paneNames(waitingFor))))
+		}
 	}
 	if len(to.not) > 0 {
 		it := ", because it is not running."
@@ -129,7 +145,7 @@ func (a *App) submitAll(text string) tea.Cmd {
 func (a *App) reach() (to struct{ sent, paste, not []*pane }) {
 	for _, p := range a.panes {
 		switch {
-		case p.cli && p.tile != nil && p.state != ended:
+		case p.cli && (p.state == asleep || p.state == starting || p.state == waiting || p.canPaste()):
 			to.paste = append(to.paste, p)
 		case !p.cli && p.usable():
 			to.sent = append(to.sent, p)
@@ -238,6 +254,8 @@ func (a *App) inTheWay(p *pane) bool {
 // wakeUp does what the card in a tile that is not running offers.
 func (a *App) wakeUp(p *pane) tea.Cmd {
 	switch p.state {
+	case asleep, waiting:
+		return a.use(p)
 	case held:
 		// Files may be on their way into the folder that would be copied, and an
 		// undo can be changing what the old copy counts from.
@@ -246,7 +264,7 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 			return nil
 		}
 		// What was in the way of a copy can be gone by now.
-		p.state = waiting
+		p.state, p.requested = waiting, true
 		p.tree, p.old = p.old, nil
 		return a.planCopies(p)
 	case missing, ended:
@@ -301,7 +319,7 @@ func (a *App) keepID(p *pane) bool {
 }
 
 func (a *App) restart(p *pane) tea.Cmd {
-	if p.state == waiting || p.state == held {
+	if p.state == asleep || p.state == waiting || p.state == held {
 		return a.wakeUp(p)
 	}
 	a.unqueue(p)
@@ -362,6 +380,11 @@ func (a *App) switchView(p *pane) tea.Cmd {
 		// Backspace, which takes it back, goes to the tool there.
 		a.flash(p.gift.name + "'s work is no longer waiting here. Hand it over again to copy it for this CLI.")
 		p.gift = nil
+	}
+	if p.state == asleep {
+		p.cli = !p.cli
+		a.save()
+		return nil
 	}
 	stop := a.stop(p)
 	gen := p.gen
@@ -563,4 +586,12 @@ func ago(t, now time.Time) string {
 	default:
 		return plural(int(d.Hours()/24), "day") + " ago"
 	}
+}
+
+func (p *pane) canPaste() bool {
+	return p.tile != nil && p.state != ended && !p.tile.Exited()
+}
+
+func waitToPaste(name string) string {
+	return "Copied. Wait for " + name + " to show a prompt before pasting."
 }
