@@ -1791,7 +1791,7 @@ func TestSecretText(t *testing.T) {
 // goes out with the work. What ends in the background moves nobody.
 func TestHandOver(t *testing.T) {
 	b := window(t, 200, 50, 3)
-	b.panes[2].cli = true
+	b.ownCLI(2, "")
 	hand := func(from, to string) (done tea.Cmd) {
 		b.keys("ctrl+]")
 		b.write(from)

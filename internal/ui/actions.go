@@ -103,9 +103,25 @@ func (a *App) submitAll(text string) tea.Cmd {
 	a.setAll(false)
 	var say []string
 	if len(to.paste) > 0 {
-		a.setFocus(a.focused, a.index(to.paste[0]))
+		var targets, waitingFor []*pane
+		for _, p := range to.paste {
+			cmds = append(cmds, a.use(p))
+			if p.canPaste() {
+				targets = append(targets, p)
+			} else {
+				waitingFor = append(waitingFor, p)
+			}
+		}
 		cmds = append(cmds, tea.SetClipboard(text))
-		say = append(say, "Copied. Paste it into "+and(paneNames(to.paste))+" with Ctrl+Shift+V and press Enter there.")
+		if len(targets) == 0 {
+			a.setFocus(a.focused, a.index(waitingFor[0]))
+		} else {
+			a.setFocus(a.focused, a.index(targets[0]))
+			say = append(say, "Copied. Paste it into "+and(paneNames(targets))+" with Ctrl+Shift+V and press Enter there.")
+		}
+		if len(waitingFor) > 0 {
+			say = append(say, waitToPaste(and(paneNames(waitingFor))))
+		}
 	}
 	if len(to.not) > 0 {
 		it := ", because it is not running."
@@ -129,7 +145,7 @@ func (a *App) submitAll(text string) tea.Cmd {
 func (a *App) reach() (to struct{ sent, paste, not []*pane }) {
 	for _, p := range a.panes {
 		switch {
-		case p.cli && (p.state == asleep || p.tile != nil && p.state != ended):
+		case p.cli && (p.state == asleep || p.state == starting || p.state == waiting || p.canPaste()):
 			to.paste = append(to.paste, p)
 		case !p.cli && p.usable():
 			to.sent = append(to.sent, p)
@@ -613,4 +629,12 @@ func ago(t, now time.Time) string {
 	default:
 		return plural(int(d.Hours()/24), "day") + " ago"
 	}
+}
+
+func (p *pane) canPaste() bool {
+	return p.tile != nil && p.state != ended && !p.tile.Exited()
+}
+
+func waitToPaste(name string) string {
+	return "Copied. Wait for " + name + " to show a prompt before pasting."
 }

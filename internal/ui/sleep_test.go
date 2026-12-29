@@ -190,3 +190,102 @@ func TestViewChangeWhileAsleep(t *testing.T) {
 		t.Fatal("switching back changed the conversation or started a tool")
 	}
 }
+
+func TestAsideForgetsStart(t *testing.T) {
+	b := quietWindow(t, 2)
+	b.cfg.Worktrees = false
+	p := b.pane()
+	b.write("hello")
+	b.keys("enter")
+	b.event(0, provider.Ready{})
+	if p.sess == nil {
+		t.Fatal("never started")
+	}
+	id := p.id
+	b.run(b.putAside(p, b.panes[1]))
+	b.run(b.show(p, nil))
+	if p.state != asleep || p.sess != nil || p.id != id {
+		t.Fatalf("restored state %v, session %v, id %q", p.state, p.sess, p.id)
+	}
+	b.write("x")
+	if p.sess == nil || p.sess.ID() != id {
+		t.Fatal("did not resume on use")
+	}
+}
+
+func TestClipboardShortcutsWakeCLI(t *testing.T) {
+	for _, key := range []string{"a", "h"} {
+		t.Run(key, func(t *testing.T) {
+			b := live{quietWindow(t, 2)}
+			p := b.panes[1]
+			p.cli = true
+			b.env = nil
+			starts, _ := b.lister(p.command)
+			b.relayout()
+			b.keys("ctrl+]", key)
+			if key == "a" {
+				b.edit.Set("once")
+				b.keys("enter")
+			} else {
+				b.keys("1", "enter")
+			}
+			if p.tile == nil || b.pane() != p {
+				t.Fatalf("no paste target: %s", b.flashText)
+			}
+			b.started(1, starts)
+			b.waitFor("ready", b.screen)
+			b.do(tea.PasteMsg{Content: "once"})
+			b.waitFor("once", b.screen)
+			if len(starts()) != 1 || strings.Count(b.screen(), "once") != 1 {
+				t.Fatal(b.screen())
+			}
+		})
+	}
+}
+
+func TestPasteDuringCopy(t *testing.T) {
+	b := live{quietWindow(t, 1)}
+	p := b.pane()
+	p.cli, p.state = true, waiting
+	b.env = nil
+	starts, _ := b.lister(p.command)
+	b.relayout()
+	b.run(b.submitAll("from clipboard"))
+	if strings.Contains(b.flashText, "Paste it into") || !p.requested {
+		t.Fatal(b.flashText)
+	}
+	b.do(tea.PasteMsg{Content: "actual-paste"})
+	b.run(b.prepared(p))
+	b.started(1, starts)
+	b.waitFor("ready", b.screen)
+	b.waitFor("actual-paste", b.screen)
+	if strings.Count(b.screen(), "actual-paste") != 1 || strings.Contains(p.tile.Text(), "from clipboard") {
+		t.Fatal(p.tile.Text())
+	}
+}
+
+func TestDelayedPasteStaysWithItsStart(t *testing.T) {
+	for _, how := range []string{"aside", "missing", "held"} {
+		t.Run(how, func(t *testing.T) {
+			b := quietWindow(t, 2)
+			p := b.pane()
+			p.cli, p.state = true, waiting
+			b.do(tea.PasteMsg{Content: "private"})
+			if len(p.pastes) != 1 {
+				t.Fatal("no pending paste")
+			}
+			switch how {
+			case "aside":
+				b.run(b.putAside(p, b.panes[1]))
+			case "missing":
+				p.command = "absent-test-program"
+				b.run(b.prepared(p))
+			case "held":
+				b.hold(p, "waiting for a copy", false)
+			}
+			if len(p.pastes) != 0 {
+				t.Fatal("paste survived a stopped start")
+			}
+		})
+	}
+}

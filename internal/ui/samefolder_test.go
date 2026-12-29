@@ -225,6 +225,7 @@ func TestAsideKeepsItsConversation(t *testing.T) {
 	if first.id != "ses_1" || second.id != "" {
 		t.Errorf("they are in %q and %q", first.id, second.id)
 	}
+	b.do(tickMsg{})
 	b.shows("Nobody can tell which conversation in this folder was the one of this tile") // it came last, when the first one was there
 }
 
@@ -246,6 +247,10 @@ func TestAntigravityNeverContinuesAnother(t *testing.T) {
 	b.keys("ctrl+]", "p") // nothing was written there
 	b.pick("Antigravity, as you left it")
 	b.pick("In this tile, instead of Antigravity 2")
+	if b.pane().state != asleep || b.pane().tile != nil {
+		t.Fatal("restoring started the CLI")
+	}
+	b.keys("enter")
 	b.started(3, starts)
 	b.openTool("Antigravity", "In this tile, instead of Antigravity")
 	b.started(4, starts)

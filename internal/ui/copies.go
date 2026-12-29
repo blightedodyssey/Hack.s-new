@@ -302,6 +302,7 @@ func (p *pane) hadCopy() bool { return p.tree != nil || p.old != nil || p.lost }
 // was meant for an agent with a copy, so it goes back to the person.
 func (a *App) hold(p *pane, why string, ask bool) {
 	a.unqueue(p)
+	p.pastes = nil
 	p.state, p.why = held, why
 	a.tell(p, true, "needs you", "It has not started yet")
 	if !ask || a.dialog != nil {

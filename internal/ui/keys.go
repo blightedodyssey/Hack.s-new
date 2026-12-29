@@ -339,9 +339,17 @@ func (a *App) paste(m tea.PasteMsg) tea.Cmd {
 	a.leader = false
 	p := a.pane()
 	if p.cli && !a.all {
-		if p.tile != nil {
+		if m.Content == "" {
+			return nil
+		}
+		if p.canPaste() {
 			p.bell = false
 			p.tile.Paste(m)
+		} else if p.state == asleep || p.state == starting || p.state == waiting {
+			p.pastes = append(p.pastes, m)
+			return a.use(p)
+		} else {
+			a.flash("The tool is not running. Paste again when ready.")
 		}
 		return nil
 	}

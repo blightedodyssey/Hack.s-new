@@ -199,7 +199,7 @@ func TestFilesForAToolsOwnCLI(t *testing.T) {
 	b := copies(t, 120, 40, 2)
 	b.put(b.panes[0].tree.Path, "new", "x\n")
 	to := b.panes[1]
-	to.cli = true
+	b.ownCLI(1, "")
 	b.keys("ctrl+]", "h")
 	b.later(answer.Pause)
 	_, cmd := b.App.Update(press("enter"))
