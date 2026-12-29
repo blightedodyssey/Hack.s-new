@@ -82,7 +82,7 @@ func typing(b *bench) error {
 		return errors.Join(failed, err)
 	}
 	b.say("the first window asks after %s", first.Round(time.Millisecond))
-	if err := b.pick("Do you trust this folder?"); err != nil {
+	if err := b.pick("Do you trust this folder?", "3"); err != nil {
 		return err
 	}
 	if err := b.here("That was all."); err != nil {

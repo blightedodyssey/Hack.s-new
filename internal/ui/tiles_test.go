@@ -483,12 +483,12 @@ func TestFilesOfATileThatIsAside(t *testing.T) {
 	n.run(a.begin())
 	t.Cleanup(func() { _ = a.saver.wait() })
 	n.keys("ctrl+]", "p")
-	n.shows("Claude Code, as you left it", "1 file to keep")
+	n.shows("Claude Code, as you left it", "1 file not in your folder yet")
 	n.keys("esc")
 	n.put(b.dir, "new", "x\n") // the person has it now
 	n.run(n.recount())
 	n.keys("ctrl+]", "p")
-	if strings.Contains(n.screen(), "to keep") {
+	if strings.Contains(n.screen(), "not in your folder") || strings.Contains(n.screen(), "to keep") {
 		t.Errorf("it still counts:\n%s", n.screen())
 	}
 }
@@ -1023,6 +1023,13 @@ func TestATilePutAsideStaysInSight(t *testing.T) {
 		b.shows("2 put aside · Ctrl+] p")
 		b.aside[0].moving = true // it is being closed for good
 		b.shows("1 put aside · Ctrl+] p")
+	}
+	// In a narrow window, the put-aside note never writes over Border-line.
+	for _, sz := range [][2]int{{40, 16}, {32, 14}} {
+		b := window(t, sz[0], sz[1], 2)
+		b.putAside(b.panes[1], b.panes[0])
+		b.relayout()
+		b.shows("Border-line", "1 put aside")
 	}
 }
 

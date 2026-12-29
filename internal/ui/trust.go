@@ -32,10 +32,16 @@ const (
 func (a *App) without() string {
 	s := "Claude Code and Codex then also don't read its CLAUDE.md, AGENTS.md, skills and helpers."
 	var not []string
-	for _, p := range a.panes {
-		if goesBy(p.Agent, a.dir) != "" && !slices.Contains(not, p.Agent.Name) {
-			not = append(not, p.Agent.Name)
+	add := func(ag agents.Agent) {
+		if goesBy(ag, a.dir) != "" && !slices.Contains(not, ag.Name) {
+			not = append(not, ag.Name)
 		}
+	}
+	for _, p := range a.panes {
+		add(p.Agent)
+	}
+	for _, ag := range agents.Every() {
+		add(ag)
 	}
 	switch len(not) {
 	case 0:
@@ -113,7 +119,11 @@ func (a *App) enter() tea.Cmd {
 		d.title = "Do you still trust this folder?"
 		d.body = a.para(config.Short(a.dir), "", "The settings of its tools have changed since you said yes, or are new.")
 	}
-	d.items = []choice{{label: "No, close"}, {label: "Yes, I trust it", value: yesAll, read: true}, {label: "Yes, but don't run its programs", about: a.without(), value: yesLimited, read: true}}
+	d.items = []choice{
+		{label: "No, close"},
+		{label: "Yes, but don't run its programs", about: a.without(), value: yesLimited, read: true},
+		{label: "Yes, I trust it and run its programs", value: yesAll, read: true},
+	}
 	d.body = a.both(d.body, a.whatRuns(list, err))
 	d.pick = func(c choice) tea.Cmd {
 		if c.value == "" {
@@ -152,8 +162,11 @@ func (a *App) onDecide(m decideMsg) {
 	const about = "The agents start again and keep their conversations. What one is doing now is stopped."
 	a.found(m.d, dialog{
 		body: a.both(a.para(config.Short(a.dir), "", now), a.whatRuns(m.list, m.err)),
-		items: []choice{{label: "Leave it as it is"}, {label: "Yes, I trust it", about: about, value: yesAll, read: true},
-			{label: "Yes, but don't run its programs", about: about + " " + a.without(), value: yesLimited, read: true}},
+		items: []choice{
+			{label: "Leave it as it is"},
+			{label: "Yes, but don't run its programs", about: about + " " + a.without(), value: yesLimited, read: true},
+			{label: "Yes, I trust it and run its programs", about: about, value: yesAll, read: true},
+		},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "" {
 				return nil

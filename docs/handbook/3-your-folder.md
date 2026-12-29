@@ -15,7 +15,7 @@ When an agent has changed something, its tile says so:
 1 file not in your folder yet · Ctrl+] k
 ```
 
-A tile that shows a tool's own CLI, and so always Antigravity's, says `1 file to keep · Ctrl+] k` instead.
+A narrow tile, or one that shows a tool's own CLI, says `1 file in its copy · Ctrl+] k` instead.
 
 ## When an agent changes what sets up a tool
 

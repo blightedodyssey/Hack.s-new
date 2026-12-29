@@ -2217,7 +2217,7 @@ func TestUse(t *testing.T) {
 	is(map[int]string{
 		120: "its own CLI · started in auto · 3 files not in your folder yet · Ctrl+] k 5h 82%, resets 13:00 · 7d 31%",
 		100: "its own CLI · started in auto · 3 files not in your folder yet · Ctrl+] k 5h 82% · 7d 31%",
-		66:  "its own CLI · started in auto · 3 files to keep 5h 82% · 7d 31%",
+		70:  "its own CLI · started in auto · 3 files in its copy 5h 82% · 7d 31%",
 		48:  "its own CLI · started in auto 5h 82% · 7d 31%",
 	})
 	// Nor does the age of old numbers.
@@ -2225,7 +2225,7 @@ func TestUse(t *testing.T) {
 	is(map[int]string{
 		90: "its own CLI · 3 files not in your folder yet · Ctrl+] k 7d 31% (23 hours ago)",
 		70: "its own CLI · 3 files not in your folder yet · Ctrl+] k",
-		40: "its own CLI · 3 files to keep",
+		40: "its own CLI · 3 files in its copy",
 		20: "its own CLI",
 	})
 }
@@ -2319,7 +2319,7 @@ func TestWorkToKeepInNarrowTiles(t *testing.T) {
 			line, _, _ := strings.Cut(s[strings.LastIndex(s, "12 files ")+len("12 files "):], "│")
 			line = strings.TrimSpace(line)
 			seen[line] = true
-			if line != "to keep · Ctrl+] k" && line != "not in your folder yet · Ctrl+] k" && (line != "to keep" || !p.cli || p.box.W > 46) {
+			if line != "in its copy · Ctrl+] k" && line != "not in your folder yet · Ctrl+] k" && (line != "in its copy" || !p.cli || p.box.W > 50) {
 				t.Fatalf("%s's tile is %d wide and says %q", p.Name, p.box.W, line)
 			}
 		}
@@ -3618,15 +3618,24 @@ func TestTrustIsAnErrand(t *testing.T) {
 }
 
 // A clash need not be another agent's work. The person may have edited the file.
+// The line naming the clashing file must stay in sight even in short stacked tiles.
 func TestKeepNamesTheClashInAShortTile(t *testing.T) {
-	b := window(t, 80, 30, 3)
-	p := b.pane()
-	p.files = 1
-	b.do(keptMsg{p: p, kept: worktree.Kept{Tree: worktree.Tree{Root: "/project", Path: "/copies/project/claude"}}, err: &worktree.Conflict{Files: []string{"notes.txt"}}})
-	b.shows("notes.txt also changed in your folder")
-	b.flash("")
-	b.shows("notes.txt")
-	b.do(tea.WindowSizeMsg{Width: 200, Height: 50})
-	b.hides("the agent whose work you kept")
-	b.shows("by hand", "If another agent")
+	for _, sz := range [][3]int{{80, 35, 3}, {80, 30, 3}, {80, 24, 2}, {120, 40, 3}, {40, 16, 1}} {
+		b := window(t, sz[0], sz[1], sz[2])
+		p := b.pane()
+		p.files = 1
+		b.do(keptMsg{p: p, kept: worktree.Kept{Tree: worktree.Tree{Root: "/project", Path: "/copies/project/claude"}}, err: &worktree.Conflict{Files: []string{"notes.txt"}}})
+		b.shows("notes.txt")
+		b.flash("")
+		b.shows("notes.txt")
+		if sz[0] >= 80 {
+			b.shows("notes.txt also changed")
+		}
+		if sz[0] == 80 && sz[2] == 3 {
+			b.shows("notes.txt also changed in your folder")
+		}
+		b.do(tea.WindowSizeMsg{Width: 200, Height: 50})
+		b.hides("the agent whose work you kept")
+		b.shows("by hand", "If another agent")
+	}
 }

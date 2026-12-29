@@ -301,7 +301,7 @@ func (v *visit) trust() window {
 	v.none("before the folder was trusted")
 	w = v.open()
 	w.wait("Do you trust this folder?")
-	w.answer("2")
+	w.answer("3")
 	w.gone("Do you trust")
 	return w
 }

@@ -237,7 +237,7 @@ func (w *world) open(cols, rows int, args ...string) screen {
 	if strings.Contains(s.Text(), "more, then choose") { // the window is small
 		s.Press("pgdown")
 	}
-	s.answer("2")
+	s.answer("3")
 	s.gone("Do you trust")
 	return s
 }
@@ -1096,7 +1096,7 @@ func TestPickFolder(t *testing.T) {
 	s.wait("~/code/my-app")
 	s.Press("enter")
 	s.wait("Do you trust this folder?", "~/code/my-app")
-	s.answer("2")
+	s.answer("3")
 	s.wait("Each agent has its own copy of ~/code/my-app")
 	s.quit()
 	w.app = app

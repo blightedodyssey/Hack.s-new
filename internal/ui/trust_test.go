@@ -34,8 +34,8 @@ func TestTrustShowsWhatRuns(t *testing.T) {
 	b.place(b.dir, "tools/a.sh", "echo 1")
 	b.Init()
 	b.shows("Do you trust this folder?", ".claude/settings.json", "runs at Stop: tools/a.sh", "tools/a.sh", "a tool runs this",
-		"1 No, close", "2 Yes, I trust it", "3 Yes, but don't run its programs")
-	b.run(b.dialog.pick(b.dialog.items[1]))
+		"1 No, close", "2 Yes, but don't run its programs", "3 Yes, I trust it and run its programs")
+	b.run(b.dialog.pick(b.dialog.items[2]))
 	b.dialog = nil
 	if got, ok := session.Trusted(b.dir); !ok || got.Limited || len(got.Files) != 2 {
 		t.Fatalf("%+v", got)
@@ -67,7 +67,7 @@ func TestTrustWithoutPrograms(t *testing.T) {
 	b := window(t, 120, 50, 1)
 	b.place(b.dir, ".claude/settings.json", hook)
 	b.Init()
-	b.run(b.dialog.pick(b.dialog.items[2]))
+	b.run(b.dialog.pick(b.dialog.items[1]))
 	b.dialog = nil
 	if got, ok := session.Trusted(b.dir); !ok || !got.Limited || len(got.Files) != 0 {
 		t.Fatalf("%+v", got)
@@ -93,18 +93,22 @@ func TestTrustWithoutPrograms(t *testing.T) {
 // doesn't start at all.
 func TestTheBoxSaysWhoWontStart(t *testing.T) {
 	b := window(t, 120, 50, 2)
-	b.panes[1].Unlimited = []string{".agents"}
 	b.Init()
 	b.shows("Claude Code and Codex then also don't read its CLAUDE.md, AGENTS.md")
 	b.hides("start then")
+	// Even a tool without an open tile is named when the folder has files for it.
 	b.place(b.dir, ".agents/mcp_config.json", `{"mcpServers":{"a":{"command":"x"}}}`)
 	b.dialog = nil
 	b.Init()
-	b.shows("Codex doesn't start then, because it has no option")
+	b.shows("Antigravity doesn't start then, because it has no option")
+	b.panes[1].Unlimited = []string{".agents"}
+	b.dialog = nil
+	b.Init()
+	b.shows("Codex and Antigravity don't start then, because they have no option")
 	b.panes[0].Unlimited = []string{".agents"}
 	b.dialog = nil
 	b.run(b.decideAgain())
-	b.shows("The agents start again and keep their conversations.", "Claude Code and Codex don't start then")
+	b.shows("The agents start again and keep their conversations.", "Claude Code, Codex and Antigravity don't start then")
 }
 
 // What an agent or an update brings counts from the next prompt on, so that one

@@ -407,14 +407,15 @@ In each message, `…` stands for a name, a number or a reason that changes.
 Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read what stands under the question: that is what would happen. If you can't tell what it does, say no and ask the agent.
 
 **`Run this command?`**\
-**`this same command`**
+**`this same command`**\
+**`this command, as a pattern`**
 
-- *Means:* The agent wants to run this command on your computer.
+- *Means:* The agent wants to run this command on your computer. With `this command, as a pattern`, the command holds characters such as `*`, `?`, `[` or `\`, so allowing it for the session can also match other commands that fit the same pattern.
 - *Do:* Say yes only if you know what the command does. A no costs nothing: the agent then asks what you would like instead.
 
 **`Outside this agent's folder`**\
 **`Check the file path`**\
-**`Can change the whole folder`**\
+**`Also allows changes anywhere in …`**\
 **`Can change any file`**\
 **`May leave the sandbox`**
 

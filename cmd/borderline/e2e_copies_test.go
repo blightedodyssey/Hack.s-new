@@ -76,7 +76,7 @@ func TestCopiesAreSaid(t *testing.T) {
 	s.say("hello")
 	s.wait("You said: hello")
 	end := time.Now().Add(soon)
-	for x := s.Text(); !strings.Contains(x, "1 file not in your folder yet") || !strings.Contains(x, "is told to ask first · 1 file to keep"); x = s.Text() {
+	for x := s.Text(); !strings.Contains(x, "1 file not in your folder yet") || !strings.Contains(x, "is told to ask first · 1 file in its copy"); x = s.Text() {
 		if time.Now().After(end) {
 			t.Fatalf("the file of the CLI tile is not counted:\n%s", s.Text())
 		}
@@ -516,7 +516,7 @@ func TestQuitWhileCopiesAreMade(t *testing.T) {
 		s := w.run(200, 50, ".")
 		s.Wait(time.Second, "Do you trust this folder?")
 		if strings.Contains(s.Text(), "Do you trust") {
-			s.answer("2")
+			s.answer("3")
 		}
 		until(t, "the first copy", func() bool { return len(w.copies()) > 0 })
 		_ = s.cmd.Process.Signal(sig)
@@ -726,7 +726,7 @@ func TestMovedProject(t *testing.T) {
 	}
 	s = w.run(200, 50, "resume", id, at)
 	s.wait("Do you trust this folder?", "~/code/elsewhere") // it is another folder now
-	s.answer("2")
+	s.answer("3")
 	s.wait("ready", "Each agent has its own copy of ~/code/elsewhere", "1 file not in your folder yet")
 	s.leader("k")
 	s.wait("Put 1 file there")

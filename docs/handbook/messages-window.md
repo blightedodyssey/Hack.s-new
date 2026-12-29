@@ -276,7 +276,7 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 **`Agents read the files here, and a project's own settings can make them run programs. Only say yes to projects you know.`**
 
 - *Means:* You open this folder for the first time. The box is there for every new folder, whatever is in it.
-- *Do:* Choose "Yes, I trust it" only for a project you know. The first choice closes Border-line, and nothing was started.
+- *Do:* Choose "Yes, I trust it and run its programs" only for a project you know. The first choice closes Border-line, and nothing was started.
 
 **`Start the agents anyway?`**\
 **`No, close`**\
@@ -497,7 +497,7 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 - *Do:* Wait a few seconds, then press `Ctrl+]` `r`. The conversation stays.
 
 **`… not in your folder yet · Ctrl+] k`**\
-**`… to keep`**
+**`… in its copy`**
 
 - *Means:* The agent changed files in its copy. Your own folder does not have these changes.
 - *Do:* Press `Ctrl+]` `k` in the tile to look at them and to put them into your folder.

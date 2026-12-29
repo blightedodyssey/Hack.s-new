@@ -216,7 +216,7 @@ func (a *App) asideAbout(p *pane) string {
 		}
 	}
 	if p.files > 0 {
-		about += ". " + plural(p.files, "file") + " to keep"
+		about += ". " + plural(p.files, "file") + " not in your folder yet"
 	}
 	return about
 }

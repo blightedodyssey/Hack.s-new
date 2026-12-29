@@ -160,7 +160,7 @@ func TestAnotherProjectInItsPlace(t *testing.T) {
 	w.contains("the old name", w.command("resume", id, w.home), "don't belong to ~")
 	s = w.run(200, 50, "resume", id, at)
 	s.wait("Do you trust this folder?")
-	s.answer("2")
+	s.answer("3")
 	s.wait("ready", "Each agent has its own copy of ~/code/my-app-old", "1 file not in your folder yet")
 	s.quit()
 	// While the project is there, another folder is a mistake.
@@ -220,7 +220,7 @@ func TestRenamedHome(t *testing.T) {
 	w.contains("resume", w.command("resume", id), "borderline resume "+id+" <new folder>", "The copy of claude is still here: ~/.local/share/borderline/worktrees/")
 	s = w.run(200, 50, "resume", id, w.app)
 	s.wait("Do you trust this folder?")
-	s.answer("2")
+	s.answer("3")
 	s.wait("ready", where, "1 file not in your folder yet")
 	s.leader("k")
 	s.wait("Put 1 file there")

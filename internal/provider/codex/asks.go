@@ -311,7 +311,13 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		a.Warning = about.warning
 		if v.Root != "" {
 			_, _, warning := provider.CheckPath(s.o.Dir, v.Root)
-			a.Warning = cmp.Or(a.Warning, warning, "Can change the whole folder")
+			a.Warning = cmp.Or(a.Warning, warning)
+			root := "Also allows changes anywhere in " + v.Root
+			if a.Warning != "" {
+				a.Warning += " · " + root
+			} else {
+				a.Warning = root
+			}
 			why = append(why, "This also allows changes anywhere in "+v.Root)
 		}
 	case method == "item/permissions/requestApproval":

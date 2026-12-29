@@ -107,11 +107,18 @@ func (a *App) drawHeader(c *canvas.Canvas) {
 		x += c.Text(x, r.Y, r.W, brand.Title+"  ", name)
 		end := r.X + r.W
 		if aside != "" {
-			end -= canvas.Width(aside) + 1
-			c.Text(end, r.Y, r.X+r.W-end, aside, muted)
-			end -= 2
+			if w := canvas.Width(aside); end-w-1 < x {
+				aside, _, _ = strings.Cut(aside, " · ")
+			}
+			if w := canvas.Width(aside); end-w-1 >= x {
+				end -= w + 1
+				c.Text(end, r.Y, r.X+r.W-end, aside, muted)
+				end -= 2
+			}
 		}
-		c.Text(x, r.Y, end-x, canvas.Truncate(where, end-x), muted)
+		if end > x {
+			c.Text(x, r.Y, end-x, canvas.Truncate(where, end-x), muted)
+		}
 		return
 	}
 	t.Mascot.Draw(c, r.X+2, r.Y+1, t.Bg, a.blink())
@@ -346,7 +353,7 @@ func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 	if p.files > 0 && p.state == ready {
 		l := a.toKeep(p, " not in your folder yet")
 		if l.Width() > r.W {
-			l = a.toKeep(p, " to keep")
+			l = a.toKeep(p, " in its copy")
 		}
 		below = append(below, l)
 	}
@@ -473,8 +480,8 @@ func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 			dot := canvas.Line{{Text: " · ", Style: muted}}
 			views = append(views,
 				slices.Concat(own, dot, a.toKeep(p, " not in your folder yet")),
-				slices.Concat(own, dot, a.toKeep(p, " to keep")),
-				slices.Concat(own, dot, canvas.Line{{Text: plural(p.files, "file") + " to keep", Style: canvas.Style{Fg: p.look.Text}}}))
+				slices.Concat(own, dot, a.toKeep(p, " in its copy")),
+				slices.Concat(own, dot, canvas.Line{{Text: plural(p.files, "file") + " in its copy", Style: canvas.Style{Fg: p.look.Text}}}))
 		}
 		views = append(views, own, short)
 	}

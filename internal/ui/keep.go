@@ -83,13 +83,14 @@ const (
 )
 
 // explain puts what went wrong with an agent's work into its tile, with how to
-// go on, and a short version into the line at the bottom. While the tile shows
-// the agent's own CLI, its text can't be seen, so there it is a box.
+// go on, and a short version into the line at the bottom. The error comes last
+// in the tile so it stays in sight even when the tile is short. While the tile
+// shows the agent's own CLI, its text can't be seen, so there it is a box.
 func (a *App) explain(p *pane, short, why, next string) {
-	p.fail(why)
 	if next != "" {
 		p.say(next)
 	}
+	p.fail(why)
 	switch {
 	case !p.cli:
 		a.flash(short + " See " + p.Name + "'s tile.")
