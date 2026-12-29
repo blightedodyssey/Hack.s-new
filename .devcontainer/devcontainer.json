@@ -1,10 +1,9 @@
 // A computer at GitHub to work on Border-line, see tools/cloud/test.sh.
 {
   "name": "Border-line",
-  // The image that GitHub uses when a repository names none. It has Go, git,
-  // gcc and an SSH server, and its storage is free. It also gives the tests the
+  // No image is named, so it is GitHub's own. It has Go, git, gcc and an SSH
+  // server, and only then is its storage free. It also gives the tests the
   // rights they need for a disk and a process list of their own.
-  "image": "mcr.microsoft.com/devcontainers/universal:6-linux",
   // As many as in the check on GitHub.
   "hostRequirements": { "cpus": 4 },
   "onCreateCommand": "bash .devcontainer/setup.sh",
