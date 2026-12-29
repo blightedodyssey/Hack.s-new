@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
@@ -92,6 +93,8 @@ func TestSaveAndLoad(t *testing.T) {
 // one. They say borderline where they once had the old name of the program.
 // Nothing looks for sessions under that.
 func TestVersions(t *testing.T) {
+	defer func(f string) { brand.Folder = f }(brand.Folder)
+	brand.Folder = brand.Name // as in the app itself
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	const id, root = "20261227-120000-abcd", "/home/me/code/my-app"
 	at := func(minute int) time.Time { return time.Date(2026, 12, 27, 12, minute, 0, 0, time.UTC) }

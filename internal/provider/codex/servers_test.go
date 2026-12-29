@@ -8,11 +8,14 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
 func TestServers(t *testing.T) {
+	defer func(f string) { brand.Folder = f }(brand.Folder)
+	brand.Folder = brand.Name // as in the app itself
 	t.Setenv("XDG_DATA_HOME", "/data")
 	odd := `a "b" \ <c> 'd' {e} = ü #`
 	a := servers([]mcp.Server{

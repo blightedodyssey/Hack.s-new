@@ -91,5 +91,6 @@
         "stopped": true
       }
     }
-  ]
+  ],
+  "closed": {"claude": 3}
 }
