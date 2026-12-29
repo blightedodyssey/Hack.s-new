@@ -196,15 +196,30 @@ func (c Change) Before(path string) ([]byte, error) {
 	return append([]byte{}, out...), err
 }
 
-// Hidden returns the files that the change takes out of the project, and that are not in
-// its folder, because a sparse checkout leaves them out there. The project still has them,
-// and only git can take them out of it. A change with one of them does not get there.
-func (c Change) Hidden() ([]string, error) {
-	r, err := open(c.root)
+// Fitting returns the change without what can't get into a folder, and names that as in
+// Files. A sparse checkout can leave files out of the folder that the change takes out of
+// the project. git still has them there, and only git can take them out of that. What came
+// in their place in the copy can't get there either. All that stays new in the copy.
+func (c Change) Fitting(dir string) (Change, []string, error) {
+	hidden, err := c.hidden(dir)
+	if err != nil || len(hidden) == 0 {
+		return c, nil, err
+	}
+	rest, err := c.Without(hidden)
+	return rest, rest.lacks(c), err
+}
+
+func (c Change) hidden(dir string) ([]string, error) {
+	r, err := open(dir)
 	if err != nil {
 		return nil, err
 	}
 	return r.hidden(out(c.deltas))
+}
+
+// lacks returns the files of another change that this one doesn't have.
+func (c Change) lacks(all Change) []string {
+	return slices.DeleteFunc(slices.Clone(all.Files), func(f string) bool { return slices.Contains(c.Files, f) })
 }
 
 // out returns the files that go away.
@@ -275,14 +290,14 @@ func (t Tree) compare(r repo, from string) (Change, error) {
 	if r.replaced() {
 		c.Repos = append(c.Repos, ".git")
 	}
-	if c.Links, err = t.links(s.links, c.Repos); err != nil {
+	if c.Links, err = t.links(r, s.links, c.Repos); err != nil {
 		return c, err
 	}
 	return c, c.list(r)
 }
 
 // links names those that the project does not have like this, without some folders.
-func (t Tree) links(ds []delta, without []string) ([]string, error) {
+func (t Tree) links(copy repo, ds []delta, without []string) ([]string, error) {
 	if len(ds) == 0 {
 		return nil, nil
 	}
@@ -300,11 +315,47 @@ func (t Tree) links(ds []delta, without []string) ([]string, error) {
 			there[f.path] = f.line
 		}
 	}
+	// What the agent has from the person's own commits, after a merge, is not its work,
+	// also when the project has gone on since.
+	merged, err := r.lastMerged(copy)
+	if err != nil {
+		return nil, err
+	}
 	ds = slices.DeleteFunc(ds, func(d delta) bool {
-		has := there[d.path]
-		return slices.Contains(without, d.path) || d.new != ownRepo && has == "" || d.new == ownRepo && strings.HasPrefix(has, d.new+" "+d.newID+" ")
+		same := func(line string) bool {
+			return d.new != ownRepo && line == "" || d.new == ownRepo && strings.HasPrefix(line, d.new+" "+d.newID+" ")
+		}
+		return slices.Contains(without, d.path) || same(there[d.path]) || merged != nil && same(merged[d.path])
 	})
 	return slices.Compact(slices.Sorted(slices.Values(named(ds)))), nil
+}
+
+// lastMerged returns the links to submodules, as git lists them, in the last commit that a
+// copy has in common with the project, or nil if there is none.
+func (r repo) lastMerged(copy repo) (map[string]string, error) {
+	mine, err := r.resolve("HEAD")
+	if err != nil || mine == "" {
+		return nil, err
+	}
+	theirs, err := copy.resolve("HEAD")
+	if err != nil || theirs == "" {
+		return nil, err
+	}
+	common, err := r.ask("merge-base", mine, theirs)
+	if code(err) == 1 {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	all, err := r.ask("ls-tree", "-r", "-z", "--format=%(objectmode) %(objectname) 0%x09%(path)", strings.TrimSpace(common))
+	links := map[string]string{}
+	for line := range strings.SplitSeq(all, "\x00") {
+		if _, path, ok := strings.Cut(line, "\t"); ok && strings.HasPrefix(line, ownRepo) {
+			links[path] = line
+		}
+	}
+	return links, err
 }
 
 // named says each file as in Change.Files.
