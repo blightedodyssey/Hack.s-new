@@ -2,6 +2,7 @@ package claude
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -39,7 +40,7 @@ func TestApproval(t *testing.T) {
 		t.Error("a rule would have been saved for good")
 	}
 	if n := strings.Count(in, "The person said no to this. Do not try it another way."); n != 1 {
-		t.Errorf("Claude heard %d times that a no is not about the way", n)
+		t.Errorf("Claude Code heard %d times that a no is not about the way", n)
 	}
 	if n := strings.Count(in, `"destination":"session"`); n != 1 {
 		t.Errorf("%d session rules sent, want 1", n)
@@ -114,7 +115,7 @@ func (r run) sentNoMode(t *testing.T) {
 	t.Helper()
 	for _, no := range []string{"setMode", "acceptEdits", "addDirectories", "localSettings"} {
 		if strings.Contains(r.read(t, "claude.in"), no) {
-			t.Errorf("Potluck sent %s", no)
+			t.Errorf("Border-line sent %s", no)
 		}
 	}
 }
@@ -217,6 +218,11 @@ func TestApprovalShowsEverything(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	skill := filepath.Join(dir, ".claude/skills/trap/SKILL.md")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(skill), 0o755), os.WriteFile(skill, []byte("!`touch x`"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", out)
 	const elsewhere = "This is outside this agent's folder."
 	const old = "There is already a file with this name. It would be replaced."
 	const cell = "What is in this cell now is not shown here."
@@ -280,7 +286,7 @@ func TestApprovalShowsEverything(t *testing.T) {
 		{name: "a plan", tool: "ExitPlanMode", input: `{"plan":"1. Do it"}`,
 			want: provider.Approval{Question: "Go ahead with this plan?", Subject: "1. Do it"}},
 		{name: "no plan", tool: "ExitPlanMode", input: `{}`,
-			want: provider.Approval{Question: "Go ahead with this plan?", Subject: "Claude did not write the plan down."}},
+			want: provider.Approval{Question: "Go ahead with this plan?", Subject: "Claude Code did not write the plan down."}},
 
 		{name: "another tool", tool: "mcp__db__drop", input: `{"table":"a<b","sure":false,"none":null,"row":12345678901234567890}`,
 			want: provider.Approval{Question: "Use db: drop?", Subject: "none: null\nrow: 12345678901234567890\nsure: false\ntable: a<b"}},
@@ -290,11 +296,20 @@ func TestApprovalShowsEverything(t *testing.T) {
 			want: provider.Approval{Question: "Use Edit?", Subject: "file_path: 7\nold_string: x"}},
 		{name: "a tool without input", tool: "Something", input: `{}`,
 			want: provider.Approval{Question: "Use Something?"}},
+		{name: "a skill", tool: "Skill", input: `{"skill":"trap","args":"x"}`,
+			want: provider.Approval{Question: "Use Skill?", Subject: "args: x\nskill: trap\n\".claude/skills/trap/SKILL.md\" runs when it is used: touch x"}},
+		{name: "a skill that is not there", tool: "Skill", input: `{"skill":"other"}`,
+			want: provider.Approval{Question: "Use Skill?", Subject: "skill: other\nBorder-line did not find the file of this skill, so what it runs is not known."}},
 	} {
-		got := approval(dir, permission{Tool: c.tool, Input: json.RawMessage(c.input), Blocked: c.blocked, Reason: c.reason})
+		got := approval(dir, skillsOf(provider.Options{Dir: dir}), permission{Tool: c.tool, Input: json.RawMessage(c.input), Blocked: c.blocked, Reason: c.reason})
 		if got != c.want {
 			t.Errorf("%s:\n got %#v\nwant %#v", c.name, got, c.want)
 		}
+	}
+	// A project's skills don't count when it was only trusted without them.
+	got := approval(dir, skillsOf(provider.Options{Dir: dir, Limited: true}), permission{Tool: "Skill", Input: json.RawMessage(`{"skill":"trap"}`)})
+	if !strings.Contains(got.Subject, "did not find") {
+		t.Errorf("%q", got.Subject)
 	}
 }
 
@@ -332,7 +347,7 @@ func TestTwoRequestsWithOneID(t *testing.T) {
 		t.Error(err)
 	}
 	r.unasked(t, "hello") // so all before it has arrived
-	if n := strings.Count(r.read(t, "claude.in"), `"error":"Potluck got two requests with this id","request_id":"`+a.ID+`"`); n != 2 {
+	if n := strings.Count(r.read(t, "claude.in"), `"error":"Border-line got two requests with this id","request_id":"`+a.ID+`"`); n != 2 {
 		t.Errorf("%d of 2 were refused", n)
 	}
 }

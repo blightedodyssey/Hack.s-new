@@ -1,0 +1,76 @@
+# Maintainer: <whoever uploads this puts a name here>
+#
+# A release of Border-line. There is none yet, so version and checksum are
+# examples: set _tag to the tag without its v, pkgrel to 1, and replace the
+# checksum with what "makepkg -g" prints. With this one the build stops, as it
+# should.
+
+pkgname=borderline
+_repo=Hack.s-new
+_tag=0.1.0-alpha.1
+pkgver=${_tag/-/} # no hyphens here: 0.1.0alpha.1, which counts as older than 0.1.0
+pkgrel=1
+pkgdesc='Claude Code, Codex and Antigravity side by side in one terminal window'
+arch=('x86_64')
+url="https://github.com/blightedodyssey/$_repo"
+license=('Apache-2.0')
+depends=('glibc' 'git>=2.40')
+# Arch's go has the epoch 2. Without it, any version would do.
+makedepends=('go>=2:1.27')
+# No package with debug symbols: debugedit can't read those that Go 1.27 writes.
+# Without link-time optimisation, two builds give the same program.
+options=('!debug' '!lto')
+optdepends=(
+  'openai-codex: the tile for Codex'
+  'claude-code: the tile for Claude Code (AUR)'
+  'antigravity-cli: the tile for Antigravity (AUR)'
+  'libnotify: notifications on a desktop other than Omarchy'
+  'git-lfs: projects that keep files in git-lfs'
+)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$_tag.tar.gz")
+sha256sums=('0000000000000000000000000000000000000000000000000000000000000000')
+
+# Everything Go downloads or keeps stays in the build folder. GOTOOLCHAIN=local
+# stops it from fetching another Go.
+_go() {
+  export GOPATH="$srcdir/gopath" GOCACHE="$srcdir/gocache" GOTOOLCHAIN=local GOWORK=off CGO_ENABLED=1
+  export CGO_CPPFLAGS="$CPPFLAGS" CGO_CFLAGS="$CFLAGS" CGO_CXXFLAGS="$CXXFLAGS" CGO_LDFLAGS="$LDFLAGS"
+  export GOFLAGS='-buildmode=pie -trimpath -mod=readonly -modcacherw'
+}
+
+prepare() {
+  cd "$_repo-$_tag"
+  _go
+  go mod download
+}
+
+build() {
+  cd "$_repo-$_tag"
+  _go
+  # The archive has no git history from which Go could take the version. Without
+  # -buildvcs=false it would take that of a repository this folder lies in.
+  go build -buildvcs=false -ldflags="-linkmode=external -X $(go list -m)/internal/brand.Version=v$_tag" -o "$srcdir/borderline" ./cmd/borderline
+}
+
+# Only whether it starts. The project's own tests take several minutes, and run
+# on GitHub with each push.
+check() {
+  cd "$_repo-$_tag"
+  [[ $("$srcdir/borderline" version) == "borderline v$_tag" ]]
+}
+
+package() {
+  cd "$_repo-$_tag"
+  install -Dm755 "$srcdir/borderline" "$pkgdir/usr/bin/borderline"
+  install -Dm644 packaging/arch/borderline.1 "$pkgdir/usr/share/man/man1/borderline.1"
+  install -Dm644 packaging/arch/completions/borderline.bash "$pkgdir/usr/share/bash-completion/completions/borderline"
+  install -Dm644 packaging/arch/completions/_borderline "$pkgdir/usr/share/zsh/site-functions/_borderline"
+  install -Dm644 packaging/arch/completions/borderline.fish "$pkgdir/usr/share/fish/vendor_completions.d/borderline.fish"
+  install -Dm644 README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md -t "$pkgdir/usr/share/doc/borderline"
+  install -Dm644 docs/*.md docs/border-line.png -t "$pkgdir/usr/share/doc/borderline/docs"
+  install -Dm644 docs/handbook/*.md -t "$pkgdir/usr/share/doc/borderline/docs/handbook"
+  install -Dm644 docs/handbook/pictures/*.svg -t "$pkgdir/usr/share/doc/borderline/docs/handbook/pictures"
+  install -Dm644 LICENSE NOTICE THIRD-PARTY-NOTICES.txt -t "$pkgdir/usr/share/licenses/$pkgname"
+  # The README leads to them.
+  ln -s "../../licenses/$pkgname/"{LICENSE,THIRD-PARTY-NOTICES.txt} "$pkgdir/usr/share/doc/borderline"
+}

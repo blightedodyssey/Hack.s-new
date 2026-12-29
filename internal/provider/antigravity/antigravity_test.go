@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 )
 
@@ -86,7 +87,7 @@ func TestInAndOutAgain(t *testing.T) {
 	}
 }
 
-// Whatever cuts a change short, Potluck still knows what is its own.
+// Whatever cuts a change short, Border-line still knows what is its own.
 func TestCutShort(t *testing.T) {
 	put(t, "{}")
 	newer := files
@@ -142,7 +143,7 @@ func TestNoFileYet(t *testing.T) {
 	if fi, _ := os.Stat(settings()); fi.Mode().Perm() != 0o600 {
 		t.Error("others can read it")
 	}
-	// Antigravity can start before Potluck ever does.
+	// Antigravity can start before Border-line ever does.
 	if got := change(t, docs, files); !strings.Contains(got, `"command": "/usr/bin/env"`) || !strings.Contains(got, mcp.Folder()) {
 		t.Errorf("it does not run where it should: %s", got)
 	}
@@ -183,13 +184,13 @@ func TestOnlyWhatIsOurs(t *testing.T) {
 }
 
 func TestTheirsStays(t *testing.T) {
-	// The same one as Potluck's, but they had it first.
+	// The same one as Border-line's, but they had it first.
 	put(t, `{"mcpServers":{"docs":{"serverUrl":"https://example.com/mcp"}}}`)
 	change(t, docs, files)
 	if got := change(t); !strings.Contains(got, "example.com") || strings.Contains(got, "files") {
 		t.Errorf("the person's own entry is gone:\n%s", got)
 	}
-	// They changed Potluck's, so it is theirs from the next change on.
+	// They changed Border-line's, so it is theirs from the next change on.
 	put(t, "{}")
 	text := change(t, docs, files)
 	if err := os.WriteFile(settings(), []byte(strings.Replace(text, "example.com", "example.org", 1)), 0o600); err != nil {
@@ -199,13 +200,13 @@ func TestTheirsStays(t *testing.T) {
 	if _, notes, _ := Shared(nil); notes != nil {
 		t.Error(notes)
 	}
-	// Without its record, Potluck can't tell.
+	// Without its record, Border-line can't tell.
 	for _, damaged := range []string{"{", "null", ""} {
 		if err := os.WriteFile(record(), []byte(damaged), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if e, _, err := Shared([]mcp.Server{docs}); err == nil {
-			t.Errorf("with %q Potluck forgot what it put there: %+v", damaged, e)
+			t.Errorf("with %q Border-line forgot what it put there: %+v", damaged, e)
 		}
 	}
 }
@@ -257,4 +258,20 @@ func FuzzInAndOut(f *testing.F) {
 			t.Fatalf("%q came back as %q", text, out)
 		}
 	})
+}
+
+// What an earlier Border-line put into the file and noted has to come out
+// again.
+func TestTheRecordOfBefore(t *testing.T) {
+	put(t, `{"mcpServers":{"docs":{"serverUrl":"https://example.com/mcp"},"files":{"command":"/usr/bin/env","args":["-C","/home/ada/.local/share/borderline/servers","npx"]},"mine":{"command":"m"}}}`)
+	b, err := os.ReadFile("testdata/antigravity-servers.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.WriteFile(filepath.Join(os.Getenv("HOME"), ".local/share/borderline/antigravity-servers.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := change(t); got != `{"mcpServers":{"mine":{"command":"m"}}}` {
+		t.Error(got)
+	}
 }

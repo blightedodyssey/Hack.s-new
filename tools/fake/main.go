@@ -1,6 +1,7 @@
 // Command fake stands in for the official tools in tests and demos, so
-// Potluck can be worked on without any account. Call it under the name of
-// the tool it should play: claude, codex or agy, or mcp-server.
+// Border-line can be worked on without any account. Call it under the name of
+// the tool it should play: claude, codex, agy, opencode, pi or hermes, or
+// mcp-server.
 package main
 
 import (

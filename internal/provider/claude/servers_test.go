@@ -19,7 +19,7 @@ func TestServers(t *testing.T) {
 		{Name: "docs", URL: "https://x/mcp?a=1&b=2", Bearer: "KEY"},
 		{Name: "none", Command: "x"},
 	})
-	in := `"-C","/data/potluck/servers",`
+	in := `"-C","/data/borderline/servers",`
 	want := []string{`--mcp-config={"mcpServers":{"docs":{"headers":{"Authorization":"Bearer ${KEY}"},"type":"http","url":"https://x/mcp?a=1&b=2"},` +
 		`"files":{"args":[` + in + `"npx","-y","a \"b\" <c>"],"command":"/usr/bin/env","env":{"GH":"${GH}","X":"1"},"type":"stdio"},` +
 		`"none":{"args":[` + in + `"x"],"command":"/usr/bin/env","env":{},"type":"stdio"}}}`}
@@ -35,7 +35,7 @@ func TestSettings(t *testing.T) {
 	for want, a := range map[string][]string{
 		plan:             Args(provider.Options{}, "id"),
 		ask + "," + plan: Args(provider.Options{Servers: shared, Mode: provider.Auto}, "id"),
-		ask:              CLIArgs("", "", provider.Auto, shared),
+		ask:              CLIArgs("", "", provider.Auto, shared, false),
 	} {
 		var got []string
 		for _, x := range a {

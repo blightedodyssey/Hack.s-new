@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -20,11 +21,23 @@ type Conflict struct {
 }
 
 func (c Conflict) Error() string {
-	list := c.Files
-	if len(list) > 5 {
-		list = append(list[:5:5], fmt.Sprintf("%d more", len(c.Files)-5))
+	return "nothing was written, because the changes don't fit these files as they are now: " + strings.Join(some(c.Files), ", ")
+}
+
+// Hidden means that a change takes files out of a folder that a sparse checkout leaves
+// out there already, see Change.Fitting. Nothing was written.
+type Hidden struct{ Files []string }
+
+func (h Hidden) Error() string {
+	return "a sparse checkout leaves out some of the files that would go away. Take them out with git: " + strings.Join(some(h.Files), ", ")
+}
+
+// some is the beginning of a long list, and how many more there are.
+func some(list []string) []string {
+	if len(list) <= 5 {
+		return list
 	}
-	return "nothing was written, because the changes don't fit these files as they are now: " + strings.Join(list, ", ")
+	return append(list[:5:5], fmt.Sprintf("%d more", len(list)-5))
 }
 
 // Halfway means that writing failed and undoing it failed too. It says where
@@ -43,12 +56,15 @@ func (h Halfway) Error() string { return h.Err.Error() }
 // one of them can't, those before it go back.
 //
 // While that happens, the files as they were are also a commit under
-// refs/potluck/before-keep/. If the computer stops in the middle, this gets
+// refs/borderline/before-keep/. If the computer stops in the middle, this gets
 // them back: git restore --source=<that ref> --worktree -- .
 //
 // The error is a *Conflict when the change does not fit, and Halfway when the
 // folder is not as it was. With every other error nothing was written.
 func Put(dir string, c Change) error {
+	if c.Empty() {
+		return nil
+	}
 	_, err := deliver(dir, c)
 	return err
 }
@@ -59,82 +75,142 @@ type written struct {
 	was, then string // git trees with all files before and after it
 }
 
-func deliver(dir string, c Change) (w written, err error) {
-	if c.Empty() {
-		return w, nil
+// deliver is Put that says what it did.
+func deliver(dir string, c Change) (written, error) {
+	f, err := fit(dir, c)
+	if err != nil {
+		return written{}, err
 	}
+	return f.write()
+}
+
+// fitted is a change that fits into a folder, before anything is written there.
+type fitted struct {
+	repo   repo
+	change Change
+	before snapshot // of the folder
+	was    string   // the same files as a tree, see asKept
+	mine   string   // and that as a commit
+	now    string   // the files with the change, as a tree
+	deltas []delta  // between these two
+}
+
+func fit(dir string, c Change) (f fitted, err error) {
 	if err := checkVersion(); err != nil {
-		return w, err
+		return f, err
 	}
 	r, err := open(c.root)
 	if err != nil {
-		return w, err
+		return f, err
 	}
 	if dir != c.root {
 		if r, err = r.copyAt(dir); err != nil {
-			return w, err
+			return f, err
 		}
 		if err := r.whole(); err != nil {
-			return w, err
+			return f, err
 		}
 	}
-	before, err := r.snapshot(c.From)
-	if err != nil {
-		return w, err
+	f = fitted{repo: r, change: c}
+	if f.before, err = r.snapshot(f.like()); err != nil {
+		return f, err
 	}
-	files, err := r.asKept(before.tree, c)
-	if err != nil {
-		return w, err
+	if c.Empty() {
+		f.was, f.now = f.before.tree, f.before.tree
+		return f, nil
+	}
+	if f.was, err = r.asKept(f.before.tree, c); err != nil {
+		return f, err
 	}
 	head, err := r.resolve("HEAD")
 	if err != nil {
-		return w, err
+		return f, err
 	}
-	mine, err := r.commit(files, beforeSaid+dir, head)
-	if err != nil {
-		return w, err
+	if f.mine, err = r.commit(f.was, beforeSaid+dir, head); err != nil {
+		return f, err
 	}
 	theirs, err := r.commit(c.To, "The changes")
 	if err != nil {
-		return w, err
+		return f, err
 	}
 	with := r
 	if c.back {
 		with = r.takesOut()
 	}
-	merged, err := with.merge(c.From, mine, theirs)
+	if f.now, err = with.merge(c.From, f.mine, theirs); err != nil {
+		return f, err
+	}
+	if f.deltas, err = r.diff(f.was, f.now); err != nil || len(f.deltas) == 0 {
+		return f, err
+	}
+	if hidden, err := r.hidden(out(f.deltas)); err != nil || len(hidden) > 0 {
+		return f, cmp.Or(err, error(Hidden{hidden}))
+	}
+	bad, err := r.elsewhere(f.deltas, c, f.was)
 	if err != nil {
-		return w, err
+		return f, err
 	}
-	ds, err := r.diff(files, merged)
-	if err != nil || len(ds) == 0 {
-		return w, err
+	if bad = append(bad, r.inTheWay(f.deltas, f.before.nested)...); len(bad) > 0 {
+		return f, &Conflict{bad}
 	}
-	bad, err := r.elsewhere(ds, c, files)
-	if err != nil {
-		return w, err
-	}
-	if bad = append(bad, r.inTheWay(ds, before.nested)...); len(bad) > 0 {
-		return w, &Conflict{bad}
-	}
+	return f, nil
+}
 
-	s, err := r.newSwap(ds)
+func (f fitted) like() string { return cmp.Or(f.change.like, f.change.From) }
+
+// goes is what it really does there. A file that both sides changed is put together
+// from the two, so this can be a version that neither of them has. It has no patch.
+func (f fitted) goes() Change {
+	return Change{From: f.was, To: f.now, Files: named(f.deltas), root: f.change.root, deltas: f.deltas}
+}
+
+func (f fitted) ask(allow func(Change) error) error {
+	if len(f.deltas) == 0 {
+		return nil
+	}
+	return allow(f.goes())
+}
+
+// goesOr is goes for a change that may not fit. Then nothing gets there, and all there
+// is to see is the change itself.
+func (f fitted) goesOr(c Change, err error) (Change, error) {
+	if isConflict(err) {
+		return c, nil
+	}
+	return f.goes(), err
+}
+
+// Into returns what the change would do in the project's folder now, without a
+// patch, or the change itself when it doesn't fit there.
+func (c Change) Into(dir string) (Change, error) {
+	f, err := fit(dir, c)
+	return f.goesOr(c, err)
+}
+
+// write puts it there. With an error, w says nothing.
+func (f fitted) write() (w written, err error) {
+	w = written{len(f.deltas), f.was, f.now}
+	if len(f.deltas) == 0 {
+		return w, nil
+	}
+	r := f.repo
+	s, err := r.newSwap(f.deltas)
 	if err != nil {
 		return w, err
 	}
 	defer s.close()
-	if err := s.unseen(r, files); err != nil {
+	if err := s.unseen(r, f.was); err != nil {
 		return w, err
 	}
-	if err := s.prepare(r, merged); err != nil {
+	if err := s.prepare(r, f.now); err != nil {
 		return w, err
 	}
 	// Preparing can take a while, and the person can save a file meanwhile.
-	after, err := r.snapshot(c.From)
+	after, err := r.snapshot(f.like())
 	if err != nil {
 		return w, err
 	}
-	edits, err := r.diff(before.tree, after.tree)
+	edits, err := r.diff(f.before.tree, after.tree)
 	if err != nil {
 		return w, err
 	}
@@ -146,14 +222,14 @@ func deliver(dir string, c Change) (w written, err error) {
 	writing.RLock()
 	defer writing.RUnlock()
 	ref := beforeKeep + strings.TrimPrefix(path.Base(s.stage), stagePrefix)
-	if _, err := r.do("", "update-ref", ref, mine); err != nil {
+	if _, err := r.do("", "update-ref", ref, f.mine); err != nil {
 		return w, err
 	}
 	err = s.all()
 	if !s.keep {
 		_, _ = r.do("", "update-ref", "-d", ref)
 	}
-	return written{len(ds), files, merged}, err
+	return w, err
 }
 
 // asKept returns the person's files, with those that are still as the last
@@ -177,7 +253,7 @@ func (r repo) asKept(files string, c Change) (string, error) {
 	if len(differ) == 0 {
 		return files, nil
 	}
-	tmp, err := os.MkdirTemp("", "potluck-kept-*")
+	tmp, err := os.MkdirTemp("", "borderline-kept-*")
 	if err != nil {
 		return "", err
 	}
@@ -189,18 +265,18 @@ func (r repo) asKept(files string, c Change) (string, error) {
 	if err := r.write(tmp, c.From, paths); err != nil {
 		return "", err
 	}
-	fix := ""
+	var fix strings.Builder
 	for _, d := range differ {
 		kept, errA := os.ReadFile(filepath.Join(tmp, d.path))
 		now, errB := os.ReadFile(filepath.Join(r.dir, d.path))
 		if errA == nil && errB == nil && bytes.Equal(kept, now) {
-			fix += d.new + " " + d.newID + "\t" + d.path + "\x00"
+			fix.WriteString(d.after())
 		}
 	}
-	if fix == "" {
+	if fix.Len() == 0 {
 		return files, nil
 	}
-	return r.edited(files, fix)
+	return r.edited(files, fix.String())
 }
 
 // write puts files of a tree into an empty folder. git does it, so line
@@ -217,10 +293,10 @@ func (r repo) write(dir, tree string, files []string) error {
 	}
 	for name, run := range programs {
 		if run != "" {
-			r = r.set(name, `export GIT_WORK_TREE="$POTLUCK_PROJECT"; cd "$GIT_WORK_TREE" && `+run)
+			r = r.set(name, `export GIT_WORK_TREE="$BORDERLINE_PROJECT"; cd "$GIT_WORK_TREE" && `+run)
 		}
 	}
-	r = r.with("GIT_INDEX_FILE="+filepath.Join(dir, ".git"), "GIT_WORK_TREE="+dir, "POTLUCK_PROJECT="+r.dir)
+	r = r.with("GIT_INDEX_FILE="+filepath.Join(dir, ".git"), "GIT_WORK_TREE="+dir, "BORDERLINE_PROJECT="+r.dir)
 	r.dir = dir
 	if _, err := r.do("", "read-tree", tree); err != nil {
 		return err
@@ -231,11 +307,11 @@ func (r repo) write(dir, tree string, files []string) error {
 
 // zeroed is a list of names the way git reads it.
 func zeroed(names []string) string {
-	list := ""
+	var list strings.Builder
 	for _, n := range names {
-		list += n + "\x00"
+		list.WriteString(n + "\x00")
 	}
-	return list
+	return list.String()
 }
 
 // takesOut makes merge fit for a change that takes something out. For files
@@ -366,7 +442,7 @@ func parents(p string) func(func(string) bool) {
 	}
 }
 
-const stagePrefix = ".potluck-keep-"
+const stagePrefix = ".borderline-keep-"
 
 // swap puts prepared files into a folder. All names are below top, which the
 // system does not let it leave, whatever links there are.
@@ -384,8 +460,8 @@ type swap struct {
 
 // stages returns where the folder for the files goes. It must be on the same
 // disk as they are. So it is in git's own folder for the project, or beside the
-// project when git's is on another disk. A copy has it beside it, in Potluck's
-// own folder.
+// project when git's is on another disk. A copy has it beside it, in
+// Border-line's own folder.
 func (r repo) stages() string {
 	if r.copy || !sameDisk(r.dir, r.gitDir) {
 		return filepath.Dir(r.dir)
@@ -444,8 +520,8 @@ func (s *swap) oldFile(p string) string { return path.Join(s.stage, "old", p) }
 
 // unseen refuses to replace a file that holds more than git sees. A filter of
 // the project can leave things out, such as the results in a notebook, and
-// then git has no copy of them and does not know that they are new. The
-// filter of git-lfs leaves nothing out.
+// then git has no copy of them and does not know that they are new. git-lfs
+// leaves nothing out.
 func (s *swap) unseen(r repo, tree string) error {
 	var there []string
 	for _, d := range s.ds {
@@ -461,10 +537,22 @@ func (s *swap) unseen(r repo, tree string) error {
 	if err != nil {
 		return err
 	}
-	var filtered, filters []string
+	nothing := []string{"unspecified", "unset", "set"}
+	if strings.Contains(out, "\x00lfs\x00") {
+		set, err := r.settings(filters)
+		if err != nil {
+			return err
+		}
+		if is, err := r.isLFS(set); err != nil {
+			return err
+		} else if is {
+			nothing = append(nothing, "lfs")
+		}
+	}
+	var filtered, by []string
 	for f := strings.Split(out, "\x00"); len(f) > 3; f = f[3:] {
-		if !slices.Contains([]string{"unspecified", "unset", "set", "lfs"}, f[2]) {
-			filtered, filters = append(filtered, f[0]), append(filters, f[2])
+		if !slices.Contains(nothing, f[2]) {
+			filtered, by = append(filtered, f[0]), append(by, f[2])
 		}
 	}
 	if len(filtered) == 0 {
@@ -488,7 +576,7 @@ func (s *swap) unseen(r repo, tree string) error {
 			return because(p, err)
 		}
 		if even.Replace(string(there)) != even.Replace(string(seen)) {
-			return fmt.Errorf("%s holds more than git sees, because the filter %q of the project leaves something out. That would be lost", p, filters[i])
+			return fmt.Errorf("%s holds more than git sees, because the filter %q of the project leaves something out. That would be lost", p, by[i])
 		}
 	}
 	return s.top.RemoveAll(known)
@@ -649,7 +737,7 @@ func (s *swap) done(undo func() error) {
 	step(len(s.undo))
 }
 
-// step is told the number of each step. The tests stop Potluck in one.
+// step is told the number of each step. The tests stop Border-line in one.
 var step = func(int) {}
 
 // same makes sure that nothing happened to a file since it was looked at.
@@ -715,8 +803,9 @@ func (s *swap) move(p string) error {
 	return nil
 }
 
-// restore puts back what was in the place of a file. Only a file that Potluck
-// wrote gives way. What the person has saved over it since then stays.
+// restore puts back what was in the place of a file. Only a file that
+// Border-line wrote gives way. What the person has saved over it since then
+// stays.
 func (s *swap) restore(p string) error {
 	was, put := s.was[p], s.put[p]
 	now, err := s.top.Lstat(s.at(p))

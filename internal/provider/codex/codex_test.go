@@ -132,9 +132,9 @@ func TestRules(t *testing.T) {
 	_ = r.Send("two", "")
 	r.end(t)
 	want := []string{
-		`thread/start {"approvalPolicy":"on-request","approvalsReviewer":"user","cwd":"` + r.dir + `","sandbox":"read-only"}`,
-		`turn/start {"approvalPolicy":"on-request","approvalsReviewer":"user","input":[{"text":"one","type":"text"}],"model":"gpt-5.6-codex","sandboxPolicy":{"networkAccess":false,"type":"readOnly"},"threadId":"019f0000-0000-7000-8000-000000000001"}`,
-		`turn/start {"approvalPolicy":"on-request","approvalsReviewer":"auto_review","input":[{"text":"two","type":"text"}],"model":"gpt-5.6-mini","sandboxPolicy":{"networkAccess":false,"type":"workspaceWrite"},"threadId":"019f0000-0000-7000-8000-000000000001"}`,
+		`thread/start {"approvalPolicy":"on-request","approvalsReviewer":"user","cwd":"` + r.dir + `","permissions":"` + AskProfile + `"}`,
+		`turn/start {"approvalPolicy":"on-request","approvalsReviewer":"user","effort":"medium","input":[{"text":"one","type":"text"}],"model":"gpt-5.6-codex","permissions":"` + AskProfile + `","threadId":"019f0000-0000-7000-8000-000000000001"}`,
+		`turn/start {"approvalPolicy":"on-request","approvalsReviewer":"auto_review","effort":"high","input":[{"text":"two","type":"text"}],"model":"gpt-5.6-mini","permissions":"` + AutoProfile + `","threadId":"019f0000-0000-7000-8000-000000000001"}`,
 	}
 	if got := append(r.told(t, "thread/start"), r.told(t, "turn/start")...); !slices.Equal(got, want) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -142,8 +142,13 @@ func TestRules(t *testing.T) {
 
 	r = open(t, provider.Options{Mode: provider.Auto, Model: "gpt-5.6-mini", Resume: "019f0000-0000-7000-8000-000000000001"})
 	faketest.Next[provider.Ready](t, r)
-	want = []string{`thread/resume {"approvalPolicy":"on-request","approvalsReviewer":"auto_review","cwd":"` + r.dir + `","excludeTurns":true,"model":"gpt-5.6-mini","sandbox":"workspace-write","threadId":"019f0000-0000-7000-8000-000000000001"}`}
-	if got := r.told(t, "thread/resume"); !slices.Equal(got, want) {
+	_ = r.Send("three", "")
+	r.end(t)
+	want = []string{
+		`thread/resume {"approvalPolicy":"on-request","approvalsReviewer":"user","cwd":"` + r.dir + `","excludeTurns":true,"model":"gpt-5.6-mini","permissions":"` + AskProfile + `","threadId":"019f0000-0000-7000-8000-000000000001"}`,
+		`turn/start {"approvalPolicy":"on-request","approvalsReviewer":"auto_review","input":[{"text":"three","type":"text"}],"model":"gpt-5.6-mini","permissions":"` + AutoProfile + `","threadId":"019f0000-0000-7000-8000-000000000001"}`,
+	}
+	if got := append(r.told(t, "thread/resume"), r.told(t, "turn/start")...); !slices.Equal(got, want) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
@@ -181,12 +186,12 @@ func TestFileChange(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(r.dir, "notes.txt"), []byte("one\n"), 0o644)
 	_ = r.Send("edit", "")
 	a := faketest.Next[provider.Approval](t, r)
-	if a.Subject != "notes.txt" || !strings.Contains(a.Diff, "+A line from ChatGPT") {
+	if a.Subject != "notes.txt" || !strings.Contains(a.Diff, "+A line from Codex") {
 		t.Fatalf("%+v", a)
 	}
 	_ = r.Approve(a.ID, provider.Allow)
 	r.end(t)
-	if b, _ := os.ReadFile(filepath.Join(r.dir, "notes.txt")); string(b) != "one\nA line from ChatGPT\n" {
+	if b, _ := os.ReadFile(filepath.Join(r.dir, "notes.txt")); string(b) != "one\nA line from Codex\n" {
 		t.Errorf("%q", b)
 	}
 	_ = r.Send("edit", "")
@@ -480,6 +485,11 @@ func TestInterruptFailCrash(t *testing.T) {
 	if d := find[provider.TextDone](ev); d == nil || d.ID != "cut-0" || d.Text != "" {
 		t.Errorf("the message that was cut off stays: %+v", d)
 	}
+	for _, e := range ev {
+		if d, ok := e.(provider.TextDone); ok && d.ID == "cut-1" {
+			t.Error("half an answer is gone, and no other one came")
+		}
+	}
 	_ = r.Send("signout", "")
 	if ev, _ := r.end(t); find[provider.SignedOut](ev) == nil {
 		t.Errorf("%+v", ev)
@@ -532,13 +542,78 @@ func TestPermissionsNeverHides(t *testing.T) {
 }
 
 func TestCLIArgs(t *testing.T) {
-	want := `resume --ask-for-approval on-request --sandbox read-only -c approvals_reviewer="user" --model m abc`
-	if a := strings.Join(CLIArgs("abc", "m", provider.Ask, nil), " "); a != want {
+	t.Setenv("HOME", t.TempDir())
+	both := profiles(rulesFor(provider.Ask), provider.Options{Dir: "/a"})[1]
+	for _, part := range []string{AskProfile + `={filesystem={":minimal"="read",`, `":workspace_roots"={"."="read"}},network={enabled=false}},` + AutoProfile + `={`,
+		`,":tmpdir"="write",":slash_tmp"="write",":workspace_roots"={"."="write",".git"="read",".codex"="read",".agents"="read"}},network={enabled=false}}}`} {
+		if !strings.Contains(both, part) {
+			t.Errorf("%s is not in %s", part, both)
+		}
+	}
+	want := `resume --ask-for-approval on-request -c approvals_reviewer="user" -c ` + both + ` -c default_permissions="` + AskProfile + `" --model m -c projects={"/a \"b\""={trust_level="untrusted"}} abc`
+	if a := strings.Join(CLIArgs(provider.Options{Resume: "abc", Model: "m", Mode: provider.Ask, Dir: `/a "b"`, Limited: true}), " "); a != want {
 		t.Error(a)
 	}
-	want = `--ask-for-approval on-request --sandbox workspace-write -c approvals_reviewer="auto_review" -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[]`
-	if a := strings.Join(CLIArgs("", "", provider.Auto, nil), " "); a != want {
+	want = `--ask-for-approval on-request -c approvals_reviewer="auto_review" -c ` + both + ` -c default_permissions="` + AutoProfile + `" -c projects={"/a"={trust_level="trusted"}}`
+	if a := strings.Join(CLIArgs(provider.Options{Mode: provider.Auto, Dir: "/a"}), " "); a != want {
 		t.Error(a)
+	}
+}
+
+// Codex thinks as much as the person said in its own settings. Only when they
+// said nothing it thinks more than the least.
+func TestEffort(t *testing.T) {
+	r := open(t, provider.Options{}, "FAKE_EFFORT=high")
+	faketest.Next[provider.Ready](t, r)
+	_ = r.Send("one", "")
+	r.end(t)
+	_ = r.SetModel("gpt-5.6-mini")
+	_ = r.Send("two", "")
+	r.end(t)
+	if got := strings.Join(r.told(t, "turn/start"), "\n"); strings.Contains(got, `"effort"`) {
+		t.Error(got)
+	}
+
+	r = open(t, provider.Options{Model: "gpt-5.6-mini"})
+	faketest.Next[provider.Ready](t, r)
+	_ = r.Send("one", "")
+	r.end(t)
+	if got := strings.Join(r.told(t, "turn/start"), "\n"); strings.Contains(got, `"effort"`) {
+		t.Errorf("by itself it thinks enough: %s", got)
+	}
+}
+
+// A Codex that doesn't say that it goes by the app's rules gets nothing to do.
+func TestOtherRules(t *testing.T) {
+	r := open(t, provider.Options{}, "FAKE_RULES=:danger-full-access")
+	if n := faketest.Next[provider.Notice](t, r); !n.Bad || !strings.Contains(n.Text, "did not take the rules") {
+		t.Errorf("%+v", n)
+	}
+	if err := r.Send("one", ""); err == nil || len(r.told(t, "turn/start")) > 0 {
+		t.Error("it got a prompt")
+	}
+}
+
+// Codex also goes by what the person said about the folders above, and about the
+// repository that a copy belongs to.
+func TestTrustAbove(t *testing.T) {
+	root := t.TempDir()
+	for name, text := range map[string]string{"main/.git/HEAD": "", "copy/.git": "gitdir: " + root + "/main/.git/worktrees/copy\n", "copy/a/b/x": ""} {
+		file := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := trust(filepath.Join(root, "copy", "a", "b"), true)[1]
+	want := "projects={"
+	for i, name := range []string{"copy/a/b", "copy/a", "copy", "main"} {
+		want += strings.Repeat(",", min(i, 1)) + `"` + root + "/" + name + `"={trust_level="untrusted"}`
+	}
+	if want += "}"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
 

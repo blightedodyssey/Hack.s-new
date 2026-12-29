@@ -74,7 +74,7 @@ func TestMenuEdit(t *testing.T) {
 		}
 		got, _ := os.ReadFile(MenuPath())
 		m, err := parseMenu(string(got))
-		if err != nil || !strings.Contains(string(m["potluck"]), launch) {
+		if err != nil || !strings.Contains(string(m["borderline"]), launch) {
 			t.Errorf("%q became %q: %v", before, got, err)
 		}
 		for _, l := range strings.Split(before, "\n") {
@@ -122,7 +122,7 @@ func TestBindingEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(BindingsPath())
-	if !strings.HasPrefix(string(b), "changed meanwhile\n") || !strings.Contains(string(b), `o.bind("SUPER + SHIFT + P", "Potluck", "omarchy-launch-or-focus-tui potluck")`) {
+	if !strings.HasPrefix(string(b), "changed meanwhile\n") || !strings.Contains(string(b), `o.bind("SUPER + SHIFT + P", "Border-line", "omarchy-launch-or-focus-tui borderline")`) {
 		t.Errorf("%s", b)
 	}
 	if e, _, err := BindingEdit(""); e != nil || err != nil {
@@ -220,7 +220,7 @@ func TestUndo(t *testing.T) {
 	}
 
 	// An entry spread over several lines can't be taken out by the line.
-	write(t, MenuPath(), "{\n  // "+mark+"\n  \"potluck\": {\n    \"label\": \"x\"\n  }\n}\n")
+	write(t, MenuPath(), "{\n  // "+mark+"\n  \"borderline\": {\n    \"label\": \"x\"\n  }\n}\n")
 	if edits, err := Undo(); len(edits) != 0 || err == nil {
 		t.Errorf("%v %v", edits, err)
 	}
@@ -292,5 +292,29 @@ func TestApplyFollowsALinkToNothing(t *testing.T) {
 	}
 	if _, err := e.Apply(); err == nil {
 		t.Error("a link to itself was written to")
+	}
+}
+
+// Files as setup left them at the end of 2026. Undo has to find its lines there
+// for as long as somebody can have them.
+func TestUndoOfBefore(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	left := map[string]string{MenuPath(): "{\n  \"notes\": {\"label\": \"Notes\"},\n}\n", BindingsPath(): "o.bind(\"SUPER + N\", \"Notes\", \"notes\")\n"}
+	for path := range left {
+		b, err := os.ReadFile(filepath.Join("testdata", filepath.Base(path)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, path, string(b))
+	}
+	edits, err := Undo()
+	if err != nil || len(edits) != 2 {
+		t.Fatalf("%v %v", edits, err)
+	}
+	for _, e := range edits {
+		if string(e.Result) != left[e.Path] {
+			t.Errorf("%s:\n%s", e.Path, e.Result)
+		}
 	}
 }

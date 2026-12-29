@@ -105,6 +105,9 @@ func keep(path string, data []byte, perm os.FileMode) (string, error) {
 			return "", err
 		}
 		_, err = f.Write(data)
-		return to, errors.Join(err, f.Close())
+		if err = errors.Join(err, f.Close()); err != nil {
+			return "", errors.Join(err, os.Remove(to)) // half a backup is none
+		}
+		return to, nil
 	}
 }

@@ -13,6 +13,14 @@ part=
 for word; do [[ $word == -* ]] || part=1; done
 
 here() { [ -e "$1" ]; }
+script() { here package.json && grep -qE '"test"[[:space:]]*:' package.json; }
+# below adds the Go modules in folders below that have tests to the others.
+others=
+below() {
+	while IFS= read -r f; do
+		[ -z "$(find "${f%/*}" -name '*_test.go' -print -quit)" ] || others+=", ${f#./}"
+	done < <(find . \( -name '[._]?*' -o -name testdata -o -name vendor -o -name node_modules \) -prune -o -path './*/go.mod' -print | sort)
+}
 # show is what to look for in the output when tests fail, and after is how many
 # lines behind it belong to it. Tools can also end well without a single test:
 # none is what they say then, and some is what they say when a test did run.
@@ -58,7 +66,7 @@ elif here Cargo.toml; then
 	fi
 	show='^error|panicked at|^test .* FAILED|^test result: FAILED'
 	none='^test result: ok\. 0 passed' some='^test result: .* [1-9][0-9]* passed'
-elif here package.json && grep -q '"test"' package.json; then
+elif script; then
 	run=(npm test) mine=package.json
 	if here pnpm-lock.yaml; then run=(pnpm test); elif here yarn.lock; then run=(yarn test); elif here bun.lock || here bun.lockb; then run=(bun run test); fi
 	# npm keeps options for itself unless they come after two dashes.
@@ -84,28 +92,25 @@ elif here pyproject.toml || here pytest.ini || here setup.py || here tox.ini; th
 	show='^(FAILED|ERROR|E  )|^[^ ]+\.py:[0-9]+: |: error: '
 	none='^(=+ )?(no tests ran|([0-9]+ (skipped|deselected|warnings?)(, )?)+) in' some='^(=+ )?([0-9]+ [a-z]+, )*[1-9][0-9]* (passed|xfailed|xpassed)'
 else
+	! here go.work || below
+	[ -z "$others" ] || { echo "Not run: tests that belong to ${others#, }. Run them by themselves."; exit 2; }
 	echo "No tests found: there is no go.mod, Cargo.toml, package.json with a test script, Gradle or Maven file, or pyproject.toml in $PWD."
 	exit 2
 fi
 
 # A folder can hold a second project, for example the web part of a server.
-others=
 for f in Cargo.toml package.json build.gradle build.gradle.kts pom.xml pyproject.toml setup.py pytest.ini tox.ini; do
 	if [ -n "$part" ] || ! here "$f" || [[ $f =~ ^($mine)$ ]]; then continue; fi
-	[ $f != package.json ] || grep -q '"test"' $f || continue
+	[ $f != package.json ] || script || continue
 	others+=", $f"
 done
 # Go leaves out the modules in folders below, also with a go.work.
-if [ -z "$part" ] && { here go.mod || here go.work; }; then
-	while IFS= read -r f; do
-		[ -z "$(find "${f%/*}" -name '*_test.go' -print -quit)" ] || others+=", ${f#./}"
-	done < <(find . \( -name '[._]?*' -o -name testdata -o -name vendor -o -name node_modules \) -prune -o -path './*/go.mod' -print | sort)
-fi
+if [ -z "$part" ] && { here go.mod || here go.work; }; then below; fi
 others=${others:+"Not run: tests that belong to ${others#, }. Run them by themselves."}
 
 tmp=${TMPDIR:-/tmp}
-find "$tmp" -maxdepth 1 -type f -user "$(id -u)" -name 'potluck-tests.*' -mmin +1440 -delete 2>/dev/null
-if ! log=$(mktemp "$tmp/potluck-tests.XXXXXXXX" 2>/dev/null); then
+find "$tmp" -maxdepth 1 -type f -user "$(id -u)" -name 'borderline-tests.*' -mmin +1440 -delete 2>/dev/null
+if ! log=$(mktemp "$tmp/borderline-tests.XXXXXXXX" 2>/dev/null); then
 	echo "Not run: nothing can be written to $tmp, and tests need that. Ask the person to let this same command write files."
 	exit 2
 fi

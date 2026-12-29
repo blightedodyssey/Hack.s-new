@@ -2,6 +2,7 @@ package procs
 
 import (
 	"bytes"
+	"io"
 	"iter"
 	"os"
 	"path/filepath"
@@ -10,11 +11,12 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 )
 
 // This file holds what only Linux has. There is none for other systems on
-// purpose: Potluck then does not build there, instead of leaving behind what
-// the agents have started without a word.
+// purpose: Border-line then does not build there, instead of leaving behind
+// what the agents have started without a word.
 
 // starter runs the starts of all tools on one thread that never ends. Linux
 // can end a program together with whoever started it, and that is a thread.
@@ -31,14 +33,14 @@ var starter = sync.OnceValue(func() chan func() {
 
 // Start starts the tool in a session of its own, without a terminal. Otherwise
 // sudo or ssh could ask for a password in the middle of the window, where
-// nobody could answer. If Potluck is gone without having ended the tool,
+// nobody could answer. If Border-line is gone without having ended the tool,
 // because it was killed, the system tells the tool to end. Nobody would see any
 // more what it does, or answer its questions.
 func (t *Tool) Start() error { return t.start(&syscall.SysProcAttr{Setsid: true}) }
 
 // StartHere is for a tool that only answers a question. It stays in the group of
-// Potluck, so Ctrl+C ends it as well, and so does a closed terminal if it ends
-// Potluck. It also ends when Potluck is gone.
+// Border-line, so Ctrl+C ends it as well, and so does a closed terminal if it
+// ends Border-line. It also ends when Border-line is gone.
 func (t *Tool) StartHere() error { return t.start(&syscall.SysProcAttr{}) }
 
 func (t *Tool) start(how *syscall.SysProcAttr) error {
@@ -52,6 +54,7 @@ func (t *Tool) start(how *syscall.SysProcAttr) error {
 func (t *Tool) helpers() iter.Seq[*os.Process] {
 	return func(yield func(*os.Process) bool) {
 		dirs, _ := filepath.Glob("/proc/[0-9]*")
+		room := make([]byte, 1<<18)
 		for _, dir := range dirs {
 			pid, err := strconv.Atoi(filepath.Base(dir))
 			if err != nil || t.cmd.Process != nil && pid == t.cmd.Process.Pid {
@@ -63,7 +66,7 @@ func (t *Tool) helpers() iter.Seq[*os.Process] {
 			}
 			// Read this after the handle was made: if the number has changed
 			// hands in between, the mark is not there.
-			env, _ := os.ReadFile(dir + "/environ")
+			env := environ(dir, room)
 			ends := bytes.Contains(env, t.id) && !launched(strings.Split(string(env), "\x00")) && !t.inBrowser(pid)
 			more := !ends || yield(p)
 			_ = p.Release()
@@ -74,6 +77,63 @@ func (t *Tool) helpers() iter.Seq[*os.Process] {
 	}
 }
 
+// environ reads the environment of a program, into room if that is enough. When
+// loading begins between two reads, the rest is missing, so nearly always there
+// is only one.
+//
+// A program shows none while it is being loaded, see commandLine. That can also
+// happen again and again, with one that hands over to another one all the time.
+func environ(dir string, room []byte) []byte {
+	for end := time.Now().Add(time.Second); time.Now().Before(end); {
+		f, err := os.Open(dir + "/environ")
+		if err != nil {
+			break
+		}
+		n, _ := f.Read(room)
+		env := room[:n:n]
+		if n == len(room) {
+			more, _ := io.ReadAll(f)
+			env = append(env, more...)
+		}
+		_ = f.Close()
+		if n > 0 || commandLine(dir) == nil || hasNone(dir) {
+			return env
+		}
+	}
+	return nil
+}
+
+// hasNone reports whether a program was started without any environment. Linux
+// says where in its memory that begins and ends. Both are the same for a moment
+// while it is being loaded, but Linux notes where its code ends only after that.
+func hasNone(dir string) bool {
+	f := stat(dir)
+	return len(f) > 48 && f[24] != "0" && f[47] == f[48]
+}
+
+// stat returns what Linux says about a program, from its state on, which is the
+// third field. The name in front of that can hold anything, also spaces and
+// brackets.
+func stat(dir string) []string {
+	b, _ := os.ReadFile(dir + "/stat")
+	return strings.Fields(string(b[bytes.LastIndexByte(b, ')')+1:]))
+}
+
+// commandLine reads the command line of a program. While the program is being
+// loaded there is none. That takes a moment, or longer when the machine is busy.
+// What has ended, or is a part of the system, never has one.
+func commandLine(dir string) []byte {
+	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		if line, err := os.ReadFile(dir + "/cmdline"); err != nil || len(line) > 0 {
+			return line
+		}
+		if _, err := os.Readlink(dir + "/exe"); err != nil {
+			break
+		}
+	}
+	return nil
+}
+
 // inBrowser reports whether a process is the person's browser or part of it.
 func (t *Tool) inBrowser(pid int) bool {
 	for range 50 {
@@ -81,14 +141,12 @@ func (t *Tool) inBrowser(pid int) bool {
 			break
 		}
 		dir := "/proc/" + strconv.Itoa(pid)
+		line := commandLine(dir) // first, or the file can be the one from before it was loaded
 		exe, _ := os.Readlink(dir + "/exe")
-		line, _ := os.ReadFile(dir + "/cmdline")
 		if browser(exe, string(line)) {
 			return true
 		}
-		stat, _ := os.ReadFile(dir + "/stat")
-		// The name in front can hold anything, also spaces and brackets.
-		f := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
+		f := stat(dir)
 		if len(f) < 2 {
 			break
 		}

@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"context"
 	"errors"
+	"maps"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -20,6 +22,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/term"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/theme"
+	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
@@ -40,24 +43,29 @@ const (
 // pane is one tile.
 type pane struct {
 	agents.Agent
+	number  int // among the tiles with the same tool, from 1 on
 	look    theme.Pane
 	colors  palette
 	command string // the tool, as set in the settings file
 
-	cli    bool // shows the tool's own screen
-	state  state
-	why    string    // one line about the state, when there is more to say
-	note   string    // what the tool waits for while it works
-	since  time.Time // the current work, or loading, began
-	stopAt time.Time // the person asked it to stop
-	word   int
-	dir    string
-	tree   *worktree.Tree // the copy it works in, or nil when it works in the person's folder
-	old    *worktree.Tree // a copy the session remembers but that can't be used now
+	cli     bool // shows the tool's own screen
+	state   state
+	why     string    // one line about the state, when there is more to say
+	login   bool      // its sign-in is about to open, or open
+	note    string    // what the tool waits for while it works
+	since   time.Time // the current work, or loading, began
+	stopAt  time.Time // the person asked it to stop
+	halting bool      // the turn that was told to stop still runs, and what it asks takes no yes
+	word    int
+	dir     string
+	tree    *worktree.Tree // the copy it works in, or nil when it works in the person's folder
+	old     *worktree.Tree // a copy the session remembers but that can't be used now
+	lost    bool           // the session has a copy or a conversation of it that can't be read
+	direct  bool           // the person wants it to work in their folder itself
 
 	files                int  // in the copy that are not in the person's folder yet
 	counting, countAgain bool // see count
-	moving               bool // files are on their way into the person's folder, or out of it
+	moving               bool // files are on their way into the copy or the person's folder, or out of that
 	listening            bool // see whenQuiet
 
 	// gen counts starts. Messages from an earlier start are ignored.
@@ -75,6 +83,7 @@ type pane struct {
 	model    string        // the model in use
 	wanted   string        // want and model before the last choice, in case it is refused
 	had      string
+	choosing time.Time // when that was, until the tool has answered
 	models   []provider.Model
 	log      []*entry
 	logStart int // where the running session's entries begin
@@ -85,13 +94,16 @@ type pane struct {
 	queue    []message
 	unsent   []string // messages that went back to the person, who can't see them now
 	asks     []*ask
-	gift     *gift           // work handed over, sent with the next prompt
-	giving   *giving         // a message whose handed-over files are still being placed
-	coming   *coming         // a start the window has not heard of yet
-	ending   chan struct{}   // closed once all that ran here before has ended
-	behind   []provider.Task // what the tool goes on with although no turn runs
-	renew    string          // why the tool has to start again when its turn is over
-	once     map[string]bool // notices that come with every start, and were shown
+	gift     *gift              // work handed over, sent with the next prompt
+	giving   *giving            // the last message, which can still be on its way
+	hush     context.CancelFunc // ends what the tool was asked, or nil. See ask
+	decides  *again             // the question that it waits for, see askAgain
+	coming   *coming            // a start the window has not heard of yet
+	ending   chan struct{}      // closed once all that ran here before has ended
+	behind   []provider.Task    // what the tool goes on with although no turn runs
+	renew    string             // why the tool has to start again when its turn is over
+	once     map[string]bool    // notices that come with every start, and were shown
+	over     ending             // how the last turn ended, until the next one, see offer
 
 	context   *provider.Context // how full the conversation is, once the tool said so
 	limits    []provider.Window
@@ -102,6 +114,7 @@ type pane struct {
 	tile    *term.Tile
 	used    bool // the person pressed Enter in it
 	bell    bool
+	opened  time.Time
 	lastOut time.Time // when it last drew something by itself
 	lastKey time.Time
 	report  term.Status // what the tool says about itself, if it does
@@ -126,7 +139,7 @@ func (p *pane) usable() bool {
 
 // needsYou reports whether the agent waits for the person.
 func (p *pane) needsYou() bool {
-	return len(p.asks) > 0 || p.bell || p.report.State == term.Blocked
+	return len(p.asks) > 0 || p.bell || p.report.State == term.Blocked || p.decides.open()
 }
 
 // atWork reports whether the agent says that it is in a turn.
@@ -159,11 +172,23 @@ type (
 	}
 )
 
-// start runs the tool in the tile's current view.
+// start runs the tool in the tile's current view, once it is known which
+// conversations here are those of other tiles.
 func (a *App) start(p *pane) tea.Cmd {
+	first := a.learn(p)
+	if len(first) == 0 {
+		return a.startNow(p)
+	}
+	p.gen++
+	p.loading()
+	gen := p.gen
+	return tea.Sequence(append(first, func() tea.Msg { return restartMsg{p, gen, true} })...)
+}
+
+func (a *App) startNow(p *pane) tea.Cmd {
 	p.gen++
 	p.cutOff()
-	p.why, p.bell, p.listening = "", false, false
+	p.why, p.over, p.bell, p.listening, p.login, p.choosing = "", ending{}, false, false, false, time.Time{}
 	p.logStart = len(p.log)
 	p.mode, p.chosen = p.nextMode(), "" // a new process begins with it
 	if _, err := exec.LookPath(p.command); err != nil {
@@ -171,15 +196,21 @@ func (a *App) start(p *pane) tea.Cmd {
 		p.state = missing
 		return nil
 	}
+	if !a.mayStart(p) {
+		return nil
+	}
 	shared := a.shared(p)
 	if p.cli {
 		return a.startCLI(p, shared)
+	}
+	if p.latest && p.id == "" && !a.alone(p) {
+		a.newTalk(p, whichOne)
 	}
 	p.loading()
 	p.wasReady = false
 	o := provider.Options{
 		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
-		Servers: shared,
+		Servers: shared, Limited: a.trust.Limited, Projects: a.cfg.Projects,
 	}
 	gen, begin, c := p.gen, p.Start, &coming{}
 	p.coming = c
@@ -246,14 +277,32 @@ func (a *App) startCLI(p *pane, shared []mcp.Server) tea.Cmd {
 	if p.newID && !p.used {
 		p.id = "" // nothing was ever said in it
 	}
-	c := agents.CLI{Resume: p.id, Model: p.want, Mode: p.mode, Used: p.used, Servers: shared}
+	switch {
+	case !p.used || p.NewID != nil && p.id != "":
+	case !a.alone(p) && p.id == "":
+		a.newTalk(p, whichOne)
+	case p.Last != nil && a.alone(p):
+		return a.lookUp(p)
+	}
+	return a.runCLI(p, shared)
+}
+
+// runCLI is startCLI once the conversation is known.
+func (a *App) runCLI(p *pane, shared []mcp.Server) tea.Cmd {
+	c := agents.CLI{Resume: p.id, Model: p.want, Mode: p.mode, Used: p.used, Servers: shared, Dir: p.dir, Limited: a.trust.Limited, Projects: a.cfg.Projects, Command: p.command}
 	p.newID = false
 	if p.id == "" && p.NewID != nil {
 		p.id, p.newID = p.NewID(), true
 		c.New = p.id
 	}
-	cmd := exec.Command(p.command, p.Args(c)...)
-	cmd.Dir, cmd.Env = p.dir, slices.Concat(a.env, p.Env)
+	cmd := exec.Command(p.command, slices.Concat(p.Told, p.Args(c))...)
+	env, removed := p.Environ(a.env, a.cfg.UseAPIKeys)
+	if len(removed) > 0 {
+		s := a.withoutKeys(p, removed)
+		p.sayOnce(s)
+		a.cover(p, s)
+	}
+	cmd.Dir, cmd.Env = p.dir, env
 	sig := make(chan struct{}, 1)
 	w, h := p.body.W, p.body.H
 	if w == 0 || h == 0 {
@@ -272,10 +321,13 @@ func (a *App) startCLI(p *pane, shared []mcp.Server) tea.Cmd {
 		a.notStarted(p, err.Error())
 		return nil
 	}
-	p.tile, p.state, p.lastKey = t, ready, time.Time{}
+	p.tile, p.state, p.opened, p.lastKey = t, ready, a.clock(), time.Time{}
 	t.Focus(a.focused && a.pane() == p && !a.all)
 	return waitTile(p, p.gen, sig)
 }
+
+// atOnce is how long a tool may take to say that it doesn't know an option.
+const atOnce = 5 * time.Second
 
 func waitTile(p *pane, gen int, sig chan struct{}) tea.Cmd {
 	return func() tea.Msg {
@@ -317,7 +369,7 @@ func waitEvents(p *pane, gen int, s provider.Session) tea.Cmd {
 // counts, also while it is still closing.
 func (p *pane) loading() {
 	p.state, p.since, p.note = starting, time.Now(), ""
-	p.context, p.report = nil, term.Status{}
+	p.context, p.report, p.over = nil, term.Status{}, ending{}
 }
 
 // cutOff puts down in the log what was going on when the tool ended.
@@ -327,7 +379,7 @@ func (p *pane) cutOff() {
 	if len(p.asks) > 0 {
 		p.say("The open question was not answered.")
 	}
-	p.asks, p.note, p.renew, p.late = nil, "", "", false
+	p.asks, p.note, p.renew, p.late, p.halting = nil, "", "", false, false
 }
 
 // endSteps marks steps the tool never finished, but not those it said it goes
@@ -349,6 +401,9 @@ func (a *App) stop(p *pane) tea.Cmd {
 	a.keepID(p)
 	p.gen++
 	p.cutOff()
+	if p.hush != nil {
+		p.hush()
+	}
 	if p.giving != nil {
 		p.giving.stop()
 		p.giving = nil // what becomes of it says nothing about the next session
@@ -401,8 +456,8 @@ func (a *App) onStarted(m startedMsg) tea.Cmd {
 
 // notStarted notes that a tool is of no use as it came up.
 func (a *App) notStarted(p *pane, why string) {
-	p.state, p.why = ended, why
-	a.tell(p, true, "has stopped", "It could not start")
+	p.state, p.why, p.over = ended, why, ending{why: notUp}
+	a.tell(p, true, "has stopped", notUp)
 }
 
 func (a *App) onEvents(m eventsMsg) tea.Cmd {
@@ -562,11 +617,7 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 			p.fail(p.Name + " stayed in " + string(e.Mode) + " mode: " + textsafe.Line(e.Refused))
 		}
 	case provider.ModelChanged:
-		if e.Refused != "" {
-			p.refused(e.Model, e.Refused)
-			break
-		}
-		p.model = e.Model
+		p.modelChanged(e)
 	case provider.Exited:
 		return a.exited(p, e.Err)
 	}
@@ -578,7 +629,7 @@ func (p *pane) begin() {
 		p.since = time.Now()
 		p.word = (p.word + 1 + int(p.since.UnixNano()/1e6)%7) % len(words)
 	}
-	p.state, p.stopAt, p.late = working, time.Time{}, false
+	p.state, p.stopAt, p.late, p.over = working, time.Time{}, false, ending{}
 }
 
 // busy reports whether the agent seems to be in the middle of something. For
@@ -639,6 +690,8 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 	// Open questions stay: a helper that works in the background may wait for
 	// an answer. The adapter says when one is no longer needed.
 	p.endSteps(e.Interrupted)
+	p.halting = false
+	p.dropStopped()
 	if p.state == working {
 		p.state = ready
 	}
@@ -655,6 +708,9 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 		a.unqueue(p) // the turn was over before the stop arrived
 	}
 	a.save()
+	if p.over = (ending{}); !e.Interrupted {
+		p.over = a.howEnded(p, e.Err != "")
+	}
 	if p.state != ready {
 		return a.count(p)
 	}
@@ -681,16 +737,45 @@ func (a *App) unqueue(p *pane) {
 		return
 	}
 	var text []string
+	var lost []*gift
+	apart := p.gift != nil // what waited has nothing to do with that work
 	for _, m := range p.queue {
 		text = append(text, m.text)
-		if m.gift != nil {
+		if p.gift == nil {
 			p.gift = m.gift
+		} else {
+			lost = append(lost, m.gift)
 		}
 	}
 	p.queue = nil
-	all := strings.Join(text, "\n\n")
+	if s := noLonger(lost...); s != "" {
+		p.say(s)
+	}
+	a.giveBack(p, strings.Join(text, "\n\n"), apart)
+}
+
+// noLonger says that work was taken off a message, if there is any.
+func noLonger(work ...*gift) string {
+	var whose []string
+	for _, g := range work {
+		if g != nil && !slices.Contains(whose, g.name+"'s") {
+			whose = append(whose, g.name+"'s")
+		}
+	}
+	if len(whose) == 0 {
+		return ""
+	}
+	return and(whose) + " work is no longer attached. Hand it over again if it should go along with your next message."
+}
+
+// giveBack puts text into the prompt, or where Up finds it. That is also for text
+// that has to stay apart from what the prompt holds.
+func (a *App) giveBack(p *pane, all string, apart bool) {
+	if !slices.Contains(a.everyone(), p) { // its tile was closed for good meanwhile
+		p, apart = a.pane(), true // the agent that is here now must not get it with an Enter
+	}
 	// While a question is open, Enter would take it for the answer.
-	if a.pane() == p && !a.all && a.edit.Empty() && !a.edit.secret && len(p.asks) == 0 {
+	if a.pane() == p && !a.all && a.edit.Empty() && !a.edit.secret && len(p.asks) == 0 && !apart {
 		a.edit.Set(all)
 		a.begins(nil)
 		a.flash("Your waiting message is back in the prompt.")
@@ -708,6 +793,14 @@ func (a *App) unqueue(p *pane) {
 type message struct {
 	shown, text string
 	gift        *gift
+	undecided   bool   // the person has to say first what of that work goes along
+	entry       *entry // in the log, once it is on its way
+}
+
+// holds reports whether the first message that waits needs a decision about this
+// work.
+func (p *pane) holds(g *gift) bool {
+	return len(p.queue) > 0 && p.queue[0].undecided && p.queue[0].gift == g
 }
 
 // next sends a message that waited for the agent to be ready.
@@ -716,46 +809,96 @@ func (a *App) next(p *pane) tea.Cmd {
 		return nil
 	}
 	m := p.queue[0]
+	if m.undecided || m.gift != nil && a.halfway() {
+		return nil // decided or sendLate does it
+	}
 	p.queue = p.queue[1:]
 	return a.send(p, m)
 }
 
-// send gives the agent a prompt now.
-func (a *App) send(p *pane, m message) tea.Cmd {
-	p.add("you", "", m.shown)
-	p.scroll = 0
-	p.begin()
-	a.save()
-	s, g := p.sess, m.gift
-	if g == nil {
-		return func() tea.Msg {
-			if err := s.Send(m.text, ""); err != nil {
-				return noteMsg{p, "This was not sent: " + err.Error(), true}
-			}
-			return nil
+// sendLate sends what waited for other files to be at their place.
+func (a *App) sendLate() tea.Cmd {
+	var cmds []tea.Cmd
+	later := a.later
+	a.later = nil
+	for _, m := range later {
+		cmds = append(cmds, a.onGift(m)) // or it waits on
+	}
+	for _, p := range a.panes {
+		if len(p.queue) > 0 && p.queue[0].gift != nil && !a.halfway() {
+			cmds = append(cmds, a.next(p))
 		}
 	}
+	return tea.Batch(cmds...)
+}
+
+// send gives the agent a prompt now.
+func (a *App) send(p *pane, m message) tea.Cmd {
+	m.entry = p.add("you", "", m.shown)
+	p.scroll, p.halting = 0, false
+	p.dropStopped()
+	p.begin()
+	a.save()
+	return a.deliver(p, m)
+}
+
+// deliver brings the prompt to the agent, unless the settings of its tools have
+// changed. Then the person decides first.
+func (a *App) deliver(p *pane, m message) tea.Cmd {
+	s, g, gen, trust := p.sess, m.gift, p.gen, a.trust
+	now := &giving{}
+	p.giving = now
+	unseen, look, dir := a.unseen(p, m, now), a.newFiles(p.dir), p.dir
+	if g == nil {
+		return a.errands.do(func() tea.Msg {
+			if msg := unseen(); msg != nil {
+				return msg
+			}
+			if !now.finish() {
+				return notGivenMsg{p, now, m, false, nil}
+			}
+			if err := s.Send(m.text, ""); err != nil {
+				return notGivenMsg{p, now, m, false, err}
+			}
+			return nil
+		})
+	}
 	var to *worktree.Tree
-	if p.tree != nil {
+	if p.tree != nil && !g.change.Empty() {
 		t := *p.tree
 		to = &t
 	}
-	now := &giving{}
-	p.giving = now
-	return a.errands.do(func() tea.Msg {
+	return a.bring(p, to, func() tea.Msg {
 		if now.stopped() {
 			return notGivenMsg{p, now, m, false, nil}
 		}
-		placed, why, err := g.place(to, a.putIn)
+		if msg := unseen(); msg != nil {
+			return msg
+		}
+		var went worktree.Change
+		placed, why, err := g.place(to, func(t worktree.Tree, w worktree.Work, ok func(worktree.Change) error) error {
+			return a.putIn(t, w, func(c worktree.Change) error { went = c; return ok(c) })
+		})
+		var agreed []toolfiles.File
+		if placed {
+			agreed = a.comeWith(trust, went, slices.Collect(maps.Keys(g.yes)), to.Path, dir, look)
+			list, err := look()
+			list = slices.DeleteFunc(list, func(f toolfiles.File) bool {
+				return slices.ContainsFunc(agreed, func(x toolfiles.File) bool { return x.Name == f.Name && x.Hash == f.Hash })
+			})
+			if len(list) > 0 || err != nil {
+				return agreedMsg{dir, agreed, changedMsg{p, gen, now, m, true, list, err}}
+			}
+		}
 		if err != nil || !now.finish() {
 			return notGivenMsg{p, now, m, placed, err}
 		}
 		if err := s.Send(m.text, g.words(placed)); err != nil {
-			return noteMsg{p, "This was not sent: " + err.Error(), true}
+			return notGivenMsg{p, now, m, placed, err}
 		}
 		switch {
 		case placed:
-			return noteMsg{p, g.name + "'s files are in " + p.Name + "'s copy now.", false}
+			return agreedMsg{dir, agreed, noteMsg{p, g.name + "'s files are in " + p.Name + "'s copy now.", false}}
 		case why != "":
 			return noteMsg{p, p.Name + " got " + g.name + "'s changes as text, because " + why + ".", false}
 		}
@@ -763,10 +906,27 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 	})
 }
 
-// giving is a message on its way to an agent, while the files that go with it
-// are put into the agent's copy. Until that is done there is no turn that the
-// tool could stop. So a stop is noted here, and either the message or the stop
-// comes first.
+// bring runs f, which puts files into an agent's copy, if there is one to put
+// them into. Until that is done, nothing else can change what a copy counts
+// from.
+func (a *App) bring(p *pane, to *worktree.Tree, f func() tea.Msg) tea.Cmd {
+	if to == nil {
+		return a.errands.do(f)
+	}
+	p.moving = true
+	return a.errands.do(func() tea.Msg { return placedMsg{p, f()} })
+}
+
+// placedMsg comes when files are no longer on their way into an agent's copy.
+type placedMsg struct {
+	p    *pane
+	then tea.Msg // what came of it
+}
+
+// giving is a message on its way to an agent, while the settings of its tools
+// are looked at and the files that go with it are put into the agent's copy.
+// Until that is done there is no turn that the tool could stop. So a stop is
+// noted here, and either the message or the stop comes first.
 type giving struct{ over atomic.Int32 }
 
 const (
@@ -778,8 +938,8 @@ func (g *giving) finish() bool  { return g.over.CompareAndSwap(0, givingSent) }
 func (g *giving) stop() bool    { return g.over.CompareAndSwap(0, givingStopped) }
 func (g *giving) stopped() bool { return g.over.Load() == givingStopped }
 
-// notGivenMsg says that an agent did not get a message, because the person
-// stopped it or because its files are only partly there.
+// notGivenMsg says that an agent did not get a message with files. The person
+// stopped it, its files are only partly there, or the tool has ended.
 type notGivenMsg struct {
 	p      *pane
 	now    *giving
@@ -794,17 +954,50 @@ func (m notGivenMsg) said() string {
 
 func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 	p := m.p
-	if m.err != nil {
+	ask, ok := errors.AsType[unasked](m.err)
+	if ok && m.now.stopped() {
+		ok, m.err = false, nil
+	}
+	if ok {
+		p.say("Your message waits, because " + m.m.gift.name + "'s work has files that set up a tool. You decide about these first.")
+	} else if m.err != nil {
 		p.fail(m.said())
-		a.tell(p, true, "needs you", "It did not get your message")
+		p.over = ending{why: notGot}
+		a.tell(p, true, "needs you", notGot)
 	} else {
 		p.say("Stopped before " + p.Name + " got this.")
 	}
 	if m.placed {
-		p.say(m.m.gift.name + "'s files are in " + p.Name + "'s copy already.")
+		p.say(inCopy(p, m.m.gift))
+	}
+	a.takeBack(m)
+	if ok {
+		return tea.Batch(a.count(p), a.askTools(giftMsg{to: p, wait: m.m.gift, gift: *m.m.gift, tools: ask.setUp}))
+	}
+	return a.count(p)
+}
+
+// inCopy says that files went into an agent's copy, but the message with them
+// did not reach the agent.
+func inCopy(p *pane, g *gift) string {
+	return g.name + "'s files are in " + p.Name + "'s copy already."
+}
+
+// takeBack puts such a message back into the prompt, or in front of those that
+// wait when the person has to decide about its work first.
+func (a *App) takeBack(m notGivenMsg) {
+	p := m.p
+	_, ok := errors.AsType[unasked](m.err)
+	m.m.undecided = ok
+	if ok {
+		p.forget(m.m.entry) // it stands with those that wait
+	} else if m.m.entry != nil {
+		m.m.entry.State = notGiven
 	}
 	p.queue = append([]message{m.m}, p.queue...)
-	a.unqueue(p)
+	if !ok {
+		a.unqueue(p)
+	}
 	if p.giving == m.now {
 		p.giving = nil // there is nothing left to stop
 		if p.state == working {
@@ -812,7 +1005,6 @@ func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 		}
 	}
 	a.save()
-	return a.count(p)
 }
 
 // noSession reports whether the tool said the conversation does not exist.
@@ -860,13 +1052,16 @@ func (a *App) onTile(m tileMsg) tea.Cmd {
 	}
 	if p.tile.Exited() {
 		code := p.tile.ExitCode()
-		p.state, p.report = ended, term.Status{}
+		p.state, p.report, p.bell = ended, term.Status{}, false
 		a.tell(p, true, "has stopped", "Its tool has ended")
 		if code != 0 {
 			p.why = "It ended with code " + strconv.Itoa(code) + "."
 			if p.noSession(p.tile.Text()) {
 				p.id = ""
 				p.why = "It could not find the earlier conversation. The next start is a new one."
+			} else if len(p.Told) > 0 && a.clock().Sub(p.opened) < atOnce {
+				a.cover(p, p.Name+" ended at once. If it says that it doesn't know an option, its version doesn't fit what Border-line starts it with: "+
+					strings.Join(p.Told, " ")+". Update it. If that doesn't help, mode = \"own\" under [tools."+p.Key+"] in Border-line's settings leaves these out. Then it may do more without asking you.")
 			}
 		}
 		a.save()

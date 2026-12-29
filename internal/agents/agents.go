@@ -1,9 +1,14 @@
-// Package agents is the list of agents Potluck knows. It is the only place
+// Package agents is the list of agents Border-line knows. It is the only place
 // that ties an agent's name to its adapter, its commands and its rules, so
 // adding an agent means adding an entry here. See docs/adding-an-agent.md.
 package agents
 
 import (
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/edit"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
@@ -23,6 +28,12 @@ type CLI struct {
 	// Servers are the shared MCP servers that are on in this project. An
 	// agent that can't take them at its start has Shared instead.
 	Servers []mcp.Server
+	Dir     string // where it runs
+	Limited bool   // see provider.Options
+	// Projects are the folders where the person keeps projects, and Command is
+	// how the agent is started. See provider.Options.
+	Projects []string
+	Command  string
 }
 
 // Agent describes one official tool.
@@ -33,8 +44,8 @@ type Agent struct {
 	// Default agents open when the settings don't name the tiles.
 	Default bool
 
-	// Start opens the built-in view. It is nil for an agent that Potluck must
-	// not drive; such an agent only ever runs in its own screen.
+	// Start opens the built-in view. It is nil for an agent that Border-line
+	// must not drive; such an agent only ever runs in its own screen.
 	Start func(provider.Options) (provider.Session, error)
 	// Args are the arguments for the agent's own screen.
 	Args func(CLI) []string
@@ -48,6 +59,19 @@ type Agent struct {
 	// NewID makes an id for a new conversation in the agent's own screen, or
 	// is nil if the agent does not take one.
 	NewID func() string
+
+	// Asks says when a tool without Modes asks the person, in a few words for
+	// its tile. Unasked is set for one that can change things without asking.
+	Asks    string
+	Unasked bool
+	// Told are arguments that make a tool without Modes ask first. The person can
+	// switch them off, because another version may not take them: see Own.
+	Told []string
+	// Last looks up the newest conversation in exactly this folder and returns
+	// its id, or "". ask runs the tool with these arguments. It is for a tool
+	// that takes no id of ours and whose own way to go on with the last
+	// conversation can open one from another folder.
+	Last func(dir string, ask func(args ...string) (string, error)) (id string, err error)
 
 	// AutoMeans tells the person what auto mode lets this agent do, before
 	// they turn it on.
@@ -65,18 +89,23 @@ type Agent struct {
 	SignIn func(mcp.Server) []string
 
 	// Login, Logout and Status are arguments of the official tool. They are
-	// nil for an agent that Potluck must not run by itself. Status must end
+	// nil for an agent that Border-line must not run by itself. Status must end
 	// with code 0 when signed in.
 	Login, Logout, Status []string
 
 	// Gone is what the tool says when a conversation to resume does not
-	// exist, so Potluck can start a new one instead.
+	// exist, so Border-line can start a new one instead.
 	Gone string
 	// APIKeys are the variables that would make the tool bill an API or cloud
-	// account instead of using the plan the person signed in with. No tool
-	// gets them, unless use_api_keys is set. Variables that only change where
-	// its traffic goes, such as ANTHROPIC_BASE_URL, are passed on.
+	// account instead of using the plan the person signed in with: keys, and
+	// switches to another sign-in. No tool gets them, unless use_api_keys is
+	// set. Variables that only change where its traffic goes, such as
+	// ANTHROPIC_BASE_URL, are passed on.
 	APIKeys []string
+	// AnyKey is set for a tool that looks through all variables for the key of
+	// some account and uses what it finds. It gets no variable that looks like
+	// a key, unless use_api_keys is set. See Environ.
+	AnyKey bool
 	// Always are variables that the tool needs wherever it runs. All tools get
 	// them, because one agent can start the tool of another.
 	Always []string
@@ -85,21 +114,32 @@ type Agent struct {
 	Inside []string
 	// Missing tells the person how to install the tool.
 	Missing string
-	// Tested are the versions Potluck was tested with, the oldest first. It is
-	// empty when that never happened with the real tool. A tool that has them
-	// is asked for its own version with --version.
+	// Tested are the versions Border-line was tested with, the oldest first. It
+	// is empty when that never happened with the real tool. A tool that has
+	// them is asked for its own version with --version.
 	Tested []string
+	// Unlimited are the files and folders of a project that the tool goes by
+	// and has no option against. With one of them there it doesn't start in a
+	// folder whose programs are not to run.
+	Unlimited []string
 	// Usage is Omarchy's name for this agent in its usage records.
 	Usage string
 }
 
-// All are the agents, in the order they are shown.
+// More are tools that a tile can run when the person has them. Nothing asks
+// for them otherwise.
+var More = []Agent{opencode, pi, hermes}
+
+// Every is each agent there is.
+func Every() []Agent { return slices.Concat(All, More) }
+
+// All are the agents that Border-line is made for, in the order they are shown.
 var All = []Agent{
 	{
-		Key: "claude", Name: "Claude", Command: "claude", Usage: "claude", Default: true,
+		Key: "claude", Name: "Claude Code", Command: "claude", Usage: "claude", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(claude.Start(o)) },
 		Args: func(c CLI) []string {
-			a := claude.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers)
+			a := claude.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers, c.Limited)
 			if c.Resume == "" && c.New != "" {
 				a = append(a, "--session-id", c.New)
 			}
@@ -114,8 +154,12 @@ var All = []Agent{
 		Has:       func(name string) []string { return []string{"mcp", "get", name} },
 		Login:     []string{"auth", "login", "--claudeai"}, Logout: []string{"auth", "logout"}, Status: []string{"auth", "status"},
 		Gone: "No conversation found",
+		// Federation needs two variables. Without the rule, the one for the
+		// organization does nothing.
 		APIKeys: []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
-			"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"},
+			"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+			"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_MANTLE",
+			"ANTHROPIC_PROFILE", "ANTHROPIC_CONFIG_DIR", "ANTHROPIC_FEDERATION_RULE_ID"},
 		// It can move a conversation to a background service that all its
 		// windows share. That would go on unseen in a tile's copy, or stop the
 		// other windows when the tile closes.
@@ -125,10 +169,12 @@ var All = []Agent{
 		Tested:  []string{"2.1.341", "2.1.358"},
 	},
 	{
-		Key: "chatgpt", Name: "ChatGPT", Command: "codex", Usage: "codex", Default: true,
+		Key: "codex", Name: "Codex", Command: "codex", Usage: "codex", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(codex.Start(o)) },
 		Args: func(c CLI) []string {
-			a := codex.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers)
+			a := codex.CLIArgs(provider.Options{
+				Command: c.Command, Resume: c.Resume, Model: c.Model, Mode: c.Mode, Servers: c.Servers, Dir: c.Dir, Projects: c.Projects, Limited: c.Limited,
+			})
 			if c.Resume == "" && c.Used {
 				a = append([]string{"resume", "--last"}, a...)
 			}
@@ -138,22 +184,23 @@ var All = []Agent{
 			return append(a, "--no-daemon")
 		},
 		Modes: map[provider.Mode][]string{
-			provider.Ask: {"--ask-for-approval", "on-request", "--sandbox", "read-only", "-c", `approvals_reviewer="user"`},
-			provider.Auto: {"--ask-for-approval", "on-request", "--sandbox", "workspace-write", "-c", `approvals_reviewer="auto_review"`,
-				"-c", "sandbox_workspace_write.network_access=false", "-c", "sandbox_workspace_write.writable_roots=[]"},
+			provider.Ask:  {"--ask-for-approval", "on-request", "-c", `approvals_reviewer="user"`, "-c", "default_permissions=" + strconv.Quote(codex.AskProfile)},
+			provider.Auto: {"--ask-for-approval", "on-request", "-c", `approvals_reviewer="auto_review"`, "-c", "default_permissions=" + strconv.Quote(codex.AutoProfile)},
 		},
-		AutoMeans: "ChatGPT then changes files in its folder and in /tmp, and runs commands there, without a question or a review. Codex's own automatic reviewer only decides about steps that need more, such as the network.",
+		AutoMeans: "Codex then changes files in its folder and in /tmp, and runs commands there, without a question or a review. Its own automatic reviewer only decides about steps that need more, such as the network.",
 		Has:       func(name string) []string { return []string{"mcp", "get", name, "--json"} },
 		SignIn:    codex.SignIn,
 		Login:     []string{"login"}, Logout: []string{"logout"}, Status: []string{"login", "status"},
-		Gone:    "No saved session found",
-		APIKeys: []string{"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"},
+		Gone: "No saved session found",
+		APIKeys: []string{"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN",
+			"OPENAI_FEDERATION_RULE_ID", "OPENAI_IDENTITY_TOKEN_FILE", "OPENAI_IDENTITY_TOKEN_SOURCE",
+			"OPENAI_SPIFFE_AUDIENCE", "OPENAI_SPIFFE_ID"},
 		Missing: "Install Codex from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli codex",
 		Tested:  []string{"0.175.0", "0.180.0"},
 	},
 	{
 		// Google suspends accounts for driving Antigravity from other
-		// programs. So this one has no Start, no commands Potluck could run
+		// programs. So this one has no Start, no commands Border-line could run
 		// by itself, and nothing here may ever send it a prompt.
 		Key: "antigravity", Name: "Antigravity", Command: "agy", Usage: "agy", Default: true,
 		Args: func(c CLI) []string {
@@ -162,14 +209,30 @@ var All = []Agent{
 			}
 			return nil
 		},
+		// Since 1.5.7 it begins in an automatic mode that asks less, also outside
+		// of its folder, unless its settings say something else. Since 1.6.0 its windows
+		// can share a server. That would go on after its tile, or end the work of
+		// other windows with it.
+		// Read in the changelog, the help and the program of 1.6.4. Nobody has
+		// tried yet whether it then really asks.
+		Told: []string{"--settings", `{"agentMode":""}`, "--no-server"},
+		Asks: "is told to ask first",
 		// This only writes the settings file Google documents for this, after
 		// a yes. It runs nothing.
 		Shared: antigravity.Shared,
+		// It starts the servers that such a file names at the first prompt.
+		Unlimited: []string{".agents", ".agent", "_agents", "_agent", ".gemini"},
 		// It then says whether it works, waits or is done. Otherwise it asks the
-		// terminal first, and Potluck never answers. "brief" leaves out what it
-		// works on.
-		Env:     []string{"AGY_CLI_OSC7501=on", "AGY_CLI_OSC7501_MESSAGES=brief"},
-		APIKeys: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"},
+		// terminal first, and Border-line never answers. "brief" leaves out
+		// what it works on.
+		Env: []string{"AGY_CLI_OSC7501=on", "AGY_CLI_OSC7501_MESSAGES=brief"},
+		// The gateway's address counts too: with it, a company pays. Those from
+		// USE_ENTERPRISE on are from Google's documentation and not tried.
+		APIKeys: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_ENTERPRISE",
+			"AGY_ADC_AUTH", "AGY_LLM_GATEWAY_URL", "AGY_LLM_GATEWAY_API_KEY"},
+		// The last two let it do more without a question.
+		Inside: []string{"ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_PROJECT_ID", "ANTIGRAVITY_LS_ADDRESS",
+			"ANTIGRAVITY_CSRF_TOKEN", "ANTIGRAVITY_PERM_GRANTS", "AGY_CLI_ALLOW_AUTO_AGENT_MODE_WITHOUT_SANDBOX"},
 		Missing: "Install the Antigravity CLI from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli agy",
 	},
 }
@@ -182,9 +245,17 @@ func some[S provider.Session](s S, err error) (provider.Session, error) {
 	return s, nil
 }
 
+// Own is the agent for a person who wants it to go by its own settings alone.
+func (a Agent) Own() Agent {
+	if len(a.Told) > 0 {
+		a.Told, a.Asks, a.Unasked = nil, "asks only if its own settings say so", true
+	}
+	return a
+}
+
 // Find returns the agent with this key, or its command's name.
 func Find(name string) (Agent, bool) {
-	for _, a := range All {
+	for _, a := range Every() {
 		if name == a.Key || name == a.Command {
 			return a, true
 		}
@@ -197,7 +268,7 @@ func Find(name string) (Agent, bool) {
 // agent can start the tool of another. removed lists them by name.
 func Env(keepKeys bool) (env, removed []string) {
 	var keys, inside, more []string
-	for _, a := range All {
+	for _, a := range Every() {
 		if !keepKeys {
 			keys = append(keys, a.APIKeys...)
 		}
@@ -207,14 +278,39 @@ func Env(keepKeys bool) (env, removed []string) {
 	return append(env, more...), removed
 }
 
+// looksLikeKey finds the variables that can hold a key or choose an account.
+// The tools with AnyKey know the names of hundreds, and new ones all the time.
+var looksLikeKey = regexp.MustCompile(`(?:^|_)(?:API_?KEYS?|KEY|KEY_ID|TOKEN|PAT|SECRET|CREDENTIALS(?:_FILE)?|BEARER_TOKEN_BEDROCK)(?:_JSON|_\d+)?$|^AWS_(?:(?:DEFAULT_)?PROFILE|CONFIG_FILE|ROLE_ARN|WEB_IDENTITY_TOKEN_FILE|CONTAINER_CREDENTIALS_(?:FULL|RELATIVE)_URI)$|^(?:GOOGLE_CLOUD|GCP|GCLOUD|VERTEXAI|CLOUDSDK_CORE)_PROJECT$|^(?:GOOGLE|ANTHROPIC)_VERTEX_|^OPENCODE_AUTH_CONTENT$`)
+
+// noKeys look like one, but every shell or desktop has them.
+var noKeys = []string{"STARSHIP_SESSION_KEY", "XDG_ACTIVATION_TOKEN"}
+
+// Environ is what this agent's own screen gets of the environment that all tools
+// have, and which variables are left out for this one because it would choose
+// an account by them. keepKeys is as in Env.
+func (a Agent) Environ(env []string, keepKeys bool) (own, removed []string) {
+	for _, v := range env {
+		name, _, _ := strings.Cut(v, "=")
+		if a.AnyKey && !keepKeys && looksLikeKey.MatchString(name) && !slices.Contains(noKeys, name) {
+			removed = append(removed, name)
+			continue
+		}
+		own = append(own, v)
+	}
+	return append(own, a.Env...), removed
+}
+
 // Rules are the settings each agent allows.
 func Rules() []config.Rule {
 	var out []config.Rule
-	for _, a := range All {
+	for _, a := range Every() {
 		r := config.Rule{Key: a.Key, Open: a.Default, Default: config.Tool{Command: a.Command, View: "built-in", Mode: "ask"}}
 		if a.Start == nil {
 			r.CLIOnly = true
 			r.Default.View, r.Default.Mode = "cli", ""
+			if r.Own = len(a.Told) > 0; r.Own {
+				r.Default.Mode = "ask"
+			}
 		}
 		out = append(out, r)
 	}

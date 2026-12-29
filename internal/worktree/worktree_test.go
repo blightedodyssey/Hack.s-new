@@ -159,9 +159,111 @@ func TestSparseCheckout(t *testing.T) {
 	}
 }
 
+// To take out a file that the folder doesn't show, somebody has to tell git. Until then
+// the project has it, so it counts as work that is only in the copy.
+func TestSparseCheckoutLosesNothing(t *testing.T) {
+	t.Parallel()
+	root := project(t, "in/a.txt", "a\n", "in/c.txt", "c\n", "out/b.txt", "b\n")
+	run(t, root, "sparse-checkout", "set", "in")
+	tr := create(t, root, "claude")
+	run(t, tr.Path, "sparse-checkout", "disable")
+	run(t, tr.Path, "rm", "-q", "in/c.txt", "out/b.txt")
+	c := changes(t, tr)
+	if got := list(tr.Missing(c.Files)); got != "D in/c.txt|D out/b.txt" {
+		t.Errorf("missing: %s", got)
+	}
+	if w, err := tr.Waiting(); err != nil || list(w) != "D in/c.txt|D out/b.txt" {
+		t.Errorf("waiting: %v %v", w, err)
+	}
+	was := state(t, root)
+	_, err := tr.Keep(c, all)
+	if h, ok := errors.AsType[Hidden](err); !ok || list(h.Files) != "out/b.txt" || !exists(root, "in/c.txt") {
+		t.Fatalf("it went there: %v", err)
+	}
+	rest, hidden, err := c.Fitting(root)
+	if err != nil || list(hidden) != "D out/b.txt" || list(rest.Files) != "D in/c.txt" {
+		t.Fatalf("hidden: %v %v, the rest: %v", hidden, err, rest.Files)
+	}
+	k, err := tr.Keep(rest, all)
+	if err != nil || k.After != nil || exists(root, "in/c.txt") || state(t, root) != was {
+		t.Fatalf("%v %v", err, k.After)
+	}
+	tr = k.Tree
+	if w, err := tr.Waiting(); err != nil || list(w) != "D out/b.txt" {
+		t.Errorf("waiting after the keep: %v %v", w, err)
+	}
+	if l := tr.Loss(); list(l.Files) != "D out/b.txt" {
+		t.Errorf("a loss of %v", l)
+	}
+	run(t, root, "rm", "-q", "--sparse", "out/b.txt")
+	if w, err := tr.Waiting(); err != nil || len(w) > 0 {
+		t.Errorf("waiting although it is gone: %v %v", w, err)
+	}
+	if _, hidden, err := changes(t, tr).Fitting(root); err != nil || len(hidden) > 0 {
+		t.Errorf("hidden although it is gone: %v %v", hidden, err)
+	}
+}
+
+// The other copies leave out what the project leaves out. The rest of the work gets there,
+// and what came in the place of a file that is left out stays with it.
+func TestSparseHandOver(t *testing.T) {
+	t.Parallel()
+	root := project(t, "in/a.txt", "a\n", "out/b.txt", "b\n")
+	run(t, root, "sparse-checkout", "set", "in")
+	a, b := create(t, root, "claude"), create(t, root, "codex")
+	run(t, a.Path, "rm", "-q", "--sparse", "out/b.txt")
+	put(t, a.Path, "in/a.txt", "a1\n")
+	put(t, a.Path, "out", "a file\n")
+	w, err := a.Work()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Gets(w); err == nil {
+		t.Error("all of it goes there")
+	}
+	rest, hidden, err := w.Fitting(b.Path)
+	if err != nil || list(rest.Files) != "M in/a.txt" || list(hidden) != "A out|D out/b.txt" {
+		t.Fatalf("%v, the rest %v, not there %v", err, rest.Files, hidden)
+	}
+	if err := b.Give(rest, all); err != nil || get(t, b.Path, "in/a.txt") != "a1\n" {
+		t.Fatal(err)
+	}
+	if c := changes(t, b); list(c.Files) != "M in/a.txt" {
+		t.Errorf("the other one offers %v", c.Files)
+	}
+	if c := changes(t, a); list(c.Files) != "M in/a.txt|A out|D out/b.txt" {
+		t.Errorf("the first one offers %v", c.Files)
+	}
+}
+
+// What an agent got by merging the person's commits is not its work, also when the
+// submodule has moved on in the project since.
+func TestSubmodulesAfterAMerge(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	run(t, root, "submodule", "add", "-q", project(t), "lib")
+	commitAll(t, root)
+	tr := create(t, root, "claude")
+	move := func(dir, digit string) {
+		run(t, dir, "update-index", "--cacheinfo", "160000,"+strings.Repeat(digit, 40)+",lib")
+	}
+	move(root, "1")
+	run(t, root, "commit", "-qm", "moved")
+	run(t, tr.Path, "merge", "-q", strings.TrimSpace(run(t, root, "rev-parse", "HEAD")))
+	move(root, "2")
+	run(t, root, "commit", "-qm", "moved again")
+	if c := changes(t, tr); len(c.Links) > 0 {
+		t.Errorf("it counts as the agent's: %v", c.Links)
+	}
+	move(tr.Path, "3")
+	if c, l := changes(t, tr), tr.Loss(); list(c.Links) != "M lib" || list(l.Links) != "M lib" || !strings.Contains(l.Error(), "1 changed submodule") {
+		t.Errorf("%v, and what would be lost is %v", c.Links, l)
+	}
+}
+
 func TestPlannedIsWhatCreateMakes(t *testing.T) {
 	t.Parallel()
-	for _, branch := range []string{"", "potluck"} {
+	for _, branch := range []string{"", "borderline"} {
 		root := project(t)
 		if branch != "" {
 			run(t, root, "branch", branch)
@@ -170,7 +272,7 @@ func TestPlannedIsWhatCreateMakes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// git follows links in the name of the folder, so Potluck has to.
+		// git follows links in the name of the folder, so Border-line has to.
 		data, there := t.TempDir(), filepath.Join(t.TempDir(), "data")
 		if err := os.Symlink(data, there); err != nil {
 			t.Fatal(err)
@@ -193,17 +295,19 @@ func TestPlannedIsWhatCreateMakes(t *testing.T) {
 		if err := tr.Remove(Loss{}); err != nil {
 			t.Error(err)
 		}
-		if out := run(t, root, "for-each-ref", "refs/heads"); strings.Contains(out, session) || branch != "" && !strings.Contains(out, "refs/heads/potluck\n") {
+		if out := run(t, root, "for-each-ref", "refs/heads"); strings.Contains(out, session) || branch != "" && !strings.Contains(out, "refs/heads/borderline\n") {
 			t.Errorf("%s", out)
 		}
 	}
 }
 
 func TestCreateLeavesNothingBehind(t *testing.T) {
-	t.Parallel()
+	// git-lfs is the only filter that is on in a copy.
+	works := filepath.Join(t.TempDir(), "works")
+	standIn(t, newLFS, "[ $1 = clean ] || [ -e '"+works+"' ] && cat")
 	root := project(t, "big.bin", strings.Repeat("x", 1<<20))
-	run(t, root, "config", "filter.lfs.clean", "cat")
-	run(t, root, "config", "filter.lfs.smudge", "false") // the only one that is on in a copy
+	run(t, root, "config", "filter.lfs.clean", "git-lfs clean -- %f")
+	run(t, root, "config", "filter.lfs.smudge", "git-lfs smudge -- %f")
 	run(t, root, "config", "filter.lfs.required", "true")
 	put(t, root, ".gitattributes", "*.bin filter=lfs\n")
 	base, err := Start(root)
@@ -220,7 +324,7 @@ func TestCreateLeavesNothingBehind(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(data, "worktrees/*")); len(left) > 0 {
 		t.Errorf("left behind: %v", left)
 	}
-	run(t, root, "config", "filter.lfs.smudge", "cat")
+	put(t, "/", works, "")
 	if _, err := Create(root, base, data, session, "claude"); err != nil {
 		t.Errorf("the next try does not work: %v", err)
 	}
@@ -260,7 +364,7 @@ func TestHalfMadeCopy(t *testing.T) {
 		t.Error("half a copy counts as a copy")
 	}
 	// What is missing in it is no work, and nothing is put into it.
-	for what, look := range map[string]func() (Change, error){"changes": tr.Changes, "work": tr.Work} {
+	for what, look := range map[string]func() (Change, error){"changes": tr.Changes, "work": func() (Change, error) { w, err := tr.Work(); return w.Change, err }} {
 		if c, err := look(); err == nil || !c.Empty() {
 			t.Errorf("the %s of half a copy: %v, %v", what, c.Files, err)
 		}
@@ -377,7 +481,7 @@ func TestRenamedHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	var trees []Tree
-	for _, name := range []string{"claude", "chatgpt"} {
+	for _, name := range []string{"claude", "codex"} {
 		tr, err := Create(root, base, data, session, name)
 		if err != nil {
 			t.Fatal(err)
@@ -418,7 +522,7 @@ func TestRenamedHome(t *testing.T) {
 func TestCopiesBehindALink(t *testing.T) {
 	t.Parallel()
 	for _, moved := range []string{"", "worktrees"} {
-		root, data := project(t), filepath.Join(t.TempDir(), "potluck")
+		root, data := project(t), filepath.Join(t.TempDir(), "borderline")
 		base, err := Start(root)
 		if err != nil {
 			t.Fatal(err)
@@ -476,7 +580,7 @@ func TestStrays(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 	var trees []Tree
-	for _, n := range []string{"claude", "chatgpt", "antigravity"} {
+	for _, n := range []string{"claude", "codex", "antigravity"} {
 		tr, err := Create(root, base, data, session, n)
 		if err != nil {
 			t.Fatal(err)
@@ -497,10 +601,8 @@ func TestStrays(t *testing.T) {
 	if got[0].Path != forged || got[0].Root != "" || !got[0].Loss().Any() {
 		t.Errorf("a folder that can't be trusted: %+v", got[0])
 	}
-	want := trees[1]
-	want.First = ""
-	if got[1] != want {
-		t.Errorf("%+v, want %+v", got[1], want)
+	if got[1] != trees[1] {
+		t.Errorf("%+v, want %+v", got[1], trees[1])
 	}
 	if l := got[1].Loss(); list(l.Files) != "A lost.txt" || l.Commits != 0 || l.Err != nil {
 		t.Errorf("%+v", l)
@@ -644,7 +746,7 @@ func TestAtTheSameTime(t *testing.T) {
 	}
 	data := t.TempDir()
 	var wg sync.WaitGroup
-	for _, n := range []string{"claude", "chatgpt", "antigravity"} {
+	for _, n := range []string{"claude", "codex", "antigravity"} {
 		wg.Go(func() {
 			for range 3 {
 				tr, err := Create(root, base, data, session, n)
@@ -658,7 +760,7 @@ func TestAtTheSameTime(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if out := run(t, root, "for-each-ref") + run(t, root, "worktree", "list"); strings.Contains(out, "potluck") {
+	if out := run(t, root, "for-each-ref") + run(t, root, "worktree", "list"); strings.Contains(out, "borderline") {
 		t.Errorf("left behind:\n%s", out)
 	}
 }
@@ -696,16 +798,47 @@ exec '`+git+`' "$@"
 	if err := tr.Remove(Loss{}); err != nil {
 		t.Fatal(err)
 	}
-	// A copy is made twice and removed once, and its branch is deleted. Potluck
-	// looks for the branch in the list then, and before the first time.
+	// A copy is made twice and removed once, and its branch is deleted.
+	// Border-line looks for the branch in the list then, and before the first
+	// time.
 	if log := get(t, bin, "log"); strings.Contains(log, "not held") || strings.Count(log, "looked\n") != 6 {
 		t.Error(log)
 	}
 }
 
-// Potluck and its git were killed while they made the folder of a copy again,
-// before any file was written. The files come the next time, and don't count as
-// deleted.
+// git was stopped before the copy was all there, or it could not go on. Until
+// it is, the copy counts as one without a folder: what is in git is work.
+func TestAgainThatFails(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "staged", "work\n")
+	run(t, tr.Path, "add", "staged")
+	if err := os.RemoveAll(tr.Path); err != nil {
+		t.Fatal(err)
+	}
+	lock := ".git/" + tr.hadRef() + ".lock"
+	put(t, root, lock, "")
+	if err := tr.Again(); err == nil || tr.Exists() {
+		t.Fatalf("%v, and it exists: %v", err, tr.Exists())
+	}
+	if err := os.Remove(filepath.Join(root, lock)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.Remove(Loss{}); !isLoss(err) || err.Error() != "1 changed file" {
+		t.Fatalf("staged work was deleted: %v", err)
+	}
+	if err := tr.Again(); err != nil || !tr.Exists() || get(t, tr.Path, "staged") != "work\n" {
+		t.Errorf("%v, %v", err, files(t, tr.Path))
+	}
+	if l := tr.Loss(); list(l.Files) != "A staged" {
+		t.Error(l)
+	}
+}
+
+// Border-line and its git were killed while they made the folder of a copy
+// again, before any file was written. The files come the next time, and don't
+// count as deleted.
 func TestAgainAfterACutOff(t *testing.T) {
 	t.Parallel()
 	root := project(t)
@@ -724,6 +857,49 @@ func TestAgainAfterACutOff(t *testing.T) {
 	}
 	if s := run(t, tr.Path, "status", "--porcelain"); s != "" {
 		t.Error(s)
+	}
+}
+
+// They were killed a moment earlier, before the file that leads to the project
+// was in the folder.
+func TestAnEmptyFolderIsNoCopy(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "work.txt", "work\n")
+	commitAll(t, tr.Path)
+	own := strings.TrimSpace(run(t, tr.Path, "rev-parse", "--git-dir"))
+	_ = os.RemoveAll(tr.Path)
+	put(t, own, "locked", unfinished)
+	put(t, tr.Path, ".git", "")
+	_ = os.Remove(filepath.Join(tr.Path, ".git"))
+	if tr.Exists() {
+		t.Error("an empty folder counts as a copy")
+	}
+	if err := tr.Again(); err != nil || !tr.Exists() || get(t, tr.Path, "work.txt") != "work\n" {
+		t.Fatalf("%v, %v", err, files(t, tr.Path))
+	}
+	// An agent can delete that file too. Its work still counts.
+	put(t, tr.Path, "more.txt", "more\n")
+	_ = os.Remove(filepath.Join(tr.Path, ".git"))
+	if !tr.Exists() || !tr.Loss().Any() {
+		t.Error("the copy does not count without its .git file")
+	}
+	run(t, root, "worktree", "prune")
+	if !tr.Exists() {
+		t.Error("the copy does not count after git has tidied up")
+	}
+	// And they can be killed before git's list has the folder.
+	_ = os.RemoveAll(tr.Path)
+	if err := os.Mkdir(tr.Path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, root, ".git/worktrees/claude/locked", unfinished)
+	if tr.Exists() {
+		t.Error("an empty folder that git does not know counts as a copy")
+	}
+	if err := tr.Again(); err != nil || !tr.Exists() || get(t, tr.Path, "work.txt") != "work\n" {
+		t.Fatalf("%v, %v", err, files(t, tr.Path))
 	}
 }
 
@@ -798,7 +974,7 @@ func TestKnown(t *testing.T) {
 	}
 }
 
-// Agents can make copies too, and they land beside those of Potluck.
+// Agents can make copies too, and they land beside those of Border-line.
 func TestStrayOfAnAgent(t *testing.T) {
 	t.Parallel()
 	root := project(t)

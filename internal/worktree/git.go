@@ -21,7 +21,7 @@ import (
 // always holds for every git command, whatever the person or the project
 // has set.
 var always = []string{
-	// Programs that a project can name. Potluck only needs git's own work.
+	// Programs that a project can name. Border-line only needs git's own work.
 	// open and copyAt switch off those that have names of their own.
 	"core.fsmonitor=false", "core.hooksPath=/dev/null",
 	// Shortcuts that can hide a changed file.
@@ -37,14 +37,22 @@ var always = []string{
 	// Older versions of git do this whatever the setting says.
 	"merge.renames=true", "merge.directoryRenames=false", "merge.renormalize=false",
 	"core.quotePath=false", "diff.suppressBlankEmpty=false",
+	"i18n.commitEncoding=UTF-8", "i18n.logOutputEncoding=UTF-8",
 	// What is stored here is the only other copy of somebody's work, so it
 	// must survive a power cut.
 	"core.fsync=committed,reference", "core.fsyncMethod=batch",
 }
 
+// offline keeps git from fetching what a project lacks. It would do so by
+// itself, and the project's settings say from where and with which program.
+var offline = []string{
+	"GIT_NO_LAZY_FETCH=1", // the oldest versions don't know it
+	"GIT_ALLOW_PROTOCOL=", // for all of them: there is no way to another repository
+}
+
 // foreign are variables that point git at another repository or other settings,
-// or change what names and changes mean. Some are set when Potluck is started
-// from a hook.
+// or change what names and changes mean. Some are set when Border-line is
+// started from a hook.
 var foreign = []string{
 	"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_NAMESPACE",
 	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH",
@@ -73,6 +81,9 @@ func code(err error) int {
 // left out because it can't read them. It gets a session of its own. So Ctrl+C
 // in the terminal does not stop it half way, and nothing that it starts can ask
 // something on the terminal, in the middle of the window.
+//
+// A folder in PATH without its beginning would be one in the copy when git looks for
+// git-lfs, and an agent can put a program there. So git doesn't get those.
 func git(ctx context.Context, dir string, env []string, stdin string, args ...string) (printed string, unread []string, err error) {
 	var all []string
 	for _, s := range always {
@@ -84,7 +95,10 @@ func git(ctx context.Context, dir string, env []string, stdin string, args ...st
 		k, _, _ := strings.Cut(kv, "=")
 		return slices.Contains(foreign, k)
 	})
+	from := slices.DeleteFunc(filepath.SplitList(os.Getenv("PATH")), func(at string) bool { return !filepath.IsAbs(at) })
+	cmd.Env = append(cmd.Env, "PATH="+strings.Join(from, ":"))
 	cmd.Env = append(cmd.Env, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Env = append(cmd.Env, offline...)
 	cmd.Env = append(cmd.Env, env...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -113,10 +127,23 @@ func git(ctx context.Context, dir string, env []string, stdin string, args ...st
 // notRead finds the warnings about folders. git goes on as if they were empty.
 var notRead = regexp.MustCompile(`(?ms)^warning: could not open directory '(.*?)/?': ([^\n]*)$`)
 
+// lacks is said about a project that was cloned with a filter.
+const lacks = "git doesn't have all files of this project, and Border-line fetches none. This gets them: git fetch --refetch --no-filter"
+
+// wantedToFetch reports whether git failed because it lacks a file. The oldest versions
+// only say what they always do when they may not reach another repository.
+func wantedToFetch(said string) bool {
+	return strings.Contains(said, "lazy fetching disabled") ||
+		strings.Contains(said, "fatal: transport '") && (strings.Contains(said, "unable to read ") || strings.Contains(said, "from promisor remote"))
+}
+
 // reason takes the errors out of what git said. There can be one line for
 // each file, so it stops after a few.
 func reason(said string) string {
 	var lines []string
+	if wantedToFetch(said) {
+		lines = append(lines, lacks)
+	}
 	for l := range strings.Lines(said) {
 		if !strings.HasPrefix(l, "warning: ") && !strings.HasPrefix(l, "hint: ") {
 			lines = append(lines, strings.TrimSpace(l))
@@ -187,7 +214,7 @@ func (r repo) with(env ...string) repo {
 // set gives git a setting. The option -c would end the name at its first
 // equals sign, and the name of a filter can hold one.
 func (r repo) set(name, value string) repo {
-	env := fmt.Sprintf("POTLUCK_SETTING_%d", len(r.opts))
+	env := fmt.Sprintf("BORDERLINE_SETTING_%d", len(r.opts))
 	r.opts = append(slices.Clone(r.opts), "--config-env="+name+"="+env)
 	return r.with(env + "=" + value)
 }
@@ -212,12 +239,64 @@ const (
 	filters = `^filter\..*\.(clean|smudge|process|required)$`
 )
 
+// helpers are the settings with programs that git-lfs starts, to change a file or to
+// fetch it. For some of them it doesn't matter to git-lfs how they are written.
+var helpers = regexp.MustCompile(`(?i)^lfs\.(extension|customtransfer)\.|^core\.(sshcommand|askpass)$|^credential\.(.*\.)?helper$`)
+
+// oldestLFS is the first git-lfs that starts no program because of a file in the
+// project, or of a line break in a setting.
+var oldestLFS = [3]int{3, 8, 1}
+
+// gitLFS are the settings of git-lfs, with all commands that it sets there
+// itself. git runs them in a shell, so nothing else may be in them.
+var gitLFS = map[string][]string{
+	"filter.lfs.clean":    {"git-lfs clean -- %f", "git-lfs clean %f"},
+	"filter.lfs.smudge":   {"git-lfs smudge -- %f", "git-lfs smudge %f", "git-lfs smudge --skip -- %f", "git-lfs smudge --skip %f"},
+	"filter.lfs.process":  {"git-lfs filter-process", "git-lfs filter-process --skip"},
+	"filter.lfs.required": nil, // is no command
+}
+
+// isLFS reports whether the filter called lfs is git-lfs, and starts nothing
+// that the project names. A project can give that name to any program.
+func (r repo) isLFS(set map[string]string) (bool, error) {
+	there := false
+	for name, commands := range gitLFS {
+		is, ok := set[name]
+		if ok && commands != nil && !slices.Contains(commands, is) {
+			return false, nil
+		}
+		there = there || ok
+	}
+	if !there {
+		return false, nil
+	}
+	out, err := r.ask("config", "-z", "--show-scope", "--name-only", "--list")
+	if err != nil {
+		return false, err
+	}
+	for list := strings.Split(out, "\x00"); len(list) > 1; list = list[2:] {
+		// What the person has set for all projects is their own.
+		if scope, name := list[0], list[1]; (scope == "local" || scope == "worktree") && helpers.MatchString(name) {
+			return false, nil
+		}
+	}
+	// Not asked in the project, where lfs could be another command of git.
+	out, err = repo{dir: "/"}.ask("lfs", "version")
+	var is [3]int
+	n, _ := fmt.Sscanf(out, "git-lfs/%d.%d.%d", &is[0], &is[1], &is[2])
+	return err == nil && n == 3 && slices.Compare(is[:], oldestLFS[:]) >= 0, nil
+}
+
 // without empties the settings whose name matches, so that git does not start
 // the programs they are about. git-lfs stays, because it is not in the project.
 func (r repo) without(pattern string) (repo, error) {
 	found, err := r.settings(pattern)
+	if err != nil {
+		return r, err
+	}
+	stays, err := r.isLFS(found)
 	for name := range found {
-		if !strings.HasPrefix(name, "filter.lfs.") {
+		if _, own := gitLFS[name]; !own || !stays {
 			r = r.set(name, "")
 			r.filtered = r.filtered || strings.HasPrefix(name, "filter.")
 		}
@@ -313,17 +392,18 @@ func (r repo) resolve(name string) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
-// commit stores a tree as a commit that is on no branch.
+// commit stores a tree, or the files of another commit, as a commit that is on
+// no branch.
 func (r repo) commit(tree, msg string, parents ...string) (string, error) {
-	args := []string{"commit-tree", tree, "-m", msg}
+	args := []string{"commit-tree", tree + "^{tree}", "-m", msg}
 	for i, p := range parents {
 		if p != "" && !slices.Contains(parents[:i], p) {
 			args = append(args, "-p", p)
 		}
 	}
 	out, err := r.with(
-		"GIT_AUTHOR_NAME=Potluck", "GIT_AUTHOR_EMAIL=potluck@localhost",
-		"GIT_COMMITTER_NAME=Potluck", "GIT_COMMITTER_EMAIL=potluck@localhost",
+		"GIT_AUTHOR_NAME=Border-line", "GIT_AUTHOR_EMAIL=borderline@localhost",
+		"GIT_COMMITTER_NAME=Border-line", "GIT_COMMITTER_EMAIL=borderline@localhost",
 	).do("", args...)
 	return strings.TrimSpace(out), err
 }
@@ -341,9 +421,13 @@ type delta struct {
 // it takes the new one out.
 func (d delta) entry() string { return d.old + " " + d.oldID + "\t" + d.path + "\x00" }
 
+// after is the same for the new file.
+func (d delta) after() string { return d.new + " " + d.newID + "\t" + d.path + "\x00" }
+
 const (
 	absent  = "000000"
 	program = "100755"
+	link    = "120000"
 	ownRepo = "160000" // a link to a repository of its own, such as a submodule
 )
 

@@ -28,7 +28,7 @@ func (a *App) View() tea.View {
 
 func (a *App) render() tea.View {
 	t := a.theme
-	c := canvas.New(max(1, a.w), max(1, a.h), t.Text, t.Bg)
+	c := a.spare.Again(a.w, a.h, t.Text, t.Bg)
 	var cur *tea.Cursor
 	for _, p := range a.panes {
 		if k := p.ask(); k != nil && p.box.W == 0 {
@@ -67,7 +67,7 @@ func (a *App) render() tea.View {
 	if a.dialog != nil && !a.lay.small {
 		cur = a.drawDialog(c)
 	}
-	a.last = c
+	a.last, a.spare = c, a.last
 	v := tea.NewView(c.Render())
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
@@ -98,19 +98,19 @@ func (a *App) windowTitle() string {
 
 func (a *App) drawHeader(c *canvas.Canvas) {
 	t, r := a.theme, a.lay.header
-	bold := canvas.Style{Fg: t.Text, Bold: true}
+	name := canvas.Style{Fg: t.Accent, Bold: true}
 	muted := canvas.Style{Fg: t.Muted}
 	where := a.where()
 	if !a.lay.big {
 		x := r.X + 1
-		x += c.Text(x, r.Y, r.W, theme.ClayPotSmall+" ", canvas.Style{Fg: t.Accent})
-		x += c.Text(x, r.Y, r.W, brand.Title+"  ", bold)
+		x += c.Text(x, r.Y, r.W, theme.BorderPostSmall+" ", canvas.Style{Fg: t.Accent})
+		x += c.Text(x, r.Y, r.W, brand.Title+"  ", name)
 		c.Text(x, r.Y, r.X+r.W-x, canvas.Truncate(where, r.X+r.W-x), muted)
 		return
 	}
 	t.Mascot.Draw(c, r.X+2, r.Y+1, t.Bg, a.blink())
 	x, w := r.X+theme.MascotW+6, r.W-theme.MascotW-6
-	c.Text(x, r.Y+2, w, brand.Title, bold)
+	c.Text(x, r.Y+2, w, brand.Title, name)
 	line := greeting(time.Now()) + "."
 	if where != "" {
 		line += " " + where
@@ -182,14 +182,18 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 		st = canvas.Style{Fg: p.colors.warn, Bold: true}
 	}
 	name := c.Text(title.X, title.Y, title.W, k.Glyph+" "+k.Name, canvas.Style{Fg: k.Accent, Bold: true})
-	if n := canvas.Width(status); name+n+2 <= title.W {
-		c.Text(title.X+title.W-n, title.Y, n, status, st)
+	_, short, _ := strings.Cut(status, " · ") // the first part is only that it is ready
+	for _, s := range []string{status, short} {
+		if n := canvas.Width(s); name+n+2 <= title.W {
+			c.Text(title.X+title.W-n, title.Y, n, s, st)
+			break
+		}
 	}
 	if intro.H > 0 {
-		k.Mascot.Draw(c, intro.X, intro.Y, k.Bg, p.state == working && a.frame%30 == 0)
+		k.Mascot.Draw(c, intro.X, intro.Y+1, k.Bg, p.state == working && a.frame%30 == 0)
 		x, w := intro.X+theme.MascotW+2, intro.W-theme.MascotW-2
-		c.Text(x, intro.Y+1, w, canvas.Truncate(p.hello(), w), canvas.Style{Fg: k.Accent, Bold: true})
-		c.Text(x, intro.Y+2, w, canvas.Truncate(p.about(), w), muted)
+		c.Text(x, intro.Y+2, w, canvas.Truncate(p.hello(), w), canvas.Style{Fg: k.Accent, Bold: true})
+		c.Text(x, intro.Y+3, w, canvas.Truncate(p.about(), w), muted)
 		c.Text(intro.X, intro.Y+intro.H-1, intro.W, strings.Repeat("─", intro.W), canvas.Style{Fg: k.Edge})
 	}
 	var cur *tea.Cursor
@@ -379,6 +383,9 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 	switch p.state {
 	case waiting:
 		head, text = "Making a copy of the project", "Each agent gets its own, so they can't overwrite each other."
+		if p.decides.open() {
+			head, text = "The settings of its tools have changed", "Answer the question about that first."
+		}
 	case held:
 		head, enter = "Not started yet", "Enter tries again and asks first"
 	case starting:
@@ -397,6 +404,9 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 		head, enter = "Not installed: "+p.command, "Enter looks again"
 	case ended:
 		head, enter = p.Name+" stopped", "Enter starts it again"
+		if !p.wasReady && (p.id != "" || p.latest) { // the conversation may never open
+			enter += ". " + a.leaderName() + " " + a.keyFor("new") + " begins a new conversation"
+		}
 	default:
 		return nil
 	}
@@ -436,6 +446,14 @@ func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 	default:
 		own := canvas.Line{{Text: "its own CLI", Style: muted}}
 		short := own
+		if p.Asks != "" {
+			st := muted
+			if p.Unasked {
+				st = auto
+			}
+			short = canvas.Line{{Text: p.Asks, Style: st}}
+			own = append(own, canvas.Span{Text: " · ", Style: muted}, short[0])
+		}
 		if p.mode == provider.Auto && p.Start != nil {
 			// What the person changed in there since, nobody here knows.
 			short = canvas.Line{{Text: "started in auto", Style: auto}}
@@ -449,6 +467,9 @@ func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 				slices.Concat(own, dot, canvas.Line{{Text: plural(p.files, "file") + " to keep", Style: canvas.Style{Fg: p.look.Text}}}))
 		}
 		views = append(views, own, short)
+	}
+	if a.trust.Limited {
+		views = slices.Insert(views, 0, slices.Concat(views[0], canvas.Line{{Text: " · without the project's programs", Style: muted}}))
 	}
 	view, use := views[len(views)-1], canvas.Line(nil)
 fit:
@@ -625,7 +646,7 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 	w := r.W - 4 - n
 	y := r.Y + 1
 	if p.gift != nil && !a.all {
-		c.Text(x+n, y, w, canvas.Truncate("⤷ "+p.gift.label+"  (Backspace removes it)", w), canvas.Style{Fg: a.panes[p.gift.from].look.Accent})
+		c.Text(x+n, y, w, canvas.Truncate("⤷ "+p.gift.label+"  (Backspace removes it)", w), canvas.Style{Fg: cmp.Or(p.gift.from, p).look.Accent})
 		y++
 	}
 	rows, cx, cy := a.edit.Rows(w)
@@ -697,6 +718,7 @@ func (a *App) leaderKeys() (items [][2]string) {
 		add(p.Start != nil && !p.cli, a.keyFor("view"), "its own CLI")
 		add(p.Start != nil && p.cli, a.keyFor("view"), "built-in view")
 		add(many, a.keyFor("handoff"), "hand over")
+		add(true, a.keyFor("tool"), "open a tool")
 		add(p.tree != nil, a.keyFor("keep"), "keep changes")
 		add(!p.cli, a.keyFor("model"), "model")
 		add(!p.cli, a.keyFor("mode"), "ask or auto")
@@ -720,7 +742,7 @@ func (a *App) reachHint() string {
 		out = append(out, "Goes to "+and(paneNames(to.sent)))
 	}
 	if len(to.paste) > 0 {
-		out = append(out, "Copied for you to paste into "+and(paneNames(to.paste)))
+		out = append(out, "Copied to paste into "+and(paneNames(to.paste)))
 	}
 	if len(to.not) > 0 {
 		out = append(out, "Not to "+and(paneNames(to.not)))

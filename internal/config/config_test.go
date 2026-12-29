@@ -14,6 +14,7 @@ var rules = []Rule{
 	{Key: "claude", Open: true, Default: Tool{Command: "claude", View: "built-in", Mode: "ask"}},
 	{Key: "antigravity", Open: true, Default: Tool{Command: "agy", View: "cli"}, CLIOnly: true},
 	{Key: "extra", Default: Tool{Command: "extra", View: "cli"}, CLIOnly: true},
+	{Key: "told", Default: Tool{Command: "told", View: "cli", Mode: "ask"}, CLIOnly: true, Own: true},
 }
 
 func load(t *testing.T, text string) (Config, error) {
@@ -27,11 +28,11 @@ func load(t *testing.T, text string) (Config, error) {
 
 func TestLoad(t *testing.T) {
 	c, err := Load(filepath.Join(t.TempDir(), "none.toml"), rules)
-	if err != nil || c.Leader != "ctrl+]" || c.Tools["claude"].Mode != "ask" || strings.Join(c.Tiles, " ") != "claude antigravity" || !c.Worktrees || c.UseAPIKeys || c.Notify != "all" {
+	if err != nil || c.Leader != "ctrl+]" || c.Tools["claude"].Mode != "ask" || strings.Join(c.Tiles, " ") != "claude antigravity" || !c.Worktrees || c.UseAPIKeys || c.Notify != "all" || c.Theme != "omarchy" {
 		t.Fatalf("%+v %v", c, err)
 	}
-	c, err = load(t, "theme = \"omarchy\"\ntiles = [\"claude\"]\n[tools.claude]\nmodel = \"opus\"\n")
-	if err != nil || c.Theme != "omarchy" || len(c.Tiles) != 1 {
+	c, err = load(t, "theme = \"own\"\ntiles = [\"claude\"]\n[tools.claude]\nmodel = \"opus\"\n")
+	if err != nil || c.Theme != "own" || len(c.Tiles) != 1 {
 		t.Fatalf("%+v %v", c, err)
 	}
 	if x := c.Tools["claude"]; x.Model != "opus" || x.Command != "claude" || x.View != "built-in" || x.Mode != "ask" {
@@ -67,6 +68,9 @@ func TestWrongSettingsAreErrors(t *testing.T) {
 		"[tools.claude]\nview = \"window\"":        "view",
 		"[tools.antigravity]\nview = \"built-in\"": "never drives",
 		"[tools.antigravity]\nmode = \"auto\"":     "own CLI",
+		"[tools.told]\nmode = \"auto\"":            `tools.told.mode is "auto", but it can only be ask or own`,
+		"[tools.told]\nmodel = \"x\"":              "own CLI",
+		"[tools.claude]\nmode = \"own\"":           "ask or auto",
 		"[tools.other]\ncommand = \"x\"":           "other",
 		"this is not toml":                         "config.toml",
 	} {
@@ -76,6 +80,15 @@ func TestWrongSettingsAreErrors(t *testing.T) {
 		}
 		if c.Tools["claude"].Mode != "ask" {
 			t.Errorf("%q: a wrong file changed the settings", text)
+		}
+	}
+}
+
+// Such a tool asks first, until the person wants something else.
+func TestAToolThatIsToldToAsk(t *testing.T) {
+	for text, want := range map[string]string{"": "ask", "[tools.told]\nmode = \"ask\"": "ask", "[tools.told]\nmode = \"own\"": "own"} {
+		if c, err := load(t, text); err != nil || c.Tools["told"].Mode != want || c.Tools["antigravity"].Mode != "" {
+			t.Errorf("%q: %+v, %v", text, c.Tools, err)
 		}
 	}
 }
@@ -127,7 +140,7 @@ func TestLockedByOneThatHangs(t *testing.T) {
 	patience = 10 * time.Millisecond
 	ran := false
 	err := Locked(func() error {
-		if err := Locked(func() error { ran = true; return nil }); err == nil || !strings.Contains(err.Error(), "another Potluck") {
+		if err := Locked(func() error { ran = true; return nil }); err == nil || !strings.Contains(err.Error(), "another Border-line") {
 			t.Error(err)
 		}
 		return errors.New("its own")
@@ -194,7 +207,7 @@ func TestSample(t *testing.T) {
 	if !strings.HasSuffix(Sample, "\n\n"+off.String()) {
 		t.Errorf("sample.toml is not the example of docs/settings.md with every setting switched off:\n%s", off.String())
 	}
-	all := []Rule{{Key: "claude", Open: true, Default: Tool{Command: "claude", View: "built-in", Mode: "ask"}}, {Key: "chatgpt", Default: Tool{Command: "codex", View: "built-in", Mode: "ask"}},
+	all := []Rule{{Key: "claude", Open: true, Default: Tool{Command: "claude", View: "built-in", Mode: "ask"}}, {Key: "codex", Default: Tool{Command: "codex", View: "built-in", Mode: "ask"}},
 		{Key: "antigravity", CLIOnly: true, Default: Tool{Command: "agy", View: "cli"}}}
 	path := filepath.Join(t.TempDir(), "config.toml")
 	if err := os.WriteFile(path, []byte(Sample), 0o600); err != nil {

@@ -1,0 +1,548 @@
+# Messages: the agents and their tools
+
+What stands in a tile between your messages and the answers: notes from Border-line about the agent, reports from the tool, and the questions an agent asks before it does something. Red text is an error. Where a text begins with "Claude Code", "Codex" or "It said", the words after that come from the tool itself.
+
+In each message, `…` stands for a name, a number or a reason that changes.
+
+- [Your messages](#your-messages)
+- [A stop](#a-stop)
+- [When a tool starts](#when-a-tool-starts)
+- [Switching the view or the conversation](#switching-the-view-or-the-conversation)
+- [Mode and model](#mode-and-model)
+- [While an agent works](#while-an-agent-works)
+- [MCP servers, seen from a tile](#mcp-servers-seen-from-a-tile)
+- [Questions before a step](#questions-before-a-step)
+
+## Your messages
+
+**`The waiting message was not sent. Press Up in the prompt to get it back.`**
+
+- *Means:* The agent stopped or had an error before your next message was sent. It was not sent, so that you can decide.
+- *Do:* Read what happened, then press Up in the prompt to get the text back, and Enter to send it.
+
+**`This was not sent: …`**\
+**`Codex is not ready yet`**
+
+- *Means:* The tool did not take your message. The reason stands behind the colon.
+- *Do:* Press Up in the prompt to get the text back. If the tool has ended, start it again with Enter in the tile.
+
+**`Stopped.`**
+
+- *Means:* The agent stopped, because you asked it to. Files that it had already changed stay changed in its copy.
+- *Do:* Go on with your next message.
+
+**`The open question was not answered.`**
+
+- *Means:* The tool ended or was started again while a question was open. Nothing was allowed.
+- *Do:* If it still matters, ask the agent again.
+
+**`… no longer needs an answer.`**
+
+- *Means:* The agent took its question back, for example because it found another way.
+- *Do:* Nothing. If you had begun to type an answer, it is not sent.
+
+**`You said yes: …`**\
+**`You said no: …`**\
+**`You said yes for this session: …`**\
+**`You answered: …`**
+
+- *Means:* A note of what you decided, so that you can look it up later. A secret answer is written as "(hidden)".
+- *Do:* Nothing.
+
+**`Your answer did not arrive: …`**\
+**`this question was already answered or withdrawn`**\
+**`the tool is not running`**
+
+- *Means:* The tool no longer waited for this answer, or it has ended. So your answer did nothing, also when it was a yes.
+- *Do:* Look at the last lines in the tile. If the step still matters, ask the agent again.
+
+**`… asked a question but did not say what, so it got an empty answer.`**
+
+- *Means:* The tool asked something without a text. It got an empty answer, so that it does not wait for ever.
+- *Do:* Ask the agent what it wanted to know.
+
+**`not sent`**
+
+- *Means:* This message is still yours: the agent did not get it.
+- *Do:* Press Up in the prompt to find it again, and Enter to send it.
+
+**`Your message waits, because …'s work has files that set up a tool. You decide about these first.`**
+
+- *Means:* You handed over work, and some of its files can make a tool run something. Border-line asks about these before the message goes out.
+- *Do:* Answer the question in the box. [What a project's own settings do](messages-project-settings.md#what-a-file-does) explains its lines.
+
+## A stop
+
+**`It could not be stopped:`**
+
+- *Means:* The tool could not even be told to stop, mostly because it is no longer there.
+- *Do:* Press `Ctrl+]` `r` to start it again. The conversation stays.
+
+**`Claude Code did not stop: …`**\
+**`Codex did not stop: …`**
+
+- *Means:* The tool was told to stop, and said no. Its reason stands behind the colon.
+- *Do:* Press Esc once more. If that does not help, press `Ctrl+]` `r`.
+
+**`Claude Code did not end what runs in the background: …`**
+
+- *Means:* A command that Claude Code left running did not end when it was told to.
+- *Do:* Press `Ctrl+]` `r`. That ends the tool with what it had started, and starts it again.
+
+**`Codex was started again to end the commands it was running.`**
+
+- *Means:* You stopped Codex, but a command went on. Codex can't end one by itself, so Border-line started it again.
+- *Do:* Nothing. The conversation goes on where it was.
+
+**`Claude Code stopped`**\
+**`Codex stopped`**
+
+- *Means:* The tool ended in the middle of an answer.
+- *Do:* Press Enter in the tile to start it again, then ask it to go on. What was in its copy is still there.
+
+**`Claude Code did not say that it stopped, and a part of what it said got lost. It may still work on something.`**
+
+- *Means:* You stopped Claude Code, and it did not confirm that in time.
+- *Do:* Look at what its copy holds now. If it still works, press `Ctrl+]` `r`.
+
+## When a tool starts
+
+**`… could not find the earlier conversation, so this is a new one.`**\
+**`No conversation found …`**\
+**`Session not found`**\
+**`No saved session found …`**
+
+- *Means:* The tool no longer has this conversation. The tools can delete old ones by themselves. What was said is still in the tile, but the agent does not know it any more.
+- *Do:* Tell the agent in a few words what it was about, and go on.
+
+**`Codex could not open the earlier conversation, so this is a new one. It said: …`**\
+**`it did not name one`**
+
+- *Means:* The same for Codex, with its own reason at the end.
+- *Do:* Tell Codex in a few words what it was about, and go on.
+
+**`Claude Code could not start: …`**\
+**`Codex could not start: …`**\
+**`Codex could not start a conversation: …`**\
+**`unknown error`**
+
+- *Means:* The tool started, but refused to work. Its reason stands behind the colon.
+- *Do:* Open the tool once by itself in a terminal: it often says more there. Then press Enter in the tile.
+
+**`Codex could not read the account: …`**
+
+- *Means:* Codex could not say who is signed in.
+- *Do:* Press `Ctrl+]` `r`. If it stays, sign out and in again with `borderline logout codex` and `borderline login codex`.
+
+**`Codex is signed in with an API key, so this is billed by use and not to a ChatGPT plan.`**
+
+- *Means:* Your Codex uses an API key. Then each request costs money, whatever plan you have.
+- *Do:* If you want to use your ChatGPT plan, run `borderline logout codex`, then `borderline login codex`.
+
+**`use_api_keys is off, so the tools don't get …. They could bill an API or cloud account.`**
+
+- *Means:* Your shell has variables with keys or cloud accounts for these tools. Border-line starts the tools without the ones named here.
+- *Do:* Nothing, if you use a plan. If you want to pay by use, set `use_api_keys = true` in the settings and start Border-line again.
+
+**`it closed its input but went on running, so it was stopped`**\
+**`it closed its connection but went on running, so it was stopped`**
+
+- *Means:* The tool cut its connection to Border-line but went on running. Then a question of the agent could be missed, so Border-line ended it.
+- *Do:* Press Enter in the tile to start it again.
+
+**`the tool sent a message that is too large`**
+
+- *Means:* The tool sent more in one piece than Border-line takes.
+- *Do:* Press Enter to start it again, and ask for the same in smaller parts.
+
+**`Border-line could not read a message of this tool. If it seems to wait for something, press Esc and ask again.`**
+
+- *Means:* The tool sent something that Border-line does not understand. The rest goes on.
+- *Do:* If the agent seems to wait for something, press Esc and ask again. If it comes often, the tool may be newer than Border-line knows: look at `borderline status`.
+
+**`This session also has a tile for …, which this version does not know. It is kept, but not shown.`**
+
+- *Means:* The session was saved by a Border-line that knows another agent. Its part is kept in the file.
+- *Do:* Nothing. To use that tile, open the session with the Border-line that knows it.
+
+**`Something that an agent had started was still running from the last time, so it was ended.`**
+
+- *Means:* The last time, Border-line ended without closing everything. Something that an agent had started still ran, and was ended now.
+- *Do:* Nothing. If you wanted it to run, start it yourself outside of Border-line.
+
+**`A newer session can't be read, and it may be the one you want. borderline sessions names it.`**
+
+- *Means:* You opened the last session that can be read. There is a newer file that can't be read, and it may be the one you meant.
+- *Do:* Run `borderline sessions`. It names the file and says what is wrong with it.
+
+**`This window could not mark its session as open, so don't run borderline clean while it is. …`**
+
+- *Means:* Another command could take this session for one that is not in use.
+- *Do:* Don't run `borderline clean` while this window is open. Look at the reason behind it, mostly a full disk or missing rights.
+
+**`Another window also has an agent working directly in this folder. They can change the same files.`**
+
+- *Means:* A second Border-line window has an agent that works in this same folder, not in a copy. Both can overwrite each other's changes.
+- *Do:* Let only one of them change files, or close one window.
+
+**`This version of Codex did not take the rules that Border-line gave it, so nothing is sent to it. Its own CLI in this tile can still be used.`**
+
+- *Means:* Border-line tells Codex at each start what it may read. This Codex did not confirm that, so Border-line does not use it in the built-in view.
+- *Do:* Look at `borderline status`: it names the versions that Border-line was tested with. Install one of those, or press `Ctrl+]` `v` and use Codex's own screen.
+
+**`Codex no longer has the earlier conversation …, so this is a new one.`**
+
+- *Means:* Codex deletes old conversations, or its folder was cleaned. What was said is still in the tile, but Codex does not remember it.
+- *Do:* Tell Codex again what it has to know. The files in its copy are still there.
+
+**`Codex could not open the earlier conversation …: …`**
+
+- *Means:* Codex could not go on with the conversation. Its reason is at the end. No new one was begun, so nothing is lost.
+- *Do:* Press Enter in the tile to try again. If it stays, begin a new conversation with `Ctrl+]` `n`.
+
+## Switching the view or the conversation
+
+**`New conversation. The earlier one stays in …'s own history.`**
+
+- *Means:* The agent begins anew and knows nothing of what stands above this line.
+- *Do:* To go back to the earlier one, open the tool's own CLI with `Ctrl+]` `v` and use its own way to resume.
+
+**`Back in the built-in view. Anything you said in …'s own CLI is remembered, but not shown here.`**
+
+- *Means:* You are back from the tool's own CLI. The agent remembers what was said there, but Border-line can't show it.
+- *Do:* Nothing.
+
+**`…'s work is no longer waiting here. Hand it over again to copy it for this CLI.`**
+
+- *Means:* You had chosen to hand work to this agent, but then opened its own CLI. There the work has to be pasted.
+- *Do:* Hand it over again. This time it is copied, and you paste it.
+
+## Mode and model
+
+**`The mode did not change: …`**\
+**`… stayed in … mode: …`**
+
+- *Means:* The tool refused to change between asking and auto. The tile goes on showing the mode that holds.
+- *Do:* Read the reason. Auto is not there for every plan and every model.
+
+**`The model did not change:`**
+
+- *Means:* The tool refused the model you chose. It goes on with the one from before.
+- *Do:* Choose another one with `Ctrl+]` `m`.
+
+**`Codex uses this model from your next message on.`**
+
+- *Means:* Codex finishes this answer with the model it began with.
+- *Do:* Nothing.
+
+**`Codex keeps working in auto until this turn ends. Press Esc to stop it now.`**
+
+- *Means:* You switched to asking, but Codex takes a new mode only with the next message. This answer still goes on in auto.
+- *Do:* Press Esc if it should stop now.
+
+**`Codex keeps asking until this turn ends. Auto begins with your next message.`**
+
+- *Means:* You switched to auto, but Codex takes a new mode only with the next message. This answer still asks.
+- *Do:* Answer the questions as usual until the answer is over.
+
+**`Codex went on by itself, and still in auto. It was stopped. From your next message on it asks first.`**
+
+- *Means:* Codex began something by itself after you had switched back to asking. Border-line stopped it.
+- *Do:* Nothing. From your next message on it asks first.
+
+**`Codex may still have been in auto when your message came, so it was stopped. Send your message again.`**
+
+- *Means:* Your message came while Codex may still have worked in auto. Border-line stopped it and can't send the message by itself this time.
+- *Do:* Press Up in the prompt and send it again.
+
+**`Codex may still have been in auto when your message came. It was stopped, and your message was sent again.`**
+
+- *Means:* The same, but Border-line could send your message again. This time it asks first.
+- *Do:* Nothing.
+
+**`Codex was started again, so that its helpers ask first too.`**
+
+- *Means:* You switched to asking while helpers of Codex still worked in auto. Only a new start changes that for them.
+- *Do:* Nothing. The conversation goes on where it was.
+
+**`Claude Code left auto mode by itself. It asks first again.`**
+
+- *Means:* Claude Code itself stopped working in auto. Border-line shows what really holds.
+- *Do:* Answer the questions. To try auto again, press `Ctrl+]` `o`.
+
+**`Claude Code had switched to its … mode by itself. It is back in the mode you chose.`**
+
+- *Means:* Claude Code changed how much it does without asking. Border-line put back what you had chosen.
+- *Do:* Nothing.
+
+**`Codex switched to … for this turn.`**
+
+- *Means:* OpenAI answered this one with another model than the one you chose.
+- *Do:* Nothing, or choose a model again with `Ctrl+]` `m`.
+
+**`One moment, … has not answered about the last choice yet.`**
+
+- *Means:* You chose another model while the tool was still busy with the last choice.
+- *Do:* Wait a moment and choose again.
+
+## While an agent works
+
+**`Your usage limit is reached, waiting for it to reset on Mon at 15:04`**
+
+- *Means:* Your plan's limit is used up, and Claude Code waits for it to start again by itself.
+- *Do:* Leave the window open, or stop it with Esc and go on with another agent.
+
+**`Claude's server reports a problem, trying again (1 of 10)`**\
+**`Claude is overloaded, trying again (1 of 10)`**\
+**`Claude gets too many requests at once, trying again (1 of 10)`**\
+**`Claude does not answer, trying again (1 of 10)`**
+
+- *Means:* The request did not get through. Claude Code tries again by itself, and nothing is lost meanwhile.
+- *Do:* Wait. If it says "does not answer", look at your network. Esc gives up.
+
+**`Claude does not accept the sign-in, trying again (1 of 10)`**
+
+- *Means:* Your sign-in may no longer be valid. Claude Code still tries.
+- *Do:* If the tile then says "signed out", press Enter there and sign in.
+
+**`Reconnecting, … of …`**
+
+- *Means:* Codex lost the connection and tries again by itself.
+- *Do:* Wait, and look at your network. Esc gives up.
+
+**`Codex did not say what went wrong.`**
+
+- *Means:* The answer ended with an error, and Codex gave no reason.
+- *Do:* Send the message again. If it happens again, press `Ctrl+]` `r`.
+
+**`OpenAI did not accept the sign-in.`**
+
+- *Means:* OpenAI refused the sign-in. The tile says "signed out" then.
+- *Do:* Press Enter in the tile and sign in.
+
+**`Claude Code is shortening the conversation to make room`**\
+**`Claude Code shortened the earlier conversation to make room.`**\
+**`Codex shortened the earlier conversation to make room.`**
+
+- *Means:* The conversation was nearly full, so the tool replaced its earlier part with a summary. Details can be missing from then on.
+- *Do:* Remind the agent of what matters. For something new, `Ctrl+]` `n` is better.
+
+**`Claude Code could not shorten the conversation: …`**
+
+- *Means:* Claude Code tried to make room in the conversation, and it did not work.
+- *Do:* Begin a new conversation with `Ctrl+]` `n` and tell Claude Code in a few words what it was about.
+
+**`Codex's own reviewer refused a step. …`**
+
+- *Means:* In auto, Codex's reviewer decided against something that Codex wanted to do. Its reason stands behind it.
+- *Do:* Nothing. If you want the step, switch to asking with `Ctrl+]` `o` and decide yourself.
+
+**`Codex changed an edit while it asked about it, so it was told no.`**
+
+- *Means:* Codex changed an edit while you were reading it. What you saw was no longer what a yes would do.
+- *Do:* Ask Codex for the edit again and read the new version.
+
+**`Not run.`**\
+**`Not changed.`**
+
+- *Means:* You said no, or in auto Codex's own reviewer did. So the command did not run or the file was not changed.
+- *Do:* Nothing.
+
+**`Exit code …`**
+
+- *Means:* The command ended with this number. Anything but 0 mostly means that something went wrong.
+- *Do:* Mostly nothing: the agent sees it too. `Ctrl+]` `e` shows more of the output.
+
+**`It goes on in the background.`**
+
+- *Means:* This step goes on although the agent already does something else.
+- *Do:* Nothing. The tile says so as long as it runs.
+
+## MCP servers, seen from a tile
+
+**`Claude Code goes on without MCP servers that did not start: ….`**\
+**`Claude Code goes on without MCP servers that need a sign-in: …. To sign in, type /mcp in its own CLI.`**
+
+- *Means:* Claude Code can't use these servers at the moment. Everything else works. You see this once for each server.
+- *Do:* For a sign-in: press `Ctrl+]` `v`, type `/mcp` and choose the server. Otherwise try the server's command by itself in a terminal. Then press `Ctrl+]` `r`.
+
+**`The MCP server … needs a sign-in, so Codex goes on without it. To sign in: borderline mcp login …`**\
+**`The MCP server … wants a sign-in or another key, so Codex goes on without it.`**\
+**`The MCP server … did not start, so Codex goes on without it. …`**
+
+- *Means:* Codex can't use this server at the moment. Everything else works.
+- *Do:* Do what the text says. For a key, check that the variable is set where you start Border-line. Then press `Ctrl+]` `r`.
+
+**`The shared MCP server … is left out: … is not set where Border-line was started.`**
+
+- *Means:* This server needs a key from a variable, and your shell did not have it when you started Border-line.
+- *Do:* Set the variable in your shell, then start Border-line again from there.
+
+**`The shared MCP servers are left out, because they have no folder to run in: …`**
+
+- *Means:* The servers run in a folder of their own, and that could not be made. The agents work without them.
+- *Do:* Look at the reason, mostly a full disk or missing rights in `~/.local/share/borderline`. Then press `Ctrl+]` `r`.
+
+**`… starts without the shared MCP servers. …`**
+
+- *Means:* The list of shared servers can't be read, so this agent has none of them.
+- *Do:* Run `borderline mcp`. It says what is wrong with the list. Then press `Ctrl+]` `r`.
+
+**`The MCP server … asked for details in a form. It said: …`**\
+**`The MCP server … asked you to open …. It said: …`**\
+**`Border-line can't do that, so it said no. Switch this tile to its own CLI for it.`**
+
+- *Means:* A server wanted something from you that the built-in view has no place for. It got a no.
+- *Do:* If you need it, press `Ctrl+]` `v` and ask the agent again there. Open an address only if you know the server and expected this.
+
+**`Claude Code asked for something that Border-line can't show (…), so it was told no. Switch this tile to its own CLI for that.`**\
+**`Codex asked for something that Border-line can't show (…), so it was told no. Switch this tile to its own CLI for that.`**\
+**`… (two requests with one id) …`**
+
+- *Means:* The tool asked for something that Border-line does not know. Border-line never says yes to what it can't show you.
+- *Do:* Mostly nothing: the agent finds another way. If you need it, press `Ctrl+]` `v` and ask again there.
+
+## Questions before a step
+
+Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read what stands under the question: that is what would happen. If you can't tell what it does, say no and ask the agent.
+
+**`Run this command?`**\
+**`this same command`**
+
+- *Means:* The agent wants to run this command on your computer.
+- *Do:* Say yes only if you know what the command does. A no costs nothing: the agent then asks what you would like instead.
+
+**`If you say yes, Codex may run this without its sandbox. It can then use the network, change any file and read your keys and sign-ins.`**
+
+- *Means:* This is about Codex's sandbox, which otherwise keeps a command from changing files elsewhere, from using the network, and from reading what is not a part of your projects.
+- *Do:* Look at the command with that in mind before you say yes.
+
+**`Send this to a running command?`**\
+**`It goes to: …`**\
+**`(Codex did not say which command)`**\
+**`(Codex did not say which files)`**\
+**`(Codex did not say which access)`**
+
+- *Means:* Codex wants to type into a command that already runs. If Codex did not say what it is about, a yes is not possible.
+- *Do:* Say no if you don't know the command it goes to.
+
+**`Allow network access?`**\
+**`this address`**
+
+- *Means:* Codex wants to reach this address on the network.
+- *Do:* Say yes if you know the address and it fits the task.
+
+**`Give extra access?`**\
+**`Use the network`**
+
+- *Means:* Codex wants to use the network, or files that its sandbox keeps closed.
+- *Do:* Say yes only for what the task needs.
+
+**`This also allows changes anywhere in …`**
+
+- *Means:* The yes would cover more than this file: every change in that folder.
+- *Do:* Say no if that is too much, and ask for the single file.
+
+**`In the folder …`**
+
+- *Means:* The command would run in another folder than the agent's own.
+- *Do:* Check that you know this folder.
+
+**`Border-line does not know this kind of request: …`**
+
+- *Means:* Codex asked in a way that this version of Border-line does not know, so only no is possible.
+- *Do:* Say no. An update of Border-line may know it.
+
+**`Make this edit?`**\
+**`Make these edits?`**\
+**`edits to these files`**
+
+- *Means:* The agent wants to change a file. Green lines come in, red lines go out.
+- *Do:* Read the change. In a copy it does not touch your folder yet.
+
+**`Write this file?`**
+
+- *Means:* The agent wants to write a whole file.
+- *Do:* Read it. If there is a file with this name already, the box says so.
+
+**`There is already a file with this name. It would be replaced.`**\
+**`… What is in it now can't be shown.`**
+
+- *Means:* A yes would replace a file that is there. If the box can't show what is in it now, it says that too.
+- *Do:* Look at the red lines, or at the file itself, before you say yes.
+
+**`Change this notebook?`**\
+**`Delete a cell of this notebook?`**\
+**`What is in this cell now is not shown here.`**
+
+- *Means:* Claude Code wants to change or delete a cell of a notebook. What the cell holds now is not in the box.
+- *Do:* Open the notebook and look at the cell, if it may matter.
+
+**`Open this address?`**\
+**`Search the web for this?`**
+
+- *Means:* Claude Code wants to open an address, or to search the web for these words.
+- *Do:* Check that nothing private stands in the address or in the words.
+
+**`Read this?`**\
+**`Search files for this?`**
+
+- *Means:* Claude Code wants to read or search something for which it needs your word, such as a file outside its folder.
+- *Do:* Say yes if the agent needs it for the task.
+
+**`Go ahead with this plan?`**\
+**`Claude Code did not write the plan down.`**
+
+- *Means:* Claude Code has made a plan and wants to begin. If it did not write the plan down, the box says so.
+- *Do:* Read the plan. With a no you can say what should be different.
+
+**`Use …?`**\
+**`Use this tool?`**
+
+- *Means:* The agent wants to use a tool, often one of an MCP server. The name and the values stand below.
+- *Do:* Say yes only if you know this tool and what it does. If not, say no and ask the agent.
+
+**`This is a link to …, outside this agent's folder.`**\
+**`This is outside this agent's folder.`**
+
+- *Means:* The file is not in the agent's own folder, so a change to it reaches your computer at once.
+- *Do:* Look at the whole path. Say no if you did not expect it there.
+
+**`It leads through too many links to tell which file it means. They may go round in a circle.`**\
+**`… It has ".." after a link, so it can also mean ….`**
+
+- *Means:* The path goes through links in a way that leaves open which file is meant.
+- *Do:* Say no, and ask the agent for the plain path.
+
+**`A helper agent asks for this.`**
+
+- *Means:* The question does not come from the agent itself, but from a helper that it started.
+- *Do:* Judge it like any other question.
+
+**`… did not say what this would do, so you can only say no.`**
+
+- *Means:* The tool did not say enough to know what a yes would do.
+- *Do:* Type `n` and press Enter. Then ask the agent what it wanted.
+
+**`Yes for this session allows: …`**\
+**`every use of …`**\
+**`edits and new files in this agent's folder, also when a command such as echo writes them`**\
+**`this same command`**\
+**`this address`**\
+**`edits to these files`**\
+**`this access`**\
+**`this tool, with any values`**
+
+- *Means:* What `s` would allow for the rest of this session, without another question.
+- *Do:* Take `s` only when you would say yes to all of that. Otherwise take `y`.
+
+**`(1 of 2)`**\
+**`1-20 of 48`**
+
+- *Means:* There is more than one question, or more of this one than fits on the screen.
+- *Do:* Answer one after the other, and scroll with PgDn.
+
+**`If you say yes, this can change any file. It still has no network, can't reach other programs such as your desktop, and can't read the keys and sign-ins that Border-line knows of, because some of them are in this folder.`**
+
+- *Means:* The folder of the project holds keys or sign-ins, as your home folder does. So Codex keeps these closed after a yes too, and the command stays without a network.
+- *Do:* Say yes if the command may change files. If it needs the network, such as `git push`, run it yourself in another terminal.

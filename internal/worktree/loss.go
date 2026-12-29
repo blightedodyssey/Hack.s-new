@@ -21,6 +21,7 @@ type Loss struct {
 	Files   []string // as in Change, since the last keep
 	Commits int      // that no other branch holds
 	Repos   []string // folders that are git repositories of their own
+	Links   []string // submodules, as in Change
 	Ignored []string // files and folders that git ignores
 	Unread  []string // folders that can't be read
 	Err     error    // set when not all of this could be found out
@@ -32,7 +33,7 @@ type Loss struct {
 
 // Any reports whether something would be lost. Not knowing counts as a yes.
 func (l Loss) Any() bool {
-	return len(l.Files) > 0 || l.Commits > 0 || len(l.Repos) > 0 || len(l.Ignored) > 0 || len(l.Unread) > 0 || l.Err != nil
+	return len(l.Files) > 0 || l.Commits > 0 || len(l.Repos) > 0 || len(l.Links) > 0 || len(l.Ignored) > 0 || len(l.Unread) > 0 || l.Err != nil
 }
 
 // more reports whether anything would be lost that is not in shown.
@@ -68,6 +69,7 @@ func (l Loss) Error() string {
 	}
 	count(len(l.Files), "changed file")
 	count(l.Commits, "commit")
+	count(len(l.Links), "changed submodule")
 	names(l.Repos, " (a git repository of its own)", "more such folder")
 	names(l.Ignored, "", "more ignored file")
 	names(l.Unread, " (can't be read)", "more such folder")
@@ -90,28 +92,31 @@ func (t Tree) Loss() Loss {
 		return Loss{} // the decision fell before its removal began
 	}
 	if t.Root == "" {
-		return Loss{Err: errors.New("Potluck does not know which project it belongs to")}
+		return Loss{Err: errors.New("Border-line does not know which project it belongs to")}
 	}
 	r, err := open(t.Root)
 	if err != nil {
 		return Loss{Err: err}
 	}
 	if t.Base == "" {
-		return Loss{Err: errors.New("an agent made this folder, not Potluck, so there is nothing to compare it with")}
+		return Loss{Err: errors.New("an agent made this folder, not Border-line, so there is nothing to compare it with")}
+	}
+	if t, err = t.counts(r); err != nil {
+		return Loss{Err: err}
 	}
 	l := Loss{each: map[string]bool{}}
 	var deltas []delta
 	c, err := r.copyAt(t.Path)
 	known := err == nil
 	switch {
-	case known && lockedBy(c.gitDir) == unfinished:
+	case known && lockedBy(c.gitDir) == unfinished && !c.hasIndex():
 		// git was stopped while it made this copy, so no agent has seen it.
-	case known && isDir(t.Path):
+	case known && isDir(t.Path) && lockedBy(c.gitDir) != unfinished:
 		var change Change
 		change, l.Err = t.compare(c, t.Base)
-		l.Files, l.Repos, l.Ignored, l.Unread = change.Files, change.Repos, change.Ignored, change.Unread
+		l.Files, l.Repos, l.Links, l.Ignored, l.Unread = change.Files, change.Repos, change.Links, change.Ignored, change.Unread
 		deltas = change.deltas
-	case known: // only its folder is gone
+	case known: // its folder is gone, or Again did not get to its end
 		deltas, l.Err = c.from(t.Root).staged(t.Base)
 		l.Files, l.Repos = named(deltas), c.modules(nil)
 	case isDir(t.Path) || err != ErrUnknown:
@@ -119,6 +124,14 @@ func (t Tree) Loss() Loss {
 	}
 	for _, d := range deltas {
 		l.each[d.new+" "+d.newID+" "+d.path] = true
+	}
+	// The person is told of these. Another file is in the project too, and is
+	// new to them when it leaves that.
+	for _, f := range t.Missing(l.Files) {
+		l.each["only here: "+f] = true
+	}
+	for _, s := range l.Links {
+		l.each["submodule: "+s] = true
 	}
 	for _, p := range slices.Concat(l.Repos, l.Ignored, l.Unread) {
 		t.look(p, l.each)
@@ -294,7 +307,7 @@ func (r repo) wasAt() (string, error) {
 // When there is more now, the error is the *Loss.
 func (t Tree) Remove(shown Loss) error {
 	if !t.made() {
-		return fmt.Errorf("%s with the branch %q is not a copy that Potluck made, so it stays", t.Path, t.Branch)
+		return fmt.Errorf("%s with the branch %q is not a copy that Border-line made, so it stays", t.Path, t.Branch)
 	}
 	if l := t.Loss(); l.more(shown) {
 		return &l
@@ -362,7 +375,7 @@ func (t Tree) forget(r repo, at string) error {
 			return err
 		}
 	}
-	if _, err := r.do("", "update-ref", "-d", t.ref()); err != nil {
+	if err := r.update(refs{t.ref(): "", t.hadRef(): ""}); err != nil {
 		return err
 	}
 	where, err := r.ask("for-each-ref", "--format=%(worktreepath)", "refs/heads/"+t.Branch)
@@ -383,8 +396,8 @@ func (t Tree) aside() string { return t.Path + asideEnd }
 const asideEnd = ".being-deleted"
 
 // setAside takes the name from the copy's folder before its first file goes.
-// Deleting can take a while, and Potluck can be stopped in the middle. What is
-// left then must not count as a copy in which the agent deleted files.
+// Deleting can take a while, and Border-line can be stopped in the middle. What
+// is left then must not count as a copy in which the agent deleted files.
 func (t Tree) setAside() error {
 	if !isDir(t.Path) {
 		return nil
@@ -411,7 +424,7 @@ func (t Tree) deleteAside() error {
 	return err
 }
 
-const rubbishPrefix = ".potluck-deleted-"
+const rubbishPrefix = ".borderline-deleted-"
 
 // Rubbish tries again to delete what stayed of deleted copies of a session, or
 // of all with "*". It returns a sentence about each folder that still can't be

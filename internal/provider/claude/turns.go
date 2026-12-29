@@ -10,7 +10,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
-// work is what Claude is busy with. It is busy while it runs a turn, and
+// work is what Claude Code is busy with. It is busy while it runs a turn, and
 // while a prompt still waits for one. Claude Code also starts turns by
 // itself, such as when a command in the background has ended.
 type work struct {
@@ -19,6 +19,8 @@ type work struct {
 	// the window takes no events while it waits for that.
 	mu      sync.Mutex
 	running bool
+	turns   int      // how many have begun
+	lost    int64    // messages that were lost before this one began
 	prompts []string // ids of the prompts that no turn has answered yet
 }
 
@@ -28,9 +30,9 @@ func (w *work) forget(prompts []string) {
 	w.prompts = slices.DeleteFunc(w.prompts, func(id string) bool { return slices.Contains(prompts, id) })
 }
 
-// change changes what Claude is busy with. The window hears about it when that
-// makes Claude start or stop working, so it gets one end for each beginning.
-// change reports whether end was sent.
+// change changes what Claude Code is busy with. The window hears about it when
+// that makes Claude Code start or stop working, so it gets one end for each
+// beginning. change reports whether end was sent.
 func (s *Session) change(do func(*work), end provider.TurnEnded) bool {
 	s.work.mu.Lock()
 	defer s.work.mu.Unlock()
@@ -41,15 +43,16 @@ func (s *Session) change(do func(*work), end provider.TurnEnded) bool {
 		s.p.Emit(provider.TurnStarted{})
 	}
 	if was && !is {
+		s.halting.Store(false)
 		s.p.Emit(end)
 	}
 	return was && !is
 }
 
-// Send gives Claude a prompt. The prompt has an id, so the result can name it.
-// Claude Code reads the files that a prompt names with @ and adds them, without
-// a question. It only looks for names in the last part, so what others wrote is
-// a part of its own before that.
+// Send gives Claude Code a prompt. The prompt has an id, so the result can name
+// it. Claude Code reads the files that a prompt names with @ and adds them,
+// without a question. It only looks for names in the last part, so what others
+// wrote is a part of its own before that.
 func (s *Session) Send(text, others string) error {
 	var content any = text
 	if others != "" {
@@ -57,6 +60,7 @@ func (s *Session) Send(text, others string) error {
 	}
 	id := NewID()
 	s.tasks.stopping(false)
+	s.halting.Store(false)
 	s.change(func(w *work) { w.prompts = append(w.prompts, id) }, provider.TurnEnded{})
 	err := s.p.Write(map[string]any{"type": "user", "uuid": id, "message": map[string]any{"role": "user", "content": content}})
 	if err != nil {
@@ -66,17 +70,32 @@ func (s *Session) Send(text, others string) error {
 }
 
 // Interrupt stops the turn with all that it started, helpers in the
-// background, and prompts that Claude has not begun with. When Claude works on
-// nothing, it stops what earlier turns have left running, such as a server.
-// It is always sent, because Claude may have started something a moment ago.
+// background, and prompts that Claude Code has not begun with. When Claude Code
+// works on nothing, it stops what earlier turns have left running, such as a
+// server. It is always sent, because Claude Code may have started something a
+// moment ago.
 func (s *Session) Interrupt() error {
 	s.work.mu.Lock()
 	busy := s.work.busy()
+	turn, left := s.work.turns, slices.Clone(s.work.prompts)
+	s.halting.Store(busy)
 	s.work.mu.Unlock()
+	s.mu.Lock()
+	for id, p := range s.pending {
+		p.stopped = true
+		s.pending[id] = p
+	}
+	s.mu.Unlock()
 	for _, id := range s.tasks.stop(busy) {
 		s.endTask(id)
 	}
-	return s.ask(map[string]any{"subtype": "interrupt", "cancel_queued": true}, func(r reply) {
+	return s.interrupt(turn, left, false)
+}
+
+// interrupt asks Claude Code to stop this turn, and to leave out these prompts. When
+// it was asked before, there can be new ones, and those stay.
+func (s *Session) interrupt(turn int, left []string, again bool) error {
+	return s.ask(map[string]any{"subtype": "interrupt", "cancel_queued": !again}, func(r reply) {
 		if r.Error != "" {
 			s.p.Emit(provider.Notice{Text: "Claude Code did not stop: " + r.Error, Bad: true})
 			return
@@ -86,27 +105,35 @@ func (s *Session) Interrupt() error {
 		}
 		_ = json.Unmarshal(r.Response, &v)
 		// No result will come for these. A turn that runs still sends one.
-		var left []string
-		s.change(func(w *work) {
-			w.forget(v.Cancelled)
-			left = slices.Clone(w.prompts)
-		}, provider.TurnEnded{Interrupted: true})
-		// A result could have left out one of the others. Without this, the tile
-		// would work on it for ever.
+		s.change(func(w *work) { w.forget(v.Cancelled) }, provider.TurnEnded{Interrupted: true})
+		// A result could have left out one of the others, or got lost itself.
+		// Without this, the tile would work on it for ever. But when something got
+		// lost, Claude Code can also just need longer. So it is asked once more.
 		s.later(func() {
-			s.change(func(w *work) { w.forget(left) }, provider.TurnEnded{Interrupted: true})
+			runs := false
+			s.change(func(w *work) {
+				w.forget(left)
+				runs = w.running && w.turns == turn && s.p.Lost() != w.lost
+				w.running = w.running && !(runs && again)
+			}, provider.TurnEnded{Interrupted: true})
+			switch {
+			case runs && !again:
+				_ = s.interrupt(turn, left, true)
+			case runs:
+				s.p.Emit(provider.Notice{Text: "Claude Code did not say that it stopped, and a part of what it said got lost. It may still work on something.", Bad: true})
+			}
 		})
 	})
 }
 
 func (s *Session) began() {
 	s.tasks.turn()
-	s.change(func(w *work) { w.running = true }, provider.TurnEnded{})
+	s.change(func(w *work) { w.running, w.turns, w.lost = true, w.turns+1, s.p.Lost() }, provider.TurnEnded{})
 }
 
 // result ends a turn. It names the prompts that the turn answered. A turn that
-// Claude started by itself can answer one too, when the prompt arrived in the
-// middle of it. If it did not, Claude goes on with the prompt next.
+// Claude Code started by itself can answer one too, when the prompt arrived in
+// the middle of it. If it did not, Claude Code goes on with the prompt next.
 func (s *Session) result(raw json.RawMessage) {
 	var r struct {
 		Subtype string   `json:"subtype"`

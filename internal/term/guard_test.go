@@ -17,7 +17,7 @@ import (
 	"testing"
 )
 
-// The hard rule is that Potluck never types into a tool. These are all the
+// The hard rule is that Border-line never types into a tool. These are all the
 // places that can send something to one, with how often each does. Somebody
 // looked at each: only what the person pressed, pasted or did with the mouse
 // goes in, and the reports every terminal gives.
@@ -26,19 +26,19 @@ import (
 // but the person's own input get there? If not, change this list.
 //
 // This finds mistakes, not somebody who hides a call on purpose. The tests
-// that compare what really arrives, here and in cmd/potluck, are the other
+// that compare what really arrives, here and in cmd/borderline, are the other
 // half.
 var reviewed = map[string]int{
 	// The person's input, on its way through the window to the tile.
 	"ui.App.key: term.Tile.Key":     2,
 	"ui.App.paste: term.Tile.Paste": 1,
-	"ui.App.mouse: term.Tile.Mouse": 2,
+	"ui.App.mouse: term.Tile.Mouse": 3, // pressed, moved, let go
 	"ui.App.mouse: term.Tile.Wheel": 1,
 	// Only to look up the name of a key.
 	"ui.keyName: makes tea.Key":           1,
 	"ui.keyName: changes tea.KeyPressMsg": 1,
 	// Which tile has the focus, for tools that asked for it.
-	"ui.App.startCLI: term.Tile.Focus": 1,
+	"ui.App.runCLI: term.Tile.Focus":   1,
 	"ui.App.setAll: term.Tile.Focus":   1,
 	"ui.App.setFocus: term.Tile.Focus": 2,
 
@@ -165,12 +165,12 @@ func typeName(t types.Type) string {
 	return n.Obj().Pkg().Name() + "." + n.Obj().Name()
 }
 
-// program reads everything Potluck itself is made of, with its types. name is
-// the function, or "package.var" for what stands outside of one.
+// program reads everything Border-line itself is made of, with its types. name
+// is the function, or "package.var" for what stands outside of one.
 func program(t *testing.T, each func(fset *token.FileSet, info *types.Info, d ast.Decl, name string)) {
 	t.Helper()
 	list := exec.Command("go", "list", "-buildvcs=false", "-deps", "-export", "-f",
-		`{{.ImportPath}}|{{.Export}}|{{with .Module}}{{.Main}}{{end}}|{{.Dir}}|{{join .GoFiles ","}}`, "./cmd/potluck")
+		`{{.ImportPath}}|{{.Export}}|{{with .Module}}{{.Main}}{{end}}|{{.Dir}}|{{join .GoFiles ","}}`, "./cmd/borderline")
 	list.Dir = filepath.Join("..", "..")
 	list.Stderr = os.Stderr
 	out, err := list.Output()

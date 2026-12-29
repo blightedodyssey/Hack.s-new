@@ -1,10 +1,12 @@
 package agents
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -17,19 +19,19 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/theme"
 )
 
-// These tests ask the real tools whether they still take what Potluck gives
+// These tests ask the real tools whether they still take what Border-line gives
 // them. They need no account and send no prompt. Run them after an update:
 //
-//	POTLUCK_REAL_TOOLS=path go test -count=1 ./internal/agents
+//	BORDERLINE_REAL_TOOLS=path go test -count=1 ./internal/agents
 //
 // The path is a folder with the real tools, or "PATH" to use the installed
 // ones. Without -count=1, Go repeats an old result, because it does not notice
 // that a tool has changed.
 func realTool(t *testing.T, name string) (path string) {
 	t.Helper()
-	dir := os.Getenv("POTLUCK_REAL_TOOLS")
+	dir := os.Getenv("BORDERLINE_REAL_TOOLS")
 	if dir == "" {
-		t.Skip("set POTLUCK_REAL_TOOLS to test against the real tools")
+		t.Skip("set BORDERLINE_REAL_TOOLS to test against the real tools")
 	}
 	path = filepath.Join(dir, name)
 	if dir == "PATH" {
@@ -83,7 +85,7 @@ func TestRealToolsTakeOurOptions(t *testing.T) {
 	}
 	for _, a := range All {
 		if a.Start == nil {
-			continue // Potluck must not run this one by itself, not even here
+			continue // Border-line must not run this one by itself, not even here
 		}
 		t.Run(a.Key, func(t *testing.T) {
 			run := real(t, a.Command)
@@ -103,7 +105,7 @@ func TestRealToolsTakeOurOptions(t *testing.T) {
 				check(args)
 			}
 			check(a.Has("files"))
-			// Potluck takes a failure for "there is none".
+			// Border-line takes a failure for "there is none".
 			if out, err := run(a.Has("files")...); err == nil {
 				t.Errorf("%s says it has a server that is not there: %s", a.Command, out)
 			}
@@ -123,6 +125,71 @@ func TestRealToolsTakeOurOptions(t *testing.T) {
 			t.Errorf("%v\n%.400s", err, out)
 		}
 	})
+}
+
+// Claude Code learns new ways to a cloud account, and nobody tells Border-line. So
+// this takes the names of all such switches from the program itself, and sets
+// each one that Border-line lets through. None may change where the answers come
+// from. The switches are all it finds: a new kind of key has another name.
+func TestRealCloudAccounts(t *testing.T) {
+	path, err := exec.LookPath(realTool(t, "claude"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const start = "CLAUDE_CODE_USE_"
+	names := map[string]bool{}
+	for _, found := range regexp.MustCompile(start+`[A-Z0-9_]+`).FindAll(program, -1) {
+		// Some stand there without a space between them.
+		for _, name := range strings.Split(string(found), "CLAUDE_") {
+			if name = "CLAUDE_" + name; len(name) > len(start) && strings.HasPrefix(name, start) {
+				names[name] = true
+			}
+		}
+	}
+	home, clean := newHome(t)
+	from := func(more ...string) string {
+		cmd := exec.Command(path, "auth", "status")
+		cmd.Dir, cmd.Env = home, append(slices.Clip(clean), more...)
+		out, _ := cmd.Output() // it fails when signed out, and says the same
+		var v struct{ APIProvider string }
+		if err := json.Unmarshal(out, &v); err != nil || v.APIProvider == "" {
+			t.Fatalf("with %q it does not say where the answers come from: %.400s", more, out)
+		}
+		return v.APIProvider
+	}
+	// Make sure this test can fail at all.
+	const known = "CLAUDE_CODE_USE_BEDROCK"
+	plan := from()
+	if !names[known] || from(known+"=1") == plan {
+		t.Fatalf("%s is not in %s or changes nothing, so this test proves nothing", known, path)
+	}
+	for name := range names {
+		t.Setenv(name, "1")
+	}
+	a, _ := Find("claude")
+	for _, name := range a.APIKeys {
+		if strings.HasPrefix(name, start) && !names[name] {
+			t.Errorf("%s is not in the program, so this may not find new ones either", name)
+		}
+	}
+	env, _ := Env(false)
+	asked := 0
+	for name := range names {
+		if !slices.Contains(env, name+"=1") {
+			continue
+		}
+		asked++
+		if got := from(name + "=1"); got != plan {
+			t.Errorf("%s gets through, and the answers come from %s", name, got)
+		}
+	}
+	if asked == 0 {
+		t.Error("it was asked about no variable at all")
+	}
 }
 
 // The built-in view of Codex. Signed out it only gets as far as saying so.
@@ -151,7 +218,7 @@ func TestRealCodexStarts(t *testing.T) {
 	}
 }
 
-// When a conversation is gone, Potluck starts a new one. It knows this only
+// When a conversation is gone, Border-line starts a new one. It knows this only
 // from the words of the tool.
 func TestRealToolsSayAConversationIsGone(t *testing.T) {
 	const nobody = "3f1c1a52-5c1e-4a53-9a43-5e0f4a3a0c11"

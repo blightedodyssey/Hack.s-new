@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -149,7 +150,7 @@ func TestWorkIsEverythingSinceTheStart(t *testing.T) {
 	t.Parallel()
 	root := project(t)
 	put(t, root, "mine.txt", "not committed\n")
-	from, to := create(t, root, "claude"), create(t, root, "chatgpt")
+	from, to := create(t, root, "claude"), create(t, root, "codex")
 	for _, n := range []string{"first", "second", "third"} {
 		put(t, from.Path, n+".txt", n+"\n")
 		if n != "third" {
@@ -160,7 +161,7 @@ func TestWorkIsEverythingSinceTheStart(t *testing.T) {
 	if err != nil || list(c.Files) != "A first.txt|A second.txt|A third.txt" {
 		t.Fatalf("%v %v", c.Files, err)
 	}
-	if err := Put(to.Path, c); err != nil {
+	if err := Put(to.Path, c.Change); err != nil {
 		t.Fatal(err)
 	}
 	if got := changes(t, to); list(got.Files) != list(c.Files) || !bytes.Equal(got.Patch, c.Patch) {
@@ -420,7 +421,7 @@ func TestEditWithTheOldTime(t *testing.T) {
 	}
 }
 
-// Potluck can be started from a git hook or a shell with settings for git.
+// Border-line can be started from a git hook or a shell with settings for git.
 func TestVariablesDoNotMatter(t *testing.T) {
 	root := project(t, ".gitattributes", "a.txt filter=x\n")
 	mark := filepath.Join(t.TempDir(), "ran")
@@ -457,10 +458,10 @@ func TestVariablesDoNotMatter(t *testing.T) {
 	}
 }
 
-// Ctrl+C in the terminal goes to every program in Potluck's group, and git must
-// finish what it is doing. A program that git starts could also ask something on
-// the terminal, in the middle of the window. In a session of its own, git has
-// no terminal.
+// Ctrl+C in the terminal goes to every program in Border-line's group, and git
+// must finish what it is doing. A program that git starts could also ask
+// something on the terminal, in the middle of the window. In a session of its
+// own, git has no terminal.
 func TestGitHasItsOwnSession(t *testing.T) {
 	t.Parallel()
 	root := project(t)
@@ -473,7 +474,7 @@ func TestGitHasItsOwnSession(t *testing.T) {
 	}
 	group, session, _ := strings.Cut(strings.TrimSpace(get(t, "/", mark)), " ")
 	if group == "" || group != session || group == strconv.Itoa(syscall.Getpgrp()) {
-		t.Errorf("git runs in the group %q of the session %q, and Potluck in the group %d", group, session, syscall.Getpgrp())
+		t.Errorf("git runs in the group %q of the session %q, and Border-line in the group %d", group, session, syscall.Getpgrp())
 	}
 }
 
@@ -646,6 +647,43 @@ func TestRepositoriesInTheCopy(t *testing.T) {
 		if r() {
 			t.Errorf("a program that repository %d names was started", i)
 		}
+	}
+}
+
+// What an agent does to a submodule itself does not get into the project. So it is named
+// for as long as the project has it otherwise.
+func TestSubmodulesThatChange(t *testing.T) {
+	t.Parallel()
+	lib := project(t)
+	root := project(t)
+	for _, name := range []string{"gone", "moved", "deleted", "other", "same"} {
+		run(t, root, "submodule", "add", "-q", lib, name)
+	}
+	commitAll(t, root)
+	tr := create(t, root, "claude")
+	if c := changes(t, tr); len(c.Links) > 0 {
+		t.Fatalf("a new copy: %v", c.Links)
+	}
+	run(t, tr.Path, "rm", "-q", "gone")
+	run(t, tr.Path, "mv", "moved", "to")
+	if err := os.Remove(filepath.Join(tr.Path, "deleted")); err != nil {
+		t.Fatal(err)
+	}
+	run(t, tr.Path, "update-index", "--cacheinfo", "160000,"+strings.Repeat("1", 40)+",other")
+	c := changes(t, tr)
+	if list(c.Links) != "A to|D deleted|D gone|D moved|M other" || list(c.Files) != "M .gitmodules" || len(c.Repos) > 0 {
+		t.Errorf("%v, files %v, repositories %v", c.Links, c.Files, c.Repos)
+	}
+	run(t, tr.Path, "commit", "-qam", "submodules")
+	tr = keep(t, tr)
+	if c := changes(t, tr); list(c.Links) != "A to|D deleted|D gone|D moved|M other" || !c.Empty() {
+		t.Errorf("after the keep: %v, files %v", c.Links, c.Files)
+	}
+	run(t, root, "checkout", "-q", "--", ".gitmodules")
+	run(t, root, "rm", "-q", "gone")
+	run(t, root, "mv", "moved", "to")
+	if c := changes(t, tr); list(c.Links) != "D deleted|M other" {
+		t.Errorf("the person did it too: %v", c.Links)
 	}
 }
 
@@ -853,7 +891,7 @@ func TestWaitingIsWhatAKeepBrings(t *testing.T) {
 				case "touch":
 					_ = os.Chtimes(file, time.Now(), time.Now().Add(-time.Hour))
 				case "keep":
-					k, err := tr.Keep(changes(t, tr))
+					k, err := tr.Keep(changes(t, tr), all)
 					if err != nil {
 						what += " (refused)"
 					} else if k.After != nil {
@@ -861,7 +899,7 @@ func TestWaitingIsWhatAKeepBrings(t *testing.T) {
 					}
 					tr = k.Tree
 				case "undo":
-					u, err := last(t, tr).Undo()
+					u, err := last(t, tr).Undo(all)
 					if err != nil {
 						what += " (refused)"
 					}
@@ -885,6 +923,7 @@ func TestMissing(t *testing.T) {
 	put(t, root, "tool.sh", "run\n")
 	put(t, root, "old.txt", "old\n")
 	put(t, root, "gone.txt", "gone\n")
+	put(t, root, "moved/x", "x\n")
 	commitAll(t, root)
 	tr := create(t, root, "claude")
 	for _, dir := range []string{root, tr.Path} {
@@ -893,12 +932,14 @@ func TestMissing(t *testing.T) {
 		_ = os.Symlink("to "+filepath.Base(dir), filepath.Join(dir, "link"))
 		_ = os.Symlink("a.txt", filepath.Join(dir, "same link"))
 		_ = os.Remove(filepath.Join(dir, "gone.txt"))
+		_ = os.RemoveAll(filepath.Join(dir, "moved"))
 	}
+	put(t, root, "moved", "a file\n")
 	_ = os.Remove(filepath.Join(tr.Path, "old.txt"))
 	_ = os.Chmod(filepath.Join(tr.Path, "tool.sh"), 0o755)
 	put(t, tr.Path, "new.txt", "new\n")
 	all := changes(t, tr).Files
-	if list(all) != "M a.txt|A dir/there too.txt|D gone.txt|A link|A new.txt|D old.txt|A same link|M tool.sh" {
+	if list(all) != "M a.txt|A dir/there too.txt|D gone.txt|A link|D moved/x|A new.txt|D old.txt|A same link|M tool.sh" {
 		t.Errorf("%v", all)
 	}
 	if got := list(tr.Missing(all)); got != "M a.txt|A link|A new.txt|D old.txt|M tool.sh" {
@@ -916,5 +957,67 @@ func TestKeptAndChangedInTheProject(t *testing.T) {
 	put(t, root, "a.txt", "kept\nand more\n")
 	if c := changes(t, tr); len(c.Files) != 0 {
 		t.Errorf("%v", c.Files)
+	}
+}
+
+// What the project says about its files must not hide what is in them.
+func TestPatchShowsWhatAttributesHide(t *testing.T) {
+	t.Parallel()
+	root := project(t, "x", "1\n", ".gitattributes", "x -diff\n")
+	a := create(t, root, "a")
+	put(t, a.Path, "x", "2\n")
+	put(t, a.Path, "y", "3\n")
+	put(t, a.Path, ".gitattributes", "* -diff\n")
+	c := changes(t, a)
+	for _, l := range []string{"-1\n+2\n", "+3\n", "+* -diff\n"} {
+		if !strings.Contains(string(c.Patch), l) {
+			t.Errorf("%q is not in %s", l, c.Patch)
+		}
+	}
+	if o, err := c.Shown([]string{"x"}, false); err != nil || !strings.Contains(string(o), "+2") || strings.Contains(string(o), "+3") {
+		t.Errorf("only x is %v, %s", err, o)
+	}
+}
+
+// Shown has all of the files that it is asked for, whatever else is in the change.
+func TestShown(t *testing.T) {
+	t.Parallel()
+	root := project(t, "file", "was a file\n", "folder/x", "was in a folder\n", "gone", "was there\n")
+	a := create(t, root, "a")
+	for _, name := range []string{"file", "folder", "gone"} {
+		if err := os.RemoveAll(filepath.Join(a.Path, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(t, a.Path, "file/x", "is in a folder\n")
+	put(t, a.Path, "folder", "is a file\n")
+	put(t, a.Path, "odd", "some text\n\x00\n")
+	c := changes(t, a)
+	for _, x := range []struct {
+		paths []string
+		text  bool
+		want  []string
+	}{
+		{[]string{"file/x"}, false, []string{"+is in a folder"}},
+		{[]string{"file"}, false, []string{"-was a file"}},
+		{[]string{"file", "file/x"}, false, []string{"-was a file", "+is in a folder"}},
+		{[]string{"folder"}, false, []string{"+is a file"}},
+		{[]string{"folder/x"}, false, []string{"-was in a folder"}},
+		{[]string{"gone"}, false, []string{"-was there"}},
+		{[]string{"odd"}, false, []string{"Binary files "}},
+		{[]string{"odd"}, true, []string{"+some text", "+\x00"}},
+		{[]string{"other"}, true, nil},
+		{nil, true, nil},
+	} {
+		o, err := c.Shown(x.paths, x.text)
+		var got []string
+		for l := range strings.Lines(string(o)) {
+			if l = strings.TrimSuffix(l, "\n"); strings.HasPrefix(l, "Binary") || len(l) > 1 && strings.ContainsAny(l[:1], "+-") && !strings.HasPrefix(l, "+++") && !strings.HasPrefix(l, "---") {
+				got = append(got, l)
+			}
+		}
+		if err != nil || !slices.EqualFunc(got, x.want, strings.HasPrefix) {
+			t.Errorf("%q, %v: %q %v, want %q", x.paths, x.text, got, err, x.want)
+		}
 	}
 }

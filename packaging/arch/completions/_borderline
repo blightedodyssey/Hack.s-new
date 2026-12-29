@@ -1,0 +1,116 @@
+#compdef borderline
+# zsh completion for borderline
+
+_borderline_sessions() {
+  local line
+  local -a found
+  while IFS= read -r line; do
+    [[ $line =~ '^([0-9]{8}-[0-9]{6}-[a-z2-7]{4})  (.*)$' ]] || continue
+    found+=("$match[1]:${match[2]//:/\\:}")
+  done < <(command borderline sessions 2>/dev/null)
+  _describe -V 'session' found
+}
+
+# The names that "borderline skills" or "borderline mcp" lists.
+_borderline_names() {
+  local line
+  local -a found
+  while IFS= read -r line; do
+    [[ $line =~ '^([a-z0-9-]+)  \(' ]] && found+=("$match[1]")
+  done < <(command borderline $1 2>/dev/null)
+  _describe "$2" found
+}
+
+_borderline_skills() {
+  local -a does=(
+    'list:list the skills all agents share'
+    'starter:add those that come with Border-line'
+    'add:share a skill'
+    'remove:take one out again'
+  )
+  case $CURRENT:$words[2] in
+    2:*) _describe 'command' does ;;
+    3:add) _files -/ ;;
+    3:remove) _borderline_names skills skill ;;
+  esac
+}
+
+_borderline_mcp() {
+  local -a does=(
+    'list:list the MCP servers all agents share'
+    'add:share one in this project'
+    'on:turn one on in this project'
+    'off:turn one off in this project'
+    'remove:take one out again'
+    'login:sign in, for one with an address'
+    "update:be asked again about Antigravity's settings"
+  )
+  if ((CURRENT == 2)); then
+    _describe 'command' does
+    return
+  fi
+  # What follows -- is another program's.
+  local -i end=${words[(i)--]}
+  if [[ $words[2] == add ]] && ((end < CURRENT)); then
+    shift $end words
+    ((CURRENT -= end))
+    _normal
+    return
+  fi
+  case $words[2] in
+    add)
+      _arguments \
+        '--everywhere[in all projects, not only this one]' \
+        '*--pass[give the server the value of a variable]:variable:_parameters -g "*export*"' \
+        '--bearer[the variable that holds the key for an address]:variable:_parameters -g "*export*"' \
+        '*--env[a setting that is not secret]:NAME=value:' \
+        '1:' \
+        '2:name:' \
+        '3:address:'
+      ;;
+    on | off)
+      _arguments \
+        '--everywhere[in all projects, not only this one]' \
+        '1:' \
+        '2:server: _borderline_names mcp server'
+      ;;
+    remove | login) ((CURRENT == 3)) && _borderline_names mcp server ;;
+  esac
+}
+
+_borderline() {
+  local -a does=(
+    'claude:open Claude Code alone, directly in the folder'
+    'codex:open Codex alone, directly in the folder'
+    'antigravity:open Antigravity alone, directly in the folder'
+    'resume:open the last session of this folder again, or another one'
+    'sessions:list saved sessions'
+    "login:sign in with the agent's own tool"
+    "logout:sign out with the agent's own tool"
+    'status:show what is installed, signed in and set up'
+    'skills:the skills all agents share'
+    'mcp:the MCP servers all agents share'
+    'clean:remove copies of projects that are left over'
+    'setup:get ready step by step'
+    'version:show the version'
+    'help:show the commands'
+  )
+  if ((CURRENT == 2)); then
+    _describe 'command' does
+    _files -/
+    return
+  fi
+  shift words
+  ((CURRENT--))
+  case $words[1]:$CURRENT in
+    (claude|codex|antigravity|agy):2) _files -/ ;;
+    resume:2) _borderline_sessions ;;
+    resume:3) _files -/ ;;
+    (login|logout):2) _values 'agent' claude codex ;;
+    setup:2) _values 'option' '--undo[take the menu entry and the shortcut out again]' ;;
+    skills:*) _borderline_skills ;;
+    mcp:*) _borderline_mcp ;;
+  esac
+}
+
+_borderline "$@"

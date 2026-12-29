@@ -15,7 +15,7 @@ func TestExplained(t *testing.T) {
 	b := window(t, 200, 80, 3)
 	b.help()
 	texts := map[string]string{"the help": b.screen()}
-	for _, name := range []string{"README.md", "docs/settings.md"} {
+	for _, name := range []string{"docs/README.md", "docs/settings.md"} {
 		doc, err := os.ReadFile("../../" + name)
 		if err != nil {
 			t.Fatal(err)
@@ -27,6 +27,25 @@ func TestExplained(t *testing.T) {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s says nothing about %q", name, want)
 			}
+		}
+	}
+}
+
+// Only Claude Code's auto mode asks a reviewer about everything. Codex's edits
+// files and runs commands without one, so nothing may promise that for all.
+func TestNobodyIsPromisedAReviewer(t *testing.T) {
+	for _, x := range actions {
+		if x.name == "mode" && (!strings.Contains(x.about, "auto") || strings.Contains(x.about, "reviewer")) {
+			t.Errorf("the help says about %s: %s", x.key, x.about)
+		}
+	}
+	doc, err := os.ReadFile("../../docs/settings.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range strings.Split(string(doc), "\n") {
+		if strings.HasPrefix(l, "| `mode` |") && (!strings.Contains(l, "auto") || strings.Contains(l, "reviewer")) {
+			t.Errorf("docs/settings.md says: %s", l)
 		}
 	}
 }

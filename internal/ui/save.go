@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"cmp"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +15,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/session"
+	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
@@ -110,35 +113,26 @@ func (a *App) snapshot() *session.Session {
 	x := *a.sess
 	x.Tiles = nil
 	title := ""
-	for _, p := range a.panes {
+	for i, p := range a.everyone() {
 		_ = a.keepID(p)
-		t := session.Tile{Provider: p.Key, View: "built-in", ID: p.id, Model: p.want, Used: p.used}
-		if p.cli {
-			t.View = "cli"
-		}
-		if p.newID && !p.used {
-			t.ID = ""
-		}
-		if at := p.tree; at != nil || p.old != nil {
-			if at == nil {
-				at = p.old
-			}
-			tr := *at
-			t.Tree = &tr
-		}
-		for _, e := range p.log {
-			t.Log = append(t.Log, e.Entry)
+		t := p.saved()
+		t.Aside = i >= len(a.panes)
+		for _, e := range t.Log {
 			if title == "" && e.Kind == "you" {
 				title, _, _ = strings.Cut(e.Text, "\n")
 			}
 		}
-		t.Waiting = append(t.Waiting, p.unsent...)
+		lost := []*gift{p.gift}
 		for _, m := range p.queue {
-			t.Waiting = append(t.Waiting, m.text)
+			lost = append(lost, m.gift)
+		}
+		if s := noLonger(lost...); s != "" { // the next window has only the text
+			t.Log = append(t.Log, session.Entry{Kind: "notice", Text: s, At: time.Now()})
 		}
 		x.Tiles = append(x.Tiles, t)
 	}
 	x.Tiles = append(x.Tiles, a.others...)
+	x.Closed, x.Left = maps.Clone(a.closed), maps.Clone(a.left)
 	x.Draft = ""
 	if !a.edit.secret {
 		x.Draft = a.edit.String()
@@ -150,13 +144,44 @@ func (a *App) snapshot() *session.Session {
 	return &x
 }
 
+// saved is the tile as the session has it.
+func (p *pane) saved() session.Tile {
+	t := session.Tile{Provider: p.Key, View: "built-in", ID: p.id, Model: p.want, Used: p.used}
+	if p.number > 1 {
+		t.Number = p.number
+	}
+	if p.cli {
+		t.View = "cli"
+	}
+	if p.newID && !p.used {
+		t.ID = ""
+	}
+	if at := cmp.Or(p.tree, p.old); at != nil {
+		tr := *at
+		t.Tree = &tr
+	} else {
+		t.Direct = p.direct
+	}
+	for _, e := range p.log {
+		t.Log = append(t.Log, e.Entry)
+	}
+	t.Waiting = append(t.Waiting, p.unsent...)
+	for _, m := range p.queue {
+		t.Waiting = append(t.Waiting, m.text)
+	}
+	return t
+}
+
 // Close ends every agent, saves the session and removes copies that hold
 // nothing. It returns what the person should know, and must be called after
 // the window has closed, however that happened.
 func (a *App) Close() []string {
 	defer func() { a.held.Release() }()
+	a.refuse() // the messages that wait for the answer go back to the person
+	a.hush()
 	// First of all, in case the rest is interrupted.
 	a.save()
+	a.bar.close()
 	for _, p := range a.panes {
 		a.stop(p)
 	}
@@ -174,8 +199,9 @@ func (a *App) Close() []string {
 	procs.EndSession(x.ID)
 
 	var wg sync.WaitGroup
-	left := make([]string, len(a.panes))
-	for i, p := range a.panes {
+	all := a.everyone()
+	left := make([]string, len(all))
+	for i, p := range all {
 		if p.tree == nil && p.old != nil && p.old.Left() {
 			p.tree = p.old // it was not used, but may hold work
 		}
@@ -219,6 +245,15 @@ func (a *App) Abandon() {
 	}
 }
 
+// agreedLate is agree while the window closes.
+func (a *App) agreedLate(dir string, list []toolfiles.File) []string {
+	if len(list) == 0 {
+		return nil
+	}
+	a.takeIn(dir, list, nil)
+	return a.settle(a.remember(session.RememberMore)())
+}
+
 // settle takes in the result of an errand after the window has closed. It
 // returns what the person asked for and did not get, in lines.
 func (a *App) settle(m tea.Msg) []string {
@@ -242,6 +277,7 @@ func (a *App) settle(m tea.Msg) []string {
 		}
 		m.p.tree = &m.kept.Tree
 		m.p.say(a.kept(m))
+		return a.agreedLate(a.dir, m.agreed)
 	case undoneMsg:
 		set(m.spots, m.done.Trees, false)
 		if m.err != nil {
@@ -251,6 +287,20 @@ func (a *App) settle(m tea.Msg) []string {
 		m.p.say(m.said())
 	case freshMsg:
 		m.p.tree = &m.at.tree
+	case closedMsg:
+		m.p.moving = false
+		if m.err == nil {
+			a.forget(m.p)
+		} else if !m.quiet {
+			return []string{m.said()}
+		}
+	case placedMsg:
+		m.p.moving = false
+		return a.settle(m.then)
+	case agreedMsg:
+		return append(a.agreedLate(m.dir, m.list), a.settle(m.then)...)
+	case changedMsg:
+		a.takeBack(notGivenMsg{p: m.p, now: m.now, m: m.m})
 	case notGivenMsg:
 		a.onNotGiven(m)
 		if m.err != nil {

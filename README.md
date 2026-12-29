@@ -1,117 +1,26 @@
-# Potluck
+<h1 align="center">Border-line</h1>
 
-> **Unfinished, and not safe for real work yet.** The first audit, on 27 December 2026, found serious faults: work could get lost, and an agent could do more than you had said yes to. The fixes are being added piece by piece. This note stays until a second audit has passed. Until then, only try it on a project you could lose.
+<p align="center">
+  <b>Claude Code, Codex and Antigravity, side by side in one terminal.</b><br>
+  One writes it, another checks it, and you keep what you like.
+</p>
 
-One terminal window for three coding agents: Claude, ChatGPT and Antigravity. Made for Omarchy on Linux.
+<p align="center">
+  <img src="docs/border-line.png" width="880" alt="Three agents in one window. Claude Code has changed a game, Codex has got that work and tests it, and Antigravity draws a title.">
+  <br><sub>The real window, with stand-ins for the agents.</sub>
+</p>
 
-The command is `potluck`.
-
-- **Three tiles, all visible.** Side by side in a wide window, stacked in a narrow one, one at a time in a small one.
-- **Two kinds of view.** The built-in view is drawn by Potluck. The other is the tool's own CLI, running for real inside the tile. One key switches Claude or ChatGPT between them without losing the conversation.
-- **A copy of the project for each agent** (a git worktree), so they can't overwrite each other. You choose what goes into your folder.
-- **Send one message to all, hand work over, resume later.**
-- **One set of skills for all three, and one list of MCP servers**, each on only in the projects that need it. [docs/sharing.md](docs/sharing.md) says how, and what each costs.
-- **You can look away.** A notification says when an agent is done or needs you.
-- **You approve.** Agents ask before they change files or run commands, unless you turn on auto for one of them. An answer is typed and sent with Enter, and a yes only counts when you have had all of the command or change on your screen.
-
-## What it never does
-
-- It never types into a tool's own CLI. Only your keys and pastes get there. Antigravity only ever runs that way. It is the careful choice: people have reported suspended accounts after driving it from other programs.
-- It never reads, copies or stores a sign-in token. Signing in happens in each official tool.
-- It has no switch to approve everything, no account switching, no telemetry and no background service.
-
-## Needs
-
-- Linux, and a terminal with 24-bit color. Omarchy's Alacritty is what it is made for.
-- `git` 2.40 or newer, for the copies.
-- The official tools you want to use: Claude Code (`claude`), Codex (`codex`), Antigravity CLI (`agy`). A missing one only shows how to install it.
-- Go 1.27, to build it.
-
-## Install
-
-If you already have another program called `potluck`, with files at `~/.local/bin/potluck`, `~/.config/potluck` or `~/.local/share/potluck`, don't install this one next to it. They would get in each other's way.
+Made for Omarchy on Linux, where it wears your theme. You need Go 1.27 and the tools you want to use.
 
 ```
-go build -o ~/.local/bin/potluck ./cmd/potluck
-potluck setup
+git clone https://github.com/blightedodyssey/Hack.s-new ~/.agentop/borderline
+cd ~/.agentop/borderline
+go build -o ~/.local/bin/borderline ./cmd/borderline
+borderline setup
 ```
 
-`setup` first shows what is there and what is missing. Then it asks, one question after the other: to sign in to Claude and ChatGPT, to add a menu entry and a shortcut to Omarchy, and to make a settings file. It shows each edit of your Omarchy files before it makes it, and keeps a backup. What is there already it skips, so you can run it again at any time. `potluck setup --undo` takes the menu entry and the shortcut out again.
+**It is early, and not safe for real work yet.** Try it on a project you could lose.
 
-If something does not work, `potluck status` shows the same check, with what to do about it. It names none of your projects, so you can show it to someone who helps you.
+[Handbook](docs/handbook/README.md) · [Everything else](docs/README.md) · [Apache 2.0](LICENSE)
 
-## Use
-
-| Command | What it does |
-|---|---|
-| `potluck` | Open the tiles in this folder. In a git project each agent gets its own copy |
-| `potluck claude` | Open one agent. It works **directly in the folder**, without a copy |
-| `potluck resume` | Open the last session of this folder again, also with what you had written and not sent |
-| `potluck resume ID FOLDER` | The same after you moved the project or renamed your home folder |
-| `potluck sessions` | List saved sessions, and which are open |
-| `potluck status` | See what is installed, signed in and set up, and what to do about the rest |
-| `potluck login`, `logout` | Sign in and out with the official tools |
-| `potluck skills` | List the skills all agents share. `skills starter` adds three to begin with, `skills add FOLDER` and `skills remove NAME` do the rest |
-| `potluck mcp` | List the MCP servers all agents share, and where they are on. `mcp add NAME` shares one in this project, and `mcp on`, `off`, `remove` and `login` do the rest |
-| `potluck clean` | Remove copies that are left over, and what is left when changing files in a folder was cut off. End programs that were left behind when Potluck was killed. Asks before it deletes work or something it can't check, and leaves open windows alone |
-
-Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.md](docs/settings.md).
-
-## Good to know
-
-**The copies**
-
-- A copy starts with your files as they are, including edits you have not committed. Files that git ignores, such as `.env` and installed packages, are not in it. A folder that can't be read isn't either, and Potluck says so.
-- `Ctrl+]` `k` puts an agent's changes into your folder as edits that are not committed. If something doesn't fit, nothing is written.
-- `Ctrl+]` `x` takes an agent's last changes back out, also while it works. Pressed again, it goes one step further back. What you changed since then stays, and if something doesn't fit, nothing is written. It works for as long as that copy is there: until the agent gets a fresh one, or you quit and the copy holds nothing new.
-- If two agents made the same change and you take it back for one, it counts as new for the other again too.
-- New files that git ignores stay in the copy. Potluck names them, and does not delete such a copy without a yes. Folders that tools make again, such as `node_modules`, `build`, `out`, `dist`, `target`, `.cache` and `.venv`, don't count, unless the project has files of its own in them. A `.gitkeep` or `.gitignore` is no such file.
-- Git filters are off in the copies, except git-lfs. So an agent sees such files as git stores them: with git-crypt they are encrypted. In your folder everything is as usual.
-- When Potluck uses git, git has no terminal on which it could ask you for a password or a passphrase. If git-lfs has to fetch files over ssh, add your key to the ssh agent first.
-- Some projects have a git filter that leaves a part of a file out, such as the results in a notebook. Potluck doesn't replace a file of yours that holds more than git sees.
-- Submodules and other git repositories inside your project are empty in the copies. What an agent puts there is named, but stays in the copy too.
-- After you kept one agent's work, the others don't have it. `Ctrl+]` `u` gives an agent a fresh copy.
-- When you quit, a copy that holds nothing new is removed. One with work stays, and Potluck says where. If an agent ran a container, it can have left files of another user in its copy, which Potluck can't delete. Potluck says where they are, and you don't need them.
-- Commits that an agent made in its copy are work too, also when it went to another branch or threw them away with `git reset`. Not noticed are commits that it replaced itself, by amending or with a rebase, and commits that it left more than a month ago, because git forgets those. Once you have put a file into your folder, older versions of it in those commits don't count. What an agent stashes is in your own `git stash list`.
-- Without git, or before the first commit, there are no copies. Then one agent works in your folder, and the others wait. Enter in such a tile asks you before that agent starts in the same folder. Once there is a commit, starting one gives it its own copy.
-- Copies are stored as git worktrees with branches called `potluck/…`. To make them, Potluck stores your uncommitted and new files in the project's `.git`, but not files that git ignores. It does the same each time you put changes into your folder, so that you can take them out again. git clears all of that away about two weeks after the copy is gone.
-- **Pushing such a branch publishes your files as they were when the copy was made**, also new ones that you never committed. A push of your own branch doesn't send them. `git push --all`, `git push --mirror` and a push that an agent makes from its copy do. `git push --mirror` also sends your files as they were each time you put changes into your folder.
-- If the computer stops in the middle of putting changes into your folder or taking them out, your files as they were are still in git. Potluck says so the next time and names the command that brings them back: `git restore --source=<name> --worktree -- .`, where `git for-each-ref refs/potluck/before-keep` shows the name. New files that were already added stay. Do this before you put the changes there again, because `Ctrl+]` `x` only knows what was moved after the stop. `potluck clean` deletes the old files when you don't need them any more.
-- If the folder of a copy was deleted, git still has what the agent committed or staged. `potluck resume` makes the copy again with that.
-- If your home folder has a new name, the copies have one too. Claude Code looks for a conversation by the name of the folder it was in, so it may not find the old one there.
-
-**The tools' own CLIs**
-
-- The first time, a tool's own CLI asks you again if you trust the folder. In Claude Code, No is marked first and closes it, so go to Yes with the arrow before you press Enter.
-- "Send to all" can't reach a tool's own CLI. It copies the text for you to paste there.
-- What is said there is remembered by the tool, but the built-in view does not show it.
-- Emoji made of several parts, and joined letters as in Hindi and Thai, often don't fit there and show as `…`. The built-in view shows them.
-- Copying with a tool's own shortcut inside a tile does not reach your clipboard. Drag over the text instead.
-- ChatGPT looks around without a question, inside a sandbox that can only read. It has to ask before it changes a file or uses the network. Codex has no setting that asks before every command.
-- The built-in view can't ask for a password. So a command that needs one, such as `sudo`, fails right away, and the agent is told why.
-- When a tile closes, everything its tool started ends too, such as a development server in the background. Only a browser stays open, and what you opened from it. If Potluck itself is killed, the tools end with it. What they started ends when you open the session again, or with `potluck clean`.
-- A few programs can't be found, so they go on until you end them yourself: those that overwrite their environment, such as Redis and nginx, and those that can't be looked into, such as `ssh-agent`.
-- In a tile, the tools don't use the background services that all their windows can share. Codex runs with `--no-daemon`, and Claude Code without its agent view.
-
-**Keys and numbers**
-
-- Ctrl+C empties the prompt. When it is empty, it stops the agent, or quits when you press it twice. In a tool's own CLI it goes to the tool.
-- `context 62% · 5h 6% · 7d 5%` at the bottom of a tile means that the conversation is 62% full, and that you have used 6% of your plan's limit for 5 hours, and 5% of the one for 7 days.
-
-## For developers
-
-- [docs/architecture.md](docs/architecture.md): the parts and the rules between them
-- [docs/adding-an-agent.md](docs/adding-an-agent.md): how to add a fourth one
-- [docs/settings.md](docs/settings.md): settings and keys
-- [docs/sharing.md](docs/sharing.md): shared skills and MCP servers
-
-```
-go test -race -count=1 ./...
-POTLUCK_REAL_TOOLS=PATH go test -count=1 ./internal/agents ./internal/provider/...
-```
-
-The first line uses stand-ins for the official tools. The second uses the real, installed ones, with a small model inside the test, to see whether they still do what Potluck expects. Run it after an update of those tools. Neither uses an account. The real Codex may still contact OpenAI by itself, as it does whenever it starts.
-
-## Whose tools these are
-
-This is a personal project. It is not made, checked or endorsed by Anthropic, OpenAI or Google. Claude Code, Codex and Antigravity are their products. Potluck starts the unchanged official tools you installed, and you sign in to each with your own account, under its own terms.
+<sub>A personal project, not made or endorsed by Anthropic, OpenAI or Google.</sub>

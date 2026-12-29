@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestOmarchyTheme(t *testing.T) {
@@ -34,7 +36,7 @@ func TestOmarchyTheme(t *testing.T) {
 		if th.Bg != Hex("#1a1b26") || th.Text != Hex("#a9b1d6") || th.Accent == nil || th.Bad == nil || th.Good == nil || th.Warn == nil {
 			t.Errorf("%q: %+v", text, th)
 		}
-		for _, k := range []string{"claude", "chatgpt", "antigravity", "nobody"} {
+		for _, k := range []string{"claude", "codex", "antigravity", "nobody"} {
 			p := th.Pane(k, k)
 			for i, c := range p.ANSI {
 				if c == nil {
@@ -99,8 +101,8 @@ color15 = "#acb0d0"
 		text, claude                string
 		black, white, gray, brightW string
 	}{
-		{names, "#eb927b", "#1a1b26", "#a9b1d6", "#414868", "#c0caf5"},
-		{numbers, "#e0af68", "#32344a", "#787c99", "#444b6a", "#acb0d0"},
+		{names, "#ad8ee6", "#1a1b26", "#a9b1d6", "#414868", "#c0caf5"},
+		{numbers, "#ad8ee6", "#32344a", "#787c99", "#444b6a", "#acb0d0"},
 	} {
 		path := filepath.Join(t.TempDir(), "colors.toml")
 		if err := os.WriteFile(path, []byte(c.text), 0o600); err != nil {
@@ -113,7 +115,7 @@ color15 = "#acb0d0"
 		if th.Bad != Hex("#f7768e") || th.Good != Hex("#9ece6a") || th.Warn != Hex("#e0af68") || th.Accent != Hex("#7aa2f7") {
 			t.Errorf("%v %v %v %v", th.Bad, th.Good, th.Warn, th.Accent)
 		}
-		for key, want := range map[string]string{"claude": c.claude, "chatgpt": "#9ece6a", "antigravity": "#7aa2f7"} {
+		for key, want := range map[string]string{"claude": c.claude, "codex": "#9ece6a", "antigravity": "#7aa2f7"} {
 			p := th.Pane(key, "")
 			if p.Accent != Hex(want) {
 				t.Errorf("%s has the accent %v", key, p.Accent)
@@ -131,17 +133,104 @@ color15 = "#acb0d0"
 	}
 }
 
+func TestFollow(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theme", "colors.toml")
+	write := func(text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const night, day = "background = \"#1a1b26\"\nforeground = \"#a9b1d6\"\n", "background = \"#fafafa\"\nforeground = \"#202020\"\n"
+	write(night)
+	look := make(chan time.Time)
+	now, themes := Follow(path, look)
+	if now == nil || now.Bg != Hex("#1a1b26") {
+		t.Fatal(now)
+	}
+	// Each look is taken only when the one before it is over, so a theme that
+	// is sent when it shouldn't be is still there at the next one.
+	quiet := func(why string) {
+		t.Helper()
+		for range 2 {
+			select {
+			case look <- time.Time{}:
+			case th := <-themes:
+				t.Fatalf("%s: sent %v", why, th)
+			}
+		}
+	}
+	next := func(why, bg string) {
+		t.Helper()
+		for { // the look before this one may see the file that was just written
+			select {
+			case look <- time.Time{}:
+				continue
+			case th := <-themes:
+				if (th == nil) != (bg == "") || th != nil && th.Bg != Hex(bg) {
+					t.Fatalf("%s: sent %v", why, th)
+				}
+			}
+			return
+		}
+	}
+	quiet("nothing changed")
+	write(day)
+	next("another theme", "#fafafa")
+	quiet("sent already")
+	if err := os.RemoveAll(filepath.Dir(path)); err != nil {
+		t.Fatal(err)
+	}
+	quiet("no file")
+	write(day)
+	quiet("the same one is back")
+	write(night[:30])
+	next("half a file, and it stays so", "")
+	quiet("told already")
+	write(night)
+	next("the whole file", "#1a1b26")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	quiet("a pipe that nobody writes to")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	write(day)
+	next("a file again", "#fafafa")
+	close(look)
+	if _, ok := <-themes; ok {
+		t.Error("goes on without being asked to look")
+	}
+
+	write("no theme")
+	look = make(chan time.Time)
+	now, themes = Follow(path, look)
+	if now != nil {
+		t.Error("a theme out of nothing")
+	}
+	next("no theme from the beginning", "")
+	close(look)
+}
+
 // The window uses every field, so none may stay empty.
 func TestALookIsFilledIn(t *testing.T) {
 	th := Warm()
 	th.Panes["plain"] = Pane{Bg: Hex("#102030"), Greeting: "Hi."}
-	for _, key := range []string{"claude", "chatgpt", "antigravity", "plain", "nobody"} {
+	for _, key := range []string{"claude", "codex", "antigravity", "plain", "nobody"} {
 		p := th.Pane(key, "Some Name")
 		v := reflect.ValueOf(p)
 		for i := range v.NumField() {
 			f, name := v.Field(i), v.Type().Field(i).Name
-			// Without a name of its own in an Omarchy theme, an agent gets the accent.
-			if f.IsZero() && name != "Omarchy" {
+			// An agent works without a color name of its own and without a drawing
+			// that takes a theme's colors.
+			if f.IsZero() && name != "Omarchy" && name != "Drawn" {
 				t.Errorf("%s has no %s", key, name)
 			}
 			for j := 0; f.Kind() == reflect.Array && j < f.Len(); j++ {
@@ -156,12 +245,43 @@ func TestALookIsFilledIn(t *testing.T) {
 	}
 }
 
+// Tiles take the colors for good, bad and warnings from the window. The orange
+// that the window once had and its red were 0.059 apart, and hard to tell from
+// each other.
+func TestColorsCanBeReadAndToldApart(t *testing.T) {
+	th := Warm()
+	looks := map[string]Pane{"window": {Bg: th.Bg, BgHi: th.BgHi, Text: th.Text, Muted: th.Muted, Accent: th.Accent}}
+	for k := range th.Panes {
+		looks[k] = th.Pane(k, "")
+	}
+	for name, p := range looks {
+		means := map[string]color.Color{"accent": p.Accent, "good": th.Good, "bad": th.Bad, "warn": th.Warn}
+		for what, c := range means {
+			for other, d := range means {
+				if n := distance(c, d); what < other && n < 0.075 {
+					t.Errorf("%s: %s and %s are only %.3f apart", name, what, other, n)
+				}
+			}
+		}
+		means["text"], means["muted"] = p.Text, p.Muted
+		for what, c := range means {
+			for where, bg := range map[string]color.Color{"the background": p.Bg, "a box": p.BgHi} {
+				if n := contrast(c, bg); n < legible {
+					t.Errorf("%s: %s has a contrast of %.1f on %s", name, what, n, where)
+				}
+			}
+		}
+	}
+}
+
 // A cell shows two colors at most, so a drawing that needs three would lose one.
 func TestMascotsFitTheirCells(t *testing.T) {
-	th := Warm()
-	arts := map[string]Art{"header": th.Mascot}
-	for k, p := range th.Panes {
-		arts[k] = p.Mascot
+	arts := map[string]Art{}
+	for name, th := range map[string]Theme{"own": Warm(), "day": themeOf(t, palettes["day"])} {
+		arts[name+" header"] = th.Mascot
+		for k, p := range th.Panes {
+			arts[name+" "+k] = p.Mascot
+		}
 	}
 	for name, a := range arts {
 		for _, blink := range []bool{false, true} {

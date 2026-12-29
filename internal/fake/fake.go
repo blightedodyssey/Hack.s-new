@@ -1,6 +1,6 @@
 // Package fake plays the official tools in tests and demos. It speaks the
 // same messages as the real ones (Claude Code 2.1.341 and Codex 0.175.0, as
-// recorded while Potluck was written) and does what the prompt says:
+// recorded while Border-line was written) and does what the prompt says:
 //
 //	"run ..."      asks to run a command
 //	"edit"         asks to change notes.txt, and changes it
@@ -57,10 +57,15 @@
 // Environment: FAKE_LOG is a folder where it writes down its arguments,
 // everything it was sent and, in the file "ran", every command that it would
 // have run. FAKE_SIGNED_OUT makes it start signed out until its sign-in command
-// has run. FAKE_SIGN_IN is how long that takes. FAKE_NO_AUTO makes Claude refuse
-// auto mode, and FAKE_OLD makes it a version that does not say which one it is.
+// has run. FAKE_SIGN_IN is how long that takes. FAKE_NO_AUTO makes Claude Code
+// refuse auto mode, and FAKE_OLD makes it a version that does not say which one
+// it is. FAKE_RULES is the profile that Codex says it goes by, if not the one it
+// was told, and FAKE_EFFORT how much its own settings let it think.
 // FAKE_VERSION is what it prints for --version. The MCP server, mcp-server,
 // keeps its notes in the file FAKE_NOTES, with the value of NOTES_KEY.
+//
+// OpenCode and Hermes are asked for the conversations of a folder. The stand-ins
+// note each one in FAKE_LOG when something is first said in it.
 package fake
 
 import (
@@ -83,6 +88,14 @@ func refused(name string, args []string) string {
 		"claude --permission-mode": "default acceptEdits auto plan bypassPermissions manual dontAsk",
 		"codex --ask-for-approval": "on-request never",
 		"codex --sandbox":          "read-only workspace-write danger-full-access",
+	}
+	// These end at once with an option that they don't know.
+	if all, ok := map[string][]string{"opencode": {"--session", "--format"}, "pi": {"--session-id", "--no-approve"}, "hermes": {"--resume", "--workspace", "--limit", "--session-id"}}[name]; ok {
+		for _, a := range args {
+			if strings.HasPrefix(a, "--") && a != "--version" && !slices.Contains(all, a) {
+				return "unknown option '" + a + "'"
+			}
+		}
 	}
 	for i := 0; i+1 < len(args); i++ {
 		if want := ok[name+" "+args[i]]; want != "" && !slices.Contains(strings.Fields(want), args[i+1]) {
@@ -146,8 +159,14 @@ func Main(args []string) int {
 		fmt.Println("No MCP server named that.")
 		return 1
 	case has("--version"):
-		fmt.Println(cmp.Or(os.Getenv("FAKE_VERSION"), map[string]string{"claude": "2.1.358 (Claude Code)", "codex": "codex-cli 0.180.0", "agy": "1.5.28"}[name]))
+		fmt.Println(cmp.Or(os.Getenv("FAKE_VERSION"), map[string]string{
+			"claude": "2.1.358 (Claude Code)", "codex": "codex-cli 0.180.0", "agy": "1.6.4",
+			"opencode": "1.19.6", "pi": "1.12.0", "hermes": "Hermes Agent v0.19.0",
+		}[name]))
 		return 0
+	}
+	if code, ok := talks(name, a); ok {
+		return code
 	}
 	switch name {
 	case "claude":
