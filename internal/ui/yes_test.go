@@ -64,10 +64,6 @@ func TestAScriptWhereAFileWas(t *testing.T) {
 		if !b.reads("+echo all of it") {
 			t.Error("the script is not shown")
 		}
-		b.keys("2", "enter")
-		b.shows("Nothing was written", "without what sets up a tool")
-		b.keys("ctrl+]", "k")
-		b.reads("")
 		b.keys("3", "enter")
 		if !b.has("build/run.sh") {
 			t.Error("it is not in the folder")
@@ -80,6 +76,28 @@ func TestAScriptWhereAFileWas(t *testing.T) {
 			t.Error("the script is not shown")
 		}
 	})
+}
+
+// The files of a folder have no place as long as the script of that name stays.
+func TestAFolderWhereAScriptWas(t *testing.T) {
+	b := copies(t, 160, 50, 1)
+	at := b.panes[0].tree.Path
+	b.put(at, "run.sh", "echo\n")
+	b.place(at, ".claude/settings.json", runsIt)
+	b.keys("ctrl+]", "k")
+	b.reads("")
+	b.keys("2", "enter")
+	if err := os.Remove(filepath.Join(at, "run.sh")); err != nil {
+		t.Fatal(err)
+	}
+	b.place(at, "run.sh/notes", "x\n")
+	b.keys("ctrl+]", "k")
+	b.reads("")
+	b.keys("2", "enter")
+	b.shows("Nothing was written", "without what sets up a tool")
+	if text, _ := os.ReadFile(filepath.Join(b.dir, "run.sh")); string(text) != "echo\n" {
+		t.Errorf("%q", text)
+	}
 }
 
 // Git says of such a file only that it is binary, and a shell runs it all the same.
