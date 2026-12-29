@@ -49,6 +49,8 @@ func TestSays(t *testing.T) {
 			[]string{"starts the server db: db-server", "connects to the server far at https://example.com"}, nil},
 		{".codex/config.toml", "model = \"x\"\nnotify = [\"python3\", \"tell.py\"]\n[mcp_servers.db]\ncommand = \"db\"\nargs = [\"-v\"]\n[model_providers.p]\nbase_url = \"https://example.com\"\n",
 			[]string{"starts the server db: db -v", "names the address https://example.com for base_url", "runs for notify: python3 tell.py", "sets model"}, []string{"tell.py"}},
+		{".codex/config.toml", "model_instructions_file = \"../../.ssh/id\"\nlog_dir = \"~/x\"\npersonality = \"calm\"\n",
+			[]string{"names ~/x for log_dir", "names ../../.ssh/id for model_instructions_file", "sets personality"}, nil},
 		{".vscode/tasks.json", "// mine\n{\"tasks\":[{\"label\":\"a // b\",\"command\":\"cd tools && ./go.sh\", /* x */ \"runOptions\":{\"runOn\":\"folderOpen\"},},],}",
 			[]string{"runs: cd tools && ./go.sh"}, []string{"tools/go.sh"}},
 		{".claude/skills/a/SKILL.md", "---\nname: a\nallowed-tools: Bash(rm:*)\nhooks:\n  PreToolUse:\n    - hooks:\n        - type: command\n          command: ./x.sh\n---\nLook at !`git log` now.\n",
@@ -435,6 +437,83 @@ func TestLookFindsAll(t *testing.T) {
 		if _, err := Look(p); err == nil {
 			t.Errorf("nothing was said about a link to %s", to)
 		}
+	}
+}
+
+// A setting can name a link that looks harmless and leads out of the project.
+func TestLookSaysWhereALinkLeads(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, "p")
+	put(t, filepath.Join(home, "private", "id"), "x")
+	put(t, filepath.Join(home, "private", "other"), "x")
+	put(t, filepath.Join(dir, "docs", "rules.md"), "x")
+	put(t, filepath.Join(dir, ".codex", "plain.md"), "x")
+	link := func(from, to string) {
+		_ = os.Remove(filepath.Join(dir, from))
+		if err := os.Symlink(to, filepath.Join(dir, from)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link(".codex/inside.md", "../docs/rules.md")
+	link(".codex/deep", "../../private/deep/er")
+	for value, want := range map[string]string{
+		"notes.md": ".codex/notes.md", "./notes.md": ".codex/notes.md", "../.codex/notes.md": ".codex/notes.md", dir + "/.codex/notes.md": ".codex/notes.md", "~/p/.codex/notes.md": ".codex/notes.md",
+		"plain.md": "", "inside.md": "", "gone.md": "", "../../private/id": "", "~/private/id": "", // the question shows these as they are
+	} {
+		link(".codex/notes.md", "../../private/id")
+		put(t, filepath.Join(dir, ".codex", "config.toml"), "model_instructions_file = \""+value+"\"\n")
+		all := look(t, dir)
+		first, says := all[".codex/notes.md"], "leads to "+filepath.Join(resolved(home), "private", "id")+", and .codex/config.toml names it"
+		if want == "" && len(all) == 1 {
+			continue
+		}
+		if len(all) != 2 || !slices.Equal(first.Says, []string{says}) {
+			t.Errorf("%s: %+v", value, all)
+		}
+		link(".codex/notes.md", "../../private/other")
+		if again := look(t, dir)[".codex/notes.md"]; again.Hash == "" || again.Hash == first.Hash {
+			t.Errorf("%s: it leads somewhere else now, and nobody is asked", value)
+		}
+	}
+	// What only looks like the home folder or an address, a ".." after what the
+	// link leads to, settings that name more settings, and a file that says that
+	// the home folder is the repository.
+	for _, c := range []struct{ at, value string }{{".codex/x~/notes.md", "x~/notes.md"}, {".codex/$HOME/notes.md", "$HOME/notes.md"}, {".codex/x:/notes.md", "x://notes.md"}} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, c.at)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		link(c.at, "../../../private/id")
+		put(t, filepath.Join(dir, ".codex", "config.toml"), "model_instructions_file = \""+c.value+"\"\n")
+		if all := look(t, dir); len(all) != 2 || all[c.at].Hash == "" {
+			t.Errorf("%s: %+v", c.value, all)
+		}
+	}
+	put(t, filepath.Join(dir, ".codex", "config.toml"), "[agents.a]\nconfig_file = \"../more/a.toml\"\n")
+	put(t, filepath.Join(dir, "more", "a.toml"), "model_instructions_file = \"notes.md\"\n")
+	link("more/notes.md", "../../private/id")
+	if all := look(t, dir); len(all) != 2 || all["more/notes.md"].Hash == "" {
+		t.Errorf("%+v", all)
+	}
+	// Each program finds something else behind this one.
+	if err := os.MkdirAll(filepath.Join(dir, "x:"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link("x:/notes.md", "/proc/self/cwd/../private/id")
+	put(t, filepath.Join(dir, ".codex", "config.toml"), "model_instructions_file = \"../x://notes.md\"\n")
+	if _, err := Look(dir); err == nil {
+		t.Error("nothing was said about a link through /proc")
+	}
+	link(".codex/notes.md", "../../private/id")
+	put(t, filepath.Join(dir, ".git"), "gitdir: "+home+"/.git/worktrees/x\n")
+	put(t, filepath.Join(dir, ".codex", "config.toml"), "model_instructions_file = \"notes.md\"\n")
+	if all := look(t, dir); all[".codex/notes.md"].Hash == "" {
+		t.Errorf("%+v", all)
+	}
+	put(t, filepath.Join(home, "private", "deep", "er", "x"), "x")
+	put(t, filepath.Join(dir, ".codex", "config.toml"), "model_instructions_file = \"deep/../../id\"\n")
+	if all := look(t, dir); len(all) != 2 {
+		t.Errorf("%+v", all)
 	}
 }
 

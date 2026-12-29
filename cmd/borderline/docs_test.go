@@ -93,3 +93,45 @@ func TestTheWayToRemoveItNamesAllFiles(t *testing.T) {
 		}
 	}
 }
+
+// The files for a package say again what the commands are. So a new command has
+// to come into the manual page and the completions of each shell too.
+func TestThePackageKnowsAllCommands(t *testing.T) {
+	var words []string
+	for _, m := range regexp.MustCompile(`(?m)^  %\[\d\]s ([a-z]+)`).FindAllStringSubmatch(usage, -1) {
+		words = append(words, m[1])
+	}
+	code, err := os.ReadFile("share.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range regexp.MustCompile(`what == "([a-z]+)"|\[\]string\{("on", "off"[^}]*)\}, what|(?:case|a ==) "(--[a-z]+)"(?::\n| )`).FindAllStringSubmatch(string(code), -1) {
+		words = append(words, m[1], m[3])
+		for _, w := range strings.Split(m[2], ", ") {
+			words = append(words, strings.Trim(w, `"`))
+		}
+	}
+	slices.Sort(words)
+	// "list" is the same as nothing after skills and mcp.
+	words = slices.DeleteFunc(slices.Compact(words), func(w string) bool { return w == "" || w == "list" })
+	for _, w := range []string{"claude", "resume", "starter", "update", "login", "off", "--everywhere", "--bearer"} {
+		if !slices.Contains(words, w) {
+			t.Fatalf("%s is not among the commands %q", w, words)
+		}
+	}
+	words = append(words, "codex", "antigravity", "--undo")
+	for _, f := range []string{"borderline.1", "completions/borderline.bash", "completions/_borderline", "completions/borderline.fish"} {
+		b, err := os.ReadFile("../../packaging/arch/" + f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := strings.ReplaceAll(string(b), `\-`, "-")
+		// fish wants an option without its hyphens.
+		text = regexp.MustCompile(` -l ([a-z]+) `).ReplaceAllString(text, " --$1 ")
+		for _, w := range words {
+			if !regexp.MustCompile(`(^|[^a-z-])` + w + `($|[^a-z-])`).MatchString(text) {
+				t.Errorf("%s does not know %s", f, w)
+			}
+		}
+	}
+}

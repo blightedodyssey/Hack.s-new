@@ -124,6 +124,16 @@ func model(w http.ResponseWriter, r *http.Request) {
 	send("response.completed", map[string]any{"response": map[string]any{"id": id, "usage": map[string]any{"input_tokens": 1, "output_tokens": 1, "total_tokens": max(2, s.Used)}}})
 }
 
+// madeUp are files in a home folder. Codex may only read what lies in code.
+var madeUp = map[string]string{".ssh/id_test": "made-up key\n", ".config/gh/hosts.yml": "made-up sign-in\n", "dotfiles/netrc": "made-up password\n", "plain": "a made-up diary\n", "code/other/plain": "anything else\n"}
+
+// atHome is the folder of a Codex that works in its home folder. The name of a
+// folder in there can follow.
+const atHome = "(home)"
+
+// madeReady, if set, does more in the home of the next Codex before it starts.
+var madeReady func(home string)
+
 // real starts the installed Codex with a home of its own, the model above
 // and nothing from this computer's own settings or accounts. settings are more
 // lines for its config.
@@ -151,6 +161,17 @@ func real(t *testing.T, o provider.Options, settings ...string) run {
 	}))
 	t.Cleanup(srv.Close)
 	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", home)
+	// As on a real computer, there is something that Codex can't open.
+	for name, text := range madeUp {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(home, name)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(home, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	config := `model = "gpt-5.5"
 model_provider = "test"
 [model_providers.test]
@@ -166,6 +187,12 @@ plugins = false
 ` + strings.Join(settings, "\n")
 	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if madeReady != nil {
+		madeReady(home)
+	}
+	if name, ok := strings.CutPrefix(o.Dir, atHome); ok {
+		r.dir = filepath.Join(home, name)
 	}
 	o.Dir = r.dir
 	o.Env = append([]string{"HOME=" + home, "CODEX_HOME=" + home, "PATH=" + os.Getenv("PATH"), "TMPDIR=" + t.TempDir(), "LANG=C.UTF-8"}, o.Env...)
