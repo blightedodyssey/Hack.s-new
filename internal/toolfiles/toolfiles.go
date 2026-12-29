@@ -62,24 +62,22 @@ func Scripts(name string, content []byte) []string {
 // "go run" gets a folder and takes all of them.
 const AllGo = "*.go"
 
-// AllIn stands for all that is in a folder in what Scripts returns, because a
-// setting names the folder as a plugin. InPlugin says which files that means. A
-// command can't name a file like this, as it can with a pattern.
-const AllIn = "*:plugin"
+// Plugins reports whether one of these files is a list of plugins for Antigravity.
+// Such a list can name any folder of the project, and in more ways than are known
+// here. So with one of them each file that Plugin knows counts, wherever it lies.
+func Plugins(paths []string) bool {
+	return slices.ContainsFunc(paths, func(p string) bool { return top(p) >= 0 && called(p, "plugins.json") })
+}
 
-// inPlugin are the files by which a plugin starts something.
-var inPlugin = []string{"hooks.json", "mcp_config.json", "mcp.json", "sidecars.json"}
+// plugin are the files by which a plugin starts something.
+var plugin = []string{"hooks.json", "mcp_config.json", "mcp.json", "sidecars.json"}
 
-// InPlugin reports whether a file is part of a plugin, by what Scripts returned for
-// the settings. When the whole project is one, or holds them side by side, only
-// the files count that a plugin starts something by.
-func InPlugin(p string, scripts map[string]bool) bool {
-	for at := path.Dir(p); at != "."; at = path.Dir(at) {
-		if scripts[at+"/"+AllIn] {
-			return true
-		}
-	}
-	return scripts[AllIn] && strings.Count(p, "/") <= 1 && slices.Contains(inPlugin, path.Base(p))
+// Plugin reports whether a file is one of these.
+func Plugin(p string) bool { return called(p, plugin...) }
+
+// called reports whether a file has one of these names, see top.
+func called(p string, names ...string) bool {
+	return slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(strings.TrimRight(path.Base(p), ". "), n) })
 }
 
 func (f *found) scripts(name string) []string {
@@ -101,17 +99,16 @@ func (f *found) scripts(name string) []string {
 			add(folder, here.ReplaceAllString(v, "."))
 		}
 	}
-	for _, v := range f.folders {
-		for _, folder := range []string{"", home, path.Dir(name)} {
-			add(folder, path.Join(here.ReplaceAllString(v, "."), AllIn))
-		}
-	}
 	for _, c := range f.commands {
 		text := writes.ReplaceAllString(here.ReplaceAllString(c.text, "."), " ")
 		for _, m := range modules.FindAllStringSubmatch(text, -1) {
 			text += " " + strings.ReplaceAll(m[1], ".", "/")
 		}
 		folders := []string{"", home, path.Join(home, here.ReplaceAllString(c.dir, "."))}
+		if Plugin(name) { // it has a way to name its own folder, which we don't know
+			text = variable.ReplaceAllString(text, "./")
+			folders = append(folders, path.Dir(name))
+		}
 		for _, m := range moves.FindAllStringSubmatch(text, -1) {
 			folders = append(folders, path.Join(home, strings.Trim(m[1], `"'`)))
 		}
@@ -169,15 +166,6 @@ func (f *found) change(do func(string) string) {
 	for i, name := range f.files {
 		f.files[i] = do(name)
 	}
-	for i, name := range f.folders {
-		f.folders[i] = do(name)
-	}
-}
-
-// Counts reports whether a file that lies among a tool's settings, or in a plugin,
-// can start something.
-func Counts(name string, content []byte, exec bool) bool {
-	return counts(name, content, exec, read(name, content))
 }
 
 // Runs reports whether a file that a command names can be a program, or can name
@@ -204,6 +192,8 @@ const folder = `(?:\$\{?(?:CLAUDE_PROJECT_DIR|workspaceFolder|PWD)(?::-[^}]*)?\}
 var (
 	// here are the ways to write the folder of the project.
 	here = regexp.MustCompile(`"` + folder + `"|` + folder)
+	// variable is a folder that a variable stands for.
+	variable = regexp.MustCompile(`"?\$\{?\w+\}?"?/`)
 	// moves is a change of the folder within a command.
 	moves = regexp.MustCompile(`\b(?:cd|pushd)\s+("[^"]+"|'[^']+'|[^\s;&|]+)`)
 	// modules are how Python names a file in a folder.

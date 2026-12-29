@@ -800,7 +800,8 @@ func TestTheLastConversation(t *testing.T) {
 // and says something else once the person has switched that off.
 func TestAToolThatIsToldToAsk(t *testing.T) {
 	const told = `--settings {"agentMode":""} --no-server`
-	for _, own := range []bool{false, true} {
+	for _, c := range []struct{ own, late bool }{{}, {own: true}, {late: true}} {
+		own := c.own
 		b := window(t, 200, 50, 1)
 		b.env = nil
 		ag, _ := agents.Find("antigravity")
@@ -844,11 +845,14 @@ func TestAToolThatIsToldToAsk(t *testing.T) {
 			}
 			return "no"
 		})
+		if c.late {
+			b.time = b.time.Add(atOnce)
+		}
 		b.do(tileMsg{p, p.gen, make(chan struct{}, 1)})
 		b.shows("The CLI has closed.", "It ended with code 2.")
-		if own != (b.dialog == nil) {
-			t.Errorf("own settings %v:\n%s", own, b.screen())
-		} else if !own {
+		if (own || c.late) != (b.dialog == nil) {
+			t.Errorf("%+v:\n%s", c, b.screen())
+		} else if b.dialog != nil {
 			b.shows("Before you go on", "Antigravity ended at once.", told, `mode = "own" under [tools.antigravity]`)
 		}
 	}
