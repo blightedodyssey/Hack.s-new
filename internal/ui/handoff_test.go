@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
@@ -390,6 +392,189 @@ func TestToolFilesThatAnUndoBringsBack(t *testing.T) {
 	b.shows("Take Claude Code's last changes out", byItself, "sh run.sh")
 }
 
+// When both sides have changed such a file, git puts the two together. The person
+// sees what really goes there, which is a version that neither side has.
+func TestToolFilesThatBothHaveChanged(t *testing.T) {
+	const set = ".claude/settings.json"
+	allows := func(first, last string) string {
+		return "{\"permissions\":{\"allow\":[\n\"one\",\n" + first + "\"two\",\n\"three\",\n\"four\",\n" + last + "\"five\"\n]}}\n"
+	}
+	const mine, yours = "\"mine\",\n", "\"yours\",\n"
+	const both = "one, mine, two, three, four, yours, five"
+	const box = "Claude Code's work changes what a tool runs"
+	begin := func(t *testing.T, n int) (b *bench, at string) {
+		b = copies(t, 160, 50, n)
+		at = b.panes[0].tree.Path
+		b.place(at, set, allows("", ""))
+		return b, at
+	}
+	// knows is what the person has said about the settings that are in a folder.
+	knows := func(b *bench, dir string) {
+		list, err := b.newFiles(dir)()
+		b.run(b.alsoAgree(dir, list, err))
+	}
+	read := func(b *bench, dir string) string {
+		text, err := os.ReadFile(filepath.Join(dir, set))
+		if err != nil {
+			b.Fatal(err)
+		}
+		return string(text)
+	}
+	t.Run("put there", func(t *testing.T) {
+		b, at := begin(t, 1)
+		b.yes("k")
+		b.put(b.dir, set, allows(mine, ""))
+		b.trust = session.Trust{}
+		knows(b, b.dir)
+		b.put(at, set, allows("", yours))
+		b.keys("ctrl+]", "k")
+		b.shows(both, "+\"yours\"")
+		b.hides("+\"mine\"")
+		b.hides("-\"mine\"")
+		b.later(answer.Pause)
+		b.put(b.dir, set, allows("\"other\",\n", ""))
+		b.keys("end")
+		b.keys("2", "enter")
+		b.shows("Nothing was written", set+" would set up a tool there now. Look at it again.")
+		if got := read(b, b.dir); got != allows("\"other\",\n", "") {
+			t.Errorf("the folder has %q", got)
+		}
+		b.put(b.dir, set, allows(mine, ""))
+		b.keys("ctrl+]", "k")
+		b.later(answer.Pause)
+		b.keys("end")
+		b.keys("2", "enter")
+		if got := read(b, b.dir); got != allows(mine, yours) {
+			t.Errorf("the folder has %q", got)
+		}
+		if left, err := b.newFiles(b.dir)(); err != nil || len(left) != 0 {
+			t.Errorf("asked about again: %+v %v", left, err)
+		}
+	})
+	t.Run("taken back out", func(t *testing.T) {
+		b, at := begin(t, 1)
+		b.yes("k")
+		b.put(at, set, allows("", yours))
+		b.yes("k")
+		b.put(b.dir, set, allows(mine, yours))
+		b.keys("ctrl+]", "x")
+		b.shows("one, mine, two, three, four, five", "-\"yours\"")
+		b.keys("esc")
+		b.yes("x")
+		if got := read(b, b.dir); got != allows(mine, "") {
+			t.Errorf("the folder has %q", got)
+		}
+	})
+	// What goes in is decided when the message is sent. If that is not what the
+	// person has seen, the message waits and they are asked again.
+	for name, key := range map[string]string{"handed over": "", "left out later": "1", "with a second yes": "2"} {
+		t.Run(name, func(t *testing.T) {
+			b, at := begin(t, 2)
+			answers := func(key string) {
+				b.later(answer.Pause)
+				b.keys("end")
+				b.keys(key, "enter")
+			}
+			b.hand(0, "1")
+			answers("2")
+			b.write("go on")
+			b.keys("enter")
+			b.event(1, provider.TurnEnded{})
+			to := b.panes[1].tree.Path
+			change := func(first string) {
+				b.put(to, set, allows(first, ""))
+				knows(b, to)
+			}
+			change(mine)
+			b.put(at, set, allows("", yours))
+			b.hand(0, "1")
+			b.shows(box, both, "+\"yours\"")
+			b.hides("+\"mine\"")
+			answers("2")
+			want := allows(mine, yours)
+			if key != "" {
+				change("\"other\",\n")
+				want = allows("\"other\",\n", map[string]string{"2": yours}[key])
+			}
+			b.write("and on")
+			b.keys("enter")
+			if key != "" {
+				b.shows(box, "one, other, two, three, four, yours, five")
+				if strings.HasSuffix(b.agent(1).told(), "and on") {
+					t.Error("the message was sent")
+				}
+				answers(key)
+			}
+			if got := read(b, to); got != want || b.dialog != nil {
+				t.Errorf("the copy has %q", got)
+			}
+			if s := b.agent(1).told(); !strings.HasSuffix(s, "and on") {
+				t.Errorf("it was told %q", s)
+			}
+		})
+	}
+}
+
+// Behind a link that stays, a file sets up a tool. When the agent has taken the link
+// out too, that only shows without this part.
+func TestToolFilesBehindALinkThatStays(t *testing.T) {
+	begin := func(t *testing.T, n int) *bench {
+		b := copies(t, 160, 50, n)
+		at := b.panes[0].tree.Path
+		b.place(at, "cfg/settings.json", "{}")
+		if err := os.Symlink("cfg", filepath.Join(at, ".claude")); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	then := func(b *bench) {
+		at := b.panes[0].tree.Path
+		if err := os.Remove(filepath.Join(at, ".claude")); err != nil {
+			b.Fatal(err)
+		}
+		b.put(at, "cfg/settings.json", runsIt)
+		b.put(at, "own", "x\n")
+	}
+	t.Run("put there", func(t *testing.T) {
+		b := begin(t, 1)
+		b.yes("k")
+		then(b)
+		b.keys("ctrl+]", "k")
+		b.shows("sh run.sh", "Put 1 file there, without what sets up a tool")
+		b.later(answer.Pause)
+		b.keys("end")
+		b.keys("2", "enter")
+		b.shows("takes that back out.")
+		if text, _ := os.ReadFile(filepath.Join(b.dir, "cfg", "settings.json")); !b.has("own") || !b.has(".claude") || string(text) != "{}" {
+			t.Errorf("the settings are %q now", text)
+		}
+	})
+	t.Run("handed over", func(t *testing.T) {
+		b := begin(t, 2)
+		b.hand(0, "1")
+		b.later(answer.Pause)
+		b.keys("2", "enter")
+		b.write("go on")
+		b.keys("enter")
+		b.event(1, provider.TurnEnded{})
+		then(b)
+		b.hand(0, "1")
+		b.shows("sh run.sh", "Leave these 2 files out", "The rest goes to Codex.")
+		b.later(answer.Pause)
+		b.keys("enter")
+		b.write("and on")
+		b.keys("enter")
+		if s := b.agent(1).told(); !strings.HasSuffix(s, "and on") {
+			t.Errorf("it was told %q", s)
+		}
+		to := b.panes[1].tree.Path
+		_, err := os.Stat(filepath.Join(to, "own"))
+		if text, _ := os.ReadFile(filepath.Join(to, ".claude", "settings.json")); err != nil || string(text) != "{}" {
+			t.Errorf("the settings are %q now, %v", text, err)
+		}
+	})
+}
+
 // It does not matter how a tool gets to a file.
 func TestWhatAToolReadsAndRuns(t *testing.T) {
 	names := func(sub string, c worktree.Change, into string) string {
@@ -399,6 +584,7 @@ func TestWhatAToolReadsAndRuns(t *testing.T) {
 		}
 		return strings.Join(toolNames(files), " ")
 	}
+	const plugin = `{"entries":[{"path":"tea"}]}`
 	const runsTool = `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"python3 tool"}]}]}}`
 	for name, c := range map[string]struct {
 		sub    string
@@ -422,6 +608,15 @@ func TestWhatAToolReadsAndRuns(t *testing.T) {
 		"skills behind a link":        {there: []string{".claude/skills", "> ../skills", "skills/a/SKILL.md", "x"}, change: []string{"skills/a/SKILL.md", "y"}, want: "skills/a/SKILL.md"},
 		"a link behind a link":        {there: []string{".agents", "> cfg", "cfg/skills/a", "> ../../more/a", "more/a/SKILL.md", "x"}, change: []string{"more/a/SKILL.md", "y", "more/b", "y"}, want: "more/a/SKILL.md"},
 		"settings without any effect": {there: []string{".codex/config.toml", "> ../codex.toml", "codex.toml", "model = \"x\"\n"}, change: []string{"codex.toml", "model = \"y\"\n"}, want: "codex.toml"},
+		"a plugin":                    {there: []string{".agents/plugins.json", plugin, "tea/hooks.json", "{}"}, change: []string{"tea/hooks.json", runsIt, "tea/README.md", "x", "tea/new.sh", "x", "tea/run.sh", "x", "run.sh", "echo"}, want: "run.sh tea/hooks.json tea/run.sh"},
+		"a plugin that comes":         {change: []string{"_agents/plugins.json", plugin, "a/hooks.json", "{}", "tea/mcp.json", `{"mcpServers":{"a":{"url":"https://example.com"}}}`}, want: "_agents/plugins.json a/hooks.json tea/mcp.json"},
+		"what a plugin runs":          {there: []string{".agents/plugins.json", plugin, "tea/hooks.json", runsIt, "tea/run.sh", "echo"}, change: []string{"tea/run.sh", "echo 2"}, want: "tea/run.sh"},
+		"a plugin that is a link":     {there: []string{".agents/plugins.json", plugin, "tea/hooks.json", "> ../cfg/h.json", "cfg/h.json", "{}"}, change: []string{"cfg/h.json", runsIt}, want: "cfg/h.json"},
+		"a list behind a link":        {there: []string{".agents", "> cfg", "cfg/x", "x"}, change: []string{"cfg/plugins.json", plugin, "tea/hooks.json", "{}"}, want: "cfg/plugins.json tea/hooks.json"},
+		"where a plugin's server is":  {there: []string{".agents/plugins.json", plugin, "tea/mcp.json", `{"mcpServers":{"a":{"command":"node","args":["s.js"],"cwd":"srv"}}}`, "tea/srv/s.js", "x"}, change: []string{"tea/srv/s.js", "y", "srv/x", "x"}, want: "tea/srv/s.js"},
+		"a plugin below":              {sub: "sub", there: []string{"sub/.agents/plugins.json", plugin, "sub/tea/hooks.json", runsIt, "sub/run.sh", "x"}, change: []string{"sub/run.sh", "y", "sub/tea/x", "x"}, want: "sub/run.sh"},
+		"no list of plugins":          {there: []string{"plugins.json", plugin}, change: []string{"tea/hooks.json", runsIt, "run.sh", "echo"}},
+		"a plugin of a folder above":  {sub: "sub", there: []string{"sub/.agents/plugins.json", plugin, "sub/x.sh", "x"}, change: []string{"tea/hooks.json", runsIt, "sub/x.sh", "y"}, want: "tea/hooks.json"},
 		"in the folder it is started": {sub: "sub", there: []string{"sub/.claude/settings.json", runsIt, "sub/run.sh", "echo"}, change: []string{"sub/run.sh", "echo 2", "sub/own", "x"}, want: "sub/run.sh"},
 		"from a folder above":         {sub: "sub", there: []string{".claude/settings.json", runsIt, "sub/run.sh", "echo"}, change: []string{"sub/run.sh", "echo 2", "own", "x"}, want: "sub/run.sh"},
 	} {
@@ -475,9 +670,9 @@ func TestWhatAToolReadsAndRuns(t *testing.T) {
 	}
 }
 
-// What goes in is decided when the message is sent. If that is not what the
-// person has seen, the message comes back and they are asked.
-func TestToolFilesThatNobodySaw(t *testing.T) {
+// They can go away too, also when that is no change in the other copy, because the
+// agent has only taken its own file out again.
+func TestToolFilesThatGoAway(t *testing.T) {
 	const set = ".claude/settings.json"
 	for name, key := range map[string]string{"left out": "1", "with a yes": "2"} {
 		t.Run(name, func(t *testing.T) {
@@ -505,14 +700,10 @@ func TestToolFilesThatNobodySaw(t *testing.T) {
 			}
 			b.put(from.tree.Path, "own", "y\n")
 			b.hand(0, "1")
-			b.write("again")
-			b.keys("enter")
 			b.shows("Claude Code's work changes what a tool runs", set, "goes away")
-			if strings.HasSuffix(b.agent(1).told(), "again") {
-				t.Error("the message was sent")
-			}
 			b.later(answer.Pause)
 			b.keys(key, "enter")
+			b.write("again")
 			b.keys("enter")
 			if !strings.HasSuffix(b.agent(1).told(), "again") {
 				t.Errorf("it was told %q", b.agent(1).told())
@@ -681,6 +872,15 @@ func TestAChoiceWhileFilesAreOnTheirWay(t *testing.T) {
 // work that it was written for.
 func TestTwoMessagesWithWork(t *testing.T) {
 	const box = "Claude Code's work changes what a tool runs"
+	// stands counts how often a message is in the tile's log.
+	stands := func(b *bench, text string) (n int) {
+		for _, e := range b.panes[1].log {
+			if e.Kind == "you" && strings.HasPrefix(e.Text, text) {
+				n++
+			}
+		}
+		return n
+	}
 	begin := func(t *testing.T) *bench {
 		b := copies(t, 160, 50, 3)
 		to := b.panes[1]
@@ -736,6 +936,9 @@ func TestTwoMessagesWithWork(t *testing.T) {
 			b.later(answer.Pause)
 			b.keys(key, "enter")
 			said(b, "Claude Code", "the first")
+			if n := stands(b, "the first"); n != 1 {
+				t.Errorf("the message stands in the tile %d times", n)
+			}
 			b.event(1, provider.TurnEnded{})
 			said(b, "Claude Code", "the first", "Agent2", "the second")
 			if has(b, "run.sh") != runs || !has(b, "of Claude Code") || !has(b, "of Agent2") {
@@ -752,6 +955,29 @@ func TestTwoMessagesWithWork(t *testing.T) {
 		if said(b, "Agent2", "the second"); has(b, "of Claude Code") || b.panes[1].gift != nil {
 			t.Error("the work went along")
 		}
+		if n := stands(b, "the first"); n != 0 {
+			t.Errorf("the message stands in the tile %d times", n)
+		}
+	})
+	t.Run("the window closes", func(t *testing.T) {
+		b := begin(t)
+		again, err := New(Options{Dir: b.dir, Agents: b.opt.Agents, Config: b.cfg, Theme: b.theme, Session: b.snapshot()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(again.panes[1].log, func(e *entry) bool {
+			return strings.HasPrefix(e.Text, "Claude Code's and Agent2's work is no longer attached")
+		}) {
+			t.Error("nothing says that the work is gone")
+		}
+	})
+	t.Run("a new conversation", func(t *testing.T) {
+		b := begin(t)
+		b.event(1, provider.TurnStarted{})
+		b.keys("esc")
+		b.event(1, provider.TurnEnded{Interrupted: true})
+		b.keys("ctrl+]", "n")
+		b.shows("New conversation", "⤷ Claude Code's work")
 	})
 	t.Run("another box", func(t *testing.T) {
 		b := begin(t)

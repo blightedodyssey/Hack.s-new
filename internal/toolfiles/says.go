@@ -49,6 +49,8 @@ type found struct {
 	commands []command
 	files    []string // what else can be the name of a file with more settings
 	points   []string // the files and places that a tool reads because a setting names them
+	folders  []string // the folders with plugins, as they stand in a list of them
+	list     bool     // it is such a list
 }
 
 type command struct {
@@ -105,6 +107,7 @@ func read(name string, content []byte) *found {
 		f.say("can't be read, so what it starts is not known: %v", err)
 		return f
 	}
+	f.list = Plugins([]string{name})
 	f.settings(v)
 	return f
 }
@@ -159,6 +162,11 @@ func (f *found) walk(at []string, v any) {
 			f.object(at, x)
 		}
 	case []any:
+		if list := withOptions(v); len(list) == len(v) && loads(key, list) {
+			f.say("loads the %s: %s", strings.ToLower(key), some(list, 8, ", "))
+			f.runs(strings.Join(list, " "), "")
+			return
+		}
 		if list := texts(v); len(list) == len(v) && len(v) > 0 {
 			switch {
 			case starts(key):
@@ -173,6 +181,9 @@ func (f *found) walk(at []string, v any) {
 			f.walk(at, x)
 		}
 	case string:
+		if f.list { // it has more ways to name a folder than are known here
+			f.folders = append(f.folders, v)
+		}
 		f.text(at, key, v)
 	case bool:
 		if v && (strings.HasPrefix(strings.ToLower(key), "enable") || slices.Contains(at, "enabledPlugins")) {
@@ -249,6 +260,11 @@ func (f *found) text(at []string, key, v string) {
 		in = at[len(at)-2]
 	}
 	switch {
+	case f.list && (strings.EqualFold(key, "path") || strings.EqualFold(key, "entries")):
+		f.say("loads the plugins in %s", v)
+		if leadsOut(key, v) {
+			f.points = append(f.points, v)
+		}
 	case strings.EqualFold(in, "env") || strings.EqualFold(in, "environment") || strings.EqualFold(in, "set") && len(at) > 2:
 		f.runs(v, "") // NODE_OPTIONS and the like name files that are run
 		switch {
@@ -263,6 +279,8 @@ func (f *found) text(at []string, key, v string) {
 		f.starts(at, v, "")
 	case allows(key):
 		f.say("allows without a question: %s", v)
+	case v == "allow" && slices.Contains(at, "permission"): // OpenCode's
+		f.say("allows without a question: %s", key)
 	case secret(key):
 		f.say("holds a %s", key)
 	case strings.Contains(v, "://"):
@@ -299,6 +317,21 @@ func allows(key string) bool {
 	switch strings.ToLower(key) {
 	case "allow", "allowed-tools", "allowedtools", "additionaldirectories", "writable_roots", "enabledmcpjsonservers":
 		return true
+	}
+	return false
+}
+
+// loads reports whether a key names programs that become a part of the tool.
+// OpenCode also calls the ends of file names extensions.
+func loads(key string, list []string) bool {
+	if len(list) == 0 {
+		return false
+	}
+	switch strings.ToLower(key) {
+	case "plugin", "plugins", "packages":
+		return true
+	case "extensions":
+		return !slices.ContainsFunc(list, func(s string) bool { return strings.HasPrefix(s, ".") && !strings.Contains(s, "/") })
 	}
 	return false
 }
@@ -447,6 +480,20 @@ func some(list []string, n int, with string) string {
 		return strings.Join(list, with)
 	}
 	return strings.Join(list[:n], with) + " and " + strconv.Itoa(len(list)-n) + " more"
+}
+
+// withOptions are the names in a list where one can also stand as ["name", {...}].
+func withOptions(v []any) []string {
+	var all []string
+	for _, x := range v {
+		if in, ok := x.([]any); ok && len(in) > 0 {
+			x = in[0]
+		}
+		if s, ok := x.(string); ok {
+			all = append(all, s)
+		}
+	}
+	return all
 }
 
 func texts(v []any) []string {

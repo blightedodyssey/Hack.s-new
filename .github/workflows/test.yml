@@ -15,7 +15,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -58,7 +58,19 @@ jobs:
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       # Not from the cache: some tests build the program by themselves, and a
       # change to it would not be noticed.
-      - run: go test -race -count=1 ./...
+      # The tests of the window take longest, so they run in two halves next to the
+      # rest. -skip takes everything that -run leaves out, so no test is missed.
+      # Go would stop a package after ten minutes.
+      - run: |
+          set -o pipefail
+          window=./internal/ui half='^Test[A-L]'
+          others=$(go list ./... | grep -v '/internal/ui$')
+          go test -race -count=1 -timeout 20m $others & a=$!
+          go test -race -count=1 -timeout 20m -run "$half" $window & b=$!
+          go test -race -count=1 -timeout 20m -skip "$half" $window & c=$!
+          failed=0
+          for part in $a $b $c; do wait $part || failed=1; done
+          exit $failed
       - run: govulncheck ./...
       # What the README promises: the first Go 1.27 is enough.
       - run: go build ./...

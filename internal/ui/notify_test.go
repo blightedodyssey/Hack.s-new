@@ -17,10 +17,17 @@ import (
 )
 
 // desk is a window that the person has left for another one, on a desktop that
-// writes each notification down: the one it replaces, its title and its text.
+// writes each notification down.
 func desk(t *testing.T) (b *bench, news func() []string) {
 	t.Helper()
 	b = window(t, 200, 40, 2)
+	return b, away(t, b)
+}
+
+// away lets the person leave. news returns the notifications since the last
+// time: the one that each replaces, its title and its text.
+func away(t *testing.T, b *bench) (news func() []string) {
+	t.Helper()
 	t.Setenv("SSH_TTY", "")
 	log := filepath.Join(t.TempDir(), "log")
 	// The shell does this by itself. There are no other programs here.
@@ -42,7 +49,7 @@ echo 7
 		t.Fatal(err)
 	}
 	b.do(tea.BlurMsg{})
-	return b, func() []string {
+	return func() []string {
 		said, _ := os.ReadFile(log)
 		_ = os.Remove(log)
 		return strings.Split(strings.TrimSpace(strings.ReplaceAll(string(said), " · "+baseName(b.dir), "")), "\n")
@@ -127,8 +134,8 @@ func TestNewsOfAnAgentThatDoesNotStart(t *testing.T) {
 	}{
 		"the tool says so":     {func(b *bench, p *pane) { b.event(0, provider.Notice{Text: "no", Bad: true}) }, ended, no},
 		"no connection":        {func(b *bench, p *pane) { b.do(startedMsg{p: p, gen: p.gen, err: errors.New("no")}) }, ended, no},
-		"its own CLI":          {func(b *bench, p *pane) { broken(b); p.cli = true; b.do(restartMsg{p, p.gen}) }, ended, no},
-		"not installed":        {func(b *bench, p *pane) { b.do(restartMsg{p, p.gen}) }, missing, no},
+		"its own CLI":          {func(b *bench, p *pane) { broken(b); p.cli = true; b.do(restartMsg{p: p, gen: p.gen}) }, ended, no},
+		"not installed":        {func(b *bench, p *pane) { b.do(restartMsg{p: p, gen: p.gen}) }, missing, no},
 		"no copy":              {func(b *bench, p *pane) { b.do(copiesMsg{panes: b.panes, err: errors.New("the disk is full")}) }, held, "Claude Code needs you: It has not started yet"},
 		"no copy again":        {func(b *bench, p *pane) { b.do(copiesMsg{panes: b.panes, about: map[*pane]string{p: "no"}}) }, held, "Claude Code needs you: It has not started yet"},
 		"no copy in its place": {func(b *bench, p *pane) { p.tree = &worktree.Tree{}; b.do(freshMsg{p: p, err: errors.New("no")}) }, held, "Claude Code needs you: It has not started yet"},
@@ -182,6 +189,97 @@ func TestOneCrashIsToldOnce(t *testing.T) {
 	if got := strings.Join(news(), "|"); got != "Claude Code has stopped: Its tool has ended" {
 		t.Errorf("%q", got)
 	}
+}
+
+// While threads work, the person hears of what needs them, and of the end of it
+// all. What goes on without them is no news. The title of a thread comes from
+// an agent, so it is in no notification.
+func TestNewsOfThreads(t *testing.T) {
+	const title = "the merger"
+	b := orchestraFor(t, 200, 60)
+	o := b.orch
+	b.say(o, provider.TurnStarted{})
+	news := away(t, b.bench)
+	hears := func(want string) {
+		t.Helper()
+		if got := strings.Join(news(), "|"); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	// Whoever answers is at the window, and leaves again.
+	yes := func(p *pane, text string) {
+		t.Helper()
+		b.answer(p, text)
+		b.do(tea.BlurMsg{})
+		news()
+	}
+
+	b.call(o, "start_threads", one(title, "haiku"))
+	hears("Orchestrator needs you: It asks for permission")
+	yes(o, "s")
+	t1 := b.pane("t1")
+	b.ready(t1)
+	b.say(o, provider.TurnEnded{})
+	hears("")
+	b.say(t1, provider.TurnStarted{}, approval("1", title))
+	hears("Claude Code t1 needs you: It asks for permission")
+	yes(t1, "y")
+	b.say(t1, provider.TurnEnded{})
+	hears("")
+	if o.state != working {
+		t.Fatal("the orchestrator did not get the report")
+	}
+	b.say(o, provider.TurnEnded{})
+	hears("7 Orchestrator is done: Its turn is over")
+
+	// A tool that stops is news for the orchestrator first.
+	b.write("Go on")
+	b.goTo(o)
+	b.keys("enter")
+	b.do(tea.BlurMsg{})
+	b.call(o, "message_thread", `{"thread":"t1","text":"Go on"}`)
+	b.say(t1, provider.TurnStarted{})
+	b.say(o, provider.TurnEnded{})
+	b.say(t1, provider.Exited{Err: title})
+	hears("")
+	has(t, b.told(o), "What went wrong: "+title)
+
+	// But nobody else hears of it after the person said that this is all.
+	b.call(o, "start_threads", one(title, "codex"))
+	t2 := b.pane("t2")
+	b.ready(t2)
+	b.say(o, provider.TurnEnded{})
+	o.rest = finishing
+	b.say(t2, provider.TurnEnded{})
+	hears("Codex t2 is done: Its turn is over")
+
+	// An empty promise goes back once without the person, but not twice.
+	b.goTo(o)
+	b.write("Do more")
+	b.keys("enter")
+	b.do(tea.BlurMsg{})
+	news()
+	for _, id := range []string{"a", "b"} {
+		hears("")
+		b.say(o, provider.TurnStarted{}, provider.TextDone{ID: id, Text: "I'll start a thread now."}, provider.TurnEnded{})
+	}
+	hears("7 Orchestrator needs you: It asks for permission")
+
+	// The same goes for one that only looks at files.
+	b.goTo(o)
+	b.write("Do this")
+	b.keys("enter")
+	b.do(tea.BlurMsg{})
+	news()
+	for range 2 {
+		hears("")
+		b.say(o, provider.TurnStarted{})
+		for range maxLooks + 1 {
+			b.look(o)
+		}
+		b.say(o, provider.TurnEnded{Interrupted: true})
+	}
+	hears("7 Orchestrator needs you: It asks for permission")
 }
 
 // The terminal says nothing about the focus while a sign-in has it. So from
@@ -317,7 +415,7 @@ func TestToolsThatReport(t *testing.T) {
 	} {
 		b.run(b.reported(p, c.report))
 		b.run(b.sendNews())
-		if got, _ := p.status(); got != c.label || p.busy() != c.report.Turn {
+		if got, _ := b.status(p); got != c.label || p.busy() != c.report.Turn {
 			t.Errorf("%+v: %q, busy %v", c.report, got, p.busy())
 		}
 		if got := news()[0]; got != c.news {
@@ -374,7 +472,7 @@ func TestEveryStateIsShown(t *testing.T) {
 			for _, r := range []string{"", term.Working, term.Blocked, term.Done, term.Failed} {
 				p.cli, p.report.State = cli, r
 				top := []rune(strings.Split(b.screen(), "\n")[p.box.Y+1])[p.box.X:][:p.box.W]
-				if want, _ := p.status(); p.box.W != minCol || !strings.Contains(string(top), want) {
+				if want, _ := b.status(p); p.box.W != minCol || !strings.Contains(string(top), want) {
 					t.Errorf("%q is not in %q", want, string(top))
 				}
 			}

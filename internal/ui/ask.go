@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -22,7 +23,11 @@ type ask struct {
 	approval *provider.Approval
 	question *provider.Question
 	gate     answer.Gate
-	stopped  bool // the person has stopped the tool since it asked
+	// done is for a question of Border-line itself. It gets the answer instead of
+	// the agent.
+	done    func(provider.Decision) tea.Cmd
+	about   string // what the log says it was about
+	stopped bool   // the person has stopped the tool since it asked
 
 	scroll  int
 	visible int  // rows of the body on the screen
@@ -39,7 +44,7 @@ type ask struct {
 }
 
 func (a *App) asked(p *pane, k *ask) tea.Cmd {
-	k.stopped = p.halting
+	k.stopped = p.halting && k.done == nil
 	k.answers = map[string][]string{}
 	if k.question != nil && len(k.question.Items) == 0 {
 		p.say(p.Name + " asked a question but did not say what, so it got an empty answer.")
@@ -86,6 +91,7 @@ func (p *pane) dropStopped() {
 }
 
 func (p *pane) answered(k *ask) {
+	p.looks.n = 0 // it has something new to go by, and the time to answer is not its own
 	for i, x := range p.asks {
 		if x == k {
 			p.asks = append(p.asks[:i:i], p.asks[i+1:]...)
@@ -100,7 +106,7 @@ const (
 	tooSoon  = "This question only just appeared. Read it first, then choose."
 	typedToo = "This question only just appeared. Read it, delete what is in the prompt, and type your answer."
 	wordsToo = "This question only just appeared. Change your text to answer it with that, then press Enter."
-	stopped  = " was told to stop, so only no is possible here."
+	toldNo   = " was told to stop, so only no is possible here."
 )
 
 // answerWith handles Enter while something waits for an answer. It reports
@@ -157,7 +163,7 @@ func (a *App) answerWith(p *pane, k *ask, text string) (tea.Cmd, bool) {
 		a.flash("Only no is possible here, because " + p.Name + " did not say what this would do.")
 		return nil, true
 	case x != answer.No && k.stopped:
-		a.flash(p.Name + stopped)
+		a.flash(p.Name + toldNo)
 		return nil, true
 	}
 	switch k.gate.Enter(now, a.begun, x) {
@@ -194,12 +200,18 @@ func (a *App) strayAnswer(text string) bool {
 
 func (a *App) decide(p *pane, k *ask, d provider.Decision) tea.Cmd {
 	p.answered(k)
+	if d != provider.Deny {
+		a.heardFrom()
+	}
 	said := map[provider.Decision]string{provider.Allow: "You said yes: ", provider.Deny: "You said no: ", provider.AllowSession: "You said yes for this session: "}[d]
-	what := k.approval.Subject
+	what := cmp.Or(k.about, k.approval.Subject)
 	if d == provider.AllowSession {
 		what = k.approval.Session
 	}
 	p.say(said + canvas.Truncate(textsafe.RevealLine(what), 200))
+	if k.done != nil {
+		return k.done(d)
+	}
 	s := p.sess
 	if s == nil {
 		return nil
@@ -350,7 +362,13 @@ func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line, asks i
 	line := func(s string) string { return textsafe.Reveal(strings.ReplaceAll(s, "\n", " ")) }
 	if q := k.approval; q != nil {
 		title = wrap(canvas.Line{{Text: line(q.Question), Style: head}, {Text: count, Style: muted}}, w, 0)
-		add(hard(textsafe.Reveal(q.Subject), w, text)...)
+		if k.done == nil {
+			add(hard(textsafe.Reveal(q.Subject), w, text)...)
+		} else { // Border-line asks, so these are words and not a command
+			for _, l := range strings.Split(textsafe.Reveal(q.Subject), "\n") {
+				add(wrap(canvas.Line{{Text: l, Style: text}}, w, len(l)-len(strings.TrimLeft(l, " ")))...)
+			}
+		}
 		if q.Diff != "" {
 			add(diffRows(q.Diff, w, 0, pal, textsafe.Reveal)...)
 		}

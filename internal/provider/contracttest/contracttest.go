@@ -5,6 +5,7 @@
 //	               the turn after a no
 //	"question"     asks something, and repeats the answers
 //	"slow"         says something, then works until it is stopped
+//	"call echo {}" uses Border-line's own tool of this name, and repeats the answer
 //	"flood"        says something in thousands of pieces
 //	"serve"        starts a command that goes on after the turn
 //	"crash"        writes "crashed on purpose" to its error output and ends
@@ -20,6 +21,7 @@ package contracttest
 import (
 	"bytes"
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -52,6 +54,7 @@ func Run(t *testing.T, command string, start func(provider.Options) (provider.Se
 	begin := func(t *testing.T, o provider.Options, signedOut string) (*talk, error) {
 		k := &talk{T: t, mark: "CONTRACT_TEST=" + t.TempDir(), log: t.TempDir()}
 		o.Command, o.Dir, o.Mode = cmp.Or(o.Command, tool), t.TempDir(), cmp.Or(o.Mode, provider.Ask)
+		o.Tools = []provider.Tool{echo}
 		o.Env = append(os.Environ(), "FAKE_PACE=0s", "FAKE_LOG="+k.log, "FAKE_SIGNED_OUT="+signedOut, k.mark)
 		s, err := start(o)
 		if err == nil {
@@ -93,6 +96,8 @@ func Run(t *testing.T, command string, start func(provider.Options) (provider.Se
 		"an answer counts, and only once": (*talk).answers,
 		"a yes for the session":           (*talk).sessionYes,
 		"a reply reaches the tool":        (*talk).replies,
+		"Border-line's own tool is used":  (*talk).calls,
+		"a stop takes a call back":        (*talk).stopCall,
 		"a stop ends the turn":            (*talk).stop,
 		"a stop takes back what is asked": (*talk).stopAsking,
 		"the window can fall behind":      (*talk).behind,
@@ -428,6 +433,75 @@ func (k *talk) replies() {
 		}
 	}
 	wait[provider.TurnEnded](k)
+}
+
+// echo is a tool that Border-line could offer.
+var echo = provider.Tool{
+	Name: "echo", About: "Says it again", Schema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}}}`),
+	Title: func(args json.RawMessage) string { return "Say it again: " + string(args) },
+}
+
+func (k *talk) calls() {
+	for i, ok := range []bool{true, false} {
+		k.said = nil
+		k.send(`call echo {"text":"hi"}`)
+		c := wait[provider.Call](k)
+		var args struct{ Text string }
+		if json.Unmarshal(c.Args, &args) != nil || c.Tool != "echo" || args.Text != "hi" {
+			k.Errorf("%+v, %s", c, c.Args)
+		}
+		for _, e := range k.said {
+			if a, is := e.(provider.Approval); is {
+				k.Errorf("Border-line decides about its own tools, and the person was asked %+v", a)
+			}
+		}
+		answer := fmt.Sprintf("answer <%d> & more", i)
+		if err := k.Result("nobody asked this", answer, ok); !errors.Is(err, provider.ErrStale) {
+			k.Errorf("a result for nothing gives %v", err)
+		}
+		if err := k.Result(c.ID, answer, ok); err != nil {
+			k.Error(err)
+		}
+		if err := k.Result(c.ID, answer, ok); !errors.Is(err, provider.ErrStale) {
+			k.Errorf("a second result gives %v", err)
+		}
+		if d := wait[provider.ToolDone](k); d.OK != ok || d.Output != answer {
+			k.Errorf("%+v", d)
+		}
+		if d := wait[provider.TextDone](k); !strings.Contains(d.Text, answer) {
+			k.Errorf("the agent got %q", d.Text)
+		}
+		wait[provider.TurnEnded](k)
+		steps := 0
+		for _, e := range k.said {
+			if s, is := e.(provider.ToolStarted); is {
+				if steps++; s.Title != `Say it again: {"text":"hi"}` || s.Own != "echo" {
+					k.Errorf("the step is %+v", s)
+				}
+			}
+		}
+		if steps != 1 {
+			k.Errorf("%d steps", steps)
+		}
+		k.turns(1)
+	}
+}
+
+func (k *talk) stopCall() {
+	k.send(`call echo {}`)
+	c := wait[provider.Call](k)
+	if err := k.Interrupt(); err != nil {
+		k.Fatal(err)
+	}
+	if e := wait[provider.Closed](k); e.ID != c.ID {
+		k.Errorf("%+v was closed, not %+v", e, c)
+	}
+	if e := wait[provider.TurnEnded](k); !e.Interrupted {
+		k.Errorf("%+v", e)
+	}
+	if err := k.Result(c.ID, "too late", true); !errors.Is(err, provider.ErrStale) {
+		k.Errorf("a late result gives %v", err)
+	}
 }
 
 func (k *talk) stop() {

@@ -30,12 +30,14 @@ func TestServers(t *testing.T) {
 
 // All settings are in one option, because Claude Code only takes the last.
 func TestSettings(t *testing.T) {
-	const plan, ask = `"useAutoModeDuringPlan":false`, `"permissions":{"ask":["ReadMcpResourceTool","ReadMcpResourceDirTool"]}`
+	const plan, ask, apart = `"useAutoModeDuringPlan":false`, `"permissions":{"ask":["ReadMcpResourceTool","ReadMcpResourceDirTool"]}`, `"crossSessionInbound":"refuse"`
 	shared := []mcp.Server{{Name: "none", Command: "x"}}
 	for want, a := range map[string][]string{
-		plan:             Args(provider.Options{}, "id"),
-		ask + "," + plan: Args(provider.Options{Servers: shared, Mode: provider.Auto}, "id"),
-		ask:              CLIArgs("", "", provider.Auto, shared, false),
+		plan:                           Args(provider.Options{}, "id"),
+		ask + "," + plan:               Args(provider.Options{Servers: shared, Mode: provider.Auto}, "id"),
+		ask:                            CLIArgs("", "", provider.Auto, shared, false),
+		apart + "," + ask + "," + plan: Args(provider.Options{Servers: shared, Apart: true}, "id"),
+		`"agent":"",` + apart + `,"outputStyle":"default",` + plan: Args(provider.Options{Brief: "Plan.", Apart: true}, "id"),
 	} {
 		var got []string
 		for _, x := range a {

@@ -485,6 +485,11 @@ func TestInterruptFailCrash(t *testing.T) {
 	if d := find[provider.TextDone](ev); d == nil || d.ID != "cut-0" || d.Text != "" {
 		t.Errorf("the message that was cut off stays: %+v", d)
 	}
+	for _, e := range ev {
+		if d, ok := e.(provider.TextDone); ok && d.ID == "cut-1" {
+			t.Error("half an answer is gone, and no other one came")
+		}
+	}
 	_ = r.Send("signout", "")
 	if ev, _ := r.end(t); find[provider.SignedOut](ev) == nil {
 		t.Errorf("%+v", ev)
@@ -505,10 +510,13 @@ func TestResume(t *testing.T) {
 		t.Error("the conversation was not resumed")
 	}
 	r = open(t, provider.Options{Resume: "gone"})
-	if n := faketest.Next[provider.Notice](t, r); !strings.Contains(n.Text, "new one") {
+	if n := faketest.Next[provider.Lost](t, r); !strings.Contains(n.Why, "no rollout found") {
 		t.Errorf("%+v", n)
 	}
 	faketest.Next[provider.Ready](t, r)
+	if r.ID() != "" {
+		t.Error("it goes on with a conversation that is gone")
+	}
 }
 
 func TestLatest(t *testing.T) {
@@ -631,5 +639,59 @@ func TestEndsAtOnce(t *testing.T) {
 				t.Errorf("%+v", e)
 			}
 		})
+	}
+}
+
+// One that only plans gets none of the person's MCP servers, and its sandbox
+// comes from its own profile. What it asks for beyond that is refused, and
+// the person is not asked.
+func TestPlanner(t *testing.T) {
+	r := open(t, provider.Options{Mode: provider.Ask, Brief: "You only plan."})
+	faketest.Next[provider.Ready](t, r)
+	for _, p := range []string{"run rm -rf x", "edit", "access", "form", "tool"} {
+		_ = r.Send(p, "")
+		if ev, _ := r.end(t); find[provider.Approval](ev) != nil || find[provider.Question](ev) != nil {
+			t.Errorf("%s: %#v", p, ev)
+		}
+	}
+	var start, turn struct {
+		Params map[string]any `json:"params"`
+	}
+	for l := range strings.Lines(r.sent(t)) {
+		for method, to := range map[string]any{`"thread/start"`: &start, `"turn/start"`: &turn} {
+			if strings.Contains(l, method) {
+				_ = json.Unmarshal([]byte(l), to)
+			}
+		}
+	}
+	c, _ := json.Marshal(start.Params["config"])
+	want := `{"features":{"apps":false,"plugins":false},"include_permissions_instructions":false,` +
+		`"mcp_servers":{"tickets":{"enabled":false}}}`
+	if string(c) != want || start.Params["baseInstructions"] != "You only plan." {
+		t.Errorf("%s", c)
+	}
+	if start.Params["sandbox"] != nil || turn.Params["sandboxPolicy"] != nil || turn.Params["approvalPolicy"] != approval {
+		t.Errorf("another sandbox than its own: %+v, %+v", start.Params, turn.Params)
+	}
+}
+
+// Settings of the person can send Codex's requests to another company.
+func TestRequestsThatGoElsewhere(t *testing.T) {
+	const by = "model_provider in your settings for Codex"
+	for name, c := range map[string]struct {
+		id, config string
+		want       provider.Detour
+	}{
+		"nothing":                 {"", `{}`, provider.Detour{}},
+		"another address":         {"openai", `{"openai_base_url": "http://me:made-up@localhost:1/v1?key=made-up"}`, provider.Detour{To: "localhost:1", From: "openai_base_url in your settings for Codex"}},
+		"OpenAI's own":            {"openai", `{"openai_base_url": "https://eu.api.openai.com/v1"}`, provider.Detour{}},
+		"another provider":        {"mine", `{"openai_base_url": "http://localhost:1", "model_providers": {"mine": {"base_url": "http://localhost:2"}}}`, provider.Detour{To: "localhost:2", From: by}},
+		"another name for OpenAI": {"mine", `{"model_providers": {"mine": {"base_url": "https://api.openai.com/v1"}}}`, provider.Detour{}},
+		"one that Codex knows":    {"oll\x1b[31mama", `{"model_providers": {}}`, provider.Detour{To: "“ollama”", From: by}},
+	} {
+		r := open(t, provider.Options{}, "FAKE_PROVIDER="+c.id, "FAKE_CONFIG="+c.config)
+		if d := faketest.Next[provider.Ready](t, r).Detour; d != c.want {
+			t.Errorf("%s: %+v, want %+v", name, d, c.want)
+		}
 	}
 }

@@ -86,7 +86,7 @@ func clean(stdin io.Reader, out io.Writer) error {
 		empty := s.Draft == ""
 		for _, t := range s.Tiles {
 			empty = empty && t.Empty()
-			about := block(textsafe.Line(fmt.Sprintf("%s, from %s, in %s", t.Provider, s.Updated.Format("2 Jan 15:04"), config.Short(s.Dir))))
+			about := block(textsafe.Line(fmt.Sprintf("%s, from %s, in %s", t.Who(), s.Updated.Format("2 Jan 15:04"), config.Short(s.Dir))))
 			for _, d := range t.Dropped {
 				found++
 				say(out, "%s\n  %s\n", about, d)

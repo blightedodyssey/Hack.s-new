@@ -281,13 +281,14 @@ func (s screen) look(try func(time.Duration) error) {
 	s.w.t.Helper()
 	const step = 100 * time.Millisecond
 	for begin := time.Now(); ; {
+		over := s.T.Exited() // asked first, because it can still write until then
 		err := try(step)
 		waited := time.Since(begin)
 		switch {
 		case err == nil:
 			*s.last = ""
 			return
-		case s.T.Exited(), waited > soon:
+		case over, waited > soon:
 			s.w.t.Fatal(strings.Replace(err.Error(), "waited "+step.String(), "waited "+waited.Round(step).String(), 1))
 		case *s.last != "" && s.early():
 			again := *s.last
@@ -310,7 +311,11 @@ func (s screen) never(text string) {
 }
 
 func (s screen) say(text string) {
-	s.Type(text)
+	if len(text) > 60 {
+		s.Paste(text) // under the race detector, that many keys take seconds
+	} else {
+		s.Type(text)
+	}
 	s.Press("enter")
 }
 
@@ -505,19 +510,36 @@ func TestNothingIsTypedIntoACLI(t *testing.T) {
 	if k := w.sent("agy.keys"); k != "" {
 		t.Fatalf("Border-line sent %q to Antigravity", k)
 	}
-	if a := w.sent("agy.args"); a != "\n" {
+	if a := w.sent("agy.args"); a != "--settings {\"agentMode\":\"\"} --no-server\n" {
 		t.Errorf("Antigravity was started with %q", a)
 	}
 	// Now the person types and pastes.
 	s.Type("hi")
 	s.Paste("pasted\x1b[201~\x03text")
-	s.Press("backspace", "ctrl+]", "ctrl+]", "shift+enter", "enter")
-	want := "hi\x1b[200~pasted[201~text\x1b[201~\x7f\x1d\x1b\r\r"
+	// Some keys with Alt are for Border-line. The tool gets them after the leader.
+	s.Press("backspace", "ctrl+]", "ctrl+]", "shift+enter", "enter", "alt+m", "alt+f", "alt+c")
+	s.wait("Claude Code ›")
+	s.Press("alt+a")
+	s.wait("You are typing in the tile")
+	s.Press("ctrl+]", "alt+c")
+	want := "hi\x1b[200~pasted[201~text\x1b[201~\x7f\x1d\x1b\r\r\x1bm\x1bf\x1bc"
 	until(t, "the keys to arrive", func() bool { return len(w.sent("agy.keys")) >= len(want) || s.T.Exited() })
 	if k := w.sent("agy.keys"); k != want {
 		t.Errorf("Antigravity got %q, want %q", k, want)
 	}
-	s.quit()
+	// It can still draw these keys, and a tool that draws seems to be at work. Then
+	// the app asks first.
+	s.settled()
+	s.leader("q")
+	until(t, "the app to end", func() bool {
+		if strings.Contains(s.Text(), "Antigravity is still working.") {
+			s.Press("esc")
+			s.gone("Quit now?")
+			s.settled()
+			s.leader("q")
+		}
+		return s.T.Exited()
+	})
 }
 
 func TestStopQueueAndCrash(t *testing.T) {
@@ -790,7 +812,7 @@ func TestResume(t *testing.T) {
 		t.Errorf("%s", out)
 	}
 	s = w.run(200, 50, "resume")
-	s.wait("You said: first words", "args: --continue")
+	s.wait("You said: first words", " --no-server --continue")
 	s.say("more")
 	s.wait("You said: more")
 	if !strings.Contains(w.sent("claude.args"), "--resume") {
@@ -986,7 +1008,7 @@ func TestSizes(t *testing.T) {
 		not  string
 	}{
 		{100, 50, []string{"◆ Claude Code", "● Codex", "▲ Antigravity", "Each agent has"}, "Good"}, // stacked
-		{100, 24, []string{"◆ Claude Code", "2 ● Codex", "3 ▲ Antigravity"}, "Good"},               // one at a time
+		{100, 24, []string{"◆ Claude Code", "G ● Codex", "A ▲ Antigravity"}, "Good"},               // one at a time
 		{40, 14, []string{"◆ Claude Code", "Claude Code ›"}, "Make this"},
 		{20, 8, []string{"Make this window"}, "Claude Code"},
 		{1, 1, nil, "Claude Code"},
@@ -1001,9 +1023,9 @@ func TestSizes(t *testing.T) {
 	s.Resize(200, 50)
 	s.wait("ready")
 	s.leader("z")
-	s.wait("2 ● Codex ready")
+	s.wait("G ● Codex ready")
 	s.leader("z")
-	s.gone("2 ● Codex ready")
+	s.gone("G ● Codex ready")
 	s.quit()
 }
 
@@ -1056,13 +1078,16 @@ func TestModelsAndModes(t *testing.T) {
 
 func TestSettings(t *testing.T) {
 	w := newWorld(t).project().config("theme = \"purple\"\n")
-	if out := w.command(); !strings.Contains(out, `theme is "purple", but it can only be borderline or omarchy`) {
+	if out := w.command(); !strings.Contains(out, `theme is "purple", but it can only be omarchy or own`) {
 		t.Errorf("%s", out)
 	}
 	w.config("tiles = [\"codex\", \"claude\"]\nleader = \"ctrl+g\"\n[keys]\nzoom = \"f\"\n[tools.claude]\nview = \"cli\"\n")
 	s := w.open(200, 50)
-	s.wait("Codex ›", "Claude Code (stand-in)", "Each agent has its own copy", "Ctrl+G then", "f zoom tile")
+	s.wait("Codex ›", "Claude Code (stand-in)", "Each agent has its own copy", "Alt +", "Z zoom tile")
 	s.never("Antigravity")
+	s.Press("ctrl+g")
+	s.wait("Ctrl+G", "f zoom tile")
+	s.Press("esc")
 	s.Press("ctrl+g", "q")
 	s.ended()
 }

@@ -1,6 +1,7 @@
 package fake
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,6 +21,7 @@ type claude struct {
 	out
 	dir, id string
 	now     prompt      // only for the goroutine that takes the turns
+	later   string      // the same, what it promised to do
 	stuck   atomic.Bool // don't end with the input
 	closed  atomic.Bool // the input has ended
 	quit    chan int
@@ -38,7 +40,10 @@ type claude struct {
 	turnOn, helpersOn     context.Context
 	stopTurn, stopHelpers context.CancelFunc
 
-	tasks []task // what goes on in the background
+	tasks  []task // what goes on in the background
+	own    bool   // the program that started it offers tools of its own
+	rpcs   int
+	offers []any // Border-line's own tools
 }
 
 // task is a command or a helper in the background, and how to end it.
@@ -209,7 +214,15 @@ func (c *claude) control(id string, r obj) {
 		ok(obj{})
 		c.over(fmt.Sprint(r["task_id"]))
 	case "initialize":
-		hello := obj{"models": claudeModels, "account": obj{"subscriptionType": "Claude Max"}}
+		if names, _ := r["sdkMcpServers"].([]any); len(names) > 0 {
+			c.own = true
+		}
+		defer func() {
+			if c.own {
+				go c.connect()
+			}
+		}()
+		hello := obj{"models": claudeModels, "account": obj{"subscriptionType": "Claude Max", "apiProvider": cmp.Or(os.Getenv("FAKE_PROVIDER"), "firstParty")}}
 		if os.Getenv("FAKE_OLD") == "" {
 			hello["claude_code_version"] = "2.1.358"
 		}
@@ -407,6 +420,84 @@ func (c *claude) ask(until context.Context, tool string, input, more obj) obj {
 	}
 }
 
+// rpc sends a message to the program's own MCP server and waits for the
+// answer. A stop takes it back.
+func (c *claude) rpc(on context.Context, method string, params obj) (result obj, stopped bool) {
+	c.mu.Lock()
+	c.rpcs++
+	n := c.rpcs
+	c.mu.Unlock()
+	msg := func(m obj) obj {
+		m["jsonrpc"] = "2.0"
+		return obj{"subtype": "mcp_message", "server_name": "borderline", "message": m}
+	}
+	_, ch := c.wants(msg(obj{"id": n, "method": method, "params": params}))
+	select {
+	case raw := <-ch:
+		var v struct {
+			Response struct {
+				ID     int `json:"id"`
+				Result obj `json:"result"`
+			} `json:"mcp_response"`
+		}
+		_ = json.Unmarshal(raw, &v)
+		if v.Response.ID != n {
+			return obj{}, false
+		}
+		return v.Response.Result, false
+	case <-on.Done():
+		c.wants(msg(obj{"method": "notifications/cancelled", "params": obj{"requestId": n, "reason": "AbortError: remote-cancel"}}))
+		return nil, true
+	}
+}
+
+// connect asks Border-line for its tools. Like the real tool it does so right
+// after it has answered to "initialize", and not before.
+func (c *claude) connect() {
+	hello, _ := c.rpc(context.Background(), "initialize", obj{"protocolVersion": "2025-11-25", "capabilities": obj{}})
+	list, _ := c.rpc(context.Background(), "tools/list", obj{})
+	if hello["protocolVersion"] == "2025-11-25" {
+		c.mu.Lock()
+		c.offers, _ = list["tools"].([]any)
+		c.mu.Unlock()
+	}
+}
+
+// borderline uses one of the tools that Border-line offers.
+func (c *claude) borderline(name, args string) (said string, stopped bool) {
+	in := obj{}
+	if json.Unmarshal([]byte(args), &in) != nil || !c.own {
+		return "there are no such tools", false
+	}
+	id := c.tool("", "mcp__borderline__"+name, in)
+	a := c.ask(c.turnOn, "mcp__borderline__"+name, in, obj{"tool_use_id": id, "mcp_server": obj{"name": "borderline", "source": "sdk"}})
+	if a == nil {
+		c.done(id, "Interrupted", true)
+		return "", true
+	}
+	if a["allow"] != true {
+		c.done(id, "The person said no", true)
+		return "not allowed", false
+	}
+	c.mu.Lock()
+	tools := c.offers
+	c.mu.Unlock()
+	if !slices.ContainsFunc(tools, func(t any) bool { return t.(obj)["name"] == name }) {
+		c.done(id, "No such tool", true)
+		return "no such tool", false
+	}
+	r, stopped := c.rpc(c.turnOn, "tools/call", obj{"name": name, "arguments": in})
+	if stopped {
+		c.done(id, "Interrupted", true)
+		return "", true
+	}
+	for _, x := range r["content"].([]any) {
+		said += fmt.Sprint(x.(obj)["text"])
+	}
+	c.done(id, said, r["isError"] == true)
+	return said, false
+}
+
 func (c *claude) request(tool string, input, more obj) (string, chan json.RawMessage) {
 	r := obj{"subtype": "can_use_tool", "tool_name": tool, "display_name": tool, "input": input}
 	for k, v := range more {
@@ -531,6 +622,7 @@ func (c *claude) turn(p prompt) int {
 	if signedOut("claude") || strings.Contains(p.text, "signout") {
 		return c.failed("authentication_failed", "Not logged in")
 	}
+	p.text = due(p.text, &c.later)
 	first, rest, _ := strings.Cut(p.text, " ")
 	if first == "/compact" { // commands of Claude Code itself have no init
 		c.system("status", obj{"status": "compacting"})
@@ -550,7 +642,13 @@ func (c *claude) turn(p prompt) int {
 		c.mu.Unlock()
 	}
 	c.mu.Lock()
-	init := obj{"cwd": c.dir, "model": c.model, "permissionMode": c.mode}
+	tools := []string{"Read"}
+	for _, t := range c.offers {
+		if t, ok := t.(map[string]any); ok && first != "lose" {
+			tools = append(tools, "mcp__borderline__"+fmt.Sprint(t["name"]))
+		}
+	}
+	init := obj{"cwd": c.dir, "model": c.model, "permissionMode": c.mode, "tools": tools}
 	c.mu.Unlock()
 	c.system("init", init)
 	c.system("status", obj{"status": "requesting"})
@@ -613,6 +711,16 @@ func (c *claude) turn(p prompt) int {
 		c.say("You said " + string(b))
 	case "/clear":
 		return c.result("success", "", "", false)
+	case "promise":
+		c.later = rest
+		c.say("I'll start a thread now.")
+	case "call":
+		name, args, _ := strings.Cut(rest, " ")
+		said, stopped := c.borderline(name, args)
+		if stopped {
+			return c.stopped()
+		}
+		c.say("Border-line said: " + said)
 	case "slow":
 		c.say("Working on it.")
 		<-c.turnOn.Done()

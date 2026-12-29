@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -47,7 +48,7 @@ func (a *App) submit() tea.Cmd {
 		if a.all {
 			to = "all"
 		}
-		a.flash("This was in the prompt when the window closed. Press Enter again to send it to " + to + ".")
+		a.flash("This is from before the window closed. Press Enter again to send it to " + to + ".")
 		return nil
 	}
 	if a.all {
@@ -60,6 +61,7 @@ func (a *App) submit() tea.Cmd {
 		a.flash(p.gift.name + "'s work is still being collected. Press Enter again in a moment.")
 		return nil
 	}
+	a.heardFrom()
 	a.edit.Remember(text)
 	a.edit.Clear()
 	return a.give(p, message{shown: text, text: text, gift: p.gift})
@@ -67,7 +69,9 @@ func (a *App) submit() tea.Cmd {
 
 // give sends a message, or lets it wait when the agent is not ready.
 func (a *App) give(p *pane, m message) tea.Cmd {
-	p.unsent = nil // the person has gone on
+	if m.from == nil {
+		p.unsent = nil // the person has gone on
+	}
 	if m.gift != nil {
 		p.gift = nil
 		if m.shown == "" {
@@ -75,6 +79,9 @@ func (a *App) give(p *pane, m message) tea.Cmd {
 			m.text = m.shown
 		}
 		m.shown += "\n⤷ " + m.gift.label
+	}
+	if p.role != member || m.from != nil || slices.ContainsFunc(p.queue, func(x message) bool { return x.from != nil }) {
+		return tea.Sequence(a.lookAgain(p), a.pass(p, m))
 	}
 	if p.state != ready || p.sess == nil || len(p.queue) > 0 || m.gift != nil && a.halfway() {
 		p.queue = append(p.queue, m)
@@ -98,6 +105,7 @@ func (a *App) submitAll(text string) tea.Cmd {
 		cmds = append(cmds, a.give(p, message{shown: text, text: text}))
 		got = p
 	}
+	a.heardFrom()
 	a.edit.Remember(text)
 	a.edit.Clear()
 	a.setAll(false)
@@ -127,7 +135,7 @@ func (a *App) submitAll(text string) tea.Cmd {
 // reach says whom a message to all gets to: the built-in views, the tools'
 // own screens where the person has to paste it, and those that don't run.
 func (a *App) reach() (to struct{ sent, paste, not []*pane }) {
-	for _, p := range a.panes {
+	for _, p := range a.members() {
 		switch {
 		case p.cli && p.tile != nil && p.state != ended:
 			to.paste = append(to.paste, p)
@@ -153,9 +161,27 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 		a.flash("Stop it with its own key, usually Esc.")
 		return nil
 	}
+	if p.role == worker {
+		p.th.halt = false // also when an agent was about to stop it, the person has now
+	}
+	left, asked := a.leaveIt(p, lastTurnID, goOnID)
+	if asked && p.state != working && !a.goesOn(p) && p.unfinished() == "" {
+		return left
+	}
+	if p.state != working && (a.goesOn(p) || p.role != member && len(p.queue) > 0) {
+		// It has not begun, or waits for its threads.
+		a.unqueue(p)
+		a.rests(p)
+		if p.role == worker {
+			p.say("You stopped this thread. Write to it to let it go on.")
+		}
+		if p.sess == nil || p.unfinished() == "" {
+			return left
+		}
+	}
 	if p.state != working && len(p.queue) > 0 {
 		a.unqueue(p) // it would begin with that in a moment
-		return nil
+		return left
 	}
 	if p.sess == nil {
 		a.flash(p.Name + " is not running.")
@@ -172,15 +198,7 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 	default:
 		a.flash("Told " + p.Name + " to stop, though it does not seem to be working.")
 	}
-	if p.giving != nil && p.giving.stop() {
-		return nil
-	}
-	for _, k := range p.asks {
-		k.stopped = true // a yes could reach the tool before the stop does
-	}
-	p.halting = p.state == working
-	a.syncSecret()
-	return refusal(p, "It could not be stopped: ", p.sess.Interrupt)
+	return tea.Batch(left, a.sendStop(p))
 }
 
 // refusedMsg says that a tool could not even be told something. One that has
@@ -207,18 +225,19 @@ func refusal(p *pane, what string, do func() error) tea.Cmd {
 	}
 }
 
-func (a *App) onRefused(m refusedMsg) {
+func (a *App) onRefused(m refusedMsg) tea.Cmd {
 	p := m.p
 	switch {
 	case m.gen != p.gen:
 	case m.what == noModel:
-		p.refused("", m.err.Error())
+		return a.refused(p, "", m.err.Error())
 	default:
 		if m.what == noMode {
 			p.chosen = ""
 		}
 		p.fail(m.what + m.err.Error())
 	}
+	return nil
 }
 
 // inTheWay reports whether something would be cut off if the tool ended now,
@@ -227,7 +246,7 @@ func (a *App) inTheWay(p *pane) bool {
 	if p.unfinished() == "" {
 		return false
 	}
-	first := "Stop it first: " + a.leaderName() + " " + a.keyFor("stop") + "."
+	first := "Stop it first: " + a.press("stop") + "."
 	if p.cli {
 		first = "Stop it first with its own key, usually Esc."
 	}
@@ -248,6 +267,9 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		// What was in the way of a copy can be gone by now.
 		p.state = waiting
 		p.tree, p.old = p.old, nil
+		if p.role == worker {
+			return a.prepare(p)
+		}
 		return a.planCopies(p)
 	case missing, ended:
 		if p.tile != nil || p.sess != nil { // it can say that it can't work, and still run
@@ -255,9 +277,10 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		}
 		return a.start(p)
 	case signedOut:
-		if p.Login == nil {
+		if p.Login == nil || p.login {
 			return nil
 		}
+		p.login = true
 		cmd := exec.Command(p.command, p.Login...)
 		// The browser that a sign-in opens is the person's. And the project's
 		// own settings have no say in it.
@@ -271,7 +294,7 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		away := func() tea.Msg { return awayMsg{} }
 		return tea.Sequence(stop, away, tea.ExecProcess(cmd, func(err error) tea.Msg {
 			// Whatever happened, starting it again shows the real state.
-			return restartMsg{p, gen}
+			return restartMsg{p: p, gen: gen}
 		}))
 	}
 	return nil
@@ -282,7 +305,7 @@ func (a *App) again(p *pane) tea.Cmd {
 	stop := a.stop(p)
 	gen := p.gen
 	p.loading()
-	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p, gen} })
+	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p: p, gen: gen} })
 }
 
 // keepID notes the conversation, so the next start opens it again. It
@@ -304,6 +327,10 @@ func (a *App) restart(p *pane) tea.Cmd {
 		return a.wakeUp(p)
 	}
 	a.unqueue(p)
+	p.moveOn()
+	if p.role == planner && !p.stopAt.IsZero() {
+		a.rests(p) // the person stopped it, and that still holds
+	}
 	p.once = nil // the person may have mended what it was about
 	return a.again(p)
 }
@@ -318,21 +345,19 @@ func (a *App) newConversation(p *pane) tea.Cmd {
 	a.unqueue(p)
 	stop := a.stop(p)
 	gen := p.gen
-	p.id, p.newID, p.latest, p.used, p.gift = "", false, false, false, nil
+	a.leaves(p)
+	p.id, p.newID, p.latest, p.used = "", false, false, false
 	p.loading()
-	p.startOver()
+	a.startOver(p)
 	a.save()
-	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p, gen} })
-}
-
-// startOver marks in the log where a new conversation begins.
-func (p *pane) startOver() {
-	p.say("New conversation. The earlier one stays in " + p.Name + "'s own history.")
-	p.log[len(p.log)-1].State = fromHere
-	p.context = nil
+	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p: p, gen: gen} })
 }
 
 func (a *App) switchView(p *pane) tea.Cmd {
+	if p.role != member {
+		a.flash("This only works in the built-in view, because Border-line has to see when it is done.")
+		return nil
+	}
 	if p.Start == nil {
 		a.flash(p.Name + " only runs in its own CLI. Border-line never drives it.")
 		return nil
@@ -365,7 +390,7 @@ func (a *App) switchView(p *pane) tea.Cmd {
 	gen := p.gen
 	p.cli = !p.cli
 	p.loading()
-	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p, gen} })
+	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p: p, gen: gen} })
 }
 
 // nextMode is the mode the person chose last. A tool can take it on later
@@ -375,6 +400,14 @@ func (p *pane) nextMode() provider.Mode {
 }
 
 func (a *App) switchMode(p *pane) tea.Cmd {
+	switch p.role {
+	case planner:
+		a.flash("The orchestrator only reads, so there is nothing it could do without asking.")
+		return nil
+	case worker:
+		a.flash("Threads always ask first.")
+		return nil
+	}
 	if p.cli {
 		a.flash("Change this inside " + p.Name + "'s own CLI.")
 		return nil
@@ -406,57 +439,147 @@ func (a *App) switchMode(p *pane) tea.Cmd {
 	return nil
 }
 
+// patience is how long a tool may take to answer about a model before the person
+// can choose again.
+const patience = 10 * time.Second
+
 // refused goes back to the model from before, so neither the screen nor the
 // next start claims one that is not in use.
-func (p *pane) refused(model, why string) {
-	p.want, p.model = p.wanted, p.had
+func (a *App) refused(p *pane, model, why string) tea.Cmd {
+	p.want, p.model, p.choosing = p.wanted, p.had, time.Time{}
 	if model != "" {
 		p.model = model
 	}
 	p.fail(noModel + textsafe.Line(why))
+	return a.keepChoice(p)
+}
+
+const nowIn = "  (now)"
+
+// modelChoices are models to choose from, and which of them p uses now. That one
+// is always there, also when the tool does not list it, and stands for what the
+// person chose. Without p none is in use.
+func modelChoices(models []provider.Model, p *pane) (out []choice, at int) {
+	at = -1
+	var now *provider.Model
+	if p != nil {
+		now = p.modelNow()
+	}
+	for i, m := range models {
+		c := choice{label: textsafe.Line(cmp.Or(m.Name, m.ID)), about: textsafe.Line(m.About), value: m.ID}
+		if m.Default && m.ID != "default" {
+			c.label += ", its default"
+		}
+		if now != nil && m.ID == now.ID {
+			c.label += nowIn
+			at = i
+		}
+		out = append(out, c)
+	}
+	if p != nil && at < 0 {
+		label := cmp.Or(textsafe.Line(p.model), textsafe.Line(p.want), "Its default model") + nowIn
+		out = slices.Insert(out, 0, choice{label: label, value: p.want})
+	}
+	return out, max(0, at)
+}
+
+// modelChanged notes which model is in use. An answer can come so late that the
+// person has chosen another one meanwhile. That choice stays, and what the answer
+// is about holds if the tool refuses it.
+func (a *App) modelChanged(p *pane, e provider.ModelChanged) tea.Cmd {
+	older := e.For != p.want
+	switch {
+	case !e.Answer:
+		p.model = e.Model
+	case e.Refused != "" && older:
+		p.fail(noModel + textsafe.Line(e.Refused))
+	case e.Refused != "":
+		return a.refused(p, e.Model, e.Refused)
+	case older && !p.choosing.IsZero():
+		p.wanted, p.had = e.For, e.Model
+	default:
+		p.want, p.model, p.choosing = e.For, e.Model, time.Time{}
+		if older {
+			return a.keepChoice(p)
+		}
+	}
+	return nil
 }
 
 func (a *App) pickModel(p *pane) {
-	if p.cli {
+	switch {
+	case p.role == planner:
+		a.pickLead()
+		return
+	case p.cli:
 		a.flash("Choose the model inside " + p.Name + "'s own CLI, usually with /model.")
 		return
 	}
-	if len(p.models) == 0 || p.sess == nil {
+	models := a.modelsOf(p.Key)
+	if len(models) == 0 && p.want == "" {
 		a.flash(p.Name + " has not said which models it has.")
 		return
 	}
-	now := p.modelNow()
-	d := &dialog{title: "Model for " + p.Name}
-	for i, m := range p.models {
-		c := choice{label: textsafe.Line(m.Name), about: textsafe.Line(m.About), value: m.ID}
-		if now != nil && m.ID == now.ID {
-			c.label += "  (now)"
-			d.sel = i
-		}
-		d.items = append(d.items, c)
+	// One choice at a time is easier to follow. But an answer can get lost.
+	if a.clock().Sub(p.choosing) < patience {
+		a.flash("One moment, " + p.Name + " has not answered about the last choice yet.")
+		return
 	}
-	d.pick = func(c choice) tea.Cmd {
-		s := p.sess
-		if s == nil {
-			return nil
-		}
+	list, at := modelChoices(models, p)
+	if len(models) == 0 { // it may be this model that keeps it from starting
+		list = append(list, choice{label: "Its default model"})
+	}
+	text := staysChosen
+	if p.role == worker {
+		text = "This is only for this thread."
+	}
+	a.open(&dialog{
+		title: "Model for " + p.Name, body: a.para(text), items: list, sel: at,
+		pick: func(c choice) tea.Cmd { return a.picked(p, c, c.value) },
+	})
+}
+
+// picked takes what the person chose from such a list. A tool that runs keeps
+// the model it is on, so Enter changes nothing.
+func (a *App) picked(p *pane, c choice, model string) tea.Cmd {
+	if strings.HasSuffix(c.label, nowIn) && model == p.want && (p.state == ready || p.state == working) {
+		return a.keepChoice(p)
+	}
+	return a.setModel(p, model)
+}
+
+// setModel changes the model of a tile. A tool that does not run gets it with
+// its next start. When it could not start, that is now: the last model may have
+// been the reason.
+func (a *App) setModel(p *pane, model string) tea.Cmd {
+	if p.choosing.IsZero() { // or nobody knows if the last one holds
 		p.wanted, p.had = p.want, p.model
-		p.want, p.model = c.value, c.value
-		return refusal(p, noModel, func() error { return s.SetModel(c.value) })
 	}
-	a.open(d)
+	p.want, p.model = model, model
+	keep := a.keepChoice(p)
+	switch s := p.sess; {
+	case p.state == starting, p.state == ended, p.state == missing:
+		return tea.Batch(keep, a.again(p))
+	case s != nil:
+		p.choosing = a.clock()
+		return tea.Batch(keep, refusal(p, noModel, func() error { return s.SetModel(model) }))
+	}
+	return keep
 }
 
 // askQuit quits, after a question when that would cut something off.
 func (a *App) askQuit() tea.Cmd {
-	var open []string
-	for _, p := range a.panes {
-		if s := p.unfinished(); s != "" {
-			open = append(open, s)
-		}
+	open := a.cutOffNow()
+	if err := a.saver.trouble(); err != nil {
+		open = append(open, "This session could not be saved, so it can't be opened again as it is now: "+err.Error())
 	}
 	if len(open) == 0 {
 		return tea.Quit
+	}
+	// By itself this is no reason to ask. It would come at every end, and then
+	// nobody reads it when it matters. The first row says it all the time.
+	for _, p := range a.unknown() {
+		open = append(open, "Border-line can't see if "+p.Name+" is done in its own CLI. Look there first.")
 	}
 	a.open(&dialog{
 		title: "Quit now?",
@@ -532,7 +655,7 @@ func (a *App) onFolders(m foldersMsg) {
 
 // pickFolder asks which project to open.
 func (a *App) pickFolder() tea.Cmd {
-	d := &dialog{title: "Which project?", cancel: func() tea.Cmd { return tea.Quit }}
+	d := &dialog{title: "Which project?", hint: "Type to search, or type a path", cancel: func() tea.Cmd { return tea.Quit }}
 	d.find = func(text string) []choice {
 		text = strings.TrimSpace(text)
 		var out []choice

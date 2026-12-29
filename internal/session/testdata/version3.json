@@ -1,0 +1,51 @@
+{
+  "version": 3,
+  "id": "20261227-120000-abcd",
+  "dir": "/home/me/code/my-app",
+  "created": "2026-12-27T12:00:00Z",
+  "updated": "2026-12-27T12:30:00Z",
+  "title": "Add a greeting",
+  "draft": "Say it in\n\tDanish",
+  "tiles": [
+    {
+      "provider": "claude",
+      "view": "built-in",
+      "id": "0a1b2c3d-0000-4000-8000-0123456789ab",
+      "model": "opus",
+      "tree": {
+        "root": "/home/me/code/my-app",
+        "path": "/home/me/.local/share/borderline/worktrees/my-app-1d936584/20261227-120000-abcd/claude",
+        "branch": "borderline/20261227-120000-abcd/claude",
+        "base": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "first": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+      },
+      "log": [
+        {"kind": "you", "text": "Add a greeting", "at": "2026-12-27T12:01:00Z"},
+        {"kind": "text", "text": "I add it to main.go.", "at": "2026-12-27T12:02:00Z"},
+        {"kind": "tool", "text": "Edit main.go", "output": "Done", "diff": "+hello", "state": "ok", "nested": true, "at": "2026-12-27T12:03:00Z"},
+        {"kind": "error", "text": "The tool ended.", "at": "2026-12-27T12:04:00Z"}
+      ],
+      "waiting": ["Now test it", "And commit"]
+    },
+    {
+      "provider": "codex",
+      "view": "cli",
+      "used": true,
+      "tree": {
+        "root": "/home/me/code/my-app",
+        "path": "/home/me/.local/share/borderline/worktrees/my-app-1d936584/20261227-120000-abcd/codex",
+        "branch": "borderline-copy/20261227-120000-abcd/codex",
+        "base": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+      }
+    },
+    {
+      "provider": "codex",
+      "view": "cli",
+      "number": 2,
+      "aside": true,
+      "direct": true
+    }
+  ],
+  "closed": {"claude": 3},
+  "left": {"codex": [1, 3]}
+}

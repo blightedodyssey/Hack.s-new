@@ -7,6 +7,7 @@
 package provider
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -42,13 +43,15 @@ type Session interface {
 	// Events closes when the tool has ended.
 	Events() <-chan Event
 	// Send gives the agent a prompt. others is what the person did not write,
-	// such as the work of another agent. It goes first and can be empty. A
+	// such as the report of another agent. It goes first and can be empty. A
 	// tool that acts on marks in a prompt, such as the name of a file to
 	// attach, must not do that for others.
 	Send(text, others string) error
 	Interrupt() error
 	Approve(id string, d Decision) error
 	Reply(id string, answers map[string][]string) error
+	// Result answers a Call.
+	Result(id, text string, ok bool) error
 	SetModel(model string) error
 	SetMode(m Mode) error
 	// ID is what the tool needs to resume this conversation, or "" while
@@ -67,6 +70,7 @@ type (
 	Ready struct {
 		Models []Model
 		Model  string
+		Detour Detour
 	}
 	// SignedOut means the person has to sign in first.
 	SignedOut struct{ Reason string }
@@ -96,6 +100,7 @@ type (
 		ID, Title string
 		Diff      string // unified-style lines, for file changes
 		Nested    bool   // done by a helper agent
+		Own       string // which of Border-line's own tools it uses, if it does
 	}
 	// ToolOutput adds to a step's output.
 	ToolOutput struct{ ID, Delta string }
@@ -124,10 +129,19 @@ type (
 		ID    string
 		Items []QuestionItem
 	}
+	// Call is the agent using one of Border-line's own tools. It waits for
+	// Session.Result, or until Closed takes it back.
+	Call struct {
+		ID, Tool string
+		Args     json.RawMessage
+	}
 	// Forgot means that a new conversation began in the tool itself, such as
 	// after /clear. What was said before is not in it.
 	Forgot struct{}
-	// Closed means an approval or question no longer needs an answer.
+	// Lost means that the tool could not open the conversation it was asked to
+	// resume, and began a new one. It comes before Ready.
+	Lost struct{ Why string }
+	// Closed means an approval, a question or a call no longer needs an answer.
 	Closed struct{ ID string }
 	// Limits reports how much of the plan is used.
 	Limits struct{ Windows []Window }
@@ -151,19 +165,32 @@ type (
 		Mode    Mode
 		Refused string
 	}
-	// ModelChanged says which model is in use, and why another was refused.
+	// ModelChanged says which model is in use. When it answers a SetModel, For is what
+	// was asked for, and Refused is why it was refused.
 	ModelChanged struct {
 		Model   string
+		Foreign bool // not a model of the company that makes the tool
+		Answer  bool
+		For     string
 		Refused string
 	}
+	// Lacks says that the tool did not give the agent all of Options.Tools,
+	// and what may be the reason. It comes with every turn it is true for.
+	Lacks struct{ Why string }
 	// Exited means the tool ended.
 	Exited struct{ Err string }
 )
+
+// Detour is where a tool sends its requests when that is not the company that
+// makes it, and which setting says so. Then the model that answers can be any,
+// and the person's plan may have no part in it.
+type Detour struct{ To, From string }
 
 // Model is a model the tool offers.
 type Model struct {
 	ID, Name, About string
 	Full            string // the exact model a short ID stands for, if the tool says
+	Default         bool   // the tool uses it when nobody chooses one
 }
 
 // QuestionItem is one question with its choices.
@@ -197,6 +224,7 @@ func Span(mins float64) string {
 
 func (Ready) event()        {}
 func (Forgot) event()       {}
+func (Lost) event()         {}
 func (SignedOut) event()    {}
 func (TurnStarted) event()  {}
 func (TurnEnded) event()    {}
@@ -209,6 +237,7 @@ func (ToolOutput) event()   {}
 func (ToolDone) event()     {}
 func (Approval) event()     {}
 func (Question) event()     {}
+func (Call) event()         {}
 func (Closed) event()       {}
 func (Limits) event()       {}
 func (Context) event()      {}
@@ -216,6 +245,7 @@ func (Notice) event()       {}
 func (Status) event()       {}
 func (ModeChanged) event()  {}
 func (ModelChanged) event() {}
+func (Lacks) event()        {}
 func (Exited) event()       {}
 
 // ErrGone is returned when the tool has already ended.
@@ -264,9 +294,43 @@ type Options struct {
 	// Limited keeps the tool from everything that the project's own files set
 	// up. Otherwise the person has seen it and agreed to it.
 	Limited bool
+	// Tools are Border-line's own, for the agent to use besides those it has.
+	Tools []Tool
+	// Brief is for an agent that only plans. It takes the place of the tool's
+	// own instructions. Such an agent can read files and use Tools. The
+	// adapter refuses everything that would change a file or run a command
+	// outside a sandbox that only reads, without asking the person.
+	Brief string
+	// Apart is for an agent in a window with an orchestrator. Agents work
+	// together there through Tools, where the person sees it. So no other
+	// session of the same tool may write to this one, wherever that runs.
+	Apart bool
+	// Alone is for one that another agent gave its task: it can't write to
+	// other sessions either.
+	Alone bool
 	// Projects are the folders where the person keeps projects. A tool that is
 	// told what it may read by itself can read them.
 	Projects []string
+}
+
+// Tool is something Border-line does for an agent.
+type Tool struct {
+	Name, About string
+	Schema      json.RawMessage // of the input, as JSON Schema
+	// Title words a use of it for the log. Without it, that is its name.
+	Title func(args json.RawMessage) string
+}
+
+// Titled words the use of one of these tools, or returns "" for any other.
+func Titled(tools []Tool, name string, args json.RawMessage) string {
+	for _, t := range tools {
+		if t.Name == name && t.Title != nil {
+			return t.Title(args)
+		} else if t.Name == name {
+			return name
+		}
+	}
+	return ""
 }
 
 // outer describes the terminal Border-line itself runs in. A tile is another

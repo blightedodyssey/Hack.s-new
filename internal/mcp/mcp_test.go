@@ -149,7 +149,7 @@ func TestCheck(t *testing.T) {
 			t.Errorf("want %q, got %v", why, err)
 		}
 	}
-	for _, name := range append(taken, "", "a.b", "a b", "-a", "a-", "A", "a_b", strings.Repeat("a", 32), "a\n") {
+	for _, name := range append(taken, "borderline", "", "a.b", "a b", "-a", "a-", "A", "a_b", strings.Repeat("a", 32), "a\n") {
 		if (Server{Name: name, Command: "x"}).Check() == nil {
 			t.Errorf("%q is taken as a name", name)
 		}

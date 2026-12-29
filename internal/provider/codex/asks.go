@@ -23,6 +23,7 @@ const editAsk = "item/fileChange/requestApproval"
 type pending struct {
 	id     json.RawMessage
 	method string
+	step   string // of a use of Border-line's own tools
 	perms  json.RawMessage
 	items  []provider.QuestionItem // of an async question
 	noAll  bool                    // "for this session" is not a valid answer
@@ -258,6 +259,9 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 	if json.Unmarshal(raw, &v) != nil {
 		s.refuse(id, -32602, "Border-line could not read this request")
 		s.notShown(method)
+		return
+	}
+	if method == ownCall && s.use(id, raw) || s.o.Brief != "" && s.decline(id, method) {
 		return
 	}
 	s.mu.Lock()

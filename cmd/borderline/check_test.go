@@ -104,6 +104,42 @@ func TestCheckOfAToolThatHangs(t *testing.T) {
 	}
 }
 
+// Someone whose requests go to another company should find that out here.
+func TestStatusSaysWhereRequestsGo(t *testing.T) {
+	home, project := person(t, "claude")
+	t.Setenv("ANTHROPIC_BASE_URL", "")
+	write(t, filepath.Join(home, "bin", "claude"), "#!/bin/sh\necho 2.1.358\n")
+	look := func() string {
+		var f finding
+		checkTool(&f, config.Default(agents.Rules()), agents.All[0])
+		return strings.Join(append(f.say, f.todo...), "\n")
+	}
+	if s := look(); !strings.Contains(s, "signed in") || strings.Contains(s, "requests") {
+		t.Errorf("without such a setting: %s", s)
+	}
+	write(t, filepath.Join(home, ".claude", "settings.json"), `{"env": {"ANTHROPIC_BASE_URL": "http://localhost:20128", "ANTHROPIC_AUTH_TOKEN": "made-up"}}`)
+	s := look()
+	for _, want := range []string{"Its requests go to localhost:20128 and not to Anthropic.", "If you did not want Claude Code's requests to go to localhost:20128, take out ANTHROPIC_BASE_URL in ~/.claude/settings.json."} {
+		if !strings.Contains(s, want) || strings.Contains(s, "made-up") {
+			t.Errorf("%q is not in, or a key is:\n%s", want, s)
+		}
+	}
+	// The same file is not one of a project, and the project has its own.
+	write(t, filepath.Join(project, ".claude", "settings.json"), `{"env": {"ANTHROPIC_BASE_URL": "http://localhost:1"}}`)
+	if s := look(); !strings.Contains(s, "take out ANTHROPIC_BASE_URL in the project's .claude/settings.json.") {
+		t.Errorf("in a project:\n%s", s)
+	}
+	t.Chdir(home)
+	if s := look(); !strings.Contains(s, "take out ANTHROPIC_BASE_URL in ~/.claude/settings.json.") {
+		t.Errorf("in the home folder:\n%s", s)
+	}
+	// Claude itself knows when another company runs its models.
+	write(t, filepath.Join(home, "bin", "claude"), "#!/bin/sh\necho '{\"loggedIn\": true, \"apiProvider\": \"bedrock\"}'\n")
+	if s := look(); !strings.Contains(s, "Its requests go to Amazon Bedrock and not to Anthropic.") {
+		t.Errorf("with Bedrock:\n%s", s)
+	}
+}
+
 // Not every check has a time limit of its own. One that hangs does not keep
 // the others from being shown.
 func TestLookGivesUp(t *testing.T) {

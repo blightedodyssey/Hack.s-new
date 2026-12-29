@@ -10,7 +10,9 @@ type arrangement int
 const (
 	columns arrangement = iota
 	rows
+	grid // two rows of columns
 	single
+	circle // around the orchestrator
 )
 
 const (
@@ -52,6 +54,8 @@ func arrange(w, h, n, focus int, zoom bool, promptRows int, share []float64) lay
 		l.how = single
 	case body.W >= n*minCol+(n-1):
 		l.how = columns
+	case n > 3 && body.W >= (n+1)/2*(minCol+1)-1 && body.H >= 2*minRow:
+		l.how = grid
 	case body.H >= n*minRow:
 		l.how = rows
 	default:
@@ -63,6 +67,18 @@ func arrange(w, h, n, focus int, zoom bool, promptRows int, share []float64) lay
 			l.strip = canvas.Rect{X: 2, Y: body.Y + body.H, W: w - 4, H: 1}
 		}
 		l.panes[focus] = body
+		return l
+	}
+	if l.how == grid {
+		first := (n + 1) / 2
+		top := (body.H + 1) / 2
+		for at, y, size := 0, body.Y, top; at < n; at, y, size = at+first, y+top, body.H-top {
+			x, share := body.X, share[at:min(n, at+first)]
+			for i, w := range split(body.W-len(share)+1, minCol/2, share) {
+				l.panes[at+i] = canvas.Rect{X: x, Y: y, W: w, H: size}
+				x += w + 1
+			}
+		}
 		return l
 	}
 	total, least := body.W-(n-1), minCol/2
@@ -80,6 +96,61 @@ func arrange(w, h, n, focus int, zoom bool, promptRows int, share []float64) lay
 		}
 	}
 	return l
+}
+
+// around puts the last tile in the centre and up to four others on its left
+// and right. The tile with the keyboard is larger. It reports false when the
+// window is too small for that.
+func around(w, h, n, focus, promptRows int, share []float64) (layout, bool) {
+	l := layout{how: circle, panes: make([]canvas.Rect, n)}
+	l.header = canvas.Rect{X: 1, Y: 0, W: w - 2, H: 1}
+	l.hint = canvas.Rect{X: 2, Y: h - 1, W: w - 4, H: 1}
+	ph := promptRows + 2
+	l.prompt = canvas.Rect{X: 1, Y: h - 1 - ph, W: w - 2, H: ph}
+	body := canvas.Rect{X: 1, Y: 1, W: w - 2, H: l.prompt.Y - 1}
+	// Which tiles are on the left, in the centre and on the right.
+	cols := [][]int{nil, {n - 1}, nil}
+	for i := range n - 1 {
+		cols[i%2*2] = append(cols[i%2*2], i)
+	}
+	if n == 2 {
+		cols = cols[:2]
+	}
+	if n < 2 || n > 5 || body.W < len(cols)*minCol+len(cols)-1 || body.H < len(cols[0])*minRow {
+		return l, false
+	}
+	var wide []float64
+	for c, in := range cols {
+		s := 0.0
+		for _, i := range in {
+			s = max(s, share[i])
+		}
+		switch {
+		case c == 1 && focus == n-1:
+			s *= 1.35
+		case focus < n-1 && focus%2*2 == c:
+			s *= 1.5
+		}
+		wide = append(wide, s)
+	}
+	x := body.X
+	for c, cw := range split(body.W-len(cols)+1, minCol, wide) {
+		var tall []float64
+		for _, i := range cols[c] {
+			s := share[i]
+			if i == focus {
+				s *= 2.2
+			}
+			tall = append(tall, s)
+		}
+		y := body.Y
+		for j, rh := range split(body.H, minRow, tall) {
+			l.panes[cols[c][j]] = canvas.Rect{X: x, Y: y, W: cw, H: rh}
+			y += rh
+		}
+		x += cw + 1
+	}
+	return l, true
 }
 
 // split divides total by share, with at least least for each.
@@ -108,8 +179,9 @@ func split(total, least int, share []float64) []int {
 	return out
 }
 
-// introH is the height of the mascot, greeting and divider in a tile.
-const introH = theme.MascotH + 1
+// introH is the height of the mascot, greeting and divider in a tile, with a row
+// between the name and the mascot.
+const introH = theme.MascotH + 2
 
 // inside returns the parts of a tile: the row for its name, the space for the
 // mascot (empty when the tile is short), the content and the last row.
@@ -121,7 +193,7 @@ func inside(box canvas.Rect, cli bool) (title, intro, body, foot canvas.Rect) {
 	title = canvas.Rect{X: in.X + 1, Y: in.Y, W: in.W - 2, H: 1}
 	foot = canvas.Rect{X: in.X + 1, Y: in.Y + in.H - 1, W: in.W - 2, H: 1}
 	body = canvas.Rect{X: in.X, Y: in.Y + 1, W: in.W, H: in.H - 2}
-	if in.H >= 26 && in.W >= 34 {
+	if in.H >= 27 && in.W >= 34 {
 		intro = canvas.Rect{X: in.X + 1, Y: body.Y, W: in.W - 2, H: introH}
 		body.Y += introH
 		body.H -= introH

@@ -16,7 +16,7 @@ It starts with what is known to be missing or weak. Then come installing, a test
 
 **Work that can get lost or stay behind**
 
-- The folders `build`, `out`, `dist`, `target` and `.cache` in a copy are deleted with it without a question when git ignores them and the project has no files of its own in them, other than `.gitkeep` and `.gitignore`. The other ignored files are asked about.
+- What tools make again by themselves is deleted with a copy without a question when git ignores it. Those are files that end in `.pyc`, `.o`, `.class` or `.tsbuildinfo`, `.DS_Store`, `.eslintcache`, and these folders, if the project has no files of its own in them other than `.gitkeep` and `.gitignore`: `node_modules`, `target`, `dist`, `build`, `out`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.parcel-cache`, `.venv`, `venv`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.gradle` and `.cache`. The other ignored files are asked about.
 - Nothing mentions what an agent put into `git stash`. It is in your own `git stash list`.
 - Commits that an agent replaced itself, by amending or with a rebase, are not noticed when its copy is deleted.
 - What an agent puts into a submodule is named, but stays in the copy.
@@ -56,7 +56,7 @@ Leave `borderline setup` for the end, because it asks to change two of your Omar
 
 Use a small project you could lose, with git and something not committed in it. Start with `borderline` in that folder.
 
-`Ctrl+]` is the key before all others. Press it, let go, then press the next key.
+`Alt+K` lists everything you can do. `Ctrl+]` is the key before many others: press it, let go, then press the next key.
 
 | Try | What should happen |
 |---|---|
@@ -74,17 +74,23 @@ Use a small project you could lose, with git and something not committed in it. 
 | Esc while one works | It stops, and says so |
 | Ask Codex to run `sleep 300`, and press Esc while it runs | It says that Codex was started again. `pgrep -a sleep` finds nothing, and the conversation goes on |
 | Ask each to start a small web server in the background | The tile says "1 still running" and names it. `Ctrl+]` `s` ends it. `Ctrl+]` `q` before that names it and asks |
-| `Ctrl+]` `a`, a question, Enter | Claude Code and Codex get it. It is copied for Antigravity, and nothing appears there until you paste |
+| `Alt+E`, a question, Enter | Claude Code and Codex get it. It is copied for Antigravity, and nothing appears there until you paste |
 | `Ctrl+]` `v` on Claude Code, then again | Its own CLI with the same conversation, then back. The first time, that asks if you trust the folder. No is marked first, so go to Yes with the arrow before Enter |
 | `Ctrl+]` `v` on Codex, then again | The same, also with a question about trust the first time. This has never been tried with a signed-in account |
+| `Ctrl+]` `p`, choose OpenCode, Pi or Hermes, then "In a new tile" | Its own CLI in a new tile, in the folder of its own copy. At the bottom it says if it asks. This was tried with the real tools and a made-up model, never with a signed-in account |
+| `Ctrl+]` `p`, and a second Claude Code | A tile called "Claude Code 2" with a conversation of its own. An answer in one does not show in the other |
+| `Ctrl+]` `w`, "Put it aside", then `Ctrl+]` `p` | The tile goes, and comes back with the same conversation |
+| `Ctrl+]` `w` on a tile with changes | It says what "Close it for good" would delete |
 | `Ctrl+]` `h` | Choose who gets one agent's work. It goes there with your next message |
 | `Ctrl+]` `k` | Shows an agent's changes. `2`, then Enter, puts them into your folder, not committed |
 | `Ctrl+]` `x` after that | Shows what it takes out again. `2`, then Enter, does it. What you changed elsewhere stays |
 | Change the same line yourself, then `Ctrl+]` `k` | Nothing is written. It says which file, where the agent's version is, and how to go on |
 | `Ctrl+]` `u` | The agent gets a fresh copy, after a question if that deletes work |
 | `borderline clean` and `borderline resume` in a second window | Both leave the open session alone |
-| `Ctrl+]` `q`, then `borderline resume` | The same conversations are back. A half-written message is in the prompt again |
-| `Ctrl+]` `m` and `o` | Choose a model. Switch between asking first and auto |
+| `Alt+Q`, then `borderline resume` | The same conversations are back. A half-written message is in the prompt again |
+| `Alt+M`, then close and open Border-line | Choose a model. It is still the one in the next window |
+| Every key with Alt from docs/settings.md, on your desktop | It does what it says there, and nothing else happens. If something does, note which key |
+| `Ctrl+]` `o` | Switch between asking first and auto |
 | `borderline skills starter`, then ask each agent to run the project's tests | You see all of each skill before you say yes. The agents use the script, and show only what failed. With Antigravity this was never tried |
 | Add a line to `~/.agents/skills/write-a-shared-skill/SKILL.md`, then open Border-line | Before any agent starts, it says that the skill was changed, names both ways out and asks |
 | `borderline mcp add` with a server you know, then ask Claude Code and Codex to use it | Both ask before each use. In another project the server is off |
@@ -93,7 +99,8 @@ Use a small project you could lose, with git and something not committed in it. 
 | Give Antigravity some work in its tile | The top of the tile says "working", "needs you" when it asks something, and "ready" at the end. This has never been tried with the real Antigravity |
 | Limits at the bottom of each tile | How much of your plan you have used, the same numbers as in Omarchy's panel |
 | `context` at the bottom of a tile after an answer, then `Ctrl+]` `v`, one more answer, and `/context` for Claude Code or `/status` for Codex | About the same number in its own CLI. Codex says how much is left instead |
-| Drag over text in a tile, wheel, click | Copies, scrolls, moves the focus |
+| Drag over text in a tile, wheel, click | Copies, scrolls, moves the focus. A tool that uses the mouse itself gets the drag and the wheel |
+| Shift+drag over a tile whose tool uses the mouse | Your terminal should make its own selection, across all tiles. This was never tried |
 | `borderline setup`, and a second time | It asks only for what is missing. The menu entry and the shortcut open Border-line. The second time it asks nothing |
 | Leave three agents working and look at `btop` | Border-line itself should need little: here it was about 35 MB and 0% when idle |
 
@@ -121,7 +128,7 @@ Start with [architecture.md](architecture.md). The parts where a mistake would h
 5. Delete what is left of Border-line, and nothing else. Another program with this name can keep its own things in the same folders, also its sign-ins. [settings.md](settings.md) says what each of these is:
    - `~/.local/bin/borderline`, or the package, with `sudo pacman -R borderline-git`
    - in `~/.config/borderline`: `config.toml` and `mcp.json`
-   - in `~/.local/share/borderline`: `sessions`, `servers`, `removed-skills`, `to-read`, `skills.json`, `antigravity-servers.json` and `trusted.json`
+   - in `~/.local/share/borderline`: `sessions`, `servers`, `removed-skills`, `to-read`, `skills.json`, `other-skills`, `choices.json`, `antigravity-servers.json` and `trusted.json`
    - these two folders, if they are empty then
    - the folder with the source, such as `~/.agentop/borderline`
 

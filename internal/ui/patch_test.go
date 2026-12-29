@@ -149,9 +149,9 @@ func TestAChangeMustBeSeen(t *testing.T) {
 			b.App.Update(tea.KeyPressMsg{Code: rune(key[0]), Text: key})
 			c := worktree.Change{Files: files, Patch: patch}
 			if key == "k" {
-				b.do(changesMsg{d: b.dialog, p: p, tree: *p.tree, change: c, missing: files})
+				b.do(changesMsg{d: b.dialog, p: p, tree: *p.tree, change: c, missing: files, rest: patch})
 			} else {
-				b.do(lastMsg{d: b.dialog, p: p, trees: []worktree.Tree{*p.tree}, last: worktree.Last{Change: c}})
+				b.do(lastMsg{d: b.dialog, p: p, trees: []worktree.Tree{*p.tree}, last: worktree.Last{Change: c}, rest: patch})
 			}
 			b.later(time.Minute)
 			b.shows("● new file: new.txt", "rows more, then choose", yes)

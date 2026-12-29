@@ -13,6 +13,8 @@ finding["secret"] in [
   "0f8fad5b-d9cb-469f-a165-70867728950e",
   "AKIAABCDEFGHIJKLMNOP",
   "ASIAABCDEFGHIJKLMNOP",
+  // internal/provider/claude/detour_test.go, internal/provider/codex/codex_test.go
+  "made-up",
 ]
 '''
 

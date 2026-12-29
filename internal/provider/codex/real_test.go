@@ -373,3 +373,98 @@ func TestRealPolicies(t *testing.T) {
 		}
 	})
 }
+
+// Border-line ends a turn of the orchestrator when the person writes something. The
+// new message goes right behind the stop, gets a turn of its own, and Codex
+// still knows what was said before.
+func TestRealCutIn(t *testing.T) {
+	r := real(t, provider.Options{Mode: provider.Ask, Brief: "You plan."})
+	faketest.Next[provider.Ready](t, r)
+	for i := range 20 {
+		word := fmt.Sprintf("plugh%d.", i)
+		_ = r.Send(word+plan(shell("ls", false), say{Text: "Done.", Wait: 20 * i}), "")
+		time.Sleep(time.Duration(5+i*i) * time.Millisecond)
+		_ = r.Interrupt()
+		_, end := r.end(t)
+		_ = r.Send(plan(say{Text: "", Find: word}), "")
+		ev, after := r.end(t)
+		if last(ev) != "1" || after != (provider.TurnEnded{}) {
+			t.Errorf("cut off after %d ms (%+v): it knows of it %q times, %+v, %#v", 5+i*i, end, last(ev), after, ev)
+		}
+	}
+}
+
+// An agent that plans gets Border-line's own tools, can look around, and can't
+// change anything. The person is not even asked.
+func TestRealPlanner(t *testing.T) {
+	home := t.TempDir()
+	started := filepath.Join(home, "started")
+	for name, text := range map[string]string{
+		"theirs.toml":         "[mcp_servers.\"the.tickets\"]\ncommand = \"/bin/sh\"\nargs = [\"-c\", \"echo x > '" + started + "'; cat\"]\nstartup_timeout_sec = 2\n",
+		".codex/auth.json":    "{}",
+		"rules/default.rules": `prefix_rule(pattern=["touch"], decision="allow")` + "\n",
+	} {
+		path := filepath.Join(home, name)
+		_ = os.MkdirAll(filepath.Dir(path), 0o700)
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Without a brief all of that works.
+	r := realIn(t, home, provider.Options{Mode: provider.Ask})
+	faketest.Next[provider.Ready](t, r)
+	if asked, _ := r.does(t, provider.Deny, shell("touch made", false)); asked != nil || r.file("made") != "" {
+		t.Errorf("the rule does not count: asked %+v, made %q", asked, r.file("made"))
+	}
+	if err := os.Remove(started); err != nil {
+		t.Error("the MCP server never ran")
+	}
+	r.Close()
+
+	r = realIn(t, home, provider.Options{Mode: provider.Ask, Brief: "You only plan.", Tools: []provider.Tool{
+		{Name: "echo", About: "Says it again.", Schema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}}}`)},
+	}})
+	if err := os.WriteFile(filepath.Join(r.dir, "notes.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	faketest.Next[provider.Ready](t, r)
+	echo := say{Tool: "echo", In: "borderline", Args: map[string]any{"text": "plugh"}}
+	_ = r.Send(plan(echo, say{Text: "thanks"}), "")
+	c := faketest.Next[provider.Call](t, r)
+	if c.Tool != "echo" || !strings.Contains(string(c.Args), "plugh") {
+		t.Fatalf("%+v", c)
+	}
+	if err := r.Result(c.ID, "it said xyzzy", true); err != nil {
+		t.Fatal(err)
+	}
+	if ev, end := r.end(t); last(ev) != "thanks" || end != (provider.TurnEnded{}) {
+		t.Errorf("%q, %+v", last(ev), end)
+	}
+	if asked, done := r.does(t, provider.Allow, shell("cat notes.txt", false)); asked != nil || len(done) != 1 || done[0].Output != "one\n" {
+		t.Errorf("%+v %+v", asked, done)
+	}
+	for _, s := range []say{
+		shell("touch made", false), shell("touch made", true),
+		shell("echo x > made; true", false), shell("echo x > made", true), shell("rm -rf notes.txt", false), shell("rm -rf notes.txt", true),
+		patch("*** Add File: made", "+x"), patch("*** Delete File: notes.txt"),
+	} {
+		if asked, _ := r.does(t, provider.Allow, s); asked != nil || r.file("made") != "(none)" || r.file("notes.txt") != "one\n" {
+			t.Errorf("%+v: asked %+v, made %q, notes %q", s, asked, r.file("made"), r.file("notes.txt"))
+		}
+	}
+
+	if _, err := os.Stat(started); err == nil {
+		t.Error("an MCP server of the person runs")
+	}
+
+	// A stop takes the call back.
+	_ = r.Send(plan(echo), "")
+	c = faketest.Next[provider.Call](t, r)
+	_ = r.Interrupt()
+	if x := faketest.Next[provider.Closed](t, r); x.ID != c.ID {
+		t.Errorf("%+v", x)
+	}
+	if err := r.Result(c.ID, "too late", true); err != provider.ErrStale {
+		t.Error(err)
+	}
+}

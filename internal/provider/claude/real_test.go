@@ -2,6 +2,7 @@ package claude
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -145,12 +147,12 @@ func (m *model) answer(w http.ResponseWriter, r *http.Request) {
 // realClaude starts the real Claude Code with a model that this test plays. It
 // needs no account: the key is made up, and nothing goes to Anthropic. See
 // internal/agents/real_test.go for BORDERLINE_REAL_TOOLS.
-func realClaude(t *testing.T) (run, *model) {
+func realClaude(t *testing.T, with ...provider.Tool) (run, *model) {
 	t.Helper()
-	return realClaudeIn(t, t.TempDir(), false)
+	return realClaudeIn(t, t.TempDir(), false, with...)
 }
 
-func realClaudeIn(t *testing.T, project string, limited bool) (run, *model) {
+func realClaudeIn(t *testing.T, project string, limited bool, with ...provider.Tool) (run, *model) {
 	t.Helper()
 	dir := os.Getenv("BORDERLINE_REAL_TOOLS")
 	if dir == "" {
@@ -176,7 +178,11 @@ func realClaudeIn(t *testing.T, project string, limited bool) (run, *model) {
 		}
 	}
 	// Nothing else of the person's surroundings gets in, above all no account.
-	return open(t, provider.Options{Command: path, Dir: project, Limited: limited, Env: []string{
+	brief := ""
+	if with != nil {
+		brief = "You only plan."
+	}
+	return open(t, provider.Options{Command: path, Dir: project, Limited: limited, Tools: with, Brief: brief, Env: []string{
 		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + t.TempDir(), "IS_SANDBOX=1",
 		"ANTHROPIC_BASE_URL=" + m.URL, "ANTHROPIC_API_KEY=made-up-for-a-test",
 		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "DISABLE_AUTOUPDATER=1",
@@ -413,6 +419,104 @@ func TestRealStopAtAnyTime(t *testing.T) {
 	}
 }
 
+// Where Border-line says that the requests go is where Claude Code sends them.
+func TestRealDetour(t *testing.T) {
+	r, _ := realClaude(t)
+	r.Close()
+	for name, c := range detours {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			heard := make(chan string, 100)
+			to := func(who string) string {
+				m := &model{lines: []line{{text: "fine"}}}
+				s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					switch {
+					case r.Method == http.MethodConnect: // nothing gets out of this test
+						if strings.HasPrefix(r.Host, "api.anthropic.com") {
+							heard <- ""
+						}
+						http.Error(w, "no", http.StatusForbidden)
+						return
+					case strings.Contains(r.URL.Path, "/messages"):
+						heard <- who
+					}
+					m.answer(w, r)
+				}))
+				t.Cleanup(s.Close)
+				return s.URL
+			}
+			dir, env := detourIn(t, name, map[string]string{"a": to("a"), "b": to("b"), "official": "https://api.anthropic.com"})
+			env = append(env, "TMPDIR="+t.TempDir(), "IS_SANDBOX=1", "ANTHROPIC_API_KEY=made-up-for-a-test", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+				"DISABLE_AUTOUPDATER=1", "HTTPS_PROXY="+to("proxy"), "NO_PROXY=127.0.0.1")
+			r := open(t, provider.Options{Command: r.o.Command, Dir: dir, Env: env})
+			_ = r.Send("hello", "")
+			// It asks Anthropic for other things as well. So only an attempt
+			// that failed, because nothing gets out, says that this went there.
+			limit, tried := time.After(time.Minute), false
+			for went := false; !went; {
+				who := ""
+				select {
+				case e := <-r.Events():
+					s, ok := e.(provider.Status)
+					if went = ok && strings.Contains(s.Text, "trying again"); !went {
+						continue
+					}
+				case who = <-heard:
+					tried = tried || who == ""
+					if went = who != ""; !went {
+						continue
+					}
+				case <-limit:
+					t.Fatal("it went nowhere")
+				}
+				if who != c.want || who == "" && !tried {
+					t.Errorf("it went to %q, want %q", who, c.want)
+				}
+			}
+		})
+	}
+	for name, want := range map[string]string{"BEDROCK": "Amazon Bedrock", "VERTEX": "Google Vertex AI", "FOUNDRY": "Microsoft Foundry"} {
+		o := r.o
+		o.Env = append(slices.Clone(o.Env), "CLAUDE_CODE_USE_"+name+"=1")
+		r := open(t, o)
+		if d := faketest.Next[provider.Ready](t, r).Detour; d.To != want {
+			t.Errorf("%s: %+v", name, d)
+		}
+		r.Close()
+	}
+}
+
+// Border-line ends a turn of the orchestrator when the person writes something. The
+// new message goes right behind the stop, gets a turn of its own, and Claude
+// still knows what was said before. It can forget a prompt that it had hardly
+// got, but then it has shown nothing of that turn, so Border-line sends it again.
+func TestRealCutIn(t *testing.T) {
+	r, m := realClaude(t)
+	faketest.Next[provider.Ready](t, r)
+	began := 0
+	for i := range 20 {
+		word := fmt.Sprintf("plugh%d.", i)
+		m.will(line{text: strings.Repeat("word ", 90), slow: true})
+		_ = r.Send(word, "")
+		time.Sleep(time.Duration(i*i) * time.Millisecond)
+		_ = r.Interrupt()
+		cut, end := r.end(t)
+		m.will(line{text: "fine"})
+		_ = r.Send("next", "")
+		ev, after := r.end(t)
+		shown := count[provider.Text](cut)+count[provider.TextDone](cut) > 0
+		if shown {
+			began++
+		}
+		if n := m.heard(word); n > 1 || n == 0 && shown || last(ev) != "fine" || after != (provider.TurnEnded{}) || count[provider.TurnStarted](ev) != 1 {
+			t.Errorf("cut off after %d ms (%+v, shown %v): it knows of it %d times, says %q, %+v", i*i, end, shown, n, last(ev), after)
+		}
+	}
+	if began == 0 {
+		t.Error("no turn had begun before it was cut off")
+	}
+}
+
 // When the computer goes down during the first answer, the conversation can
 // still be opened with the id that was known at that moment.
 func TestRealKilledInTheFirstTurn(t *testing.T) {
@@ -475,12 +579,164 @@ func TestRealErrors(t *testing.T) {
 	}
 
 	_ = r.SetModel("claude-haiku-5-5")
-	if c := faketest.Next[provider.ModelChanged](t, r); c != (provider.ModelChanged{Model: "claude-haiku-5-5"}) {
+	if c := faketest.Next[provider.ModelChanged](t, r); c != (provider.ModelChanged{Model: "claude-haiku-5-5", Answer: true, For: "claude-haiku-5-5"}) {
 		t.Errorf("%+v", c)
 	}
 	_ = r.SetModel("gone")
 	if c := faketest.Next[provider.ModelChanged](t, r); c.Model != "claude-haiku-5-5" || c.Refused == "" {
 		t.Errorf("%+v", c)
+	}
+}
+
+// An agent that plans gets Border-line's own tools and those to read with, and
+// nothing that could change something.
+func TestRealPlanner(t *testing.T) {
+	r, m := realClaude(t, provider.Tool{Name: "echo", About: "Says it again.", Schema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}}}`)})
+	faketest.Next[provider.Ready](t, r)
+	notes := filepath.Join(r.o.Dir, "notes.txt")
+	m.will(line{call: "Read", args: map[string]any{"file_path": notes}}, line{call: "mcp__borderline__echo", args: map[string]any{"text": "plugh"}}, line{text: "thanks"})
+	_ = r.Send("begin", "")
+	c := faketest.Next[provider.Call](t, r)
+	if c.Tool != "echo" || !strings.Contains(string(c.Args), "plugh") {
+		t.Fatalf("%+v", c)
+	}
+	if err := r.Result(c.ID, "it said xyzzy", true); err != nil {
+		t.Fatal(err)
+	}
+	if ev, end := r.end(t); last(ev) != "thanks" || end != (provider.TurnEnded{}) || m.heard("it said xyzzy") != 1 || m.heard("You only plan.") != 1 {
+		t.Errorf("%q, %+v; it heard %s", last(ev), end, m.last)
+	}
+	for i, l := range []line{
+		bash("touch made"), {call: "Write", args: map[string]any{"file_path": filepath.Join(r.o.Dir, "made"), "content": "x"}},
+		{call: "Edit", args: map[string]any{"file_path": notes, "old_string": "one", "new_string": "two"}},
+		{call: "Agent", args: map[string]any{"description": "do it", "prompt": "Do it", "subagent_type": "general-purpose"}},
+	} {
+		m.will(l, line{text: "tried"})
+		_ = r.Send("try", "")
+		if ev, _ := r.end(t); last(ev) != "tried" || count[provider.Approval](ev) != 0 || m.heard("No such tool available") != i+1 {
+			t.Errorf("%s: %#v", l.call, ev)
+		}
+	}
+	files, _ := os.ReadDir(r.o.Dir)
+	if b, _ := os.ReadFile(notes); string(b) != "one\n" || len(files) != 1 {
+		t.Errorf("it changed something: %q, %v", b, files)
+	}
+
+	// A stop takes the call back.
+	m.will(line{call: "mcp__borderline__echo", args: map[string]any{"text": "plugh"}})
+	_ = r.Send("begin", "")
+	c = faketest.Next[provider.Call](t, r)
+	_ = r.Interrupt()
+	if x := faketest.Next[provider.Closed](t, r); x.ID != c.ID {
+		t.Errorf("%+v", x)
+	}
+	if err := r.Result(c.ID, "too late", true); err != provider.ErrStale {
+		t.Error(err)
+	}
+}
+
+// What the person has set for their own Claude Code must not take the
+// orchestrator's job away. Where it does, Border-line has to know.
+func TestRealPlannerWithSettings(t *testing.T) {
+	r, m := realClaude(t, provider.Tool{Name: "echo", About: "Says it again.", Schema: json.RawMessage(`{"type":"object"}`)})
+	faketest.Next[provider.Ready](t, r)
+	home := ""
+	for _, e := range r.o.Env {
+		if h, ok := strings.CutPrefix(e, "HOME="); ok {
+			home = filepath.Join(h, ".claude")
+		}
+	}
+	put := func(name, text string) {
+		file := filepath.Join(home, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(file), 0o700), os.WriteFile(file, []byte(text), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("agents/main.md", "---\nname: main\ndescription: A test\nmodel: haiku\ntools: Read\n---\nYou are plugh.")
+	for settings, want := range map[string]struct {
+		tool  int // is Border-line's tool there
+		lacks bool
+		model string // one that is not Claude's
+	}{
+		`{"agent":"main","outputStyle":"Explanatory","env":{"ENABLE_TOOL_SEARCH":"true"}}`: {tool: 1},
+		`{"permissions":{"deny":["mcp__borderline"]}}`:                                     {lacks: true},
+		`{"model":"main"}`: {tool: 1, model: "main"},
+	} {
+		put("settings.json", settings)
+		o := r.o
+		o.Apart = true
+		s := open(t, o)
+		faketest.Next[provider.Ready](t, s)
+		m.will(line{text: "hello"})
+		_ = s.Send("hello", "")
+		ev, _ := s.end(t)
+		foreign := 0
+		for _, e := range ev {
+			if n, ok := e.(provider.Notice); ok && strings.Contains(n.Text, "is “"+want.model+"”") {
+				foreign++
+			}
+		}
+		if m.heard(`"name":"mcp__borderline__echo"`) != want.tool || m.heard("You only plan.") != 1 || m.heard("You are plugh.") != 0 ||
+			(count[provider.Lacks](ev) > 0) != want.lacks || (foreign == 1) != (want.model != "") {
+			t.Errorf("%s: %#v; it heard %s", settings, ev, m.last)
+		}
+	}
+}
+
+// Claude Code lets the sessions on a computer write to each other. In a window
+// with an orchestrator nobody would see that.
+func TestRealApart(t *testing.T) {
+	r, m := realClaude(t)
+	begin := func(o provider.Options) run {
+		o.Command, o.Dir, o.Env = r.o.Command, t.TempDir(), r.o.Env
+		s := open(t, o)
+		faketest.Next[provider.Ready](t, s)
+		m.will(line{text: "hello"})
+		_ = s.Send("hello", "")
+		s.end(t)
+		return s
+	}
+	faketest.Next[provider.Ready](t, r)
+	names := regexp.MustCompile(`\n  (\S+) \[`)
+	for _, apart := range []bool{false, true} {
+		to := begin(provider.Options{Apart: apart})
+		m.will(line{call: "ListAgents", args: map[string]any{}}, line{text: "listed"})
+		_ = r.Send("list", "")
+		ev, _ := r.end(t)
+		name := names.FindStringSubmatch(strings.Join(outputs(ev), "\n"))
+		if name == nil {
+			t.Fatalf("it sees no other session: %q", outputs(ev))
+		}
+		m.will(line{call: "SendMessage", args: map[string]any{"to": name[1], "summary": "a test", "message": "plugh"}}, line{text: "sent"})
+		_ = r.Send("write", "")
+		ev, _ = r.end(t)
+		if len(outputs(ev)) != 1 || !strings.Contains(outputs(ev)[0], `"success":true`) {
+			t.Fatalf("it could not write: %q", outputs(ev))
+		}
+		heard := false
+		for limit := time.After(3 * time.Second); !heard; {
+			select {
+			case e := <-to.Events():
+				_, heard = e.(provider.TurnStarted)
+				continue
+			case <-limit:
+			}
+			break
+		}
+		if heard == apart {
+			t.Errorf("apart %v, and the message of another session began a turn: %v", apart, heard)
+		}
+		to.Close()
+	}
+
+	// One that got its task from another agent can't send any either.
+	alone := begin(provider.Options{Apart: true, Alone: true})
+	for i, tool := range []string{"ListAgents", "SendMessage"} {
+		m.will(line{call: tool, args: map[string]any{"to": "x", "summary": "a test", "message": "hello"}}, line{text: "tried"})
+		_ = alone.Send("try", "")
+		if ev, _ := alone.end(t); last(ev) != "tried" || m.heard("No such tool available") != i+1 {
+			t.Errorf("%s: %q", tool, outputs(ev))
+		}
 	}
 }
 

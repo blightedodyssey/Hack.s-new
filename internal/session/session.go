@@ -25,7 +25,7 @@ import (
 
 // Entry is one thing in a tile's log.
 type Entry struct {
-	Kind   string    `json:"kind"` // you, text, tool, notice, error
+	Kind   string    `json:"kind"` // you, from (another agent), text, tool, notice, error
 	Text   string    `json:"text,omitempty"`
 	Output string    `json:"output,omitempty"`
 	Diff   string    `json:"diff,omitempty"`
@@ -36,23 +36,53 @@ type Entry struct {
 
 // Tile is what is remembered about one tile.
 type Tile struct {
-	Provider string         `json:"provider"`
-	View     string         `json:"view"`
-	ID       string         `json:"id,omitempty"` // the tool's own conversation id
-	Model    string         `json:"model,omitempty"`
-	Used     bool           `json:"used,omitempty"` // the CLI view ran here
-	Tree     *worktree.Tree `json:"tree,omitempty"`
-	Log      []Entry        `json:"log,omitempty"`
-	Waiting  []string       `json:"waiting,omitempty"` // messages that were not sent yet
+	Provider string `json:"provider"`
+	Number   int    `json:"number,omitempty"` // among the tiles with the same tool, from 2 on
+	Aside    bool   `json:"aside,omitempty"`  // the person has put it aside
+	View     string `json:"view"`
+	ID       string `json:"id,omitempty"` // the tool's own conversation id
+	Model    string `json:"model,omitempty"`
+	Used     bool   `json:"used,omitempty"` // the CLI view ran here
+	// Direct says that the person wants it to work in their folder itself.
+	Direct  bool           `json:"direct,omitempty"`
+	Tree    *worktree.Tree `json:"tree,omitempty"`
+	Log     []Entry        `json:"log,omitempty"`
+	Waiting []string       `json:"waiting,omitempty"` // messages that were not sent yet
+	// Role is orchestrator, thread, or empty for an agent with a tile of its own.
+	Role   string   `json:"role,omitempty"`
+	Thread *Thread  `json:"thread,omitempty"`
+	News   []string `json:"news,omitempty"` // what Border-line tells the agent with the next message
 
 	// Dropped says what Load has left out and why, for the person.
 	Dropped []string `json:"-"`
 }
 
+// Thread is what is remembered about an agent that another one started.
+type Thread struct {
+	ID    string `json:"id"` // also the name of its copy
+	Title string `json:"title"`
+	Task  string `json:"task"`
+	By    string `json:"by"`             // an agent's key, "orchestrator" or the id of a thread
+	From  string `json:"from,omitempty"` // whose files it begins with
+	Depth int    `json:"depth"`
+	Begun bool   `json:"begun"` // it got its task
+	Owes  bool   `json:"owes"`  // it had not reported back
+
+	Stopped bool `json:"stopped,omitempty"` // the person stopped it, so only they can let it go on
+}
+
+// Who names whose tile it is.
+func (t Tile) Who() string {
+	if t.Thread != nil {
+		return fmt.Sprintf("%s's thread %s, %s", t.Provider, t.Thread.ID, t.Thread.Title)
+	}
+	return t.Provider
+}
+
 // Empty reports whether nothing was said in the tile. What Border-line itself
 // notes there does not count.
 func (t Tile) Empty() bool {
-	return t.ID == "" && !t.Used && len(t.Waiting) == 0 && len(t.Dropped) == 0 &&
+	return t.ID == "" && !t.Used && len(t.Waiting) == 0 && len(t.Dropped) == 0 && t.Thread == nil &&
 		!slices.ContainsFunc(t.Log, func(e Entry) bool { return e.Kind != "notice" && e.Kind != "error" })
 }
 
@@ -62,7 +92,7 @@ func (t Tile) Empty() bool {
 // again, and with a higher number it does not open the file. testdata has a
 // session of each version. Files without a number are from before there was
 // one, and read the same.
-const version = 2
+const version = 4
 
 // Session is one window of tiles in one folder.
 type Session struct {
@@ -74,13 +104,25 @@ type Session struct {
 	Title   string    `json:"title,omitempty"`
 	Draft   string    `json:"draft,omitempty"` // what was in the prompt and not sent
 	Tiles   []Tile    `json:"tiles"`
+	// Closed has the highest number of a tile that was closed for good, for each
+	// tool. A new one with that number would find the old conversation.
+	Closed map[string]int `json:"closed,omitempty"`
+	// Left has the numbers of the tiles that had a conversation in the folder
+	// itself and don't have it any more, for each tool. Many tools only find the
+	// newest one of a folder, and that can be one of these.
+	Left map[string][]int `json:"left,omitempty"`
 }
+
+// maxNumber is more tiles with the same tool than anybody opens in a session.
+const maxNumber = 9999
 
 const maxLog = 400
 
 var (
 	okID   = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[a-z2-7]{4}$`)
 	okTalk = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
+	// A thread's copy is named after it.
+	okThread = regexp.MustCompile(`^t[1-9][0-9]{0,3}$`)
 )
 
 // Resumable reports whether a tool can get this conversation id back. It is an
@@ -183,23 +225,61 @@ func Load(id string) (*Session, error) {
 		return nil, errors.New("the file is damaged: it names no folder")
 	}
 	s.ID = id
+	s.older(v.Version)
+	maps.DeleteFunc(s.Closed, func(_ string, n int) bool { return n < 1 || n > maxNumber })
+	for key, list := range s.Left {
+		if list = slices.DeleteFunc(list, func(n int) bool { return n < 1 || n > maxNumber }); len(list) == 0 {
+			delete(s.Left, key)
+		} else {
+			s.Left[key] = list
+		}
+	}
+	talks, copies := map[string]bool{}, map[string]bool{}
 	for i := range s.Tiles {
 		t := &s.Tiles[i]
+		if t.Tree != nil {
+			t.Direct = false
+		}
+		if t.Number < 2 || t.Number > maxNumber {
+			t.Number = 0
+		}
 		if t.ID != "" && !Resumable(t.ID) {
 			t.Dropped = append(t.Dropped, fmt.Sprintf("The agent may not remember what was said here, because Border-line can't give its tool the conversation id %q.", t.ID))
 			t.ID = ""
 		}
+		if talk := t.Provider + " " + t.ID; t.ID != "" && talks[talk] {
+			t.Dropped = append(t.Dropped, "Its conversation is the one of another tile, so this one begins a new one.")
+			t.ID, t.Used = "", false
+		} else {
+			talks[talk] = true
+		}
 		if t.Tree == nil {
 			continue
 		}
-		if at, err := t.Tree.In(config.DataDir()); err == nil {
+		at, err := t.Tree.In(config.DataDir())
+		if err == nil && copies[at.Path] {
+			err = errors.New("another tile has it")
+		}
+		if err == nil {
 			t.Tree = &at
+			copies[at.Path] = true
 		} else {
 			t.Dropped = append(t.Dropped, fmt.Sprintf("The copy %s is not used, because %v. Nothing in it was changed.", config.Short(t.Tree.Path), err))
 			t.Tree = nil
 		}
+		if t.Thread != nil && !okThread.MatchString(t.Thread.ID) {
+			t.Thread = nil
+		}
 	}
 	return &s, nil
+}
+
+// older adds what an earlier version did not write down: an agent that was alone
+// in the window had no copy.
+func (s *Session) older(version int) {
+	if version < 3 && len(s.Tiles) == 1 {
+		s.Tiles[0].Direct = s.Tiles[0].Tree == nil
+	}
 }
 
 // Bad is a session file that can't be read. Its copies can still hold work.

@@ -77,8 +77,12 @@ func (a *App) here() {
 	}
 }
 
-// tellEnd tells that an agent's turn is over, and why, if it was an error.
+// tellEnd tells that an agent's turn is over, and why, if it was an error. It
+// doesn't while other agents go on from there without the person.
 func (a *App) tellEnd(p *pane, failed bool) {
+	if a.goesOn(p) {
+		return
+	}
 	if !failed {
 		a.tell(p, false, "is done", "Its turn is over")
 		return
@@ -101,6 +105,13 @@ func (a *App) whyFailed(p *pane) (why string, last time.Time) {
 		}
 	}
 	return why, last
+}
+
+// tellGone tells that an agent's tool does not run.
+func (a *App) tellGone(p *pane, why string) {
+	if !p.heard() {
+		a.tell(p, true, "has stopped", why)
+	}
 }
 
 // tellLate says that an agent is done, if only a question held that back.

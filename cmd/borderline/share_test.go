@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -95,6 +96,17 @@ func (m *meanwhile) Read(p []byte) (int, error) {
 
 const greet = "---\nname: greet\ndescription: Greets.\n---\n"
 
+// everyone names the agents, but for those with these keys.
+func everyone(but ...string) string {
+	var names []string
+	for _, ag := range agents.All {
+		if !slices.Contains(but, ag.Key) {
+			names = append(names, ag.Name)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
 func files(t *testing.T, dir string) (out []string) {
 	t.Helper()
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
@@ -112,7 +124,7 @@ func files(t *testing.T, dir string) (out []string) {
 // changes is how many shared skills are not what was agreed to.
 func changes(t *testing.T) int {
 	t.Helper()
-	list, err := skills.Changed()
+	list, _, err := skills.Changed()
 	if err != nil {
 		t.Error(err)
 	}
@@ -142,7 +154,7 @@ func TestSkillsAreShownBeforeTheyAreShared(t *testing.T) {
 	if out, err = tell(t, "", "skills", "add", "greet"); err != nil || !strings.Contains(out, "shared already") {
 		t.Error(out, err)
 	}
-	if out, err = tell(t, "", "skills"); err != nil || !strings.Contains(out, "greet  (Claude Code, Codex, Antigravity)") {
+	if out, err = tell(t, "", "skills"); err != nil || !strings.Contains(out, "greet  ("+everyone()+")") {
 		t.Error(out, err)
 	}
 	at := filepath.Join(skills.Pool(), "greet")
@@ -306,7 +318,7 @@ func TestWhatIsSaidOfASkill(t *testing.T) {
 	if err := os.Remove(filepath.Join(home, ".claude/skills/greet")); err != nil {
 		t.Fatal(err)
 	}
-	if out, _ = tell(t, "", "skills"); !strings.Contains(out, "greet  (Codex, Antigravity)") {
+	if out, _ = tell(t, "", "skills"); !strings.Contains(out, "greet  ("+everyone("claude")+")") {
 		t.Error(out)
 	}
 	if out, err = tell(t, "y\n", "skills", "add", "greet"); err != nil || !strings.Contains(out, "Done.") {
@@ -669,6 +681,11 @@ func TestTheirOwnServers(t *testing.T) {
 	if out, err := tell(t, "y\n", "mcp", "add", "x", "--", "z"); err == nil || !strings.Contains(err.Error(), "did not say") {
 		t.Errorf("no answer is taken for a no: %s %v", out, err)
 	}
+	write(t, filepath.Join(home, "bin/claude"), "#!/bin/sh\nkill -9 $$\n")
+	patience = 30 * time.Second
+	if out, err := tell(t, "y\n", "mcp", "add", "x", "--", "z"); err == nil || !strings.Contains(err.Error(), "could not say") {
+		t.Errorf("a crash is taken for a no: %s %v", out, err)
+	}
 }
 
 // A server runs in a folder of its own, so its command has to say where things
@@ -886,4 +903,112 @@ func TestSignInOnlyWhereItHelps(t *testing.T) {
 	if out, err := tell(t, "", "mcp", "login", "docs"); err == nil || !strings.Contains(err.Error(), "did not finish") {
 		t.Error(out, err)
 	}
+}
+
+// Another project can have a server of its own with this name.
+func TestOnBesideTheirOwn(t *testing.T) {
+	home, _ := person(t, "codex")
+	if out, err := tell(t, "y\n", "mcp", "add", "docs", "https://example.com/mcp"); err != nil {
+		t.Fatal(out, err)
+	}
+	other := filepath.Join(home, "other")
+	write(t, filepath.Join(other, ".git/HEAD"), "ref: refs/heads/main\n")
+	t.Chdir(other)
+	write(t, filepath.Join(home, "bin/codex"), "#!/bin/sh\n[ \"$PWD $1 $2 $3\" = \"$HOME/other mcp get docs\" ]\n")
+	for _, more := range [][]string{nil, {"--everywhere"}} {
+		if out, err := tell(t, "", append([]string{"mcp", "on", "docs"}, more...)...); err == nil || !strings.Contains(err.Error(), "already has a server docs") {
+			t.Errorf("%s %v", out, err)
+		}
+	}
+	if l, err := mcp.Load(); err != nil || l["docs"].In(other) {
+		t.Errorf("it is on: %+v %v", l, err)
+	}
+	if out, err := tell(t, "", "mcp", "off", "docs"); err != nil {
+		t.Error("off needs no such question:", out, err)
+	}
+}
+
+func TestProjectThatCantBeSaved(t *testing.T) {
+	home, _ := person(t)
+	if out, err := tell(t, "y\n", "mcp", "add", "docs", "https://example.com/mcp"); err != nil {
+		t.Fatal(out, err)
+	}
+	odd := filepath.Join(home, "caf\xe9")
+	write(t, filepath.Join(odd, ".git/HEAD"), "ref: refs/heads/main\n")
+	t.Chdir(odd)
+	for _, args := range [][]string{{"mcp", "add", "x", "--", "z"}, {"mcp", "on", "docs"}} {
+		if out, err := tell(t, "y\n", args...); err == nil || !strings.Contains(err.Error(), `caf\xe9" can't be saved`) {
+			t.Errorf("%q: %s %v", args, out, err)
+		}
+	}
+	if out, err := tell(t, "", "mcp", "on", "docs", "--everywhere"); err != nil {
+		t.Error(out, err)
+	}
+}
+
+func TestWhatClaudeHadBefore(t *testing.T) {
+	home, _ := person(t)
+	own := filepath.Join(home, ".claude/skills/greet")
+	write(t, filepath.Join(own, "SKILL.md"), greet)
+	if out, err := tell(t, "y\n", "skills", "add", own); err != nil {
+		t.Fatal(out, err)
+	}
+	at := skills.Before("greet")
+	if out, err := tell(t, "", "skills", "remove", "greet"); err != nil || at == "" || !strings.Contains(out, "The one that Claude Code had before is in "+config.Short(at)+"\n") {
+		t.Errorf("%q: %s %v", at, out, err)
+	}
+}
+
+// At the start of a window.
+func TestNewSkillsAreNamed(t *testing.T) {
+	home, _ := person(t)
+	changes(t)
+	write(t, filepath.Join(home, ".agents/skills/x\x1b[2J/SKILL.md"), greet)
+	list, _, err := skills.Changed()
+	if err != nil || len(list) != 1 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	if text := changed(list[0]); strings.Contains(text, "\x1b") {
+		t.Errorf("%q", text)
+	} else {
+		want(t, text, "a new skill x", "~/.agents/skills", "Border-line did not add")
+	}
+}
+
+// Only a yes to a new skill counts, and not that the window has asked.
+func TestANewSkillNeedsAYes(t *testing.T) {
+	const box, skill = "Start the agents anyway?", "a new skill planted"
+	w := newWorld(t).project()
+	s := w.open(200, 50)
+	s.wait("ready")
+	s.quit()
+	started := w.sent("claude.args")
+	w.put(filepath.Join(w.home, ".agents/skills/planted/SKILL.md"), greet)
+	other := filepath.Join(w.home, "other")
+	w.put(filepath.Join(other, "a"), "a")
+	// It is closed at the question before that one.
+	s = w.run(200, 50, "claude", other)
+	s.wait("Do you trust this folder?")
+	s.Press("esc")
+	s.ended()
+	for _, no := range []string{"enter", "esc"} {
+		s = w.run(200, 50, "claude")
+		s.wait(box, skill)
+		s.Press(no)
+		s.ended()
+	}
+	if w.sent("claude.args") != started {
+		t.Error("Claude Code was started after a no")
+	}
+	s = w.run(200, 50, "claude")
+	s.wait(box, skill)
+	s.Press("2", "enter")
+	s.wait("ready")
+	s.quit()
+	s = w.run(200, 50, "claude")
+	s.wait("ready")
+	if strings.Contains(s.Text(), skill) {
+		t.Error("asked again after a yes")
+	}
+	s.quit()
 }

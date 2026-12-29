@@ -171,6 +171,9 @@ func (s Server) Check() error {
 	if slices.Contains(taken, s.Name) {
 		return fmt.Errorf("Claude Code keeps the name %s for itself", s.Name)
 	}
+	if s.Name == "borderline" { // the tools that agents start threads with
+		return errors.New("Border-line keeps the name Border-line for its own tools")
+	}
 	if (s.Command == "") == (s.URL == "") {
 		return errors.New("a server needs either a command or an address")
 	}

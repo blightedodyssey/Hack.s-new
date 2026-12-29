@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -239,6 +238,16 @@ func (a *App) mayStart(p *pane) bool {
 	return false
 }
 
+// nothingNew reports whether a tool can run in its folder without a question, as
+// mayStart does, but only looks.
+func (a *App) nothingNew(p *pane) bool {
+	if a.trust.Limited {
+		return !slices.ContainsFunc(p.Unlimited, func(name string) bool { return toolfiles.Has(p.dir, name) })
+	}
+	list, err := a.newFiles(p.dir)()
+	return len(list) == 0 && err == nil
+}
+
 // again is an open question about files that have changed, for all agents that
 // wait for the answer.
 type again struct {
@@ -338,9 +347,16 @@ func (a *App) unseen(p *pane, m message, now *giving) func() tea.Msg {
 func (a *App) onChanged(c changedMsg) tea.Cmd {
 	p := c.p
 	back := func() {
-		p.say(p.Name + " did not get your message, because the settings of the tools in its folder have changed. Send it again to see them.")
-		p.over = ending{why: notGot}
+		again := " Send it again to see them."
+		if c.m.from != nil {
+			again = " Write to it to see them."
+		}
+		p.say(p.Name + " did not get " + c.m.whose() + ", because the settings of the tools in its folder have changed." + again)
+		p.over = ending{why: c.m.missed()}
 		a.takeBack(notGivenMsg{p: p, now: c.now, m: c.m})
+		if c.m.from != nil {
+			a.rests(p)
+		}
 	}
 	// Another agent can have asked about the same files meanwhile.
 	c.list = slices.DeleteFunc(c.list, func(f toolfiles.File) bool { return a.agreed(a.trust, p.dir, f) })
@@ -350,10 +366,15 @@ func (a *App) onChanged(c changedMsg) tea.Cmd {
 	if c.now.stopped() || p.gen != c.gen || p.sess == nil {
 		return a.onNotGiven(notGivenMsg{p: p, now: c.now, m: c.m})
 	}
+	if c.m.from != nil && a.dialog != nil && (a.changed == nil || a.dialog != a.changed.d) {
+		p.asksLater = true // the person reads something else, and nobody but tend sends it again
+		a.takeBack(notGivenMsg{p: p, now: c.now, m: c.m})
+		return nil
+	}
 	a.askAgain(p, c.list, c.err, func() tea.Cmd {
 		if p.gen != c.gen || p.sess == nil {
-			p.say(p.Name + " did not get your message, because it has started again.")
-			p.over = ending{why: notGot}
+			p.say(p.Name + " did not get " + c.m.whose() + ", because it has started again.")
+			p.over = ending{why: c.m.missed()}
 			a.takeBack(notGivenMsg{p: p, now: c.now, m: c.m})
 			return nil
 		}
@@ -370,17 +391,20 @@ type agreedMsg struct {
 	then tea.Msg
 }
 
-// comeWith are the files that are new in a folder because of a change that the
-// person said yes to, with the scripts that they name. yes holds their paths in
-// the change, which begin at root. A tool can have another name for such a file,
-// when it starts in a folder below or when there are links. What else is new
-// there is still asked about, also a file that was put together with what the
-// folder had, because nobody has seen that.
-func comeWith(c worktree.Change, yes []string, root, dir string, look func() ([]toolfiles.File, error)) []toolfiles.File {
+// comeWith are the files that a change has brought into a folder and that the
+// person said yes to. yes holds their paths in the change, which begin at root. A
+// tool can have another name for such a file, when it starts in a folder below or
+// when there are links. t is what the person had agreed to before.
+//
+// The box has shown all of a new file, and of another one only what changes. The
+// rest of that one counts only if they had agreed to it before. So everything else
+// that is new there is still asked about, also a script that was there and that
+// nothing had named.
+func (a *App) comeWith(t session.Trust, c worktree.Change, yes []string, root, dir string, look func() ([]toolfiles.File, error)) []toolfiles.File {
 	if len(yes) == 0 {
 		return nil
 	}
-	came, other, named := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	came, other := map[string]bool{}, map[string]bool{}
 	list, _ := look() // what can't be looked at now is asked about later
 	for _, name := range c.Paths() {
 		is, err := os.Stat(filepath.Join(root, filepath.FromSlash(name)))
@@ -392,25 +416,16 @@ func comeWith(c worktree.Change, yes []string, root, dir string, look func() ([]
 			if err != nil || !os.SameFile(is, fi) {
 				continue
 			}
-			text, err := c.Text(name)
-			if err != nil || f.Hash != toolfiles.Hash(text) {
+			text, err1 := c.Text(name)
+			was, err2 := c.Before(name)
+			if err1 != nil || err2 != nil || f.Hash != toolfiles.Hash(text) || was != nil && !a.agreed(t, dir, toolfiles.File{Name: f.Name, Hash: toolfiles.Hash(was)}) {
 				other[f.Name] = true
-				continue
-			}
-			if !slices.Contains(yes, name) {
-				continue
-			}
-			came[f.Name] = true
-			if len(f.Says) > 0 {
-				for _, s := range toolfiles.Scripts(f.Name, text) {
-					named[s] = true
-				}
+			} else if slices.Contains(yes, name) {
+				came[f.Name] = true
 			}
 		}
 	}
-	return slices.DeleteFunc(list, func(f toolfiles.File) bool {
-		return other[f.Name] || !came[f.Name] && (len(f.Says) > 0 || !named[f.Name] && !named[path.Join(path.Dir(f.Name), toolfiles.AllGo)])
-	})
+	return slices.DeleteFunc(list, func(f toolfiles.File) bool { return other[f.Name] || !came[f.Name] })
 }
 
 func (a *App) onAgreed(m agreedMsg) tea.Cmd {

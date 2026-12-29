@@ -3,13 +3,15 @@
 // the permission checks; this only shows its messages and passes answers on.
 //
 // claude.go holds the conversation, turns.go what counts as working,
-// approvals.go and describe.go the questions, and limits.go the usage.
+// approvals.go and describe.go the questions, own.go the tools that Border-line
+// itself offers, and limits.go the usage.
 package claude
 
 import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,7 +30,9 @@ type Session struct {
 	closing chan struct{}    // closed when the session ends
 	close   sync.Once
 	checked chan struct{} // closed when "claude auth status" has gone
-	later   func(func())  // runs something in a moment
+	listed  chan struct{} // closed when Claude Code knows Border-line's own tools
+	once    sync.Once
+	later   func(func()) // runs something in a moment
 
 	mu        sync.Mutex
 	id        string
@@ -39,9 +43,12 @@ type Session struct {
 	open      bool
 	switching int // changes of mode that Claude Code has not confirmed yet
 	model     string
+	names     []string // short names of Claude's own models, such as opus
+	cloud     bool     // another company runs the models, see Cloud
 	seq       int
 	pending   map[string]pending
-	halting   atomic.Bool // the turn that was told to stop still runs
+	calls     map[string]json.RawMessage // uses of Border-line's own tools, with their ids for Claude Code
+	halting   atomic.Bool                // the turn that was told to stop still runs
 	control   map[string]func(reply)
 	windows   map[string]provider.Window
 
@@ -76,11 +83,27 @@ func Args(o provider.Options, id string) []string {
 		"--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--permission-prompt-tool", "stdio", "--permission-mode", "default",
 	}
+	rules := asking(true) // the mode can change while it runs, and these settings can't
+	if o.Brief != "" || o.Apart {
+		rules["crossSessionInbound"] = "refuse"
+	}
+	if o.Brief != "" {
+		// The person's settings can make every session one of their own agents.
+		// That would take the brief, Border-line's tools and the model away.
+		rules["agent"], rules["outputStyle"] = "", "default"
+	}
+	a = append(a, settings(rules, o.Servers)...)
+	if o.Alone {
+		a = append(a, "--disallowedTools", "SendMessage,ListAgents")
+	}
+	if o.Brief != "" {
+		// Nothing but the tools that read, and Border-line's own. No MCP servers
+		// either, because Border-line can't tell what those change.
+		a = append(a, "--tools", "Read,Glob,Grep", "--strict-mcp-config", "--disable-slash-commands", "--system-prompt", o.Brief)
+	}
 	if o.Model != "" {
 		a = append(a, "--model", o.Model)
 	}
-	// The mode can change while it runs, and these settings can't.
-	a = append(a, settings(true, o.Servers)...)
 	a = append(a, servers(o.Servers)...)
 	a = append(a, limits(o.Limited)...)
 	if o.Resume != "" {
@@ -109,7 +132,7 @@ func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server, limited
 	if model != "" {
 		a = append(a, "--model", model)
 	}
-	a = append(a, settings(m != provider.Auto, shared)...)
+	a = append(a, settings(asking(m != provider.Auto), shared)...)
 	a = append(a, servers(shared)...)
 	a = append(a, limits(limited)...)
 	if resume != "" {
@@ -124,8 +147,8 @@ func Start(o provider.Options) (*Session, error) {
 	s := &Session{
 		o: o, id: o.Resume, spoken: o.Resume != "", model: o.Model,
 		mode: provider.Ask, chosen: provider.Ask,
-		pending: map[string]pending{}, control: map[string]func(reply){}, windows: map[string]provider.Window{}, servers: map[string]string{},
-		closing: make(chan struct{}), checked: make(chan struct{}),
+		pending: map[string]pending{}, calls: map[string]json.RawMessage{}, control: map[string]func(reply){}, windows: map[string]provider.Window{}, servers: map[string]string{},
+		closing: make(chan struct{}), checked: make(chan struct{}), listed: make(chan struct{}),
 		later: func(f func()) { time.AfterFunc(2*time.Second, f) },
 	}
 	if s.id == "" {
@@ -157,7 +180,11 @@ func Start(o provider.Options) (*Session, error) {
 // event Exited says why, so a failed write is not reported here.
 func (s *Session) initialize() {
 	open := make(chan struct{})
-	_ = s.ask(map[string]any{"subtype": "initialize"}, func(r reply) {
+	hello := map[string]any{"subtype": "initialize"}
+	if len(s.o.Tools) > 0 {
+		hello["sdkMcpServers"] = []string{server}
+	}
+	_ = s.ask(hello, func(r reply) {
 		if r.Error != "" {
 			s.p.Emit(provider.Notice{Text: "Claude Code could not start: " + r.Error, Bad: true})
 			return
@@ -170,17 +197,43 @@ func (s *Session) initialize() {
 				DisplayName string `json:"displayName"`
 				Description string `json:"description"`
 			} `json:"models"`
+			Account struct {
+				Provider string `json:"apiProvider"`
+			} `json:"account"`
 		}
 		_ = json.Unmarshal(r.Response, &v)
 		s.counts = v.Version != ""
-		ev := provider.Ready{Model: s.o.Model}
+		ev := provider.Ready{Model: s.o.Model, Detour: Detour(s.o.Dir, s.o.Env)}
+		if d := Cloud(v.Account.Provider); d.To != "" {
+			ev.Detour = d
+			s.mu.Lock()
+			s.cloud = true
+			s.mu.Unlock()
+		}
 		for _, m := range v.Models {
-			ev.Models = append(ev.Models, provider.Model{ID: m.Value, Full: m.Resolved, Name: m.DisplayName, About: m.Description})
+			if claudes(m.Resolved) {
+				s.mu.Lock()
+				s.names = append(s.names, m.Value)
+				s.mu.Unlock()
+			}
+			ev.Models = append(ev.Models, provider.Model{ID: m.Value, Full: m.Resolved, Name: m.DisplayName, About: m.Description, Default: m.Value == "default"})
 		}
 		// The answer can come before the mode below was sent. A prompt that is
 		// sent at once would then still go by the old one.
 		<-open
-		s.p.Emit(ev)
+		// It could also go out before Claude has Border-line's own tools.
+		if len(s.o.Tools) > 0 {
+			go func() {
+				select {
+				case <-s.listed:
+				case <-s.closing:
+				case <-time.After(10 * time.Second):
+				}
+				s.p.Emit(ev)
+			}()
+		} else {
+			s.p.Emit(ev)
+		}
 		_ = s.ask(map[string]any{"subtype": "get_usage", "skip_behaviors": true}, func(r reply) {
 			if r.Error == "" {
 				s.usage(r.Response)
@@ -272,7 +325,7 @@ func (s *Session) SetModel(m string) error {
 		}
 		s.usesModel(now.Model)
 		s.mu.Lock()
-		ev := provider.ModelChanged{Model: s.model, Refused: r.Error}
+		ev := provider.ModelChanged{Model: s.model, Answer: true, For: m, Refused: r.Error}
 		s.mu.Unlock()
 		s.p.Emit(ev)
 		s.askContext() // models differ in how much they can hold
@@ -415,7 +468,8 @@ func (s *Session) message(raw json.RawMessage) {
 	case "control_request":
 		s.request(m.RequestID, m.Request)
 	case "control_cancel_request":
-		if _, ok := s.take(m.RequestID, true); ok {
+		_, asked := s.take(m.RequestID, true)
+		if _, called := s.called(m.RequestID); asked || called {
 			s.p.Emit(provider.Closed{ID: m.RequestID})
 		}
 	case "control_response":
@@ -436,6 +490,7 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 			Name   string `json:"name"`
 			Status string `json:"status"`
 		} `json:"mcp_servers"`
+		Tools []string `json:"tools"`
 	}
 	_ = json.Unmarshal(raw, &v)
 	switch sub {
@@ -448,16 +503,31 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 			s.mu.Unlock()
 		}
 		if s.usesModel(v.Model) {
-			s.p.Emit(provider.ModelChanged{Model: v.Model})
+			s.p.Emit(provider.ModelChanged{Model: v.Model, Foreign: !s.knows(v.Model)})
 		}
 		s.checkMode(v.Mode)
 		s.began()
+		if !s.knows(v.Model) {
+			s.p.Emit(provider.Notice{Once: true, Text: "The model that answers here is “" + v.Model + "”, which is not one of Claude's own. " +
+				"Your settings for Claude Code may name it (model or ANTHROPIC_MODEL). " +
+				"Such a model may not do what Border-line tells it, or not get Border-line's tools."})
+		}
+		s.equipped(v.Tools)
+		without := map[string][]string{}
 		for _, m := range v.Servers { // said again with every turn
-			why := map[string]string{"failed": "did not start", "needs-auth": "needs a sign-in, in Claude Code's own CLI with /mcp"}[m.Status]
-			if why != "" && s.servers[m.Name] != m.Status {
-				s.p.Emit(provider.Notice{Text: "The MCP server " + m.Name + " " + why + ", so Claude Code goes on without it.", Once: true})
+			if m.Name != server && s.servers[m.Name] != m.Status { // equipped looks after Border-line's own
+				without[m.Status] = append(without[m.Status], strings.TrimPrefix(m.Name, "claude.ai "))
 			}
 			s.servers[m.Name] = m.Status
+		}
+		// Somebody with many servers must not begin with a page about them.
+		for _, w := range []struct{ status, why, help string }{
+			{"needs-auth", "need a sign-in", " To sign in, type /mcp in its own CLI."},
+			{"failed", "did not start", ""},
+		} {
+			if names := without[w.status]; len(names) > 0 {
+				s.p.Emit(provider.Notice{Text: "Claude Code goes on without MCP servers that " + w.why + ": " + strings.Join(names, ", ") + "." + w.help, Once: true})
+			}
 		}
 	case "status":
 		s.checkMode(v.Mode)
@@ -482,6 +552,30 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 		}
 	}
 }
+
+// equipped looks, as a turn begins, if Claude has what an agent that hands
+// out work needs. A model that lacks the tools would only talk about it.
+func (s *Session) equipped(tools []string) {
+	if tools == nil {
+		return
+	}
+	for _, t := range s.o.Tools {
+		if !slices.Contains(tools, "mcp__"+server+"__"+t.Name) {
+			s.p.Emit(provider.Lacks{Why: "A rule in your own settings for Claude Code may forbid them: look for mcp__ under permissions, deny."})
+			return
+		}
+	}
+}
+
+// knows reports whether a model is one of Claude's own, going by its name. The
+// other companies that run them have names of their own for that.
+func (s *Session) knows(model string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return model == "" || s.cloud || claudes(model) || slices.Contains(s.names, model)
+}
+
+func claudes(model string) bool { return strings.Contains(strings.ToLower(model), "claude") }
 
 // status shows what Claude Code waits for. Any sign of work clears it.
 func (s *Session) status(text string) {
@@ -594,7 +688,13 @@ func (s *Session) assistant(raw json.RawMessage, nested bool, fail string) {
 				continue
 			}
 			title, diff := Describe(b.Name, b.Input)
-			s.p.Emit(provider.ToolStarted{ID: b.ID, Title: title, Diff: diff, Nested: nested})
+			own := ""
+			if name, ok := strings.CutPrefix(b.Name, "mcp__"+server+"__"); ok {
+				if t := provider.Titled(s.o.Tools, name, b.Input); t != "" {
+					own, title = name, t
+				}
+			}
+			s.p.Emit(provider.ToolStarted{ID: b.ID, Title: title, Diff: diff, Nested: nested, Own: own})
 		}
 	}
 }

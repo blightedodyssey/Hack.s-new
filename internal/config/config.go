@@ -24,20 +24,26 @@ type Tool struct {
 	Command string `toml:"command"`
 	View    string `toml:"view"` // "built-in" or "cli"
 	Model   string `toml:"model"`
-	Mode    string `toml:"mode"` // "ask" or "auto"
+	Mode    string `toml:"mode"` // "ask", and "auto" or "own"
 }
 
 // Config is the whole settings file.
 type Config struct {
-	Leader     string            `toml:"leader"`
-	Theme      string            `toml:"theme"` // "borderline" or "omarchy"
-	Tiles      []string          `toml:"tiles"`
-	UseAPIKeys bool              `toml:"use_api_keys"`
-	Worktrees  bool              `toml:"worktrees"`
-	Notify     string            `toml:"notify"` // "all", "needs-you" or "off"
-	Projects   []string          `toml:"projects"`
-	Keys       map[string]string `toml:"keys"`
-	Tools      map[string]Tool   `toml:"tools"`
+	Leader string   `toml:"leader"`
+	Theme  string   `toml:"theme"` // "omarchy" or "own"
+	Tiles  []string `toml:"tiles"`
+	// Orchestrator is the agent that plans in a window with an orchestrator.
+	Orchestrator string            `toml:"orchestrator"`
+	UseAPIKeys   bool              `toml:"use_api_keys"`
+	Worktrees    bool              `toml:"worktrees"`
+	Notify       string            `toml:"notify"` // "all", "needs-you" or "off"
+	Projects     []string          `toml:"projects"`
+	Keys         map[string]string `toml:"keys"`
+	Tools        map[string]Tool   `toml:"tools"`
+
+	// LeadModels are the models that each agent orchestrates on, if they are
+	// not those of its tile. See Chosen.
+	LeadModels map[string]string `toml:"-"`
 }
 
 // Rule is what the settings of one agent may be. The registry of agents
@@ -49,6 +55,9 @@ type Rule struct {
 	// CLIOnly agents have no built-in view, and their model and mode belong
 	// to their own screen.
 	CLIOnly bool
+	// Own is set for one of these that is told to ask first. With "own" as its
+	// mode it is not.
+	Own bool
 }
 
 // Sample is a settings file with every setting switched off.
@@ -59,11 +68,14 @@ var Sample string
 // Default is what applies without a settings file.
 func Default(rules []Rule) Config {
 	c := Config{
-		Leader: "ctrl+]", Theme: "borderline", Worktrees: true, Notify: "all",
+		Leader: "ctrl+]", Theme: "omarchy", Worktrees: true, Notify: "all",
 		Projects: []string{"~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"},
 		Keys:     map[string]string{}, Tools: map[string]Tool{},
 	}
 	for _, r := range rules {
+		if c.Orchestrator == "" && !r.CLIOnly {
+			c.Orchestrator = r.Key
+		}
 		if r.Open {
 			c.Tiles = append(c.Tiles, r.Key)
 		}
@@ -72,19 +84,23 @@ func Default(rules []Rule) Config {
 	return c
 }
 
-func dir(env, fallback string) string {
+func dir(env, fallback, name string) string {
 	if d := os.Getenv(env); filepath.IsAbs(d) {
-		return filepath.Join(d, brand.Name)
+		return filepath.Join(d, name)
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, fallback, brand.Name)
+	return filepath.Join(home, fallback, name)
 }
 
 // Path is where the settings file is.
-func Path() string { return filepath.Join(dir("XDG_CONFIG_HOME", ".config"), "config.toml") }
+func Path() string {
+	return filepath.Join(dir("XDG_CONFIG_HOME", ".config", brand.Name), "config.toml")
+}
 
 // DataDir is where sessions and worktrees are kept.
-func DataDir() string { return dir("XDG_DATA_HOME", filepath.Join(".local", "share")) }
+func DataDir() string {
+	return dir("XDG_DATA_HOME", filepath.Join(".local", "share"), brand.Name)
+}
 
 // Home is an error when there is no home folder. Without one, everything
 // Border-line and the tools save would end up in the project.
@@ -94,6 +110,8 @@ func Home() error {
 	}
 	return nil
 }
+
+var themes = map[string]bool{"omarchy": true, "own": true}
 
 // Load reads the settings file. A missing file is fine. A wrong one is an
 // error, not ignored: a typo in a safety setting should be noticed.
@@ -173,8 +191,8 @@ func (c *Config) check(path string, rules []Rule) error {
 	bad := func(name, got string, want ...string) error {
 		return fmt.Errorf("%s: %s is %q, but it can only be %s", path, name, got, strings.Join(want, " or "))
 	}
-	if c.Theme != "borderline" && c.Theme != "omarchy" {
-		return bad("theme", c.Theme, "borderline", "omarchy")
+	if !themes[c.Theme] {
+		return bad("theme", c.Theme, "omarchy", "own")
 	}
 	if c.Notify != "all" && c.Notify != "needs-you" && c.Notify != "off" {
 		return bad("notify", c.Notify, "all", "needs-you", "off")
@@ -193,13 +211,25 @@ func (c *Config) check(path string, rules []Rule) error {
 	if len(c.Tiles) == 0 {
 		return fmt.Errorf("%s: tiles is empty", path)
 	}
+	var driven []string
+	for _, r := range rules {
+		if !r.CLIOnly {
+			driven = append(driven, r.Key)
+		}
+	}
+	if !slices.Contains(driven, c.Orchestrator) {
+		return bad("orchestrator", c.Orchestrator, driven...)
+	}
 	for _, r := range rules {
 		t := c.Tools[r.Key]
 		if r.CLIOnly {
 			if t.View != "cli" {
 				return fmt.Errorf("%s: tools.%s.view can only be cli, because Border-line never drives this agent", path, r.Key)
 			}
-			if t.Model != "" || t.Mode != "" {
+			if r.Own && t.Mode != "ask" && t.Mode != "own" {
+				return bad("tools."+r.Key+".mode", t.Mode, "ask", "own")
+			}
+			if t.Model != "" || t.Mode != "" && !r.Own {
 				return fmt.Errorf("%s: set the model and mode of %s in its own CLI, not here", path, r.Key)
 			}
 			continue

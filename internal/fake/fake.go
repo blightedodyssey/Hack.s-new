@@ -21,6 +21,12 @@
 //	"form"         an MCP server wants a form filled in
 //	"signout"      reports that the account is signed out
 //	"fail"         ends with an error
+//	"call NAME {}" uses one of Border-line's own tools with these arguments, and
+//	               repeats what Border-line answered
+//	"promise …"    only says that it starts a thread. It does what comes
+//	               after this word when Border-line sends that answer back
+//
+// A thread does the first paragraph of the task that another agent gave it.
 //
 // Only the stand-in for Claude Code:
 //
@@ -63,6 +69,9 @@
 // was told, and FAKE_EFFORT how much its own settings let it think.
 // FAKE_VERSION is what it prints for --version. The MCP server, mcp-server,
 // keeps its notes in the file FAKE_NOTES, with the value of NOTES_KEY.
+//
+// OpenCode and Hermes are asked for the conversations of a folder. The stand-ins
+// note each one in FAKE_LOG when something is first said in it.
 package fake
 
 import (
@@ -86,12 +95,46 @@ func refused(name string, args []string) string {
 		"codex --ask-for-approval": "on-request never",
 		"codex --sandbox":          "read-only workspace-write danger-full-access",
 	}
+	// These end at once with an option that they don't know.
+	if all, ok := map[string][]string{"opencode": {"--session", "--format"}, "pi": {"--session-id", "--no-approve"}, "hermes": {"--resume", "--workspace", "--limit", "--session-id"}}[name]; ok {
+		for _, a := range args {
+			if strings.HasPrefix(a, "--") && a != "--version" && !slices.Contains(all, a) {
+				return "unknown option '" + a + "'"
+			}
+		}
+	}
 	for i := 0; i+1 < len(args); i++ {
 		if want := ok[name+" "+args[i]]; want != "" && !slices.Contains(strings.Fields(want), args[i+1]) {
 			return "invalid value '" + args[i+1] + "' for '" + args[i] + "'"
 		}
 	}
 	return ""
+}
+
+// work is what a prompt asks for: all of it, but not what Border-line reminds the
+// orchestrator of. For a thread it is its task.
+func work(prompt string) string {
+	if before, more, ok := strings.Cut(prompt, "From Border-line, not from the person: you are the orchestrator"); ok {
+		_, after, _ := strings.Cut(more, "If you don't have that tool, say so and stop.")
+		prompt = strings.TrimSpace(strings.TrimSpace(before) + "\n\n" + strings.TrimSpace(after))
+	}
+	for _, mark := range []string{"\n# Task\n\n", ", who gave you your task:\n\n"} {
+		if _, s, ok := strings.Cut(prompt, mark); ok {
+			s, _, _ = strings.Cut(s, "\n\n")
+			return s
+		}
+	}
+	return prompt
+}
+
+// due is work, or what an earlier prompt had the stand-in only promise, when
+// Border-line sends that back.
+func due(prompt string, later *string) string {
+	if *later != "" && strings.Contains(prompt, "Do now what you announced") {
+		prompt, *later = *later, ""
+		return prompt
+	}
+	return work(prompt)
 }
 
 // together joins the parts of a prompt. The last one is what the person wrote.
@@ -148,8 +191,14 @@ func Main(args []string) int {
 		fmt.Println("No MCP server named that.")
 		return 1
 	case has("--version"):
-		fmt.Println(cmp.Or(os.Getenv("FAKE_VERSION"), map[string]string{"claude": "2.1.358 (Claude Code)", "codex": "codex-cli 0.180.0", "agy": "1.5.28"}[name]))
+		fmt.Println(cmp.Or(os.Getenv("FAKE_VERSION"), map[string]string{
+			"claude": "2.1.358 (Claude Code)", "codex": "codex-cli 0.180.0", "agy": "1.6.4",
+			"opencode": "1.19.6", "pi": "1.12.0", "hermes": "Hermes Agent v0.19.0",
+		}[name]))
 		return 0
+	}
+	if code, ok := talks(name, a); ok {
+		return code
 	}
 	switch name {
 	case "claude":

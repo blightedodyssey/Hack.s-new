@@ -244,7 +244,7 @@ func TestCleanWithASessionItCannotRead(t *testing.T) {
 	file := filepath.Join(w.home, ".local/share/borderline/sessions", strings.Fields(w.command("sessions"))[0]+".json")
 	for _, by := range []struct{ field, with, why string }{
 		{`{"version":`, `{"version":9`, "it was saved by a newer version of Border-line"},
-		{`"tiles":[{`, `"tiles":[{"role":"thread",`, "another version of Border-line saved it, with something that this one would lose"},
+		{`"tiles":[{`, `"tiles":[{"later":"thread",`, "another version of Border-line saved it, with something that this one would lose"},
 	} {
 		mine := w.read(file)
 		other := strings.Replace(mine, by.field, by.with, 1)

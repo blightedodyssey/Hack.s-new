@@ -14,10 +14,10 @@ func overlap(a, b canvas.Rect) bool {
 
 // Every size of window: all parts lie inside it and never cover each other.
 func TestLayoutEverySize(t *testing.T) {
-	shares := [][]float64{{1, 1, 1, 1}, {3, 0.4, 0.4, 1}, {0.4, 3, 1, 0.4}}
+	shares := [][]float64{{1, 1, 1, 1, 1, 1}, {3, 0.4, 0.4, 1, 3, 0.4}, {0.4, 3, 1, 0.4, 0.4, 3}}
 	for w := 1; w <= 260; w += 3 {
 		for h := 1; h <= 90; h++ {
-			for n := 1; n <= 4; n++ {
+			for n := 1; n <= 6; n++ {
 				for _, zoom := range []bool{false, true} {
 					share := shares[(w+h)%3]
 					focus := (w + h) % n
@@ -30,17 +30,7 @@ func TestLayoutEverySize(t *testing.T) {
 						}
 						continue
 					}
-					parts := append([]canvas.Rect{l.header, l.prompt, l.hint, l.strip}, l.panes...)
-					for i, a := range parts {
-						if a.X < 0 || a.Y < 0 || a.X+a.W > w || a.Y+a.H > h || a.W < 0 || a.H < 0 {
-							t.Fatalf("%dx%d, %d tiles, zoom %v: %+v is outside", w, h, n, zoom, a)
-						}
-						for _, b := range parts[i+1:] {
-							if overlap(a, b) {
-								t.Fatalf("%dx%d, %d tiles, zoom %v: %+v covers %+v", w, h, n, zoom, a, b)
-							}
-						}
-					}
+					fits(t, l, w, h)
 					for i, p := range l.panes {
 						hidden := p.W == 0
 						if hidden != (l.how == single && i != focus) {
@@ -65,6 +55,59 @@ func TestLayoutEverySize(t *testing.T) {
 	}
 }
 
+// fits checks that the parts of the window are in it, and next to each other.
+func fits(t *testing.T, l layout, w, h int) {
+	t.Helper()
+	parts := append([]canvas.Rect{l.header, l.prompt, l.hint, l.strip}, l.panes...)
+	for i, a := range parts {
+		if a.X < 0 || a.Y < 0 || a.X+a.W > w || a.Y+a.H > h || a.W < 0 || a.H < 0 {
+			t.Fatalf("%dx%d, %d tiles: %+v is outside", w, h, len(l.panes), a)
+		}
+		for _, b := range parts[i+1:] {
+			if overlap(a, b) {
+				t.Fatalf("%dx%d, %d tiles: %+v covers %+v", w, h, len(l.panes), a, b)
+			}
+		}
+	}
+}
+
+// With an orchestrator in the centre, every tile is large enough to use, or
+// the window goes back to one at a time.
+func TestCircleEverySize(t *testing.T) {
+	shares := [][]float64{{1, 1, 1, 1, 1}, {3, 0.4, 0.4, 1, 0.4}, {0.4, 3, 1, 0.4, 3}}
+	fit := 0
+	for w := 1; w <= 260; w += 3 {
+		for h := 1; h <= 90; h++ {
+			for n := 1; n <= 6; n++ {
+				for focus := range n {
+					l, ok := around(w, h, n, focus, 1+w%(h/4+1), append(shares[(w+h)%3], 1))
+					if !ok {
+						if w >= 200 && h >= 50 && n > 1 && n < 6 {
+							t.Fatalf("%dx%d has no room for %d tiles", w, h, n)
+						}
+						continue
+					}
+					fit++
+					fits(t, l, w, h)
+					sum := 0
+					for i, p := range l.panes {
+						if p.W < minCol || p.H < minRow {
+							t.Fatalf("%dx%d: tile %d of %d is only %+v", w, h, i, n, p)
+						}
+						sum += (p.W + 1) * p.H
+					}
+					if all := (w - 1) * (l.prompt.Y - 1); sum != all {
+						t.Fatalf("%dx%d, %d tiles: %d cells of %d are used", w, h, n, sum, all)
+					}
+				}
+			}
+		}
+	}
+	if fit == 0 {
+		t.Error("it never fits")
+	}
+}
+
 // On a 13 inch laptop: three columns full screen, and rows
 // in a half-width window.
 func TestLayoutOnTheLaptop(t *testing.T) {
@@ -77,6 +120,14 @@ func TestLayoutOnTheLaptop(t *testing.T) {
 	}
 	if l := arrange(80, 24, 3, 1, false, 1, even); l.how != single || l.panes[1].W == 0 || l.strip.W == 0 {
 		t.Errorf("small window: %+v", l)
+	}
+	// Five tiles are three above two, and each row shares its own width.
+	l := arrange(166, 50, 5, 0, false, 1, []float64{1, 1, 1, 3, 1})
+	if p := l.panes; l.how != grid || p[0].Y != p[2].Y || p[3].Y != p[4].Y || p[3].Y <= p[0].Y || p[3].X != p[0].X || p[0].W < 50 || p[3].W < 2*p[4].W {
+		t.Errorf("five tiles: %+v", l)
+	}
+	if l := arrange(166, 50, 4, 0, false, 1, []float64{1, 1, 1, 1}); l.how != columns {
+		t.Errorf("four tiles: %+v", l)
 	}
 }
 

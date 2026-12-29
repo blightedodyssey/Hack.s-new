@@ -31,6 +31,7 @@ type say struct {
 	Wait int            `json:"wait,omitempty"` // milliseconds before it
 	Fail int            `json:"fail,omitempty"` // answer with this HTTP status
 	Used int            `json:"used,omitempty"` // tokens in the conversation
+	Find string         `json:"find,omitempty"` // say how often the conversation has this, without this plan
 }
 
 // plan is a prompt that tells the model of a test what to say, in order.
@@ -89,6 +90,9 @@ func model(w http.ResponseWriter, r *http.Request) {
 	if at < len(steps) {
 		s = steps[at]
 	}
+	if s.Find != "" {
+		s.Text = fmt.Sprint(strings.Count(string(raw), s.Find) - 1)
+	}
 	time.Sleep(time.Duration(s.Wait) * time.Millisecond)
 	if s.Fail != 0 {
 		http.Error(w, s.Text, s.Fail)
@@ -139,6 +143,12 @@ var madeReady func(home string)
 // lines for its config.
 func real(t *testing.T, o provider.Options, settings ...string) run {
 	t.Helper()
+	return realIn(t, t.TempDir(), o, settings...)
+}
+
+// realIn does it in a home folder that can have settings of the person.
+func realIn(t *testing.T, home string, o provider.Options, settings ...string) run {
+	t.Helper()
 	tools := os.Getenv("BORDERLINE_REAL_TOOLS")
 	if tools == "" {
 		t.Skip("set BORDERLINE_REAL_TOOLS to test against the real tools")
@@ -160,7 +170,6 @@ func real(t *testing.T, o provider.Options, settings ...string) run {
 		model(w, req)
 	}))
 	t.Cleanup(srv.Close)
-	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("CODEX_HOME", home)
 	// As on a real computer, there is something that Codex can't open.
@@ -172,6 +181,7 @@ func real(t *testing.T, o provider.Options, settings ...string) run {
 			t.Fatal(err)
 		}
 	}
+	theirs, _ := os.ReadFile(filepath.Join(home, "theirs.toml"))
 	config := `model = "gpt-5.5"
 model_provider = "test"
 [model_providers.test]
@@ -184,7 +194,7 @@ stream_max_retries = 1
 enabled = false
 [features]
 plugins = false
-` + strings.Join(settings, "\n")
+` + string(theirs) + strings.Join(settings, "\n")
 	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}

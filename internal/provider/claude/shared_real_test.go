@@ -111,7 +111,7 @@ func TestRealSharedServerAtAnAddress(t *testing.T) {
 	if b, _ := os.ReadFile(notes); string(b) != "hello from-outside" {
 		t.Errorf("%q", b)
 	}
-	if strings.Count(said, "The MCP server gone did not start") != 1 || strings.Count(said, "The MCP server wrong ") != 1 || strings.Contains(said, "server notes") {
+	if said != "Claude Code goes on without MCP servers that did not start: gone, wrong.\n" {
 		t.Errorf("said %q", said)
 	}
 }

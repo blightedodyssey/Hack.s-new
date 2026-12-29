@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"math"
 	"path"
 	"path/filepath"
@@ -44,6 +43,9 @@ type item struct {
 			Text string `json:"text"`
 		} `json:"content"`
 	} `json:"result"`
+	Said []struct { // the same for Border-line's own tools
+		Text string `json:"text"`
+	} `json:"contentItems"`
 	Error struct {
 		Message string `json:"message"`
 	} `json:"error"`
@@ -139,31 +141,31 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 	case "turn/started":
 		s.started(v.ThreadID, v.Turn.ID)
 	case "turn/completed":
-		s.mu.Lock()
-		delete(s.turns, v.ThreadID)
-		// A stop can end a step without a word. Only commands go on.
-		maps.DeleteFunc(s.steps, func(_ string, st step) bool { return st.turn == v.Turn.ID && st.command == "" })
-		s.mu.Unlock()
-		if nested { // this conversation's own turn goes on without it
-			s.tell()
-			s.renew()
-			return
+		if !nested { // when it gives up, half an answer is better than none
+			s.writing, s.cut = "", ""
 		}
 		e := ""
-		if v.Turn.Status == "failed" {
+		if v.Turn.Status == "failed" && !nested {
 			e = cmp.Or(readable(v.Turn.Error.Message), "Codex did not say what went wrong.")
 			if v.Turn.Error.signedOut() {
 				s.p.Emit(provider.SignedOut{Reason: "OpenAI did not accept the sign-in."})
 			}
 		}
-		if interrupted := v.Turn.Status == "interrupted"; !s.resend(interrupted) {
-			s.finish(interrupted, e)
-		}
+		s.over(v.ThreadID, v.Turn.ID, v.Turn.Status == "interrupted", e)
 	case "item/started":
 		s.remember(v.Item, v.TurnID)
 		s.tell()
 		if title, diff := describe(s.o.Dir, v.Item); title != "" {
-			s.p.Emit(provider.ToolStarted{ID: v.Item.ID, Title: title, Diff: diff, Nested: nested || v.Item.Type == "subAgentActivity"})
+			if !nested {
+				s.anew()
+			}
+			own := ""
+			if v.Item.Type == "dynamicToolCall" {
+				if t := provider.Titled(s.o.Tools, v.Item.Tool, v.Item.Arguments); t != "" {
+					own, title = v.Item.Tool, t
+				}
+			}
+			s.p.Emit(provider.ToolStarted{ID: v.Item.ID, Title: title, Diff: diff, Nested: nested || v.Item.Type == "subAgentActivity", Own: own})
 		}
 	case "item/fileChange/patchUpdated":
 		s.remember(item{ID: v.ItemID, Type: "fileChange", Changes: v.Changes}, v.TurnID)
@@ -226,6 +228,9 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 	}
 	switch method {
 	case "item/agentMessage/delta":
+		if s.writing != v.ItemID {
+			s.anew()
+		}
 		s.writing = v.ItemID
 		s.p.Emit(provider.Text{ID: v.ItemID, Delta: v.Delta})
 	case "turn/plan/updated":
@@ -250,15 +255,23 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 				text += ": " + readable(v.Error.Details)
 			}
 			s.p.Emit(provider.Status{Text: readable(text)})
-			if s.writing != "" { // it begins again, under another id
-				s.p.Emit(provider.TextDone{ID: s.writing})
-				s.writing = ""
+			if s.writing != "" {
+				s.cut, s.writing = s.writing, ""
 			}
 		}
 	case "model/rerouted":
 		s.p.Emit(provider.Notice{Text: "Codex switched to " + v.ToModel + " for this turn."})
 	case "thread/compacted":
 		s.compacted(v.TurnID)
+	}
+}
+
+// anew takes back a message that broke off, because Codex begins it again under
+// another id.
+func (s *Session) anew() {
+	if s.cut != "" {
+		s.p.Emit(provider.TextDone{ID: s.cut})
+		s.cut = ""
 	}
 }
 
@@ -326,12 +339,18 @@ func (s *Session) completed(it item, turn string, nested bool) {
 	s.mu.Lock()
 	delete(s.steps, it.ID)
 	s.mu.Unlock()
+	if it.Type == "dynamicToolCall" {
+		s.unused(it.ID)
+	}
 	switch it.Type {
 	case "agentMessage":
 		if nested {
 			return // a helper's words are for the agent it works for
 		}
-		s.writing = ""
+		if it.ID != s.cut {
+			s.anew()
+		}
+		s.writing, s.cut = "", ""
 		s.p.Emit(provider.TextDone{ID: it.ID, Text: it.Text})
 		if len(it.Questions) > 0 {
 			s.askLater(it)
@@ -368,6 +387,9 @@ func result(it item) string {
 	var out []string
 	for _, c := range it.Result.Content {
 		out = append(out, cmp.Or(c.Text, "("+c.Type+")"))
+	}
+	for _, c := range it.Said {
+		out = append(out, c.Text)
 	}
 	if it.Error.Message != "" {
 		out = append(out, readable(it.Error.Message))

@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -241,27 +242,15 @@ func TestBarForgetsAFailedStart(t *testing.T) {
 // So does a message that goes along with work whose tool settings nobody has
 // decided about.
 func TestBarShowsAQuestionAboutWork(t *testing.T) {
-	const set = ".claude/settings.json"
 	b := copies(t, 160, 50, 2)
-	now := barOf(b)
-	from := b.panes[0].tree.Path
-	if err := os.Mkdir(filepath.Join(from, ".claude"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	b.put(from, set, runsIt)
-	b.put(from, "own", "x\n")
+	now, to := barOf(b), b.panes[1]
+	b.put(b.panes[0].tree.Path, "run.sh", "echo\n")
 	b.hand(0, "1")
-	b.later(answer.Pause)
-	b.keys("2", "enter")
 	b.write("go on")
-	b.keys("enter")
-	b.event(1, provider.TurnEnded{})
-	if err := os.Remove(filepath.Join(from, set)); err != nil {
-		t.Fatal(err)
-	}
-	b.put(from, "own", "y\n")
-	b.hand(0, "1")
-	b.write("again")
+	// Only now a tool runs that script.
+	b.place(to.tree.Path, ".claude/settings.json", runsIt)
+	list, err := b.newFiles(to.dir)()
+	b.run(b.alsoAgree(to.dir, list, err))
 	b.keys("enter")
 	b.shows("Claude Code's work changes what a tool runs")
 	if got := now(); !strings.Contains(got, "\n"+b.panes[1].Name+" blocked It waits for you") {
@@ -334,5 +323,58 @@ func TestBarHasNothing(t *testing.T) {
 	b.do(nil)
 	if left, _ := os.ReadDir(dir); len(left) > 0 || b.bar.tried {
 		t.Fatal("the window made", left)
+	}
+}
+
+// A thread has a card of its own. The orchestrator counts as working while a
+// report is still to come, and no title is in a card, because an agent wrote it.
+func TestBarShowsThreads(t *testing.T) {
+	b := orchestraFor(t, 200, 58)
+	b.bar = bar{} // it looked for a desktop already
+	read, name := barOf(b.bench), regexp.MustCompile(" "+filepath.Base(b.dir)+`\S+`)
+	now := func() string { return name.ReplaceAllString(read(), "") }
+	is := func(want string) {
+		t.Helper()
+		b.do(nil)
+		if got := now(); got != want {
+			t.Fatalf("the bar reads\n%s\nand not\n%s", got, want)
+		}
+	}
+	o := b.orch
+	tiles := "Claude Code idle\nCodex idle\nOrchestrator "
+	is(tiles + "idle")
+	b.goTo(o)
+	b.write("Improve the notes")
+	b.keys("enter")
+	b.say(o, provider.TurnStarted{})
+	b.call(o, "start_threads", one("Secret title", "sonnet"))
+	is(tiles + "blocked It asks for permission (approval)")
+	b.answer(o, "y")
+	t1 := b.pane("t1")
+	b.ready(t1)
+	is(tiles + "working\nClaude Code t1 working")
+	b.say(o, provider.TurnEnded{})
+	is(tiles + "working Its threads are working\nClaude Code t1 working")
+	b.say(t1, approval("1", "rm -rf secret"))
+	is(tiles + "working Its threads are working\nClaude Code t1 blocked It asks for permission (approval)")
+	b.say(t1, provider.Closed{ID: "1"})
+	b.turn(t1, "Done.")
+	is(tiles + "working\nClaude Code t1 done Its turn is over")
+	b.turn(o, "All of it is done.")
+	is(tiles + "done Its turn is over\nClaude Code t1 done Its turn is over")
+
+	b.do(notGivenMsg{p: t1, m: message{text: "x", from: o}, err: errors.New("half of it")})
+	if got := now(); !strings.Contains(got, "It did not get a message from another agent") {
+		t.Fatal(got)
+	}
+	for _, x := range []struct {
+		line bool
+		want string
+	}{{true, "\nClaude Code t1 idle It waits for its turn"}, {false, ""}} {
+		t1.state, t1.th.line, t1.queue = parked, x.line, nil
+		b.offer()
+		if got := now(); got != tiles+"done Its turn is over"+x.want {
+			t.Fatalf("%q", got)
+		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 )
 
@@ -257,4 +258,20 @@ func FuzzInAndOut(f *testing.F) {
 			t.Fatalf("%q came back as %q", text, out)
 		}
 	})
+}
+
+// What an earlier Border-line put into the file and noted has to come out
+// again.
+func TestTheRecordOfBefore(t *testing.T) {
+	put(t, `{"mcpServers":{"docs":{"serverUrl":"https://example.com/mcp"},"files":{"command":"/usr/bin/env","args":["-C","/home/ada/.local/share/borderline/servers","npx"]},"mine":{"command":"m"}}}`)
+	b, err := os.ReadFile("testdata/antigravity-servers.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.WriteFile(filepath.Join(os.Getenv("HOME"), ".local/share/borderline/antigravity-servers.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := change(t); got != `{"mcpServers":{"mine":{"command":"m"}}}` {
+		t.Error(got)
+	}
 }

@@ -1,11 +1,14 @@
 # Settings and keys
 
+You don't need any of this file to choose who orchestrates or which model an agent uses. Press `Alt+M`, and Border-line remembers what you chose for the next windows, in `~/.local/share/borderline/choices.json`. What you chose there counts more than the lines `orchestrator` and `model` below. Delete that file to go back to them.
+
 The settings file is `~/.config/borderline/config.toml`. You don't need one. `borderline setup` offers to make it, with every line below switched off. A mistake in it stops Border-line with a message, so a typo in a safety setting can't go unnoticed.
 
 ```toml
 leader = "ctrl+]"       # the key before all others
-theme = "borderline"    # or "omarchy", to follow your Omarchy theme
-tiles = ["claude", "codex", "antigravity"]
+theme = "omarchy"       # follow your Omarchy theme, if there is one. "own": always Border-line's own colors
+tiles = ["claude", "codex", "antigravity"]  # also "opencode", "pi", "hermes". See "Tools and tiles"
+orchestrator = "claude" # or "codex": who plans until you choose somebody with Alt+M
 worktrees = true        # false: all agents work in your folder itself
 notify = "all"          # "needs-you": not when an agent is just done. "off": never
 use_api_keys = false    # true: tools see API keys such as ANTHROPIC_API_KEY, and may bill them
@@ -25,7 +28,8 @@ view = "built-in"
 mode = "ask"
 
 [tools.antigravity]
-command = "agy"         # this one only has its own CLI, so it has no view, model or mode
+command = "agy"         # this one only has its own CLI, so it has no view and no model. opencode, pi and hermes too
+mode = "ask"            # it is told to ask first. "own": it goes by its own settings
 
 [keys]
 zoom = "f"              # any name from the table in docs/settings.md
@@ -35,7 +39,7 @@ An address such as `ANTHROPIC_BASE_URL` is always passed on to the tools, whatev
 
 Some settings in your terminal make a tool charge a company or API account instead of your plan. Unless `use_api_keys` is true, Border-line keeps those it knows from the tools and tells you which were set. It can't see what is in the tools' own files. Claude Code can find another account there too (`apiKeyHelper` or `env` in its settings, or a profile in `~/.config/anthropic`). To see which account it uses, type `/status` in Claude Code's own CLI.
 
-A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The leader needs Ctrl or Alt, or has to be a function key, because plain keys belong to the text you type. A name that no terminal can send, two actions on one key, or an action on the leader key stops Border-line with a message too.
+A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The leader needs Ctrl or Alt, or has to be a function key, because plain keys belong to the text you type. A name that no terminal can send, two actions on one key, or an action on the leader key stops Border-line with a message too. Only `actions`, `threads`, `waiting`, `halt`, `tool`, `close`, `trust` and `colors` give way: when you use the key of one of these for something else, it is on the same key with Alt, such as `alt+space`.
 
 ## Modes
 
@@ -56,6 +60,38 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 - How much Codex thinks is set with `/model` in its own CLI. If nothing is set there and the model would think at `low`, its built-in view asks for `medium`. That uses more of your limit than `low`.
 - Claude Code takes on a new mode at once, Codex with its next turn. Until then the tile shows the old one. Esc stops the turn. If Codex had just gone on by itself in auto when you send your next message, Border-line stops that and sends the message again. If one of its helpers still works in auto, changing to `ask` starts Codex again with the same conversation.
 
+## Tools and tiles
+
+`Ctrl+]` `p` shows the tools that a tile can run. The one you pick opens in a new tile, or in place of the tile you are in. The same tool can be open twice. The second one is then `Claude Code 2`, with a conversation and a copy of the project of its own. There is room for six tiles. In place of an agent that works directly in your folder, the new one does too, and the box says so.
+
+| Tool | When it asks you |
+|---|---|
+| Claude Code, Codex | As the mode says, see above |
+| Antigravity | It is told to ask before it changes a file or runs a command. By itself it begins in an automatic mode that asks less, also outside of its copy. So Border-line starts it with `--settings '{"agentMode":""}'`, which comes before its own settings. That needs version 1.6 or newer. **Nobody has tried yet whether it then really asks**, so look at its first change. What you told it to always allow, it still does without a question. With `mode = "own"` it goes by its own settings alone, and its tile says so |
+| OpenCode | Before it changes a file, runs a command or loads a web page. By itself it would not, so Border-line tells it at every start. Agents that you have set up in OpenCode yourself keep their own rules |
+| Pi | **Never.** It changes files and runs commands right away. Its tile says so all the time |
+| Hermes | **Only before commands that it finds dangerous.** It changes files right away. Its tile says so all the time |
+
+- OpenCode, Pi and Hermes run in their own CLI only. You type there, and Border-line never does. Their model and their sign-in are set there too.
+- These three look through all variables for the key of some account, and use what they find. So they get no variable that looks like a key, unless `use_api_keys` is on. The window names those it left out.
+- They don't get the [shared MCP servers](sharing.md). OpenCode and Pi read the shared skills, Hermes doesn't.
+- `Ctrl+]` `w` closes a tile. **Put aside**, it stops and keeps its conversation, its copy and its changes. `Ctrl+]` `p` brings it back, also after you closed the window and opened it with `borderline resume`. **Closed for good**, its copy is deleted. The box says before what would be lost, and what of it you can't undo any more. A message that did not go out stays with its tile, and comes back with Up. The next one with that tool gets another number.
+- When a tool takes the place of another, that one is put aside. If nothing was said in it, it is closed.
+- A new window opens with the tools of the last window in which you opened or closed one. That counts before `tiles` in the settings. `borderline pi` opens only that one.
+- Without copies, tiles with the same tool work in the same folder, and Antigravity, OpenCode, Hermes and Codex's own CLI only go on with the last conversation of a folder. Before a second one starts there, Border-line asks OpenCode or Hermes which conversation the first one is in, and remembers it. When it can't tell which conversation was whose, the tile begins a new one and says so. It never opens the one of another tile, also not when that one is closed for good.
+- Antigravity's own way to go on with a conversation also looks in the folders above. If you have used it in one of them since, such as your home folder, it can open that conversation instead. So look at what it shows before you write.
+
+## Colors
+
+On Omarchy, the whole window has the colors of your theme: the frame, the tiles, the agents' characters, and a tool's own CLI as far as it draws with the terminal's colors. When you change the theme, also with Aether, the window changes within a second.
+
+- Each agent has its own color out of the theme, and none has the one of another as long as the theme has enough of them.
+- Text that would be hard to read on the theme's background is made lighter or darker.
+- Red, yellow and green always mean wrong, careful and fine. If a theme uses other colors under those names, Border-line takes its own there. A word or a sign always says the same.
+- `Ctrl+]` `c` goes back to Border-line's own colors, and to the theme again.
+
+Border-line only reads the theme, from `~/.local/state/omarchy/current/theme/colors.toml`. If that is no theme it can read, the window says so and keeps the colors it has.
+
 ## Notifications
 
 While you are in another window, a notification says that an agent is done, needs you or has stopped. On Omarchy, a click on it goes to Border-line.
@@ -67,18 +103,42 @@ While you are in another window, a notification says that an agent is done, need
 - Border-line only knows that you are in another window if the terminal says so. Alacritty does. tmux needs `set -g focus-events on` in its settings. Without that, there are no notifications.
 - In its own CLI, Antigravity and Codex say by themselves whether they work, wait or are done. The tile shows it, and you get the same notifications. Claude Code only says it to a terminal that answers its question, and Border-line never answers. So there only its bell counts, and Claude Code only rings with `"preferredNotifChannel": "terminal_bell"` in its settings (`/config`, Local notifications). Without that, its own CLI gives no notifications.
 
+## Keys with Alt
+
+Hold the left Alt key and press one of these. They work everywhere, also while a tool's own CLI has the keyboard.
+
+| Key | What it does |
+|---|---|
+| `Alt+K` | Show all actions. Type a word to find one, and Enter does it. The list also says which key does the same |
+| `Alt+0` | Go to the orchestrator |
+| `Alt+C`, `Alt+G`, `Alt+A` | Go to Claude, Codex or Antigravity. The key is at the top of each tile. The same one again shows the next thread of that agent |
+| `Alt+N` | Go to the next one that needs you |
+| `Alt+M` | Choose the model. On the orchestrator you also choose who that is |
+| `Alt+L` | Show all threads, and go to one |
+| `Alt+Z` | Zoom this tile, or show all again |
+| `Alt+E` | Write the next message to every agent |
+| `Alt+Q` | Quit. When that would cut something off, Border-line names it and asks first |
+
+- Omarchy 4.6 uses none of these keys. The right Alt key can be the one you speak with there, if you have dictation.
+- In a tool's own CLI these keys go to Border-line and not to the tool. Claude Code, Codex and Antigravity use none of them, except `Alt+M` in Antigravity. So `Alt+M` goes to the tool there. To send it one of the others, press the leader first.
+- If one of them is the leader in your settings, it is only the leader.
+
 ## Keys after the leader
+
+Everything else is on a key after `Ctrl+]`: press that, let go, and press the next key.
 
 | Name | Key | What it does |
 |---|---|---|
-| | `1` to `9` | Go to a tile |
-| `next` | `tab` | Next tile |
-| `previous` | `shift+tab` | Previous tile |
+| | `1` to `9` | Go to a tile. With an orchestrator, the same number again shows the next thread of that agent |
+| | `0` | Go to the orchestrator |
+| `actions` | `space` | Show all actions, and find one by its name |
+| `next` | `tab` | Go to the next tile |
+| `previous` | `shift+tab` | Go to the tile before |
 | `zoom` | `z` | Zoom this tile, or show all again |
 | `all` | `a` | Write the next message to every agent |
 | `view` | `v` | Switch between the built-in view and the tool's own CLI |
 | `stop` | `s` | Stop what the agent is doing. When it isn't working: end the commands and helpers it left running |
-| `model` | `m` | Choose the model |
+| `model` | `m` | Choose the model, and for the orchestrator also who that is |
 | `mode` | `o` | Switch between asking first and auto, where the agent works by itself |
 | `handoff` | `h` | Hand this agent's work to another |
 | `keep` | `k` | Put this agent's changes into your folder |
@@ -86,12 +146,18 @@ While you are in another window, a notification says that an agent is done, need
 | `copy` | `y` | Copy the last reply |
 | `expand` | `e` | Show more or less detail in the log |
 | `new` | `n` | Start a new conversation |
+| `tool` | `p` | Pick a tool, for a new tile or in place of this one. Also brings back a tile you put aside |
+| `close` | `w` | Close this tile, or put it aside for later |
 | `restart` | `r` | Restart the tool, keeping the conversation |
 | `fresh` | `u` | Give this agent a fresh copy of your folder |
 | `trust` | `t` | Decide again if this project's own programs may run |
 | `wider` | `>` | Make this tile larger. Right and down do the same |
 | `narrower` | `<` | Make this tile smaller. Left and up do the same |
 | `even` | `=` | Make all tiles the same size |
+| `colors` | `c` | Follow your Omarchy theme, or go back to Border-line's own colors. It stays that way for new windows |
+| `threads` | `l` | Show all threads, and go to one |
+| `waiting` | `g` | Go to the next one that needs you |
+| `halt` | `!` | Stop the orchestrator and all threads |
 | `help` | `?` | Show all keys |
 | `quit` | `q` | Quit |
 | | `pgup`, `pgdown` | Scroll a tool's own CLI |
@@ -112,7 +178,7 @@ A click, a paste or going to another window takes the leader back, and the next 
 
 The agent gets what you typed or pasted, also tabs and joined emoji. Only escape sequences and control characters are taken out. In the prompt a tab is four spaces wide, and a hidden character shows as a code such as `\u202e`.
 
-In a tool's own CLI, all keys but the leader go to the tool, also Ctrl+C. In a window that is too small to show a tile, keys, pastes and clicks do nothing, and the window says so. Only pressing Ctrl+C twice still quits.
+In a tool's own CLI, all keys but the leader and those with Alt above go to the tool, also Ctrl+C. In a window that is too small to show a tile, keys, pastes and clicks do nothing, and the window says so. Only pressing Ctrl+C twice still quits.
 
 ## The question about a folder
 
@@ -122,13 +188,14 @@ A project can bring files that make a tool run something by itself: hooks, serve
 |---|---|
 | No, close | Nothing starts |
 | Yes, I trust it | The agents start, and the tools go by those files |
-| Yes, but don't run its programs | The agents start without those files. Claude Code then doesn't read the project's `CLAUDE.md`, its skills and its helpers, and Codex doesn't read its `AGENTS.md`. Antigravity has no option for this, so it doesn't start in a project with files for it (`.agents`, `.agent` or `.gemini`) |
+| Yes, but don't run its programs | The agents start without those files. Claude Code then doesn't read the project's `CLAUDE.md`, its skills and its helpers, and Codex doesn't read its `AGENTS.md`. Pi doesn't read its `.pi` folder. Antigravity and OpenCode have no option for this, so they don't start in a project with files for them (`.agents`, `.agent`, `_agents`, `_agent` or `.gemini`, and `.opencode`, `opencode.json` or `tui.json`, also with `.jsonc` at the end). Hermes has none that count here: Border-line always keeps it from starting the plugins of a project |
 
 When such a file is new or has changed, Border-line asks again: when you open the folder, before a tool starts, and before an agent gets your next message. Until you say yes, your message stays in the prompt.
 
-What you say yes to when you put an agent's work into your folder, or hand it to another agent, isn't asked about a second time. A file that was put together with what the folder already had is, because you haven't seen it like that.
+What you say yes to when you put an agent's work into your folder, or hand it to another agent, isn't asked about a second time. A file that was put together with what the folder already had is, because you haven't seen it like that. So is a script that was there already and that the new files only name.
 
-- It looks at `.claude`, `.mcp.json`, `.codex`, `.agents`, `.agent`, `.gemini`, `.vscode`, `.envrc` and `.husky`, in the folder and above it up to the top of the repository. `.mcp.json` counts in every folder above, because Claude Code takes it from there. Without a repository so do the helpers, commands and skills in `.claude`, and in an agent's copy Claude Code also takes these and `settings.local.json` from the project itself.
+- It looks at `.claude`, `.mcp.json`, `.codex`, `.agents`, `.agent`, `_agents`, `_agent`, `.gemini`, `.opencode`, `opencode.json`, `tui.json`, `.pi`, `.vscode`, `.envrc` and `.husky`, in the folder and above it up to the top of the repository. In `.opencode` it skips `node_modules`, which OpenCode fills itself. `.mcp.json` counts in every folder above, because Claude Code takes it from there. Without a repository so do the helpers, commands and skills in `.claude`, and in an agent's copy Claude Code also takes these and `settings.local.json` from the project itself.
+- A `plugins.json` for Antigravity can name any folder of the project as a plugin. With one of them, every `plugin.json`, `hooks.json`, `mcp_config.json`, `mcp.json`, `sidecars.json` and `sidecar.json` in the project counts, wherever it lies, and the scripts that these name. `node_modules`, `.git` and `.claude/worktrees` only count where the list names a folder in them. Where a link leads out of the project, Border-line looks in the folder that it leads to and in those right below, but no deeper.
 - It follows a command to the scripts that it names, but not from one script to the next. What a command only reads or fills, such as a database or a log, doesn't count. Nor does a program that you start yourself from `.vscode`.
 - What it can't look at, it tells you once in each window.
 - A file that comes while an agent works is only seen before your next message.
@@ -143,7 +210,7 @@ At the bottom right it says how much is used, for example `context 62% · 5h 82%
 - **`context`** is how full the conversation is. When it gets full, Claude Code and Codex shorten the earlier part by themselves, and details can get lost. From 80% on it has the warning color. For something new, a new conversation (`Ctrl+]` `n`) is better than a full one. The number appears with an answer. An earlier conversation shows it when Codex opens it, and with Claude Code's first answer. It costs nothing.
 - **`5h`** and **`7d`** are the limits of your plan, with the time at which each starts again. `5h 6%` means that you have used 6% of the one for 5 hours. From 75% on, a limit has the warning color, and from 90% on a stronger one.
 - Numbers older than six hours show their age instead, without a color.
-- A narrow tile leaves out the times first, for the limits under 75% before the others. Then it leaves out the rest. Zoom it (`Ctrl+]` `z`) to see all of it.
+- A narrow tile leaves out the times first, for the limits under 75% before the others. Then it leaves out the rest. Zoom it (`Alt+Z`) to see all of it.
 - In a tool's own CLI, ask the tool how full the conversation is: `/context` in Claude Code, `/status` in Codex. The limits come from Omarchy's records there, if it keeps any.
 - A tool's own CLI can ask if you trust the folder, although you told Border-line already. Border-line does not answer for you. In Claude Code, No is marked first and closes it, so go to Yes with the arrow before you press Enter.
 
@@ -178,9 +245,11 @@ Border-line has questions of its own, such as whether to put changes into your f
 | Where | What |
 |---|---|
 | `~/.config/borderline/config.toml` | Settings |
+| `~/.local/share/borderline/choices.json` | What you chose inside the window: the colors, and the tools of the tiles. It counts before the settings. Delete it to go by the settings again |
 | `~/.config/borderline/mcp.json` | The MCP servers all agents share, and where they are on. `borderline mcp` changes it |
 | `~/.agents/skills` | The skills all agents share, with a link to each in `~/.claude/skills` |
 | `~/.local/share/borderline/skills.json` | Which of those skills Border-line added, and what they were |
+| `~/.local/share/borderline/other-skills` | The names of the skills there that Border-line did not add, to tell you about new ones |
 | `~/.local/share/borderline/removed-skills` | Skills you removed or replaced. Delete them when you like |
 | `~/.local/share/borderline/to-read` | A long skill, while Border-line asks you about it |
 | `~/.local/share/borderline/servers` | Where the shared MCP servers run. What is in it, they put there |

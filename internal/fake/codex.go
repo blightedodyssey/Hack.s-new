@@ -25,6 +25,8 @@ type codex struct {
 	agreed  map[string]bool              // what the person allowed for the session
 	auto    bool                         // Codex's own reviewer decides, not the person
 	loose   bool                         // the helper began in auto, and keeps that
+	tools   []any                        // of the program that started it
+	later   string                       // what it promised to do
 	tokens  int                          // in the conversation
 	added   []any                        // to the conversation, since the last prompt
 	new     bool                         // it may be told about profiles
@@ -81,6 +83,11 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 			return
 		}
 		ok(obj{"account": obj{"type": "chatgpt", "planType": "plus"}, "requiresOpenaiAuth": true})
+	case "config/read":
+		config := obj{}
+		_ = json.Unmarshal([]byte(os.Getenv("FAKE_CONFIG")), &config)
+		config["mcp_servers"] = obj{"tickets": obj{"command": "tickets"}}
+		ok(obj{"config": config, "origins": obj{}})
 	case "account/rateLimits/read":
 		ok(obj{"rateLimits": obj{
 			"limitId":   "codex",
@@ -89,7 +96,7 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 		}})
 	case "model/list":
 		ok(obj{"data": []obj{
-			{"model": "gpt-5.6-codex", "displayName": "GPT-5.6 Codex", "description": "Best for coding", "defaultReasoningEffort": "low",
+			{"model": "gpt-5.6-codex", "displayName": "GPT-5.6 Codex", "description": "Best for coding", "isDefault": true, "defaultReasoningEffort": "low",
 				"supportedReasoningEfforts": []obj{{"reasoningEffort": "low"}, {"reasoningEffort": "medium"}, {"reasoningEffort": "high"}}},
 			{"model": "gpt-5.6-mini", "displayName": "GPT-5.6 mini", "description": "Faster and lighter", "defaultReasoningEffort": "high",
 				"supportedReasoningEfforts": []obj{{"reasoningEffort": "high"}}},
@@ -113,7 +120,15 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 			no(why)
 			return
 		}
-		r := obj{"thread": obj{"id": thread, "preview": "", "cwd": p["cwd"]}, "model": "gpt-5.6-codex", "approvalPolicy": p["approvalPolicy"], "approvalsReviewer": p["approvalsReviewer"],
+		if spaces, given := p["dynamicTools"].([]any); given {
+			if !c.new {
+				no("thread/start.dynamicTools requires experimentalApi capability")
+				return
+			}
+			c.tools, _ = spaces[0].(obj)["tools"].([]any)
+		}
+		model, _ := p["model"].(string)
+		r := obj{"thread": obj{"id": thread, "preview": "", "cwd": p["cwd"]}, "model": cmp.Or(model, "gpt-5.6-codex"), "modelProvider": cmp.Or(os.Getenv("FAKE_PROVIDER"), "openai"), "approvalPolicy": p["approvalPolicy"], "approvalsReviewer": p["approvalsReviewer"],
 			"activePermissionProfile": obj{"id": cmp.Or(os.Getenv("FAKE_RULES"), fmt.Sprint(p["permissions"]))}, "reasoningEffort": nil}
 		if own := os.Getenv("FAKE_EFFORT"); own != "" {
 			r["reasoningEffort"] = own
@@ -388,7 +403,13 @@ func (t *codexTurn) help(string) (string, any) {
 
 // play does what the prompt says.
 func (t *codexTurn) play(p string) (status string, e any) {
+	t.mu.Lock()
+	p = due(p, &t.later)
 	first, rest, _ := strings.Cut(p, " ")
+	if first == "promise" {
+		t.later = rest
+	}
+	t.mu.Unlock()
 	switch first {
 	case "run":
 		i, ask := t.command(rest)
@@ -494,6 +515,34 @@ func (t *codexTurn) play(p string) (status string, e any) {
 		a := t.ask("mcpServer/elicitation/request", obj{"serverName": "tickets", "mode": "form", "message": "Fill this in", "_meta": nil, "requestedSchema": obj{"type": "object", "properties": obj{"name": obj{"type": "string"}}}})
 		b, _ := json.Marshal(a)
 		t.say("Form " + string(b))
+	case "promise":
+		t.say("I'll start a thread now.")
+	case "call":
+		name, args, _ := strings.Cut(rest, " ")
+		in := obj{}
+		if json.Unmarshal([]byte(args), &in) != nil || !slices.ContainsFunc(t.tools, func(x any) bool { return x.(obj)["name"] == name }) {
+			t.say("Border-line said: there are no such tools")
+			break
+		}
+		i := obj{"id": "call-" + t.id, "type": "dynamicToolCall", "namespace": "borderline", "tool": name, "arguments": in, "status": "inProgress", "contentItems": nil, "success": nil}
+		t.item("started", i)
+		a := t.ask("item/tool/call", obj{"callId": i["id"], "namespace": "borderline", "tool": name, "arguments": in})
+		if a == nil {
+			i["status"], i["success"], i["contentItems"] = "failed", false, []obj{}
+			t.item("completed", i)
+			t.open = nil // the real tool never says that this one is settled
+			return "interrupted", nil
+		}
+		i["status"], i["success"], i["contentItems"] = "completed", a["success"], a["contentItems"]
+		if a["success"] != true {
+			i["status"] = "failed"
+		}
+		t.item("completed", i)
+		said := ""
+		for _, x := range a["contentItems"].([]any) {
+			said += fmt.Sprint(x.(obj)["text"])
+		}
+		t.say("Border-line said: " + said)
 	case "slow":
 		return t.onAndOn(p)
 	case "serve", "build", "sudden":

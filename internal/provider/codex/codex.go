@@ -4,7 +4,8 @@
 // this only shows its messages and passes answers on.
 //
 // codex.go starts it and tells it what the person wants, steps.go shows what
-// it does, and asks.go is about what it asks.
+// it does, asks.go is about what it asks, and own.go has the tools that
+// Border-line itself offers.
 package codex
 
 import (
@@ -20,6 +21,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 )
 
@@ -61,6 +63,7 @@ type Session struct {
 	compactedIn string   // the last turn that shortened the conversation
 	warned      string   // the last warning of Codex's reviewer
 	writing     string   // id of the message that is not complete yet
+	cut         string   // and of one that broke off, until something new comes
 	down        []string // MCP servers that did not start
 }
 
@@ -149,7 +152,7 @@ func Start(o provider.Options) (*Session, error) {
 	// This only fails when Codex ended at once. Exited will say why.
 	_ = s.call("initialize", map[string]any{
 		"clientInfo":   map[string]any{"name": brand.Name, "title": brand.Title, "version": brand.Version},
-		"capabilities": map[string]any{"experimentalApi": true}, // for the profiles
+		"capabilities": map[string]any{"experimentalApi": true}, // for the profiles and for tools of ours
 	}, func(_ json.RawMessage, e string) {
 		if e != "" {
 			p.Emit(provider.Notice{Text: "Codex could not start: " + e, Bad: true})
@@ -195,6 +198,7 @@ func (s *Session) account(r json.RawMessage, e string) {
 				Name   string `json:"displayName"`
 				About  string `json:"description"`
 				Hidden bool   `json:"hidden"`
+				First  bool   `json:"isDefault"`
 				Effort string `json:"defaultReasoningEffort"`
 				Takes  []struct {
 					Effort string `json:"reasoningEffort"`
@@ -213,7 +217,7 @@ func (s *Session) account(r json.RawMessage, e string) {
 			}
 			efforts[m.Model] = e
 			if !m.Hidden {
-				ms = append(ms, provider.Model{ID: m.Model, Name: m.Name, About: m.About})
+				ms = append(ms, provider.Model{ID: m.Model, Name: m.Name, About: m.About, Default: m.First})
 			}
 		}
 		s.mu.Lock()
@@ -245,12 +249,38 @@ func (s *Session) newest(then func(id string)) {
 	})
 }
 
+// settings is what Border-line needs to know of the person's settings for Codex.
+// It comes from Codex itself, so whatever files there are, all count.
+type settings struct {
+	Servers   map[string]json.RawMessage `json:"mcp_servers"`
+	Address   string                     `json:"openai_base_url"`
+	Providers map[string]struct {
+		Address string `json:"base_url"`
+	} `json:"model_providers"`
+}
+
 // open begins the conversation or goes on with an earlier one. It has the rules
 // of ask until the first prompt, which brings those of the mode. With those of
 // auto, Codex 0.175 now and then fails here: for each file of instructions that
 // it reads it puts an empty .agents into the project and takes it away again,
 // and two of these can get in each other's way.
 func (s *Session) open(models []provider.Model, resume string) {
+	_ = s.call("config/read", map[string]any{"cwd": s.o.Dir}, func(r json.RawMessage, e string) {
+		var v struct{ Config settings }
+		_ = json.Unmarshal(r, &v)
+		var config map[string]any
+		if s.o.Brief != "" {
+			if e != "" {
+				s.p.Emit(provider.Notice{Text: "Codex did not say which MCP servers you have. They could change things while it plans, so it was not started: " + e, Bad: true})
+				return
+			}
+			config = bare(v.Config)
+		}
+		s.begin(models, resume, config, v.Config)
+	})
+}
+
+func (s *Session) begin(models []provider.Model, resume string, config map[string]any, set settings) {
 	s.mu.Lock()
 	s.told = provider.Ask
 	rule := rulesFor(s.told)
@@ -259,7 +289,14 @@ func (s *Session) open(models []provider.Model, resume string) {
 	if s.o.Model != "" {
 		params["model"] = s.o.Model
 	}
+	if s.o.Brief != "" {
+		params["baseInstructions"] = s.o.Brief
+		params["config"] = config
+	}
 	method := "thread/start"
+	if len(s.o.Tools) > 0 && resume == "" { // Codex remembers them with the conversation
+		params["dynamicTools"] = []any{ownTools(s.o.Tools)}
+	}
 	if resume != "" {
 		method = "thread/resume"
 		params["threadId"], params["excludeTurns"] = resume, true
@@ -269,9 +306,10 @@ func (s *Session) open(models []provider.Model, resume string) {
 			Thread struct {
 				ID string `json:"id"`
 			} `json:"thread"`
-			Model   string `json:"model"`
-			Effort  string `json:"reasoningEffort"`
-			Profile struct {
+			Model    string `json:"model"`
+			Provider string `json:"modelProvider"`
+			Effort   string `json:"reasoningEffort"`
+			Profile  struct {
 				ID string `json:"id"`
 			} `json:"activePermissionProfile"`
 		}
@@ -285,12 +323,15 @@ func (s *Session) open(models []provider.Model, resume string) {
 			return
 		}
 		if e != "" {
-			if resume != "" {
-				s.p.Emit(provider.Notice{Text: "Codex could not open the earlier conversation, so this is a new one. It said: " + e})
-				s.open(models, "")
-				return
+			switch {
+			case resume == "":
+				s.p.Emit(provider.Notice{Text: "Codex could not start a conversation: " + e, Bad: true})
+			case strings.Contains(e, "no rollout found"):
+				s.p.Emit(provider.Lost{Why: e})
+				s.begin(models, "", config, set)
+			default: // it can work the next time, and with a new one the id would be lost
+				s.p.Emit(provider.Notice{Text: "Codex could not open the earlier conversation " + resume + ": " + e, Bad: true})
 			}
-			s.p.Emit(provider.Notice{Text: "Codex could not start a conversation: " + e, Bad: true})
 			return
 		}
 		s.mu.Lock()
@@ -302,8 +343,25 @@ func (s *Session) open(models []provider.Model, resume string) {
 			s.efforts = nil
 		}
 		s.mu.Unlock()
-		s.p.Emit(provider.Ready{Models: models, Model: v.Model})
+		s.p.Emit(provider.Ready{Models: models, Model: v.Model, Detour: set.detour(v.Provider)})
 	})
+}
+
+// detour says where Codex sends its requests: to the address in the person's
+// settings, or to the one of the provider that is chosen there.
+func (v settings) detour(id string) provider.Detour {
+	to, from := v.Address, "openai_base_url"
+	if id != "" && id != "openai" {
+		to, from = v.Providers[id].Address, "model_provider"
+	}
+	host := provider.Elsewhere(to, "openai.com", "chatgpt.com")
+	if to == "" && from == "model_provider" {
+		host = "“" + textsafe.Line(id) + "”" // one that Codex knows by itself
+	}
+	if host == "" {
+		return provider.Detour{}
+	}
+	return provider.Detour{To: host, From: from + " in your settings for Codex"}
 }
 
 // Events is the stream of events.
@@ -430,8 +488,14 @@ func (s *Session) prompt(in []any) error {
 	return err
 }
 
-func input(text string) []any {
-	return []any{map[string]any{"type": "text", "text": text}}
+func input(texts ...string) []any {
+	var out []any
+	for _, t := range texts {
+		if t != "" {
+			out = append(out, map[string]any{"type": "text", "text": t})
+		}
+	}
+	return out
 }
 
 // started notes that Codex works on a turn. Most follow a prompt. Codex also
@@ -516,11 +580,37 @@ func (s *Session) stop(thread, turn string) error {
 			s.mu.Lock()
 			runs := s.turns[thread] == turn
 			s.mu.Unlock()
-			if runs {
+			switch {
+			case !runs:
+			case strings.Contains(e, "no active turn"):
+				s.over(thread, turn, true, "") // the news got lost
+			default:
 				s.p.Emit(provider.Notice{Text: "Codex did not stop: " + e, Bad: true})
 			}
 		})
 	})
+}
+
+// over notes that a turn has ended.
+func (s *Session) over(thread, turn string, interrupted bool, e string) {
+	s.mu.Lock()
+	if now := s.turns[thread]; now != "" && turn != "" && now != turn {
+		s.mu.Unlock()
+		return // this is about an earlier one
+	}
+	delete(s.turns, thread)
+	// A stop can end a step without a word. Only commands go on.
+	maps.DeleteFunc(s.steps, func(_ string, st step) bool { return st.turn == turn && st.command == "" })
+	mine := thread == s.thread
+	s.mu.Unlock()
+	if !mine { // this conversation's own turn goes on without it
+		s.tell()
+		s.renew()
+		return
+	}
+	if !s.resend(interrupted) {
+		s.finish(interrupted, e)
+	}
 }
 
 // Interrupt stops everything Codex works on, helpers too, and takes back what
@@ -636,7 +726,7 @@ func (s *Session) SetModel(m string) error {
 	s.model = m
 	busy := s.busy
 	s.mu.Unlock()
-	s.p.Emit(provider.ModelChanged{Model: m})
+	s.p.Emit(provider.ModelChanged{Model: m, Answer: true, For: m})
 	if busy {
 		s.p.Emit(provider.Notice{Text: "Codex uses this model from your next message on."})
 	}

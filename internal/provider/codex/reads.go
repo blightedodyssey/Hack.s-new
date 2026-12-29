@@ -91,7 +91,13 @@ func mayRead(o provider.Options) string {
 	read(false, projects...)
 	read(false, worktrees)
 	read(false, tools()...)
-	if len(closedIn(o.Dir)) > 0 {
+	// Nobody is asked for one that only plans. With something that is closed, Codex
+	// also runs a command in the sandbox that a saved rule of the person allows, and
+	// otherwise outside of it.
+	if o.Brief != "" && len(shut) == 0 {
+		shut = []string{"~/.codex/auth.json"}
+	}
+	if o.Brief != "" || len(closedIn(o.Dir)) > 0 {
 		for _, p := range shut {
 			out += "," + quote(p) + `="deny"`
 		}

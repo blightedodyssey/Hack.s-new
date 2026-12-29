@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -298,7 +299,7 @@ func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 		return
 	}
 	where := config.Short(path)
-	in, err := signedIn(cfg, ag)
+	in, said, err := signedIn(cfg, ag)
 	switch {
 	case ag.Status == nil:
 		f.does("installed. "+brand.Title+" does not ask it if you are signed in. Its own CLI shows that.", "")
@@ -308,6 +309,13 @@ func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 		return
 	case in:
 		f.does("signed in", "")
+		if ag.Detour != nil {
+			dir, _ := os.Getwd()
+			env, _ := agents.Env(cfg.UseAPIKeys)
+			if d := ag.Detour(dir, env, said); d.To != "" {
+				f.does("Its requests go to "+d.To+" and not to "+ag.Maker+".", "If you did not want "+ag.Name+"'s requests to go to "+d.To+", take out "+d.From+".")
+			}
+		}
 	default:
 		login := brand.Name + " login " + ag.Key
 		f.does("signed out. Sign in with: "+login, "Sign in to "+ag.Name+": "+login)
@@ -317,7 +325,7 @@ func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 		f.does(where+", which "+brand.Title+" was never tested with", "")
 		return
 	}
-	said, _ := ask(command(cfg, ag, []string{"--version"}), moment)
+	said, _ = ask(command(cfg, ag, []string{"--version"}), moment)
 	first, last := ag.Tested[0], ag.Tested[len(ag.Tested)-1]
 	switch v := number.FindString(said); {
 	case v == "":
@@ -415,28 +423,56 @@ func leftovers(f *finding) {
 }
 
 // signedIn asks the official tool. One without a command for it is not asked.
-// The error says that the tool did not get to answer.
-func signedIn(cfg config.Config, ag agents.Agent) (bool, error) {
+// It also returns what the tool said. The error says that the tool did not get
+// to answer.
+func signedIn(cfg config.Config, ag agents.Agent) (in bool, said string, err error) {
 	if ag.Status == nil {
-		return false, nil
+		return false, "", nil
 	}
-	_, err := ask(command(cfg, ag, ag.Status), moment)
+	said, err = ask(command(cfg, ag, ag.Status), moment)
 	if errors.Is(err, errNo) {
-		return false, nil
+		return false, said, nil
 	}
-	return err == nil, err
+	return err == nil, said, err
 }
 
 var (
 	moment  = 10 * time.Second // is what a tool gets to answer most questions
 	errSlow = errors.New("it does not answer")
 	errNo   = errors.New("it ended with an error")
+	errCut  = errors.New("the question was cut short")
 )
 
 // ask runs a command that only tells something, and returns what it printed.
 // The error is errNo when the command says no, by the code it ends with, and
-// otherwise why there is no answer.
-func ask(cmd *exec.Cmd, limit time.Duration) (string, error) {
+// otherwise why there is no answer: errCut when a signal ended the question.
+//
+// When Border-line is told to end meanwhile, what the tool has started would
+// stay behind. So that ends first, and then Border-line as it would have. What
+// it ignores, as with nohup, it goes on ignoring.
+func ask(cmd *exec.Cmd, limit time.Duration) (said string, err error) {
+	told := make(chan os.Signal, 1)
+	for _, sig := range []os.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM} {
+		if !signal.Ignored(sig) {
+			signal.Notify(told, sig)
+		}
+	}
+	var sig os.Signal
+	defer func() {
+		signal.Stop(told)
+		select {
+		case sig = <-told:
+		default:
+		}
+		if sig != nil {
+			// Several questions can be open. Border-line ends with the last of
+			// them. The system can take a moment, and until then nothing may go
+			// on.
+			_ = syscall.Kill(os.Getpid(), sig.(syscall.Signal))
+			time.Sleep(time.Second)
+			err = errCut // for who takes Ctrl+C itself, also when the tool ended first
+		}
+	}()
 	var out beginning
 	cmd.Stdout, cmd.WaitDelay = &out, time.Second
 	tool := procs.Mark(cmd)
@@ -445,20 +481,23 @@ func ask(cmd *exec.Cmd, limit time.Duration) (string, error) {
 	} else if err != nil {
 		return "", fmt.Errorf("it does not run: %w", err)
 	}
-	var err error
+	var end error
 	done := make(chan struct{})
-	go func() { err = cmd.Wait(); close(done) }()
+	go func() { end = cmd.Wait(); close(done) }()
 	select {
 	case <-done:
+	case sig = <-told:
+		tool.Stop(syscall.SIGTERM, done, 0)
+		return "", errCut
 	case <-time.After(limit):
 		tool.Stop(syscall.SIGTERM, done, 0)
 		return "", errSlow
 	}
-	said := strings.TrimSpace(string(out))
-	if code, ok := errors.AsType[*exec.ExitError](err); ok {
+	said = strings.TrimSpace(string(out))
+	if code, ok := errors.AsType[*exec.ExitError](end); ok {
 		// A shell and env end like this when they can't start the program.
 		if c := code.ExitCode(); c == -1 || c == 126 || c == 127 {
-			return said, fmt.Errorf("it does not run: %w", err)
+			return said, fmt.Errorf("it does not run: %w", end)
 		}
 		return said, errNo
 	}

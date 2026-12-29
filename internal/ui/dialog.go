@@ -46,6 +46,9 @@ type dialog struct {
 	find  func(text string) []choice
 	known []choice // what find looks through
 	text  editor
+	hint  string // instead of the text
+	// actions is set for the list of all actions, which also shows their keys.
+	actions bool
 
 	gate        answer.Gate // for choices that have to be read first
 	scroll, top int
@@ -55,7 +58,26 @@ type dialog struct {
 
 type choice struct {
 	label, about, value string
-	read                bool // it only counts when all of the body was on the screen
+	key                 string // that does the same without the dialog
+	words               string // to find it by, besides the ones on the screen
+	read                bool   // it only counts when all of the body was on the screen
+}
+
+// matching are the choices that have all words of a text in them. Those with the
+// text as it is in their label come first.
+func matching(all []choice, text string) []choice {
+	var first, more []choice
+	words := strings.Fields(strings.ToLower(text))
+	for _, c := range all {
+		in := strings.ToLower(strings.Join([]string{c.label, c.about, c.value, c.key, c.words}, " "))
+		switch {
+		case strings.Contains(strings.ToLower(c.label), strings.Join(words, " ")):
+			first = append(first, c)
+		case !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(in, w) }):
+			more = append(more, c)
+		}
+	}
+	return append(first, more...)
 }
 
 type itemRow struct {
@@ -82,6 +104,33 @@ func (a *App) look(p *pane, title string) *dialog {
 func (a *App) found(d *dialog, say dialog) {
 	d.laidW, d.gate = 0, answer.Gate{}
 	d.body, d.items, d.pick, d.from = say.body, say.items, say.pick, a.clock().Add(answer.Pause)
+}
+
+// renew looks again at what an open dialog lists, because an agent may have
+// said just now what it has. The mark stays where it is, or at least with the
+// same agent. After typing it is on what fits best, until the person moves it.
+func (a *App) renew() {
+	d := a.dialog
+	if d == nil || d.find == nil {
+		return
+	}
+	marked := ""
+	if d.sel < len(d.items) {
+		marked = d.items[d.sel].value
+	}
+	d.items = d.find(d.text.String())
+	if d.sel == 0 && !d.text.Empty() {
+		if len(d.items) > 0 && d.items[0].value != marked {
+			d.from = a.clock().Add(answer.Pause) // Enter may have been meant for what was there
+		}
+		return
+	}
+	d.sel = slices.IndexFunc(d.items, func(c choice) bool { return c.value == marked })
+	if d.sel < 0 {
+		who, _, _ := strings.Cut(marked, " ")
+		d.sel = max(0, slices.IndexFunc(d.items, func(c choice) bool { return strings.HasPrefix(c.value, who+" ") }))
+		d.from = a.clock().Add(answer.Pause) // Enter may have been meant for what was there
+	}
 }
 
 // write takes what is typed or pasted into a dialog without find. A number that
@@ -237,6 +286,9 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 		d.laid, d.laidW = d.body(inner), inner
 	}
 	body := d.laid
+	if d.find != nil && len(d.items) == 0 && d.text.String() != "" {
+		body = append([]canvas.Line{{{Text: "Nothing here fits that.", Style: canvas.Style{Fg: t.Warn, Bg: t.BgHi}}}, {}}, body...)
+	}
 	fixed := 4 // borders, title, empty row
 	if d.find != nil {
 		fixed += 2
@@ -292,7 +344,7 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 		c.Text(x, y, 2, "› ", canvas.Style{Fg: t.Accent, Bg: t.BgHi, Bold: true})
 		txt := textsafe.Typed(d.text.String())
 		if txt == "" {
-			c.Text(x+2, y, inner-2, "Type to search, or type a path", muted)
+			c.Text(x+2, y, inner-2, canvas.Truncate(d.hint, inner-2), muted)
 		} else {
 			c.Text(x+2, y, inner-2, txt, base)
 		}
@@ -335,7 +387,8 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 			mark, st = "› ", canvas.Style{Fg: t.Accent, Bg: t.BgHi, Bold: true}
 		}
 		n, top := number(i), y
-		c.Text(x, y, inner, canvas.Truncate(mark+n+it.label, inner), st)
+		c.Text(x, y, inner, canvas.Truncate(mark+n+it.label, inner-canvas.Width(it.key)-1), st)
+		c.Text(x+inner-canvas.Width(it.key), y, inner, it.key, muted)
 		y++
 		for _, l := range about(i) {
 			if y < end {
@@ -358,8 +411,8 @@ func withBase(l canvas.Line, base canvas.Style) canvas.Line {
 
 // para is plain text for a dialog, wrapped, with empty lines kept.
 func (a *App) para(text ...string) func(w int) []canvas.Line {
-	st := canvas.Style{Fg: a.theme.Muted}
 	return func(w int) []canvas.Line {
+		st := canvas.Style{Fg: a.theme.Muted} // as it is when it is drawn
 		var out []canvas.Line
 		for _, t := range text {
 			for _, l := range strings.Split(textsafe.Clean(t), "\n") {

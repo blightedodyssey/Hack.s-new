@@ -88,6 +88,24 @@ func (b *bench) kept(i int, name string) {
 	}
 }
 
+// The line at the bottom ends with the key that takes a keep back. A long path
+// must not push that out of a narrow window.
+func TestTheKeyIsNotCutOff(t *testing.T) {
+	for w, want := range map[int]string{
+		84:  "Put 1 file into your folder, not committed. Ctrl+] x takes that back out.",
+		200: "Put 1 file into ~/.agentop/first-try, not committed. Ctrl+] x takes that back out.",
+	} {
+		b := window(t, w, 60, 3)
+		root := filepath.Join(os.Getenv("HOME"), ".agentop", "first-try")
+		p := b.panes[1]
+		b.run(b.moved(p, b.App.kept(keptMsg{p: p, kept: worktree.Kept{Tree: worktree.Tree{Root: root}, Files: 1}}), root))
+		b.shows("~/.agentop/first-try") // in the tile
+		if row := b.last.Plain(b.lay.hint); strings.TrimSpace(row) != want {
+			t.Errorf("%d columns: %q", w, row)
+		}
+	}
+}
+
 // news lists what counts as new in an agent's copy.
 func (b *bench) news(i int) string {
 	b.Helper()
@@ -153,7 +171,7 @@ func TestNothingMovesDuringAFreshCopy(t *testing.T) {
 	b.later(answer.Pause)
 	p.report = term.Status{State: term.Blocked} // a question from its start, which ends with it
 	making := b.choose(1)
-	if s, _ := p.status(); s != "starting" {
+	if s, _ := b.status(p); s != "starting" {
 		t.Errorf("on its way it %q", s)
 	}
 	for i, says := range []string{"the copies are not ready yet.", onTheWay} {
@@ -297,7 +315,7 @@ func TestUndoForACopyWithoutATile(t *testing.T) {
 	b.kept(1, "too")
 	b.others = []session.Tile{{Provider: "goose", Tree: b.panes[1].tree}}
 	b.setFocus(b.focused, 0)
-	b.panes = b.panes[:1]
+	b.panes, b.front = b.panes[:1], b.front[:1]
 	b.yes("x")
 	c, err := b.others[0].Tree.Changes()
 	if err != nil || strings.Join(c.Files, "|") != "A new" {
@@ -414,7 +432,7 @@ func TestAnUndoThatFailed(t *testing.T) {
 		"Putting Claude Code's changes into your folder failed. ":       keptMsg{p: b.panes[0], err: half, cut: "It was cut off:\ngit restore"},
 		"Taking Claude Code's last changes out of your folder failed. ": undoneMsg{p: b.panes[0], err: half, cut: "It was cut off:\ngit restore"},
 	} {
-		want := []string{what + "This went wrong in the middle, so your folder is not as it was before: disk gone", "It was cut off:", "git restore"}
+		want := []string{what + "This went wrong in the middle, so your folder is not as it was before: disk gone.", "It was cut off:", "git restore"}
 		if got := b.settle(m); !slices.Equal(got, want) {
 			t.Errorf("%q", got)
 		}

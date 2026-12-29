@@ -21,6 +21,9 @@ var names = []string{
 	".claude", ".mcp.json", // Claude Code
 	".codex",                       // Codex
 	".agents", ".agent", ".gemini", // Antigravity, and skills for all of them
+	"_agents", "_agent", // Antigravity takes these for the same
+	".opencode", "opencode.json", "opencode.jsonc", "tui.json", "tui.jsonc", // OpenCode
+	".pi",                         // Pi
 	".vscode", ".envrc", ".husky", // the editor, direnv and git
 }
 
@@ -59,6 +62,24 @@ func Scripts(name string, content []byte) []string {
 // "go run" gets a folder and takes all of them.
 const AllGo = "*.go"
 
+// Plugins reports whether one of these files is a list of plugins for Antigravity.
+// Such a list can name any folder of the project, and in more ways than are known
+// here. So with one of them each file that Plugin knows counts, wherever it lies.
+func Plugins(paths []string) bool {
+	return slices.ContainsFunc(paths, func(p string) bool { return top(p) >= 0 && called(p, "plugins.json") })
+}
+
+// plugin are the files by which a plugin starts something.
+var plugin = []string{"hooks.json", "mcp_config.json", "mcp.json", "sidecars.json", "sidecar.json", "plugin.json"}
+
+// Plugin reports whether a file is one of these.
+func Plugin(p string) bool { return called(p, plugin...) }
+
+// called reports whether a file has one of these names, see top.
+func called(p string, names ...string) bool {
+	return slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(strings.TrimRight(path.Base(p), ". "), n) })
+}
+
 func (f *found) scripts(name string) []string {
 	home := "" // where the tool runs that reads this file
 	if i := top(name); i > 0 {
@@ -83,9 +104,20 @@ func (f *found) scripts(name string) []string {
 		for _, m := range modules.FindAllStringSubmatch(text, -1) {
 			text += " " + strings.ReplaceAll(m[1], ".", "/")
 		}
-		folders := []string{"", home, path.Join(home, here.ReplaceAllString(c.dir, "."))}
-		for _, m := range moves.FindAllStringSubmatch(text, -1) {
-			folders = append(folders, path.Join(home, strings.Trim(m[1], `"'`)))
+		dir, from := here.ReplaceAllString(c.dir, "."), []string{home}
+		if Plugin(name) { // it has a way to name its own folder, which we don't know
+			text = variable.ReplaceAllString(text, "./")
+			if dir != "" {
+				dir = variable.ReplaceAllString(dir+"/", "./")
+			}
+			from = append(from, path.Dir(name))
+		}
+		folders := append([]string{""}, from...)
+		for _, at := range from {
+			folders = append(folders, path.Join(at, dir))
+			for _, m := range moves.FindAllStringSubmatch(text, -1) {
+				folders = append(folders, path.Join(at, dir, strings.Trim(m[1], `"'`)), path.Join(at, strings.Trim(m[1], `"'`)))
+			}
 		}
 		slices.Sort(folders)
 		list := words(text)
@@ -167,6 +199,8 @@ const folder = `(?:\$\{?(?:CLAUDE_PROJECT_DIR|workspaceFolder|PWD)(?::-[^}]*)?\}
 var (
 	// here are the ways to write the folder of the project.
 	here = regexp.MustCompile(`"` + folder + `"|` + folder)
+	// variable is a folder that a variable stands for.
+	variable = regexp.MustCompile(`"?\$\{?\w+\}?"?/`)
 	// moves is a change of the folder within a command.
 	moves = regexp.MustCompile(`\b(?:cd|pushd)\s+("[^"]+"|'[^']+'|[^\s;&|]+)`)
 	// modules are how Python names a file in a folder.

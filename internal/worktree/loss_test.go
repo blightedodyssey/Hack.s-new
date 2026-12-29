@@ -4,10 +4,36 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
 )
+
+// The person has to be able to read what is deleted without a question.
+func TestTheListOfWhatIsDeletedIsWhole(t *testing.T) {
+	doc, err := os.ReadFile("../../docs/live-test.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := os.ReadFile("snapshot.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, _ := strings.Cut(string(doc), "What tools make again by themselves")
+	list, _, _ = strings.Cut(list, "\n")
+	_, names, _ := strings.Cut(string(code), "switch path.Base(dir) {")
+	names, _, _ = strings.Cut(names, "\n}\n")
+	all := regexp.MustCompile(`"([\w.]+)"`).FindAllStringSubmatch(names, -1)
+	if len(all) < 20 {
+		t.Fatalf("only %q", all)
+	}
+	for _, m := range all {
+		if !strings.Contains(list, "`"+m[1]+"`") {
+			t.Errorf("docs/live-test.md does not name %s", m[1])
+		}
+	}
+}
 
 func TestRemove(t *testing.T) {
 	t.Parallel()

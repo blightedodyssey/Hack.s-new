@@ -1,5 +1,6 @@
 // Command borderline shows Claude Code, Codex and Antigravity side by side in
-// one terminal window, each running through its own official tool.
+// one terminal window, each running through its own official tool. A tile can
+// also run OpenCode, Pi or Hermes.
 package main
 
 import (
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
@@ -34,9 +36,12 @@ const usage = `%[3]s shows Claude Code, Codex and Antigravity side by side.
   %[1]s [folder]              open the tiles in a folder (default: this
                                    one). In a git project each agent gets a
                                    copy of its own
-  %[1]s claude [folder]       open one agent; also codex, antigravity.
-                                   It works directly in the folder, without a
-                                   copy
+  %[1]s claude [folder]       open one agent; also codex, antigravity,
+                                   opencode, pi, hermes. It works directly
+                                   in the folder, without a copy
+  %[1]s orchestrator [folder] open the tiles around an agent that plans,
+                                   and hands out work to Claude Code and
+                                   Codex (a prototype)
   %[1]s resume [id] [folder]  open the last session of this folder, or a
                                    given one, with the folder if you moved the
                                    project
@@ -157,9 +162,12 @@ func run(args []string) error {
 	if strings.HasPrefix(first, "-") {
 		return fmt.Errorf("there is no option %s; see %s help", first, brand.Name)
 	}
-	keys := cfg.Tiles
+	var keys []string // those of the settings, or of the last window
+	planner := ""
 	if ag, ok := agents.Find(first); ok {
 		keys, args = []string{ag.Key}, args[1:]
+	} else if first == "orchestrator" {
+		planner, args = chosen, args[1:]
 	}
 	if len(args) > 1 {
 		return fmt.Errorf("one folder at a time; see %s help", brand.Name)
@@ -171,13 +179,18 @@ func run(args []string) error {
 			return fmt.Errorf("%s is not a folder or a command; see %s help", dir, brand.Name)
 		}
 	}
-	return open(cfg, dir, keys, nil, nil)
+	return open(cfg, dir, keys, planner, nil, nil)
 }
 
+// chosen stands for the orchestrator that the last window or the settings name.
+const chosen = "chosen"
+
 // open runs the window. An empty dir means the current folder, or a choice
-// when that is the home folder or the top of the disk. The notices are for the
-// start of the window.
-func open(cfg config.Config, dir string, keys []string, s *session.Session, held *session.Held, notices ...string) error {
+// when that is the home folder or the top of the disk. The planner is the agent
+// in the centre that hands out work, chosen for the one of the last window or of
+// the settings, or "" for a window without one. The notices are for the start of
+// the window.
+func open(cfg config.Config, dir string, keys []string, planner string, s *session.Session, held *session.Held, notices ...string) error {
 	defer held.Release()
 	if !term.IsTerminal(os.Stdout.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
 		return errors.New("this needs a terminal")
@@ -200,31 +213,37 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 	if !asked && (dir == home || dir == "/") {
 		dir = ""
 	}
-	o := ui.Options{Dir: dir, Config: cfg, Theme: theme.Warm(), Session: s, Held: held, Notices: notices}
-	if cfg.Theme == "omarchy" {
-		t, ok := theme.Omarchy(theme.OmarchyPath())
-		if ok {
-			o.Theme = t
-		} else {
-			o.Notices = append(o.Notices, "The Omarchy theme could not be read, so this is the built-in one.")
-		}
+	if cfg, err = cfg.Chosen(agents.Rules()); err != nil {
+		notices = append(notices, err.Error())
 	}
+	named := keys != nil && s == nil
+	if keys == nil {
+		keys = cfg.Tiles
+	}
+	if planner == chosen {
+		planner = cfg.Orchestrator
+	}
+	o := ui.Options{Dir: dir, Config: cfg, Theme: theme.Warm(), Session: s, Held: held, Direct: named, Notices: notices}
+	o.Desktop, o.Themes = theme.Follow(theme.OmarchyPath(), time.Tick(time.Second))
 	if s != nil && procs.EndSession(s.ID) {
 		o.Notices = append(o.Notices, "Something that an agent had started was still running from the last time, so it was ended.")
 	}
 	var warn []string
-	others, err := skills.Changed()
+	others, agreed, err := skills.Changed()
 	if err != nil {
 		warn = append(warn, "It can't be told whether someone changed the shared skills. "+err.Error())
 	}
 	for _, e := range others {
 		warn = append(warn, changed(e))
 	}
-	o.Warning = strings.Join(warn, "\n\n")
+	o.Warning, o.Agreed = strings.Join(warn, "\n\n"), agreed
 	for _, k := range keys {
 		if ag, ok := agents.Find(k); ok {
 			o.Agents = append(o.Agents, ag)
 		}
+	}
+	if ag, ok := agents.Find(planner); ok {
+		o.Orchestrator = &ag
 	}
 	if len(o.Agents) == 0 {
 		return errors.New("this session has no agents that are known here")
@@ -332,10 +351,16 @@ func resume(cfg config.Config, args []string) error {
 		return err
 	}
 	var keys []string
+	planner := ""
 	for _, t := range s.Tiles {
-		keys = append(keys, t.Provider)
+		switch t.Role {
+		case "":
+			keys = append(keys, t.Provider)
+		case "orchestrator":
+			planner = t.Provider
+		}
 	}
-	return open(cfg, s.Dir, keys, s, held, notices...)
+	return open(cfg, s.Dir, keys, planner, s, held, notices...)
 }
 
 func isDir(p string) bool {
@@ -401,7 +426,7 @@ func gone(s *session.Session, why string) error {
 	text := why + "\n" + ifMoved(s)
 	for _, t := range s.Tiles {
 		if t.Tree != nil && t.Tree.Exists() {
-			text += fmt.Sprintf("\nThe copy of %s is still here: %s", t.Provider, config.Short(t.Tree.Path))
+			text += fmt.Sprintf("\nThe copy of %s is still here: %s", t.Who(), config.Short(t.Tree.Path))
 		}
 		for _, d := range t.Dropped {
 			text += "\n" + t.Provider + ": " + d
@@ -455,26 +480,41 @@ func sign(cfg config.Config, what string, args []string) error {
 	pressed := make(chan os.Signal, 1)
 	signal.Notify(pressed, os.Interrupt)
 	defer signal.Stop(pressed)
+	// All are asked before the first sign-in opens. The Ctrl+C that ends one can
+	// reach Border-line after the tool, and would cut the next question short.
+	in, cut := map[string]bool{}, map[string]bool{}
+	if len(args) == 0 {
+		for _, ag := range todo {
+			yes, _, err := signedIn(cfg, ag)
+			in[ag.Key], cut[ag.Key] = yes, errors.Is(err, errCut)
+		}
+	}
 	var failed []string
 	for _, ag := range todo {
 		do := ag.Login
 		if what == "logout" {
 			do = ag.Logout
 		}
-		tool := config.Expand(cfg.Tools[ag.Key].Command)
-		if _, err := exec.LookPath(tool); err != nil {
-			say(os.Stdout, "%s: not installed. %s\n", ag.Name, ag.Missing)
+		var not error
+		if _, err := exec.LookPath(config.Expand(cfg.Tools[ag.Key].Command)); err != nil {
+			not = fmt.Errorf("%s: not installed. %s", ag.Name, ag.Missing)
+		} else if do == nil {
+			not = fmt.Errorf("%s: %s does not do this for %s. Open %s %s and do it there.", ag.Name, brand.Title, ag.Command, brand.Name, ag.Key)
+		}
+		if not != nil && len(args) == 1 {
+			return not // nothing of what was asked for is done
+		} else if not != nil {
+			say(os.Stdout, "%v\n", not)
 			continue
 		}
-		if do == nil {
-			say(os.Stdout, "%s: %s does not do this for %s. Open %s %s and do it there.\n", ag.Name, brand.Title, ag.Command, brand.Name, ag.Key)
+		if in[ag.Key] {
+			say(os.Stdout, "%s: already signed in.\n", ag.Name)
 			continue
 		}
-		if len(args) == 0 {
-			if in, _ := signedIn(cfg, ag); in {
-				say(os.Stdout, "%s: already signed in.\n", ag.Name)
-				continue
-			}
+		if cut[ag.Key] { // by Ctrl+C, so not this one
+			say(os.Stdout, "%s: %v\n", ag.Name, errCut)
+			failed = append(failed, ag.Name)
+			continue
 		}
 		say(os.Stdout, "%s: opening its own %s.\n", ag.Name, map[string]string{"login": "sign-in", "logout": "sign-out"}[what])
 		cmd := command(cfg, ag, do)
