@@ -29,15 +29,16 @@ import (
 // was are the files of the project before that, if only what has changed since then
 // counts. now are those it has.
 //
-// out are what the copy counted from before an undo took some of that out. When a
-// line of those comes back, and the copy began with it, it counts as before.
-// Otherwise nobody would hear that the agent had taken it out.
+// out are all that the copy counted from until now, if an undo is among that. When a
+// line comes back that the copy began with, and that an undo was the last to take
+// out, it counts as before. Otherwise nobody would hear that the agent had taken it
+// out. When a keep had taken it out, the person has seen that.
 //
 // An undo also has first, what the copy began with. Then every line that left the
 // project is out, except for those, and every line that came back is in if the copy
 // ever had it, and no hand-over took it out. So nothing counts as in the project that
 // has left it.
-func (r repo) follow(base string, had []moment, was, now, first string, out ...string) (string, error) {
+func (r repo) follow(base string, had []moment, was, now, first string, out ...start) (string, error) {
 	changed, err := r.diff(base, now)
 	if err != nil || len(changed) == 0 {
 		return base, err
@@ -48,7 +49,9 @@ func (r repo) follow(base string, had []moment, was, now, first string, out ...s
 			trees = append(trees, more)
 		}
 	}
-	trees = append(trees, out...)
+	for _, o := range out {
+		trees = append(trees, o.files)
+	}
 	all, err := r.versions(base, trees)
 	if err != nil {
 		return "", err
@@ -76,6 +79,9 @@ func (r repo) follow(base string, had []moment, was, now, first string, out ...s
 			s.first, vs = &vs[0], vs[1:]
 		}
 		s.out = vs
+		for _, o := range out {
+			s.lost = append(s.lost, o.undone)
+		}
 		v, lines := know.follow(s)
 		if lines != nil {
 			know.make(path, lines)
@@ -106,7 +112,8 @@ type turn struct {
 	given      []bool   // by a hand-over, right after the one before
 	was, first *version // or nil
 	now        version
-	out        []version
+	out        []version // the starting points until now, see start
+	lost       []bool    // an undo came after that one
 }
 
 // follow returns the version that a copy counts from after a turn. If there are
@@ -210,7 +217,15 @@ func (s turn) ever(asNow func(version) bool) bool {
 // again reports whether something is back that the copy began with, and that an
 // undo had taken out of the project.
 func (s turn) again(asNow func(version) bool) bool {
-	return asNow(s.had[0]) && slices.ContainsFunc(s.out, asNow) && !undone(s.had, s.given, asNow)
+	if s.now.mode == absent || !asNow(s.had[0]) || undone(s.had, s.given, asNow) {
+		return false
+	}
+	for i, v := range slices.Backward(s.out) {
+		if asNow(v) {
+			return s.lost[i]
+		}
+	}
+	return false
 }
 
 // gone is git's id for no file.
@@ -347,10 +362,15 @@ func (know *reader) sides(s turn) (f sides, isText bool) {
 		return m.flip().of(len(f.now))
 	}
 	f.again = make([]bool, len(f.now))
-	for _, v := range s.out {
-		began, was := in(s.had[0]), in(v)
-		for i := range f.again {
-			f.again[i] = f.again[i] || began[i] >= 0 && was[i] >= 0
+	if len(s.out) > 0 {
+		began, known := in(s.had[0]), make([]bool, len(f.now))
+		for n, v := range slices.Backward(s.out) {
+			was := in(v)
+			for i := range f.again {
+				if !known[i] && was[i] >= 0 {
+					known[i], f.again[i] = true, s.lost[n] && began[i] >= 0
+				}
+			}
 		}
 	}
 	numbers := 0

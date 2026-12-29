@@ -833,7 +833,7 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 		})
 		var agreed []toolfiles.File
 		if placed {
-			agreed = a.shownWhole(trust, went, to.Path, dir, comeWith(went, slices.Collect(maps.Keys(g.yes)), to.Path, dir, look))
+			agreed = a.comeWith(trust, went, slices.Collect(maps.Keys(g.yes)), to.Path, dir, look)
 			list, err := look()
 			list = slices.DeleteFunc(list, func(f toolfiles.File) bool {
 				return slices.ContainsFunc(agreed, func(x toolfiles.File) bool { return x.Name == f.Name && x.Hash == f.Hash })
