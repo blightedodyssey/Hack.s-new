@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
-	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 )
@@ -29,6 +28,7 @@ type Session struct {
 	p     *provider.Pipe
 	o     provider.Options
 	later func(func()) // runs something in a moment
+	shut  bool         // the project holds keys, and Codex can't read any after a yes either
 
 	mu       sync.Mutex
 	seq      int
@@ -49,6 +49,8 @@ type Session struct {
 	works    provider.Mode     // what the running turn goes by, auto when that is not sure
 	again    []any             // a prompt to send again when its turn has stopped
 	model    string
+	efforts  map[string]effort // what each model is asked to think
+	raised   bool              // Codex was told to think more than by default
 	pending  map[string]pending
 	halting  bool            // the turn that was told to stop still runs
 	steps    map[string]step // running steps by item, for the approvals about them
@@ -63,8 +65,8 @@ type Session struct {
 	down        []string // MCP servers that did not start
 }
 
-// rules is how a mode is told to Codex.
-type rules struct{ reviewer, sandbox string }
+// rules is how a mode is told to Codex. The profile is one of profiles.
+type rules struct{ reviewer, profile string }
 
 // approval is the same in both modes: Codex may do what its sandbox allows,
 // and has to ask for the rest.
@@ -76,14 +78,10 @@ const approval = "on-request"
 // looser setting in the person's own Codex config never applies unseen.
 func rulesFor(m provider.Mode) rules {
 	if m == provider.Auto {
-		return rules{"auto_review", "workspace-write"}
+		return rules{"auto_review", AutoProfile}
 	}
-	return rules{"user", "read-only"}
+	return rules{"user", AskProfile}
 }
-
-// closed keeps the network and other folders out of the sandbox for auto. The
-// person's own Codex config can add them to every workspace-write sandbox.
-var closed = []string{"-c", "sandbox_workspace_write.network_access=false", "-c", "sandbox_workspace_write.writable_roots=[]"}
 
 // trust tells Codex what the person said to Border-line about the folder. A
 // folder that is not trusted gets no .codex settings, and its AGENTS.md is left
@@ -103,26 +101,29 @@ func trust(dir string, limited bool) []string {
 }
 
 // CLIArgs are the arguments for Codex's own screen.
-func CLIArgs(resume, model string, m provider.Mode, shared []mcp.Server, dir string, limited bool) []string {
-	r := rulesFor(m)
+func CLIArgs(o provider.Options) []string {
+	r := rulesFor(o.Mode)
 	var a []string
-	if resume != "" {
+	if o.Resume != "" {
 		a = append(a, "resume")
 	}
-	a = append(a, "--ask-for-approval", approval, "--sandbox", r.sandbox, "-c", fmt.Sprintf("approvals_reviewer=%q", r.reviewer))
-	if m == provider.Auto {
-		a = append(a, closed...)
+	a = append(a, "--ask-for-approval", approval, "-c", fmt.Sprintf("approvals_reviewer=%q", r.reviewer))
+	a = append(a, profiles(r, o)...)
+	if o.Model != "" {
+		a = append(a, "--model", o.Model)
 	}
-	if model != "" {
-		a = append(a, "--model", model)
-	}
-	a = append(a, servers(shared)...)
-	a = append(a, trust(dir, limited)...)
-	if resume != "" {
-		a = append(a, resume)
+	a = append(a, servers(o.Servers)...)
+	a = append(a, trust(o.Dir, o.Limited)...)
+	if o.Resume != "" {
+		a = append(a, o.Resume)
 	}
 	return a
 }
+
+// effort is how much a model thinks: by Codex's own default, and here. When the
+// person has set nothing in Codex, most models think as little as they can,
+// which is too little for work on a project.
+type effort struct{ own, ours string }
 
 // newSession is a session that is not connected yet.
 func newSession(o provider.Options) *Session {
@@ -130,7 +131,7 @@ func newSession(o provider.Options) *Session {
 		o.Mode = provider.Ask
 	}
 	return &Session{
-		o: o, mode: o.Mode, told: o.Mode, works: o.Mode, model: o.Model,
+		o: o, mode: o.Mode, told: o.Mode, works: o.Mode, model: o.Model, shut: len(closedIn(o.Dir)) > 0,
 		later: func(f func()) { time.AfterFunc(2*time.Second, f) },
 		calls: map[int]func(json.RawMessage, string){}, turns: map[string]string{}, halted: map[string]bool{},
 		pending: map[string]pending{}, steps: map[string]step{}, windows: map[string]provider.Window{},
@@ -140,7 +141,7 @@ func newSession(o provider.Options) *Session {
 // Start runs Codex.
 func Start(o provider.Options) (*Session, error) {
 	s := newSession(o)
-	p, err := provider.StartPipe(o, slices.Concat([]string{"app-server"}, closed, servers(o.Servers), trust(o.Dir, o.Limited)))
+	p, err := provider.StartPipe(o, slices.Concat([]string{"app-server"}, profiles(rulesFor(provider.Ask), o), servers(o.Servers), trust(o.Dir, o.Limited)))
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +149,8 @@ func Start(o provider.Options) (*Session, error) {
 	p.Listen(s.message, s.ended)
 	// This only fails when Codex ended at once. Exited will say why.
 	_ = s.call("initialize", map[string]any{
-		"clientInfo": map[string]any{"name": brand.Name, "title": brand.Title, "version": brand.Version},
+		"clientInfo":   map[string]any{"name": brand.Name, "title": brand.Title, "version": brand.Version},
+		"capabilities": map[string]any{"experimentalApi": true}, // for the profiles
 	}, func(_ json.RawMessage, e string) {
 		if e != "" {
 			p.Emit(provider.Notice{Text: "Codex could not start: " + e, Bad: true})
@@ -194,15 +196,30 @@ func (s *Session) account(r json.RawMessage, e string) {
 				Name   string `json:"displayName"`
 				About  string `json:"description"`
 				Hidden bool   `json:"hidden"`
+				Effort string `json:"defaultReasoningEffort"`
+				Takes  []struct {
+					Effort string `json:"reasoningEffort"`
+				} `json:"supportedReasoningEfforts"`
 			} `json:"data"`
 		}
 		_ = json.Unmarshal(r, &v)
 		var ms []provider.Model
+		efforts := map[string]effort{}
 		for _, m := range v.Data {
+			e := effort{m.Effort, m.Effort}
+			for _, t := range m.Takes {
+				if m.Effort == "low" && t.Effort == "medium" {
+					e.ours = t.Effort
+				}
+			}
+			efforts[m.Model] = e
 			if !m.Hidden {
 				ms = append(ms, provider.Model{ID: m.Model, Name: m.Name, About: m.About})
 			}
 		}
+		s.mu.Lock()
+		s.efforts = efforts
+		s.mu.Unlock()
 		if s.o.Resume == "" && s.o.Latest {
 			s.newest(func(id string) { s.open(ms, id) })
 			return
@@ -229,12 +246,17 @@ func (s *Session) newest(then func(id string)) {
 	})
 }
 
+// open begins the conversation or goes on with an earlier one. It has the rules
+// of ask until the first prompt, which brings those of the mode. With those of
+// auto, Codex 0.175 now and then fails here: for each file of instructions that
+// it reads it puts an empty .agents into the project and takes it away again,
+// and two of these can get in each other's way.
 func (s *Session) open(models []provider.Model, resume string) {
 	s.mu.Lock()
-	s.told = s.mode
-	r := rulesFor(s.told)
+	s.told = provider.Ask
+	rule := rulesFor(s.told)
 	s.mu.Unlock()
-	params := map[string]any{"cwd": s.o.Dir, "approvalPolicy": approval, "approvalsReviewer": r.reviewer, "sandbox": r.sandbox}
+	params := map[string]any{"cwd": s.o.Dir, "approvalPolicy": approval, "approvalsReviewer": rule.reviewer, "permissions": rule.profile}
 	if s.o.Model != "" {
 		params["model"] = s.o.Model
 	}
@@ -248,11 +270,20 @@ func (s *Session) open(models []provider.Model, resume string) {
 			Thread struct {
 				ID string `json:"id"`
 			} `json:"thread"`
-			Model string `json:"model"`
+			Model   string `json:"model"`
+			Effort  string `json:"reasoningEffort"`
+			Profile struct {
+				ID string `json:"id"`
+			} `json:"activePermissionProfile"`
 		}
 		_ = json.Unmarshal(r, &v)
 		if e == "" && v.Thread.ID == "" {
 			e = "it did not name one"
+		}
+		if e == "" && v.Profile.ID != rule.profile {
+			// Nobody knows then what it may do.
+			s.p.Emit(provider.Notice{Text: "This version of Codex did not take the rules that " + brand.Title + " gave it, so nothing is sent to it. Its own CLI in this tile can still be used.", Bad: true})
+			return
 		}
 		if e != "" {
 			switch {
@@ -270,6 +301,9 @@ func (s *Session) open(models []provider.Model, resume string) {
 		s.thread, s.spoken = v.Thread.ID, resume != ""
 		if s.model == "" {
 			s.model = v.Model
+		}
+		if v.Effort != "" { // the person's own choice, or that of the conversation
+			s.efforts = nil
 		}
 		s.mu.Unlock()
 		s.p.Emit(provider.Ready{Models: models, Model: v.Model})
@@ -354,18 +388,20 @@ func (s *Session) prompt(in []any) error {
 		s.told = mode
 	}
 	s.works = s.told
-	s.mu.Unlock()
-	r := rulesFor(mode)
-	box := map[string]any{"type": "readOnly", "networkAccess": false}
-	if r.sandbox == "workspace-write" {
-		box["type"] = "workspaceWrite"
+	r, think := rulesFor(mode), ""
+	if e := s.efforts[model]; e.ours != e.own || s.raised { // it stays until something else is said
+		think, s.raised = e.ours, true
 	}
+	s.mu.Unlock()
 	params := map[string]any{
 		"threadId": thread, "input": in,
-		"approvalPolicy": approval, "approvalsReviewer": r.reviewer, "sandboxPolicy": box,
+		"approvalPolicy": approval, "approvalsReviewer": r.reviewer, "permissions": r.profile,
 	}
 	if model != "" {
 		params["model"] = model
+	}
+	if think != "" {
+		params["effort"] = think
 	}
 	err := s.call("turn/start", params, func(r json.RawMessage, e string) {
 		if e != "" {

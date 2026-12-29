@@ -189,7 +189,7 @@ func (a *App) start(p *pane) tea.Cmd {
 	p.wasReady = false
 	o := provider.Options{
 		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
-		Servers: shared, Limited: a.trust.Limited,
+		Servers: shared, Limited: a.trust.Limited, Projects: a.cfg.Projects,
 	}
 	gen, begin, c := p.gen, p.Start, &coming{}
 	p.coming = c
@@ -256,7 +256,7 @@ func (a *App) startCLI(p *pane, shared []mcp.Server) tea.Cmd {
 	if p.newID && !p.used {
 		p.id = "" // nothing was ever said in it
 	}
-	c := agents.CLI{Resume: p.id, Model: p.want, Mode: p.mode, Used: p.used, Servers: shared, Dir: p.dir, Limited: a.trust.Limited}
+	c := agents.CLI{Resume: p.id, Model: p.want, Mode: p.mode, Used: p.used, Servers: shared, Dir: p.dir, Limited: a.trust.Limited, Projects: a.cfg.Projects, Command: p.command}
 	p.newID = false
 	if p.id == "" && p.NewID != nil {
 		p.id, p.newID = p.NewID(), true

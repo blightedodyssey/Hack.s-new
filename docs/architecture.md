@@ -143,6 +143,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 | Window sizes up to 260 by 90, the width in steps of 3. Random text and keys | `internal/ui` |
 | Projects, names and texts that try to trick the window, git or the person. All harmless | `tools/hostile`, which also makes them for a look by hand |
 | Memory, processor time, how long a key takes, and what is left behind after long and busy runs. It only tells the numbers | `tools/soak` |
+| That `THIRD-PARTY-NOTICES.txt` holds the licence of every module in the program, and none that nobody has looked at | `tools/notices`, which also writes it |
 | Options and settings against the real tools, and what they ask and change, with a model inside the test | `BORDERLINE_REAL_TOOLS`, see the README |
 
 A few rare messages of Codex are handled but have no test: a changed model or account, a plain warning, a web search, a picture it looks at, and tools that another client provides.

@@ -19,7 +19,7 @@ BORDERLINE_REAL_TOOLS=PATH go test -p 1 -count=1 -v -run Real ./internal/agents 
 - **Only lines with `ok`:** go on.
 - **A SKIP:** that tool was not found, so nothing was tested.
 - **A test fails:** run it alone, twice. If it fails again, something changed. The comment above the test says what it watches over. Don't change the test to make it pass.
-- **One of these fails:** SessionYes, ModeIsPutBack, HelperAsks, PlanAsks, FilesNamed, StopEndsCommands, StopAtAnyTime, Policies, SharedServers, SharedServerAtAnAddress, CloudAccounts or a Skills test. Don't use that tool in Border-line until it is mended. These tests watch over questions, stops and who pays.
+- **One of these fails:** SessionYes, ModeIsPutBack, HelperAsks, PlanAsks, FilesNamed, StopEndsCommands, StopAtAnyTime, Policies, SignIns, KeysInTheProject, Links, Repositories, SharedServers, SharedServerAtAnAddress, CloudAccounts or a Skills test. Don't use that tool in Border-line until it is mended. These tests watch over questions, stops and who pays.
 
 ## 3. Are the names still the same?
 
