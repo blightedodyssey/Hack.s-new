@@ -466,7 +466,11 @@ func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 		a.flash("This session could not be saved: " + err.Error())
 	}
 	a.syncSecret()
+	small := a.lay.small
 	a.relayout()
+	if a.lay.small && !small {
+		a.ctrlC = time.Time{} // a Ctrl+C before this was not warned as quitSmall warns
+	}
 	if !a.lay.small && a.smallQuitBusy {
 		a.smallQuitBusy = false
 		a.smallQuit++

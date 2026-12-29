@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -664,5 +665,53 @@ func TestAnUndoThatFailsWhileClosingCanBeTriedAgain(t *testing.T) {
 	again.yes("x")
 	if again.has("new") {
 		t.Errorf("the undo did not work when tried again:\n%s", again.screen())
+	}
+}
+
+// The warning of a full window says nothing about an undo, so it must not count
+// as the one of a small window.
+func TestShrunkWindowWarnsBeforeQuit(t *testing.T) {
+	b := copies(t, 120, 40, 1)
+	t.Cleanup(func() { b.Close() })
+	b.kept(0, "new")
+	b.keys("ctrl+c")
+	b.do(tea.WindowSizeMsg{Width: 31, Height: 13})
+	cmd := b.update(press("ctrl+c"))
+	if cmd == nil {
+		t.Fatal("nothing looks at the copies")
+	}
+	msg := cmd()
+	if _, ok := msg.(tea.QuitMsg); ok {
+		t.Fatal("it quit without a word about the undo")
+	}
+	b.do(msg)
+	if !strings.Contains(b.flashText, "can't take it back out") {
+		t.Fatalf("it says %q", b.flashText)
+	}
+}
+
+// Quit must not count while the warning about the undo is further down.
+func TestQuitCountsOnlyWhenTheUndoWarningWasSeen(t *testing.T) {
+	b := copies(t, 120, 40, 3)
+	t.Cleanup(func() { b.Close() })
+	for i := range 3 {
+		b.kept(i, fmt.Sprintf("new%d", i))
+	}
+	b.do(tea.WindowSizeMsg{Width: 32, Height: 14})
+	b.keys("ctrl+]")
+	b.run(b.update(press("q")))
+	b.later(answer.Pause)
+	b.keys("down")
+	if cmd := b.update(press("enter")); cmd != nil || b.dialog == nil {
+		t.Fatalf("Quit counted unread:\n%s", b.screen())
+	}
+	b.shows("rows more, the", unread[:11])
+	for i := 0; i < 20 && !b.dialog.gate.Seen(); i++ {
+		b.do(tea.KeyPressMsg{Code: tea.KeyPgDown})
+	}
+	b.later(answer.Pause)
+	cmd := b.update(press("enter"))
+	if cmd == nil || cmd() != (tea.QuitMsg{}) {
+		t.Fatalf("Quit does not count after reading:\n%s", b.screen())
 	}
 }

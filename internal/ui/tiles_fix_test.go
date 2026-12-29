@@ -367,6 +367,7 @@ func TestQuitWarnsBeforeUndoLost(t *testing.T) {
 			if runQuit(b) {
 				t.Fatalf("second Ctrl+] q quit without warning (%s)", name)
 			}
+			b.screen() // a yes only counts after the box was drawn
 			b.later(answer.Pause)
 			var gotQuit bool
 			b.keys("down")

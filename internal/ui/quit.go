@@ -183,6 +183,7 @@ func (a *App) quitDialog(open, undo, files []string) dialog {
 	if len(open) > 0 {
 		quit.label = "Stop and quit"
 	}
+	quit.read = len(undo) > 0 // the warning can be further down than the box shows
 	return dialog{
 		title: "Quit now?",
 		body:  a.para(body...),
