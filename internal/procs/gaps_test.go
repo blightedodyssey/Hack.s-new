@@ -1,6 +1,8 @@
 package procs
 
 import (
+	"bufio"
+	"crypto/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +12,8 @@ import (
 	"testing"
 	"time"
 )
+
+func uniqueSessionID() string { return "test-" + rand.Text() }
 
 // Unmarked must drop both Border-line marks and leave everything else alone,
 // or programs started outside Border-line's control could be ended with a tile.
@@ -34,7 +38,7 @@ func TestUnmarkedStripsTileAndSessionOnly(t *testing.T) {
 
 // Empty or own-session ids must not end any other session's helpers.
 func TestSessionEmptyAndOwnIdLeaveOtherSessionsAlone(t *testing.T) {
-	const own, other = "20260102-030405-aaaa", "20260102-030405-aaab"
+	own, other := uniqueSessionID(), uniqueSessionID()
 	spawn := func(id string) int {
 		cmd := exec.Command("setsid", "sleep", "987")
 		cmd.Env = InSession(Unmarked(os.Environ()), id)
@@ -63,6 +67,13 @@ func TestSessionEmptyAndOwnIdLeaveOtherSessionsAlone(t *testing.T) {
 		t.Fatalf("EndSession(\"\") killed a session: theirs=%v mine=%v", running(theirs), running(mine))
 	}
 
+	if EndSession(own) {
+		t.Fatal("EndSession(own) reported ending a process")
+	}
+	if !running(mine) || !running(theirs) {
+		t.Fatalf("EndSession(own) killed a session: mine=%v theirs=%v", running(mine), running(theirs))
+	}
+
 	KillSession("")
 	if !running(theirs) || !running(mine) {
 		t.Fatalf("KillSession(\"\") killed a session: theirs=%v mine=%v", running(theirs), running(mine))
@@ -86,9 +97,13 @@ func TestSessionEmptyAndOwnIdLeaveOtherSessionsAlone(t *testing.T) {
 
 // EndSession must escalate to SIGKILL when a helper ignores SIGTERM.
 func TestEndSessionKillsHelperIgnoringSIGTERM(t *testing.T) {
-	const id = "20260102-030405-aaac"
-	cmd := exec.Command("setsid", "bash", "-c", `trap '' TERM; sleep 987`)
+	id := uniqueSessionID()
+	cmd := exec.Command("setsid", "bash", "-c", `trap '' TERM; echo READY; exec sleep 987`)
 	cmd.Env = InSession(Unmarked(os.Environ()), id)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -96,11 +111,14 @@ func TestEndSessionKillsHelperIgnoringSIGTERM(t *testing.T) {
 	t.Cleanup(func() { _ = cmd.Process.Kill() })
 	pid := cmd.Process.Pid
 
+	// Wait until bash confirms the TERM trap is installed before sending SIGTERM.
+	line, err := bufio.NewReader(out).ReadString('\n')
+	if err != nil || strings.TrimSpace(line) != "READY" {
+		t.Fatalf("waiting for TERM trap: line=%q err=%v", line, err)
+	}
 	until(t, "helper to carry session mark", func() bool {
 		return (&Tool{&exec.Cmd{}, []byte(session + "=" + id)}).signal(0)
 	})
-	// Give bash a moment to install the TERM trap.
-	time.Sleep(50 * time.Millisecond)
 
 	if !EndSession(id) {
 		t.Fatal("EndSession reported nothing to end")

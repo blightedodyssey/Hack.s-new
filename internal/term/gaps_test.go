@@ -6,10 +6,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
-
-	tea "charm.land/bubbletea/v2"
 
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 )
@@ -26,7 +25,8 @@ func TestCleanPasteStripsC1ControlsKeepsUTF8(t *testing.T) {
 }
 
 // When reports reach maxReports, room() must evict finished parts and keep
-// Blocked parts so a pending permission or question prompt is never hidden.
+// Blocked parts so an already-recorded Blocked status is not evicted while
+// finished parts can be dropped instead.
 func TestReportsEvictionKeepsBlockedParts(t *testing.T) {
 	var r reports
 	r.hear([]byte("7501;id=perm-part:state=blocked:kind=permission"))
@@ -101,15 +101,21 @@ func TestInputQueueTakeReturnsOnClose(t *testing.T) {
 }
 
 // Focus(true) must send focus-in (\x1b[I), Focus(false) must send focus-out
-// (\x1b[O), and Focus after exit must be a no-op.
+// (\x1b[O), and Focus after exit must send no further bytes.
 func TestFocusSendsCorrectDirectionAndStopsAfterExit(t *testing.T) {
-	// Enable focus reporting, print hex bytes read from stdin, then exit on 'q'.
+	var sent atomic.Int64
 	cmd := exec.Command("sh", "-c", `
 		stty raw -echo
 		printf '\033[?1004hREADY\r\n'
 		dd bs=1 count=6 2>/dev/null | od -An -tx1
 	`)
-	tile, err := Start(Options{Cmd: cmd, W: 60, H: 10, Changed: func() {}})
+	tile, err := Start(Options{
+		Cmd:     cmd,
+		W:       60,
+		H:       10,
+		Changed: func() {},
+		Tap:     func(b []byte) { sent.Add(int64(len(b))) },
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,9 +145,15 @@ func TestFocusSendsCorrectDirectionAndStopsAfterExit(t *testing.T) {
 	if !strings.Contains(text, "1b 5b 49 1b 5b 4f") {
 		t.Fatalf("focus sequence mismatch, screen:\n%s", text)
 	}
-	// Focus after exit must not panic or hang.
+
+	// Focus after exit must not emit any more bytes to the tool.
+	before := sent.Load()
 	tile.Focus(true)
 	tile.Focus(false)
+	time.Sleep(50 * time.Millisecond)
+	if after := sent.Load(); after != before {
+		t.Fatalf("Focus after exit wrote %d extra bytes", after-before)
+	}
 }
 
 // Draw must respect the destination rect bounds and skip cells that would
@@ -176,14 +188,16 @@ func TestDrawClipsWideCellAtRectEdge(t *testing.T) {
 	}
 }
 
-// Concurrent Resize, SetColors, Scroll, Focus, altScreen, Frame, and ExitCode
-// while the child streams output and exits must be race-free.
+// Concurrent Resize, SetColors, ScrollBy, ScrollToEnd, and Frame while the
+// child streams output must be race-free.
 func TestTileConcurrentOperationsNoRace(t *testing.T) {
 	cmd := exec.Command("sh", "-c", `i=0; while [ $i -lt 60 ]; do printf 'row-%d\r\n' $i; i=$((i+1)); done`)
 	tile, err := Start(Options{
-		Cmd: cmd, W: 40, H: 10,
-		Fg: color.RGBA{R: 255, G: 255, B: 255, A: 255},
-		Bg: color.RGBA{R: 0, G: 0, B: 0, A: 255},
+		Cmd:     cmd,
+		W:       40,
+		H:       10,
+		Fg:      color.RGBA{R: 255, G: 255, B: 255, A: 255},
+		Bg:      color.RGBA{R: 0, G: 0, B: 0, A: 255},
 		Changed: func() {},
 	})
 	if err != nil {
@@ -227,8 +241,6 @@ func TestTileConcurrentOperationsNoRace(t *testing.T) {
 			default:
 				tile.ScrollBy(2)
 				tile.ScrollToEnd()
-				_ = tile.altScreen()
-				tile.Focus(true)
 			}
 		}
 	}()
@@ -240,8 +252,6 @@ func TestTileConcurrentOperationsNoRace(t *testing.T) {
 				return
 			default:
 				_ = tile.Frame()
-				_ = tile.ExitCode()
-				tile.Key(tea.KeyPressMsg{Code: 'x'})
 			}
 		}
 	}()

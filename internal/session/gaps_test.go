@@ -147,9 +147,11 @@ func TestLatestFallsBackWhenUpdatedIsPastTopPrefix(t *testing.T) {
 	tOld := time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC)
 	tNew := time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC)
 
-	// Older session: standard layout, newer file mtime.
+	// Older session: standard layout, Updated is 1 minute newer than the
+	// newer session's file mtime so dropping the glance fallback always picks
+	// the wrong session rather than tying.
 	sOld := &Session{
-		Version: version, ID: older, Dir: dir, Created: tOld, Updated: tOld,
+		Version: version, ID: older, Dir: dir, Created: tOld, Updated: tOld.Add(time.Minute),
 		Tiles: []Tile{{Provider: "claude", ID: "c1"}},
 	}
 	bOld, err := json.Marshal(sOld)

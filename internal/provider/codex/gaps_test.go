@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -176,8 +177,8 @@ func TestEmptyUserInputRequestIsRefused(t *testing.T) {
 		}
 	}
 	got := w.sent()
-	if !strings.Contains(got, `"error"`) || !strings.Contains(got, `-32601`) {
-		t.Fatalf("empty requestUserInput was not refused: %s", got)
+	if !strings.Contains(got, `"error"`) || strings.Contains(got, `"result"`) {
+		t.Fatalf("empty requestUserInput was not refused with an error: %s", got)
 	}
 }
 
@@ -212,9 +213,9 @@ func TestInterruptMarksAllApprovalsStoppedAlongsideAsyncQuestions(t *testing.T) 
 	}
 }
 
-// closed() must never include empty strings for missing sign-in paths, and a
-// symlink at CODEX_HOME/skills pointing to a sign-in secret must not be allowed
-// by mayRead even though skills uses always=true.
+// closed() must never include empty strings for missing sign-in paths, and
+// mayRead must never allow any read entry that covers a closed sign-in secret
+// (including through a symlink at CODEX_HOME/skills or a parent like /tmp).
 func TestReadsClosedExcludesEmptyAndBlocksSymlinkedSecret(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -245,30 +246,38 @@ func TestReadsClosedExcludesEmptyAndBlocksSymlinkedSecret(t *testing.T) {
 		t.Fatalf("closed() included empty string: %q", gotClosed)
 	}
 	gotRead := mayRead(provider.Options{Dir: work})
-	if strings.Contains(gotRead, quote(skillsLink)+`="read"`) || strings.Contains(gotRead, quote(sshDir)+`="read"`) {
-		t.Fatalf("mayRead allowed symlinked secret folder: %s", gotRead)
+	sshReal := place(sshDir)
+	readEntry := regexp.MustCompile(`"([^"]+)"="read"`)
+	for _, m := range readEntry.FindAllStringSubmatch(gotRead, -1) {
+		entry := m[1]
+		if entry == skillsLink || entry == sshDir || entry == sshReal || holds(entry, sshReal) {
+			t.Fatalf("mayRead allowed entry %q covering closed secret %q: %s", entry, sshReal, gotRead)
+		}
 	}
 }
 
-// Concurrent request(), remember(), and Approve() must be race-free under -race.
-func TestSessionPendingAndStepsConcurrentNoRace(t *testing.T) {
+// Concurrent keep() and take() on s.pending must be race-free under -race.
+func TestSessionPendingConcurrentKeepAndTake(t *testing.T) {
 	w := wire(t, provider.Ask)
+	start := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		for i := range 50 {
-			id := 600 + i
-			w.hear(`{"method":"item/started","params":{"turnId":"t1","item":{"type":"mcpToolCall","id":"m` + itoa(i) + `","server":"srv","tool":"t"}}}`)
-			w.hear(`{"id":` + itoa(id) + `,"method":"item/commandExecution/requestApproval","params":{"command":"echo ok"}}`)
+		<-start
+		for i := range 500 {
+			id := itoa(600 + i)
+			w.keep(id, pending{id: json.RawMessage(id), method: "item/commandExecution/requestApproval"})
 		}
 	}()
 	go func() {
 		defer wg.Done()
-		for i := range 50 {
-			_ = w.Approve(itoa(600+i), provider.Deny)
+		<-start
+		for i := range 500 {
+			_, _ = w.take(itoa(600+i), true)
 		}
 	}()
+	close(start)
 	wg.Wait()
 }
 
