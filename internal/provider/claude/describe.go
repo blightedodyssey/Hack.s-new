@@ -60,14 +60,8 @@ func Describe(tool string, raw json.RawMessage) (title, diff string) {
 	case "Edit":
 		return "Edit " + short, provider.Diff(str(in, "old_string"), str(in, "new_string"))
 	case "MultiEdit":
-		var parts []string
-		edits, _ := in["edits"].([]any)
-		for _, e := range edits {
-			if m, ok := e.(map[string]any); ok {
-				parts = append(parts, provider.Diff(str(m, "old_string"), str(m, "new_string")))
-			}
-		}
-		return "Edit " + short, strings.Join(parts, "\n")
+		diff, _ = editDiff(in["edits"])
+		return "Edit " + short, diff
 	case "Write":
 		return "Write " + short, provider.Diff("", str(in, "content"))
 	case "NotebookEdit":
@@ -110,7 +104,9 @@ func approval(dir string, known toolfiles.Skills, r permission) provider.Approva
 	remark, lost := "", "" // lost is what a yes would overwrite
 	if name := file(r); name != "" {
 		a.Subject, remark, a.Warning = provider.CheckPath(dir, name)
-		_, a.Diff = Describe(r.Tool, r.Input)
+		if r.Tool != "MultiEdit" {
+			_, a.Diff = Describe(r.Tool, r.Input)
+		}
 		if r.Tool == "Write" {
 			var old string
 			old, lost = provider.Replaced(dir, name)
@@ -127,8 +123,8 @@ func approval(dir string, known toolfiles.Skills, r permission) provider.Approva
 	case "MultiEdit":
 		a.Question = "Make these edits?"
 		drop(in, "file_path")
-		if more, ok := editOptions(in["edits"]); ok {
-			a.Subject += more
+		if diff, ok := editDiff(in["edits"]); ok {
+			a.Diff = diff
 			delete(in, "edits")
 		}
 	case "Write":
@@ -226,22 +222,28 @@ func drop(in map[string]any, keys ...string) {
 	}
 }
 
-// editOptions lists what each edit has besides its text. It fails when the
-// edits are not what they should be.
-func editOptions(edits any) (string, bool) {
+// editDiff keeps the options with the change they apply to. If an edit
+// isn't understood, the approval shows the whole input instead.
+func editDiff(edits any) (string, bool) {
 	all, ok := edits.([]any)
-	out := ""
+	if !ok || len(all) == 0 {
+		return "", false
+	}
+	var parts []string
 	for i, e := range all {
-		edit, isEdit := e.(map[string]any)
-		if !isEdit {
+		edit, _ := e.(map[string]any)
+		old, oldOK := edit["old_string"].(string)
+		next, newOK := edit["new_string"].(string)
+		if !oldOK || !newOK {
 			return "", false
 		}
-		drop(edit, "old_string", "new_string")
-		if more := list(edit); more != "" {
-			out += fmt.Sprintf("\nedit %d:", i+1) + strings.ReplaceAll(more, "\n", "\n  ")
-		}
+		options := maps.Clone(edit)
+		drop(options, "old_string", "new_string")
+		head := fmt.Sprintf("Edit %d of %d", i+1, len(all))
+		head += strings.ReplaceAll(list(options), "\n", "\n  ")
+		parts = append(parts, head, provider.Diff(old, next))
 	}
-	return out, ok
+	return strings.Join(parts, "\n"), true
 }
 
 // usual are switches that say nothing while they are off.

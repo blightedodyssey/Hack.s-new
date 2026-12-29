@@ -464,9 +464,10 @@ Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read w
 
 **`Make this edit?`**\
 **`Make these edits?`**\
+**`Edit … of …`**\
 **`edits to these files`**
 
-- *Means:* The agent wants to change a file. Green lines come in, red lines go out.
+- *Means:* The agent wants to change a file. Green lines come in, red lines go out. Each numbered edit has its own options. A change marked `replace_all: true` affects every match.
 - *Do:* Read the change. In a copy it does not touch your folder yet.
 
 **`Write this file?`**

@@ -254,7 +254,7 @@ func TestApprovalShowsEverything(t *testing.T) {
 		{name: "an edit through a link", tool: "Edit", input: `{"file_path":"` + dir + `/link/x","old_string":"x","new_string":"y"}`,
 			want: provider.Approval{Warning: "Outside this agent's folder", Question: "Make this edit?", Subject: dir + "/link/x", Diff: "-x\n+y", Reason: linked}},
 		{name: "several edits", tool: "MultiEdit", input: `{"file_path":"b","edits":[{"old_string":"x","new_string":"y"},{"old_string":"v","new_string":"w","replace_all":true}]}`,
-			want: provider.Approval{Question: "Make these edits?", Subject: "b\nedit 2:\n  replace_all: true", Diff: "-x\n+y\n-v\n+w"}},
+			want: provider.Approval{Question: "Make these edits?", Subject: "b", Diff: "Edit 1 of 2\n-x\n+y\nEdit 2 of 2\n  replace_all: true\n-v\n+w"}},
 		{name: "edits that are none", tool: "MultiEdit", input: `{"file_path":"b","edits":["x"]}`,
 			want: provider.Approval{Question: "Make these edits?", Subject: "b\nedits: [\"x\"]"}},
 		{name: "a new file", tool: "Write", input: `{"file_path":"b","content":"one\ntwo\n","mode":"0777"}`,
