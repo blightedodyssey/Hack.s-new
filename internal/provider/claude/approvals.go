@@ -139,7 +139,7 @@ func (s *Session) request(id string, raw json.RawMessage) {
 			return
 		}
 	}
-	a := approval(s.o.Dir, r)
+	a := approval(s.o.Dir, s.skills, r)
 	a.ID = id
 	rules, covers := forSession(s.o.Dir, r)
 	if len(rules) > 0 {
