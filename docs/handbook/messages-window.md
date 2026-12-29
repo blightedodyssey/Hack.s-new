@@ -631,6 +631,12 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 **`A number from above, or your own words`**\
 **`Type your answer here`**\
+**`PgDn to read the rest, or n and Enter to say no`**\
+**`n and Enter to say no`**
+
+- *Means:* A yes is unavailable. You may need to read more, or the tool may have left out details.
+- *Do:* Press PgDn if offered, or type n and press Enter.
+
 **`y or n and Enter, or a message for later`**
 
 - *Means:* This stands in the empty prompt while a question is open.

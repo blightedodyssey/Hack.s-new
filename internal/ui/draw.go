@@ -631,6 +631,12 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 		if len(k.now().Options) == 0 {
 			hint = "Type your answer here"
 		}
+	case k != nil && k.approval.OnlyNo:
+		hint = "n and Enter to say no"
+	case k != nil && k.visible == 0:
+		hint = "Zoom this tile or enlarge the window to answer"
+	case k != nil && !k.gate.Seen():
+		hint = "PgDn to read the rest, or n and Enter to say no"
 	case k != nil:
 		hint = "y or n and Enter, or a message for later"
 	case !p.usable() && p.state != idle:

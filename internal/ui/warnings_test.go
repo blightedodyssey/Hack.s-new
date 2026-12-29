@@ -28,3 +28,17 @@ func TestWarningStaysWithAnApproval(t *testing.T) {
 		}
 	}
 }
+
+func TestPromptFollowsTheApproval(t *testing.T) {
+	b := window(t, 80, 24, 3)
+	b.event(0, provider.Approval{ID: "x", Question: "Run?", Subject: strings.Repeat("echo hello\n", 40)})
+	b.hides("y or n")
+	b.shows("PgDn to read the rest")
+	for range 60 {
+		if b.pane().ask().more == 0 {
+			break
+		}
+		b.do(tea.KeyPressMsg{Code: tea.KeyPgDown})
+	}
+	b.shows("y or n and Enter")
+}

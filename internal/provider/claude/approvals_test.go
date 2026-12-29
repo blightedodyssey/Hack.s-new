@@ -367,3 +367,21 @@ func TestRequestsThatMakeNoSense(t *testing.T) {
 		_ = os.Remove(filepath.Join(r.log, "claude.in"))
 	}
 }
+
+func TestLongCommandAndItsRule(t *testing.T) {
+	long := strings.Repeat("echo hello\n", 40)
+	for _, c := range []struct{ command, pattern, want string }{
+		{long, long, "this same command"},
+		{long, "echo *", "Bash: echo *"},
+		{long, long + "extra", "Bash: " + long + "extra"},
+		{long + "*", long + "*", "Bash: " + long + "*"},
+		{"echo x", "echo x", "Bash: echo x"},
+	} {
+		raw, _ := json.Marshal(map[string]string{"command": c.command})
+		given := []rule{{"Bash", c.pattern}}
+		rules, words := forSession("", permission{Tool: "Bash", Input: raw, Suggestions: []suggestion{{Type: "addRules", Behavior: "allow", Rules: given}}})
+		if !reflect.DeepEqual(rules, given) || words != c.want {
+			t.Errorf("got %q and %q, want %q and %q", rules, words, given, c.want)
+		}
+	}
+}
