@@ -77,7 +77,7 @@ func TestCutOffKeep(t *testing.T) {
 	s.leader("k")
 	s.wait("Put Claude Code's changes into", "M notes.txt", said, command)
 	s.answer("2")
-	s.wait("Nothing was written, because notes.txt changed", "don't give Claude Code a fresh copy")
+	s.wait("Nothing was written, because notes.txt also changed", "don't give Claude Code a fresh copy")
 	s.never("Two ways to go on")
 	w.is("notes.txt", mine)
 	s.quit()

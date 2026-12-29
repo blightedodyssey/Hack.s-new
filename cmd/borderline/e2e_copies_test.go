@@ -200,7 +200,7 @@ func TestKeepConflict(t *testing.T) {
 	s.leader("k")
 	s.wait("Put 1 file there")
 	s.answer("2")
-	s.wait("Nothing was written, because notes.txt changed in your folder too")
+	s.wait("Nothing was written, because notes.txt also changed in your folder")
 	s.wait("Two ways to go on", "still in its copy", "~/.local/share/borderline/worktrees/my-app-")
 	w.is("notes.txt", mine)
 	if got := w.git(w.app, "status", "--porcelain"); got != " M notes.txt\n" {
