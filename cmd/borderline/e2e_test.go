@@ -722,6 +722,7 @@ func TestSwitchView(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(w.home, "more"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	w.put(filepath.Join(w.home, ".ssh", "id"), "") // or /tmp is named, with this home in it
 	s := w.open(200, 50)
 	s.wait("ready")
 	s.say("remember me")

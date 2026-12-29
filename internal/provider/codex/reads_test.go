@@ -102,7 +102,7 @@ func TestMayRead(t *testing.T) {
 		"tools/lib/node_modules", "Pictures")...)
 	same(t, "closed by name", shut)
 	list := mayRead(o)
-	for _, part := range []string{`":minimal"="read",`, `,"/usr"="read"`, `,"/etc"="read"`, `,"/opt"="read"`, `,"/var"="read"`, `,"/tmp"="read"`} {
+	for _, part := range []string{`":minimal"="read",`, `,"/usr"="read"`, `,"/etc"="read"`, `,"/opt"="read"`, `,"/var"="read"`} {
 		if !strings.Contains(list, part) {
 			t.Errorf("%s is not in %s", part, list)
 		}
@@ -150,7 +150,7 @@ func TestMayNotReadTheHome(t *testing.T) {
 	at := aHome(t, nil, "code/app/x", ".git/HEAD", ".git/objects/")
 	t.Setenv("TMPDIR", "/tmp")
 	t.Setenv("PATH", at(""))
-	if list := mayRead(provider.Options{Dir: at("code/app"), Projects: []string{"~", at("code")}}); strings.Contains(list, `"`+at("")+`"`) || !strings.Contains(list, `"`+at("code")+`"`) {
+	if list := mayRead(provider.Options{Dir: at("code/app"), Projects: []string{"~", at("code")}}); strings.Contains(list, `"`+at("")+`"`) || !strings.Contains(list, `"`+at("code")+`"`) || !strings.Contains(list, `,"/tmp"="read"`) {
 		t.Error(list)
 	}
 }
