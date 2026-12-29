@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/blightedodyssey/hack.s/internal/canvas"
+	"github.com/blightedodyssey/hack.s/internal/term"
 )
 
 // selection is text being marked with the mouse, inside one tile.
@@ -14,6 +15,13 @@ type selection struct {
 	in             canvas.Rect
 	x0, y0, x1, y1 int
 	on, moved      bool
+}
+
+// buttonDown is a mouse button that is down in a tool's own CLI.
+type buttonDown struct {
+	p    *pane
+	tile *term.Tile
+	x, y int // where it was last, inside that
 }
 
 // cameBack is how soon after the window got the focus a click counts as the one
@@ -24,20 +32,24 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 	e := m.Mouse()
 	if _, ok := m.(tea.MouseClickMsg); ok {
 		a.leader = false // it was for the next key, not for one much later
-		a.pressed, a.sel = nil, selection{}
+		a.sel = selection{}
+		delete(a.down, e.Button) // it can't have been down any more
 		if a.clock().Sub(a.back) < cameBack && a.dialog != nil {
 			return nil // it only brings the window back, and can't choose by accident
 		}
 	}
-	if _, ok := m.(tea.MouseReleaseMsg); ok && a.pressed != nil {
-		// The tool has to hear of it, wherever that is. For it, the button is down.
-		p := a.pressed
-		a.pressed = nil
-		if p.tile != nil && p.box.W > 0 {
-			in := p.body
-			p.tile.Mouse(m, max(0, min(e.X-in.X, in.W-1)), max(0, min(e.Y-in.Y, in.H-1)))
+	if was, ok := a.down[e.Button]; ok {
+		if _, up := m.(tea.MouseReleaseMsg); up {
+			// The tool has to hear of it, wherever that is. For it, the button is down.
+			delete(a.down, e.Button)
+			if in := was.p.body; was.p.box.W > 0 {
+				was.x, was.y = max(0, min(e.X-in.X, in.W-1)), max(0, min(e.Y-in.Y, in.H-1))
+			}
+			if was.p.tile == was.tile {
+				was.tile.Mouse(m, was.x, was.y)
+			}
+			return nil
 		}
-		return nil
 	}
 	if a.dialog != nil {
 		return a.dialogMouse(m)
@@ -74,7 +86,7 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 				return nil // and so does the one that brings the window back
 			}
 			if inBody && p.tile != nil && p.tile.Mouse(m, x, y) {
-				a.pressed = p
+				a.down[m.Button] = buttonDown{p, p.tile, x, y}
 				return nil
 			}
 			if inBody && m.Button == tea.MouseLeft {
@@ -93,9 +105,10 @@ func (a *App) mouse(m tea.MouseMsg) tea.Cmd {
 			case tea.MouseWheelDown:
 				a.scroll(p, -3)
 			}
-		default: // moving and letting go, which belong to the click before them
-			if a.pressed == p && focused && inBody && p.tile != nil {
+		case tea.MouseMotionMsg: // belongs to the click before it
+			if was, ok := a.down[m.Button]; ok && was.tile == p.tile && focused && inBody {
 				p.tile.Mouse(m, x, y)
+				a.down[m.Button] = buttonDown{p, p.tile, x, y}
 			}
 		}
 		return nil

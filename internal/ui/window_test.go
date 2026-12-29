@@ -822,6 +822,8 @@ func TestTheToolHearsOfWholeClicks(t *testing.T) {
 	b := window(t, 160, 40, 2)
 	sent := b.ownCLI(0, `printf '\033[?1002h\033[?1006h'`)
 	body, prompt := b.panes[0].body, b.lay.prompt
+	var old *term.Tile
+	wide := 0
 	for name, c := range map[string]struct {
 		press func()
 		want  string
@@ -841,6 +843,24 @@ func TestTheToolHearsOfWholeClicks(t *testing.T) {
 			b.do(tea.MouseReleaseMsg{X: body.X + 5, Y: body.Y + 5, Button: tea.MouseLeft})
 			b.keys("esc")
 		}, "\x1b[<0;4;4M\x1b[<0;6;6mz"},
+		"let go when the tile is hidden": {func() {
+			b.click(body.X+3, body.Y+3)
+			b.do(tea.MouseMotionMsg{X: body.X + 5, Y: body.Y + 5, Button: tea.MouseLeft})
+			b.panes[0].box.W, wide = 0, b.panes[0].box.W
+			b.do(tea.MouseReleaseMsg{X: body.X + 9, Y: body.Y + 9, Button: tea.MouseLeft})
+			b.panes[0].box.W = wide
+		}, "\x1b[<0;4;4M\x1b[<32;6;6M\x1b[<0;6;6mz"},
+		"two buttons": {func() {
+			b.click(body.X+3, body.Y+3)
+			b.do(tea.MouseClickMsg{X: body.X + 3, Y: body.Y + 3, Button: tea.MouseRight})
+			b.do(tea.MouseReleaseMsg{X: body.X + 3, Y: body.Y + 3, Button: tea.MouseRight})
+		}, "\x1b[<0;4;4M\x1b[<2;4;4M\x1b[<2;4;4m\x1b[<32;5;5M\x1b[<0;5;5mz"},
+		"another tool by then": {func() {
+			b.click(body.X+3, body.Y+3)
+			b.panes[0].tile, old = nil, b.panes[0].tile
+			b.do(tea.MouseReleaseMsg{X: body.X + 3, Y: body.Y + 3, Button: tea.MouseLeft})
+			b.panes[0].tile = old
+		}, "\x1b[<0;4;4Mz"},
 	} {
 		before := sent()
 		b.later(time.Second)

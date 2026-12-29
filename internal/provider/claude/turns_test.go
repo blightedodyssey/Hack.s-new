@@ -314,11 +314,19 @@ func TestLostBeforeTheTurn(t *testing.T) {
 	_ = r.Send("second", "")
 	r.began(t, 2)
 	_ = r.Interrupt()
-	(<-moment)()
+	asked := func() int {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.seq
+	}
+	then := <-moment
+	before := asked()
+	then()
+	again := asked() != before // for a second stop
 	r.work.mu.Lock()
 	defer r.work.mu.Unlock()
-	if r.p.Lost() != 1 || !r.work.running {
-		t.Errorf("%d lost, the turn runs: %v", r.p.Lost(), r.work.running)
+	if r.p.Lost() != 1 || !r.work.running || again {
+		t.Errorf("%d lost, the turn runs: %v, asked again: %v", r.p.Lost(), r.work.running, again)
 	}
 }
 
