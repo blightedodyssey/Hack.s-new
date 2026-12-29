@@ -15,7 +15,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 - One message to all agents with `Ctrl+]` `a`. A tool's own CLI doesn't get it. There it is copied for you to paste.
 - Under a tile: how full the conversation is, how much of your plan's limits you have used, and when a limit starts again.
 - A notification when an agent is done, needs you or has stopped while you are in another window. The setting `notify` takes fewer of them, or none.
-- Colors that follow your Omarchy theme, with `theme = "omarchy"`.
+- Colors that follow your Omarchy theme, light or dark, and change with it. `Ctrl+]` `c` changes between them and Border-line's own.
 
 **Asking**
 
@@ -36,6 +36,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 **Sharing**
 
 - One set of skills for all agents, with five to begin with: `borderline skills starter`. Hermes gets them too, and Pi and OpenCode read them by themselves.
+- When a shared skill was changed, or a new one is there that Border-line did not add, it says so and asks before any agent starts.
 - One list of MCP servers, each on only in the projects that need it: `borderline mcp`.
 
 **Getting ready**
@@ -57,6 +58,8 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 - What you type or paste reaches the agent as it is, with tabs and joined letters. Only escape sequences and control characters are taken out.
 - Agents' messages are shown whole, also where they hold stars, underscores or bars that look like markup.
 - After the leader key, a click or another window no longer turns the next letter into a command.
+- A project with 100,000 files opens in about 9 seconds instead of 95, measured with small programs in place of the tools.
+- After a hand-over, only what is really the next agent's own work is offered to be put into your folder, also when two agents hand work to each other or lines are moved.
 - In a window that is too small to show a tile, pressing Ctrl+C twice quits.
 - When a tool ends, its tile shows the last thing it printed.
 - Limits are read as Omarchy 4 writes them.
