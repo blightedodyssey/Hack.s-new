@@ -65,9 +65,10 @@
 // have run. FAKE_SIGNED_OUT makes it start signed out until its sign-in command
 // has run. FAKE_SIGN_IN is how long that takes. FAKE_NO_AUTO makes Claude Code
 // refuse auto mode, and FAKE_OLD makes it a version that does not say which one
-// it is. FAKE_VERSION is what it prints for --version. The MCP server,
-// mcp-server, keeps its notes in the file FAKE_NOTES, with the value of
-// NOTES_KEY.
+// it is. FAKE_RULES is the profile that Codex says it goes by, if not the one it
+// was told, and FAKE_EFFORT how much its own settings let it think.
+// FAKE_VERSION is what it prints for --version. The MCP server, mcp-server,
+// keeps its notes in the file FAKE_NOTES, with the value of NOTES_KEY.
 //
 // OpenCode and Hermes are asked for the conversations of a folder. The stand-ins
 // note each one in FAKE_LOG when something is first said in it.
@@ -191,7 +192,7 @@ func Main(args []string) int {
 		return 1
 	case has("--version"):
 		fmt.Println(cmp.Or(os.Getenv("FAKE_VERSION"), map[string]string{
-			"claude": "2.1.358 (Claude Code)", "codex": "codex-cli 0.180.0", "agy": "1.5.28",
+			"claude": "2.1.358 (Claude Code)", "codex": "codex-cli 0.180.0", "agy": "1.6.4",
 			"opencode": "1.19.6", "pi": "1.12.0", "hermes": "Hermes Agent v0.19.0",
 		}[name]))
 		return 0

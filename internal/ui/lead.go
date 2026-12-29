@@ -46,7 +46,7 @@ const led = "led"
 // not even taken in the story, unless it knew everything.
 const (
 	ledBy   = "led by "
-	without = " without "
+	lacking = " without "
 	// lostIt stands where an agent began a new conversation, because the tool
 	// could not open the earlier one.
 	lostIt = "lost by "
@@ -55,7 +55,7 @@ const (
 // handedOn reads such a mark.
 func handedOn(state string) (key string, missed int, ok bool) {
 	rest, ok := strings.CutPrefix(state, ledBy)
-	key, n, _ := strings.Cut(rest, without)
+	key, n, _ := strings.Cut(rest, lacking)
 	missed, _ = strconv.Atoi(n)
 	return key, missed, ok
 }
@@ -198,7 +198,7 @@ func (a *App) hand(to *lead, model string) tea.Cmd {
 	p.say(say)
 	mark := ledBy + from.Key
 	if missed != 0 {
-		mark += without + strconv.Itoa(missed)
+		mark += lacking + strconv.Itoa(missed)
 	}
 	p.log[len(p.log)-1].State = mark
 	if again != nil {

@@ -48,7 +48,7 @@ func (a *App) submit() tea.Cmd {
 		if a.all {
 			to = "all"
 		}
-		a.flash("This was in the prompt when the window closed. Press Enter again to send it to " + to + ".")
+		a.flash("This is from before the window closed. Press Enter again to send it to " + to + ".")
 		return nil
 	}
 	if a.all {
@@ -277,9 +277,10 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		}
 		return a.start(p)
 	case signedOut:
-		if p.Login == nil {
+		if p.Login == nil || p.login {
 			return nil
 		}
+		p.login = true
 		cmd := exec.Command(p.command, p.Login...)
 		// The browser that a sign-in opens is the person's. And the project's
 		// own settings have no say in it.
@@ -344,7 +345,8 @@ func (a *App) newConversation(p *pane) tea.Cmd {
 	a.unqueue(p)
 	stop := a.stop(p)
 	gen := p.gen
-	p.id, p.newID, p.latest, p.used, p.gift = "", false, false, false, nil
+	a.leaves(p)
+	p.id, p.newID, p.latest, p.used = "", false, false, false
 	p.loading()
 	a.startOver(p)
 	a.save()
@@ -437,10 +439,14 @@ func (a *App) switchMode(p *pane) tea.Cmd {
 	return nil
 }
 
+// patience is how long a tool may take to answer about a model before the person
+// can choose again.
+const patience = 10 * time.Second
+
 // refused goes back to the model from before, so neither the screen nor the
 // next start claims one that is not in use.
 func (a *App) refused(p *pane, model, why string) tea.Cmd {
-	p.want, p.model = p.wanted, p.had
+	p.want, p.model, p.choosing = p.wanted, p.had, time.Time{}
 	if model != "" {
 		p.model = model
 	}
@@ -477,6 +483,29 @@ func modelChoices(models []provider.Model, p *pane) (out []choice, at int) {
 	return out, max(0, at)
 }
 
+// modelChanged notes which model is in use. An answer can come so late that the
+// person has chosen another one meanwhile. That choice stays, and what the answer
+// is about holds if the tool refuses it.
+func (a *App) modelChanged(p *pane, e provider.ModelChanged) tea.Cmd {
+	older := e.For != p.want
+	switch {
+	case !e.Answer:
+		p.model = e.Model
+	case e.Refused != "" && older:
+		p.fail(noModel + textsafe.Line(e.Refused))
+	case e.Refused != "":
+		return a.refused(p, e.Model, e.Refused)
+	case older && !p.choosing.IsZero():
+		p.wanted, p.had = e.For, e.Model
+	default:
+		p.want, p.model, p.choosing = e.For, e.Model, time.Time{}
+		if older {
+			return a.keepChoice(p)
+		}
+	}
+	return nil
+}
+
 func (a *App) pickModel(p *pane) {
 	switch {
 	case p.role == planner:
@@ -489,6 +518,11 @@ func (a *App) pickModel(p *pane) {
 	models := a.modelsOf(p.Key)
 	if len(models) == 0 && p.want == "" {
 		a.flash(p.Name + " has not said which models it has.")
+		return
+	}
+	// One choice at a time is easier to follow. But an answer can get lost.
+	if a.clock().Sub(p.choosing) < patience {
+		a.flash("One moment, " + p.Name + " has not answered about the last choice yet.")
 		return
 	}
 	list, at := modelChoices(models, p)
@@ -518,13 +552,16 @@ func (a *App) picked(p *pane, c choice, model string) tea.Cmd {
 // its next start. When it could not start, that is now: the last model may have
 // been the reason.
 func (a *App) setModel(p *pane, model string) tea.Cmd {
-	p.wanted, p.had = p.want, p.model
+	if p.choosing.IsZero() { // or nobody knows if the last one holds
+		p.wanted, p.had = p.want, p.model
+	}
 	p.want, p.model = model, model
 	keep := a.keepChoice(p)
 	switch s := p.sess; {
 	case p.state == starting, p.state == ended, p.state == missing:
 		return tea.Batch(keep, a.again(p))
 	case s != nil:
+		p.choosing = a.clock()
 		return tea.Batch(keep, refusal(p, noModel, func() error { return s.SetModel(model) }))
 	}
 	return keep

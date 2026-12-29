@@ -33,8 +33,10 @@ type entry struct {
 	cost      time.Duration // of the last layout
 }
 
-// fromHere is the state of the notice where a new conversation begins.
-const fromHere = "new"
+const (
+	fromHere = "new"      // the state of the notice where a new conversation begins
+	notGiven = "not sent" // and of a message that did not get to the agent
+)
 
 func (e *entry) changed() { e.stale = true }
 
@@ -222,8 +224,10 @@ func (p *pane) find(kind, id string) *entry {
 }
 
 // drop takes an entry back.
-func (p *pane) drop(kind, id string) {
-	if e := p.find(kind, id); e != nil {
+func (p *pane) drop(kind, id string) { p.forget(p.find(kind, id)) }
+
+func (p *pane) forget(e *entry) {
+	if e != nil {
 		p.log = slices.DeleteFunc(p.log, func(x *entry) bool { return x == e })
 	}
 }
@@ -234,8 +238,8 @@ func (p *pane) lastRequest() string { return p.newest("you") }
 // newest returns the last text of a kind in this conversation.
 func (p *pane) newest(kind string) string {
 	for i := len(p.log) - 1; i >= 0 && p.log[i].State != fromHere; i-- {
-		if p.log[i].Kind == kind {
-			return p.log[i].Text
+		if e := p.log[i]; e.Kind == kind && e.State != notGiven {
+			return e.Text
 		}
 	}
 	return ""

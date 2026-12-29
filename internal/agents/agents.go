@@ -6,6 +6,7 @@ package agents
 import (
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/blightedodyssey/hack.s/internal/config"
@@ -29,6 +30,10 @@ type CLI struct {
 	Servers []mcp.Server
 	Dir     string // where it runs
 	Limited bool   // see provider.Options
+	// Projects are the folders where the person keeps projects, and Command is
+	// how the agent is started. See provider.Options.
+	Projects []string
+	Command  string
 }
 
 // Agent describes one official tool.
@@ -61,6 +66,9 @@ type Agent struct {
 	// its tile. Unasked is set for one that can change things without asking.
 	Asks    string
 	Unasked bool
+	// Told are arguments that make a tool without Modes ask first. The person can
+	// switch them off, because another version may not take them: see Own.
+	Told []string
 	// Last looks up the newest conversation in exactly this folder and returns
 	// its id, or "". ask runs the tool with these arguments. It is for a tool
 	// that takes no id of ours and whose own way to go on with the last
@@ -177,7 +185,9 @@ var All = []Agent{
 		Key: "codex", Name: "Codex", Maker: "OpenAI", Command: "codex", Letter: "g", Usage: "codex", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(codex.Start(o)) },
 		Args: func(c CLI) []string {
-			a := codex.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers, c.Dir, c.Limited)
+			a := codex.CLIArgs(provider.Options{
+				Command: c.Command, Resume: c.Resume, Model: c.Model, Mode: c.Mode, Servers: c.Servers, Dir: c.Dir, Projects: c.Projects, Limited: c.Limited,
+			})
 			if c.Resume == "" && c.Used {
 				a = append([]string{"resume", "--last"}, a...)
 			}
@@ -187,9 +197,8 @@ var All = []Agent{
 			return append(a, "--no-daemon")
 		},
 		Modes: map[provider.Mode][]string{
-			provider.Ask: {"--ask-for-approval", "on-request", "--sandbox", "read-only", "-c", `approvals_reviewer="user"`},
-			provider.Auto: {"--ask-for-approval", "on-request", "--sandbox", "workspace-write", "-c", `approvals_reviewer="auto_review"`,
-				"-c", "sandbox_workspace_write.network_access=false", "-c", "sandbox_workspace_write.writable_roots=[]"},
+			provider.Ask:  {"--ask-for-approval", "on-request", "-c", `approvals_reviewer="user"`, "-c", "default_permissions=" + strconv.Quote(codex.AskProfile)},
+			provider.Auto: {"--ask-for-approval", "on-request", "-c", `approvals_reviewer="auto_review"`, "-c", "default_permissions=" + strconv.Quote(codex.AutoProfile)},
 		},
 		AutoMeans: "Codex then changes files in its folder and in /tmp, and runs commands there, without a question or a review. Its own automatic reviewer only decides about steps that need more, such as the network.",
 		Has:       func(name string) []string { return []string{"mcp", "get", name, "--json"} },
@@ -213,16 +222,30 @@ var All = []Agent{
 			}
 			return nil
 		},
+		// Since 1.5.7 it begins in an automatic mode that asks less, also outside
+		// of its folder, unless its settings say something else. Since 1.6.0 its windows
+		// can share a server. That would go on after its tile, or end the work of
+		// other windows with it.
+		// Read in the changelog, the help and the program of 1.6.4. Nobody has
+		// tried yet whether it then really asks.
+		Told: []string{"--settings", `{"agentMode":""}`, "--no-server"},
+		Asks: "is told to ask first",
 		// This only writes the settings file Google documents for this, after
 		// a yes. It runs nothing.
 		Shared: antigravity.Shared,
 		// It starts the servers that such a file names at the first prompt.
-		Unlimited: []string{".agents", ".agent", ".gemini"},
+		Unlimited: []string{".agents", ".agent", "_agents", "_agent", ".gemini"},
 		// It then says whether it works, waits or is done. Otherwise it asks the
 		// terminal first, and Border-line never answers. "brief" leaves out
 		// what it works on.
-		Env:     []string{"AGY_CLI_OSC7501=on", "AGY_CLI_OSC7501_MESSAGES=brief"},
-		APIKeys: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "AGY_ADC_AUTH"},
+		Env: []string{"AGY_CLI_OSC7501=on", "AGY_CLI_OSC7501_MESSAGES=brief"},
+		// The gateway's address counts too: with it, a company pays. Those from
+		// USE_ENTERPRISE on are from Google's documentation and not tried.
+		APIKeys: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_ENTERPRISE",
+			"AGY_ADC_AUTH", "AGY_LLM_GATEWAY_URL", "AGY_LLM_GATEWAY_API_KEY"},
+		// The last two let it do more without a question.
+		Inside: []string{"ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_PROJECT_ID", "ANTIGRAVITY_LS_ADDRESS",
+			"ANTIGRAVITY_CSRF_TOKEN", "ANTIGRAVITY_PERM_GRANTS", "AGY_CLI_ALLOW_AUTO_AGENT_MODE_WITHOUT_SANDBOX"},
 		Missing: "Install the Antigravity CLI from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli agy",
 	},
 }
@@ -233,6 +256,14 @@ func some[S provider.Session](s S, err error) (provider.Session, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// Own is the agent for a person who wants it to go by its own settings alone.
+func (a Agent) Own() Agent {
+	if len(a.Told) > 0 {
+		a.Told, a.Asks, a.Unasked = nil, "asks only if its own settings say so", true
+	}
+	return a
 }
 
 // Find returns the agent with this key, or its command's name.
@@ -262,7 +293,7 @@ func Env(keepKeys bool) (env, removed []string) {
 
 // looksLikeKey finds the variables that can hold a key or choose an account.
 // The tools with AnyKey know the names of hundreds, and new ones all the time.
-var looksLikeKey = regexp.MustCompile(`(?:^|_)(?:API_?KEY|KEY|KEY_ID|TOKEN|PAT|SECRET|CREDENTIALS|BEARER_TOKEN_BEDROCK)(?:_JSON|_\d+)?$|^AWS_(?:PROFILE|ROLE_ARN|WEB_IDENTITY_TOKEN_FILE|CONTAINER_CREDENTIALS_(?:FULL|RELATIVE)_URI)$|^(?:GOOGLE_CLOUD|GCP|GCLOUD)_PROJECT$|^GOOGLE_VERTEX_|^OPENCODE_AUTH_CONTENT$`)
+var looksLikeKey = regexp.MustCompile(`(?:^|_)(?:API_?KEYS?|KEY|KEY_ID|TOKEN|PAT|SECRET|CREDENTIALS(?:_FILE)?|BEARER_TOKEN_BEDROCK)(?:_JSON|_\d+)?$|^AWS_(?:(?:DEFAULT_)?PROFILE|CONFIG_FILE|ROLE_ARN|WEB_IDENTITY_TOKEN_FILE|CONTAINER_CREDENTIALS_(?:FULL|RELATIVE)_URI)$|^(?:GOOGLE_CLOUD|GCP|GCLOUD|VERTEXAI|CLOUDSDK_CORE)_PROJECT$|^(?:GOOGLE|ANTHROPIC)_VERTEX_|^OPENCODE_AUTH_CONTENT$`)
 
 // noKeys look like one, but every shell or desktop has them.
 var noKeys = []string{"STARSHIP_SESSION_KEY", "XDG_ACTIVATION_TOKEN"}
@@ -290,6 +321,9 @@ func Rules() []config.Rule {
 		if a.Start == nil {
 			r.CLIOnly = true
 			r.Default.View, r.Default.Mode = "cli", ""
+			if r.Own = len(a.Told) > 0; r.Own {
+				r.Default.Mode = "ask"
+			}
 		}
 		out = append(out, r)
 	}

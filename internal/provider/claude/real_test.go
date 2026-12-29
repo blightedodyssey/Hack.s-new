@@ -579,7 +579,7 @@ func TestRealErrors(t *testing.T) {
 	}
 
 	_ = r.SetModel("claude-haiku-5-5")
-	if c := faketest.Next[provider.ModelChanged](t, r); c != (provider.ModelChanged{Model: "claude-haiku-5-5"}) {
+	if c := faketest.Next[provider.ModelChanged](t, r); c != (provider.ModelChanged{Model: "claude-haiku-5-5", Answer: true, For: "claude-haiku-5-5"}) {
 		t.Errorf("%+v", c)
 	}
 	_ = r.SetModel("gone")

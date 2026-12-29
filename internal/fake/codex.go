@@ -25,12 +25,11 @@ type codex struct {
 	agreed  map[string]bool              // what the person allowed for the session
 	auto    bool                         // Codex's own reviewer decides, not the person
 	loose   bool                         // the helper began in auto, and keeps that
-	trial   bool                         // it may be asked for what is experimental
-	boxed   bool                         // its sandbox is a profile in its settings
 	tools   []any                        // of the program that started it
 	later   string                       // what it promised to do
 	tokens  int                          // in the conversation
 	added   []any                        // to the conversation, since the last prompt
+	new     bool                         // it may be told about profiles
 }
 
 const (
@@ -76,7 +75,7 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 	switch method {
 	case "initialize":
 		can, _ := p["capabilities"].(obj)
-		c.trial = can["experimentalApi"] == true
+		c.new = can["experimentalApi"] == true
 		ok(obj{"userAgent": "codex-stand-in", "platformFamily": "unix"})
 	case "account/read":
 		if signedOut("codex") {
@@ -97,8 +96,10 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 		}})
 	case "model/list":
 		ok(obj{"data": []obj{
-			{"model": "gpt-5.6-codex", "displayName": "GPT-5.6 Codex", "description": "Best for coding", "isDefault": true},
-			{"model": "gpt-5.6-mini", "displayName": "GPT-5.6 mini", "description": "Faster and lighter"},
+			{"model": "gpt-5.6-codex", "displayName": "GPT-5.6 Codex", "description": "Best for coding", "isDefault": true, "defaultReasoningEffort": "low",
+				"supportedReasoningEfforts": []obj{{"reasoningEffort": "low"}, {"reasoningEffort": "medium"}, {"reasoningEffort": "high"}}},
+			{"model": "gpt-5.6-mini", "displayName": "GPT-5.6 mini", "description": "Faster and lighter", "defaultReasoningEffort": "high",
+				"supportedReasoningEfforts": []obj{{"reasoningEffort": "high"}}},
 			{"model": "internal", "displayName": "Hidden", "hidden": true},
 		}})
 	case "thread/list":
@@ -115,23 +116,27 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 			no("no rollout found for thread id " + named)
 			return
 		}
-		if why := c.follow(p, p["sandbox"], "read-only workspace-write"); why != "" {
+		if why := c.follow(p, method); why != "" {
 			no(why)
 			return
 		}
 		if spaces, given := p["dynamicTools"].([]any); given {
-			if !c.trial {
+			if !c.new {
 				no("thread/start.dynamicTools requires experimentalApi capability")
 				return
 			}
 			c.tools, _ = spaces[0].(obj)["tools"].([]any)
 		}
 		model, _ := p["model"].(string)
-		ok(obj{"thread": obj{"id": thread, "preview": "", "cwd": p["cwd"]}, "model": cmp.Or(model, "gpt-5.6-codex"), "modelProvider": cmp.Or(os.Getenv("FAKE_PROVIDER"), "openai"), "approvalPolicy": p["approvalPolicy"], "approvalsReviewer": p["approvalsReviewer"]})
+		r := obj{"thread": obj{"id": thread, "preview": "", "cwd": p["cwd"]}, "model": cmp.Or(model, "gpt-5.6-codex"), "modelProvider": cmp.Or(os.Getenv("FAKE_PROVIDER"), "openai"), "approvalPolicy": p["approvalPolicy"], "approvalsReviewer": p["approvalsReviewer"],
+			"activePermissionProfile": obj{"id": cmp.Or(os.Getenv("FAKE_RULES"), fmt.Sprint(p["permissions"]))}, "reasoningEffort": nil}
+		if own := os.Getenv("FAKE_EFFORT"); own != "" {
+			r["reasoningEffort"] = own
+		}
+		ok(r)
 		c.send(obj{"method": "thread/started", "params": obj{"thread": obj{"id": thread}}})
 	case "turn/start":
-		box, _ := p["sandboxPolicy"].(obj)
-		if why := c.follow(p, box["type"], "readOnly workspaceWrite"); why != "" {
+		if why := c.follow(p, method); why != "" {
 			no(why)
 			return
 		}
@@ -177,22 +182,22 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 }
 
 // follow takes on the rules for the next turn. Like the real tool it only
-// takes values that it knows. A conversation with a sandbox of its own goes
-// without that part.
-func (c *codex) follow(p obj, box any, boxes string) string {
-	if config, _ := p["config"].(obj); config["default_permissions"] != nil {
-		c.boxed = true
-	}
-	if c.boxed && box == nil {
-		box = strings.Fields(boxes)[0]
-	}
+// takes values that it knows.
+func (c *codex) follow(p obj, method string) string {
 	for _, v := range []struct {
 		got any
 		of  string
-	}{{p["approvalPolicy"], "untrusted on-request never"}, {p["approvalsReviewer"], "user auto_review"}, {box, boxes}} {
+	}{{p["approvalPolicy"], "untrusted on-request never"}, {p["approvalsReviewer"], "user auto_review"}} {
 		if s, _ := v.got.(string); !slices.Contains(strings.Fields(v.of), s) {
 			return fmt.Sprintf("Invalid request: unknown variant `%v`, expected one of %s", v.got, v.of)
 		}
+	}
+	if !c.new {
+		return method + ".permissions requires experimentalApi capability"
+	}
+	// The profiles come as an option at the start.
+	if name, _ := p["permissions"].(string); name == "" || !strings.Contains(strings.Join(os.Args, " "), name+"={") {
+		return fmt.Sprintf("default_permissions refers to undefined profile `%s`", name)
 	}
 	c.auto = p["approvalsReviewer"] == "auto_review"
 	return ""

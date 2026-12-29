@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"math"
 	"path"
 	"path/filepath"
@@ -142,30 +141,24 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 	case "turn/started":
 		s.started(v.ThreadID, v.Turn.ID)
 	case "turn/completed":
-		s.mu.Lock()
-		delete(s.turns, v.ThreadID)
-		// A stop can end a step without a word. Only commands go on.
-		maps.DeleteFunc(s.steps, func(_ string, st step) bool { return st.turn == v.Turn.ID && st.command == "" })
-		s.mu.Unlock()
-		if nested { // this conversation's own turn goes on without it
-			s.tell()
-			s.renew()
-			return
+		if !nested { // when it gives up, half an answer is better than none
+			s.writing, s.cut = "", ""
 		}
 		e := ""
-		if v.Turn.Status == "failed" {
+		if v.Turn.Status == "failed" && !nested {
 			e = cmp.Or(readable(v.Turn.Error.Message), "Codex did not say what went wrong.")
 			if v.Turn.Error.signedOut() {
 				s.p.Emit(provider.SignedOut{Reason: "OpenAI did not accept the sign-in."})
 			}
 		}
-		if interrupted := v.Turn.Status == "interrupted"; !s.resend(interrupted) {
-			s.finish(interrupted, e)
-		}
+		s.over(v.ThreadID, v.Turn.ID, v.Turn.Status == "interrupted", e)
 	case "item/started":
 		s.remember(v.Item, v.TurnID)
 		s.tell()
 		if title, diff := describe(s.o.Dir, v.Item); title != "" {
+			if !nested {
+				s.anew()
+			}
 			own := ""
 			if v.Item.Type == "dynamicToolCall" {
 				if t := provider.Titled(s.o.Tools, v.Item.Tool, v.Item.Arguments); t != "" {
@@ -235,6 +228,9 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 	}
 	switch method {
 	case "item/agentMessage/delta":
+		if s.writing != v.ItemID {
+			s.anew()
+		}
 		s.writing = v.ItemID
 		s.p.Emit(provider.Text{ID: v.ItemID, Delta: v.Delta})
 	case "turn/plan/updated":
@@ -259,15 +255,23 @@ func (s *Session) notice(method string, raw json.RawMessage) {
 				text += ": " + readable(v.Error.Details)
 			}
 			s.p.Emit(provider.Status{Text: readable(text)})
-			if s.writing != "" { // it begins again, under another id
-				s.p.Emit(provider.TextDone{ID: s.writing})
-				s.writing = ""
+			if s.writing != "" {
+				s.cut, s.writing = s.writing, ""
 			}
 		}
 	case "model/rerouted":
 		s.p.Emit(provider.Notice{Text: "Codex switched to " + v.ToModel + " for this turn."})
 	case "thread/compacted":
 		s.compacted(v.TurnID)
+	}
+}
+
+// anew takes back a message that broke off, because Codex begins it again under
+// another id.
+func (s *Session) anew() {
+	if s.cut != "" {
+		s.p.Emit(provider.TextDone{ID: s.cut})
+		s.cut = ""
 	}
 }
 
@@ -343,7 +347,10 @@ func (s *Session) completed(it item, turn string, nested bool) {
 		if nested {
 			return // a helper's words are for the agent it works for
 		}
-		s.writing = ""
+		if it.ID != s.cut {
+			s.anew()
+		}
+		s.writing, s.cut = "", ""
 		s.p.Emit(provider.TextDone{ID: it.ID, Text: it.Text})
 		if len(it.Questions) > 0 {
 			s.askLater(it)

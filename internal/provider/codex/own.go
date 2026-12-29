@@ -83,13 +83,6 @@ func bare(v settings) map[string]any {
 	return map[string]any{
 		"include_permissions_instructions": false, "mcp_servers": servers,
 		"features": map[string]any{"apps": false, "plugins": false},
-		// The sandbox that only reads, and that can't read one file. As long as
-		// something is forbidden, Codex also runs a command in it that a saved
-		// rule of the person allows. Otherwise it would run that outside.
-		"default_permissions": "borderline",
-		"permissions": map[string]any{"borderline": map[string]any{
-			"extends": ":read-only", "filesystem": map[string]any{"~/.codex/auth.json": "deny"},
-		}},
 	}
 }
 

@@ -28,7 +28,7 @@ func (a *App) View() tea.View {
 
 func (a *App) render() tea.View {
 	t := a.theme
-	c := canvas.New(max(1, a.w), max(1, a.h), t.Text, t.Bg)
+	c := a.spare.Again(a.w, a.h, t.Text, t.Bg)
 	var cur *tea.Cursor
 	for _, p := range a.panes {
 		if k := p.ask(); k != nil && p.box.W == 0 {
@@ -67,7 +67,7 @@ func (a *App) render() tea.View {
 	if a.dialog != nil && !a.lay.small {
 		cur = a.drawDialog(c)
 	}
-	a.last = c
+	a.last, a.spare = c, a.last
 	v := tea.NewView(c.Render())
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
@@ -236,14 +236,14 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 		c.Text(in.rule.X, in.rule.Y, in.rule.W, strings.Repeat("─", in.rule.W), canvas.Style{Fg: k.Edge})
 	}
 	if intro.H > 0 {
-		k.Mascot.Draw(c, intro.X, intro.Y, k.Bg, p.state == working && a.frame%30 == 0)
+		k.Mascot.Draw(c, intro.X, intro.Y+1, k.Bg, p.state == working && a.frame%30 == 0)
 		x, w := intro.X+theme.MascotW+2, intro.W-theme.MascotW-2
-		c.Text(x, intro.Y+1, w, canvas.Truncate(p.hello(), w), canvas.Style{Fg: k.Accent, Bold: true})
+		c.Text(x, intro.Y+2, w, canvas.Truncate(p.hello(), w), canvas.Style{Fg: k.Accent, Bold: true})
 		about := muted
 		if p.odd() != "" && p.usable() {
 			about = odd
 		}
-		c.Text(x, intro.Y+2, w, canvas.Truncate(a.subtitle(p), w), about)
+		c.Text(x, intro.Y+3, w, canvas.Truncate(a.subtitle(p), w), about)
 		c.Text(intro.X, intro.Y+intro.H-1, intro.W, strings.Repeat("─", intro.W), canvas.Style{Fg: k.Edge})
 	}
 	var cur *tea.Cursor
@@ -489,6 +489,9 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 		head, enter = "Not installed: "+p.command, "Enter looks again"
 	case ended:
 		head, enter = p.Name+" stopped", "Enter starts it again"
+		if !p.wasReady && (p.id != "" || p.latest) { // the conversation may never open
+			enter += ". " + a.leaderName() + " " + a.keyFor("new") + " begins a new conversation"
+		}
 	default:
 		return nil
 	}

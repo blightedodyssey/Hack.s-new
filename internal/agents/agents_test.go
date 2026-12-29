@@ -52,6 +52,29 @@ func TestAntigravityIsNeverDriven(t *testing.T) {
 			}
 		}
 	}
+	// Options only: any other word would be a prompt.
+	if want := []string{"--settings", `{"agentMode":""}`, "--no-server"}; !slices.Equal(a.Told, want) {
+		t.Errorf("Antigravity is told %q", a.Told)
+	}
+}
+
+// Who wants a tool to go by its own settings alone sees that it may not ask.
+func TestAToolThatIsToldToAsk(t *testing.T) {
+	for _, a := range Every() {
+		own := a.Own()
+		if told := len(a.Told) > 0; told != (a.Key == "antigravity") || told && (a.Unasked || a.Asks == "") {
+			t.Errorf("%s: %q, asks %q", a.Name, a.Told, a.Asks)
+		} else if !told && (own.Asks != a.Asks || own.Unasked != a.Unasked) {
+			t.Errorf("%s has nothing to leave out, and now says %q", a.Name, own.Asks)
+		} else if told && (len(own.Told) > 0 || !own.Unasked || own.Asks == a.Asks || !strings.Contains(own.Asks, "its own settings")) {
+			t.Errorf("%s by itself: %q, asks %q", a.Name, own.Told, own.Asks)
+		}
+	}
+	for _, r := range Rules() {
+		if want := map[string]string{"claude": "ask", "codex": "ask", "antigravity": "ask"}[r.Key]; r.Default.Mode != want || r.Own != (r.Key == "antigravity") {
+			t.Errorf("%s: %+v", r.Key, r)
+		}
+	}
 }
 
 func TestTheModeIsAlwaysSaid(t *testing.T) {
@@ -97,7 +120,7 @@ func holds(args []string, name, value string) bool {
 	return false
 }
 
-// Both tools can hand their work to a service that all their windows share.
+// These tools can hand their work to a service that all their windows share.
 // Then closing a tile would end work in other windows too.
 func TestNoSharedService(t *testing.T) {
 	a, _ := Find("codex")
@@ -105,6 +128,9 @@ func TestNoSharedService(t *testing.T) {
 		if got := a.Args(c); !slices.Contains(got, "--no-daemon") {
 			t.Errorf("Codex is started with %q", got)
 		}
+	}
+	if a, _ := Find("antigravity"); !slices.Contains(a.Told, "--no-server") {
+		t.Errorf("Antigravity is started with %q", a.Told)
 	}
 	for _, keep := range []bool{false, true} {
 		if env, _ := Env(keep); !slices.Contains(env, "CLAUDE_CODE_DISABLE_AGENT_VIEW=1") {
@@ -146,6 +172,9 @@ func TestATileIsNoSession(t *testing.T) {
 		}
 	}
 	t.Setenv("CLAUDECODE", "1") // the best known one
+	if a, _ := Find("antigravity"); !slices.Contains(a.Inside, "ANTIGRAVITY_PERM_GRANTS") || !slices.Contains(a.Inside, "AGY_CLI_ALLOW_AUTO_AGENT_MODE_WITHOUT_SANDBOX") {
+		t.Errorf("Antigravity can be allowed more by %q", a.Inside)
+	}
 	env, removed := Env(false)
 	for _, a := range All {
 		for _, k := range append(a.Inside, "CLAUDECODE") {
@@ -165,7 +194,8 @@ func TestNobodyIsBilledBySurprise(t *testing.T) {
 		"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN",
 		"OPENAI_FEDERATION_RULE_ID", "OPENAI_IDENTITY_TOKEN_FILE", "OPENAI_IDENTITY_TOKEN_SOURCE",
 		"OPENAI_SPIFFE_AUDIENCE", "OPENAI_SPIFFE_ID",
-		"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "AGY_ADC_AUTH",
+		"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_ENTERPRISE", "AGY_ADC_AUTH",
+		"AGY_LLM_GATEWAY_URL", "AGY_LLM_GATEWAY_API_KEY",
 	}
 	for _, k := range keys {
 		t.Setenv(k, "secret-value")

@@ -45,6 +45,7 @@ type Options struct {
 	Direct       bool                // the person named a single agent, which works in Dir itself
 	Notices      []string            // to show at the start
 	Warning      string              // to agree to before any agent starts
+	Agreed       func() error        // called then
 }
 
 // App is the window.
@@ -59,12 +60,13 @@ type App struct {
 	trust session.Trust // what the person said about dir
 	// heard is what could not be looked at when they said yes all the same.
 	heard   []string
-	changed *again         // the open question about files that set up the tools
-	panes   []*pane        // first those with a place of their own, then the threads
-	aside   []*pane        // tiles that the person has put aside, which run nothing
-	closed  map[string]int // see session.Session
-	share   []float64      // of the space, for each place
-	front   []*pane        // the tile that shows in each place
+	changed *again           // the open question about files that set up the tools
+	panes   []*pane          // first those with a place of their own, then the threads
+	aside   []*pane          // tiles that the person has put aside, which run nothing
+	closed  map[string]int   // see session.Session
+	left    map[string][]int // the same
+	share   []float64        // of the space, for each place
+	front   []*pane          // the tile that shows in each place
 	focus   int
 	zoom    bool
 	all     bool // the prompt goes to every agent
@@ -96,10 +98,12 @@ type App struct {
 	ticking   bool
 	dirty     bool
 	view      tea.View
-	last      *canvas.Canvas
+	last      *canvas.Canvas // what is on the screen
+	spare     *canvas.Canvas // what was there before, for the next one
 	sel       selection
-	picking   bool      // the mouse button that chose a tile or an answer is still down
-	later     []giftMsg // work with a question that has to wait
+	back      time.Time                      // the person came back to this window
+	down      map[tea.MouseButton]buttonDown // the mouse buttons that a tool in a tile holds for pressed
+	later     []giftMsg                      // work with a question that has to wait
 
 	sess    *session.Session
 	held    *session.Held
@@ -136,7 +140,7 @@ type (
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
-	a := &App{opt: o, cfg: o.Config, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}}
+	a := &App{opt: o, cfg: o.Config, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}, down: map[tea.MouseButton]buttonDown{}}
 	a.life, a.hush = context.WithCancel(context.Background())
 	a.theme = a.wantedTheme()
 	var removed []string
@@ -179,7 +183,7 @@ func New(o Options) (*App, error) {
 
 // restore puts back what a saved session had.
 func (a *App) restore() {
-	a.closed = maps.Clone(a.sess.Closed)
+	a.closed, a.left = maps.Clone(a.sess.Closed), maps.Clone(a.sess.Left)
 	tiles := slices.Clone(a.sess.Tiles)
 	last := func(t session.Tile) int { // a thread needs the tile that started it
 		if t.Role == string(worker) {
@@ -200,6 +204,7 @@ func (a *App) restore() {
 			continue
 		}
 		p.id, p.used, p.latest = t.ID, t.Used, t.Used && t.ID == ""
+		p.direct = t.Direct
 		p.cli = p.Start == nil || t.View == "cli" && p.role == member
 		a.dropped(p.Name, t)
 		if t.Model != "" {
@@ -230,10 +235,10 @@ func (a *App) restore() {
 		a.aside = a.aside[1:]
 	}
 	a.edit.Set(a.sess.Draft)
-	a.oldText = a.sess.Draft != ""
 	for _, p := range a.everyone() {
 		a.unqueue(p)
 	}
+	a.oldText = !a.edit.Empty()
 }
 
 // restoreTile makes the tile that a saved one goes into, or returns nil when there
@@ -298,13 +303,23 @@ func (a *App) begin() tea.Cmd {
 					return tea.Quit
 				}
 				a.opt.Warning = ""
+				if a.opt.Agreed != nil {
+					if err := a.opt.Agreed(); err != nil {
+						a.opt.Notices = append(a.opt.Notices, "Your answer about new skills could not be saved, so the next window asks again. "+err.Error())
+					}
+				}
 				return a.begin()
 			},
 			cancel: func() tea.Cmd { return tea.Quit },
 		})
 		return nil
 	}
-	copies := a.cfg.Worktrees && (len(a.members()) > 1 || a.sess == nil && !a.opt.Direct)
+	members := a.members()
+	one := members[0]
+	if a.sess == nil && len(members) == 1 {
+		one.direct = a.opt.Direct
+	}
+	copies := a.cfg.Worktrees && (len(members) > 1 || !one.direct && !one.belongsHere())
 	if a.sess == nil {
 		a.sess = session.New(a.dir)
 		var err error
@@ -317,7 +332,6 @@ func (a *App) begin() tea.Cmd {
 		a.inform(a.reader(), n, false)
 	}
 	a.opt.Notices = nil
-	members := a.members()
 	for _, p := range members {
 		p.dir, p.state = a.dir, waiting
 		copies = copies || p.tree != nil
@@ -513,6 +527,7 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	switch m.(type) {
 	case tea.FocusMsg, tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg:
 		if !a.focused {
+			a.back = a.clock()
 			a.here()
 		}
 	}

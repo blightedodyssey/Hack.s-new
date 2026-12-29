@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
-	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/e2e"
 	"github.com/blightedodyssey/hack.s/internal/fake/faketest"
 	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
@@ -36,7 +35,6 @@ var binary string
 var system string
 
 func TestMain(m *testing.M) {
-	brand.Folder = brand.Name // see there
 	dir, err := os.MkdirTemp("", "borderline-e2e-")
 	if err != nil {
 		panic(err)
@@ -55,7 +53,7 @@ func TestMain(m *testing.M) {
 
 func build(dir string, race bool) (string, error) {
 	to := filepath.Join(dir, "borderline")
-	out, err := exec.Command("go", "build", fmt.Sprintf("-race=%v", race), "-ldflags=-X github.com/blightedodyssey/hack.s/internal/brand.Folder="+brand.Name, "-o", to, ".").CombinedOutput()
+	out, err := exec.Command("go", "build", fmt.Sprintf("-race=%v", race), "-o", to, ".").CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("%w: %s", err, out)
 	}
@@ -283,13 +281,14 @@ func (s screen) look(try func(time.Duration) error) {
 	s.w.t.Helper()
 	const step = 100 * time.Millisecond
 	for begin := time.Now(); ; {
+		over := s.T.Exited() // asked first, because it can still write until then
 		err := try(step)
 		waited := time.Since(begin)
 		switch {
 		case err == nil:
 			*s.last = ""
 			return
-		case s.T.Exited(), waited > soon:
+		case over, waited > soon:
 			s.w.t.Fatal(strings.Replace(err.Error(), "waited "+step.String(), "waited "+waited.Round(step).String(), 1))
 		case *s.last != "" && s.early():
 			again := *s.last
@@ -511,7 +510,7 @@ func TestNothingIsTypedIntoACLI(t *testing.T) {
 	if k := w.sent("agy.keys"); k != "" {
 		t.Fatalf("Border-line sent %q to Antigravity", k)
 	}
-	if a := w.sent("agy.args"); a != "\n" {
+	if a := w.sent("agy.args"); a != "--settings {\"agentMode\":\"\"} --no-server\n" {
 		t.Errorf("Antigravity was started with %q", a)
 	}
 	// Now the person types and pastes.
@@ -729,7 +728,11 @@ func TestKeepAndHandOff(t *testing.T) {
 }
 
 func TestSwitchView(t *testing.T) {
-	w := newWorld(t).project()
+	w := newWorld(t).config("projects = [\"~/more\"]\n").project()
+	if err := os.Mkdir(filepath.Join(w.home, "more"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.put(filepath.Join(w.home, ".ssh", "id"), "") // or /tmp is named, with this home in it
 	s := w.open(200, 50)
 	s.wait("ready")
 	s.say("remember me")
@@ -767,7 +770,16 @@ func TestSwitchView(t *testing.T) {
 	}
 	s.leader("2")
 	s.leader("v")
-	s.wait("OpenAI Codex (stand-in)", "--ask-for-approval on-request --sandbox read-only")
+	s.wait("OpenAI Codex (stand-in)", "args: --ask-for-approval on-request ")
+	if a := w.sent("codex.args"); !strings.Contains(a, ` -c default_permissions="borderline-ask-`) || strings.Contains(a, "--sandbox") {
+		t.Errorf("it isn't told what it may do: %s", a)
+	}
+	// In the built-in view and in its own.
+	for _, l := range strings.Split(strings.TrimSpace(w.sent("codex.args")), "\n") {
+		if strings.Contains(l, "permissions=") && !strings.Contains(l, `"`+filepath.Join(w.home, "more")+`"="read"`) {
+			t.Errorf("it isn't told that it may read the other projects: %s", l)
+		}
+	}
 	s.leader("v")
 	s.gone("OpenAI Codex (stand-in)")
 	s.wait("Codex ›")
@@ -788,7 +800,7 @@ func TestResume(t *testing.T) {
 		t.Errorf("%s", out)
 	}
 	s = w.run(200, 50, "resume")
-	s.wait("You said: first words", "args: --continue")
+	s.wait("You said: first words", " --no-server --continue")
 	s.say("more")
 	s.wait("You said: more")
 	if !strings.Contains(w.sent("claude.args"), "--resume") {

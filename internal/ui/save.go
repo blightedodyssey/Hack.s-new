@@ -129,13 +129,20 @@ func (a *App) snapshot() *session.Session {
 				title, _, _ = strings.Cut(e.Text, "\n")
 			}
 		}
+		lost := []*gift{p.gift}
+		for _, m := range p.queue {
+			lost = append(lost, m.gift)
+		}
+		if s := noLonger(lost...); s != "" { // the next window has only the text
+			t.Log = append(t.Log, session.Entry{Kind: "notice", Text: s, At: time.Now()})
+		}
 		x.Tiles = append(x.Tiles, t)
 	}
 	if a.orch != nil {
 		x.Tiles = append(x.Tiles, a.ledTiles()...)
 	}
 	x.Tiles = append(x.Tiles, a.others...)
-	x.Closed = maps.Clone(a.closed)
+	x.Closed, x.Left = maps.Clone(a.closed), maps.Clone(a.left)
 	x.Draft = ""
 	if !a.edit.secret {
 		x.Draft = a.edit.String()
@@ -162,6 +169,8 @@ func (p *pane) saved() session.Tile {
 	if at := cmp.Or(p.tree, p.old); at != nil {
 		tr := *at
 		t.Tree = &tr
+	} else {
+		t.Direct = p.direct
 	}
 	for _, e := range p.log {
 		t.Log = append(t.Log, e.Entry)

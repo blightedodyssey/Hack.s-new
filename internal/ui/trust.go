@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -239,6 +238,16 @@ func (a *App) mayStart(p *pane) bool {
 	return false
 }
 
+// nothingNew reports whether a tool can run in its folder without a question, as
+// mayStart does, but only looks.
+func (a *App) nothingNew(p *pane) bool {
+	if a.trust.Limited {
+		return !slices.ContainsFunc(p.Unlimited, func(name string) bool { return toolfiles.Has(p.dir, name) })
+	}
+	list, err := a.newFiles(p.dir)()
+	return len(list) == 0 && err == nil
+}
+
 // again is an open question about files that have changed, for all agents that
 // wait for the answer.
 type again struct {
@@ -382,17 +391,20 @@ type agreedMsg struct {
 	then tea.Msg
 }
 
-// comeWith are the files that are new in a folder because of a change that the
-// person said yes to, with the scripts that they name. yes holds their paths in
-// the change, which begin at root. A tool can have another name for such a file,
-// when it starts in a folder below or when there are links. What else is new
-// there is still asked about, also a file that was put together with what the
-// folder had, because nobody has seen that.
-func comeWith(c worktree.Change, yes []string, root, dir string, look func() ([]toolfiles.File, error)) []toolfiles.File {
+// comeWith are the files that a change has brought into a folder and that the
+// person said yes to. yes holds their paths in the change, which begin at root. A
+// tool can have another name for such a file, when it starts in a folder below or
+// when there are links. t is what the person had agreed to before.
+//
+// The box has shown all of a new file, and of another one only what changes. The
+// rest of that one counts only if they had agreed to it before. So everything else
+// that is new there is still asked about, also a script that was there and that
+// nothing had named.
+func (a *App) comeWith(t session.Trust, c worktree.Change, yes []string, root, dir string, look func() ([]toolfiles.File, error)) []toolfiles.File {
 	if len(yes) == 0 {
 		return nil
 	}
-	came, other, named := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	came, other := map[string]bool{}, map[string]bool{}
 	list, _ := look() // what can't be looked at now is asked about later
 	for _, name := range c.Paths() {
 		is, err := os.Stat(filepath.Join(root, filepath.FromSlash(name)))
@@ -404,25 +416,16 @@ func comeWith(c worktree.Change, yes []string, root, dir string, look func() ([]
 			if err != nil || !os.SameFile(is, fi) {
 				continue
 			}
-			text, err := c.Text(name)
-			if err != nil || f.Hash != toolfiles.Hash(text) {
+			text, err1 := c.Text(name)
+			was, err2 := c.Before(name)
+			if err1 != nil || err2 != nil || f.Hash != toolfiles.Hash(text) || was != nil && !a.agreed(t, dir, toolfiles.File{Name: f.Name, Hash: toolfiles.Hash(was)}) {
 				other[f.Name] = true
-				continue
-			}
-			if !slices.Contains(yes, name) {
-				continue
-			}
-			came[f.Name] = true
-			if len(f.Says) > 0 {
-				for _, s := range toolfiles.Scripts(f.Name, text) {
-					named[s] = true
-				}
+			} else if slices.Contains(yes, name) {
+				came[f.Name] = true
 			}
 		}
 	}
-	return slices.DeleteFunc(list, func(f toolfiles.File) bool {
-		return other[f.Name] || !came[f.Name] && (len(f.Says) > 0 || !named[f.Name] && !named[path.Join(path.Dir(f.Name), toolfiles.AllGo)])
-	})
+	return slices.DeleteFunc(list, func(f toolfiles.File) bool { return other[f.Name] || !came[f.Name] })
 }
 
 func (a *App) onAgreed(m agreedMsg) tea.Cmd {

@@ -30,7 +30,7 @@ func TestLayoutEverySize(t *testing.T) {
 						}
 						continue
 					}
-					apart(t, l, w, h)
+					fits(t, l, w, h)
 					for i, p := range l.panes {
 						hidden := p.W == 0
 						if hidden != (l.how == single && i != focus) {
@@ -55,8 +55,8 @@ func TestLayoutEverySize(t *testing.T) {
 	}
 }
 
-// apart checks that the parts of the window are in it, and next to each other.
-func apart(t *testing.T, l layout, w, h int) {
+// fits checks that the parts of the window are in it, and next to each other.
+func fits(t *testing.T, l layout, w, h int) {
 	t.Helper()
 	parts := append([]canvas.Rect{l.header, l.prompt, l.hint, l.strip}, l.panes...)
 	for i, a := range parts {
@@ -88,7 +88,7 @@ func TestCircleEverySize(t *testing.T) {
 						continue
 					}
 					fit++
-					apart(t, l, w, h)
+					fits(t, l, w, h)
 					sum := 0
 					for i, p := range l.panes {
 						if p.W < minCol || p.H < minRow {

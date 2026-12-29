@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
 // File is a file that sets up a tool, or a script that such a file names.
@@ -49,6 +51,9 @@ func Look(dir string) ([]File, error) {
 	if main != "" {
 		l.tops = append(l.tops, main, resolved(main))
 	}
+	for _, at := range append(Repository(dir), dir) {
+		l.own = append(l.own, resolved(at))
+	}
 	for at, up, inside := dir, "", true; ; at, up = filepath.Dir(at), up+"../" {
 		for _, n := range names {
 			switch {
@@ -78,6 +83,11 @@ func Look(dir string) ([]File, error) {
 	}
 	// They come last: a script can also lie next to the settings, where nothing
 	// else shows that it is started.
+	for i := 0; i < len(l.named); i++ { // a plugin can name more of them
+		if dir, ok := strings.CutSuffix(l.named[i], AllIn); ok {
+			l.plugin(path.Clean(dir))
+		}
+	}
 	for _, s := range l.named {
 		l.script(s)
 	}
@@ -95,12 +105,7 @@ func repository(dir string) (top, main string) {
 		git := filepath.Join(at, ".git")
 		if fi, err := os.Lstat(git); err == nil {
 			if fi.Mode().IsRegular() {
-				b, _ := os.ReadFile(git)
-				to := strings.TrimSpace(strings.TrimPrefix(string(b), "gitdir: "))
-				if !filepath.IsAbs(to) {
-					to = filepath.Join(at, to)
-				}
-				if all := filepath.Dir(to); filepath.Base(all) == "worktrees" {
+				if all := filepath.Dir(kept(at)); filepath.Base(all) == "worktrees" {
 					main = filepath.Dir(filepath.Dir(all))
 				}
 			}
@@ -110,6 +115,24 @@ func repository(dir string) (top, main string) {
 			return "", ""
 		}
 	}
+}
+
+// kept is where git keeps what it knows about a folder with a file named .git, or "".
+func kept(top string) string {
+	b, err := os.ReadFile(filepath.Join(top, ".git"))
+	if err != nil {
+		return ""
+	}
+	return from(top, strings.TrimPrefix(string(b), "gitdir: "))
+}
+
+// from is the place that a line of git's means, seen from a folder.
+func from(at, line string) string {
+	to := strings.TrimSpace(line)
+	if filepath.IsAbs(to) {
+		return to
+	}
+	return filepath.Join(at, to)
 }
 
 // Above are the folders from this one up to the top of its repository, and the
@@ -126,6 +149,69 @@ func Above(dir string) []string {
 		all = append(all, main)
 	}
 	return all
+}
+
+// Repository are the places that git and an agent need to work on the repository
+// that a folder is in: its top, the one that it is a copy of, and where git keeps
+// what it knows. A project can come with a file or a link that names any other
+// repository for that. So another place only counts if git has noted there that
+// it belongs to this folder.
+func Repository(dir string) []string {
+	top, main := repository(filepath.Clean(dir))
+	if top == "" {
+		return nil
+	}
+	all := []string{top}
+	if git := kept(top); git != "" {
+		is := func(git string) bool {
+			_, err := os.Stat(filepath.Join(git, "HEAD"))
+			_, none := os.Stat(filepath.Join(git, "objects"))
+			return err == nil && none == nil
+		}
+		// git goes by where its folder really is, and not by the links on the way.
+		back := func(to string) bool { return to != "" && place(from(place(git), to)) == place(top) }
+		common, copied := filepath.Dir(filepath.Dir(git)), filepath.Base(filepath.Dir(git)) == "worktrees"
+		note, _ := os.ReadFile(filepath.Join(git, "gitdir"))
+		switch {
+		case copied && back(filepath.Dir(strings.TrimSpace(string(note)))) && place(common) == filepath.Dir(filepath.Dir(place(git))) && is(common):
+			if common == filepath.Join(main, ".git") {
+				common = main
+			}
+			all = append(all, common)
+		case back(worktree(git)) && is(git): // a submodule
+			all = append(all, git)
+		}
+	}
+	file := filepath.Join(top, "AGENTS.md")
+	if fi, err := os.Lstat(file); err == nil && fi.Mode().IsRegular() {
+		all = append(all, file)
+	}
+	return all
+}
+
+// worktree is the folder that git's settings for a submodule name, or "".
+func worktree(git string) string {
+	for _, name := range []string{"config.worktree", "config"} {
+		b, _ := os.ReadFile(filepath.Join(git, name))
+		for line := range strings.Lines(string(b)) {
+			if k, v, ok := strings.Cut(line, "="); ok && strings.TrimSpace(k) == "worktree" {
+				return strings.Trim(strings.TrimSpace(v), `"`)
+			}
+		}
+	}
+	return ""
+}
+
+// place is where something really is, or "" when it isn't there.
+func place(p string) string {
+	at, _ := filepath.EvalSymlinks(p)
+	return at
+}
+
+// Top is the top folder of the repository that a folder is in, or "".
+func Top(dir string) string {
+	top, _ := repository(filepath.Clean(dir))
+	return top
 }
 
 // Has reports whether a file, or a folder with something in it, has this name in
@@ -162,6 +248,7 @@ type looker struct {
 	real   string // the same folder without links
 	home   string
 	tops   []string // the folders with all of the project
+	own    []string // the same without links, and only those that belong to it for sure
 	seen   map[string]bool
 	kept   map[string]bool // the names in files
 	named  []string        // what these files name
@@ -221,6 +308,30 @@ func (l *looker) add(name string) {
 		}
 	case fi.Mode().IsRegular():
 		l.file(name, at, fi.Mode()&0o111 != 0)
+	}
+}
+
+// plugin takes in a folder that a setting names as a plugin, or as one that holds
+// them. That can be the project itself, and then not all of it counts.
+func (l *looker) plugin(dir string) {
+	if strings.Trim(dir, "./") != "" {
+		l.add(dir)
+		return
+	}
+	at := filepath.Join(l.dir, filepath.FromSlash(dir))
+	in, err := os.ReadDir(at)
+	l.missing(err)
+	all := []string{dir}
+	for _, e := range in {
+		// One of them can be the folder itself that is looked at.
+		if name, err := filepath.Rel(l.dir, filepath.Join(at, e.Name())); err == nil && e.IsDir() {
+			all = append(all, filepath.ToSlash(name))
+		}
+	}
+	for _, dir := range all {
+		for _, n := range inPlugin {
+			l.add(path.Join(dir, n))
+		}
 	}
 }
 
@@ -287,6 +398,9 @@ func (l *looker) file(name, at string, exec bool) {
 	for strings.HasPrefix(below, "../") {
 		up, below = up+"../", below[3:]
 	}
+	for _, p := range f.points {
+		l.leads(name, p)
+	}
 	f.change(l.short)
 	for _, s := range f.scripts(below) {
 		l.named = append(l.named, path.Join(up, s), s)
@@ -303,6 +417,44 @@ func (l *looker) file(name, at string, exec bool) {
 			}
 			break
 		}
+	}
+}
+
+// leads takes in a link that a setting names. The name can look harmless while
+// the link leads out of the project, and it can lead somewhere else later. Tools
+// don't agree on what stands for the home folder, so it is also taken as written.
+func (l *looker) leads(name, to string) {
+	base := filepath.Dir(filepath.Join(l.dir, filepath.FromSlash(name)))
+	names := []string{to}
+	if at := homes.FindStringIndex(to); at != nil && at[0] == 0 {
+		names = append(names, l.home+"/"+to[at[1]:])
+	}
+	for _, to := range names {
+		at, says := base+"/"+to, filepath.Join(resolved(base), to)
+		if filepath.IsAbs(to) {
+			at, says = to, filepath.Clean(to)
+		}
+		if _, err := l.stat(at); err != nil {
+			l.missing(err)
+			continue
+		}
+		real := place(at) // not made shorter first, because a link can stand before a ".."
+		if real == "" || real == says || slices.ContainsFunc(l.own, func(top string) bool {
+			in, err := filepath.Rel(top, real)
+			return err == nil && filepath.IsLocal(in)
+		}) {
+			continue
+		}
+		as, err := filepath.Rel(l.dir, at)
+		if err != nil {
+			continue
+		}
+		as = filepath.ToSlash(as)
+		if l.kept[as+" leads"] {
+			continue
+		}
+		l.kept[as+" leads"] = true
+		l.keep(File{Name: as, Hash: Hash([]byte("leads to " + real)), Says: []string{textsafe.RevealLine("leads to " + real + ", and " + name + " names it")}})
 	}
 }
 
@@ -339,16 +491,31 @@ func (l *looker) script(name string) {
 	}
 	fi, err := l.stat(at)
 	if err != nil || !fi.Mode().IsRegular() {
-		if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) && !errors.Is(err, syscall.ENAMETOOLONG) && !errors.Is(err, syscall.ELOOP) {
-			l.fail(err)
-		}
+		l.missing(err)
 		return
 	}
-	sum, err := peek(at, func(b []byte) bool { return Runs(name, b, fi.Mode()&0o111 != 0) })
+	var points []string
+	sum, err := peek(at, func(b []byte) bool {
+		if strings.EqualFold(path.Ext(name), ".toml") { // Codex's settings can name more of them
+			points = read(name, b).points
+		}
+		return Runs(name, b, fi.Mode()&0o111 != 0)
+	})
 	if err != nil {
 		l.fail(err)
 	} else if sum != "" {
 		l.keep(File{Name: name, Hash: sum})
+	}
+	for _, p := range points {
+		l.leads(name, p)
+	}
+}
+
+// missing takes in why something that a file names can't be looked at, unless it
+// is just not there, or was no name at all.
+func (l *looker) missing(err error) {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) && !errors.Is(err, syscall.ENAMETOOLONG) && !errors.Is(err, syscall.ELOOP) {
+		l.fail(err)
 	}
 }
 
@@ -381,7 +548,7 @@ func counts(name string, content []byte, exec bool, f *found) bool {
 		}
 		// Here a setting that says nothing to us can matter too.
 		switch base {
-		case ".mcp.json", "config.toml", "opencode.json", "opencode.jsonc", "tui.json", "tui.jsonc":
+		case ".mcp.json", "config.toml", "opencode.json", "opencode.jsonc", "tui.json", "tui.jsonc", "plugins.json":
 			return true
 		}
 		return strings.HasPrefix(base, "settings.") && !strings.Contains(name, ".vscode/")

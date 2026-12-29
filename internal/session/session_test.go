@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
@@ -93,8 +92,6 @@ func TestSaveAndLoad(t *testing.T) {
 // one. They say borderline where they once had the old name of the program.
 // Nothing looks for sessions under that.
 func TestVersions(t *testing.T) {
-	defer func(f string) { brand.Folder = f }(brand.Folder)
-	brand.Folder = brand.Name // as in the app itself
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	const id, root = "20261227-120000-abcd", "/home/me/code/my-app"
 	at := func(minute int) time.Time { return time.Date(2026, 12, 27, 12, minute, 0, 0, time.UTC) }
@@ -121,7 +118,8 @@ func TestVersions(t *testing.T) {
 	two.Version, two.Draft = 2, "Say it in\n\tDanish"
 	three := two
 	three.Version, three.Closed = 3, map[string]int{"claude": 3}
-	three.Tiles = append(slices.Clone(two.Tiles), Tile{Provider: "codex", View: "cli", Number: 2, Aside: true})
+	three.Left = map[string][]int{"codex": {1, 3}}
+	three.Tiles = append(slices.Clone(two.Tiles), Tile{Provider: "codex", View: "cli", Number: 2, Aside: true, Direct: true})
 	four := three
 	four.Version = 4
 	four.Tiles = append(slices.Clone(three.Tiles), Tile{
@@ -322,7 +320,7 @@ func TestEditedSessions(t *testing.T) {
 		"an option before": {change(func(tr *worktree.Tree) { tr.First = "--output=/home/me/.bashrc" }), no},
 	} {
 		s := New("/home/me/app")
-		s.Tiles = []Tile{{Provider: "claude", Tree: &c.tree}}
+		s.Tiles = []Tile{{Provider: "claude", Tree: &c.tree, Direct: true}}
 		if err := s.Save(); err != nil {
 			t.Fatal(err)
 		}
@@ -333,6 +331,9 @@ func TestEditedSessions(t *testing.T) {
 		tr, said := got.Tiles[0].Tree, strings.Join(got.Tiles[0].Dropped, "|")
 		if (tr != nil) != (c.want != no) || tr != nil && *tr != c.want {
 			t.Errorf("%s: %+v", name, tr)
+		}
+		if got.Tiles[0].Direct {
+			t.Errorf("%s: it had a copy, and gets into the folder itself", name)
 		}
 		if lost := strings.HasPrefix(said, "The copy "+c.tree.Path+" is not used, because "); lost != (tr == nil) || !got.Worth() {
 			t.Errorf("%s: %q", name, said)
@@ -363,6 +364,7 @@ func TestTheSameTwice(t *testing.T) {
 	}
 	s := New("/home/me/app")
 	s.Closed = map[string]int{"claude": 7, "codex": -1, "pi": 1 << 40}
+	s.Left = map[string][]int{"claude": {-1, 3, 1 << 40}, "pi": {0}}
 	s.Tiles = []Tile{
 		{Provider: "claude", ID: "one", Tree: plan("claude")},
 		{Provider: "claude", ID: "one", Used: true, Tree: plan("claude"), Number: 1 << 62},
@@ -385,6 +387,30 @@ func TestTheSameTwice(t *testing.T) {
 	want := []string{"0 one false true 0\n", "0  false false 2\n", "0 one false true 0\n", "2 two false false 1\n", "3  true false 0\n", "4  true false 0\n"}
 	if !slices.Equal(is, want) || !maps.Equal(got.Closed, map[string]int{"claude": 7}) {
 		t.Errorf("%q %v", is, got.Closed)
+	}
+	if !reflect.DeepEqual(got.Left, map[string][]int{"claude": {3}}) {
+		t.Errorf("%v", got.Left)
+	}
+}
+
+// Before there was a word for it, an agent that was alone in its window worked in
+// the person's folder itself.
+func TestAloneInAnOlderSession(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	const id = "20261227-120000-abcd"
+	for text, want := range map[string]bool{
+		`{"version":2,"dir":"/x","tiles":[{"provider":"claude"}]}`:                         true,
+		`{"dir":"/x","tiles":[{"provider":"claude"}]}`:                                     true,
+		`{"version":2,"dir":"/x","tiles":[{"provider":"claude"},{"provider":"codex"}]}`:    false,
+		`{"version":2,"dir":"/x","tiles":[{"provider":"claude","tree":{"path":"/gone"}}]}`: false,
+		`{"version":3,"dir":"/x","tiles":[{"provider":"claude"}]}`:                         false,
+	} {
+		if err := config.WriteFile(path(id), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if s, err := Load(id); err != nil || s.Tiles[0].Direct != want {
+			t.Errorf("%s: %+v %v", text, s, err)
+		}
 	}
 }
 
@@ -441,6 +467,35 @@ func TestLatestGoesByTheSession(t *testing.T) {
 	}
 	if l, unsure := Latest("/home/me/app"); l != "" || !unsure {
 		t.Errorf("only that one is left: %q, unsure: %v", l, unsure)
+	}
+}
+
+// Another window can delete a session after Latest has seen its name. That one is
+// not lost.
+func TestLatestWhileOthersDelete(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	s := New("/home/me/app")
+	s.Draft = "words"
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	const id = "20990101-000000-aaaa"
+	if err := syscall.Mkfifo(path(id), 0o600); err != nil { // whoever reads it waits for the other end
+		t.Fatal(err)
+	}
+	go func() {
+		f, err := os.OpenFile(path(id), os.O_WRONLY, 0)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer f.Close()
+		if err := os.Remove(path(id)); err != nil {
+			t.Error(err)
+		}
+	}()
+	if l, unsure := Latest("/home/me/app"); l != s.ID || unsure {
+		t.Errorf("it is %q, unsure: %v", l, unsure)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
@@ -31,8 +32,10 @@ func Says(name string, content []byte) []string {
 
 func (f *found) lines() []string {
 	var all []string
+	known := map[string]bool{"": true}
 	for _, s := range slices.Concat(f.says, f.notes) {
-		if s = textsafe.RevealLine(s); s != "" && !slices.Contains(all, s) {
+		if s = textsafe.RevealLine(s); !known[s] {
+			known[s] = true
 			all = append(all, s)
 		}
 	}
@@ -45,6 +48,9 @@ type found struct {
 	notes    []string // what else can be said about it
 	commands []command
 	files    []string // what else can be the name of a file with more settings
+	points   []string // the files and places that a tool reads because a setting names them
+	folders  []string // the folders with a plugin, which has settings of its own
+	plugins  bool     // it is a list of such folders
 }
 
 type command struct {
@@ -101,6 +107,7 @@ func read(name string, content []byte) *found {
 		f.say("can't be read, so what it starts is not known: %v", err)
 		return f
 	}
+	f.plugins = strings.EqualFold(path.Base(name), "plugins.json") // Antigravity's
 	f.settings(v)
 	return f
 }
@@ -129,7 +136,7 @@ func (f *found) settings(v any) {
 		}
 	}
 	if len(rest) > 0 {
-		f.note("sets %s", some(rest, 8, ", "))
+		f.note("sets %s", strings.Join(rest, ", "))
 	}
 	if len(f.says)+len(f.notes) == 0 {
 		f.note("holds no settings")
@@ -166,7 +173,7 @@ func (f *found) walk(at []string, v any) {
 				f.starts(at, strings.Join(list, " "), "")
 				return
 			case allows(key):
-				f.say("allows without a question: %s", some(list, 8, ", "))
+				f.say("allows without a question: %s", strings.Join(list, ", "))
 				return
 			}
 		}
@@ -250,6 +257,12 @@ func (f *found) text(at []string, key, v string) {
 		in = at[len(at)-2]
 	}
 	switch {
+	case f.plugins && !strings.Contains(v, "://") && (strings.EqualFold(key, "path") || strings.EqualFold(key, "entries")):
+		f.say("loads the plugins in %s", v)
+		f.folders = append(f.folders, v)
+		if leadsOut(key, v) {
+			f.points = append(f.points, v)
+		}
 	case strings.EqualFold(in, "env") || strings.EqualFold(in, "environment") || strings.EqualFold(in, "set") && len(at) > 2:
 		f.runs(v, "") // NODE_OPTIONS and the like name files that are run
 		switch {
@@ -270,11 +283,23 @@ func (f *found) text(at []string, key, v string) {
 		f.say("holds a %s", key)
 	case strings.Contains(v, "://"):
 		f.say("names the address %s for %s", address(v), key)
+		if leadsOut(key, v) { // it can be the name of a file all the same
+			f.points = append(f.points, v)
+		}
 	case strings.HasSuffix(strings.ToLower(key), "mode"):
 		f.say("sets %s to %s", key, v)
+	case leadsOut(key, v):
+		f.say("names %s for %s", v, key)
+		f.files, f.points = append(f.files, v), append(f.points, v)
 	default:
 		f.files = append(f.files, v)
 	}
+}
+
+// leadsOut reports whether a setting names a file for a tool to read, or a place
+// that may lie outside of the project.
+func leadsOut(key, v string) bool {
+	return strings.HasSuffix(strings.ToLower(key), "_file") || strings.HasPrefix(v, "~") || strings.HasPrefix(v, "/") || strings.Contains(v, "../")
 }
 
 // starts reports whether a key names something that is run.
@@ -353,8 +378,7 @@ func address(s string) string {
 // run when it is used.
 func (f *found) instructions(s string) {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
-	if first, rest, _ := strings.Cut(s, "\n"); strings.TrimSpace(first) == "---" {
-		head, body, _ := strings.Cut("\n"+rest, "\n---")
+	for _, head := range heads(s) {
 		var m map[string]any
 		if err := yaml.Unmarshal([]byte(head), &m); err != nil {
 			f.say("has a first part that can't be read, so what it allows is not known: %v", err)
@@ -362,19 +386,75 @@ func (f *found) instructions(s string) {
 		for _, k := range slices.Sorted(maps.Keys(m)) {
 			f.walk([]string{k}, m[k])
 		}
-		s = body
 	}
-	for _, m := range inline.FindAllStringSubmatch(s, -1) {
-		line := strings.TrimSpace(m[1] + m[2])
+	// A command can stand in the first part too.
+	all := append(orders(s), orders(holes.ReplaceAllString(s, ""))...)
+	if len(all) > most {
+		f.say("runs more than %d commands when it is used, which are too many to show", most)
+		all = nil
+	}
+	for _, line := range all {
 		f.runs(line, "")
 		f.say("runs when it is used: %s", line)
+	}
+	for _, m := range brings.FindAllStringSubmatch(s, -1) {
+		if name := m[1]; strings.HasPrefix(name, "~") || strings.HasPrefix(name, "/") || strings.Contains(name, "..") {
+			f.note("shows the agent the file %s when it is used", name)
+		}
 	}
 	if len(f.says) == 0 {
 		f.note("is a text that tells agents what to do")
 	}
 }
 
-var inline = regexp.MustCompile("!`([^`]+)`|(?s:```!(.*?)```)")
+// orders finds the commands in such a text: between !` and `, and in a block that
+// begins with ```!. It goes by every place where one can begin, also inside of another
+// one, because Claude Code has more rules about what does not count.
+func orders(s string) (all []string) {
+	add := func(begins, ends string, after func(string) (string, bool)) {
+		for at := 0; ; at++ {
+			next := strings.Index(s[at:], begins)
+			if next < 0 {
+				return
+			}
+			at += next
+			rest, ok := after(s[at+len(begins):])
+			if !ok {
+				continue
+			}
+			if line, _, closed := strings.Cut(rest, ends); closed && strings.TrimSpace(line) != "" {
+				all = append(all, strings.TrimSpace(line))
+			}
+		}
+	}
+	add("!`", "`", func(rest string) (string, bool) { return rest, true })
+	for _, fence := range []string{"```", "~~~"} {
+		add(fence, fence, func(rest string) (string, bool) { return strings.CutPrefix(strings.TrimLeft(rest, " \t"), "!") })
+	}
+	return all
+}
+
+// heads returns the first part of a text for an agent, between two lines of ---. For
+// Claude Code it ends at the first ---, also in the middle of a line. So there can be
+// two answers.
+func heads(s string) []string {
+	first, rest, _ := strings.Cut(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	// The second one counts as a space for Claude Code.
+	if strings.TrimFunc(first, func(r rune) bool { return unicode.IsSpace(r) || r == '\ufeff' }) != "---" {
+		return nil
+	}
+	long, _, _ := strings.Cut("\n"+rest, "\n---")
+	short, _, _ := strings.Cut("\n"+rest, "---")
+	return slices.Compact([]string{long, strings.TrimSuffix(short, "\n")})
+}
+
+var (
+	// A file whose contents go to the agent together with the text.
+	brings = regexp.MustCompile(`(?:^|\s)@"?([^\s"]+)`)
+	// Claude Code first puts something in the place of these, which can be
+	// nothing. TestRealSkillsThatRunCommands knows the forms.
+	holes = regexp.MustCompile(`\$ARGUMENTS(\[\d+\])?|\$\{?CLAUDE_[A-Z_]+\}?|\$\d+`)
+)
 
 // script is a file that is run as it is, or that another one can use.
 func (f *found) script(s string) {

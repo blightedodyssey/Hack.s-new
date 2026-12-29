@@ -165,10 +165,13 @@ type (
 		Mode    Mode
 		Refused string
 	}
-	// ModelChanged says which model is in use, and why another was refused.
+	// ModelChanged says which model is in use. When it answers a SetModel, For is what
+	// was asked for, and Refused is why it was refused.
 	ModelChanged struct {
 		Model   string
 		Foreign bool // not a model of the company that makes the tool
+		Answer  bool
+		For     string
 		Refused string
 	}
 	// Lacks says that the tool did not give the agent all of Options.Tools,
@@ -305,6 +308,9 @@ type Options struct {
 	// Alone is for one that another agent gave its task: it can't write to
 	// other sessions either.
 	Alone bool
+	// Projects are the folders where the person keeps projects. A tool that is
+	// told what it may read by itself can read them.
+	Projects []string
 }
 
 // Tool is something Border-line does for an agent.

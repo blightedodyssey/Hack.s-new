@@ -13,7 +13,7 @@ The command is `borderline`.
 - **Send one message to all, hand work over, resume later.**
 - **One set of skills for all three, and one list of MCP servers**, each on only in the projects that need it. [docs/sharing.md](docs/sharing.md) says how, and what each costs.
 - **You can look away.** A notification says when an agent is done or needs you.
-- **You approve.** Claude Code, Codex and OpenCode ask before they change files or run commands, unless you turn on auto for one of them. Pi never asks and Hermes only sometimes, and their tiles say so. An answer is typed and sent with Enter, and a yes only counts when you have had all of the command or change on your screen.
+- **You approve.** Claude Code, Codex and OpenCode ask before they change files or run commands, unless you turn on auto for one of them. Antigravity is told to, but nobody has tried yet whether it does. Pi never asks and Hermes only sometimes, and their tiles say so. An answer is typed and sent with Enter, and a yes only counts when you have had all of the command or change on your screen.
 
 ## What it never does
 
@@ -25,7 +25,7 @@ The command is `borderline`.
 
 - Linux, and a terminal with 24-bit color. Omarchy's Alacritty is what it is made for.
 - `git` 2.40 or newer, for the copies.
-- The official tools you want to use: Claude Code (`claude`), Codex (`codex`), Antigravity CLI (`agy`), OpenCode (`opencode`), Pi (`pi`), Hermes (`hermes`). A missing one only shows how to install it.
+- The official tools you want to use: Claude Code (`claude`), Codex (`codex`), Antigravity CLI (`agy`, 1.6 or newer), OpenCode (`opencode`), Pi (`pi`), Hermes (`hermes`). A missing one only shows how to install it.
 - Go 1.27, to build it.
 
 ## Install
@@ -38,6 +38,8 @@ cd ~/.agentop/borderline
 go build -o ~/.local/bin/borderline ./cmd/borderline
 borderline setup
 ```
+
+On Arch and Omarchy you can build a package instead, which also brings a manual page and completions for bash, zsh and fish: run `makepkg -si` in `packaging/arch/borderline-git`, then `borderline setup`. It takes what is on GitHub now. Delete `~/.local/bin/borderline` if you have built that before, or your shell may go on starting it.
 
 `setup` first shows what is there and what is missing. Then it asks, one question after the other: to sign in to Claude Code and Codex, to add a menu entry and a shortcut to Omarchy, and to make a settings file. It shows each edit of your Omarchy files before it makes it, and keeps a backup. What is there already it skips, so you can run it again at any time. `borderline setup --undo` takes the menu entry and the shortcut out again.
 
@@ -93,12 +95,12 @@ Hold Alt and press `K` for a list of everything you can do, with the key for eac
 - "Send to all" can't reach a tool's own CLI. It copies the text for you to paste there.
 - What is said there is remembered by the tool, but the built-in view does not show it.
 - Emoji made of several parts, and joined letters as in Hindi and Thai, often don't fit there and show as `…`. The built-in view shows them.
-- Copying with a tool's own shortcut inside a tile does not reach your clipboard. Drag over the text instead.
-- Codex looks around without a question, inside a sandbox that can only read. It has to ask before it changes a file or uses the network. It has no setting that asks before every command.
+- Copying with a tool's own shortcut inside a tile does not reach your clipboard. Drag over the text instead. If the tool uses the mouse itself, it gets the drag. Then Shift+drag should work: most terminals, Alacritty too, make their own selection with it. That one goes across all tiles, and nobody has tried it here yet.
+- Codex looks around without a question, inside a sandbox that can only read. It has to ask before it changes a file or uses the network, and before it looks at anything outside of your projects, the system and programming tools. It has no setting that asks before every command.
 - The built-in view can't ask for a password. So a command that needs one, such as `sudo`, fails right away, and the agent is told why.
 - When a tile closes, everything its tool started ends too, such as a development server in the background. Only a browser stays open, and what you opened from it. If Border-line itself is killed, the tools end with it. What they started ends when you open the session again, or with `borderline clean`.
 - A few programs can't be found, so they go on until you end them yourself: those that overwrite their environment, such as Redis and nginx, and those that can't be looked into, such as `ssh-agent`.
-- In a tile, the tools don't use the background services that all their windows can share. Codex runs with `--no-daemon`, and Claude Code without its agent view.
+- In a tile, the tools don't use the background services that all their windows can share. Codex runs with `--no-daemon`, Antigravity with `--no-server`, and Claude Code without its agent view.
 
 **Keys and numbers**
 
@@ -112,6 +114,7 @@ Hold Alt and press `K` for a list of everything you can do, with the key for eac
 - [docs/settings.md](docs/settings.md): settings and keys
 - [docs/orchestrator.md](docs/orchestrator.md): the orchestrator and its threads, a prototype
 - [docs/sharing.md](docs/sharing.md): shared skills and MCP servers
+- [docs/after-tool-updates.md](docs/after-tool-updates.md): what to look at when Claude Code, Codex or Antigravity is new
 
 ```
 go test -race -count=1 ./...
@@ -127,4 +130,4 @@ This is a personal project. It is not made, checked or endorsed by Anthropic, Op
 
 ## Licence
 
-Copyright 2026 blightedodyssey. [Apache License 2.0](LICENSE): you may use, change and share it, also commercially, as long as you keep the licence and the copyright notice and say what you changed. It comes without any warranty. The licence is for Border-line itself. The names and tools of others stay theirs.
+Copyright 2026 blightedodyssey. [Apache License 2.0](LICENSE): you may use, change and share it, also commercially, as long as you keep the licence and the copyright notice and say what you changed. It comes without any warranty. The licence is for Border-line itself. The names and tools of others stay theirs. So does what others wrote in it: [their licences](THIRD-PARTY-NOTICES.txt).

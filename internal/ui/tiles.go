@@ -40,12 +40,18 @@ func (a *App) maxTiles() int {
 // newPane makes a tile for a tool. number is the one that it had before, or 0 for
 // one that nobody had.
 func (a *App) newPane(ag agents.Agent, number int) *pane {
-	tool := a.cfg.Tools[ag.Key]
+	tool, ag := a.cfg.Tools[ag.Key], a.set(ag)
+	if ag.Start == nil {
+		tool.Mode = "" // which is only about Told
+	}
 	taken := func(n int) bool {
 		return slices.ContainsFunc(a.everyone(), func(p *pane) bool { return p.role == member && p.Key == ag.Key && p.number == n })
 	}
 	if number == 0 {
 		number = a.closed[ag.Key] + 1
+		for taken(number) || slices.Contains(a.left[ag.Key], number) { // or alone would take that conversation for its own
+			number++
+		}
 	}
 	for taken(number) {
 		number++
@@ -59,6 +65,14 @@ func (a *App) newPane(ag agents.Agent, number int) *pane {
 	}
 	a.dress(p)
 	return p
+}
+
+// set is the agent as the person's settings want it.
+func (a *App) set(ag agents.Agent) agents.Agent {
+	if a.cfg.Tools[ag.Key].Mode == "own" {
+		return ag.Own()
+	}
+	return ag
 }
 
 // dress gives a tile the colors of the window's theme.
@@ -190,7 +204,7 @@ func (a *App) pickTool() tea.Cmd {
 	var not []choice
 	for _, ag := range agents.Every() {
 		ag, _ = a.knows(ag.Key)
-		c := choice{label: ag.Name, about: asksWhat(ag), value: ag.Key}
+		c := choice{label: ag.Name, about: asksWhat(a.set(ag)), value: ag.Key}
 		if _, err := exec.LookPath(config.Expand(a.cfg.Tools[ag.Key].Command)); err != nil {
 			not = append(not, choice{label: ag.Name + ", not installed", about: ag.Missing})
 			continue
@@ -261,7 +275,7 @@ func (a *App) pickPlace(ag agents.Agent, away, now *pane) tea.Cmd {
 	if s := now.unfinished(); s != "" {
 		about = s + " That stops. " + about
 	}
-	if away == nil && a.direct(now) {
+	if a.direct(now) && !p.hadCopy() && !p.direct && !p.belongsHere() {
 		about += " " + p.Name + " then works directly in your folder. " + a.mixesUp(ag.Key)
 	}
 	d.items = []choice{own, {label: "In this tile, instead of " + now.Name, about: about, value: "here"}}
@@ -291,7 +305,7 @@ func (a *App) direct(instead *pane) bool {
 func (a *App) mixesUp(key string) string {
 	var who []string
 	for _, p := range a.everyone() {
-		if p.Key == key && p.cli && p.used && p.id == "" && p.tree == nil && p.Last == nil && p.NewID == nil {
+		if p.Key == key && p.cli && p.used && p.id == "" && p.tree == nil && a.alone(p) && p.Last == nil && p.NewID == nil {
 			who = append(who, p.Name)
 		}
 	}
@@ -329,12 +343,13 @@ func (a *App) show(p, instead *pane) tea.Cmd {
 		p.tree, p.old = p.old, nil
 	}
 	var start tea.Cmd
-	if p.tree != nil || !direct {
+	if p.tree != nil || p.lost || !direct {
 		p.state = waiting
 		start = a.planCopies(p)
 	} else {
 		p.gen++
 		gen := p.gen
+		p.direct = true
 		p.loading()
 		start = func() tea.Msg { return restartMsg{p: p, gen: gen} }
 		cmds = append(cmds, a.lookForOthers(p))
@@ -361,17 +376,18 @@ func (a *App) sameNext() tea.Cmd {
 }
 
 // putAside stops a tile's tool and takes the tile out of the window. The
-// keyboard goes to now, as in remove.
+// keyboard goes to now, as in remove. Messages that wait stay with the tile: in
+// the prompt, the next Enter would send them to another agent.
 func (a *App) putAside(p, now *pane) tea.Cmd {
-	a.unqueue(p)
-	if p.gift != nil {
-		p.say(noLonger(p.gift.name + "'s"))
-		p.gift = nil
-	}
 	stop := a.stop(p)
 	p.state, p.why, p.bell, p.report = ended, "", false, term.Status{}
 	a.remove(p, now)
 	a.aside = append(a.aside, p)
+	a.unqueue(p)
+	if p.gift != nil {
+		p.say(noLonger(p.gift))
+		p.gift = nil
+	}
 	return stop
 }
 
@@ -479,6 +495,7 @@ type closedMsg struct {
 // remove.
 func (a *App) closeFor(p *pane, loss worktree.Loss, quiet bool, now *pane) tea.Cmd {
 	if !p.saved().Empty() {
+		a.leaves(p)
 		if a.closed == nil {
 			a.closed = map[string]int{}
 		}
@@ -553,14 +570,28 @@ func (p *pane) talks() bool {
 	return t.Used || t.ID != "" || p.sess != nil || p.coming != nil
 }
 
-// alone reports whether no other tile has a conversation of the same tool in the
-// same folder. Otherwise the newest one there can be that of the other. Two tiles
-// only share a folder when it is the person's own.
+// alone reports whether no other tile has, or ever had, a conversation of the same
+// tool in the same folder. Otherwise the newest one there can be that of the other.
+// Two tiles only share a folder when it is the person's own.
 func (a *App) alone(p *pane) bool {
 	return p.tree != nil || !slices.ContainsFunc(a.everyone(), func(x *pane) bool {
 		return x != p && x.Key == p.Key && x.tree == nil && x.talks()
-	})
+	}) && !slices.ContainsFunc(a.left[p.Key], func(n int) bool { return n != p.number })
 }
+
+// leaves notes that a tile gives up the conversation that it has. It stays in the
+// folder, where another tile must not take it for its own.
+func (a *App) leaves(p *pane) {
+	if p.tree != nil || !p.talks() || slices.Contains(a.left[p.Key], p.number) {
+		return
+	}
+	if a.left == nil {
+		a.left = map[string][]int{}
+	}
+	a.left[p.Key] = append(slices.Clone(a.left[p.Key]), p.number)
+}
+
+const whichOne = "Nobody can tell which conversation in this folder was the one of this tile, so this is a new one. The earlier ones stay in the tool's own history."
 
 // talkMsg says which conversation was the last one in a tile's folder.
 type talkMsg struct {
@@ -570,8 +601,8 @@ type talkMsg struct {
 	err error
 }
 
-// patience is how long a tool gets to say which conversations it has.
-const patience = 20 * time.Second
+// lastTalk is how long a tool gets to say which conversations it has.
+const lastTalk = 20 * time.Second
 
 // ask asks a tool for the last conversation in the folder of a tile. The window
 // does not wait for the answer when it closes, and nor does stop.
@@ -582,7 +613,7 @@ func (a *App) ask(p *pane, answer func(id string, err error) tea.Msg) tea.Cmd {
 	p.hush = hush
 	return func() tea.Msg {
 		defer hush()
-		ctx, cancel := context.WithTimeout(life, patience)
+		ctx, cancel := context.WithTimeout(life, lastTalk)
 		defer cancel()
 		if real, err := filepath.EvalSymlinks(dir); err == nil {
 			dir = real // the tool goes by that
@@ -617,7 +648,9 @@ func (a *App) onTalk(m talkMsg) tea.Cmd {
 		return nil
 	}
 	switch {
-	case m.err != nil && p.id != "": // the one that it had the last time
+	case !a.alone(p) && p.id == "": // another tile's tool got a message meanwhile
+		a.newTalk(p, whichOne)
+	case !a.alone(p), m.err != nil && p.id != "": // the one that it had the last time
 	case m.err != nil:
 		a.newTalk(p, p.Name+" could not say which conversation was the last one here ("+textsafe.Line(m.err.Error())+"), so this is a new one. The earlier one stays in its own history.")
 	case m.id == "":
@@ -643,7 +676,7 @@ func (a *App) learn(p *pane) (cmds []tea.Cmd) {
 		return nil
 	}
 	for _, x := range a.everyone() {
-		if x != p && x.Key == p.Key && x.cli && x.used && x.tree == nil && x.Last != nil && a.alone(x) {
+		if x != p && x.Key == p.Key && x.cli && x.used && x.tree == nil && x.Last != nil && a.alone(x) && a.nothingNew(x) {
 			gen := x.gen
 			cmds = append(cmds, a.ask(x, func(id string, _ error) tea.Msg { return learnedMsg{x, gen, id} }))
 		}
@@ -652,7 +685,7 @@ func (a *App) learn(p *pane) (cmds []tea.Cmd) {
 }
 
 func (a *App) onLearned(m learnedMsg) {
-	if m.id != "" && m.gen == m.p.gen {
+	if m.id != "" && m.gen == m.p.gen && a.alone(m.p) {
 		m.p.id = m.id
 		a.save()
 	}
@@ -667,6 +700,7 @@ func (a *App) withoutKeys(p *pane, removed []string) string {
 
 // newTalk has the tool's own screen begin a new conversation.
 func (a *App) newTalk(p *pane, why string) {
-	p.id, p.used = "", false
+	a.leaves(p)
+	p.id, p.used, p.latest = "", false, false
 	a.inform(p, why, false)
 }

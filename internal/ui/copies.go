@@ -76,6 +76,7 @@ const notMade = "The copy could not be made"
 func (a *App) planCopies(panes ...*pane) tea.Cmd {
 	dir, id := a.dir, a.sess.ID
 	have, stays := map[*pane]worktree.Tree{}, map[*pane]bool{}
+	had := slices.ContainsFunc(a.everyone(), (*pane).hadCopy)
 	for _, p := range panes {
 		if p.tree != nil {
 			have[p] = *p.tree
@@ -86,7 +87,7 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 		a.copying.Lock()
 		defer a.copying.Unlock()
 		m := planMsg{
-			panes: panes, there: map[*pane]place{}, had: len(have) > 0, stays: stays,
+			panes: panes, there: map[*pane]place{}, had: had, stays: stays,
 			again: map[*pane]worktree.Tree{}, new: map[*pane]worktree.Tree{}, about: map[*pane]string{},
 		}
 		var todo []*pane
@@ -270,8 +271,10 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 			a.hold(p, "Its conversation is in your folder itself. Another agent already works there, and both would change the same files.", again)
 		case m.about[p] != "":
 			a.hold(p, m.about[p]+direct, again)
-		case m.had:
+		case m.had && p.hadCopy():
 			a.hold(p, why+" It had a copy before."+direct, again)
+		case m.had:
+			a.hold(p, why+" Other agents here have copies."+direct, again)
 		case plain && !taken && again:
 			a.hold(p, why+direct, true)
 		case plain && !taken:
@@ -298,6 +301,9 @@ func (p *pane) belongsHere() bool {
 	return p.role == member && t.Tree == nil && (t.Used || t.ID != "") && !p.lost
 }
 
+// hadCopy reports whether an agent has a copy, or had one that is not used now.
+func (p *pane) hadCopy() bool { return p.tree != nil || p.old != nil || p.lost }
+
 // hold keeps an agent from starting in the person's folder. What waited for it
 // was meant for an agent with a copy, so it goes back to the person.
 func (a *App) hold(p *pane, why string, ask bool) {
@@ -315,6 +321,7 @@ func (a *App) hold(p *pane, why string, ask bool) {
 			if c.value == "" || p.state != held {
 				return nil
 			}
+			p.direct = true
 			return a.startHere(p)
 		},
 		from: a.clock().Add(answer.Pause), // nobody asked for this box, so they may be typing
@@ -333,7 +340,7 @@ func (a *App) where() string {
 		open = open && p.state != idle && p.state != waiting
 		if p.tree != nil {
 			copies++
-		} else if p.state != held {
+		} else if p.state != held && p.state != missing {
 			direct = append(direct, p.Name)
 		}
 	}
@@ -406,7 +413,7 @@ func (a *App) onLoss(m lossMsg) {
 	gone.Files = m.missing
 	if gone.Any() {
 		body = append(body, "", "This would be deleted for good: "+textsafe.Line(gone.Error())+".")
-		body = append(body, a.howToKeep(gone, p.tree.Path)...)
+		body = append(body, a.howToKeep(gone, m.tree.Path)...)
 		yes = "Delete that and make a fresh copy"
 	}
 	a.found(m.d, dialog{

@@ -76,7 +76,7 @@ func TestCopiesAreSaid(t *testing.T) {
 	s.say("hello")
 	s.wait("You said: hello")
 	end := time.Now().Add(soon)
-	for strings.Count(s.Text(), "1 file not in your folder yet") != 2 {
+	for x := s.Text(); !strings.Contains(x, "1 file not in your folder yet") || !strings.Contains(x, "is told to ask first · 1 file to keep"); x = s.Text() {
 		if time.Now().After(end) {
 			t.Fatalf("the file of the CLI tile is not counted:\n%s", s.Text())
 		}
@@ -364,7 +364,12 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 		s := w.open(260, 50) // the long path is there twice, and what follows is to stay in one row
 		s.wait("The copy could not be made: ", "Enter tries again and asks first")
 		s.leader("z")
-		s.wait("It would work directly in your folder.")
+		// The reason before it names a path of any length, so it can go over two
+		// rows.
+		until(t, "the word on the folder", func() bool {
+			text := strings.ReplaceAll(s.Text(), "│", " ")
+			return strings.Contains(strings.Join(strings.Fields(text), " "), "It would work directly in your folder.")
+		})
 		s.never("had a copy before")
 		time.Sleep(300 * time.Millisecond)
 		if got := w.sent("codex.args") + w.sent("agy.args") + strings.ReplaceAll(w.sent("claude.args"), "auth status\n", ""); got != "" {
@@ -695,7 +700,7 @@ func TestCrashInTheFirstTurn(t *testing.T) {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 	}
 	s = w.run(200, 50, "resume")
-	s.wait("› slow", "args: --continue")
+	s.wait("› slow", " --no-server --continue")
 	until(t, "Claude Code to start with its conversation", func() bool { return strings.Contains(w.sent("claude.args"), "--resume ") })
 	s.quit()
 }

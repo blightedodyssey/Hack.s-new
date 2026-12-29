@@ -36,19 +36,22 @@ type Entry struct {
 
 // Tile is what is remembered about one tile.
 type Tile struct {
-	Provider string         `json:"provider"`
-	Number   int            `json:"number,omitempty"` // among the tiles with the same tool, from 2 on
-	Aside    bool           `json:"aside,omitempty"`  // the person has put it aside
-	View     string         `json:"view"`
-	ID       string         `json:"id,omitempty"` // the tool's own conversation id
-	Model    string         `json:"model,omitempty"`
-	Used     bool           `json:"used,omitempty"` // the CLI view ran here
-	Tree     *worktree.Tree `json:"tree,omitempty"`
-	Log      []Entry        `json:"log,omitempty"`
-	Waiting  []string       `json:"waiting,omitempty"` // messages that were not sent yet
-	Role     string         `json:"role,omitempty"`    // orchestrator, thread, or empty for an agent with a tile of its own
-	Thread   *Thread        `json:"thread,omitempty"`
-	News     []string       `json:"news,omitempty"` // what Border-line tells the agent with the next message
+	Provider string `json:"provider"`
+	Number   int    `json:"number,omitempty"` // among the tiles with the same tool, from 2 on
+	Aside    bool   `json:"aside,omitempty"`  // the person has put it aside
+	View     string `json:"view"`
+	ID       string `json:"id,omitempty"` // the tool's own conversation id
+	Model    string `json:"model,omitempty"`
+	Used     bool   `json:"used,omitempty"` // the CLI view ran here
+	// Direct says that the person wants it to work in their folder itself.
+	Direct  bool           `json:"direct,omitempty"`
+	Tree    *worktree.Tree `json:"tree,omitempty"`
+	Log     []Entry        `json:"log,omitempty"`
+	Waiting []string       `json:"waiting,omitempty"` // messages that were not sent yet
+	// Role is orchestrator, thread, or empty for an agent with a tile of its own.
+	Role   string   `json:"role,omitempty"`
+	Thread *Thread  `json:"thread,omitempty"`
+	News   []string `json:"news,omitempty"` // what Border-line tells the agent with the next message
 
 	// Dropped says what Load has left out and why, for the person.
 	Dropped []string `json:"-"`
@@ -104,6 +107,10 @@ type Session struct {
 	// Closed has the highest number of a tile that was closed for good, for each
 	// tool. A new one with that number would find the old conversation.
 	Closed map[string]int `json:"closed,omitempty"`
+	// Left has the numbers of the tiles that had a conversation in the folder
+	// itself and don't have it any more, for each tool. Many tools only find the
+	// newest one of a folder, and that can be one of these.
+	Left map[string][]int `json:"left,omitempty"`
 }
 
 // maxNumber is more tiles with the same tool than anybody opens in a session.
@@ -218,10 +225,21 @@ func Load(id string) (*Session, error) {
 		return nil, errors.New("the file is damaged: it names no folder")
 	}
 	s.ID = id
+	s.older(v.Version)
 	maps.DeleteFunc(s.Closed, func(_ string, n int) bool { return n < 1 || n > maxNumber })
+	for key, list := range s.Left {
+		if list = slices.DeleteFunc(list, func(n int) bool { return n < 1 || n > maxNumber }); len(list) == 0 {
+			delete(s.Left, key)
+		} else {
+			s.Left[key] = list
+		}
+	}
 	talks, copies := map[string]bool{}, map[string]bool{}
 	for i := range s.Tiles {
 		t := &s.Tiles[i]
+		if t.Tree != nil {
+			t.Direct = false
+		}
 		if t.Number < 2 || t.Number > maxNumber {
 			t.Number = 0
 		}
@@ -254,6 +272,14 @@ func Load(id string) (*Session, error) {
 		}
 	}
 	return &s, nil
+}
+
+// older adds what an earlier version did not write down: an agent that was alone
+// in the window had no copy.
+func (s *Session) older(version int) {
+	if version < 3 && len(s.Tiles) == 1 {
+		s.Tiles[0].Direct = s.Tiles[0].Tree == nil
+	}
 }
 
 // Bad is a session file that can't be read. Its copies can still hold work.

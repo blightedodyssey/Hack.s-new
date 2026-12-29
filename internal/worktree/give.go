@@ -3,6 +3,7 @@ package worktree
 import (
 	"cmp"
 	"slices"
+	"strings"
 )
 
 // Work is what an agent has done since its copy was made, to hand it to another
@@ -41,7 +42,7 @@ func (t Tree) Work() (Work, error) {
 	}
 	noting.Lock()
 	defer noting.Unlock()
-	id, err := t.has(project, c.To)
+	id, err := t.has(project, moment{files: c.To})
 	if err != nil {
 		return Work{Change: c}, err
 	}
@@ -56,8 +57,7 @@ func (t Tree) Work() (Work, error) {
 // and also what the other one has taken out of the work of this one. It fits or
 // not, as with Put.
 //
-// allow gets the change as it really goes in, which can be more or less than Work
-// has shown, and with an error of its nothing is written.
+// allow is as with Keep. What it gets can be more or less than Work has shown.
 //
 // It is noted last. If the computer stops before that, the files are there and
 // count as this agent's own work.
@@ -71,68 +71,93 @@ func (t Tree) Give(w Work, allow func(Change) error) error {
 	if t, err = t.counts(r); err != nil {
 		return err
 	}
-	had, err := t.had(r)
+	f, err := t.fits(r, w)
+	if err == nil {
+		err = f.ask(allow)
+	}
 	if err != nil {
 		return err
 	}
-	common, err := r.lastShared(w.From, w.had, had)
+	done, err := f.write()
 	if err != nil {
 		return err
 	}
-	c := w.Change
-	if c.From, err = r.commit(common, "What two copies have in common"); err != nil {
-		return err
-	}
-	if err := c.list(r); err != nil {
-		return err
-	}
-	if c, err = c.without(r, w.stay); err != nil {
-		return err
-	}
-	if err := allow(c); err != nil {
-		return err
-	}
-	if c.like, err = t.like(r, c.From); err != nil {
-		return err
-	}
-	done, err := deliver(t.Path, c)
-	if err != nil {
-		return err
-	}
-	if err := t.took(r, w, c, done.then); err != nil {
+	if err := t.took(r, w, f.change, done); err != nil {
 		return Halfway{err}
 	}
 	return nil
 }
 
+// Gets returns what Give would do in this copy now, as Into does.
+func (t Tree) Gets(w Work) (Change, error) {
+	r, err := open(t.Root)
+	if err != nil {
+		return Change{}, err
+	}
+	noting.Lock()
+	defer noting.Unlock()
+	if t, err = t.counts(r); err != nil {
+		return Change{}, err
+	}
+	f, err := t.fits(r, w)
+	return f.goesOr(w.Change, err)
+}
+
+func (t Tree) fits(r repo, w Work) (f fitted, err error) {
+	had, err := t.had(r)
+	if err != nil {
+		return f, err
+	}
+	common, err := r.lastShared(w.From, w.had, had)
+	if err != nil {
+		return f, err
+	}
+	c := w.Change
+	if c.From, err = r.commit(common, "What two copies have in common"); err != nil {
+		return f, err
+	}
+	if err := c.list(r); err != nil {
+		return f, err
+	}
+	if c, err = c.without(r, w.stay); err != nil {
+		return f, err
+	}
+	if c.like, err = t.like(r, c.From); err != nil {
+		return f, err
+	}
+	return fit(t.Path, c)
+}
+
 // took notes what the copy has after a change of another agent came in. The
 // project can have some of it already.
-func (t Tree) took(r repo, w Work, c Change, files string) error {
+func (t Tree) took(r repo, w Work, c Change, done written) error {
 	project, err := r.snapshot(t.Base)
 	if err != nil {
 		return err
 	}
 	// This agent may have changed a file that the other one has made. Then it had
-	// both: that file as it came, and with its own lines.
-	came := ""
+	// both: that file as it came, and then with what it did there itself.
+	var came strings.Builder
+	went := setOf(c.paths())
 	for _, d := range w.deltas {
-		if d.old == absent && slices.Contains(c.paths(), d.path) {
-			came += d.after()
+		if d.old == absent && went[d.path] {
+			came.WriteString(d.after())
 		}
 	}
-	now := []moment{{files: files}}
-	if came != "" {
-		as, err := r.edited(files, came)
+	since := w.had[len(w.had)-1].at
+	now := []moment{{files: done.was}, {files: done.then, given: since}}
+	if came.Len() > 0 {
+		as, err := r.edited(done.then, came.String())
 		if err != nil {
 			return err
 		}
-		now = append([]moment{{files: as}}, now...)
+		now = []moment{{files: done.was}, {files: as, given: since}, {files: done.then}}
 	}
 	base, err := r.onTo(t.Base, now, project.tree, "")
 	if err != nil {
 		return err
 	}
-	id, err := t.has(r, filesOf(now)...)
+	id, err := t.has(r, now...)
 	if err != nil {
 		return err
 	}

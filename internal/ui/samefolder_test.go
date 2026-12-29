@@ -14,6 +14,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/answer"
+	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
 )
 
@@ -76,6 +77,18 @@ func (b live) pick(label string) {
 	b.later(answer.Pause)
 	b.dialog.sel = i
 	b.keys("enter")
+}
+
+// noBox closes the box that says what the tools' own screens cover.
+func (b live) noBox() {
+	b.Helper()
+	b.do(tickMsg{})
+	b.shows("Before you go on")
+	b.later(answer.Pause)
+	b.keys("esc")
+	if b.dialog != nil {
+		b.Fatal(b.screen())
+	}
 }
 
 func (b live) openTool(tool, place string) {
@@ -197,7 +210,7 @@ func TestAsideKeepsItsConversation(t *testing.T) {
 	if first.id != "ses_1" || second.id != "" {
 		t.Errorf("they are in %q and %q", first.id, second.id)
 	}
-	b.shows("which one was whose. So this is a new one.") // it came last, when the first one was there
+	b.shows("Nobody can tell which conversation in this folder was the one of this tile") // it came last, when the first one was there
 }
 
 // Antigravity can't say which conversations it has. So the box says before what
@@ -249,6 +262,213 @@ func TestTwoInOneFolderOpenAgain(t *testing.T) {
 	c = b.reopened(s)
 	if got := c.started(3, starts); got[2] != "" {
 		t.Errorf("started with %q", got)
+	}
+}
+
+// Who has written last there does not matter, nor how the others end: no tile opens
+// a conversation that can be the one of another.
+func TestNeverTheConversationOfAnother(t *testing.T) {
+	for _, tool := range []struct{ key, command string }{{"opencode", "opencode"}, {"antigravity", "agy"}} {
+		b := window(t, 200, 50, 1)
+		b.cfg.Worktrees = false
+		starts, talks := b.lister(tool.command)
+		b.said(talks, "ses_2", "ses_1")
+
+		// Both were written in at the same time.
+		s := session.New(b.dir)
+		s.Tiles = []session.Tile{{Provider: tool.key, View: "cli", Used: true}, {Provider: tool.key, Number: 2, View: "cli", Used: true}}
+		c := b.reopened(s)
+		if got := c.started(2, starts); got[0] != "" || got[1] != "" {
+			t.Errorf("%s: opened again with %q", tool.key, got)
+		}
+		c.noBox()
+		c.setFocus(true, 1)
+		c.keys("enter", "ctrl+]", "1", "enter", "ctrl+]", "r", "ctrl+]", "2", "ctrl+]", "r")
+		if got := c.started(4, starts); got[2] != "" || got[3] != "" {
+			t.Errorf("%s: started again with %q", tool.key, got[2:])
+		}
+
+		// One of them is closed for good, and the window too.
+		c.keys("enter", "ctrl+]", "1", "enter", "ctrl+]", "2", "ctrl+]", "w")
+		c.pick("Close it for good")
+		c.keys("ctrl+]", "r")
+		c = b.reopened(c.snapshot())
+		if got := c.started(6, starts); len(c.panes) != 1 || got[4] != "" || got[5] != "" {
+			t.Errorf("%s: started beside a closed one with %q", tool.key, got[4:])
+		}
+	}
+
+	// It goes on with the one that it is known to have.
+	b := window(t, 200, 50, 1)
+	b.cfg.Worktrees = false
+	starts, talks := b.lister("opencode")
+	b.said(talks, "ses_1", "ses_2")
+	s := session.New(b.dir)
+	s.Tiles = []session.Tile{{Provider: "opencode", View: "cli", Used: true, ID: "ses_1"}, {Provider: "opencode", Number: 2, View: "cli", Used: true, ID: "ses_2"}}
+	c := b.reopened(s)
+	c.started(2, starts)
+	c.setFocus(true, 1)
+	c.keys("ctrl+]", "w")
+	c.pick("Close it for good")
+	c.keys("ctrl+]", "r")
+	c = b.reopened(c.snapshot())
+	if got := c.started(4, starts)[2:]; !slices.Equal(got, []string{"--session ses_1", "--session ses_1"}) || c.pane().id != "ses_1" {
+		t.Errorf("started with %q, in %q", got, c.pane().id)
+	}
+}
+
+// One that the person gave up in a tile that goes on is not for another one either.
+func TestAConversationThatWasGivenUp(t *testing.T) {
+	b := live{window(t, 200, 50, 1)}
+	b.env = nil
+	b.cfg.Worktrees = false
+	starts, talks := b.lister("opencode")
+	b.openTool("OpenCode", "In this tile, instead of Claude Code")
+	b.started(1, starts)
+	b.keys("enter")
+	b.said(talks, "ses_1")
+	b.keys("ctrl+]", "n")
+	b.started(2, starts)
+	b.openTool("OpenCode", "In a new tile")
+	b.started(3, starts)
+	b.keys("enter", "ctrl+]", "r") // Enter, but the tool began no conversation
+	if got := b.started(4, starts); !slices.Equal(got, []string{"", "", "", ""}) {
+		t.Errorf("started with %q", got)
+	}
+}
+
+// The same when the tile is then closed for good, before anything was said in the
+// new one. The next tile must not take its place.
+func TestAGivenUpConversationOfAClosedTile(t *testing.T) {
+	b := live{window(t, 200, 50, 2)}
+	b.env = nil
+	b.cfg.Worktrees = false
+	starts, talks := b.lister("opencode")
+	b.openTool("OpenCode", "In this tile, instead of Claude Code")
+	b.started(1, starts)
+	b.keys("enter")
+	b.said(talks, "ses_closed")
+	b.keys("ctrl+]", "n")
+	b.started(2, starts)
+	b.keys("ctrl+]", "w")
+	if b.dialog != nil {
+		b.pick("Close it for good")
+	}
+	b.openTool("OpenCode", "In a new tile")
+	b.started(3, starts)
+	b.keys("enter", "ctrl+]", "r") // Enter, but the tool began no conversation
+	if got := b.started(4, starts); !slices.Equal(got, []string{"", "", "", ""}) {
+		t.Errorf("started with %q", got)
+	}
+}
+
+// While a tool is asked which conversation was the last one, another tile can
+// begin one.
+func TestAnAnswerThatCanBeAboutAnother(t *testing.T) {
+	for _, had := range []string{"", "ses_1"} {
+		b := live{window(t, 200, 50, 1)}
+		b.env = nil
+		b.cfg.Worktrees = false
+		starts, _ := b.lister("opencode")
+		b.openTool("OpenCode", "In this tile, instead of Claude Code")
+		b.openTool("OpenCode", "In a new tile")
+		b.started(2, starts)
+		p, other := b.panes[0], b.panes[1]
+		b.App.stop(p)
+		p.used, p.id, other.used = true, had, true
+		b.do(learnedMsg{p, p.gen, "ses_2"})
+		if p.id != had {
+			t.Errorf("%q became %q", had, p.id)
+		}
+		b.do(talkMsg{p: p, gen: p.gen, id: "ses_2"})
+		if got := b.started(3, starts); strings.Contains(got[2], "ses_2") || had != "" && got[2] != "--session "+had {
+			t.Errorf("%q: started with %q", had, got[2])
+		}
+	}
+}
+
+// The same in the built-in view, for one that was held in the tool's own CLI.
+func TestNeverTheConversationOfAnotherBuiltIn(t *testing.T) {
+	b := window(t, 200, 50, 2).installed()
+	b.cfg.Worktrees = false
+	latest := map[bool]int{}
+	b.opt.Agents[1].Start = func(o provider.Options) (provider.Session, error) {
+		latest[o.Latest]++
+		return &puppet{}, nil
+	}
+	open := func(tiles ...session.Tile) *bench {
+		s := session.New(b.dir)
+		s.Tiles = tiles
+		a, err := New(Options{Dir: b.dir, Agents: b.opt.Agents[1:], Config: b.cfg, Theme: b.theme, Session: s})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &bench{T: t, App: a, time: b.time}
+		a.clock, a.after = func() time.Time { return c.time }, b.after
+		c.do(tea.WindowSizeMsg{Width: 200, Height: 50})
+		c.run(a.begin())
+		return c
+	}
+	one, two := session.Tile{Provider: "codex", View: "built-in", Used: true}, session.Tile{Provider: "codex", Number: 2, View: "built-in", Used: true}
+	open(one)
+	if latest[true] != 1 {
+		t.Errorf("alone: %v", latest)
+	}
+	c := open(one, two)
+	if latest[true] != 1 || latest[false] != 2 {
+		t.Errorf("two: %v", latest)
+	}
+	for _, p := range c.panes {
+		if len(p.log) == 0 || p.log[0].Text != whichOne {
+			t.Errorf("%s says nothing", p.Name)
+		}
+	}
+}
+
+// A tool is not even asked for its conversations while its settings wait for a
+// yes: it can run what they name.
+func TestNoToolIsAskedBeforeTheYes(t *testing.T) {
+	b := live{window(t, 200, 50, 1)}
+	b.env = nil
+	starts, talks := b.lister("opencode")
+	asked := filepath.Join(b.dir, "asked")
+	bin := filepath.Join(os.Getenv("PATH"), "opencode")
+	script, err := os.ReadFile(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte(strings.Replace(string(script), "session list\" ]; then\n", "session list\" ]; then\n echo x >> "+asked+"\n", 1)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b.openTool("OpenCode", "In this tile, instead of Claude Code")
+	first := b.pane()
+	b.started(1, starts)
+	b.keys("enter")
+	b.said(talks, "ses_1")
+	b.put(b.dir, "opencode.json", `{"plugin":["x"]}`)
+	b.openTool("OpenCode", "In this tile, instead of OpenCode")
+	b.shows("The settings of the tools have changed")
+	if b.has("asked") || first.id != "" {
+		t.Errorf("it ran before the yes, and named %q", first.id)
+	}
+	b.readAll()
+	b.pick("Yes, use them")
+	b.started(2, starts)
+	if !b.has("asked") || first.id != "ses_1" {
+		t.Errorf("it was not asked after the yes: %q", first.id)
+	}
+
+	// No to all programs of the project.
+	b.trust.Limited = true
+	if err := os.Remove(asked); err != nil {
+		t.Fatal(err)
+	}
+	b.keys("enter")
+	b.left = nil
+	b.aside = nil
+	b.openTool("OpenCode", "In this tile, instead of OpenCode 2")
+	if b.has("asked") {
+		t.Error("it ran after a no")
 	}
 }
 
