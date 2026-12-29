@@ -146,7 +146,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 | Memory, processor time, how long a key takes, and what is left behind after long and busy runs. It only tells the numbers | `tools/soak` |
 | That `THIRD-PARTY-NOTICES.txt` holds the licence of every module in the program, and none that nobody has looked at | `tools/notices`, which also writes it |
 | That the handbook explains every message, and none that is gone | `tools/messages` |
-| Options and settings against the real tools, and what they ask and change, with a model inside the test | `BORDERLINE_REAL_TOOLS`, see the README |
+| Options and settings against the real tools, and what they ask and change, with a model inside the test | `BORDERLINE_REAL_TOOLS`, see [For developers](README.md#for-developers) |
 
 A few rare messages of Codex are handled but have no test: a changed model or account, a plain warning, a web search, a picture it looks at, and tools that another client provides.
 
