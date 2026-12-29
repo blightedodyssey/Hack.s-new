@@ -233,8 +233,10 @@ func (t Tree) Create() (Tree, error) {
 		return Tree{}, fmt.Errorf("there is already something at %s", t.Path)
 	}
 	// Making this copy may have been cut off before.
-	if err := t.Remove(Loss{}); err != nil {
-		return Tree{}, fmt.Errorf("an earlier copy at %s is in the way: %w", t.Path, err)
+	if !t.fresh(r) {
+		if err := t.Remove(Loss{}); err != nil {
+			return Tree{}, fmt.Errorf("an earlier copy at %s is in the way: %w", t.Path, err)
+		}
 	}
 	err = os.MkdirAll(t.top(), 0o700)
 	if err == nil {
@@ -264,6 +266,27 @@ func (t Tree) Create() (Tree, error) {
 		return Tree{}, err
 	}
 	return t, nil
+}
+
+// A new copy has nothing to remove. If Git knows the folder or the
+// branch, or a keep was interrupted, let Remove check what is at stake.
+func (t Tree) fresh(r repo) bool {
+	if !t.made() || t.Base == "" {
+		return false
+	}
+	for _, path := range []string{t.Path, t.aside()} {
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			return false
+		}
+	}
+	if _, err := r.copyAt(t.Path); err != ErrUnknown {
+		return false
+	}
+	// Check where the branch is in use, as forget does. Even a blank
+	// line means that a ref exists and needs the full check.
+	defer r.list()()
+	out, err := r.ask("for-each-ref", "--count=1", "--format=%(worktreepath)", "refs/heads/"+t.Branch, t.ref(), t.hadRef(), beforeKeep)
+	return err == nil && out == ""
 }
 
 // add has git add a copy at dir to its list, for start, a commit or a branch.

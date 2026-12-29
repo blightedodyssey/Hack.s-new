@@ -1020,3 +1020,28 @@ func TestStrayOfASubmodule(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+// A new copy has no old refs to delete. One update records its starting
+// point and history together.
+func TestOneUpdateForANewCopy(t *testing.T) {
+	root := project(t)
+	trace := filepath.Join(t.TempDir(), "trace")
+	t.Setenv("GIT_TRACE", trace)
+	tr := create(t, root, "a")
+	t.Setenv("GIT_TRACE", "0")
+	log, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := strings.Count(string(log), "trace: built-in: git ")
+	n := strings.Count(string(log), "trace: built-in: git update-ref ")
+	t.Logf("%d git commands, %d ref updates", calls, n)
+	if n != 1 {
+		t.Errorf("got %d updates for a copy with no earlier work, want 1", n)
+	}
+	for _, ref := range []string{tr.ref(), tr.hadRef()} {
+		if run(t, root, "rev-parse", "--verify", ref) == "" {
+			t.Errorf("missing %s", ref)
+		}
+	}
+}
