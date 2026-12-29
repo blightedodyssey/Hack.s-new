@@ -88,6 +88,24 @@ func (b *bench) kept(i int, name string) {
 	}
 }
 
+// The line at the bottom ends with the key that takes a keep back. A long path
+// must not push that out of a narrow window.
+func TestTheKeyIsNotCutOff(t *testing.T) {
+	for w, want := range map[int]string{
+		84:  "Put 1 file into your folder, not committed. Ctrl+] x takes that back out.",
+		200: "Put 1 file into ~/.agentop/first-try, not committed. Ctrl+] x takes that back out.",
+	} {
+		b := window(t, w, 60, 3)
+		root := filepath.Join(os.Getenv("HOME"), ".agentop", "first-try")
+		p := b.panes[1]
+		b.run(b.moved(p, b.App.kept(keptMsg{p: p, kept: worktree.Kept{Tree: worktree.Tree{Root: root}, Files: 1}}), root))
+		b.shows("~/.agentop/first-try") // in the tile
+		if row := b.last.Plain(b.lay.hint); strings.TrimSpace(row) != want {
+			t.Errorf("%d columns: %q", w, row)
+		}
+	}
+}
+
 // news lists what counts as new in an agent's copy.
 func (b *bench) news(i int) string {
 	b.Helper()
