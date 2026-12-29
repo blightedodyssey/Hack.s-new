@@ -37,6 +37,7 @@ import (
 //	a collect 1        what a has now is handed over later, with b receive 1
 //	a keep / me line x 1 m5
 //	a undo
+//	a back             a keep and an undo right after it
 //	a fresh            gets a new copy
 //	a gone             somebody deletes the folder. With pruned, git forgets it too
 
@@ -190,6 +191,54 @@ var sequences = map[string]string{
 		b line x 1
 		b give c
 		a keep`,
+	"back out: a line, and the other one took it out": `
+		a line x 5 a1
+		a give b
+		b cut x 5
+		a back`,
+	"back out: a line at another place": `
+		a cut x 5
+		a ins x 0 5
+		a give b
+		a back
+		b back`,
+	"back out: a file that is gone": `
+		a del x
+		a give b
+		a back
+		b back`,
+	"back out: a file with another name": `
+		a mv x y
+		a give b
+		b ins y 3 b1
+		a back
+		b back`,
+	"back out: a file that is not text": `
+		me bin q m1
+		a fresh
+		b fresh
+		a bin q a2
+		a give b
+		b del q
+		c bin q c3
+		a back
+		b back`,
+	"back out: a file that is not text, and gone": `
+		me bin q m1
+		a fresh
+		b fresh
+		a del q
+		a give b
+		a back`,
+	"back out: a file that can be run": `
+		me run x
+		a fresh
+		b fresh
+		a run x
+		a give b
+		b line x 1 b1
+		a back
+		b back`,
 	"kept, and then from a commit after the folder was made again": `
 		a line x 1 a1
 		a give b
@@ -432,6 +481,23 @@ func TestChangesOfMind(t *testing.T) {
 			c give a
 			b keep
 			a keep`, ""},
+		"a line taken out after a hand-over, and an undo": {`
+			a line x 5 a1
+			a give b
+			b cut x 5
+			a keep
+			a undo`, "a -x 5, a +x a1, b -x 5"},
+		"a line handed over, and an undo": {`
+			a line x 5 a1
+			a give b
+			a keep
+			a undo`, "a -x 5, a +x a1, b -x 5, b +x a1"},
+		"a line moved, handed over, and an undo": {`
+			a cut x 5
+			a ins x 0 5
+			a give b
+			a keep
+			a undo`, "a -x 5, a +x 5, b -x 5, b +x 5"},
 		"a file that is out again, and an undo": {`
 			a new n a1
 			a new q a9
@@ -585,6 +651,8 @@ func madeUp(r *rand.Rand, copies, n int) []string {
 			}
 			nth := strconv.Itoa(len(moves))
 			moves = append(moves, who+" collect "+nth, edit(names[r.IntN(copies)]), names[r.IntN(copies)]+" "+pick("keep", "undo", "commit"), to+" receive "+nth)
+		case k < 72:
+			moves = append(moves, who+" back")
 		case k < 82:
 			moves = append(moves, who+" keep"+between(4))
 		case k < 94:
@@ -760,6 +828,8 @@ func (p *player) make(m string) (wrong string, look bool) {
 		case "undo":
 			wrong, undone = p.undo(i, between)
 			look = true
+		case "back":
+			wrong, look = p.back(i), true
 		case "fresh":
 			wrong, look = p.fresh(i), true
 		case "gone", "pruned":
@@ -876,6 +946,31 @@ func (p *player) undo(i int, between string) (wrong string, undone bool) {
 		p.trees[slices.Index(p.trees, s.Was)] = u.Trees[n]
 	}
 	return "", true
+}
+
+// back keeps an agent's work and takes that back. Then each copy offers again what it
+// did before.
+func (p *player) back(i int) (wrong string) {
+	offered := func() (all []string) {
+		for _, tr := range p.trees {
+			c, err := tr.Changes()
+			all = append(all, fmt.Sprint(string(c.Patch), err))
+		}
+		return all
+	}
+	before, was := offered(), p.trees[i]
+	if wrong := p.keep(i, ""); wrong != "" || p.trees[i] == was {
+		return wrong
+	}
+	if wrong, undone := p.undo(i, ""); wrong != "" || !undone {
+		return cmp.Or(wrong, "no undo: right after a keep")
+	}
+	for n, now := range offered() {
+		if now != before[n] {
+			return fmt.Sprintf("not as before: %s offered\n%s\nand now\n%s", p.names[n], before[n], now)
+		}
+	}
+	return ""
 }
 
 func (p *player) fresh(i int) (wrong string) {

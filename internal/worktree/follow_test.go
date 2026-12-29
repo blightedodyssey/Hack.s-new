@@ -256,7 +256,7 @@ func byLines(base made, had []made, was, now, first made, kind string, given []b
 			_, did := at(i, from)
 			asNow := func(f made) bool { return f[i] == now[i] }
 			back := handedOut(had, given, asNow)
-			ever := (asNow(first) || slices.ContainsFunc(had, asNow)) && !(now[i] && back)
+			ever := asNow(first) || slices.ContainsFunc(had, asNow) && !(now[i] && back)
 			switch {
 			case !changed(i):
 			case undo:
@@ -282,7 +282,7 @@ func whole(base made, had []made, was, now, first made, kind string, given []boo
 		return now
 	case kind != "an undo":
 		return base
-	case !slices.Contains(base, true) && handedOut(had, given, same(now)):
+	case !slices.Contains(base, true) && !same(now)(first) && handedOut(had, given, same(now)):
 		return base
 	case same(now)(first), slices.ContainsFunc(had, same(now)):
 		return now
