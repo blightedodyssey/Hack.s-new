@@ -246,6 +246,102 @@ var sequences = map[string]string{
 		a fresh
 		a reset
 		a gone`,
+	"back, with a line changed again since an earlier keep": `
+		a line x 5 a1
+		a give b
+		a keep
+		a line x 5 a2
+		a give b
+		b cut x 5
+		a back`,
+	"back, with a file changed again since an earlier keep": `
+		a new n a1
+		a give b
+		a keep
+		a new n a2
+		a give b
+		b del n
+		a back`,
+	"back, with a line taken out again since an earlier keep": `
+		a ins x 5 a1
+		a give b
+		a keep
+		a cut x 6
+		a give b
+		a back`,
+	"back, with a line moved since an earlier keep": `
+		a line x 5 a1
+		a give b
+		a keep
+		a cut x 5
+		a ins x 0 a1
+		a give b
+		a back`,
+	"back, with a file that can be run since an earlier keep": `
+		a run x
+		a give b
+		a keep
+		a run x
+		a give b
+		a back`,
+	"back, with a file taken out that is not text": `
+		a bin q a1
+		a give b
+		a keep
+		a del q
+		a give b
+		a back`,
+	"back, with a line that was in again for a while": `
+		a cut x 5
+		a give b
+		a keep
+		a ins x 4 5
+		a keep
+		a cut x 5
+		a back`,
+	"back, with a file that was in again for a while": `
+		me new n m1
+		a fresh
+		b fresh
+		a del n
+		a give b
+		a keep
+		a new n m1
+		a keep
+		a del n
+		a back`,
+	"back, after more came from somebody else": `
+		a line x 5 a1
+		a new q a2
+		c new n c1
+		a give b
+		a keep
+		c give b
+		c keep
+		b del q
+		b back`,
+	"back, with a line that the person has taken out too": `
+		me cut x 5
+		a cut x 5
+		a new q a1
+		a back`,
+	"back, after a line of the project was handed over": `
+		a line x 1 a1
+		a give b
+		b line x 1 b2
+		a keep
+		b give a
+		b back`,
+	"back, with a folder that the person has replaced too": `
+		a new d a1
+		me del d
+		a back`,
+	"back, with a file that the person has made run too": `
+		a line x 1 a1
+		a give b
+		me run x
+		b run x
+		b back`,
 }
 
 func TestSequences(t *testing.T) {
@@ -506,7 +602,41 @@ func TestChangesOfMind(t *testing.T) {
 			a del n
 			a give b
 			a keep
-			a undo`, "a -n a1"},
+			a undo`, "a -n a1, b -n a1"},
+		"a line back in, out, and back again by an undo": {`
+			a cut x 5
+			a keep
+			b fresh
+			b ins x 4 5
+			b keep
+			b cut x 5
+			b keep
+			b undo`, "b -x 5"},
+		"a line that another one put back, and an undo": {`
+			a ins x 5 a1
+			a give b
+			a keep
+			b cut x 6
+			b keep
+			b ins x 5 a1
+			b keep
+			b undo`, "b +x a1"},
+		"a line that the person has taken out, and an undo": {`
+			a ins x 5 a1
+			a new q a2
+			a give b
+			a keep
+			me cut x 6
+			a undo`, "a +q a2, a +x a1, b +q a2, b +x a1"},
+		"a line that a third one has taken out, and an undo": {`
+			a line x 5 a1
+			a new q a2
+			a give b
+			a give c
+			a keep
+			c line x 5
+			c keep
+			a undo`, "a -x 5, a +q a2, a +x a1, b +q a2, c +q a2"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

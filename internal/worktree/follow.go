@@ -34,11 +34,11 @@ import (
 // out, it counts as before. Otherwise nobody would hear that the agent had taken it
 // out. When a keep had taken it out, the person has seen that.
 //
-// An undo also has first, what the copy began with. Then every line that left the
-// project is out, except for those, and every line that came back is in if the copy
-// began with it, or ever had it and no hand-over took it out. So nothing counts as in
-// the project that has left it. And when an undo follows a keep, each copy offers what
-// it did before, also what it got from another one.
+// An undo also has first, what the copy counted from before the keep that is undone,
+// or what it began with if nobody knows that. Then every line that left the project
+// is out, except for those, and every line that came back is in if it is one of those,
+// or if the copy ever had it and no hand-over took it out. So nothing counts as in the
+// project that has left it.
 func (r repo) follow(base string, had []moment, was, now, first string, out ...start) (string, error) {
 	changed, err := r.diff(base, now)
 	if err != nil || len(changed) == 0 {
