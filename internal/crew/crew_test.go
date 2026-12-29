@@ -73,7 +73,7 @@ func (b *bench) give(to Who, text string) int {
 	b.t.Helper()
 	for _, a := range b.Due() {
 		if a.Give && a.To == to && a.Mail.Text == text {
-			turn, err := b.Begin(to, a.Mail.N)
+			turn, err := b.Begin(to, a.Mail.N, a.With...)
 			if err != nil {
 				b.t.Fatal(err)
 			}
@@ -547,7 +547,7 @@ func TestAStopDuringAStart(t *testing.T) {
 
 	b.Write(Lead, "wait")
 	b.ends(Lead, Done, "")
-	turn, _ = b.Begin(Lead, b.next(Lead).N)
+	turn, _ = b.Begin(Lead, b.next(Lead).N, b.Due()[0].With...)
 	b.Stop(Lead, false)
 	if back := b.Recalled(turn); len(back) != 1 || back[0].Text != "wait" {
 		t.Errorf("back came %+v", back)

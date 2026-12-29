@@ -182,7 +182,16 @@ type Crew struct {
 func New(l Limits) *Crew { return &Crew{limits: l} }
 
 // Seat adds an agent with a tile.
+// The empty name belongs to the person and t1, t2 and so on belong to tasks.
 func (c *Crew) Seat(who Who) {
+	if who == Person {
+		return
+	}
+	if who[0] == 't' {
+		if n, err := strconv.Atoi(string(who[1:])); err == nil && n > 0 && named(n) == who {
+			return
+		}
+	}
 	if c.party(who) == nil {
 		c.seats = append(c.seats, &Party{Who: who, Talk: 1})
 	}
@@ -371,7 +380,7 @@ func (c *Crew) State(n int) State {
 		return Halted
 	case next != nil && c.rests(&t.Party):
 		return Paused
-	case next != nil && !c.ripe(t) && !c.written(t.Who):
+	case next != nil && !c.ripe(t):
 		return WaitsFor
 	case next != nil:
 		return Ready
@@ -447,9 +456,12 @@ func (c *Crew) Due() []Act {
 		if t == nil && !p.up || c.rests(p) {
 			continue
 		}
+		if t != nil && !c.ripe(t) {
+			continue
+		}
 		if !c.written(p.Who) { // what the person writes goes at once
 			switch {
-			case p.Stopped != "", p.Cut, t != nil && (t.Stuck != "" || places <= 0 || !c.ripe(t)):
+			case p.Stopped != "", p.Cut, t != nil && (t.Stuck != "" || places <= 0):
 				continue
 			case alone >= c.limits.Alone:
 				calm = true
@@ -477,11 +489,12 @@ func (c *Crew) Due() []Act {
 // ErrNotDue means that a message must not go out now.
 var ErrNotDue = errors.New("not now")
 
+// Pass Mail.N and With from the same Give. If the batch changed, read Due again.
 // Begin says that a message goes out now, and returns the number of the turn that
 // begins with it. This has to be saved before the tool gets the message. Otherwise
 // it could go out a second time after the window was killed.
-func (c *Crew) Begin(to Who, mail int) (turn int, err error) {
-	if !slices.ContainsFunc(c.Due(), func(a Act) bool { return a.Give && a.To == to && a.Mail.N == mail }) {
+func (c *Crew) Begin(to Who, mail int, with ...Mail) (turn int, err error) {
+	if !slices.ContainsFunc(c.Due(), func(a Act) bool { return a.Give && a.To == to && a.Mail.N == mail && slices.Equal(a.With, with) }) {
 		return 0, ErrNotDue
 	}
 	m := c.next(to)
@@ -563,7 +576,7 @@ func (c *Crew) Recalled(turn int) (back []Mail) {
 		return nil
 	}
 	back = c.takeBack(func(m *Mail) bool { return m.Turn == turn && m.Way == Sent })
-	c.over(turn, "", true)
+	c.Unsent(turn)
 	return back
 }
 

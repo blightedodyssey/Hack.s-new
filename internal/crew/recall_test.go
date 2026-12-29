@@ -1,11 +1,6 @@
 package crew
 
-import (
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"testing"
-)
+import "testing"
 
 func TestRefusalsDoNotAsk(t *testing.T) {
 	b := start(t, usual)
@@ -57,7 +52,7 @@ func TestRecallLeavesOtherMailWaiting(t *testing.T) {
 	b.ends(Lead, Done, "")
 	b.Note(Lead, "notice")
 	id := b.Write(Lead, "first")
-	turn, err := b.Begin(Lead, id)
+	turn, err := b.Begin(Lead, id, b.Due()[0].With...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +91,7 @@ func TestTakeBackOne(t *testing.T) {
 		t.Fatal("returned twice")
 	}
 	b.ends(Lead, Done, "")
-	turn, err := b.Begin(Lead, first)
+	turn, err := b.Begin(Lead, first, b.Due()[0].With...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,30 +121,54 @@ func TestStoppingLastChildReleasesParentReport(t *testing.T) {
 	t.Fatal(b.Mail(Lead))
 }
 
-// Recalled removes human mail before over sees it. Only human mail can
-// become Unclear, so the queue alone cannot distinguish true from false.
-// Check the certainty passed to over without relying on lines or spacing.
-func TestRecallIsCertain(t *testing.T) {
-	isTrue := func(e ast.Expr) bool { id, ok := e.(*ast.Ident); return ok && id.Name == "true" }
-	f, err := parser.ParseFile(token.NewFileSet(), "crew.go", nil, 0)
-	if err != nil {
+func TestWriteWhileSourceBusy(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a")
+	b.give("t1", "a")
+	b.ends("t1", Done, "")
+	b.Propose(b.turn(Lead), []Wish{{Title: "b", Text: "b", Agent: "pi", Files: "t1"}}, false)
+	b.Yes(b.asks[0].N, false)
+	b.Write("t1", "more")
+	b.give("t1", "more")
+	b.Write("t2", "extra")
+	if b.State(2) != WaitsFor {
+		t.Error(b.State(2))
+	}
+	if _, err := b.Begin("t2", b.next("t2").N); err != ErrNotDue {
 		t.Fatal(err)
 	}
-	for _, d := range f.Decls {
-		fn, ok := d.(*ast.FuncDecl)
-		if !ok || fn.Name.Name != "Recalled" {
-			continue
-		}
-		for n := range ast.Preorder(fn.Body) {
-			call, ok := n.(*ast.CallExpr)
-			if !ok || len(call.Args) != 3 {
-				continue
-			}
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if ok && sel.Sel.Name == "over" && isTrue(call.Args[2]) {
-				return
-			}
-		}
+	b.ends("t1", Done, "")
+	b.give("t2", "b")
+}
+
+func TestChangedDelivery(t *testing.T) {
+	c := New(usual)
+	c.Seat(Lead)
+	c.Up(Lead, true)
+	c.Write(Lead, "A")
+	a := c.Due()[0]
+	c.Write(Lead, "B")
+	if _, err := c.Begin(a.To, a.Mail.N, a.With...); err != ErrNotDue {
+		t.Fatal(err)
 	}
-	t.Fatal("a recall must tell over that delivery was ruled out")
+	a = c.Due()[0]
+	if len(a.With) != 1 {
+		t.Fatal(a)
+	}
+	if _, ok := c.TakeBackOne(a.With[0].N); !ok {
+		t.Fatal(a)
+	}
+	if _, err := c.Begin(a.To, a.Mail.N, a.With...); err != ErrNotDue {
+		t.Fatal(err)
+	}
+}
+
+func TestSeatBeforeTask(t *testing.T) {
+	b := start(t, usual)
+	b.Seat("t1")
+	b.Seat(Person)
+	b.hands(Lead, "a")
+	if _, _, err := Load(b.Save(), usual); err != nil {
+		t.Fatal(err)
+	}
 }

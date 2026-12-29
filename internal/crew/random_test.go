@@ -450,7 +450,7 @@ func (w *world) gives(a Act, sure bool) {
 	}
 	// A task that the person writes to gets what it is about first.
 	wrote := w.has(a.To, func(m *Mail) bool { return m.Human() && m.Way == Waiting })
-	turn, err := w.Begin(a.To, a.Mail.N)
+	turn, err := w.Begin(a.To, a.Mail.N, a.With...)
 	if err != nil {
 		w.fail("%v: %+v", err, a)
 	}
