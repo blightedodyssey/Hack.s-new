@@ -637,7 +637,7 @@ func TestChangesOfMind(t *testing.T) {
 			c line x 5
 			c keep
 			a undo`, "a -x 5, a +q a2, a +x a1, b +q a2, c +q a2"},
-			"a line changed again since an earlier keep, and an undo": {`
+		"a line changed again since an earlier keep, and an undo": {`
 			a line x 5 a1
 			a give b
 			a keep
