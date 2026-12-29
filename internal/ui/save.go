@@ -296,7 +296,9 @@ func (a *App) settle(m tea.Msg) []string {
 		return a.agreedLate(a.dir, m.agreed)
 	case undoneMsg:
 		set(m.spots, m.done.Trees, false)
+		m.p.undoing = false
 		if m.err != nil {
+			m.p.undoFailed = true
 			m.p.fail(m.said())
 			return failed("Taking "+m.p.Name+"'s last changes out of your folder", m.said(), m.cut)
 		}
@@ -337,6 +339,9 @@ func (a *App) settle(m tea.Msg) []string {
 
 // tidyUp removes the tile's copy, unless something would be lost with it.
 func (p *pane) tidyUp() string {
+	if p.undoFailed {
+		return "The copy for " + p.Name + " was kept, so that you can try the undo again: " + p.tree.Where()
+	}
 	err := p.tree.Remove(worktree.Loss{})
 	if err == nil {
 		return ""
