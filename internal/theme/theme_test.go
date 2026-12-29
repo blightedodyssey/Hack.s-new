@@ -450,3 +450,17 @@ func themeFrom(t *testing.T, colors string) Theme {
 	}
 	return th
 }
+
+func TestAurora(t *testing.T) {
+	for _, th := range []Theme{Warm(), themeOf(t, palettes["middle gray"]), themeOf(t, palettes["day"])} {
+		open, closed := th.Mascot.pixels(false), th.Mascot.pixels(true)
+		for _, x := range []int{8, 14} {
+			if open[4][x] != Hex("#ffffff") || open[4][x+1] != Hex("#1a1626") || closed[4][x+1] == open[4][x+1] {
+				t.Fatal("eye", x)
+			}
+		}
+		if open[0][12] != Hex("#f53b9e") || open[5][17] != Hex("#0997ac") || open[4][1] != th.Accent || open[4][22] != th.Accent {
+			t.Fatal("body or hands")
+		}
+	}
+}
