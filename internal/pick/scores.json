@@ -1,0 +1,15 @@
+{
+  "date": "2026-12-29",
+  "placeholders": true,
+  "rows": [
+    {"agent": "codex", "company": "OpenAI", "model": "gpt-5.6-codex",
+      "scores": {"plan": 8, "small change": 10, "large change": 10, "tests": 10, "review": 10,
+                 "code questions": 9, "web research": 6, "documents": 7, "pictures": 6, "text sorting": 8}},
+    {"agent": "claude", "company": "Anthropic", "model": "sonnet",
+      "scores": {"plan": 10, "small change": 8, "large change": 9, "tests": 9, "review": 9,
+                 "code questions": 10, "web research": 7, "documents": 10, "pictures": 7, "text sorting": 10}},
+    {"agent": "antigravity", "company": "Google", "model": "gemini-2.5-pro",
+      "scores": {"plan": 7, "small change": 7, "large change": 7, "tests": 7, "review": 7,
+                 "code questions": 8, "web research": 10, "documents": 8, "pictures": 10, "text sorting": 9}}
+  ]
+}

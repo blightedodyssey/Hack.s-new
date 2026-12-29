@@ -7,6 +7,7 @@ cmd/borderline              commands, start and end of the window
 internal/ui                 the window: tiles, prompt, actions
 internal/crew          tasks, turns and messages between agents
 internal/agents             the list of agents: names, commands, rules, adapters
+internal/pick               suggests an available agent, model and effort from placeholder scores
 internal/provider/claude    Claude Code: JSON lines on stdin and stdout
 internal/provider/codex     Codex: `codex app-server`, JSON-RPC
 internal/provider/antigravity  one settings file of Antigravity, and nothing else
