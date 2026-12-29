@@ -255,8 +255,11 @@ func TestAScriptThatNothingHadNamed(t *testing.T) {
 			if told := b.agent(1).told(); strings.HasSuffix(told, "\n\non") {
 				t.Errorf("the agent was told to go on: %q", told)
 			}
-			if b.dialog == nil {
-				t.Error("nobody is asked")
+			b.shows("These files are new", "run.sh")
+			b.later(answer.Pause)
+			b.keys("down", "enter")
+			if told := b.agent(1).told(); !strings.HasSuffix(told, "\n\non") || !strings.Contains(told, "already in your folder") {
+				t.Errorf("the agent was told after the yes: %q", told)
 			}
 		})
 	}
