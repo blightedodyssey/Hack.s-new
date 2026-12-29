@@ -12,8 +12,12 @@ permissions:
 # Everything here has a fixed version, so a check only changes with a commit.
 # Go itself needs a new number now and then: govulncheck fails when the one
 # used here has a known problem.
+env:
+  # tools/cloud/test.sh reads the go-version line below. Keep exactly one match.
+  # go-version: '1.27.5'
+  GO_VERSION: '1.27.5'
 jobs:
-  test:
+  checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -22,7 +26,7 @@ jobs:
           fetch-depth: 0 # the check for leaked keys reads every commit
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: '1.27.5'
+          go-version: ${{ env.GO_VERSION }}
           # What is downloaded depends on these two, so a new cache starts with them.
           cache-dependency-path: |
             go.sum
@@ -53,15 +57,148 @@ jobs:
           exit 1
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
-      # Two tests need a disk and a process list of their own. Ubuntu only gives
-      # those to a program without rights after this.
-      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      # Not from the cache: some tests build the program by themselves, and a
-      # change to it would not be noticed.
-      # Those of the window take up to nine minutes. Go stops a package after ten.
-      - run: go test -race -count=1 -timeout 13m ./...
+      # Verify every package and every test lands in exactly one shard and that
+      # the final "test" job depends on every other job.
+      - run: python3 .github/scripts/test-shard.py check-workflow
       - run: govulncheck ./...
       # What the README promises: the first Go 1.27 is enough.
       - run: go build ./...
         env:
           GOTOOLCHAIN: go1.27.0
+
+  tests:
+    name: tests (${{ matrix.label }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: ui 1/4
+            mode: shard
+            pkg: ./internal/ui
+            shard: 0
+            total: 4
+            userns: false
+            betterleaks: false
+          - label: ui 2/4
+            mode: shard
+            pkg: ./internal/ui
+            shard: 1
+            total: 4
+            userns: false
+            betterleaks: false
+          - label: ui 3/4
+            mode: shard
+            pkg: ./internal/ui
+            shard: 2
+            total: 4
+            userns: false
+            betterleaks: false
+          - label: ui 4/4
+            mode: shard
+            pkg: ./internal/ui
+            shard: 3
+            total: 4
+            userns: false
+            betterleaks: false
+          - label: worktree 1/3
+            mode: shard
+            pkg: ./internal/worktree
+            shard: 0
+            total: 3
+            userns: true
+            betterleaks: false
+          - label: worktree 2/3
+            mode: shard
+            pkg: ./internal/worktree
+            shard: 1
+            total: 3
+            userns: true
+            betterleaks: false
+          - label: worktree 3/3
+            mode: shard
+            pkg: ./internal/worktree
+            shard: 2
+            total: 3
+            userns: true
+            betterleaks: false
+          - label: borderline 1/3
+            mode: shard
+            pkg: ./cmd/borderline
+            shard: 0
+            total: 3
+            userns: true
+            betterleaks: false
+          - label: borderline 2/3
+            mode: shard
+            pkg: ./cmd/borderline
+            shard: 1
+            total: 3
+            userns: true
+            betterleaks: false
+          - label: borderline 3/3
+            mode: shard
+            pkg: ./cmd/borderline
+            shard: 2
+            total: 3
+            userns: true
+            betterleaks: false
+          - label: other
+            mode: other
+            exclude: ./internal/ui,./internal/worktree,./cmd/borderline
+            userns: true
+            betterleaks: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: |
+            go.sum
+            .github/workflows/test.yml
+      - run: |
+          for try in 1 2 3; do
+            go list -deps -test ./... >/dev/null && exit
+            sleep 10
+          done
+          exit 1
+      # tools/cloud tests the real betterleaks binary.
+      - if: matrix.betterleaks
+        run: |
+          for try in 1 2 3; do
+            go install github.com/betterleaks/betterleaks/v2@v2.0.3 && exit
+            sleep 10
+          done
+          exit 1
+      # Two tests need a disk and a process list of their own. Ubuntu only gives
+      # those to a program without rights after this.
+      - if: matrix.userns
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Not from the cache: some tests build the program by themselves, and a
+      # change to it would not be noticed.
+      - if: matrix.mode == 'shard'
+        run: >-
+          python3 .github/scripts/test-shard.py shard
+          --pkg "${{ matrix.pkg }}"
+          --shard "${{ matrix.shard }}"
+          --total "${{ matrix.total }}"
+      - if: matrix.mode == 'other'
+        run: >-
+          python3 .github/scripts/test-shard.py other
+          --exclude "${{ matrix.exclude }}"
+
+  # Required status check: runs always and fails unless every job above
+  # succeeded, including when any job was cancelled or skipped.
+  test:
+    needs: [checks, tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          CHECKS: ${{ needs.checks.result }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          echo "checks=$CHECKS tests=$TESTS"
+          test "$CHECKS" = "success" && test "$TESTS" = "success"
