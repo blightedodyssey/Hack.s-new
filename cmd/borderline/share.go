@@ -231,7 +231,7 @@ func addSkill(in *bufio.Reader, out io.Writer, s *skills.Skill, from string) err
 	} else if p.Hermes {
 		say(out, "Hermes gets a link to it in %s.\n", config.Short(skills.HermesDir()))
 	}
-	if p.Hermes {
+	if p.Hermes || p.HermesReads {
 		say(out, "Hermes changes skills by itself when it learns something. That would change this one for all agents, and %s then asks you about it.\n", brand.Title)
 	}
 	if p.HermesKeeps != "" {

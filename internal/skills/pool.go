@@ -105,7 +105,7 @@ type record struct {
 	// The folders where Hermes got a link too, one for each HERMES_HOME. Only
 	// there is something else in its place a change, because Hermes comes with
 	// skills and writes some itself.
-	Hermes []string `json:"hermes,omitempty"`
+	Hermes []string `json:"hermes_dirs,omitempty"`
 }
 
 func manifestPath() string { return filepath.Join(config.DataDir(), "skills.json") }
@@ -213,6 +213,7 @@ type Plan struct {
 	Hermes      bool   // Hermes gets a link
 	HermesMoves string // what took the place of an earlier link of ours there, which is moved away
 	HermesKeeps string // what Hermes has there of its own, which stays
+	HermesReads bool   // Hermes has a link to the whole set, or to all that Claude Code has
 
 	from string
 }
@@ -256,10 +257,12 @@ func Prepare(s *Skill, from string) (*Plan, error) {
 	dir := HermesDir()
 	switch at := filepath.Join(dir, s.Name); seenIn(dir, s.Name) {
 	case nothing:
-		if dir == "" || same(dir, Pool()) || readsAlong(dir) {
+		if dir == "" || same(dir, Pool()) {
 			break
 		}
 		switch at := filed(dir, s.Name); {
+		case at == "" && readsAlong(dir):
+			p.HermesReads = true
 		case at == "":
 			p.Hermes = true
 		case from != "" && same(at, from) && within(dir, at):
@@ -279,9 +282,12 @@ func Prepare(s *Skill, from string) (*Plan, error) {
 
 // filed is where Hermes keeps a skill with this name in a folder for its
 // subject, as those that come with it, or "". With two of the same name it
-// would use neither.
+// would use neither. The whole set behind a link is not its own.
 func filed(dir, name string) string {
 	for _, subject := range subjects(dir) {
+		if set(subject) {
+			continue
+		}
 		if _, err := os.Stat(filepath.Join(subject, name, "SKILL.md")); err == nil {
 			return filepath.Join(subject, name)
 		}
@@ -310,12 +316,13 @@ func subjects(dir string) (all []string) {
 	return all
 }
 
-// readsAlong reports whether Hermes has a link to the whole set, or to all that
-// Claude Code has. Then it finds a shared skill there, and a link of its own
-// would be a second one.
-func readsAlong(dir string) bool {
-	return slices.ContainsFunc(subjects(dir), func(p string) bool { return same(p, Pool()) || same(p, ClaudeDir()) })
-}
+// readsAlong reports whether Hermes has a link to a whole set. Then it finds a
+// shared skill there, and a link of its own would be a second one.
+func readsAlong(dir string) bool { return slices.ContainsFunc(subjects(dir), set) }
+
+// set reports whether a folder is that of the shared skills, or that of Claude
+// Code, which has a link to each.
+func set(dir string) bool { return same(dir, Pool()) || same(dir, ClaudeDir()) }
 
 // within reports whether something really lies in a folder. What Hermes only
 // has a link to is the person's, so it is never moved.
@@ -329,7 +336,10 @@ func within(dir, at string) bool {
 // hermesHas reports whether Hermes finds the shared skill.
 func hermesHas(name string) bool {
 	dir := HermesDir()
-	return seenIn(dir, name) == linked || dir != "" && same(filed(dir, name), filepath.Join(Pool(), name))
+	if seenIn(dir, name) == linked {
+		return true
+	}
+	return dir != "" && slices.ContainsFunc(subjects(dir), func(p string) bool { return set(p) && same(filepath.Join(p, name), filepath.Join(Pool(), name)) })
 }
 
 // isLink says whether there is a link that leads right to a place, also when
@@ -626,6 +636,9 @@ func Remove(name string) (old string, err error) {
 	return old, err
 }
 
+// removeLink is there for tests, which run as root in some places.
+var removeLink = os.Remove
+
 func remove(name string) (old string, err error) {
 	m, err := load()
 	if err != nil {
@@ -648,14 +661,16 @@ func remove(name string) (old string, err error) {
 			return old, err
 		}
 	}
+	var failed error
 	for _, link := range links {
-		// Both can be the same place, through a link between the folders.
-		if err := os.Remove(link); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return old, err
+		// Two can be the same place, through a link between the folders. One that
+		// stays leads nowhere, so the skill is forgotten all the same.
+		if err := removeLink(link); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			failed = errors.Join(failed, fmt.Errorf("the skill is not shared any more, but its link is still there: %w", err))
 		}
 	}
 	delete(m, name)
-	return old, m.save()
+	return old, errors.Join(m.save(), failed)
 }
 
 // Entry is one skill as the agents see it.

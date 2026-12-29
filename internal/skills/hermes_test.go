@@ -260,7 +260,7 @@ func TestHermesHasLinksToFolders(t *testing.T) {
 			t.Errorf("%+v %v", l, err)
 		}
 		put(t, filepath.Join(Pool(), name), good+"More.\n")
-		if p, old := add(t, filepath.Join(Pool(), "say-hello")); p.Hermes || p.HermesMoves != "" || p.HermesKeeps != "" || len(old) != 0 {
+		if p, old := add(t, filepath.Join(Pool(), "say-hello")); p.Hermes || !p.HermesReads || p.HermesMoves != "" || p.HermesKeeps != "" || len(old) != 0 {
 			t.Errorf("%+v %v", p, old)
 		}
 		if _, err := os.Lstat(filepath.Join(dir, "say-hello")); err == nil {
@@ -273,8 +273,17 @@ func TestHermesHasLinksToFolders(t *testing.T) {
 		}
 	}
 
+	// One of its own stays one, also beside such a link.
+	dir := hermes(t)
+	link(Pool(), filepath.Join(dir, "shared"))
+	put(t, filepath.Join(dir, "talk", name), "mine")
+	if p, _ := add(t, folder(t, map[string]string{"SKILL.md": good})); p.Hermes || p.HermesReads || p.HermesKeeps != filepath.Join(dir, "talk", "say-hello") {
+		t.Errorf("%+v", p)
+	}
+
 	// To a folder of the person's, which they share a skill from.
-	dir, work := hermes(t), t.TempDir()
+	work := t.TempDir()
+	dir = hermes(t)
 	put(t, filepath.Join(work, name), good)
 	link(work, filepath.Join(dir, "mine"))
 	if p, old := add(t, filepath.Join(work, "say-hello")); p.Hermes || p.HermesKeeps != filepath.Join(dir, "mine", "say-hello") || len(old) != 0 || text(t, filepath.Join(work, name)) != good {
@@ -307,5 +316,26 @@ func TestHermesHasTwoHomes(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(first, "say-hello")); !os.IsNotExist(err) {
 		t.Error("the first home still has a link")
+	}
+}
+
+// A link that can't be taken out doesn't keep the skill in the list.
+func TestHermesHomeCantBeWritten(t *testing.T) {
+	dir := hermes(t)
+	add(t, folder(t, map[string]string{"SKILL.md": good}))
+	link := filepath.Join(dir, "say-hello")
+	before := removeLink
+	removeLink = func(at string) error {
+		if at == link {
+			return os.ErrPermission
+		}
+		return before(at)
+	}
+	defer func() { removeLink = before }()
+	if _, err := Remove("say-hello"); !errors.Is(err, os.ErrPermission) {
+		t.Error(err)
+	}
+	if l, err := List(); err != nil || len(l) != 0 {
+		t.Errorf("%+v %v", l, err)
 	}
 }
