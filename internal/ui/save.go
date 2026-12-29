@@ -201,15 +201,30 @@ func (a *App) Close() []string {
 	var wg sync.WaitGroup
 	all := a.everyone()
 	left := make([]string, len(all))
+	removed := make([]bool, len(all))
 	for i, p := range all {
 		if p.tree == nil && p.old != nil && p.old.Left() {
 			p.tree = p.old // it was not used, but may hold work
 		}
 		if p.tree != nil {
-			wg.Go(func() { left[i] = p.tidyUp() })
+			wg.Go(func() {
+				left[i] = p.tidyUp()
+				removed[i] = left[i] == ""
+			})
 		}
 	}
 	wg.Wait()
+	for i, gone := range removed {
+		if !gone {
+			continue
+		}
+		a.dropUndoOffer(all[i])
+		for j := range x.Tiles[i].Log {
+			if x.Tiles[i].Log[j].Kind == "notice" {
+				x.Tiles[i].Log[j].Text = stripUndoOffer(x.Tiles[i].Log[j].Text)
+			}
+		}
+	}
 	said = append(said, slices.DeleteFunc(left, func(s string) bool { return s == "" })...)
 
 	unused := len(a.others) == 0 && x.Draft == ""
@@ -319,15 +334,8 @@ func (a *App) settle(m tea.Msg) []string {
 }
 
 // tidyUp removes the tile's copy, unless something would be lost with it.
-// If the copy still has a keep that Ctrl+] x can take back out, only the
-// folder and branch go away and its git refs stay for resume.
 func (p *pane) tidyUp() string {
-	var err error
-	if p.tree.CanUndo() {
-		err = p.tree.Park()
-	} else {
-		err = p.tree.Remove(worktree.Loss{})
-	}
+	err := p.tree.Remove(worktree.Loss{})
 	if err == nil {
 		return ""
 	}

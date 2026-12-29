@@ -2,6 +2,7 @@ package ui
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,7 +11,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/blightedodyssey/hack.s/internal/session"
-	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
 func installCLIStubs(t *testing.T, names ...string) {
@@ -151,16 +151,18 @@ func TestFailedRemovalWhenReplacingTileIsNotHidden(t *testing.T) {
 	}
 }
 
-// After Keep -> Close -> resume (both for an open tile and one put aside),
-// Ctrl+] x must still undo the kept work. If the undo history was removed
-// externally before resume, the tile log must no longer offer Ctrl+] x.
-func TestUndoSurvivesCloseAndResume(t *testing.T) {
+// After Keep -> Close (when no unkept work remains), git must have no leftover
+// refs/borderline/* refs, a resumed copy must pick up later edits in the
+// project folder, and the tile log must not offer Ctrl+] x when undo is gone.
+// When unkept work kept the copy on disk across Close -> resume, Ctrl+] x must
+// still undo the kept work.
+func TestCloseAndResumeAfterKeep(t *testing.T) {
 	for _, aside := range []bool{false, true} {
 		name := "open"
 		if aside {
 			name = "aside"
 		}
-		t.Run(name, func(t *testing.T) {
+		t.Run("fresh copy and no leftover refs/"+name, func(t *testing.T) {
 			b := copies(t, 200, 50, 2).installed()
 			installCLIStubs(t, "pi")
 			claude := b.panes[0]
@@ -175,10 +177,20 @@ func TestUndoSurvivesCloseAndResume(t *testing.T) {
 			sid := b.sess.ID
 			tree := *claude.tree
 			b.Close()
-			// The worktree folder on disk still goes away on Close.
 			if tree.Exists() {
 				t.Fatal("worktree folder stayed on disk after Close")
 			}
+			out, err := exec.Command("git", "-C", b.dir, "for-each-ref", "refs/borderline").CombinedOutput()
+			if err != nil {
+				t.Fatalf("git for-each-ref: %v: %s", err, out)
+			}
+			if strings.TrimSpace(string(out)) != "" {
+				t.Errorf("leftover refs/borderline after Close:\n%s", out)
+			}
+
+			// Person changes the project folder while Border-line is closed.
+			b.put(b.dir, "later.txt", "added later\n")
+			b.put(b.dir, "kept.txt", "changed later\n")
 
 			b2 := reopenBench(t, b, sid)
 			defer b2.Close()
@@ -188,23 +200,84 @@ func TestUndoSurvivesCloseAndResume(t *testing.T) {
 				b2.pick("In this tile, instead of Pi")
 			}
 
-			b2.yes("x")
-			b2.shows("Took Claude Code's last changes back out")
-			if b2.has("kept.txt") {
-				t.Fatal("kept.txt was not removed from project folder by Ctrl+] x after resume")
+			var resumed *pane
+			for _, p := range b2.panes {
+				if p.Key == "claude" {
+					resumed = p
+					break
+				}
+			}
+			if resumed == nil || resumed.tree == nil {
+				t.Fatalf("Claude Code tile or copy missing after resume")
+			}
+			if got, err := os.ReadFile(filepath.Join(resumed.tree.Path, "later.txt")); err != nil || string(got) != "added later\n" {
+				t.Fatalf("resumed copy missing later.txt: got=%q err=%v", got, err)
+			}
+			if got, err := os.ReadFile(filepath.Join(resumed.tree.Path, "kept.txt")); err != nil || string(got) != "changed later\n" {
+				t.Fatalf("resumed copy has stale kept.txt: got=%q err=%v", got, err)
+			}
+			for _, e := range resumed.log {
+				if strings.Contains(e.Text, "takes that back out") {
+					t.Fatalf("tile log still offers Ctrl+] x after copy was replaced: %q", e.Text)
+				}
+			}
+			// Notice itself is preserved without the stale undo offer.
+			if !strings.Contains(b2.screen(), "not committed.") {
+				t.Fatalf("keep notice was lost from tile log:\n%s", b2.screen())
 			}
 		})
 	}
 
-	t.Run("does not offer undo when history is gone", func(t *testing.T) {
+	t.Run("undo still works when copy stayed for unkept work", func(t *testing.T) {
 		b := copies(t, 200, 50, 2).installed()
 		claude := b.panes[0]
 		b.kept(0, "kept.txt")
+		// Leave an unkept file so Close keeps Claude's copy and undo history.
+		b.put(claude.tree.Path, "wip.txt", "still working\n")
 		sid := b.sess.ID
 		tree := *claude.tree
 		b.Close()
-		// Simulate borderline clean removing the parked copy and refs.
-		if err := tree.Remove(worktree.Loss{}); err != nil {
+		if !tree.Exists() {
+			t.Fatal("copy with unkept work was removed on Close")
+		}
+
+		b2 := reopenBench(t, b, sid)
+		defer b2.Close()
+		b2.yes("x")
+		b2.shows("Took Claude Code's last changes back out")
+		if b2.has("kept.txt") {
+			t.Fatal("kept.txt was not removed from project folder by Ctrl+] x after resume")
+		}
+	})
+
+	t.Run("undo still works after put aside and bring back in same session", func(t *testing.T) {
+		b := copies(t, 200, 50, 2).installed()
+		installCLIStubs(t, "pi")
+		t.Cleanup(func() { b.Close() })
+		b.kept(0, "kept.txt")
+		b.openTool("Pi", "In this tile, instead of Claude Code")
+		b.tiles("Pi, Codex | Claude Code")
+
+		b.keys("ctrl+]", "p")
+		b.pick("Claude Code, as you left it")
+		b.pick("In this tile, instead of Pi")
+		b.yes("x")
+		b.shows("Took Claude Code's last changes back out")
+		if b.has("kept.txt") {
+			t.Fatal("kept.txt was not removed by Ctrl+] x after returning from aside")
+		}
+	})
+
+	t.Run("does not offer undo when copy is cleaned externally before resume", func(t *testing.T) {
+		b := copies(t, 200, 50, 2).installed()
+		claude := b.panes[0]
+		b.kept(0, "kept.txt")
+		b.put(claude.tree.Path, "wip.txt", "still working\n")
+		sid := b.sess.ID
+		tree := *claude.tree
+		b.Close()
+		// Simulate borderline clean deleting the kept copy before resume.
+		if err := tree.Remove(tree.Loss()); err != nil {
 			t.Fatal(err)
 		}
 

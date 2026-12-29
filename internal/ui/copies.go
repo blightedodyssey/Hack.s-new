@@ -25,15 +25,14 @@ var errIgnored = errors.New("git ignores this folder")
 
 // planMsg says which copies are there and which have to be made.
 type planMsg struct {
-	panes  []*pane // that it is about
-	there  map[*pane]place
-	again  map[*pane]worktree.Tree // the folder is gone, but not all of the work
-	reopen map[*pane]worktree.Tree // parked copy whose undo history stays
-	new    map[*pane]worktree.Tree
-	about  map[*pane]string // why one agent can't have a copy
-	stays  map[*pane]bool   // goes on in the person's folder
-	had    bool             // the session had copies before
-	err    error            // no copies can be made
+	panes []*pane // that it is about
+	there map[*pane]place
+	again map[*pane]worktree.Tree // the folder is gone, but not all of the work
+	new   map[*pane]worktree.Tree
+	about map[*pane]string // why one agent can't have a copy
+	stays map[*pane]bool   // goes on in the person's folder
+	had   bool             // the session had copies before
+	err   error            // no copies can be made
 }
 
 // copiesMsg says where each agent works.
@@ -88,7 +87,7 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 	return a.errands.do(func() tea.Msg {
 		m := planMsg{
 			panes: panes, there: map[*pane]place{}, had: had, stays: stays,
-			again: map[*pane]worktree.Tree{}, reopen: map[*pane]worktree.Tree{}, new: map[*pane]worktree.Tree{}, about: map[*pane]string{},
+			again: map[*pane]worktree.Tree{}, new: map[*pane]worktree.Tree{}, about: map[*pane]string{},
 		}
 		var todo []*pane
 		for _, p := range panes {
@@ -126,10 +125,6 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 					m.again[p] = old
 					continue
 				}
-				if old.Left() && old.CanUndo() {
-					m.reopen[p] = old
-					continue
-				}
 				t = t.InPlaceOf(old)
 			}
 			m.new[p] = t
@@ -139,7 +134,7 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 }
 
 func (a *App) onPlan(m planMsg) tea.Cmd {
-	if m.err != nil || len(m.new)+len(m.again)+len(m.reopen) == 0 {
+	if m.err != nil || len(m.new)+len(m.again) == 0 {
 		return a.onCopies(copiesMsg{panes: m.panes, there: m.there, about: m.about, stays: m.stays, had: m.had, err: m.err})
 	}
 	old := map[*pane]worktree.Tree{}
@@ -165,18 +160,6 @@ func (a *App) onPlan(m planMsg) tea.Cmd {
 				continue
 			}
 			out.about[p] = "The folder of " + p.Name + "'s copy was gone. It was made again from what git still had of it."
-			out.there[p] = at
-		}
-		for p, t := range m.reopen {
-			reopened, err := t.Reopen()
-			var at place
-			if err == nil {
-				at, err = placeIn(reopened, dir)
-			}
-			if err != nil {
-				out.about[p] = because(notMade, err)
-				continue
-			}
 			out.there[p] = at
 		}
 		create := func(p *pane, t worktree.Tree) (at place, err error) {
@@ -497,11 +480,19 @@ func (a *App) onFresh(m freshMsg) tea.Cmd {
 // dropUndoOffer removes the stale undo hint from past keep notices in a tile's
 // log once its copy can no longer undo them.
 func (a *App) dropUndoOffer(p *pane) {
-	suffix := " " + a.leaderName() + " " + a.keyFor("undo") + " takes that back out."
 	for _, e := range p.log {
-		if e.Kind == "notice" && strings.HasSuffix(e.Text, suffix) {
-			e.Text = strings.TrimSuffix(e.Text, suffix)
-			e.w = 0
+		if e.Kind == "notice" {
+			if next := stripUndoOffer(e.Text); next != e.Text {
+				e.Text = next
+				e.w = 0
+			}
 		}
 	}
+}
+
+func stripUndoOffer(text string) string {
+	if head, tail, ok := strings.Cut(text, ", not committed. "); ok && strings.HasSuffix(tail, " takes that back out.") {
+		return head + ", not committed."
+	}
+	return text
 }

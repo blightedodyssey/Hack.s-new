@@ -260,7 +260,7 @@ func (t Tree) Create() (Tree, error) {
 		}
 	}
 	if err != nil {
-		_ = t.discard(false)
+		_ = t.discard()
 		return Tree{}, err
 	}
 	return t, nil
@@ -363,65 +363,6 @@ func (t Tree) Known() error {
 	}
 	_, err := t.open()
 	return err
-}
-
-// Parked reports whether only the git refs for undoing a past keep remain
-// (the copy's folder and branch are already gone).
-func (t Tree) Parked() bool {
-	if isDir(t.Path) || isDir(t.aside()) {
-		return false
-	}
-	r, err := open(t.Root)
-	if err != nil {
-		return false
-	}
-	if where, err := r.ask("for-each-ref", "--format=%(refname)", "refs/heads/"+t.Branch); err == nil && strings.TrimSpace(where) != "" {
-		return false
-	}
-	return t.CanUndo()
-}
-
-// Reopen makes the folder and branch of a parked copy again at its last kept
-// base, keeping its undo refs intact so Ctrl+] x still works after resume.
-func (t Tree) Reopen() (Tree, error) {
-	r, err := open(t.Root)
-	if err != nil {
-		return Tree{}, err
-	}
-	if t, err = t.counts(r); err != nil {
-		return Tree{}, err
-	}
-	if t.Exists() {
-		return t, nil
-	}
-	if err := os.MkdirAll(t.top(), 0o700); err != nil {
-		return Tree{}, err
-	}
-	defer hold(t.top(), syscall.LOCK_SH)()
-	if err := os.MkdirAll(filepath.Dir(t.Path), 0o700); err != nil {
-		return Tree{}, err
-	}
-	// If the branch lingered without a worktree (for example after the folder
-	// was removed by hand), attach it; otherwise create it at t.Base.
-	var c repo
-	if where, err := r.ask("for-each-ref", "--format=%(refname)", "refs/heads/"+t.Branch); err == nil && strings.TrimSpace(where) != "" {
-		c, err = r.add(t.Path, t.Branch)
-		if err != nil {
-			return Tree{}, err
-		}
-	} else {
-		c, err = r.add(t.Path, t.Base, "-b", t.Branch)
-		if err != nil {
-			return Tree{}, err
-		}
-	}
-	if err := c.fill(); err != nil {
-		return Tree{}, err
-	}
-	if err := c.finish(); err != nil {
-		return Tree{}, err
-	}
-	return t, nil
 }
 
 // Again makes the folder of a copy again, after somebody deleted it. All that

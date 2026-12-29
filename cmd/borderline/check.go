@@ -396,7 +396,7 @@ func leftovers(f *finding) {
 				continue
 			}
 			known = append(known, *t.Tree)
-			if !open && !t.Tree.Parked() {
+			if !open {
 				free = append(free, *t.Tree)
 			}
 		}
