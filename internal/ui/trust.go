@@ -188,14 +188,19 @@ func (a *App) remember(how func(string, session.Trust) error) func() tea.Msg {
 
 // whatRuns says what the files make the tools do.
 func (a *App) whatRuns(list []toolfiles.File, err error) func(w int) []canvas.Line {
-	var show []toolFile
+	var first, rest []toolFile
 	for _, f := range list {
 		says := f.Says
 		if len(says) == 0 {
 			says = []string{"a tool runs this"}
 		}
-		show = append(show, toolFile{name: f.Name, says: says})
+		if show := (toolFile{name: f.Name, says: says}); f.Leads {
+			first = append(first, show)
+		} else {
+			rest = append(rest, show)
+		}
 	}
+	show := append(first, rest...)
 	var parts []func(w int) []canvas.Line
 	if len(show) > 0 {
 		parts = append(parts, a.para("", "This is what they do. "+byItself, ""), a.aboutTools(show))

@@ -26,6 +26,9 @@ type File struct {
 	Name string   // relative to the folder, with slashes, and with ../ for one above it
 	Hash string   // of what is in it now
 	Says []string // see Says. Empty for a script that lies elsewhere in the project
+	// Leads says that the first of Says is about where the tool sends what the person
+	// writes, or their sign-in.
+	Leads bool
 }
 
 // most is how many files are looked at. Border-line looks before every prompt.
@@ -356,7 +359,7 @@ func (l *looker) file(name, at string, exec bool) {
 	if sum == "" {
 		return
 	}
-	l.keep(File{Name: name, Hash: sum, Says: f.lines()})
+	l.keep(File{Name: name, Hash: sum, Says: f.lines(), Leads: len(f.leads) > 0})
 	if !byItself {
 		return // the person starts these programs, and mostly they are what is worked on
 	}

@@ -793,7 +793,9 @@ func free(cfg config.Config, name string) error {
 		if ag.Has == nil || !installed(cfg, ag) {
 			continue
 		}
-		_, err := ask(command(cfg, ag, ag.Has(name)), patience)
+		cmd := command(cfg, ag, ag.Has(name))
+		cmd.Dir = "" // this project can have servers of its own
+		_, err := ask(cmd, patience)
 		if errors.Is(err, errSlow) {
 			return fmt.Errorf("%s did not say in time whether it already has a server %s, so nothing was changed", ag.Name, name)
 		}

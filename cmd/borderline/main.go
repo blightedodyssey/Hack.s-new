@@ -425,8 +425,16 @@ func sessions() error {
 	return nil
 }
 
+// command is one for an agent's tool that doesn't belong to a project. So it runs in
+// the home folder.
 func command(cfg config.Config, ag agents.Agent, args []string) *exec.Cmd {
-	cmd := exec.Command(config.Expand(cfg.Tools[ag.Key].Command), args...)
+	name := config.Expand(cfg.Tools[ag.Key].Command)
+	if strings.Contains(name, "/") {
+		if full, err := filepath.Abs(name); err == nil {
+			name = full
+		}
+	}
+	cmd := exec.Command(name, args...)
 	cmd.Env, _ = agents.Env(cfg.UseAPIKeys)
 	cmd.Dir, _ = os.UserHomeDir() // the settings of a project here have no say in it
 	return cmd
