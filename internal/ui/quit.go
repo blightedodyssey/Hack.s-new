@@ -122,10 +122,23 @@ func checkQuitCopies(maybe []quitCopy) (undo, files []string) {
 	return undo, files
 }
 
+// undoRuns reports whether an undo is on its way, and says so. Quitting waits
+// for it: only its end tells whether the keep can still be taken back.
+func (a *App) undoRuns() bool {
+	on := slices.ContainsFunc(a.everyone(), func(p *pane) bool { return p.undoing })
+	if on {
+		a.flash(onTheWay)
+	}
+	return on
+}
+
 // askQuit quits, after a question when that would cut something off, when
 // files are not in the person's folder yet, or when it would lose the way back
 // of a keep.
 func (a *App) askQuit() tea.Cmd {
+	if a.undoRuns() {
+		return nil
+	}
 	open, maybe, needsGit := a.quitCandidates()
 	if !needsGit {
 		undo, files := checkQuitCopies(maybe)
@@ -187,6 +200,9 @@ func (a *App) quitDialog(open, undo, files []string) dialog {
 // room for the question of askQuit, so what would be cut off is said before the
 // second press.
 func (a *App) quitSmall() tea.Cmd {
+	if a.undoRuns() {
+		return nil
+	}
 	if !a.ctrlC.IsZero() && a.clock().Sub(a.ctrlC) < 2*time.Second {
 		return tea.Quit
 	}

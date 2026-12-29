@@ -547,9 +547,9 @@ func TestUndoNeedsTheSession(t *testing.T) {
 func TestClosingSaysWhatDidNotWork(t *testing.T) {
 	for _, c := range []struct {
 		key, file, end string
-		counts         bool // as new
+		stays          bool // the copy
 	}{
-		{"x", "mine\n", "Taking Claude Code's last changes out of your folder failed. Nothing was written, because new changed in your folder since then, in the same place.", false},
+		{"x", "mine\n", "Taking Claude Code's last changes out of your folder failed. Nothing was written, because new changed in your folder since then, in the same place.", true},
 		{"x", "x\n", "Took Claude Code's last changes back out of ", true},
 		{"k", "mine\n", "Putting Claude Code's changes into your folder failed. Nothing was written, because new also changed in your folder, in the same place. ", true},
 		{"k", "x\n", "Put 1 file into ", false},
@@ -570,8 +570,8 @@ func TestClosingSaysWhatDidNotWork(t *testing.T) {
 		if fails := strings.Contains(c.end, "failed"); fails != strings.Contains(end, c.end) || !strings.Contains(c.end, said[:15]) {
 			t.Errorf("%s with %q: %q in the terminal, %q in the tile", c.key, c.file, end, said)
 		}
-		// A copy whose work counts as kept goes away.
-		if p.moving || p.tree.Exists() != c.counts {
+		// A copy whose work counts as kept goes away, unless an undo still needs it.
+		if p.moving || p.tree.Exists() != c.stays {
 			t.Errorf("%s with %q: the copy is there: %v, moving: %v", c.key, c.file, p.tree.Exists(), p.moving)
 		}
 	}
@@ -603,5 +603,66 @@ func TestQuestionsInASmallWindow(t *testing.T) {
 		if b.has("filea") {
 			t.Error("not all is out of the project")
 		}
+	}
+}
+
+// Quitting while an undo runs would leave nobody to see that it did not work,
+// and would take the copy that it needs to be tried again.
+func TestQuitWaitsForARunningUndo(t *testing.T) {
+	b := copies(t, 120, 40, 1)
+	t.Cleanup(func() { b.Close() })
+	b.kept(0, "new")
+	b.put(b.dir, "new", "mine\n")
+	b.keys("ctrl+]", "x")
+	b.later(answer.Pause)
+	undo := b.choose(1)
+
+	b.keys("ctrl+]")
+	if cmd := b.update(press("q")); cmd != nil {
+		b.run(cmd)
+	}
+	if b.dialog != nil || b.flashText != onTheWay {
+		t.Fatalf("Ctrl+] q: a box: %v, said %q", b.dialog != nil, b.flashText)
+	}
+	b.do(tea.WindowSizeMsg{Width: 31, Height: 13})
+	for range 2 {
+		if cmd := b.update(press("ctrl+c")); cmd != nil {
+			if _, ok := cmd().(tea.QuitMsg); ok {
+				t.Fatal("Ctrl+C quit a small window while the undo ran")
+			}
+		}
+		if b.flashText != onTheWay {
+			t.Fatalf("Ctrl+C said %q", b.flashText)
+		}
+	}
+	b.do(tea.WindowSizeMsg{Width: 120, Height: 40})
+
+	// It did not work, so the question is about the keep again.
+	b.run(undo)
+	b.keys("ctrl+]", "q")
+	b.shows("Quit now?", "What you kept from Claude Code stays in your folder")
+}
+
+// A window can also close without asking, such as with its terminal. The copy
+// of an undo that then does not work stays, so it can be tried again.
+func TestAnUndoThatFailsWhileClosingCanBeTriedAgain(t *testing.T) {
+	b := copies(t, 120, 40, 1)
+	p := b.panes[0]
+	b.kept(0, "new")
+	b.put(b.dir, "new", "mine\n")
+	b.keys("ctrl+]", "x")
+	b.later(answer.Pause)
+	b.choose(1)() // the window does not get the result
+	sid := b.sess.ID
+	said := strings.Join(b.Close(), "\n")
+	if !strings.Contains(said, "was kept, so that you can try the undo again: ") || !p.tree.Exists() {
+		t.Fatalf("copy there: %v, said %q", p.tree.Exists(), said)
+	}
+	b.put(b.dir, "new", "x\n") // the edit that was in the way is gone
+	again := reopenBench(t, b, sid)
+	t.Cleanup(func() { again.Close() })
+	again.yes("x")
+	if again.has("new") {
+		t.Errorf("the undo did not work when tried again:\n%s", again.screen())
 	}
 }

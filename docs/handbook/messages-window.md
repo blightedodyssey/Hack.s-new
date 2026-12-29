@@ -212,7 +212,7 @@ These stay for a few seconds. Then the keys are shown again.
 
 **`One moment, files are still on their way.`**
 
-- *Means:* Files are just being put into your folder, taken out of it, or copied. Only one of these runs at a time.
+- *Means:* Files are just being put into your folder, taken out of it, or copied. Only one of these runs at a time. Quitting also waits while files are taken out, because only then is it clear whether `Ctrl+]` `x` can still try again.
 - *Do:* Wait a moment and try again.
 
 **`One moment, the copies are not ready yet.`**
