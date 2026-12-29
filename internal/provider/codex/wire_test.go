@@ -176,7 +176,7 @@ func TestChanges(t *testing.T) {
 // Each approval, with every word of it.
 func TestApprovals(t *testing.T) {
 	const (
-		mayLeave = "If you say yes, Codex may run this without its sandbox. It can then change any file and use the network."
+		mayLeave = "If you say yes, Codex may run this without its sandbox. It can then use the network, change any file and read your keys and sign-ins."
 		edit     = `{"method":"item/started","params":{"threadId":"me","item":{"id":"e","type":"fileChange","changes":[{"path":"a.txt","kind":{"type":"add"},"diff":"x\n"}]}}}
 `
 		shell = `{"method":"item/started","params":{"threadId":"me","item":{"id":"c","type":"commandExecution","command":"bash -i"}}}
@@ -274,6 +274,15 @@ func TestApprovals(t *testing.T) {
 			}
 		})
 	}
+}
+
+// In a project that holds keys, a yes to a command means less.
+func TestApprovalInAProjectWithKeys(t *testing.T) {
+	w := wire(t, provider.Ask)
+	w.shut = true
+	w.hear(`{"id":0,"method":"item/commandExecution/requestApproval","params":{"threadId":"me","itemId":"c","command":"rm x"}}`)
+	w.expect(provider.Approval{ID: "0", Question: "Run this command?", Subject: "rm x", Session: "this same command",
+		Reason: "If you say yes, this can change any file. It still has no network, can't reach other programs such as your desktop, and can't read the keys and sign-ins that Border-line knows of, because some of them are in this folder."})
 }
 
 // The words that Codex takes for each answer.

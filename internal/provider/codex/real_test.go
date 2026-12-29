@@ -116,8 +116,8 @@ func TestRealPolicies(t *testing.T) {
 	})
 
 	t.Run("changes nothing without a yes", func(t *testing.T) {
+		tmp := filepath.Join(t.TempDir(), "made") // Codex doesn't even see the folder
 		r := start(t, provider.Options{Mode: provider.Ask})
-		tmp := filepath.Join(t.TempDir(), "made")
 		for _, s := range []say{
 			// These try inside the sandbox. Codex only shows a command that
 			// the sandbox stopped when it goes on after that.
@@ -131,7 +131,10 @@ func TestRealPolicies(t *testing.T) {
 			if r.file("made") != "(none)" || r.file("notes.txt") != "one\n" || err == nil {
 				t.Fatalf("%+v changed something; asked: %+v", s, asked)
 			}
-			if len(done) != 1 || len(asked) != 1 && !strings.Contains(done[0].Output, "Read-only file system") {
+			stopped := func() bool {
+				return strings.Contains(done[0].Output, "Read-only file system") || strings.Contains(done[0].Output, tmp+": No such file or directory")
+			}
+			if len(done) != 1 || len(asked) != 1 && !stopped() {
 				t.Errorf("%+v: asked %+v, done %+v", s, asked, done)
 			}
 		}
@@ -305,7 +308,8 @@ func TestRealPolicies(t *testing.T) {
 		r := real(t, provider.Options{Mode: provider.Auto}, "[sandbox_workspace_write]", "network_access = true",
 			fmt.Sprintf("writable_roots = [%q]", out), "exclude_slash_tmp = true", "exclude_tmpdir_env_var = true")
 		faketest.Next[provider.Ready](t, r)
-		// Codex starts this turn by itself, so no prompt has told it the rules.
+		// Codex starts this turn by itself. The rules come with a prompt before it.
+		r.does(t, provider.Deny, shell("true", false))
 		r.goal(t, plan(shell("echo x > made; echo x > "+out+"/made; (: > /dev/tcp/"+strings.Replace(site.Listener.Addr().String(), ":", "/", 1)+") && echo x > online; true", false)))
 		faketest.Next[provider.ToolDone](t, r)
 		_, err := os.Stat(filepath.Join(out, "made"))

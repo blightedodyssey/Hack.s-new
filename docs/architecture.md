@@ -23,8 +23,8 @@ internal/canvas             drawing on a grid of cells
 internal/session            saved sessions and trusted folders
 internal/worktree           a git copy of the project for each agent
 internal/answer             what counts as an answer, and when a yes counts
-internal/config             settings, folders, safe writing of files
 internal/toolfiles          which files of a project set up the tools, and what they say
+internal/config             settings, folders, safe writing of files
 internal/procs              ends a tool and everything it started
 internal/textsafe           makes text from agents safe to show
 internal/brand              the program's name and version
@@ -130,6 +130,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - A skill is read once, into memory. What is shown is what gets written, and when a window opens, no agent starts before the person was told of one that changed later. The hashes for that are in Border-line's own data folder. Whoever can write there, and not only in the folder of skills, can hide a change. Codex can't, because of its sandbox. Claude Code asks before it writes there, and in auto its reviewer decides.
 - All agents get the same skill. When Claude Code had one of its own, that one is moved away for the link. Otherwise something that is left out of the shared one, such as `hooks`, would still work there.
 - Claude Code ends the first part of a `SKILL.md` at the first `---`, also in the middle of a line. So the whole file is checked for what it does by itself, not only the text below.
+- When Claude Code asks whether it may use a skill, it says only its name. `toolfiles.Skills` looks it up in the same places and adds what it runs and allows. Several files can go by one name, so it names them all. And Claude Code goes by what it has read before. So what there was is noted right before it starts, and the question says when a file with this name is new, changed or gone. If it finds nothing, as with a skill of a plugin, it says so.
 - What Claude Code does with a skill by itself is only known from trying. `TestRealSkillsThatRunCommands` and `TestRealSkillsThatReadFiles` try many forms with the real tool, used by the agent and typed by the person, and fail for one that would be shared.
 - Claude Code and Codex get the shared servers as options, each time a tile starts: `--mcp-config` and `-c mcp_servers.…`. So nothing is left behind in their settings, and one project can have other servers than the next.
 - Codex can read the documents of a server without a question, as soon as any server is on. No setting of Codex 0.180.0 changes that. Claude Code does the same unless it is told to ask, which Border-line does with `--settings`.
@@ -144,6 +145,9 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 | The messages of both connections that Border-line acts on, and broken ones | `internal/provider/...` |
 | The finished program, used through a terminal | `cmd/borderline` |
 | Window sizes up to 260 by 90, the width in steps of 3. Random text and keys | `internal/ui` |
+| Projects, names and texts that try to trick the window, git or the person. All harmless | `tools/hostile`, which also makes them for a look by hand |
+| Memory, processor time and what is left behind after long and busy runs. It only tells the numbers | `tools/soak` |
+| That `THIRD-PARTY-NOTICES.txt` holds the licence of every module in the program, and none that nobody has looked at | `tools/notices`, which also writes it |
 | Options and settings against the real tools, and what they ask and change, with a model inside the test | `BORDERLINE_REAL_TOOLS`, see the README |
 
 A few rare messages of Codex are handled but have no test: a changed model or account, a plain warning, a web search, a picture it looks at, and tools that another client provides.

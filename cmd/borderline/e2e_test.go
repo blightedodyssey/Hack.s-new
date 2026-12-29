@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -201,8 +203,9 @@ func (w *world) output() string {
 
 type screen struct {
 	*e2e.Screen
-	w   *world
-	cmd *exec.Cmd
+	w    *world
+	cmd  *exec.Cmd
+	last *string // the answer that was typed, until the test has seen what it did
 }
 
 func (w *world) run(cols, rows int, args ...string) screen {
@@ -223,7 +226,7 @@ func (w *world) run(cols, rows int, args ...string) screen {
 			_ = syscall.Kill(pid, syscall.SIGKILL)
 		}
 	})
-	return screen{s, w, cmd}
+	return screen{s, w, cmd, new(string)}
 }
 
 // open starts the program and trusts the folder.
@@ -241,15 +244,60 @@ func (w *world) open(cols, rows int, args ...string) screen {
 
 func (s screen) wait(text ...string) {
 	s.w.t.Helper()
-	if err := s.Wait(soon, text...); err != nil {
-		s.w.t.Fatal(err)
-	}
+	s.look(func(d time.Duration) error { return s.Wait(d, text...) })
 }
 
 func (s screen) gone(text string) {
 	s.w.t.Helper()
-	if err := s.Gone(soon, text); err != nil {
-		s.w.t.Fatal(err)
+	s.look(func(d time.Duration) error { return s.Gone(d, text) })
+}
+
+// until waits for something that is not on the screen.
+func (s screen) until(what string, ok func() bool) {
+	s.w.t.Helper()
+	s.look(func(d time.Duration) error {
+		if ok() {
+			return nil
+		}
+		time.Sleep(d / 5)
+		return fmt.Errorf("waited %s for %s, but the screen is:\n%s", d, what, s.Text())
+	})
+}
+
+// early is what the window says to an answer that it doesn't count, because the
+// person can't have read the question yet. A box with choices takes a number for
+// the beginning of a sentence then.
+var early = []string{"This question only just appeared.", "A question is open. Press an arrow to choose"}
+
+func (s screen) early() bool {
+	text := s.Text()
+	return slices.ContainsFunc(early, func(says string) bool { return strings.Contains(text, says) })
+}
+
+// look waits until try finds what it looks for. When a slow machine has held up
+// the window, it doesn't count an answer from meanwhile, and says so. Then the
+// answer is typed again, as a person would.
+func (s screen) look(try func(time.Duration) error) {
+	s.w.t.Helper()
+	const step = 100 * time.Millisecond
+	for begin := time.Now(); ; {
+		err := try(step)
+		waited := time.Since(begin)
+		switch {
+		case err == nil:
+			*s.last = ""
+			return
+		case s.T.Exited(), waited > soon:
+			s.w.t.Fatal(strings.Replace(err.Error(), "waited "+step.String(), "waited "+waited.Round(step).String(), 1))
+		case *s.last != "" && s.early():
+			again := *s.last
+			*s.last = ""
+			s.w.t.Logf("the window did not count %q, so it is typed again", again)
+			for range again {
+				s.Press("backspace")
+			}
+			s.answer(strings.TrimSpace(again))
+		}
 	}
 }
 
@@ -266,11 +314,18 @@ func (s screen) say(text string) {
 	s.Press("enter")
 }
 
-// answer types an answer once the question on screen can have been read.
+// answer types an answer once the question on screen can have been read. Older
+// words about one that came too early have to be gone, see look.
 func (s screen) answer(text string) {
+	s.w.t.Helper()
+	s.until("the words about an earlier answer to go", func() bool { return !s.early() })
 	time.Sleep(pause)
 	s.say(text)
+	s.said(text)
 }
+
+// said notes an answer that look types again if the window doesn't count it.
+func (s screen) said(text string) { *s.last = cmp.Or(text, " ") } // only Enter
 
 func (s screen) leader(keys ...string) { s.Press(append([]string{"ctrl+]"}, keys...)...) }
 
@@ -663,7 +718,11 @@ func TestKeepAndHandOff(t *testing.T) {
 }
 
 func TestSwitchView(t *testing.T) {
-	w := newWorld(t).project()
+	w := newWorld(t).config("projects = [\"~/more\"]\n").project()
+	if err := os.Mkdir(filepath.Join(w.home, "more"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.put(filepath.Join(w.home, ".ssh", "id"), "") // or /tmp is named, with this home in it
 	s := w.open(200, 50)
 	s.wait("ready")
 	s.say("remember me")
@@ -701,7 +760,16 @@ func TestSwitchView(t *testing.T) {
 	}
 	s.leader("2")
 	s.leader("v")
-	s.wait("OpenAI Codex (stand-in)", "--ask-for-approval on-request --sandbox read-only")
+	s.wait("OpenAI Codex (stand-in)", "args: --ask-for-approval on-request ")
+	if a := w.sent("codex.args"); !strings.Contains(a, ` -c default_permissions="borderline-ask-`) || strings.Contains(a, "--sandbox") {
+		t.Errorf("it isn't told what it may do: %s", a)
+	}
+	// In the built-in view and in its own.
+	for _, l := range strings.Split(strings.TrimSpace(w.sent("codex.args")), "\n") {
+		if strings.Contains(l, "permissions=") && !strings.Contains(l, `"`+filepath.Join(w.home, "more")+`"="read"`) {
+			t.Errorf("it isn't told that it may read the other projects: %s", l)
+		}
+	}
 	s.leader("v")
 	s.gone("OpenAI Codex (stand-in)")
 	s.wait("Codex ›")

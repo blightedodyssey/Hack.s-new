@@ -4,6 +4,8 @@
 package agents
 
 import (
+	"strconv"
+
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/edit"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
@@ -25,6 +27,10 @@ type CLI struct {
 	Servers []mcp.Server
 	Dir     string // where it runs
 	Limited bool   // see provider.Options
+	// Projects are the folders where the person keeps projects, and Command is
+	// how the agent is started. See provider.Options.
+	Projects []string
+	Command  string
 }
 
 // Agent describes one official tool.
@@ -75,9 +81,10 @@ type Agent struct {
 	// exist, so Border-line can start a new one instead.
 	Gone string
 	// APIKeys are the variables that would make the tool bill an API or cloud
-	// account instead of using the plan the person signed in with. No tool
-	// gets them, unless use_api_keys is set. Variables that only change where
-	// its traffic goes, such as ANTHROPIC_BASE_URL, are passed on.
+	// account instead of using the plan the person signed in with: keys, and
+	// switches to another sign-in. No tool gets them, unless use_api_keys is
+	// set. Variables that only change where its traffic goes, such as
+	// ANTHROPIC_BASE_URL, are passed on.
 	APIKeys []string
 	// Always are variables that the tool needs wherever it runs. All tools get
 	// them, because one agent can start the tool of another.
@@ -120,8 +127,12 @@ var All = []Agent{
 		Has:       func(name string) []string { return []string{"mcp", "get", name} },
 		Login:     []string{"auth", "login", "--claudeai"}, Logout: []string{"auth", "logout"}, Status: []string{"auth", "status"},
 		Gone: "No conversation found",
+		// Federation needs two variables. Without the rule, the one for the
+		// organization does nothing.
 		APIKeys: []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
-			"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"},
+			"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+			"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_MANTLE",
+			"ANTHROPIC_PROFILE", "ANTHROPIC_CONFIG_DIR", "ANTHROPIC_FEDERATION_RULE_ID"},
 		// It can move a conversation to a background service that all its
 		// windows share. That would go on unseen in a tile's copy, or stop the
 		// other windows when the tile closes.
@@ -134,7 +145,9 @@ var All = []Agent{
 		Key: "codex", Name: "Codex", Command: "codex", Usage: "codex", Default: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(codex.Start(o)) },
 		Args: func(c CLI) []string {
-			a := codex.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers, c.Dir, c.Limited)
+			a := codex.CLIArgs(provider.Options{
+				Command: c.Command, Resume: c.Resume, Model: c.Model, Mode: c.Mode, Servers: c.Servers, Dir: c.Dir, Projects: c.Projects, Limited: c.Limited,
+			})
 			if c.Resume == "" && c.Used {
 				a = append([]string{"resume", "--last"}, a...)
 			}
@@ -144,16 +157,17 @@ var All = []Agent{
 			return append(a, "--no-daemon")
 		},
 		Modes: map[provider.Mode][]string{
-			provider.Ask: {"--ask-for-approval", "on-request", "--sandbox", "read-only", "-c", `approvals_reviewer="user"`},
-			provider.Auto: {"--ask-for-approval", "on-request", "--sandbox", "workspace-write", "-c", `approvals_reviewer="auto_review"`,
-				"-c", "sandbox_workspace_write.network_access=false", "-c", "sandbox_workspace_write.writable_roots=[]"},
+			provider.Ask:  {"--ask-for-approval", "on-request", "-c", `approvals_reviewer="user"`, "-c", "default_permissions=" + strconv.Quote(codex.AskProfile)},
+			provider.Auto: {"--ask-for-approval", "on-request", "-c", `approvals_reviewer="auto_review"`, "-c", "default_permissions=" + strconv.Quote(codex.AutoProfile)},
 		},
 		AutoMeans: "Codex then changes files in its folder and in /tmp, and runs commands there, without a question or a review. Its own automatic reviewer only decides about steps that need more, such as the network.",
 		Has:       func(name string) []string { return []string{"mcp", "get", name, "--json"} },
 		SignIn:    codex.SignIn,
 		Login:     []string{"login"}, Logout: []string{"logout"}, Status: []string{"login", "status"},
-		Gone:    "No saved session found",
-		APIKeys: []string{"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"},
+		Gone: "No saved session found",
+		APIKeys: []string{"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN",
+			"OPENAI_FEDERATION_RULE_ID", "OPENAI_IDENTITY_TOKEN_FILE", "OPENAI_IDENTITY_TOKEN_SOURCE",
+			"OPENAI_SPIFFE_AUDIENCE", "OPENAI_SPIFFE_ID"},
 		Missing: "Install Codex from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli codex",
 		Tested:  []string{"0.175.0", "0.180.0"},
 	},
@@ -176,8 +190,11 @@ var All = []Agent{
 		// It then says whether it works, waits or is done. Otherwise it asks the
 		// terminal first, and Border-line never answers. "brief" leaves out
 		// what it works on.
-		Env:     []string{"AGY_CLI_OSC7501=on", "AGY_CLI_OSC7501_MESSAGES=brief"},
-		APIKeys: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"},
+		Env: []string{"AGY_CLI_OSC7501=on", "AGY_CLI_OSC7501_MESSAGES=brief"},
+		// The gateway's address counts too: with it, a company pays. Those from
+		// USE_ENTERPRISE on are from Google's documentation and not tried.
+		APIKeys: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_ENTERPRISE",
+			"AGY_ADC_AUTH", "AGY_LLM_GATEWAY_URL", "AGY_LLM_GATEWAY_API_KEY"},
 		Missing: "Install the Antigravity CLI from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli agy",
 	},
 }

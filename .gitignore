@@ -2,3 +2,6 @@
 /dist/
 *.svg.tmp
 coverage.out
+/packaging/arch/*/*
+!/packaging/arch/*/PKGBUILD
+!/packaging/arch/completions/*
