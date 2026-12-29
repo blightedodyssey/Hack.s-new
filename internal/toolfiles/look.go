@@ -402,6 +402,10 @@ func (l *looker) leads(name, to string) {
 		if filepath.IsAbs(to) {
 			at, says = to, filepath.Clean(to)
 		}
+		if _, err := l.stat(at); err != nil {
+			l.missing(err)
+			continue
+		}
 		real := place(at) // not made shorter first, because a link can stand before a ".."
 		if real == "" || real == says || slices.ContainsFunc(l.own, func(top string) bool {
 			in, err := filepath.Rel(top, real)
@@ -455,9 +459,7 @@ func (l *looker) script(name string) {
 	}
 	fi, err := l.stat(at)
 	if err != nil || !fi.Mode().IsRegular() {
-		if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) && !errors.Is(err, syscall.ENAMETOOLONG) && !errors.Is(err, syscall.ELOOP) {
-			l.fail(err)
-		}
+		l.missing(err)
 		return
 	}
 	var points []string
@@ -474,6 +476,14 @@ func (l *looker) script(name string) {
 	}
 	for _, p := range points {
 		l.leads(name, p)
+	}
+}
+
+// missing takes in why something that a file names can't be looked at, unless it
+// is just not there, or was no name at all.
+func (l *looker) missing(err error) {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) && !errors.Is(err, syscall.ENAMETOOLONG) && !errors.Is(err, syscall.ELOOP) {
+		l.fail(err)
 	}
 }
 

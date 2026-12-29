@@ -495,6 +495,16 @@ func TestLookSaysWhereALinkLeads(t *testing.T) {
 	if all := look(t, dir); len(all) != 2 || all["more/notes.md"].Hash == "" {
 		t.Errorf("%+v", all)
 	}
+	// Each program finds something else behind this one.
+	if err := os.MkdirAll(filepath.Join(dir, "x:"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link("x:/notes.md", "/proc/self/cwd/../private/id")
+	put(t, filepath.Join(dir, ".codex", "config.toml"), "model_instructions_file = \"../x://notes.md\"\n")
+	if _, err := Look(dir); err == nil {
+		t.Error("nothing was said about a link through /proc")
+	}
+	link(".codex/notes.md", "../../private/id")
 	put(t, filepath.Join(dir, ".git"), "gitdir: "+home+"/.git/worktrees/x\n")
 	put(t, filepath.Join(dir, ".codex", "config.toml"), "model_instructions_file = \"notes.md\"\n")
 	if all := look(t, dir); all[".codex/notes.md"].Hash == "" {
