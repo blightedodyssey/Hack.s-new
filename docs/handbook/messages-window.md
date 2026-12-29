@@ -116,9 +116,10 @@ These stay for a few seconds. Then the keys are shown again.
 - *Means:* Border-line shows the models that the tool names, and it has not named any yet. Mostly it is still starting.
 - *Do:* Wait for "ready" and try again.
 
-**`Press Ctrl+C again to quit.`**
+**`Press Ctrl+C again to quit.`**\
+**`What you kept stays in your folder, and Ctrl+] x can't take it back out after you quit.`**
 
-- *Means:* One Ctrl+C in an empty prompt does nothing yet. A second one within two seconds quits.
+- *Means:* One Ctrl+C in an empty prompt does nothing yet. A second one within two seconds quits. In a window too small for a box, it also adds what quitting would cut off or take away, such as `Ctrl+]` `x` undo for kept work.
 - *Do:* Press it again to quit, or nothing to stay.
 
 **`Your answer could not be remembered: …`**
@@ -311,13 +312,17 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 **`Quit now?`**\
 **`Stay`**\
+**`Quit`**\
+**`The conversation and what you kept stay`**\
 **`Stop and quit`**\
-**`The conversation and the changes so far are kept`**
+**`The conversation and the changes so far are kept`**\
+**`What you kept from … stays in your folder, and Ctrl+] x can't take it back out after you quit.`**
 
-- *Means:* You want to quit, but something would be cut off. The box names it.
-- *Do:* "Stay" goes back. "Stop and quit" ends it. The conversation and the files changed so far are kept.
+- *Means:* You want to quit, and something would be cut off or stop working. The box names it. If you kept work from an agent whose copy holds nothing else, quitting removes that copy, so `Ctrl+]` `x` can't take the work back out afterwards.
+- *Do:* "Stay" goes back. "Quit" or "Stop and quit" ends it. The conversation and what you kept stay.
 
-**`Looking at …'s copy…`**
+**`Looking at …'s copy…`**\
+**`Looking at the copies…`**
 
 - *Means:* Border-line reads what the agent changed. That takes longer in a large project.
 - *Do:* Wait, or press Esc.

@@ -72,7 +72,7 @@ func TestCutOffKeep(t *testing.T) {
 	w.put(filepath.Join(w.app, "notes.txt"), mine)
 
 	said := "Changing files in ~/code/my-app was cut off"
-	command := "git restore --source=refs/borderline/before-keep/7 --worktree -- ."
+	command := "git restore --overlay --source=refs/borderline/before-keep/7 --worktree -- :/"
 	s.leader("z")
 	s.leader("k")
 	s.wait("Put Claude Code's changes into", "M notes.txt", said, command)
@@ -91,20 +91,25 @@ func TestCutOffKeep(t *testing.T) {
 		s.quit()
 	}
 	w.contains("clean", w.commandIn("\n\n", "clean"), said, command, "Delete the files as they were for good")
+	// A new file of the person's stays, also when git knows of it.
+	w.put(filepath.Join(w.app, "new.txt"), "mine\n")
+	w.git(w.app, "add", "new.txt")
 	w.git(w.app, strings.Fields(command)[1:]...)
 	w.is("notes.txt", first)
+	w.is("new.txt", "mine\n")
+	w.git(w.app, "rm", "-q", "-f", "new.txt")
 	w.contains("clean", w.commandIn("y\n\n", "clean"), "Removed what was left of changing files in ~/code/my-app")
 	if out := w.command("clean"); strings.Contains(out, "cut off") || w.exists(filepath.Join(w.app, ".git/.borderline-keep-7")) {
 		t.Errorf("%s", out)
 	}
 	s = w.run(200, 50, "resume", id)
-	s.wait("ready")
+	s.wait("ready │")
 	s.leader("k")
 	s.wait("Put 1 file there")
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app")
 	w.is("notes.txt", after)
-	s.quit()
+	s.quitAfterKeep()
 }
 
 // Pressing Ctrl+C three times leaves at once, but not in the middle of a keep.
@@ -122,6 +127,8 @@ func TestLeaveWhileFilesArrive(t *testing.T) {
 	s.answer("2")
 	s.until("the keep", func() bool { return w.exists(busy) })
 	s.leader("q")
+	s.wait("Quit now?", "stays in your folder", "after you quit.")
+	s.answer("2")
 	s.wait("Saving and tidying up")
 	for range 10 { // more than three, because signals that come together count as one
 		_ = s.cmd.Process.Signal(syscall.SIGINT)
@@ -192,8 +199,7 @@ func TestDataFolderBehindALink(t *testing.T) {
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app")
 	w.is("other.txt", "work\n")
-	s.leader("q")
-	if out := s.ended(); strings.Contains(out, "made a folder itself") || len(w.copies()) != 1 {
+	if out := s.quitAfterKeep(); strings.Contains(out, "made a folder itself") || len(w.copies()) != 1 {
 		t.Errorf("quit took the copy of a session for nobody's:\n%s", out)
 	}
 }
@@ -226,8 +232,7 @@ func TestRenamedHome(t *testing.T) {
 	s.wait("Put 1 file there")
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app")
-	s.leader("q")
-	if out := s.ended(); strings.Contains(out, "made a folder itself") || len(w.copies()) != 0 {
+	if out := s.quitAfterKeep(); strings.Contains(out, "made a folder itself") || len(w.copies()) != 0 {
 		t.Errorf("%v is left:\n%s", w.copies(), out)
 	}
 }

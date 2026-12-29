@@ -313,5 +313,5 @@ func TestAnswerToAWindowThatStoodStill(t *testing.T) {
 		t.Fatal("it put the file there")
 	}
 	s.wait("Put 1 file into ~/code/my-app")
-	s.quit()
+	s.quitAfterKeep()
 }

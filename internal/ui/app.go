@@ -67,22 +67,24 @@ type App struct {
 	zoom    bool
 	all     bool // the prompt goes to every agent
 
-	leader  bool
-	edit    editor
-	begun   time.Time // when the text in the prompt was begun
-	edited  time.Time // when it was last changed
-	typing  time.Time // see arrives, for this and the next three
-	lastKey time.Time
-	beat    time.Time        // the last tick
-	stood   time.Time        // when the window last went on after it had stood still
-	replyTo *ask             // what that text answers, or nil for a message
-	oldText bool             // that text is from before the session was opened again
-	clock   func() time.Time // for what tests have to set
-	after   func(time.Duration, func() tea.Msg) tea.Cmd
-	putIn   func(worktree.Tree, worktree.Work, func(worktree.Change) error) error
-	ctrlC   time.Time
-	dialog  *dialog
-	flashed time.Time
+	leader        bool
+	edit          editor
+	begun         time.Time // when the text in the prompt was begun
+	edited        time.Time // when it was last changed
+	typing        time.Time // see arrives, for this and the next three
+	lastKey       time.Time
+	beat          time.Time        // the last tick
+	stood         time.Time        // when the window last went on after it had stood still
+	replyTo       *ask             // what that text answers, or nil for a message
+	oldText       bool             // that text is from before the session was opened again
+	clock         func() time.Time // for what tests have to set
+	after         func(time.Duration, func() tea.Msg) tea.Cmd
+	putIn         func(worktree.Tree, worktree.Work, func(worktree.Change) error) error
+	ctrlC         time.Time
+	smallQuit     int
+	smallQuitBusy bool
+	dialog        *dialog
+	flashed       time.Time
 
 	flashText string
 	covered   []string        // what a tool's own CLI covers in its tile, see inform
@@ -100,6 +102,7 @@ type App struct {
 	back      time.Time                      // the person came back to this window
 	down      map[tea.MouseButton]buttonDown // the mouse buttons that a tool in a tile holds for pressed
 	later     []giftMsg                      // work with a question that has to wait
+	unplanned []*pane                        // whether they get copies is a question that has to wait
 
 	sess    *session.Session
 	held    *session.Held
@@ -457,13 +460,17 @@ func (a *App) tickIfNeeded() tea.Cmd {
 func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := a.update(m)
 	a.showCovered()
-	cmd = tea.Batch(cmd, a.sendLate())
+	cmd = tea.Batch(cmd, a.sendLate(), a.planLate())
 	news := a.sendNews()
 	if err := a.saver.failed(); err != nil {
 		a.flash("This session could not be saved: " + err.Error())
 	}
 	a.syncSecret()
 	a.relayout()
+	if !a.lay.small && a.smallQuitBusy {
+		a.smallQuitBusy = false
+		a.smallQuit++
+	}
 	a.offer()
 	a.dirty = true
 	return a, tea.Batch(cmd, news, a.tickIfNeeded())
@@ -516,10 +523,16 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.onTile(m)
 	case errandMsg:
 		return a.update(a.errands.take(m.n))
+	case quitMsg:
+		return a.onQuit(m)
+	case quitSmallMsg:
+		return a.onQuitSmall(m)
 	case planMsg:
 		return a.onPlan(m)
 	case copiesMsg:
 		return a.onCopies(m)
+	case begunMsg:
+		return a.onBegun(m)
 	case foldersMsg:
 		a.onFolders(m)
 	case usageMsg:

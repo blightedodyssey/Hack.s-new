@@ -27,6 +27,12 @@ import (
 var (
 	ErrNoRepo   = errors.New("this is not a git project")
 	ErrNoCommit = errors.New("this git project has no commit yet")
+	// ErrNewBranch is for a project where only this branch has none, or where
+	// git has lost the last one.
+	ErrNewBranch = errors.New("this branch has no commit yet")
+	// ErrHome is for one that is mostly there because somebody once typed git init
+	// in their home folder.
+	ErrHome = errors.New("this git project is the whole home folder")
 )
 
 // Tree is one agent's copy. It is part of the file of a session, so a change to
@@ -42,7 +48,8 @@ type Tree struct {
 }
 
 // Root returns the top folder of the git project dir is in. The error is
-// ErrNoRepo, ErrNoCommit, or what is wrong with git, in plain words.
+// ErrNoRepo, ErrNoCommit, ErrNewBranch, or what is wrong with git, in plain words.
+// Without a commit there is a folder too.
 func Root(dir string) (string, error) {
 	if err := checkVersion(); err != nil {
 		return "", err
@@ -65,10 +72,94 @@ func Root(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if head == "" {
-		return "", ErrNoCommit
+	if head != "" {
+		return root, nil
 	}
-	return root, nil
+	any, err := r.ask("for-each-ref", "--count=1")
+	if err != nil {
+		return "", err
+	}
+	log, err := r.ask("rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD")
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(strings.TrimSuffix(log, "\n")); any != "" || err == nil {
+		return root, ErrNewBranch
+	}
+	return root, ErrNoCommit
+}
+
+// TakesHome reports whether a project at dir has all of the person's home folder
+// in it. Such a one is never copied, also when somebody keeps only a few settings
+// in git there: one "git add ." puts keys and sign-ins into it.
+func TakesHome(dir string) bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(real(dir), real(home))
+	return err == nil && filepath.IsLocal(rel)
+}
+
+// File is one that the copies of a project without a commit would get.
+type File struct {
+	Path string // from the top of the project
+	Size int64
+}
+
+// GoesIn lists what Start would store in such a project, so that the person can
+// see it before they say yes.
+func GoesIn(root string) ([]File, error) {
+	r, err := open(root)
+	if err != nil {
+		return nil, err
+	}
+	out, err := r.ask("ls-files", "--cached", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var files []File
+	for p := range strings.SplitSeq(out, "\x00") {
+		// Repositories of their own end in a slash, and are not copied.
+		if p == "" || strings.HasSuffix(p, "/") {
+			continue
+		}
+		if info, err := os.Lstat(filepath.Join(root, p)); err == nil && !info.IsDir() {
+			files = append(files, File{p, info.Size()})
+		}
+	}
+	return files, nil
+}
+
+// Begin gives a project its first commit. It is empty: the copies get the files
+// all the same, see Start, and nothing that should stay out of git, such as a
+// password in a file, gets in. What is staged stays staged. When there is a
+// commit by now, nothing happens.
+func Begin(dir string) error {
+	root, err := Root(dir)
+	if err != ErrNoCommit {
+		return err
+	}
+	r, err := open(root)
+	if err != nil {
+		return err
+	}
+	tree, err := r.do("", "mktree")
+	if err != nil {
+		return err
+	}
+	id, err := r.commit(strings.TrimSpace(tree), "Empty first commit, so that agents can have copies")
+	if err != nil {
+		return err
+	}
+	// The zeros mean that the branch must not be there yet.
+	_, err = r.do("", "update-ref", "-m", "commit (initial): by Border-line", "HEAD", id, strings.Repeat("0", len(id)))
+	if err != nil {
+		if _, now := Root(dir); now == nil {
+			return nil // another window was faster
+		}
+	}
+	return err
 }
 
 // Ignored reports whether the project ignores this folder. A copy would not
@@ -222,6 +313,9 @@ func copyName(p string) string {
 
 // Create makes a planned copy. When it fails, it leaves nothing behind.
 func (t Tree) Create() (Tree, error) {
+	if TakesHome(t.Root) {
+		return Tree{}, ErrHome
+	}
 	if both := t.Root + t.Path; !utf8.ValidString(both) || strings.Contains(both, "\n") {
 		return Tree{}, fmt.Errorf("the name of a folder in %q can't be saved, so there can't be a copy of it. Rename it to use copies", both)
 	}
@@ -369,6 +463,9 @@ func (t Tree) Known() error {
 // the agent committed or staged is in it. Until it is through, the copy counts as
 // one without a folder.
 func (t Tree) Again() error {
+	if TakesHome(t.Root) {
+		return ErrHome
+	}
 	r, err := open(t.Root)
 	if err != nil {
 		return err

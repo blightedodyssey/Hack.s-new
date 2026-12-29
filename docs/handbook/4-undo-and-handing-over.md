@@ -14,7 +14,7 @@ The agent's copy still has the work, so you can put it in again with `Ctrl+]` `k
 
 - **It takes out the last time you pressed `k`.** Press `Ctrl+]` `x` again to go one step further back.
 - **Your own later edits stay.** If you changed the same place since, nothing is written, and Border-line says which file it is.
-- **It works while the copy is there.** After a fresh copy (`Ctrl+]` `u`), Border-line can't take the older changes out any more. The same is true after you quit, if the copy held nothing new.
+- **It works while the copy is there.** After a fresh copy (`Ctrl+]` `u`), Border-line can't take the older changes out any more. The same is true after you quit, if the copy held nothing new. When quitting would remove a copy whose last keep can still be taken back out, Border-line asks first and says what stops working.
 - If the agent has changed the file since, the box says that this version will be gone. Commit first if you may want it back.
 - If another agent has some of these changes too, its tile offers them again afterwards.
 

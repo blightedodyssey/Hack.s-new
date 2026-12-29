@@ -344,6 +344,15 @@ func (s screen) quit() string {
 	return s.ended()
 }
 
+func (s screen) quitAfterKeep() string {
+	s.w.t.Helper()
+	s.settled()
+	s.leader("q")
+	s.wait("Quit now?", "stays in your folder", "after you quit.")
+	s.answer("2")
+	return s.ended()
+}
+
 func (s screen) ended() string {
 	s.w.t.Helper()
 	end := time.Now().Add(soon)
@@ -710,7 +719,7 @@ func TestKeepAndHandOff(t *testing.T) {
 	s.wait("There is no change of Codex's that Border-line can take back out.")
 	s.Press("esc")
 	// So both copies can go without a question.
-	if end := s.quit(); strings.Contains(end, "copy was kept") || strings.Contains(end, "have not put into") {
+	if end := s.quitAfterKeep(); strings.Contains(end, "copy was kept") || strings.Contains(end, "have not put into") {
 		t.Errorf("%s", end)
 	}
 	if out := w.commandIn("n\n", "clean"); !strings.Contains(out, "Nothing is left over.") {
