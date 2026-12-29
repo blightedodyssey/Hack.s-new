@@ -15,7 +15,7 @@ func TestExplained(t *testing.T) {
 	b := window(t, 200, 80, 3)
 	b.help()
 	texts := map[string]string{"the help": b.screen()}
-	for _, name := range []string{"README.md", "docs/settings.md"} {
+	for _, name := range []string{"docs/README.md", "docs/settings.md"} {
 		doc, err := os.ReadFile("../../" + name)
 		if err != nil {
 			t.Fatal(err)

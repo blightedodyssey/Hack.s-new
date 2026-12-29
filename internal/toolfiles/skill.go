@@ -386,7 +386,7 @@ func enters(dir string) bool {
 //
 // The end is not noted, because a skill can write into its own folder. The project's
 // folder and those above it are not noted either, because much else happens in them.
-// So then what lies in one of them is, also when it is the end.
+// So when the end lies in a folder that is not noted, it is.
 func (s *Skills) way(at, to string) string {
 	steps, links := strings.Split(to, "/"), 0
 	for len(steps) > 0 {
@@ -416,7 +416,7 @@ func (s *Skills) way(at, to string) string {
 			steps = append(strings.Split(leads, "/"), steps...)
 			continue
 		}
-		if links > 0 && !s.above(next) && (len(steps) > 0 || s.above(at)) {
+		if _, in := s.folders[at]; links > 0 && !s.above(next) && (len(steps) > 0 || !in) {
 			s.folders[next] = stampOf(fi)
 		}
 		at = next
@@ -439,8 +439,9 @@ func (l *looking) below(s *Skills) {
 			return fs.SkipAll
 		case err != nil:
 			if d != nil && d.IsDir() && enters(at) { // so it can have files that Claude Code finds
-				in, _ := filepath.Rel(s.dir, at)
-				l.claude(s, filepath.Join(at, ".claude"), filepath.ToSlash(in))
+				if in, _ := filepath.Rel(s.dir, at); in != "." {
+					l.claude(s, filepath.Join(at, ".claude"), filepath.ToSlash(in))
+				}
 				s.files = append(s.files, skill{at: at, known: true, broken: true})
 			}
 			return nil

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,6 +30,7 @@ type planMsg struct {
 	again map[*pane]worktree.Tree // the folder is gone, but not all of the work
 	new   map[*pane]worktree.Tree
 	about map[*pane]string // why one agent can't have a copy
+	stays map[*pane]bool   // goes on in the person's folder
 	had   bool             // the session had copies before
 	err   error            // no copies can be made
 }
@@ -38,6 +40,7 @@ type copiesMsg struct {
 	panes []*pane // that it is about
 	there map[*pane]place
 	about map[*pane]string // what became of single copies
+	stays map[*pane]bool
 	had   bool
 	// What the copies lack: git projects of their own, and what can't be read.
 	repos, unread []string
@@ -72,15 +75,17 @@ const notMade = "The copy could not be made"
 // about it.
 func (a *App) planCopies(panes ...*pane) tea.Cmd {
 	dir, id := a.dir, a.sess.ID
-	have := map[*pane]worktree.Tree{}
+	have, stays := map[*pane]worktree.Tree{}, map[*pane]bool{}
+	had := slices.ContainsFunc(a.everyone(), (*pane).hadCopy)
 	for _, p := range panes {
 		if p.tree != nil {
 			have[p] = *p.tree
 		}
+		stays[p] = p.belongsHere()
 	}
 	return a.errands.do(func() tea.Msg {
 		m := planMsg{
-			panes: panes, there: map[*pane]place{}, had: len(have) > 0,
+			panes: panes, there: map[*pane]place{}, had: had, stays: stays,
 			again: map[*pane]worktree.Tree{}, new: map[*pane]worktree.Tree{}, about: map[*pane]string{},
 		}
 		var todo []*pane
@@ -94,7 +99,9 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 				}
 				continue
 			}
-			todo = append(todo, p)
+			if !stays[p] {
+				todo = append(todo, p)
+			}
 		}
 		if len(todo) == 0 {
 			return m
@@ -111,7 +118,7 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 			return m
 		}
 		for _, p := range todo {
-			t := worktree.Planned(root, base, config.DataDir(), id, p.Key)
+			t := worktree.Planned(root, base, config.DataDir(), id, p.tag())
 			if old, ok := have[p]; ok {
 				if old.Left() && old.Loss().Any() {
 					m.again[p] = old
@@ -127,7 +134,7 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 
 func (a *App) onPlan(m planMsg) tea.Cmd {
 	if m.err != nil || len(m.new)+len(m.again) == 0 {
-		return a.onCopies(copiesMsg{panes: m.panes, there: m.there, about: m.about, had: m.had, err: m.err})
+		return a.onCopies(copiesMsg{panes: m.panes, there: m.there, about: m.about, stays: m.stays, had: m.had, err: m.err})
 	}
 	old := map[*pane]worktree.Tree{}
 	for p, t := range m.new {
@@ -139,7 +146,7 @@ func (a *App) onPlan(m planMsg) tea.Cmd {
 	a.saver.put(a.snapshot())
 	dir := a.dir
 	return a.errands.do(func() tea.Msg {
-		out := copiesMsg{panes: m.panes, there: m.there, about: m.about, had: m.had}
+		out := copiesMsg{panes: m.panes, there: m.there, about: m.about, stays: m.stays, had: m.had}
 		if out.err = a.saver.wait(); out.err != nil {
 			return out
 		}
@@ -236,14 +243,36 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 	if m.had {
 		direct = " Now it would work directly in your folder."
 	}
-	for i, p := range none {
+	taken := slices.ContainsFunc(a.panes, func(p *pane) bool { return p.worksDirectly() && !slices.Contains(none, p) })
+	// The folder goes to one that has its conversation there, or else to one that asks.
+	last := func(p *pane) int {
+		switch {
+		case m.stays[p]:
+			return 0
+		case !p.Unasked:
+			return 1
+		}
+		return 2
+	}
+	slices.SortStableFunc(none, func(x, y *pane) int { return last(x) - last(y) })
+	for _, p := range none {
 		again := p.why != "" // it was held before, and then the person pressed Enter
 		switch {
+		case m.stays[p] && !taken:
+			taken = true
+			cmds = append(cmds, a.startHere(p))
+		case m.stays[p]:
+			a.hold(p, "Its conversation is in your folder itself. Another agent already works there, and both would change the same files.", again)
 		case m.about[p] != "":
 			a.hold(p, m.about[p]+direct, again)
-		case m.had:
+		case m.had && p.hadCopy():
 			a.hold(p, why+" It had a copy before."+direct, again)
-		case i == 0 && plain && !again:
+		case m.had:
+			a.hold(p, why+" Other agents here have copies."+direct, again)
+		case plain && !taken && (again || p.Unasked):
+			a.hold(p, why+direct, true)
+		case plain && !taken:
+			taken = true
 			if len(a.panes) > 1 {
 				a.mention(p, p.Name+" works directly in your folder. "+why)
 			}
@@ -258,6 +287,17 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+// belongsHere reports whether an agent has its conversation in the person's
+// folder itself. That happens when it was alone in the window at first. In a
+// copy its tool would not find the conversation again.
+func (p *pane) belongsHere() bool {
+	t := p.saved()
+	return t.Tree == nil && (t.Used || t.ID != "") && !p.lost
+}
+
+// hadCopy reports whether an agent has a copy, or had one that is not used now.
+func (p *pane) hadCopy() bool { return p.tree != nil || p.old != nil || p.lost }
+
 // hold keeps an agent from starting in the person's folder. What waited for it
 // was meant for an agent with a copy, so it goes back to the person.
 func (a *App) hold(p *pane, why string, ask bool) {
@@ -267,14 +307,19 @@ func (a *App) hold(p *pane, why string, ask bool) {
 	if !ask || a.dialog != nil {
 		return
 	}
+	text := []string{why}
+	if p.Unasked {
+		text = append(text, "", p.Name+" "+p.Asks+".")
+	}
 	a.open(&dialog{
 		title: "Let " + p.Name + " work directly in your folder?",
-		body:  a.para(why),
-		items: []choice{{label: "Don't start it"}, {label: "Start " + p.Name + " in your folder", value: "yes"}},
+		body:  a.para(text...),
+		items: []choice{{label: "Don't start it", about: "Enter in its tile tries again to give it a copy of its own"}, {label: "Start " + p.Name + " in your folder", value: "yes"}},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "" || p.state != held {
 				return nil
 			}
+			p.direct = true
 			return a.startHere(p)
 		},
 		from: a.clock().Add(answer.Pause), // nobody asked for this box, so they may be typing
@@ -293,7 +338,7 @@ func (a *App) where() string {
 		open = open && p.state != idle && p.state != waiting
 		if p.tree != nil {
 			copies++
-		} else if p.state != held {
+		} else if p.state != held && p.state != missing {
 			direct = append(direct, p.Name)
 		}
 	}
@@ -359,21 +404,14 @@ func (a *App) onLoss(m lossMsg) {
 	p := m.p
 	body := []string{p.Name + " keeps its conversation, but its copy is made again from your folder as it is now."}
 	if m.undo {
-		body = append(body, "What you kept of its work stays in your folder. "+a.leaderName()+" "+a.keyFor("undo")+" can't take it out any more.")
+		body = append(body, a.noUndo())
 	}
 	yes := "Make a fresh copy"
 	gone := m.loss
 	gone.Files = m.missing
 	if gone.Any() {
 		body = append(body, "", "This would be deleted for good: "+textsafe.Line(gone.Error())+".")
-		if rest := gone; len(gone.Files) > 0 {
-			body = append(body, "To keep the changed files instead, close this and press "+a.leaderName()+" "+a.keyFor("keep")+".")
-			if rest.Files = nil; rest.Any() {
-				body = append(body, "That does not bring the rest. To keep that, copy it yourself from "+textsafe.Line(config.Short(p.tree.Path))+".")
-			}
-		} else {
-			body = append(body, "Border-line can't put that into your folder. To keep it, copy it yourself from "+textsafe.Line(config.Short(p.tree.Path))+".")
-		}
+		body = append(body, a.howToKeep(gone, m.tree.Path)...)
 		yes = "Delete that and make a fresh copy"
 	}
 	a.found(m.d, dialog{
@@ -400,7 +438,7 @@ func (a *App) onLoss(m lossMsg) {
 					out.err = err
 					return out
 				}
-				if t, out.err = worktree.Planned(t.Root, base, config.DataDir(), id, p.Key).InPlaceOf(t).Create(); out.err == nil {
+				if t, out.err = worktree.Planned(t.Root, base, config.DataDir(), id, p.tag()).InPlaceOf(t).Create(); out.err == nil {
 					out.at, out.err = placeIn(t, dir)
 				}
 				return out

@@ -44,14 +44,19 @@ func (a *App) offer() {
 		return
 	}
 	var cards []feed.Card
-	for i, p := range a.panes {
-		c := feed.Card{ID: fmt.Sprintf("%d.%s.%d", i+1, p.Key, p.gen), Project: textsafe.Line(baseName(a.dir)), Agent: p.Name}
+	for _, p := range a.panes {
+		c := feed.Card{ID: a.tileID(p), Project: textsafe.Line(baseName(a.dir)), Agent: p.Name}
 		if c.State, c.Summary, c.Approval = a.doing(p); c.State != "" {
 			cards = append(cards, c)
 		}
 	}
 	b.feed.Show(cards)
 }
+
+// tileID is the name of a tile for the panel. It is another one after each start
+// of its tool, so that nobody takes the new one for the old, and stays the same
+// when another tile opens or closes.
+func (a *App) tileID(p *pane) string { return fmt.Sprintf("%s.%d", p.tag(), p.gen) }
 
 // ending is how it went with a tile, until its next turn.
 type ending struct {

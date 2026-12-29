@@ -10,6 +10,7 @@ type arrangement int
 const (
 	columns arrangement = iota
 	rows
+	grid // two rows of columns
 	single
 )
 
@@ -52,6 +53,8 @@ func arrange(w, h, n, focus int, zoom bool, promptRows int, share []float64) lay
 		l.how = single
 	case body.W >= n*minCol+(n-1):
 		l.how = columns
+	case n > 3 && body.W >= (n+1)/2*(minCol+1)-1 && body.H >= 2*minRow:
+		l.how = grid
 	case body.H >= n*minRow:
 		l.how = rows
 	default:
@@ -63,6 +66,18 @@ func arrange(w, h, n, focus int, zoom bool, promptRows int, share []float64) lay
 			l.strip = canvas.Rect{X: 2, Y: body.Y + body.H, W: w - 4, H: 1}
 		}
 		l.panes[focus] = body
+		return l
+	}
+	if l.how == grid {
+		first := (n + 1) / 2
+		top := (body.H + 1) / 2
+		for at, y, size := 0, body.Y, top; at < n; at, y, size = at+first, y+top, body.H-top {
+			x, share := body.X, share[at:min(n, at+first)]
+			for i, w := range split(body.W-len(share)+1, minCol/2, share) {
+				l.panes[at+i] = canvas.Rect{X: x, Y: y, W: w, H: size}
+				x += w + 1
+			}
+		}
 		return l
 	}
 	total, least := body.W-(n-1), minCol/2
@@ -108,8 +123,9 @@ func split(total, least int, share []float64) []int {
 	return out
 }
 
-// introH is the height of the mascot, greeting and divider in a tile.
-const introH = theme.MascotH + 1
+// introH is the height of the mascot, greeting and divider in a tile, with a row
+// between the name and the mascot.
+const introH = theme.MascotH + 2
 
 // inside returns the parts of a tile: the row for its name, the space for the
 // mascot (empty when the tile is short), the content and the last row.
@@ -121,7 +137,7 @@ func inside(box canvas.Rect, cli bool) (title, intro, body, foot canvas.Rect) {
 	title = canvas.Rect{X: in.X + 1, Y: in.Y, W: in.W - 2, H: 1}
 	foot = canvas.Rect{X: in.X + 1, Y: in.Y + in.H - 1, W: in.W - 2, H: 1}
 	body = canvas.Rect{X: in.X, Y: in.Y + 1, W: in.W, H: in.H - 2}
-	if in.H >= 26 && in.W >= 34 {
+	if in.H >= 27 && in.W >= 34 {
 		intro = canvas.Rect{X: in.X + 1, Y: body.Y, W: in.W - 2, H: introH}
 		body.Y += introH
 		body.H -= introH

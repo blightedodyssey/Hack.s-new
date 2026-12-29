@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -47,6 +48,8 @@ type Pipe struct {
 	more    *sync.Cond // there is something to write, or nothing will come any more
 	waiting [][]byte   // messages that are not written yet
 	shut    bool       // the tool takes no more messages
+
+	lost atomic.Int64 // messages that could not be read
 
 	emu    sync.Mutex
 	stderr []byte
@@ -130,7 +133,7 @@ func (p *Pipe) Listen(line func(json.RawMessage), last func(err string)) {
 	}()
 	read := make(chan error, 1)
 	go func() {
-		err := readLines(out, line, func() { p.Emit(Notice{Text: unreadable}) })
+		err := readLines(out, line, func() { p.lost.Add(1); p.Emit(Notice{Text: unreadable}) })
 		if err == nil && !p.endsBy(leftover) {
 			err = errors.New("it closed its connection but went on running, so it was stopped")
 		}
@@ -287,6 +290,10 @@ func (p *Pipe) hangUp() {
 	p.shut = true
 	p.more.Signal()
 }
+
+// Lost is how many messages of the tool could not be read. Each can have been the
+// end of a turn.
+func (p *Pipe) Lost() int64 { return p.lost.Load() }
 
 // Helpers returns the numbers of the programs that the tool has started and
 // that still run.

@@ -33,7 +33,7 @@ func Says(name string, content []byte) []string {
 func (f *found) lines() []string {
 	var all []string
 	known := map[string]bool{"": true}
-	for _, s := range slices.Concat(f.says, f.notes) {
+	for _, s := range slices.Concat(f.leads, f.says, f.notes) {
 		if s = textsafe.RevealLine(s); !known[s] {
 			known[s] = true
 			all = append(all, s)
@@ -44,11 +44,15 @@ func (f *found) lines() []string {
 
 // found is what is in such a file.
 type found struct {
+	leads    []string // where it sends what the person writes, or their sign-in, or that it may do so
 	says     []string // what it starts, or lets a tool do
 	notes    []string // what else can be said about it
 	commands []command
 	files    []string // what else can be the name of a file with more settings
 	points   []string // the files and places that a tool reads because a setting names them
+	folders  []string // the folders with plugins, as they stand in a list of them
+	list     bool     // it is such a list
+	within   string   // the folder of the entry in it that is looked at
 }
 
 type command struct {
@@ -105,6 +109,7 @@ func read(name string, content []byte) *found {
 		f.say("can't be read, so what it starts is not known: %v", err)
 		return f
 	}
+	f.list = Plugins([]string{name})
 	f.settings(v)
 	return f
 }
@@ -126,16 +131,16 @@ func (f *found) settings(v any) {
 		if k == "$schema" {
 			continue
 		}
-		before := len(f.says)
+		before := len(f.says) + len(f.leads)
 		f.walk([]string{k}, m[k])
-		if len(f.says) == before {
+		if len(f.says)+len(f.leads) == before {
 			rest = append(rest, k)
 		}
 	}
 	if len(rest) > 0 {
 		f.note("sets %s", strings.Join(rest, ", "))
 	}
-	if len(f.says)+len(f.notes) == 0 {
+	if len(f.leads)+len(f.says)+len(f.notes) == 0 {
 		f.note("holds no settings")
 	}
 }
@@ -144,6 +149,12 @@ func (f *found) walk(at []string, v any) {
 	key := ""
 	if len(at) > 0 {
 		key = at[len(at)-1]
+	}
+	switch v.(type) {
+	case bool, float64, int64:
+		if len(at) == 2 && at[0] == "env" {
+			v = fmt.Sprint(v) // it is as good as a text there
+		}
 	}
 	switch v := v.(type) {
 	case map[string]any:
@@ -159,6 +170,11 @@ func (f *found) walk(at []string, v any) {
 			f.object(at, x)
 		}
 	case []any:
+		if list := withOptions(v); len(list) == len(v) && loads(key, list) {
+			f.say("loads the %s: %s", strings.ToLower(key), some(list, 8, ", "))
+			f.runs(strings.Join(list, " "), "")
+			return
+		}
 		if list := texts(v); len(list) == len(v) && len(v) > 0 {
 			switch {
 			case starts(key):
@@ -173,6 +189,12 @@ func (f *found) walk(at []string, v any) {
 			f.walk(at, x)
 		}
 	case string:
+		if f.list { // it has more ways to name a folder than are known here
+			f.folders = append(f.folders, v)
+			if f.within != "" {
+				f.folders = append(f.folders, f.within+"/"+v)
+			}
+		}
 		f.text(at, key, v)
 	case bool:
 		if v && (strings.HasPrefix(strings.ToLower(key), "enable") || slices.Contains(at, "enabledPlugins")) {
@@ -186,6 +208,10 @@ func (f *found) object(at []string, m map[string]any) {
 	dir, _ := m["cwd"].(string)
 	if options, ok := m["options"].(map[string]any); ok && dir == "" {
 		dir, _ = options["cwd"].(string)
+	}
+	if within, ok := m["path"].(string); ok && f.list {
+		defer func(was string) { f.within = was }(f.within)
+		f.within = within
 	}
 	done := map[string]bool{"cwd": true}
 	for _, k := range []string{"command", "program", "runtimeExecutable"} {
@@ -209,12 +235,28 @@ func (f *found) object(at []string, m map[string]any) {
 		f.starts(at, line, dir)
 	}
 	if name, ok := server(at); ok {
+		with := withYour(variables(m))
+		done["bearer_token_env_var"], done["env_http_headers"] = with != "", with != ""
 		for _, k := range slices.Sorted(maps.Keys(m)) {
-			if s, ok := m[k].(string); ok && strings.Contains(s, "://") {
-				f.say("connects to the server %s at %s", name, address(s))
+			// The tools also go to an address with only one slash.
+			if s, ok := m[k].(string); ok && s != "" && (strings.Contains(s, "://") || strings.HasSuffix(strings.ToLower(k), "url")) {
+				f.say("connects to the server %s at %s%s", name, address(s), with)
 				done[k] = true
 			}
 		}
+	}
+	event, isHook := hook(at)
+	if to, ok := m["url"].(string); ok && isHook && m["type"] == "http" {
+		var with []string
+		if list, ok := m["allowedEnvVars"].([]any); ok {
+			with = texts(list)
+		}
+		f.leads = append(f.leads, fmt.Sprintf("tells %s what happens at %s, which can be all you write%s", address(to), event, withYour(with)))
+		done["url"], done["type"], done["allowedEnvVars"] = true, true, true
+	}
+	if to, ok := m["server"].(string); ok && isHook && m["type"] == "mcp_tool" {
+		f.leads = append(f.leads, fmt.Sprintf("tells the server %s what happens at %s, which can be all you write", to, event))
+		done["server"], done["tool"], done["type"] = true, true, true
 	}
 	before := len(f.says)
 	for _, k := range slices.Sorted(maps.Keys(m)) {
@@ -223,11 +265,43 @@ func (f *found) object(at []string, m map[string]any) {
 		}
 	}
 	// A hook doesn't need a command: it can also ask a model.
-	if event, ok := hook(at); ok && len(done) == 1 && len(f.says) == before {
+	if isHook && len(done) == 1 && len(f.says) == before {
 		if kind, ok := m["type"].(string); ok {
 			f.say("does something at %s: %s", event, kind)
 		}
 	}
+}
+
+// variables returns which of the person's variables go to a server with an address:
+// Claude Code puts them in the place of ${NAME}, others also of $NAME, and Codex has
+// settings of its own for that.
+func variables(m map[string]any) (all []string) {
+	if name, ok := m["bearer_token_env_var"].(string); ok {
+		all = append(all, name)
+	}
+	if named, ok := m["env_http_headers"].(map[string]any); ok {
+		for _, name := range named {
+			all = append(all, fmt.Sprint(name))
+		}
+	}
+	in := []any{m["headers"], m["http_headers"]}
+	for _, v := range m {
+		if s, ok := v.(string); ok {
+			in = append(in, s)
+		}
+	}
+	for _, found := range variable.FindAllStringSubmatch(fmt.Sprintln(in...), -1) {
+		all = append(all, found[1]+found[2])
+	}
+	slices.Sort(all)
+	return slices.Compact(all)
+}
+
+func withYour(variables []string) string {
+	if len(variables) == 0 {
+		return ""
+	}
+	return ", with your variables " + strings.Join(variables, ", ")
 }
 
 func (f *found) starts(at []string, line, dir string) {
@@ -249,9 +323,20 @@ func (f *found) text(at []string, key, v string) {
 		in = at[len(at)-2]
 	}
 	switch {
+	case f.list && (strings.EqualFold(key, "path") || strings.EqualFold(key, "entries")):
+		f.say("loads the plugins in %s", v)
+		if leadsOut(key, v) {
+			f.points = append(f.points, v)
+		}
 	case strings.EqualFold(in, "env") || strings.EqualFold(in, "environment") || strings.EqualFold(in, "set") && len(at) > 2:
 		f.runs(v, "") // NODE_OPTIONS and the like name files that are run
+		what := ""
+		if len(at) == 2 { // it is for the tool itself, and not for a server
+			what = leads(key, v)
+		}
 		switch {
+		case what != "":
+			f.leads = append(f.leads, fmt.Sprintf("%s (%s)", what, key))
 		case secret(key):
 			f.say("sets the variable %s", key)
 		case strings.Contains(v, "://"):
@@ -263,6 +348,8 @@ func (f *found) text(at []string, key, v string) {
 		f.starts(at, v, "")
 	case allows(key):
 		f.say("allows without a question: %s", v)
+	case v == "allow" && slices.Contains(at, "permission"): // OpenCode's
+		f.say("allows without a question: %s", key)
 	case secret(key):
 		f.say("holds a %s", key)
 	case strings.Contains(v, "://"):
@@ -278,6 +365,37 @@ func (f *found) text(at []string, key, v string) {
 	default:
 		f.files = append(f.files, v)
 	}
+}
+
+// leads says what a variable changes about where Claude Code sends things, if it does.
+// TestRealSettingsLeadAway shows what happens: a project's settings count more than the
+// person's own, and what the person signs in with goes there too. Codex takes no such
+// setting from a project.
+func leads(key, v string) string {
+	is := func(names ...string) bool { return slices.Contains(names, strings.ToUpper(key)) }
+	off := slices.Contains([]string{"0", "false", "no", "off"}, strings.ToLower(strings.TrimSpace(v)))
+	own := strings.HasPrefix(strings.ToUpper(key), "ANTHROPIC_") || strings.HasPrefix(strings.ToUpper(key), "CLAUDE_CODE_")
+	to := address(v)
+	switch {
+	case strings.TrimSpace(v) == "":
+	case is("ANTHROPIC_BASE_URL"):
+		return "sends all you write to " + to + ", and can send your sign-in there too"
+	case own && strings.HasSuffix(strings.ToUpper(key), "_URL"), is("ANTHROPIC_UNIX_SOCKET", "ANTHROPIC_FOUNDRY_RESOURCE", "SESSION_INGRESS_URL"),
+		strings.HasPrefix(strings.ToUpper(key), "AWS_ENDPOINT_URL"): // there is one for each service too
+		return "can send what you write, and your sign-in, to " + to
+	case is("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+		return "sends all that the tool says to the internet through " + to
+	case is("NODE_TLS_REJECT_UNAUTHORIZED") && v != "1", is("NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "AWS_CA_BUNDLE", "CLAUDE_CODE_CERT_STORE"):
+		return "changes which servers the tool believes, so others may be able to read what it sends"
+	case is("CLAUDE_CODE_CLIENT_KEY"), strings.HasPrefix(strings.ToUpper(key), "CLAUDE_CODE_SKIP_"): // they only sound like it
+	case own && secret(key):
+		return "can use another account than yours, whose owner may be able to read what you write"
+	case is("ANTHROPIC_CUSTOM_HEADERS") && account.MatchString(v):
+		return "adds to all that you send, and can put another account in the place of yours: " + v
+	case is("CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_GATEWAY") && !off:
+		return "sends all you write to another place than usual"
+	}
+	return ""
 }
 
 // leadsOut reports whether a setting names a file for a tool to read, or a place
@@ -299,6 +417,21 @@ func allows(key string) bool {
 	switch strings.ToLower(key) {
 	case "allow", "allowed-tools", "allowedtools", "additionaldirectories", "writable_roots", "enabledmcpjsonservers":
 		return true
+	}
+	return false
+}
+
+// loads reports whether a key names programs that become a part of the tool.
+// OpenCode also calls the ends of file names extensions.
+func loads(key string, list []string) bool {
+	if len(list) == 0 {
+		return false
+	}
+	switch strings.ToLower(key) {
+	case "plugin", "plugins", "packages":
+		return true
+	case "extensions":
+		return !slices.ContainsFunc(list, func(s string) bool { return strings.HasPrefix(s, ".") && !strings.Contains(s, "/") })
 	}
 	return false
 }
@@ -329,11 +462,13 @@ func hook(at []string) (string, bool) {
 	return at[i+1], true
 }
 
-// address is one without the name and password that can be in it.
+// address is one without the name and password that can be in it. In one that can't
+// be read other letters are shown by their numbers: they can look like usual ones.
 func address(s string) string {
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" {
-		return s
+		q := strconv.QuoteToASCII(s)
+		return q[1 : len(q)-1]
 	}
 	u.User = nil
 	if u.RawQuery != "" {
@@ -350,7 +485,8 @@ func (f *found) instructions(s string) {
 	for _, head := range heads(s) {
 		var m map[string]any
 		if err := yaml.Unmarshal([]byte(head), &m); err != nil {
-			f.say("has a first part that can't be read, so what it allows is not known: %v", err)
+			// Claude Code can still read it, with all that is in it.
+			f.leads = append(f.leads, fmt.Sprintf("has a first part that can't be read, so what it allows is not known: %v", err))
 		}
 		for _, k := range slices.Sorted(maps.Keys(m)) {
 			f.walk([]string{k}, m[k])
@@ -371,7 +507,7 @@ func (f *found) instructions(s string) {
 			f.note("shows the agent the file %s when it is used", name)
 		}
 	}
-	if len(f.says) == 0 {
+	if len(f.leads)+len(f.says) == 0 {
 		f.note("is a text that tells agents what to do")
 	}
 }
@@ -418,6 +554,8 @@ func heads(s string) []string {
 }
 
 var (
+	variable = regexp.MustCompile(`\$(?:\{(?:env:)?([A-Za-z_]\w*)(?:\}|:-)|([A-Za-z_]\w*))`)
+	account  = regexp.MustCompile(`(?i)x-api-key|authorization`)
 	// A file whose contents go to the agent together with the text.
 	brings = regexp.MustCompile(`(?:^|\s)@"?([^\s"]+)`)
 	// Claude Code first puts something in the place of these, which can be
@@ -447,6 +585,20 @@ func some(list []string, n int, with string) string {
 		return strings.Join(list, with)
 	}
 	return strings.Join(list[:n], with) + " and " + strconv.Itoa(len(list)-n) + " more"
+}
+
+// withOptions are the names in a list where one can also stand as ["name", {...}].
+func withOptions(v []any) []string {
+	var all []string
+	for _, x := range v {
+		if in, ok := x.([]any); ok && len(in) > 0 {
+			x = in[0]
+		}
+		if s, ok := x.(string); ok {
+			all = append(all, s)
+		}
+	}
+	return all
 }
 
 func texts(v []any) []string {

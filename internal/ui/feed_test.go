@@ -241,27 +241,15 @@ func TestBarForgetsAFailedStart(t *testing.T) {
 // So does a message that goes along with work whose tool settings nobody has
 // decided about.
 func TestBarShowsAQuestionAboutWork(t *testing.T) {
-	const set = ".claude/settings.json"
 	b := copies(t, 160, 50, 2)
-	now := barOf(b)
-	from := b.panes[0].tree.Path
-	if err := os.Mkdir(filepath.Join(from, ".claude"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	b.put(from, set, runsIt)
-	b.put(from, "own", "x\n")
+	now, to := barOf(b), b.panes[1]
+	b.put(b.panes[0].tree.Path, "run.sh", "echo\n")
 	b.hand(0, "1")
-	b.later(answer.Pause)
-	b.keys("2", "enter")
 	b.write("go on")
-	b.keys("enter")
-	b.event(1, provider.TurnEnded{})
-	if err := os.Remove(filepath.Join(from, set)); err != nil {
-		t.Fatal(err)
-	}
-	b.put(from, "own", "y\n")
-	b.hand(0, "1")
-	b.write("again")
+	// Only now a tool runs that script.
+	b.place(to.tree.Path, ".claude/settings.json", runsIt)
+	list, err := b.newFiles(to.dir)()
+	b.run(b.alsoAgree(to.dir, list, err))
 	b.keys("enter")
 	b.shows("Claude Code's work changes what a tool runs")
 	if got := now(); !strings.Contains(got, "\n"+b.panes[1].Name+" blocked It waits for you") {

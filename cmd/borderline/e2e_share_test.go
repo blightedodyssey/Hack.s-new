@@ -53,14 +53,14 @@ func TestSharedServersReachTheAgents(t *testing.T) {
 	if all := w.sent("claude.args") + w.sent("codex.args"); strings.Contains(all, "the-value") {
 		t.Errorf("a value is on a command line: %s", all)
 	}
-	if a := w.sent("agy.args"); a != "\n" {
+	if a := w.sent("agy.args"); a != `--settings {"agentMode":""} --no-server`+"\n" {
 		t.Errorf("Antigravity got %q", a)
 	}
 }
 
 func TestAChangedSkillIsSaid(t *testing.T) {
 	w := newWorld(t).project()
-	if out := w.commandIn("y\ny\ny\n", "skills", "starter"); strings.Count(out, "Done.") != 3 {
+	if out := w.commandIn("y\ny\ny\ny\ny\n", "skills", "starter"); strings.Count(out, "Done.") != 5 {
 		t.Fatal(out)
 	}
 	s := w.open(200, 50)

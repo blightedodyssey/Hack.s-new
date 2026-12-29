@@ -36,7 +36,7 @@ The makers publish the names in the messages of their tools. This looks for most
 Look through what is new since the last tested version.
 
 - [Claude Code](https://code.claude.com/docs/en/changelog) and [Codex](https://github.com/openai/codex/releases): permission, auto mode, plan mode, `stream-json`, skill, `@`, background, sandbox, approval, app-server, daemon.
-- [Antigravity](https://github.com/google-antigravity/antigravity-cli/blob/main/CHANGELOG.md): the same, and `mcp_config`, `.agents/skills`, `OSC7501`, `--continue`, `API_KEY` and `ADC_AUTH`. This is all there is, because no test runs the real one.
+- [Antigravity](https://github.com/google-antigravity/antigravity-cli/blob/main/CHANGELOG.md): the same, and `mcp_config`, `.agents/skills`, `OSC7501`, `--continue`, `--settings`, `agentMode`, `--no-server`, `_agents`, `plugins.json`, `API_KEY` and `ADC_AUTH`. This is all there is, because no test runs the real one.
 - Who pays: "Authentication precedence" in [Claude Code's documentation](https://code.claude.com/docs/en/authentication). Each variable there that ranks above a sign-in with the plan has to stand under `APIKeys` in `internal/agents/agents.go`.
 
 ## 5. Before you call a version tested
@@ -45,7 +45,7 @@ This needs your account.
 
 1. Claude Code and Codex: one prompt each. The numbers of the plan at the bottom of the tile fit those of the tool.
 2. Claude Code and Codex: one question answered with no. Nothing ran.
-3. Antigravity: a notification comes when it is done, and a shared server asks before its first use.
+3. Antigravity: it asks before its first change and its first command, a notification comes when it is done, and a shared server asks before its first use.
 4. Raise the last number of `Tested` in `internal/agents/agents.go`.
 
 ## Dates to look again

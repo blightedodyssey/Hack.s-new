@@ -159,6 +159,108 @@ func TestSparseCheckout(t *testing.T) {
 	}
 }
 
+// To take out a file that the folder doesn't show, somebody has to tell git. Until then
+// the project has it, so it counts as work that is only in the copy.
+func TestSparseCheckoutLosesNothing(t *testing.T) {
+	t.Parallel()
+	root := project(t, "in/a.txt", "a\n", "in/c.txt", "c\n", "out/b.txt", "b\n")
+	run(t, root, "sparse-checkout", "set", "in")
+	tr := create(t, root, "claude")
+	run(t, tr.Path, "sparse-checkout", "disable")
+	run(t, tr.Path, "rm", "-q", "in/c.txt", "out/b.txt")
+	c := changes(t, tr)
+	if got := list(tr.Missing(c.Files)); got != "D in/c.txt|D out/b.txt" {
+		t.Errorf("missing: %s", got)
+	}
+	if w, err := tr.Waiting(); err != nil || list(w) != "D in/c.txt|D out/b.txt" {
+		t.Errorf("waiting: %v %v", w, err)
+	}
+	was := state(t, root)
+	_, err := tr.Keep(c, all)
+	if h, ok := errors.AsType[Hidden](err); !ok || list(h.Files) != "out/b.txt" || !exists(root, "in/c.txt") {
+		t.Fatalf("it went there: %v", err)
+	}
+	rest, hidden, err := c.Fitting(root)
+	if err != nil || list(hidden) != "D out/b.txt" || list(rest.Files) != "D in/c.txt" {
+		t.Fatalf("hidden: %v %v, the rest: %v", hidden, err, rest.Files)
+	}
+	k, err := tr.Keep(rest, all)
+	if err != nil || k.After != nil || exists(root, "in/c.txt") || state(t, root) != was {
+		t.Fatalf("%v %v", err, k.After)
+	}
+	tr = k.Tree
+	if w, err := tr.Waiting(); err != nil || list(w) != "D out/b.txt" {
+		t.Errorf("waiting after the keep: %v %v", w, err)
+	}
+	if l := tr.Loss(); list(l.Files) != "D out/b.txt" {
+		t.Errorf("a loss of %v", l)
+	}
+	run(t, root, "rm", "-q", "--sparse", "out/b.txt")
+	if w, err := tr.Waiting(); err != nil || len(w) > 0 {
+		t.Errorf("waiting although it is gone: %v %v", w, err)
+	}
+	if _, hidden, err := changes(t, tr).Fitting(root); err != nil || len(hidden) > 0 {
+		t.Errorf("hidden although it is gone: %v %v", hidden, err)
+	}
+}
+
+// The other copies leave out what the project leaves out. The rest of the work gets there,
+// and what came in the place of a file that is left out stays with it.
+func TestSparseHandOver(t *testing.T) {
+	t.Parallel()
+	root := project(t, "in/a.txt", "a\n", "out/b.txt", "b\n")
+	run(t, root, "sparse-checkout", "set", "in")
+	a, b := create(t, root, "claude"), create(t, root, "codex")
+	run(t, a.Path, "rm", "-q", "--sparse", "out/b.txt")
+	put(t, a.Path, "in/a.txt", "a1\n")
+	put(t, a.Path, "out", "a file\n")
+	w, err := a.Work()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Gets(w); err == nil {
+		t.Error("all of it goes there")
+	}
+	rest, hidden, err := w.Fitting(b.Path)
+	if err != nil || list(rest.Files) != "M in/a.txt" || list(hidden) != "A out|D out/b.txt" {
+		t.Fatalf("%v, the rest %v, not there %v", err, rest.Files, hidden)
+	}
+	if err := b.Give(rest, all); err != nil || get(t, b.Path, "in/a.txt") != "a1\n" {
+		t.Fatal(err)
+	}
+	if c := changes(t, b); list(c.Files) != "M in/a.txt" {
+		t.Errorf("the other one offers %v", c.Files)
+	}
+	if c := changes(t, a); list(c.Files) != "M in/a.txt|A out|D out/b.txt" {
+		t.Errorf("the first one offers %v", c.Files)
+	}
+}
+
+// What an agent got by merging the person's commits is not its work, also when the
+// submodule has moved on in the project since.
+func TestSubmodulesAfterAMerge(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	run(t, root, "submodule", "add", "-q", project(t), "lib")
+	commitAll(t, root)
+	tr := create(t, root, "claude")
+	move := func(dir, digit string) {
+		run(t, dir, "update-index", "--cacheinfo", "160000,"+strings.Repeat(digit, 40)+",lib")
+	}
+	move(root, "1")
+	run(t, root, "commit", "-qm", "moved")
+	run(t, tr.Path, "merge", "-q", strings.TrimSpace(run(t, root, "rev-parse", "HEAD")))
+	move(root, "2")
+	run(t, root, "commit", "-qm", "moved again")
+	if c := changes(t, tr); len(c.Links) > 0 {
+		t.Errorf("it counts as the agent's: %v", c.Links)
+	}
+	move(tr.Path, "3")
+	if c, l := changes(t, tr), tr.Loss(); list(c.Links) != "M lib" || list(l.Links) != "M lib" || !strings.Contains(l.Error(), "1 changed submodule") {
+		t.Errorf("%v, and what would be lost is %v", c.Links, l)
+	}
+}
+
 func TestPlannedIsWhatCreateMakes(t *testing.T) {
 	t.Parallel()
 	for _, branch := range []string{"", "borderline"} {

@@ -272,7 +272,7 @@ func (s *Session) SetModel(m string) error {
 		}
 		s.usesModel(now.Model)
 		s.mu.Lock()
-		ev := provider.ModelChanged{Model: s.model, Refused: r.Error}
+		ev := provider.ModelChanged{Model: s.model, Answer: true, For: m, Refused: r.Error}
 		s.mu.Unlock()
 		s.p.Emit(ev)
 		s.askContext() // models differ in how much they can hold
@@ -452,12 +452,21 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 		}
 		s.checkMode(v.Mode)
 		s.began()
+		without := map[string][]string{}
 		for _, m := range v.Servers { // said again with every turn
-			why := map[string]string{"failed": "did not start", "needs-auth": "needs a sign-in, in Claude Code's own CLI with /mcp"}[m.Status]
-			if why != "" && s.servers[m.Name] != m.Status {
-				s.p.Emit(provider.Notice{Text: "The MCP server " + m.Name + " " + why + ", so Claude Code goes on without it.", Once: true})
+			if s.servers[m.Name] != m.Status {
+				without[m.Status] = append(without[m.Status], strings.TrimPrefix(m.Name, "claude.ai "))
 			}
 			s.servers[m.Name] = m.Status
+		}
+		// Somebody with many servers must not begin with a page about them.
+		for _, w := range []struct{ status, why, help string }{
+			{"needs-auth", "need a sign-in", " To sign in, type /mcp in its own CLI."},
+			{"failed", "did not start", ""},
+		} {
+			if names := without[w.status]; len(names) > 0 {
+				s.p.Emit(provider.Notice{Text: "Claude Code goes on without MCP servers that " + w.why + ": " + strings.Join(names, ", ") + "." + w.help, Once: true})
+			}
 		}
 	case "status":
 		s.checkMode(v.Mode)

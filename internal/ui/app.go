@@ -7,6 +7,8 @@
 package ui
 
 import (
+	"context"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -21,7 +23,6 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/procs"
-	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/theme"
@@ -33,11 +34,15 @@ type Options struct {
 	Dir     string // "" asks for a folder first
 	Agents  []agents.Agent
 	Config  config.Config
-	Theme   theme.Theme
-	Session *session.Session // to open again, or nil
-	Held    *session.Held    // the mark that Session is open, which the window gives back
-	Notices []string         // to show at the start
-	Warning string           // to agree to before any agent starts
+	Theme   theme.Theme         // Border-line's own
+	Desktop *theme.Theme        // the one of the desktop, or nil
+	Themes  <-chan *theme.Theme // those it has later, or nil. See theme.Follow
+	Session *session.Session    // to open again, or nil
+	Held    *session.Held       // the mark that Session is open, which the window gives back
+	Direct  bool                // the person named a single agent, which works in Dir itself
+	Notices []string            // to show at the start
+	Warning string              // to agree to before any agent starts
+	Agreed  func() error        // called then
 }
 
 // App is the window.
@@ -54,7 +59,10 @@ type App struct {
 	heard   []string
 	changed *again // the open question about files that set up the tools
 	panes   []*pane
-	share   []float64 // of the space, for each tile
+	aside   []*pane          // tiles that the person has put aside, which run nothing
+	closed  map[string]int   // see session.Session
+	left    map[string][]int // the same
+	share   []float64        // of the space, for each tile
 	focus   int
 	zoom    bool
 	all     bool // the prompt goes to every agent
@@ -86,18 +94,23 @@ type App struct {
 	ticking   bool
 	dirty     bool
 	view      tea.View
-	last      *canvas.Canvas
+	last      *canvas.Canvas // what is on the screen
+	spare     *canvas.Canvas // what was there before, for the next one
 	sel       selection
-	picking   bool      // the mouse button that chose a tile or an answer is still down
-	later     []giftMsg // work with a question that has to wait
+	back      time.Time                      // the person came back to this window
+	down      map[tea.MouseButton]buttonDown // the mouse buttons that a tool in a tile holds for pressed
+	later     []giftMsg                      // work with a question that has to wait
 
 	sess    *session.Session
 	held    *session.Held
 	others  []session.Tile // of agents this version does not know
 	saver   *saver
+	hush    context.CancelFunc // ends what tools are asked, see ask
+	life    context.Context
 	saving  bool // saveMsg is on its way
 	looked  bool // see lookAgain
 	errands *errands
+	chooser chooser
 	ending  sync.WaitGroup // tools that were told to end
 	bar     bar            // what the desktop's bar can read, see offer
 }
@@ -111,12 +124,15 @@ type (
 	restartMsg struct {
 		p   *pane
 		gen int
+		now bool // see start
 	}
 )
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
-	a := &App{opt: o, cfg: o.Config, theme: o.Theme, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}}
+	a := &App{opt: o, cfg: o.Config, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}, down: map[tea.MouseButton]buttonDown{}}
+	a.life, a.hush = context.WithCancel(context.Background())
+	a.theme = a.wantedTheme()
 	var removed []string
 	a.env, removed = agents.Env(o.Config.UseAPIKeys)
 	if len(removed) > 0 {
@@ -133,35 +149,43 @@ func New(o Options) (*App, error) {
 		return nil, err
 	}
 	a.sess = o.Session
-	for _, ag := range o.Agents {
-		tool := o.Config.Tools[ag.Key]
-		look := a.theme.Pane(ag.Key, ag.Name)
-		p := &pane{
-			Agent: ag, look: look, command: config.Expand(tool.Command), cli: tool.View == "cli" || ag.Start == nil,
-			mode: provider.Mode(tool.Mode), want: tool.Model, model: tool.Model, dir: a.dir,
-			colors: palette{look.Text, look.Muted, look.Accent, look.Touches[len(look.Touches)-1], a.theme.Good, a.theme.Bad, a.theme.Warn},
-		}
-		a.panes = append(a.panes, p)
-		a.share = append(a.share, 1)
-	}
 	if a.sess != nil {
 		a.restore()
+	}
+	for _, ag := range o.Agents {
+		if a.sess == nil || !slices.ContainsFunc(a.everyone(), func(p *pane) bool { return p.Key == ag.Key }) {
+			a.insert(a.newPane(ag, 0), len(a.panes), 1)
+		}
+	}
+	for _, p := range a.panes {
+		// The same at every start of this window is no reason for a box either.
+		if _, removed := p.Environ(a.env, a.cfg.UseAPIKeys); len(removed) > 0 {
+			a.boxed[a.withoutKeys(p, removed)] = true
+		}
 	}
 	return a, nil
 }
 
 // restore puts back what a saved session had.
 func (a *App) restore() {
+	a.closed, a.left = maps.Clone(a.sess.Closed), maps.Clone(a.sess.Left)
 	for _, t := range a.sess.Tiles {
-		i := slices.IndexFunc(a.panes, func(p *pane) bool { return p.Key == t.Provider })
-		if i < 0 {
+		ag, ok := a.knows(t.Provider)
+		if !ok {
 			a.others = append(a.others, t)
 			a.opt.Notices = append(a.opt.Notices, "This session also has a tile for "+textsafe.Line(t.Provider)+", which this version does not know. It is kept, but not shown.")
 			a.dropped(t.Provider, t)
 			continue
 		}
-		p := a.panes[i]
+		p := a.newPane(ag, max(1, t.Number))
+		if t.Aside || len(a.panes) == maxTiles {
+			p.state = ended
+			a.aside = append(a.aside, p)
+		} else {
+			a.insert(p, len(a.panes), 1)
+		}
 		p.id, p.used, p.latest = t.ID, t.Used, t.Used && t.ID == ""
+		p.direct = t.Direct
 		p.cli = p.Start == nil || t.View == "cli"
 		a.dropped(p.Name, t)
 		if t.Model != "" {
@@ -170,6 +194,8 @@ func (a *App) restore() {
 		if t.Tree != nil {
 			tr := *t.Tree
 			p.tree = &tr
+		} else if len(t.Dropped) > 0 {
+			p.lost = true
 		}
 		for _, e := range t.Log {
 			if e.State == "running" {
@@ -184,11 +210,15 @@ func (a *App) restore() {
 			p.queue = append(p.queue, message{shown: text, text: text})
 		}
 	}
+	if len(a.panes) == 0 && len(a.aside) > 0 { // the file was edited
+		a.insert(a.aside[0], 0, 1)
+		a.aside = a.aside[1:]
+	}
 	a.edit.Set(a.sess.Draft)
-	a.oldText = a.sess.Draft != ""
-	for _, p := range a.panes {
+	for _, p := range a.everyone() {
 		a.unqueue(p)
 	}
+	a.oldText = !a.edit.Empty()
 }
 
 // dropped says what of a tile could not be put back.
@@ -202,7 +232,7 @@ func (a *App) pane() *pane { return a.panes[a.focus] }
 
 // Init starts the window.
 func (a *App) Init() tea.Cmd {
-	cmds := []tea.Cmd{a.usage()}
+	cmds := []tea.Cmd{a.usage(), a.nextTheme()}
 	switch {
 	case a.dir == "":
 		cmds = append(cmds, a.pickFolder())
@@ -224,12 +254,24 @@ func (a *App) begin() tea.Cmd {
 					return tea.Quit
 				}
 				a.opt.Warning = ""
+				if a.opt.Agreed != nil {
+					if err := a.opt.Agreed(); err != nil {
+						a.opt.Notices = append(a.opt.Notices, "Your answer about new skills could not be saved, so the next window asks again. "+err.Error())
+					}
+				}
 				return a.begin()
 			},
 			cancel: func() tea.Cmd { return tea.Quit },
 		})
 		return nil
 	}
+	one, ask := a.panes[0], false
+	if a.sess == nil && len(a.panes) == 1 && a.opt.Direct {
+		// One that can change files without asking needs a yes to the folder itself.
+		ask = one.Unasked && a.cfg.Worktrees
+		one.direct = !ask
+	}
+	copies := a.cfg.Worktrees && (len(a.panes) > 1 || !one.direct && !one.belongsHere())
 	if a.sess == nil {
 		a.sess = session.New(a.dir)
 		var err error
@@ -242,15 +284,23 @@ func (a *App) begin() tea.Cmd {
 		a.inform(a.reader(), n, false)
 	}
 	a.opt.Notices = nil
-	copies := a.cfg.Worktrees && len(a.panes) > 1
 	for _, p := range a.panes {
 		p.dir, p.state = a.dir, waiting
 		copies = copies || p.tree != nil
 	}
-	if copies {
-		return tea.Batch(a.lookForCutOffs(), a.planCopies(a.panes...))
+	cmds := []tea.Cmd{a.lookForCutOffs()}
+	for _, p := range a.aside {
+		cmds = append(cmds, a.count(p))
 	}
-	return tea.Batch(a.lookForCutOffs(), a.startHere(a.panes...))
+	if ask {
+		a.hold(one, "Opened by its name, "+one.Name+" gets no copy. It would work directly in your folder.", true)
+		a.save()
+	} else if copies {
+		cmds = append(cmds, a.planCopies(slices.Clone(a.panes)...))
+	} else {
+		cmds = append(cmds, a.startHere(a.panes...))
+	}
+	return tea.Batch(cmds...)
 }
 
 // startHere starts agents in the person's folder itself. The session is saved
@@ -260,6 +310,7 @@ func (a *App) startHere(panes ...*pane) tea.Cmd {
 	a.saver.put(a.snapshot())
 	cmds := []tea.Cmd{a.lookForOthers(panes[0])}
 	for _, p := range panes {
+		p.lost = false
 		cmds = append(cmds, a.start(p))
 	}
 	return tea.Batch(cmds...)
@@ -270,7 +321,7 @@ func (a *App) lookForOthers(p *pane) tea.Cmd {
 	dir, id := a.dir, a.sess.ID
 	return func() tea.Msg {
 		for _, s := range session.Others(id) {
-			if s.Dir == dir && slices.ContainsFunc(s.Tiles, func(t session.Tile) bool { return t.Tree == nil }) {
+			if s.Dir == dir && slices.ContainsFunc(s.Tiles, func(t session.Tile) bool { return t.Tree == nil && !t.Aside }) {
 				return othersMsg{p}
 			}
 		}
@@ -423,6 +474,7 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	switch m.(type) {
 	case tea.FocusMsg, tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg:
 		if !a.focused {
+			a.back = a.clock()
 			a.here()
 		}
 	}
@@ -472,10 +524,16 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.onFolders(m)
 	case usageMsg:
 		return a.onUsage(m)
+	case themeMsg:
+		return a.onTheme(m)
 	case awayMsg:
 		a.setFocus(false, a.focus)
 	case restartMsg:
-		if m.gen == m.p.gen {
+		switch {
+		case m.gen != m.p.gen:
+		case m.now:
+			return a.startNow(m.p)
+		default:
 			return a.start(m.p)
 		}
 	case saveMsg:
@@ -518,6 +576,14 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.onQuiet(m)
 	case lossMsg:
 		a.onLoss(m)
+	case closingMsg:
+		return a.onClosing(m)
+	case closedMsg:
+		a.onClosed(m)
+	case talkMsg:
+		return a.onTalk(m)
+	case learnedMsg:
+		a.onLearned(m)
 	case freshMsg:
 		return a.onFresh(m)
 	}

@@ -32,13 +32,13 @@ var reviewed = map[string]int{
 	// The person's input, on its way through the window to the tile.
 	"ui.App.key: term.Tile.Key":     2,
 	"ui.App.paste: term.Tile.Paste": 1,
-	"ui.App.mouse: term.Tile.Mouse": 2,
+	"ui.App.mouse: term.Tile.Mouse": 3, // pressed, moved, let go
 	"ui.App.mouse: term.Tile.Wheel": 1,
 	// Only to look up the name of a key.
 	"ui.keyName: makes tea.Key":           1,
 	"ui.keyName: changes tea.KeyPressMsg": 1,
 	// Which tile has the focus, for tools that asked for it.
-	"ui.App.startCLI: term.Tile.Focus": 1,
+	"ui.App.runCLI: term.Tile.Focus":   1,
 	"ui.App.setAll: term.Tile.Focus":   1,
 	"ui.App.setFocus: term.Tile.Focus": 2,
 
