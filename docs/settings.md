@@ -139,7 +139,7 @@ A project can bring files that make a tool run something by itself: hooks, serve
 
 When such a file is new or has changed, Border-line asks again: when you open the folder, before a tool starts, and before an agent gets your next message. Until you say yes, your message stays in the prompt.
 
-What you say yes to when you put an agent's work into your folder, or hand it to another agent, isn't asked about a second time. A file that was put together with what the folder already had is, because you haven't seen it like that.
+What you say yes to when you put an agent's work into your folder, or hand it to another agent, isn't asked about a second time. A file that was put together with what the folder already had is, because you haven't seen it like that. So is a script that was there already and that the new files only name.
 
 - It looks at `.claude`, `.mcp.json`, `.codex`, `.agents`, `.agent`, `.gemini`, `.vscode`, `.envrc` and `.husky`, in the folder and above it up to the top of the repository. `.mcp.json` counts in every folder above, because Claude Code takes it from there. Without a repository so do the helpers, commands and skills in `.claude`, and in an agent's copy Claude Code also takes these and `settings.local.json` from the project itself.
 - It follows a command to the scripts that it names, but not from one script to the next. What a command only reads or fills, such as a database or a log, doesn't count. Nor does a program that you start yourself from `.vscode`.
