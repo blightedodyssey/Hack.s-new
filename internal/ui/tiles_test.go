@@ -961,3 +961,20 @@ func TestClosingNamesFilesThatAreNotInTheFolder(t *testing.T) {
 	b.shows("Claude Code has 1 file not in your folder yet.", "stay as they are")
 	b.hides("keeps its conversation")
 }
+
+// Files that are not in the folder are easy to forget, so quitting asks about
+// them also when nothing runs.
+func TestQuitAsksAboutFilesThatAreNotInTheFolder(t *testing.T) {
+	b := window(t, 80, 30, 3)
+	b.panes[1].files = 2
+	if b.askQuit() != nil || b.dialog == nil {
+		t.Fatal("it quits without a question")
+	}
+	b.shows("Quit now?", "Codex has 2 files not in your folder yet.", "2 Quit")
+	b.hides("Stop and quit")
+
+	b.dialog, b.panes[1].files = nil, 0
+	if b.askQuit() == nil || b.dialog != nil {
+		t.Errorf("with nothing to lose it asks: %+v", b.dialog)
+	}
+}

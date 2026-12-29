@@ -479,7 +479,8 @@ func (a *App) pickModel(p *pane) {
 	a.open(d)
 }
 
-// askQuit quits, after a question when that would cut something off.
+// askQuit quits, after a question when that would cut something off, or when
+// files are not in the person's folder yet.
 func (a *App) askQuit() tea.Cmd {
 	var open []string
 	for _, p := range a.panes {
@@ -487,18 +488,18 @@ func (a *App) askQuit() tea.Cmd {
 			open = append(open, s)
 		}
 	}
+	quit := "Quit"
+	if len(open) > 0 {
+		quit = "Stop and quit"
+	}
+	open = append(open, a.notInFolder()...)
 	if len(open) == 0 {
 		return tea.Quit
-	}
-	for _, p := range a.everyone() {
-		if p.files > 0 {
-			open = append(open, p.Name+" has "+plural(p.files, "file")+" not in your folder yet.")
-		}
 	}
 	a.open(&dialog{
 		title: "Quit now?",
 		body:  a.para(open...),
-		items: []choice{{label: "Stay"}, {label: "Stop and quit", about: "Conversations and changes so far stay where they are", value: "quit"}},
+		items: []choice{{label: "Stay"}, {label: quit, about: "Conversations and changes so far stay where they are", value: "quit"}},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "quit" {
 				return tea.Quit
@@ -507,6 +508,17 @@ func (a *App) askQuit() tea.Cmd {
 		},
 	})
 	return nil
+}
+
+// notInFolder names the agents whose files are not in the person's folder yet.
+func (a *App) notInFolder() []string {
+	var say []string
+	for _, p := range a.everyone() {
+		if p.files > 0 {
+			say = append(say, p.Name+" has "+plural(p.files, "file")+" not in your folder yet.")
+		}
+	}
+	return say
 }
 
 // quitSmall is all that Ctrl+C does in a window that is too small. There is no
@@ -523,6 +535,7 @@ func (a *App) quitSmall() tea.Cmd {
 			say = append(say, s)
 		}
 	}
+	say = append(say, a.notInFolder()...)
 	a.flash(strings.Join(say, " "))
 	return nil
 }

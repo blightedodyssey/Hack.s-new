@@ -121,7 +121,7 @@ func TestLeaveWhileFilesArrive(t *testing.T) {
 	s.wait("Put 1 file there")
 	s.answer("2")
 	s.until("the keep", func() bool { return w.exists(busy) })
-	s.leader("q")
+	s.quitting("ctrl+]")
 	s.wait("Saving and tidying up")
 	for range 10 { // more than three, because signals that come together count as one
 		_ = s.cmd.Process.Signal(syscall.SIGINT)
@@ -192,7 +192,7 @@ func TestDataFolderBehindALink(t *testing.T) {
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app")
 	w.is("other.txt", "work\n")
-	s.leader("q")
+	s.quitting("ctrl+]")
 	if out := s.ended(); strings.Contains(out, "made a folder itself") || len(w.copies()) != 1 {
 		t.Errorf("quit took the copy of a session for nobody's:\n%s", out)
 	}
@@ -226,7 +226,7 @@ func TestRenamedHome(t *testing.T) {
 	s.wait("Put 1 file there")
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app")
-	s.leader("q")
+	s.quitting("ctrl+]")
 	if out := s.ended(); strings.Contains(out, "made a folder itself") || len(w.copies()) != 0 {
 		t.Errorf("%v is left:\n%s", w.copies(), out)
 	}
@@ -289,7 +289,7 @@ func TestFolderOfACopyIsDeleted(t *testing.T) {
 	s.leader("k")
 	s.wait("the folder of this copy is gone", branch)
 	s.Press("esc")
-	s.leader("q")
+	s.quitting("ctrl+]")
 	w.contains("quit", s.ended(), "Claude Code has 1 changed file and 1 commit", "the branch "+branch+" in ~/code/my-app")
 	w.contains("clean", w.commandIn("\n", "clean"), "the branch "+branch, "A staged.txt", "commits: 1", "Delete this work for good?")
 	s = w.run(200, 50, "resume")
@@ -317,7 +317,7 @@ func TestCopyThatCannotComeBack(t *testing.T) {
 	s.wait("waiting for you", "Its copy could not be made again")
 	s.wait("Codex", "ready")
 	branch := strings.TrimSpace(w.git(w.app, "branch", "--list", "--format=%(refname:short)", "borderline/*/claude"))
-	s.leader("q")
+	s.quitting("ctrl+]")
 	w.contains("quit", s.ended(), "Claude Code has 1 commit", "the branch "+branch)
 }
 

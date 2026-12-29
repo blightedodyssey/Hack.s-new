@@ -488,7 +488,7 @@ func TestFilesThatCannotBeDeleted(t *testing.T) {
 	s.wait("Put 1 file there")
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app")
-	s.leader("q")
+	s.quitting("ctrl+]")
 	said := "Some files of a deleted copy can't be deleted (device or resource busy). Nothing in them is needed any more: ~/.local/share/borderline/worktrees/my-app-"
 	out := s.ended()
 	w.contains("quit", out, said, "borderline resume ")

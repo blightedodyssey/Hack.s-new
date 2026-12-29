@@ -66,7 +66,7 @@ func TestLeaderAsWritten(t *testing.T) {
 	s.wait("Press Ctrl+G, let go, then:")
 	s.Press("esc")
 	s.settled()
-	s.Press("ctrl+g", "q")
+	s.quitting("ctrl+g")
 	s.ended()
 }
 
