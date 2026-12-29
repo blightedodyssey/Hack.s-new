@@ -385,3 +385,21 @@ func TestLongCommandAndItsRule(t *testing.T) {
 		}
 	}
 }
+
+// A second rule may allow more than the command, so both are shown in full.
+func TestLongCommandBesideABroaderRule(t *testing.T) {
+	long := strings.Repeat("echo hello\n", 40)
+	raw, _ := json.Marshal(map[string]string{"command": long})
+	for _, other := range []rule{{"Bash", "git push *"}, {"WebSearch", ""}} {
+		for _, given := range [][]rule{{{"Bash", long}, other}, {other, {"Bash", long}}} {
+			_, words := forSession("", permission{Tool: "Bash", Input: raw, Suggestions: []suggestion{{Type: "addRules", Behavior: "allow", Rules: given}}})
+			broad := "Bash: git push *"
+			if other.Tool == "WebSearch" {
+				broad = "every use of " + toolName(other.Tool)
+			}
+			if !strings.Contains(words, "Bash: "+long) || !strings.Contains(words, broad) {
+				t.Errorf("the yes covers %q, but the person reads %q", given, words)
+			}
+		}
+	}
+}
