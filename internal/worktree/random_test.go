@@ -637,6 +637,55 @@ func TestChangesOfMind(t *testing.T) {
 			c line x 5
 			c keep
 			a undo`, "a -x 5, a +q a2, a +x a1, b +q a2, c +q a2"},
+			"a line changed again since an earlier keep, and an undo": {`
+			a line x 5 a1
+			a give b
+			a keep
+			a line x 5 a2
+			a give b
+			b cut x 5
+			a keep
+			a undo`, "a -x a1, a +x a2, b -x a1"},
+		"a file that a third one took out, and both undone": {`
+			b new n b1
+			b give a
+			b give c
+			b keep
+			a del n
+			a collect 1
+			c del n
+			c keep
+			a new n b1
+			a keep
+			c undo
+			a undo`, "a +n b1, b +n b1"},
+		"a line that a third one took out, and both undone": {`
+			b ins x 5 b1
+			b give a
+			b give c
+			b keep
+			a cut x 6
+			a collect 1
+			c cut x 6
+			c keep
+			a ins x 5 b1
+			a keep
+			c undo
+			a undo`, "a +x b1, b +x b1"},
+		"a file that a third one took out before it got a new copy, and an undo": {`
+			b new n b1
+			b give a
+			b give c
+			b keep
+			a del n
+			a collect 1
+			c del n
+			c keep
+			a new n b1
+			a keep
+			c undo
+			c fresh
+			a undo`, "a +n b1, b +n b1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

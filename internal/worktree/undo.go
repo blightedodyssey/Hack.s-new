@@ -136,7 +136,9 @@ func isConflict(err error) bool {
 // since, and only what goes or comes back now is decided again: by where the copy
 // counted from before the keep, and by what it had after that.
 //
-// When git does not have that, it goes by what the copy began with and ever had.
+// When git does not have that, it goes by what the copy began with and ever had. When an
+// older keep was taken back meanwhile, both count: too much is offered then, but nothing is
+// lost.
 //
 // There are also steps for copies that nobody named, see others.
 func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
@@ -159,6 +161,7 @@ func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
 		return nil, err
 	}
 	now, last := slices.Clone(who), true // nothing came after this keep
+	stand := 0                           // how many copies count from there or from something after it
 	for i := range now {
 		if now[i], err = now[i].counts(r); err != nil {
 			return nil, err
@@ -166,6 +169,13 @@ func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
 		t := now[i]
 		if m, ok := moves[t.name()]; ok {
 			last = last && (t.Base == m.to || t.Base == m.from) // the latter without a ref
+			ok, err := r.passed(t, m.to)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				stand++
+			}
 		} else {
 			last = last && t.Base == t.First
 		}
@@ -179,7 +189,7 @@ func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
 			return nil, err
 		}
 		had = givenBy(had, kept)
-		m := moves[t.name()]
+		m, ever := moves[t.name()], had
 		at := slices.IndexFunc(had, func(h moment) bool { return h.files == m.had }) // not if it was made again
 		since := append([]moment{{files: m.from}}, had[at+1:]...)
 
@@ -211,6 +221,14 @@ func (l Last) steps(r repo, before, after string) (steps []Step, err error) {
 		}
 		if tree, err = r.follow(tree, had, before, after, began); err != nil {
 			return nil, err
+		}
+		if i > 0 && at >= 0 && stand < len(moves) {
+			// An older keep was taken back since, or a copy is gone. So something can count
+			// for this one because another one had taken it out, while nobody is against it
+			// any more.
+			if tree, err = r.follow(tree, ever, before, after, t.First); err != nil {
+				return nil, err
+			}
 		}
 		// All that counted as in the project, and does it still?
 		still, err := r.follow(t.First, []moment{{files: from}}, "", tree, "")
