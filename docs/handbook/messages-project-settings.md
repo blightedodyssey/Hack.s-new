@@ -119,11 +119,12 @@ These lines stand below the name of a file. Those that say where a tool sends wh
 - *Means:* With this setting Claude Code doesn't talk to Anthropic directly, as it usually does. Whoever runs that address can read the whole conversation, and in most cases can use your account too. The word at the end is the name of the setting.
 - *Do:* Say yes only if you know the address, for example that of your company. Otherwise choose `No, close`, or `Yes, but don't run its programs`.
 
-**`sends what happens to …, which can be all you write (hook …)`**\
-**`sends what happens to …, which can be all you write (hook …), with your variables …`**
+**`tells … what happens at …, which can be all you write`**\
+**`tells … what happens at …, which can be all you write, with your variables …`**\
+**`tells the server … what happens at …, which can be all you write`**
 
-- *Means:* At this moment, Claude Code sends to that address what it is doing. That can be your messages, commands and what is in files. The variables are named when they go along. They can hold keys.
-- *Do:* The same: only for an address that you know.
+- *Means:* Each time this happens, such as when you send a message, Claude Code tells that address or MCP server about it. That can be your messages, commands and what is in files. The variables of your terminal are named when they go along. They can hold keys.
+- *Do:* Say yes only if you know the address or the server.
 
 **`can use another account than yours, whose owner may be able to read what you write (…)`**\
 **`adds to all that you send, and can put another account in the place of yours: … (…)`**
@@ -137,10 +138,11 @@ These lines stand below the name of a file. Those that say where a tool sends wh
 - *Do:* Say yes only in a project of a company where you know the reason.
 
 **`starts the server …: …`**\
-**`connects to the server … at …`**
+**`connects to the server … at …`**\
+**`connects to the server … at …, with your variables …`**
 
 - *Means:* The tool starts this MCP server as a program, or connects to it, each time it starts. The server then offers tools to the agent.
-- *Do:* Check the command or the address. A server that runs as a program can do everything that you can.
+- *Do:* Check the command or the address. A server that runs as a program can do everything that you can. One with an address gets the variables that are named, and they can hold keys.
 
 **`runs: …`**\
 **`runs at …: …`**\

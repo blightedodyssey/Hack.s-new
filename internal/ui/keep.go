@@ -24,7 +24,7 @@ type changesMsg struct {
 	change  worktree.Change
 	sub     string   // see startsIn
 	missing []string // of its files, in the person's folder
-	hidden  []string // see worktree.Change.Hidden
+	hidden  []string // see worktree.Change.Fitting
 	cut     string   // see cutOffs
 	tools   setUp    // what needs a yes of its own
 	rest    []byte   // the patch of everything else
@@ -122,14 +122,10 @@ func (a *App) keep(p *pane) tea.Cmd {
 		m := changesMsg{d: d, p: p, tree: t, sub: sub, cut: cutOffs(t.Root, t.Root, t.Path)}
 		var goes worktree.Change
 		if m.change, m.err = t.Changes(); m.err == nil {
-			m.missing = t.Missing(m.change.Files)
-			m.hidden, m.err = m.change.Hidden()
-		}
-		if m.err == nil && len(m.hidden) > 0 { // they stay new in the copy
-			m.missing = slices.DeleteFunc(m.missing, func(f string) bool { return slices.Contains(m.hidden, f[2:]) })
-			m.change, m.err = m.change.Without(m.hidden)
+			m.change, m.hidden, m.err = m.change.Fitting(t.Root)
 		}
 		if m.err == nil {
+			m.missing = t.Missing(m.change.Files)
 			goes, m.err = m.change.Into(t.Root)
 		}
 		if m.err == nil {
@@ -180,8 +176,11 @@ func (a *App) onChanges(m changesMsg) {
 	if n := m.change.Unread; len(n) > 0 {
 		stays = append(stays, names(n)+" can't be read, so that stays in the copy.")
 	}
-	if len(m.hidden) > 0 {
-		stays = append(stays, p.Name+" deleted "+names(m.hidden)+". Your folder leaves that out (sparse checkout), but the project still has it. Only git can delete it there: git rm --sparse")
+	if n := pathsOf(m.hidden, 'D'); len(n) > 0 {
+		stays = append(stays, p.Name+" deleted "+names(n)+". Your folder leaves that out (sparse checkout), but the project still has it. Only git can delete it there: git rm --sparse")
+	}
+	if n := pathsOf(m.hidden, 'A', 'M', 'T'); len(n) > 0 {
+		stays = append(stays, "Until then "+names(n)+" stays in the copy, because it takes the place of that.")
 	}
 	if n := m.change.Links; len(n) > 0 {
 		stays = append(stays, p.Name+" "+submodules(n)+". Submodules stay as they are in your folder, also when .gitmodules changes. Do that part yourself with git.")
@@ -249,20 +248,27 @@ func (a *App) onChanges(m changesMsg) {
 	})
 }
 
+// pathsOf returns the files of a list as in worktree.Change that have one of these letters,
+// without it.
+func pathsOf(files []string, letters ...byte) (paths []string) {
+	for _, f := range files {
+		if slices.Contains(letters, f[0]) {
+			paths = append(paths, f[2:])
+		}
+	}
+	return paths
+}
+
 // submodules says what an agent did to them.
 func submodules(links []string) string {
-	did := map[byte][]string{}
-	for _, l := range links {
-		did[l[0]] = append(did[l[0]], l[2:])
-	}
 	var all []string
-	if n := did['D']; len(n) > 0 {
+	if n := pathsOf(links, 'D'); len(n) > 0 {
 		all = append(all, "took out the submodule "+names(n))
 	}
-	if n := did['A']; len(n) > 0 {
+	if n := pathsOf(links, 'A'); len(n) > 0 {
 		all = append(all, "added the submodule "+names(n))
 	}
-	if n := append(did['M'], did['T']...); len(n) > 0 {
+	if n := pathsOf(links, 'M', 'T'); len(n) > 0 {
 		all = append(all, "changed the submodule "+names(n))
 	}
 	return and(all)

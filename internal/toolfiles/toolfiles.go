@@ -106,9 +106,9 @@ func (f *found) scripts(name string) []string {
 		}
 		dir, from := here.ReplaceAllString(c.dir, "."), []string{home}
 		if Plugin(name) { // it has a way to name its own folder, which we don't know
-			text = variable.ReplaceAllString(text, "./")
+			text = someFolder.ReplaceAllString(text, "./")
 			if dir != "" {
-				dir = variable.ReplaceAllString(dir+"/", "./")
+				dir = someFolder.ReplaceAllString(dir+"/", "./")
 			}
 			from = append(from, path.Dir(name))
 		}
@@ -199,8 +199,8 @@ const folder = `(?:\$\{?(?:CLAUDE_PROJECT_DIR|workspaceFolder|PWD)(?::-[^}]*)?\}
 var (
 	// here are the ways to write the folder of the project.
 	here = regexp.MustCompile(`"` + folder + `"|` + folder)
-	// variable is a folder that a variable stands for.
-	variable = regexp.MustCompile(`"?\$\{?\w+\}?"?/`)
+	// someFolder is one that a variable stands for.
+	someFolder = regexp.MustCompile(`"?\$\{?\w+\}?"?/`)
 	// moves is a change of the folder within a command.
 	moves = regexp.MustCompile(`\b(?:cd|pushd)\s+("[^"]+"|'[^']+'|[^\s;&|]+)`)
 	// modules are how Python names a file in a folder.
