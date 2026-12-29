@@ -60,9 +60,21 @@ func (b *bench) openTool(tool, place string) {
 	b.isReady()
 }
 
+// wakeTiles starts the agents when a test needs running conversations.
+func (b *bench) wakeTiles() {
+	for _, p := range b.panes {
+		if p.state == asleep {
+			b.run(b.use(p))
+		}
+	}
+}
+
 // isReady has the tool of the tile that is in focus say that it can go on.
 func (b *bench) isReady() {
 	b.Helper()
+	if p := b.pane(); p.state == asleep {
+		b.run(b.use(p))
+	}
 	if p := b.pane(); p.sess != nil && p.state == starting {
 		b.event(b.focus, provider.Ready{})
 	}
@@ -420,6 +432,7 @@ func TestWhereANewToolWorks(t *testing.T) {
 		t.Errorf("the box is wrong:\n%s", b.screen())
 	}
 	b.pick("In this tile")
+	b.run(b.use(b.pane()))
 	if p := b.pane(); p.tree == nil || p.sess == nil {
 		t.Errorf("%s works in %s", p.Name, p.dir)
 	}
@@ -439,6 +452,7 @@ func TestWhereANewToolWorks(t *testing.T) {
 		a.clock, a.after = func() time.Time { return n.time }, b.after
 		n.do(tea.WindowSizeMsg{Width: 200, Height: 50})
 		n.run(a.begin())
+		n.run(n.use(n.pane()))
 		t.Cleanup(func() { _ = a.saver.wait() })
 		return n.pane()
 	}
@@ -456,6 +470,7 @@ func TestWhereANewToolWorks(t *testing.T) {
 	b.pick("Codex")
 	b.shows("Codex then works directly")
 	b.pick("In this tile")
+	b.run(b.use(b.pane()))
 	if p := b.pane(); p.tree != nil || p.sess == nil || p.dir != b.dir {
 		t.Errorf("%s works in %s", p.Name, p.dir)
 	}
@@ -560,6 +575,7 @@ func TestInPlaceOfTheOneInTheFolder(t *testing.T) {
 	b.pick("Codex, as you left it")
 	b.shows("Codex then works directly in your folder.")
 	b.pick("In this tile")
+	b.run(b.use(b.pane()))
 	if p.sess == nil || !p.saved().Direct {
 		t.Errorf("it is %v, %+v", p.state, p.saved())
 	}
@@ -593,6 +609,7 @@ func TestGoingOnInTheFolderItself(t *testing.T) {
 		a.after = b.after
 		c.do(tea.WindowSizeMsg{Width: 200, Height: 50})
 		c.run(a.begin())
+		c.wakeTiles()
 		return c
 	}
 	c := again(nil)
@@ -648,6 +665,7 @@ func TestWhereATileGoesOn(t *testing.T) {
 			defer func() { _ = os.Rename(bin+".away", bin) }()
 		}
 		c.run(a.begin())
+		c.wakeTiles()
 		t.Cleanup(func() { _ = a.saver.wait() })
 		return c.pane()
 	}
@@ -695,6 +713,7 @@ func TestAToolThatNeverAsks(t *testing.T) {
 		a.clock, a.after = func() time.Time { return c.time }, b.after
 		c.do(tea.WindowSizeMsg{Width: 200, Height: 50})
 		c.run(a.begin())
+		c.wakeTiles()
 		t.Cleanup(func() { _ = a.saver.wait() })
 		return c
 	}

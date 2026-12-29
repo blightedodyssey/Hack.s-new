@@ -122,9 +122,10 @@ type (
 	awayMsg    struct{} // the person may be in another window from now on
 	flashMsg   string   // for the last line
 	restartMsg struct {
-		p   *pane
-		gen int
-		now bool // see start
+		p       *pane
+		gen     int
+		now     bool // see start
+		opening bool // the previous tile has stopped
 	}
 )
 
@@ -311,7 +312,7 @@ func (a *App) startHere(panes ...*pane) tea.Cmd {
 	cmds := []tea.Cmd{a.lookForOthers(panes[0])}
 	for _, p := range panes {
 		p.lost = false
-		cmds = append(cmds, a.start(p))
+		cmds = append(cmds, a.prepared(p))
 	}
 	return tea.Batch(cmds...)
 }
@@ -531,6 +532,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	case restartMsg:
 		switch {
 		case m.gen != m.p.gen:
+		case m.opening:
+			return a.prepared(m.p)
 		case m.now:
 			return a.startNow(m.p)
 		default:

@@ -353,6 +353,16 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 ## In a tile that is not ready
 
+**`Type a message to start …`**\
+**`Type to start`**\
+**`Press Enter or click to start …`**\
+**`Enter or click to start`**\
+**`Enter or click to start.`**\
+**`Not started`**
+
+- *Means:* The folder is ready. The tool is asleep.
+- *Do:* Type in the prompt, or press Enter or click in a CLI tile. That Enter never goes to the tool.
+
 **`Making a copy of the project`**\
 **`Each agent gets its own, so they can't overwrite each other.`**
 

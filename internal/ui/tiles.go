@@ -314,8 +314,8 @@ func (a *App) show(p, instead *pane) tea.Cmd {
 		p.gen++
 		gen := p.gen
 		p.direct = true
-		p.loading()
-		start = func() tea.Msg { return restartMsg{p: p, gen: gen} }
+		p.state = waiting
+		start = func() tea.Msg { return restartMsg{p: p, gen: gen, opening: true} }
 		cmds = append(cmds, a.lookForOthers(p))
 	}
 	wait := func() tea.Msg {
@@ -345,6 +345,7 @@ func (a *App) sameNext() tea.Cmd {
 func (a *App) putAside(p, now *pane) tea.Cmd {
 	stop := a.stop(p)
 	p.state, p.why, p.bell, p.report = ended, "", false, term.Status{}
+	p.onReady = ""
 	a.remove(p, now)
 	a.aside = append(a.aside, p)
 	a.unqueue(p)

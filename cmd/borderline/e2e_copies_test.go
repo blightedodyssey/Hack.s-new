@@ -177,6 +177,7 @@ func TestUndo(t *testing.T) {
 		t.Errorf("%s", end)
 	}
 	s = w.run(200, 50, "resume")
+	s.startTools("123")
 	s.wait("ready", "1 file not in your folder yet")
 	keep()
 	w.is("new.txt", written)
@@ -334,7 +335,8 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 	t.Run("no commit", func(t *testing.T) {
 		w := newWorld(t)
 		w.git(w.app, "init", "-q")
-		s := w.open(200, 50)
+		s := w.trust(200, 50)
+		s.startTools("1")
 		s.wait("Claude Code works directly in ~/code/my-app", "This git project has no commit yet", "waiting for you")
 		s.never("This is not a git project")
 		// What the tile promises is there after the first commit.
@@ -354,14 +356,15 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 		w := newWorld(t).project()
 		w.put(filepath.Join(w.app, ".gitignore"), "build/\n")
 		w.put(filepath.Join(w.app, "build", "x"), "x")
-		s := w.open(200, 50, filepath.Join(w.app, "build"))
+		s := w.trust(200, 50, filepath.Join(w.app, "build"))
+		s.startTools("1")
 		s.wait("Claude Code works directly in ~/code/my-app/build", "git ignores this folder", "waiting for you")
 		s.quit()
 	})
 	t.Run("a failure", func(t *testing.T) {
 		w := newWorld(t).project()
 		w.put(filepath.Join(w.home, ".local/share/borderline/worktrees"), "in the way")
-		s := w.open(260, 50) // the long path is there twice, and what follows is to stay in one row
+		s := w.trust(260, 50) // the long path is there twice, and what follows is to stay in one row
 		s.wait("The copy could not be made: ", "Enter tries again and asks first")
 		s.leader("z")
 		// The reason before it names a path of any length, so it can go over two
@@ -397,7 +400,7 @@ func TestGitDoesNotAskInTheWindow(t *testing.T) {
 	w.git(w.app, "config", "filter.lfs.clean", "git-lfs clean -- %f")
 	w.git(w.app, "config", "filter.lfs.smudge", "git-lfs smudge -- %f")
 	w.git(w.app, "config", "filter.lfs.required", "true")
-	s := w.open(200, 50, ".")
+	s := w.trust(200, 50, ".")
 	s.wait("Enter tries again and asks first")
 	s.leader("z")
 	s.wait("The copy could not be made: "+ssh, "Permission denied (publickey).")
@@ -435,6 +438,7 @@ func TestResumeWithoutCopies(t *testing.T) {
 		t.Fatal("the work is gone")
 	}
 	s = w.run(200, 50, "resume")
+	s.startTools("123")
 	s.wait("ready", where, "1 file not in your folder yet")
 	s.quit()
 }
@@ -451,7 +455,8 @@ func (w *world) wrapGit(line string) {
 func TestOneCopyCannotBeMade(t *testing.T) {
 	w := newWorld(t).project()
 	w.wrapGit("case \"$*\" in *'worktree add'*/claude\\ /*) echo 'fatal: the disk is full' >&2; exit 128;; esac")
-	s := w.open(200, 50, ".")
+	s := w.trust(200, 50, ".")
+	s.startTools("2")
 	s.wait("ready", "Enter tries again and asks first")
 	s.leader("2")
 	s.say("write b.txt")
@@ -483,6 +488,7 @@ func TestFilesThatCannotBeDeleted(t *testing.T) {
 		testkit.Skip(t, "this system does not allow a disk of one's own: %s", out)
 	}
 	s = w.run(200, 50, "resume")
+	s.startTools("123")
 	s.wait("ready", "1 file not in your folder yet")
 	s.leader("k")
 	s.wait("Put 1 file there")
@@ -497,6 +503,7 @@ func TestFilesThatCannotBeDeleted(t *testing.T) {
 		t.Errorf("the copy is still there: %s", out)
 	}
 	s = w.run(200, 50, "resume")
+	s.startTools("123")
 	s.wait("ready", where)
 	s.never("Enter tries again and asks first")
 	s.quit()
@@ -640,6 +647,7 @@ func TestTwoWindowsInOneFolder(t *testing.T) {
 	first.wait("Antigravity CLI (stand-in)")
 	until(t, "the session of an unused window", func() bool { return strings.Contains(w.command("sessions"), "(open)") })
 	second := w.run(200, 50, "claude", ".")
+	second.startTools("1")
 	second.wait("ready", warning)
 	first.never(warning)
 	first.say("hello")
@@ -700,6 +708,7 @@ func TestCrashInTheFirstTurn(t *testing.T) {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 	}
 	s = w.run(200, 50, "resume")
+	s.startTools("123")
 	s.wait("› slow", " --no-server --continue")
 	until(t, "Claude Code to start with its conversation", func() bool { return strings.Contains(w.sent("claude.args"), "--resume ") })
 	s.quit()
@@ -727,6 +736,7 @@ func TestMovedProject(t *testing.T) {
 	s = w.run(200, 50, "resume", id, at)
 	s.wait("Do you trust this folder?", "~/code/elsewhere") // it is another folder now
 	s.answer("2")
+	s.startTools("123")
 	s.wait("ready", "Each agent has its own copy of ~/code/elsewhere", "1 file not in your folder yet")
 	s.leader("k")
 	s.wait("Put 1 file there")

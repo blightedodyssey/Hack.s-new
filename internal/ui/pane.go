@@ -31,6 +31,7 @@ type state int
 const (
 	idle      state = iota // the folder is not open yet
 	waiting                // for the copies of the project
+	asleep                 // the folder is ready but the tool has not been used
 	held                   // for the person, because it would share a folder
 	starting               // the tool is loading
 	ready                  // for a prompt
@@ -48,8 +49,13 @@ type pane struct {
 	colors  palette
 	command string // the tool, as set in the settings file
 
-	cli     bool // shows the tool's own screen
-	state   state
+	cli   bool // shows the tool's own screen
+	state state
+
+	waking    bool   // return messages if the first start fails
+	requested bool   // also while the copy is being made
+	onReady   string // a box that needs the tool first
+
 	why     string    // one line about the state, when there is more to say
 	login   bool      // its sign-in is about to open, or open
 	note    string    // what the tool waits for while it works
@@ -134,7 +140,7 @@ func (p *pane) palette() palette { return p.colors }
 
 // usable reports whether the tile takes messages, now or in a moment.
 func (p *pane) usable() bool {
-	return p.state == waiting || p.state == starting || p.state == ready || p.state == working
+	return p.state == asleep || p.state == waiting || p.state == starting || p.state == ready || p.state == working
 }
 
 // needsYou reports whether the agent waits for the person.
@@ -172,9 +178,33 @@ type (
 	}
 )
 
+// prepared runs after the folder has been opened, including after resume.
+// A key or a message can have arrived while the copy was being made.
+func (a *App) prepared(p *pane) tea.Cmd {
+	if p.requested || len(p.queue) > 0 {
+		p.waking = true
+		return a.start(p)
+	}
+	p.state, p.why = asleep, ""
+	return nil
+}
+
+// use never starts a second process, and never starts in the wrong folder.
+func (a *App) use(p *pane) tea.Cmd {
+	switch p.state {
+	case waiting:
+		p.requested = true
+	case asleep:
+		p.waking = true
+		return a.start(p)
+	}
+	return nil
+}
+
 // start runs the tool in the tile's current view, once it is known which
 // conversations here are those of other tiles.
 func (a *App) start(p *pane) tea.Cmd {
+	p.requested = true
 	first := a.learn(p)
 	if len(first) == 0 {
 		return a.startNow(p)
@@ -182,7 +212,7 @@ func (a *App) start(p *pane) tea.Cmd {
 	p.gen++
 	p.loading()
 	gen := p.gen
-	return tea.Sequence(append(first, func() tea.Msg { return restartMsg{p, gen, true} })...)
+	return tea.Sequence(append(first, func() tea.Msg { return restartMsg{p: p, gen: gen, now: true} })...)
 }
 
 func (a *App) startNow(p *pane) tea.Cmd {
@@ -321,6 +351,7 @@ func (a *App) runCLI(p *pane, shared []mcp.Server) tea.Cmd {
 		a.notStarted(p, err.Error())
 		return nil
 	}
+	p.waking = false
 	p.tile, p.state, p.opened, p.lastKey = t, ready, a.clock(), time.Time{}
 	t.Focus(a.focused && a.pane() == p && !a.all)
 	return waitTile(p, p.gen, sig)
@@ -444,6 +475,7 @@ func (a *App) onStarted(m startedMsg) tea.Cmd {
 	p.coming = nil
 	if errors.Is(m.err, provider.ErrSignedOut) {
 		p.state = signedOut
+		a.startFailed(p)
 		return nil
 	}
 	if m.err != nil {
@@ -454,9 +486,18 @@ func (a *App) onStarted(m startedMsg) tea.Cmd {
 	return waitEvents(p, p.gen, m.sess)
 }
 
+func (a *App) startFailed(p *pane) {
+	p.onReady = ""
+	if p.waking {
+		p.waking = false
+		a.unqueue(p)
+	}
+}
+
 // notStarted notes that a tool is of no use as it came up.
 func (a *App) notStarted(p *pane, why string) {
 	p.state, p.why, p.over = ended, why, ending{why: notUp}
+	a.startFailed(p)
 	a.tell(p, true, "has stopped", notUp)
 }
 
@@ -507,12 +548,22 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 			p.model = e.Model
 		}
 		if p.state == starting {
-			p.state = ready
+			p.state, p.waking = ready, false
+			box := p.onReady
+			p.onReady = ""
+			if box != "" && p == a.pane() && !a.all && a.dialog == nil && len(p.queue) == 0 {
+				if box == "model" {
+					a.pickModel(p)
+				} else {
+					return a.switchMode(p)
+				}
+			}
 			return a.next(p)
 		}
 	case provider.SignedOut:
 		p.cutOff()
 		p.state, p.why = signedOut, textsafe.Line(e.Reason)
+		a.startFailed(p)
 		a.tell(p, true, "needs you", "It is signed out")
 	case provider.TurnStarted:
 		p.begin()
@@ -1026,6 +1077,7 @@ func (a *App) exited(p *pane, why string) tea.Cmd {
 		return a.start(p)
 	}
 	p.state, p.why = ended, why
+	a.startFailed(p)
 	a.save()
 	a.tell(p, true, "has stopped", "Its tool has ended")
 	return a.count(p)

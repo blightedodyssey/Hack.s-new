@@ -103,6 +103,8 @@ func (a *App) doing(p *pane) (state, why string, approval bool) {
 	switch p.state {
 	case missing, idle:
 		return "", "", false
+	case asleep:
+		return feed.Idle, "Not started", false
 	case starting, waiting:
 		return feed.Idle, "It is starting", false
 	case signedOut:

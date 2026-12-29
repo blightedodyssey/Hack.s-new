@@ -1058,9 +1058,11 @@ func TestANewSkillNeedsAYes(t *testing.T) {
 	s = w.run(200, 50, "claude")
 	s.wait(box, skill)
 	s.Press("2", "enter")
+	s.startTools("1")
 	s.wait("ready")
 	s.quit()
 	s = w.run(200, 50, "claude")
+	s.startTools("1")
 	s.wait("ready")
 	if strings.Contains(s.Text(), skill) {
 		t.Error("asked again after a yes")

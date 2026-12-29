@@ -55,7 +55,9 @@ Press `2`, then Enter, to say yes. Enter alone closes Border-line.
 
 **Say yes only to a project that you know.** A project can come with settings that make the tools run its programs. If there are some, the box says what they do. If you have just downloaded a project and not looked at it yet, choose No, or `Yes, but don't run its programs`. Then Claude Code and Codex work there without the project's own settings, instructions (`CLAUDE.md`, `AGENTS.md`) and skills, and Antigravity and OpenCode do not start if the project has settings for them. You can decide again later with `Ctrl+]` `t`.
 
-Then the tiles open:
+The tiles open with their tools asleep. You can read an old conversation without starting the tool. In the built-in view, the first letter you type starts it. Sending it a message from another tile or opening its model list does too.
+
+In a tool's own CLI, press Enter or click in the tile to start the tool. That first Enter stays in Border-line.
 
 ![Three tiles side by side, with the prompt below them](pictures/window.svg)
 

@@ -2456,6 +2456,7 @@ func TestNoCopies(t *testing.T) {
 			}
 		}
 		b.do(copiesMsg{panes: b.panes, had: c.had, err: c.err})
+		b.wakeTiles()
 		if got := b.panes[0].state == missing; got != c.starts { // it tried to start
 			t.Errorf("%v: the first agent is in state %d", c.err, b.panes[0].state)
 		}

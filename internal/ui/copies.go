@@ -191,8 +191,8 @@ func (a *App) onPlan(m planMsg) tea.Cmd {
 	})
 }
 
-// onCopies starts the agents that have a copy. The others would share the
-// person's folder. When that is how the project is, the first one starts
+// onCopies prepares the tiles that have a copy. The others would share the
+// person's folder. When that is how the project is, the first one can start
 // there. When copying failed, or worked the last time, none does, because the
 // person counts on copies. Such a tile is held until the person says yes to
 // that in a box. Enter alone is not a yes: it can end a sentence for the agent.
@@ -211,7 +211,7 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 		if s := m.about[p]; s != "" {
 			a.inform(p, s, false)
 		}
-		cmds = append(cmds, a.start(p), a.count(p))
+		cmds = append(cmds, a.prepared(p), a.count(p))
 	}
 	lack := func(why string, dirs []string) {
 		n := len(dirs)
@@ -319,7 +319,7 @@ func (a *App) hold(p *pane, why string, ask bool) {
 			if c.value == "" || p.state != held {
 				return nil
 			}
-			p.direct = true
+			p.direct, p.requested = true, true
 			return a.startHere(p)
 		},
 		from: a.clock().Add(answer.Pause), // nobody asked for this box, so they may be typing
@@ -338,7 +338,7 @@ func (a *App) where() string {
 		open = open && p.state != idle && p.state != waiting
 		if p.tree != nil {
 			copies++
-		} else if p.state != held && p.state != missing {
+		} else if p.state != held && p.state != missing && p.state != asleep {
 			direct = append(direct, p.Name)
 		}
 	}
@@ -422,6 +422,7 @@ func (a *App) onLoss(m lossMsg) {
 				return nil
 			}
 			a.unqueue(p)
+			p.requested = p.state != asleep
 			t, was, dir, id := *p.tree, p.dir, a.dir, a.sess.ID
 			stop := a.stop(p)
 			// Until the new copy is there, nothing may be kept or taken back.
@@ -465,5 +466,5 @@ func (a *App) onFresh(m freshMsg) tea.Cmd {
 		a.mention(p, p.Name+" has a fresh copy of your folder.")
 	}
 	a.save()
-	return a.start(p)
+	return a.prepared(p)
 }

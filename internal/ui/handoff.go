@@ -415,7 +415,7 @@ func (a *App) onGift(m giftMsg) tea.Cmd {
 		return tea.Batch(tea.SetClipboard(m.text), a.count(m.to))
 	}
 	m.to.gift = &m.gift
-	return nil
+	return a.use(m.to)
 }
 
 func (a *App) index(p *pane) int {
