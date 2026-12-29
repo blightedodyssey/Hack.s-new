@@ -164,7 +164,7 @@ func (p *pane) status() (string, bool) {
 		return "not installed", true
 	case p.state == ended:
 		return "stopped", true
-	case p.report.State == term.Failed:
+	case p.report.State == term.Failed, p.over.failed:
 		return "had an error", true
 	case p.cli && p.report.State == "":
 		return "its own CLI", false
@@ -616,7 +616,20 @@ func (a *App) drawStrip(c *canvas.Canvas) {
 	}
 }
 
-const enterHint = "Enter does what the tile says."
+// enterDoes is what the empty prompt says for a tile that takes no message.
+func (p *pane) enterDoes() string {
+	switch {
+	case p.state == signedOut && p.Login != nil:
+		return "Enter signs in to " + p.Name
+	case p.state == missing:
+		return "Enter looks for " + p.Name + " again"
+	case p.state == ended:
+		return "Enter starts " + p.Name + " again"
+	case p.state == held:
+		return "Enter tries again and asks first"
+	}
+	return p.hello()
+}
 
 func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 	r, p, t := a.lay.prompt, a.pane(), a.theme
@@ -628,7 +641,7 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 	case a.all:
 		accent, label, hint = t.Accent, "All", a.reachHint()
 	case inTile && p.tile == nil:
-		accent, hint = t.Edge, enterHint
+		accent, hint = t.Edge, p.enterDoes()
 	case inTile && p.state == ended:
 		accent, hint = t.Edge, "This CLI has closed. Enter starts it again."
 	case inTile:
@@ -650,12 +663,16 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 	case k != nil:
 		hint = "y or n and Enter, or a message for later"
 	case !p.usable() && p.state != idle:
-		hint = enterHint
+		hint = p.enterDoes()
 	}
-	c.Border(r, canvas.Style{Fg: accent, Bold: !inTile})
+	asleep := inTile
+	if a.dialog != nil { // what is typed now goes to the box
+		accent, hint, asleep = t.Edge, "", true
+	}
+	c.Border(r, canvas.Style{Fg: accent, Bold: !asleep})
 	x := r.X + 2
 	st := canvas.Style{Fg: accent, Bold: true}
-	if inTile {
+	if asleep {
 		st = canvas.Style{Fg: t.Muted}
 	}
 	n := c.Text(x, r.Y+1, r.W-4, label+" › ", st)

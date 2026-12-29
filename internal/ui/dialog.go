@@ -273,7 +273,9 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 	listH := min(all, max(room/2, room-len(body)-1))
 	d.bodyH = min(len(body), max(0, room-listH-1))
 	h := fixed + d.bodyH + listH
-	if d.bodyH > 0 && listH > 0 {
+	// A box with nothing to choose says at its foot that it goes on.
+	long := len(d.items) == 0 && d.bodyH > 0 && len(body) > d.bodyH
+	if d.bodyH > 0 && listH > 0 || long {
 		h++
 	}
 	d.scroll = max(0, min(d.scroll, len(body)-d.bodyH))
@@ -310,6 +312,9 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 		y++
 	}
 	d.gate.Shown(a.clock(), inner, len(body), d.scroll, d.scroll+d.bodyH)
+	if below := len(body) - d.scroll - d.bodyH; long && below > 0 {
+		c.Text(x, y, inner, "PgDn "+plural(below, "row")+" more", canvas.Style{Fg: t.Warn, Bg: t.BgHi})
+	}
 	if d.bodyH > 0 && listH > 0 {
 		if !d.gate.Seen() && slices.ContainsFunc(d.items, func(c choice) bool { return c.read }) {
 			say := "PgDn " + plural(d.gate.Unseen(), "row") + " more, then choose"

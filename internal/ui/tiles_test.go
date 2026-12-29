@@ -1025,3 +1025,70 @@ func TestATilePutAsideStaysInSight(t *testing.T) {
 		b.shows("1 put aside · Ctrl+] p")
 	}
 }
+
+// With a box open, what is typed goes to the box, so the prompt below looks
+// asleep.
+func TestThePromptSleepsWhileABoxIsOpen(t *testing.T) {
+	b := window(t, 120, 40, 3)
+	frame := func() (color.Color, color.Color) {
+		b.screen()
+		r := b.lay.prompt
+		return b.last.At(r.X, r.Y).Style.Fg, b.last.At(r.X+2, r.Y+1).Style.Fg
+	}
+	b.open(&dialog{title: "A box", items: []choice{{label: "Close"}}})
+	if edge, name := frame(); edge != b.theme.Edge || name != b.theme.Muted {
+		t.Errorf("the prompt is as bright as before: %v %v", edge, name)
+	}
+	b.keys("esc")
+	if edge, _ := frame(); edge != b.pane().look.Accent {
+		t.Errorf("the prompt stays asleep: %v", edge)
+	}
+}
+
+func TestThePromptNamesWhatEnterDoes(t *testing.T) {
+	for _, c := range []struct {
+		state state
+		want  string
+	}{
+		{signedOut, "Enter signs in to Claude Code"},
+		{missing, "Enter looks for Claude Code again"},
+		{ended, "Enter starts Claude Code again"},
+		{held, "Enter tries again and asks first"},
+	} {
+		b := window(t, 80, 30, 2)
+		p := b.pane()
+		p.state = c.state
+		r := b.screen()
+		rows := strings.Split(r, "\n")
+		if got := rows[b.lay.prompt.Y+1]; !strings.Contains(got, c.want) {
+			t.Errorf("the prompt says %q, not %q", got, c.want)
+		}
+	}
+}
+
+func TestATileSaysThatItsTurnFailed(t *testing.T) {
+	b := window(t, 80, 30, 2)
+	b.event(0, provider.TurnStarted{})
+	b.event(0, provider.TurnEnded{Err: "stream disconnected"})
+	b.shows("had an error")
+	b.event(0, provider.TurnStarted{})
+	b.hides("had an error")
+	b.event(0, provider.TurnEnded{})
+	b.hides("had an error")
+}
+
+func TestTheListOfKeysShowsThatItGoesOn(t *testing.T) {
+	b := window(t, 80, 30, 3)
+	b.help()
+	b.shows("rows more")
+	for range 20 {
+		b.do(tea.KeyPressMsg{Code: tea.KeyPgDown})
+		b.screen()
+	}
+	b.hides("rows more")
+	b.shows("Scroll")
+
+	b = window(t, 200, 80, 3)
+	b.help()
+	b.hides("rows more")
+}

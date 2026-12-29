@@ -343,6 +343,11 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 - *Means:* This is what auto means for this agent.
 - *Do:* Choose `Keep asking me` if you are not sure. [Let an agent work without asking](2-answering-questions.md#let-an-agent-work-without-asking) says more.
 
+**`PgDn … more`**
+
+- *Means:* The list of keys goes on below.
+- *Do:* Press PgDn to see the rest.
+
 **`PgDn … more, then choose`**
 
 - *Means:* The box has more lines than it can show. A yes only counts after all of them were on your screen.
@@ -420,10 +425,13 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 **`Not ready yet.`**\
 **`One moment`**\
-**`Enter does what the tile says.`**
+**`Enter signs in to …`**\
+**`Enter looks for … again`**\
+**`Enter starts … again`**\
+**`Enter tries again and asks first`**
 
-- *Means:* The tile can't take a message now. What it waits for stands in the tile.
-- *Do:* Read the tile and press Enter, or wait.
+- *Means:* The tile can't take a message now. This is what Enter does instead, and the tile says why.
+- *Do:* Read the tile, then press Enter.
 
 ## The words at the top of a tile
 
@@ -451,8 +459,8 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 **`had an error`**
 
-- *Means:* The tool's own CLI reports that its last turn ended with an error.
-- *Do:* Read its screen in the tile.
+- *Means:* The last turn ended with an error, or the tool's own CLI reports that it did.
+- *Do:* Read the red line or the screen in the tile. A new message clears these words.
 
 **`its own CLI`**
 
