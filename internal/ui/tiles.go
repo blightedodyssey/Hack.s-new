@@ -236,7 +236,11 @@ func (a *App) pickPlace(ag agents.Agent, away, now *pane) tea.Cmd {
 		about = s + " That stops. " + about
 	}
 	if a.direct(now) && !p.hadCopy() && !p.direct && !p.belongsHere() {
-		about += " " + p.Name + " then works directly in your folder. " + a.mixesUp(ag.Key)
+		about += " " + p.Name + " then works directly in your folder."
+		if ag.Unasked {
+			about += " It " + ag.Asks + "."
+		}
+		about += " " + a.mixesUp(ag.Key)
 	}
 	d.items = []choice{own, {label: "In this tile, instead of " + now.Name, about: about, value: "here"}}
 	d.pick = func(c choice) tea.Cmd {

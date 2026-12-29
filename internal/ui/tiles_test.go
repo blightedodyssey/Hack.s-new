@@ -726,11 +726,16 @@ func TestAToolThatNeverAsks(t *testing.T) {
 		t.Errorf("without copies it is %v", c.pane().state)
 	}
 
+	// The box about taking the place of another says so too.
+	c := open(Options{Agents: []agents.Agent{codex}, Config: b.cfg, Direct: true})
+	c.pickPlace(pi, nil, c.pane())
+	c.shows("Claude Code then works directly", "It never asks before it acts.")
+
 	// Without a git project the folder goes to one that asks.
 	if err := os.RemoveAll(filepath.Join(b.dir, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	c := open(Options{Agents: []agents.Agent{pi}, Config: b.cfg})
+	c = open(Options{Agents: []agents.Agent{pi}, Config: b.cfg})
 	c.shows("Let Claude Code work directly in your folder?", "This is not a git project", "never asks before it acts")
 	c = open(Options{Agents: []agents.Agent{pi, codex}, Config: b.cfg})
 	if p, q := c.panes[0], c.panes[1]; p.state != held || q.sess == nil {

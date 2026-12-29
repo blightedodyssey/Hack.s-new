@@ -450,12 +450,17 @@ func (l *looker) near(folder string) {
 	}
 }
 
-// from takes in a file of a plugin by its full path, once for all links to it.
+// from takes in a file of a plugin by its full path, once for all links to its
+// folder. By the real name of that, because scripts can lie beside it. A file that
+// is a link itself is another one in each folder, for the same reason.
 func (l *looker) from(at string) {
-	if real := "plugin " + place(at); l.seen[real] {
+	real := filepath.Join(place(filepath.Dir(at)), filepath.Base(at))
+	if l.seen["plugin "+real] {
 		return
-	} else {
-		l.seen[real] = true
+	}
+	l.seen["plugin "+real] = true
+	if rel, err := filepath.Rel(l.tops[1], real); err == nil && filepath.IsLocal(rel) {
+		at = filepath.Join(l.tops[0], rel)
 	}
 	if name, err := filepath.Rel(l.dir, at); err == nil {
 		l.add(filepath.ToSlash(name))

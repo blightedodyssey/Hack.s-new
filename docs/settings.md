@@ -72,7 +72,7 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 
 - OpenCode, Pi and Hermes run in their own CLI only. You type there, and Border-line never does. Their model and their sign-in are set there too.
 - These three look through all variables for the key of some account, and use what they find. So they get no variable that looks like a key, unless `use_api_keys` is on. The window names those it left out.
-- One that can change files without asking never starts directly in your folder before you said yes to that, unless copies are switched off in the settings.
+- One that can change files without asking never starts directly in your folder before you said yes to that, unless copies are switched off in the settings. A saved session that already worked in your folder goes on there.
 - They don't get the [shared MCP servers](sharing.md). The shared skills they do get.
 - `Ctrl+]` `w` closes a tile. **Put aside**, it stops and keeps its conversation, its copy and its changes. `Ctrl+]` `p` brings it back, also after you closed the window and opened it with `borderline resume`. **Closed for good**, its copy is deleted. The box says before what would be lost, and what of it you can't undo any more. A message that did not go out stays with its tile, and comes back with Up. The next one with that tool gets another number.
 - When a tool takes the place of another, that one is put aside. If nothing was said in it, it is closed.
