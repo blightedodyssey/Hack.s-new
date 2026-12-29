@@ -20,34 +20,50 @@ import (
 
 // starter runs the starts of all tools on one thread that never ends. Linux
 // can end a program together with whoever started it, and that is a thread.
-var starter = sync.OnceValue(func() chan func() {
+var starter = sync.OnceValue(thread)
+
+func thread() chan func() {
 	jobs := make(chan func())
 	go func() {
+		// Never unlocked, so the thread ends with this and nothing else gets it.
 		runtime.LockOSThread()
 		for job := range jobs {
 			job()
 		}
 	}()
 	return jobs
-})
+}
+
+// Confined returns a Start for tools that may do less than Border-line. limit
+// takes rights from a thread of its own, and what starts there has no more.
+func Confined(limit func() error) (func(*Tool) error, error) {
+	jobs := thread()
+	done := make(chan error)
+	jobs <- func() { done <- limit() }
+	if err := <-done; err != nil {
+		close(jobs)
+		return nil, err
+	}
+	return func(t *Tool) error { return t.start(jobs, &syscall.SysProcAttr{Setsid: true}) }, nil
+}
 
 // Start starts the tool in a session of its own, without a terminal. Otherwise
 // sudo or ssh could ask for a password in the middle of the window, where
 // nobody could answer. If Border-line is gone without having ended the tool,
 // because it was killed, the system tells the tool to end. Nobody would see any
 // more what it does, or answer its questions.
-func (t *Tool) Start() error { return t.start(&syscall.SysProcAttr{Setsid: true}) }
+func (t *Tool) Start() error { return t.start(starter(), &syscall.SysProcAttr{Setsid: true}) }
 
 // StartHere is for a tool that only answers a question. It stays in the group of
 // Border-line, so Ctrl+C ends it as well, and so does a closed terminal if it
 // ends Border-line. It also ends when Border-line is gone.
-func (t *Tool) StartHere() error { return t.start(&syscall.SysProcAttr{}) }
+func (t *Tool) StartHere() error { return t.start(starter(), &syscall.SysProcAttr{}) }
 
-func (t *Tool) start(how *syscall.SysProcAttr) error {
+func (t *Tool) start(on chan func(), how *syscall.SysProcAttr) error {
 	how.Pdeathsig = syscall.SIGTERM // SIGHUP would be ignored after nohup
 	t.cmd.SysProcAttr = how
 	err := make(chan error)
-	starter() <- func() { err <- t.cmd.Start() }
+	on <- func() { err <- t.cmd.Start() }
 	return <-err
 }
 

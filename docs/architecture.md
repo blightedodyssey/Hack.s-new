@@ -85,12 +85,37 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 
 ## Antigravity as a helper
 
-Antigravity can write before asking. This adapter requires a separate
-Border-line copy and /usr/bin/bwrap. Only that copy is mounted writable
-among the host files. Even an approved edit cannot write through a link
-to the original. Network and existing services are still reachable.
-Review the exact project MCP file before starting. If the tool needs
-to write elsewhere it may fail. There is no unrestricted fallback.
+The window does not start this adapter yet. Antigravity can write before asking, so it only starts in its own Border-line copy and inside a lock: `/usr/bin/bwrap` with Landlock and a system call filter, on Linux 6.12 or newer. If any part of the lock can't be made, Antigravity does not start. It has only been tried with a stand-in, never with the real `agy`.
+
+Inside the lock there is:
+
+| What | How |
+|---|---|
+| `/usr`, the links or folders `/bin`, `/sbin`, `/lib`, `/lib64`, and the few files of `/etc` for names, users and certificates | read-only |
+| The program that is started | read-only |
+| Its sign-in file, `settings.json` and `installation_id` in `~/.gemini/antigravity-cli`, `~/.gemini/config` and `~/.gemini/GEMINI.md` | read-only |
+| Its copy of the project | writable, except the `.git` file |
+| What it remembers of this copy, in place of `~/.gemini/antigravity-cli`, kept in `antigravity-helper` in Border-line's data folder | writable |
+| Home and `/tmp` | empty, and gone when it ends |
+
+It gets only the variables for the terminal, the language, a proxy and certificates. It sees no other programs, gets no capabilities and can't make a user namespace of its own. It can't reach the sockets of your session, with or without a file, such as D-Bus, `ssh-agent` or the compositor, and it can't use the kernel's keyrings.
+
+**What it can still do:**
+
+- **Use the network, all of it.** The internet, your local network and VPN, and every service that listens on this computer, such as a local model server or a gateway that holds other keys. A service that runs commands or hands out keys without asking lets it out of the lock.
+- **Send away what it can see.** That is its own sign-in, its settings with any keys in them, the whole copy and a proxy's password. The servers of the project and of its settings run inside the lock and can do the same.
+- **Write anything in its copy.** Scripts, hooks, tool settings or a git repository of its own run without the lock if you or another tool runs them. Read the changes before you run anything there.
+- **Use as much processor time, memory and disk as it likes.**
+
+**What does not work inside:**
+
+- `git`, because the project's git folder is not there.
+- Programs and servers installed in your home, such as those from `mise` or `npm`.
+- A sign-in that Antigravity keeps in the keyring of your desktop. It is told to use its file instead (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE`), so you may have to sign in that way first.
+- Saving its settings, or a new sign-in over the old file.
+- Settings files that are links, which keep it from starting. Links inside `~/.gemini/config` that lead elsewhere find nothing.
+
+An approved edit can't write through a link to your project either. Review the exact project MCP file before starting.
 
 ## OpenCode as a helper
 

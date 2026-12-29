@@ -64,6 +64,11 @@ type Pipe struct {
 // StartPipe runs a tool. Nothing it says is read until Listen is called, so an
 // adapter can store the pipe before the first message arrives.
 func StartPipe(o Options, args []string) (*Pipe, error) {
+	return StartPipeWith(o, args, (*procs.Tool).Start)
+}
+
+// StartPipeWith is StartPipe with a way of its own to start the tool.
+func StartPipeWith(o Options, args []string, start func(*procs.Tool) error) (*Pipe, error) {
 	cmd := exec.Command(o.Command, args...)
 	cmd.Dir, cmd.Env = o.Dir, o.Env
 	tool := procs.Mark(cmd)
@@ -84,7 +89,7 @@ func StartPipe(o Options, args []string) (*Pipe, error) {
 		return nil, err
 	}
 	cmd.Stdout, cmd.Stderr = outW, errW
-	err = tool.Start()
+	err = start(tool)
 	outW.Close()
 	errW.Close()
 	if err != nil {

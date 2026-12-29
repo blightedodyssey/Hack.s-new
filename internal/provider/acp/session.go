@@ -52,21 +52,14 @@ func OpenCode(o provider.Options) (provider.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return startACP(o, servers, "OpenCode")
-}
-
-func startACP(o provider.Options, servers []object, name string) (provider.Session, error) {
-	args := []string{"acp"}
-	if name == "Antigravity" {
-		// This peer edits without requesting permission. The copy alone
-		// cannot stop a symlink or an absolute path reaching the original.
-		args = []string{"--die-with-parent", "--unshare-pid", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", o.Dir, o.Dir, "--chdir", o.Dir, "--", o.Command, "acp"}
-		o.Command = "/usr/bin/bwrap"
-	}
-	p, err := provider.StartPipe(o, args)
+	p, err := provider.StartPipe(o, []string{"acp"})
 	if err != nil {
 		return nil, err
 	}
+	return startACP(o, p, servers, "OpenCode")
+}
+
+func startACP(o provider.Options, p *provider.Pipe, servers []object, name string) (provider.Session, error) {
 	key, value := p.ChildMark()
 	for _, server := range servers {
 		if env, ok := server["env"].([]object); ok {
@@ -75,7 +68,7 @@ func startACP(o provider.Options, servers []object, name string) (provider.Sessi
 	}
 	s := &session{name: name, mode: o.Mode, servers: servers, p: p, dir: o.Dir, resume: o.Resume, want: o.Model, asks: make(map[string]permission)}
 	s.mu.Lock()
-	err = s.call("initialize", object{"protocolVersion": 1, "clientCapabilities": object{}})
+	err := s.call("initialize", object{"protocolVersion": 1, "clientCapabilities": object{}})
 	s.mu.Unlock()
 	p.Listen(s.receive, s.exit)
 	if err != nil {

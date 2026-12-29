@@ -90,7 +90,8 @@ func TestAntigravity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := provider.Options{Command: exe, Dir: tree.Path, Env: []string{"ACP_TEST=agy", "GORACE=atexit_sleep_ms=0", "COPY=" + tree.Path}}
+	o := provider.Options{Command: exe, Dir: tree.Path, Env: []string{"ACP_TEST=agy", "GORACE=atexit_sleep_ms=0", "COPY=" + tree.Path, "HOME=" + t.TempDir()}}
+	alsoPass(t, "ACP_TEST", "GORACE", "COPY", "FAIL_MODEL")
 	outside := filepath.Join(root, "original")
 	if err := os.Symlink(outside, filepath.Join(tree.Path, "link-out")); err != nil {
 		t.Fatal(err)

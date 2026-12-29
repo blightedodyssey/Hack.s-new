@@ -58,6 +58,10 @@ func peer(scenario string) {
 		agyPeer(init, read, send)
 		return
 	}
+	if scenario == "agylock" {
+		lockPeer(init, send)
+		return
+	}
 	params := init["params"].(object)
 	var policy struct {
 		Permission map[string]string

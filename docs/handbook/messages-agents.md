@@ -747,3 +747,17 @@ off if you do not want those programs to run.
 
 Check the command or the server, tool and arguments. A yes covers this
 one request. Deny it if the details are incomplete.
+
+**`Antigravity is not started, because it can't be locked into its copy: …`**\
+**`this needs Linux 6.12 or newer with Landlock`**\
+**`there is no lock for this kind of processor`**\
+**`HOME does not name a home folder`**\
+**`the .git file of the copy is not a plain file`**\
+**`… is not a plain file or folder`**\
+**`… is not a plain file`**
+
+The helper only runs inside its lock, so nothing was started. The last
+part says what is missing or wrong. Bubblewrap has to be at
+`/usr/bin/bwrap`. A sign-in or settings file of Antigravity must be a real
+file, not a link. [What the lock does](../architecture.md#antigravity-as-a-helper)
+says what it needs.

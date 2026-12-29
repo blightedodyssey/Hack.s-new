@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -13,7 +14,7 @@ import (
 
 // Antigravity runs only in the helper's assigned Border-line worktree.
 // Pass nil until the person agrees to the exact project MCP file.
-// Bubblewrap limits direct file writes to the copy. Network access remains.
+// lock says what it can still reach from there.
 func Antigravity(o provider.Options, tree worktree.Tree, data string, agreed []byte) (provider.Session, error) {
 	if o.Mode != "" && o.Mode != provider.Ask {
 		return nil, errors.New("Antigravity cannot enforce read-only work, even in plan mode.")
@@ -37,7 +38,11 @@ func Antigravity(o provider.Options, tree worktree.Tree, data string, agreed []b
 		return nil, err
 	}
 	o.Dir, o.Mode, o.Command = dir, provider.Ask, cmp.Or(o.Command, "agy")
-	return startACP(o, servers, "Antigravity")
+	p, err := lock(o, data)
+	if err != nil {
+		return nil, fmt.Errorf("Antigravity is not started, because it can't be locked into its copy: %w", err)
+	}
+	return startACP(o, p, servers, "Antigravity")
 }
 
 func approvedMCP(dir string, agreed []byte) bool {
