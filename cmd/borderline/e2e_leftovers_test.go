@@ -226,8 +226,7 @@ func TestRenamedHome(t *testing.T) {
 	s.wait("Put 1 file there")
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app")
-	s.leader("q")
-	if out := s.ended(); strings.Contains(out, "made a folder itself") || len(w.copies()) != 0 {
+	if out := s.quit(); strings.Contains(out, "made a folder itself") || len(w.copies()) != 0 {
 		t.Errorf("%v is left:\n%s", w.copies(), out)
 	}
 }

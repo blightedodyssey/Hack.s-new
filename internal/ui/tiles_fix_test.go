@@ -290,3 +290,28 @@ func TestCloseAndResumeAfterKeep(t *testing.T) {
 		}
 	})
 }
+
+// Quitting removes a clean copy whose last keep can still be taken back out, so
+// it asks first. With work that is not in the folder the copy stays and undo
+// goes on working, so there is nothing to ask.
+func TestQuitWarnsBeforeUndoLost(t *testing.T) {
+	b := copies(t, 220, 60, 2).installed()
+	t.Cleanup(func() { b.Close() })
+	b.kept(0, "kept.txt")
+
+	b.keys("ctrl+]", "q")
+	if b.dialog == nil {
+		t.Fatalf("quitting did not ask first:\n%s", b.screen())
+	}
+	b.shows("Quit now?", "Claude Code has kept work", "Quitting removes its copy", "Quit anyway")
+	b.pick("Stay")
+	if b.dialog != nil {
+		t.Fatal("Stay did not close the question")
+	}
+
+	b.put(b.panes[0].tree.Path, "wip.txt", "still working\n")
+	b.keys("ctrl+]", "q")
+	if b.dialog != nil {
+		t.Fatalf("it asked though the copy stays for the work in it:\n%s", b.screen())
+	}
+}

@@ -341,7 +341,22 @@ func (s screen) quit() string {
 	s.w.t.Helper()
 	s.settled()
 	s.leader("q")
-	return s.ended()
+	answered := false
+	for end := time.Now().Add(soon); !s.T.Exited(); {
+		if time.Now().After(end) {
+			s.w.t.Fatalf("still running:\n%s", s.Text())
+		}
+		if !answered {
+			txt := s.Text()
+			if strings.Contains(txt, "Quit now?") && (strings.Contains(txt, "Quit anyway") || strings.Contains(txt, "Stop and quit")) {
+				time.Sleep(pause)
+				s.Press("2", "enter")
+				answered = true
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return s.Text()
 }
 
 func (s screen) ended() string {

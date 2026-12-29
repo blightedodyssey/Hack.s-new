@@ -516,6 +516,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.onTile(m)
 	case errandMsg:
 		return a.update(a.errands.take(m.n))
+	case quitMsg:
+		return a.onQuit(m)
 	case planMsg:
 		return a.onPlan(m)
 	case copiesMsg:
