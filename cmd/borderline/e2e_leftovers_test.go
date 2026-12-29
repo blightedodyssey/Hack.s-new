@@ -72,7 +72,7 @@ func TestCutOffKeep(t *testing.T) {
 	w.put(filepath.Join(w.app, "notes.txt"), mine)
 
 	said := "Changing files in ~/code/my-app was cut off"
-	command := "git restore --source=refs/borderline/before-keep/7 --worktree -- ."
+	command := "git restore --source=refs/borderline/before-keep/7 --worktree -- :/"
 	s.leader("z")
 	s.leader("k")
 	s.wait("Put Claude Code's changes into", "M notes.txt", said, command)
@@ -98,7 +98,7 @@ func TestCutOffKeep(t *testing.T) {
 		t.Errorf("%s", out)
 	}
 	s = w.run(200, 50, "resume", id)
-	s.wait("ready")
+	s.wait("ready │")
 	s.leader("k")
 	s.wait("Put 1 file there")
 	s.answer("2")

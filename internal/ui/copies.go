@@ -41,11 +41,46 @@ type copiesMsg struct {
 	there map[*pane]place
 	about map[*pane]string // what became of single copies
 	had   bool
-	// What the copies lack: git projects of their own, and what can't be read.
+	lack  lack
+	root  string
+	err   error
+	asked bool // about the first commit, and it was a no
+}
+
+// lack is what the copies don't have, or not as it is in the project: git
+// projects of their own, and folders that can't be read.
+type lack struct {
 	repos, unread []string
-	root          string
 	err           error
-	asked         bool // about the first commit, and it was a no
+}
+
+func lackOf(root string) (l lack) {
+	l.repos, l.unread, l.err = worktree.NotCopied(root)
+	return l
+}
+
+// sayLack tells the person, in this tile, because the agents don't know it.
+func (a *App) sayLack(p *pane, l lack) {
+	for _, x := range []struct {
+		why  string
+		dirs []string
+	}{
+		{"Empty or missing in the agents' copies, because they are git projects: ", l.repos},
+		{"Old or missing in the agents' copies, because they can't be read: ", l.unread},
+	} {
+		n := len(x.dirs)
+		if n == 0 {
+			continue
+		}
+		names := textsafe.Line(strings.Join(x.dirs[:min(n, 3)], ", "))
+		if n > 3 {
+			names += " and " + strconv.Itoa(n-3) + " more"
+		}
+		a.inform(p, x.why+names, false)
+	}
+	if l.err != nil {
+		a.inform(p, "Folders can be missing in the agents' copies: "+sentence(l.err), false)
+	}
 }
 
 // place is a copy, and the folder in it that matches the person's folder.
@@ -181,7 +216,7 @@ func (a *App) onPlan(m planMsg) tea.Cmd {
 		}
 		if len(m.new) > 0 {
 			for _, t := range m.new {
-				out.repos, out.unread, _ = worktree.NotCopied(t.Root)
+				out.lack = lackOf(t.Root)
 				break
 			}
 		}
@@ -214,19 +249,7 @@ func (a *App) onCopies(m copiesMsg) tea.Cmd {
 		}
 		cmds = append(cmds, a.start(p), a.count(p))
 	}
-	lack := func(why string, dirs []string) {
-		n := len(dirs)
-		if n == 0 {
-			return
-		}
-		names := textsafe.Line(strings.Join(dirs[:min(n, 3)], ", "))
-		if n > 3 {
-			names += " and " + strconv.Itoa(n-3) + " more"
-		}
-		a.inform(a.reader(), why+names, false)
-	}
-	lack("Empty in the agents' copies, because they are git projects of their own: ", m.repos)
-	lack("Not in the agents' copies, because they can't be read: ", m.unread)
+	a.sayLack(a.reader(), m.lack)
 	why, later, plain := "", "", true
 	switch {
 	case m.err == nil:
@@ -378,9 +401,10 @@ func (a *App) whereLong() string {
 
 // freshMsg says that an agent's copy was made anew.
 type freshMsg struct {
-	p   *pane
-	at  place
-	err error
+	p    *pane
+	at   place
+	lack lack
+	err  error
 }
 
 // fresh gives an agent a new copy of the folder as it is now. It is how the
@@ -453,6 +477,7 @@ func (a *App) onLoss(m lossMsg) {
 				}
 				if t, out.err = worktree.Planned(t.Root, base, config.DataDir(), id, p.Key).InPlaceOf(t).Create(); out.err == nil {
 					out.at, out.err = placeIn(t, dir)
+					out.lack = lackOf(t.Root)
 				}
 				return out
 			}))
@@ -476,6 +501,7 @@ func (a *App) onFresh(m freshMsg) tea.Cmd {
 	} else {
 		p.tree, p.dir, p.files = &m.at.tree, m.at.dir, 0
 		a.mention(p, p.Name+" has a fresh copy of your folder.")
+		a.sayLack(p, m.lack)
 	}
 	a.save()
 	return a.start(p)

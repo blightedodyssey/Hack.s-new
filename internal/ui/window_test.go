@@ -3358,10 +3358,21 @@ func TestUnsentWordsAreSaved(t *testing.T) {
 
 // The person hears what the agents can't see.
 func TestWhatTheCopiesLack(t *testing.T) {
-	b := window(t, 200, 50, 2)
-	b.do(copiesMsg{panes: b.panes, repos: []string{"lib"}, unread: []string{"a", "b", "c", "d"}, err: worktree.ErrNoRepo})
-	b.shows("Empty in the agents' copies, because they are git projects of their own: lib",
-		"Not in the agents' copies, because they can't be read: a, b, c and 1 more")
+	some := lack{repos: []string{"lib"}, unread: []string{"a", "b", "c", "d"}}
+	said := []string{"Empty or missing in the agents' copies, because they are git projects: lib",
+		"Old or missing in the agents' copies, because they can't be read: a, b, c and 1 more"}
+
+	// These can be new when an agent gets a fresh copy.
+	b := copies(t, 200, 50, 1)
+	at := place{*b.panes[0].tree, b.panes[0].dir}
+	b.do(freshMsg{p: b.panes[0], at: at, lack: some})
+	b.shows(said...)
+	b.do(freshMsg{p: b.panes[0], at: at, lack: lack{err: errors.New("disk trouble")}})
+	b.shows("Folders can be missing in the agents' copies: disk trouble.")
+
+	b = window(t, 200, 50, 2)
+	b.do(copiesMsg{panes: b.panes, lack: some, err: worktree.ErrNoRepo})
+	b.shows(said...)
 }
 
 // While git makes a copy, what is missing in it is not the agent's work.
