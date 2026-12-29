@@ -481,6 +481,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.onPlan(m)
 	case copiesMsg:
 		return a.onCopies(m)
+	case begunMsg:
+		return a.onBegun(m)
 	case foldersMsg:
 		a.onFolders(m)
 	case usageMsg:

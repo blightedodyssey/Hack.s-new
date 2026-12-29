@@ -42,7 +42,8 @@ type Tree struct {
 }
 
 // Root returns the top folder of the git project dir is in. The error is
-// ErrNoRepo, ErrNoCommit, or what is wrong with git, in plain words.
+// ErrNoRepo, ErrNoCommit, or what is wrong with git, in plain words. With
+// ErrNoCommit there is a folder too.
 func Root(dir string) (string, error) {
 	if err := checkVersion(); err != nil {
 		return "", err
@@ -66,9 +67,35 @@ func Root(dir string) (string, error) {
 		return "", err
 	}
 	if head == "" {
-		return "", ErrNoCommit
+		return root, ErrNoCommit
 	}
 	return root, nil
+}
+
+// Begin gives a project its first commit. It is empty: the copies get the files
+// all the same, see Start, and nothing that should stay out of git, such as a
+// password in a file, gets in. What is staged stays staged. When there is a
+// commit by now, nothing happens.
+func Begin(dir string) error {
+	root, err := Root(dir)
+	if err != ErrNoCommit {
+		return err
+	}
+	r, err := open(root)
+	if err != nil {
+		return err
+	}
+	tree, err := r.do("", "mktree")
+	if err != nil {
+		return err
+	}
+	id, err := r.commit(strings.TrimSpace(tree), "Empty first commit, so that agents can have copies")
+	if err != nil {
+		return err
+	}
+	// The zeros mean that the branch must not be there yet.
+	_, err = r.do("", "update-ref", "-m", "commit (initial): by Border-line", "HEAD", id, strings.Repeat("0", len(id)))
+	return err
 }
 
 // Ignored reports whether the project ignores this folder. A copy would not

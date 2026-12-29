@@ -16,6 +16,61 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
 )
 
+// The first commit that Border-line makes is empty, and nothing else changes. The
+// copies have the files all the same.
+func TestBegin(t *testing.T) {
+	for _, format := range []string{"sha1", "sha256"} {
+		t.Run(format, func(t *testing.T) {
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			run(t, dir, "init", "-q", "-b", "mine", "--object-format="+format)
+			put(t, dir, "staged", "1\n")
+			put(t, dir, "sub/new", "2\n")
+			put(t, dir, ".env", "a password\n")
+			put(t, dir, ".git/hooks/reference-transaction", "#!/bin/sh\ntouch "+dir+"/hooked\n")
+			if err := os.Chmod(filepath.Join(dir, ".git/hooks/reference-transaction"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			run(t, dir, "-c", "core.hooksPath=/dev/null", "add", "staged")
+			status := run(t, dir, "status", "--porcelain")
+			if err := Begin(filepath.Join(dir, "sub")); err != nil {
+				t.Fatal(err)
+			}
+			if got := run(t, dir, "log", "--all", "--format=%D|%an|%s", "--stat"); strings.TrimSpace(got) != "HEAD -> mine|Border-line|Empty first commit, so that agents can have copies" {
+				t.Errorf("the log is %q", got)
+			}
+			if got := run(t, dir, "status", "--porcelain"); got != status {
+				t.Errorf("git status was %q and is %q", status, got)
+			}
+			if _, err := os.Lstat(filepath.Join(dir, "hooked")); err == nil {
+				t.Error("a hook of the project ran")
+			}
+			head := run(t, dir, "rev-parse", "HEAD")
+			if err := Begin(dir); err != nil || run(t, dir, "rev-parse", "HEAD") != head {
+				t.Errorf("there is a second one: %v", err)
+			}
+			base, err := Start(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tr, err := Create(dir, base, t.TempDir(), session, "a")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"staged", "sub/new", ".env"} {
+				if b, err := os.ReadFile(filepath.Join(tr.Path, name)); err != nil || len(b) == 0 {
+					t.Errorf("%s is not in the copy: %v", name, err)
+				}
+			}
+		})
+	}
+	if err := Begin(t.TempDir()); err != ErrNoRepo {
+		t.Errorf("without a project: %v", err)
+	}
+}
+
 func TestRoot(t *testing.T) {
 	if _, err := Root(t.TempDir()); err != ErrNoRepo {
 		t.Errorf("no repository: %v", err)
@@ -26,8 +81,8 @@ func TestRoot(t *testing.T) {
 	}
 	empty := t.TempDir()
 	run(t, empty, "init", "-q")
-	if _, err := Root(empty); err != ErrNoCommit {
-		t.Errorf("no commit: %v", err)
+	if got, err := Root(empty); err != ErrNoCommit || filepath.Base(got) != filepath.Base(empty) {
+		t.Errorf("no commit: %q %v", got, err)
 	}
 	bare := t.TempDir()
 	run(t, bare, "init", "-q", "--bare")
