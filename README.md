@@ -124,4 +124,4 @@ This is a personal project. It is not made, checked or endorsed by Anthropic, Op
 
 ## Licence
 
-Copyright 2026 blightedodyssey. [Apache License 2.0](LICENSE): you may use, change and share it, also commercially, as long as you keep the licence and the copyright notice and say what you changed. It comes without any warranty. The licence is for Border-line itself. The names and tools of others stay theirs.
+Copyright 2026 blightedodyssey. [Apache License 2.0](LICENSE): you may use, change and share it, also commercially, as long as you keep the licence and the copyright notice and say what you changed. It comes without any warranty. The licence is for Border-line itself. The names and tools of others stay theirs. So does what others wrote in it: [their licences](THIRD-PARTY-NOTICES.txt).
