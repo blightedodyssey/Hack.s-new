@@ -8,7 +8,7 @@
 #notify = "all"          # "needs-you": not when an agent is just done. "off": never
 #use_api_keys = false    # true: tools see API keys such as ANTHROPIC_API_KEY, and may bill them
 
-# Where to look when no folder is given.
+# Which projects to offer when you start in your home folder.
 #projects = ["~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"]
 
 [tools.claude]

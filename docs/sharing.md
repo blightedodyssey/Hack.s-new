@@ -87,7 +87,7 @@ borderline mcp add playwright -- npx -y @playwright/mcp@1.2.3 --headless
 
 Use the version you want. Without one, `npx` may fetch another each time.
 
-- A server is on in the project where you add it, and off elsewhere. `add`, `on` and `off` take `--everywhere`. A git project inside another folder counts as a project of its own. After a change, restart a tile with `Ctrl+]` `r`.
+- A server is on in the project where you add it, and off elsewhere. `add`, `on` and `off` take `--everywhere`. One that is on everywhere can't be off in a single project. A git project inside another folder counts as a project of its own. After a change, restart a tile with `Ctrl+]` `r`.
 - Claude Code and Codex ask before each use of a server's tools, also when the server says that a tool only reads. In auto, the provider's own reviewer decides.
 - A server can also offer documents to read. Claude Code asks before it reads one, also in auto. **Codex reads them without a question**, and has no setting to change that. Such a request can carry text from your project to the server.
 - **A server runs as you, outside of any sandbox, from the moment a tile starts.** Only add what you trust.
