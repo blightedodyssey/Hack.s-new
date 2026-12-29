@@ -20,12 +20,17 @@ import (
 func main() {
 	w := flag.Int("w", 200, "columns")
 	h := flag.Int("h", 50, "rows")
+	wait := flag.Duration("wait", 60*time.Second, "timeout for wait and gone steps")
 	dump := flag.Bool("dump", false, "print the last screen as text")
 	flag.Parse()
+	if *wait <= 0 {
+		fmt.Fprintln(os.Stderr, "-wait must be positive")
+		os.Exit(2)
+	}
 	args := flag.Args()
 	i := slices.Index(args, "--")
 	if i < 0 || i == len(args)-1 {
-		fmt.Fprintln(os.Stderr, "usage: shot [-w cols] [-h rows] steps... -- command args...")
+		fmt.Fprintln(os.Stderr, "usage: shot [-w cols] [-h rows] [-wait duration] steps... -- command args...")
 		os.Exit(2)
 	}
 	steps, argv := args[:i], args[i+1:]
@@ -38,7 +43,7 @@ func main() {
 	}
 	code := 0
 	for _, st := range steps {
-		if err := run(s, st); err != nil {
+		if err := run(s, st, *wait); err != nil {
 			fmt.Fprintf(os.Stderr, "step %q: %v\n", st, err)
 			code = 1
 			break
@@ -51,13 +56,13 @@ func main() {
 	os.Exit(code)
 }
 
-func run(s *e2e.Screen, step string) error {
+func run(s *e2e.Screen, step string, waitTimeout time.Duration) error {
 	k, v, _ := strings.Cut(step, ":")
 	switch k {
 	case "wait":
-		return s.Wait(60*time.Second, v)
+		return s.Wait(waitTimeout, v)
 	case "gone":
-		return s.Gone(60*time.Second, v)
+		return s.Gone(waitTimeout, v)
 	case "press":
 		s.Press(strings.Fields(v)...)
 	case "type":
