@@ -20,6 +20,16 @@ func (w Work) Without(paths []string) (Work, error) {
 	return Work{c, w.had, append(slices.Clone(w.stay), paths...)}, err
 }
 
+// Fitting is as with a Change.
+func (w Work) Fitting(dir string) (Work, []string, error) {
+	hidden, err := w.hidden(dir)
+	if err != nil || len(hidden) == 0 {
+		return w, nil, err
+	}
+	rest, err := w.Without(hidden)
+	return rest, rest.lacks(w.Change), err
+}
+
 // Work reads it, and notes that it went out. See had.go.
 func (t Tree) Work() (Work, error) {
 	r, err := t.open()
