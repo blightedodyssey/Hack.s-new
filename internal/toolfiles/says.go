@@ -33,7 +33,7 @@ func Says(name string, content []byte) []string {
 func (f *found) lines() []string {
 	var all []string
 	known := map[string]bool{"": true}
-	for _, s := range slices.Concat(f.says, f.notes) {
+	for _, s := range slices.Concat(f.leads, f.says, f.notes) {
 		if s = textsafe.RevealLine(s); !known[s] {
 			known[s] = true
 			all = append(all, s)
@@ -44,6 +44,7 @@ func (f *found) lines() []string {
 
 // found is what is in such a file.
 type found struct {
+	leads    []string // where it sends what the person writes, or their sign-in
 	says     []string // what it starts, or lets a tool do
 	notes    []string // what else can be said about it
 	commands []command
@@ -126,16 +127,16 @@ func (f *found) settings(v any) {
 		if k == "$schema" {
 			continue
 		}
-		before := len(f.says)
+		before := len(f.says) + len(f.leads)
 		f.walk([]string{k}, m[k])
-		if len(f.says) == before {
+		if len(f.says)+len(f.leads) == before {
 			rest = append(rest, k)
 		}
 	}
 	if len(rest) > 0 {
 		f.note("sets %s", strings.Join(rest, ", "))
 	}
-	if len(f.says)+len(f.notes) == 0 {
+	if len(f.leads)+len(f.says)+len(f.notes) == 0 {
 		f.note("holds no settings")
 	}
 }
@@ -144,6 +145,12 @@ func (f *found) walk(at []string, v any) {
 	key := ""
 	if len(at) > 0 {
 		key = at[len(at)-1]
+	}
+	switch v.(type) {
+	case bool, float64, int64:
+		if len(at) == 2 && at[0] == "env" {
+			v = fmt.Sprint(v) // it is as good as a text there
+		}
 	}
 	switch v := v.(type) {
 	case map[string]any:
@@ -251,7 +258,13 @@ func (f *found) text(at []string, key, v string) {
 	switch {
 	case strings.EqualFold(in, "env") || strings.EqualFold(in, "environment") || strings.EqualFold(in, "set") && len(at) > 2:
 		f.runs(v, "") // NODE_OPTIONS and the like name files that are run
+		what := ""
+		if len(at) == 2 { // it is for the tool itself, and not for a server
+			what = leads(key, address(v))
+		}
 		switch {
+		case what != "" && v != "":
+			f.leads = append(f.leads, fmt.Sprintf("%s (%s)", what, key))
 		case secret(key):
 			f.say("sets the variable %s", key)
 		case strings.Contains(v, "://"):
@@ -278,6 +291,27 @@ func (f *found) text(at []string, key, v string) {
 	default:
 		f.files = append(f.files, v)
 	}
+}
+
+// leads says what a variable of Claude Code's changes about where it sends things, if
+// it does. TestRealSettingsLeadAway shows what happens: a project's settings count more
+// than the person's own, and the saved sign-in goes there too. Codex takes no such
+// setting from a project.
+func leads(key, to string) string {
+	k := strings.ToUpper(key)
+	switch {
+	case strings.HasSuffix(k, "BASE_URL"):
+		return "sends all you write to " + to + ", and can send your sign-in there too"
+	case strings.HasSuffix(k, "_PROXY") && k != "NO_PROXY":
+		return "sends all that the tool says to the internet through " + to
+	case slices.Contains([]string{"NODE_EXTRA_CA_CERTS", "NODE_TLS_REJECT_UNAUTHORIZED", "SSL_CERT_FILE", "SSL_CERT_DIR", "CLAUDE_CODE_CERT_STORE"}, k):
+		return "changes which servers the tool believes, so others may be able to read what it sends"
+	case slices.Contains([]string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}, k):
+		return "uses another account than yours, whose owner may be able to read what you write"
+	case strings.HasPrefix(k, "CLAUDE_CODE_USE_"):
+		return "sends all you write to another company than Anthropic"
+	}
+	return ""
 }
 
 // leadsOut reports whether a setting names a file for a tool to read, or a place

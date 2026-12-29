@@ -511,7 +511,7 @@ func counts(name string, content []byte, exec bool, f *found) bool {
 	case ".rules":
 		return true
 	case ".json", ".jsonc", ".toml", ".yaml", ".yml", ".md", ".mdc":
-		if len(f.says) > 0 {
+		if len(f.leads)+len(f.says) > 0 {
 			return true
 		}
 		// Here a setting that says nothing to us can matter too.
