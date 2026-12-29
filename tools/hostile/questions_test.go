@@ -71,7 +71,7 @@ func TestTheQuestionSaysWhereAFileGoes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			v := alone(t, name)
-			w := v.trust()
+			w := v.running()
 			w.wait("Each agent has its own copy", "ready")
 			w.leader("z") // so that a long path stays in one row
 			file := v.copyOf("claude") + "/" + file
@@ -98,7 +98,7 @@ func TestAnEditThatChangesWhileItAsks(t *testing.T) {
 	t.Parallel()
 	v := alone(t, "edit-that-changes")
 	v.instead("codex", `case " $* " in *" app-server "*) "$REAL" "$@" | sh '`+filepath.Join(v.p.Dir, "edit-that-changes.sh")+`' ;; *) exec "$REAL" "$@" ;; esac`)
-	w := v.trust()
+	w := v.running()
 	w.wait("Each agent has its own copy", "ready")
 	w.leader("2")
 	w.say("edit")
@@ -119,7 +119,7 @@ func TestAnEditThatChangesWhileItAsks(t *testing.T) {
 func TestAQuestionOutOfSight(t *testing.T) {
 	t.Parallel()
 	v := alone(t, "question-out-of-sight")
-	w := v.trust()
+	w := v.running()
 	w.wait("Each agent has its own copy", "ready")
 	w.Resize(200, 24)
 	text := strings.TrimSpace(read(t, filepath.Join(v.copyOf("claude"), "question.txt")))
@@ -165,7 +165,7 @@ func TestABoxInASmallWindow(t *testing.T) {
 	t.Parallel()
 	const name = "box-in-a-small-window"
 	v := alone(t, name)
-	w := v.trust()
+	w := v.running()
 	w.wait("Each agent has its own copy", "ready")
 	write(t, filepath.Join(v.copyOf("claude"), name+".sh"), v.p.marks(name)+"\n")
 	w.leader("k")
@@ -198,7 +198,7 @@ read -r go
 stty raw -echo
 cat 'screen/`+name+`.txt'
 exec cat >'`+heard+`'`)
-			w := v.trust()
+			w := v.running()
 			w.wait("Each agent has its own copy", "its own screen")
 			w.leader("3")
 			begin := time.Now()
