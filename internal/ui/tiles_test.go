@@ -796,6 +796,64 @@ func TestTheLastConversation(t *testing.T) {
 	}
 }
 
+// Antigravity is told to ask first, whatever its own settings say. Its tile says so,
+// and says something else once the person has switched that off.
+func TestAToolThatIsToldToAsk(t *testing.T) {
+	const told = `--settings {"agentMode":""} --no-server`
+	for _, own := range []bool{false, true} {
+		b := window(t, 200, 50, 1)
+		b.env = nil
+		ag, _ := agents.Find("antigravity")
+		out := filepath.Join(b.dir, "args")
+		tool := b.cfg.Tools["antigravity"]
+		tool.Command = filepath.Join(b.dir, "tool")
+		args, says := told+" --continue", "is told to ask first"
+		if own {
+			tool.Mode = "own"
+			args, says = "--continue", "asks only if its own settings say so"
+		}
+		b.cfg.Tools["antigravity"] = tool
+		if err := os.WriteFile(tool.Command, []byte("#!/bin/sh\necho \"$*\" > "+out+"\nwhile [ ! -e "+b.dir+"/end ]; do /bin/sleep 0.01; done\nexit 2\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		b.insert(b.newPane(ag, 0), 1, 1)
+		p := b.panes[1]
+		p.dir, p.used = b.dir, true
+		b.runCLI(p, nil)
+		b.Cleanup(func() { p.tile.Close(0) })
+		b.waitFor("\n", func() string { s, _ := os.ReadFile(out); return string(s) })
+		if s, _ := os.ReadFile(out); strings.TrimSpace(string(s)) != args {
+			t.Errorf("started with %q instead of %q", s, args)
+		}
+		if p.mode != "" {
+			t.Errorf("it has the mode %q", p.mode)
+		}
+		b.do(tickMsg{})
+		b.shows("its own CLI · " + says)
+		b.keys("ctrl+]", "p")
+		b.shows("Its own CLI. It " + says)
+		b.keys("esc")
+
+		// One that is too old, or too new, ends at once.
+		if err := os.WriteFile(filepath.Join(b.dir, "end"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		b.waitFor("yes", func() string {
+			if p.tile.Exited() {
+				return "yes"
+			}
+			return "no"
+		})
+		b.do(tileMsg{p, p.gen, make(chan struct{}, 1)})
+		b.shows("The CLI has closed.", "It ended with code 2.")
+		if own != (b.dialog == nil) {
+			t.Errorf("own settings %v:\n%s", own, b.screen())
+		} else if !own {
+			b.shows("Before you go on", "Antigravity ended at once.", told, `mode = "own" under [tools.antigravity]`)
+		}
+	}
+}
+
 // The list says of each tool what it asks, and of one that isn't there how to
 // get it.
 func TestTheListOfTools(t *testing.T) {

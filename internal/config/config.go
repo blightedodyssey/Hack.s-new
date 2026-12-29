@@ -24,7 +24,7 @@ type Tool struct {
 	Command string `toml:"command"`
 	View    string `toml:"view"` // "built-in" or "cli"
 	Model   string `toml:"model"`
-	Mode    string `toml:"mode"` // "ask" or "auto"
+	Mode    string `toml:"mode"` // "ask", and "auto" or "own"
 }
 
 // Config is the whole settings file.
@@ -49,6 +49,9 @@ type Rule struct {
 	// CLIOnly agents have no built-in view, and their model and mode belong
 	// to their own screen.
 	CLIOnly bool
+	// Own is set for one of these that is told to ask first. With "own" as its
+	// mode it is not.
+	Own bool
 }
 
 // Sample is a settings file with every setting switched off.
@@ -201,7 +204,10 @@ func (c *Config) check(path string, rules []Rule) error {
 			if t.View != "cli" {
 				return fmt.Errorf("%s: tools.%s.view can only be cli, because Border-line never drives this agent", path, r.Key)
 			}
-			if t.Model != "" || t.Mode != "" {
+			if r.Own && t.Mode != "ask" && t.Mode != "own" {
+				return bad("tools."+r.Key+".mode", t.Mode, "ask", "own")
+			}
+			if t.Model != "" || t.Mode != "" && !r.Own {
 				return fmt.Errorf("%s: set the model and mode of %s in its own CLI, not here", path, r.Key)
 			}
 			continue

@@ -49,6 +49,8 @@ type found struct {
 	commands []command
 	files    []string // what else can be the name of a file with more settings
 	points   []string // the files and places that a tool reads because a setting names them
+	folders  []string // the folders with a plugin, which has settings of its own
+	plugins  bool     // it is a list of such folders
 }
 
 type command struct {
@@ -105,6 +107,7 @@ func read(name string, content []byte) *found {
 		f.say("can't be read, so what it starts is not known: %v", err)
 		return f
 	}
+	f.plugins = strings.EqualFold(path.Base(name), "plugins.json") // Antigravity's
 	f.settings(v)
 	return f
 }
@@ -254,6 +257,12 @@ func (f *found) text(at []string, key, v string) {
 		in = at[len(at)-2]
 	}
 	switch {
+	case f.plugins && !strings.Contains(v, "://") && (strings.EqualFold(key, "path") || strings.EqualFold(key, "entries")):
+		f.say("loads the plugins in %s", v)
+		f.folders = append(f.folders, v)
+		if leadsOut(key, v) {
+			f.points = append(f.points, v)
+		}
 	case strings.EqualFold(in, "env") || strings.EqualFold(in, "environment") || strings.EqualFold(in, "set") && len(at) > 2:
 		f.runs(v, "") // NODE_OPTIONS and the like name files that are run
 		switch {

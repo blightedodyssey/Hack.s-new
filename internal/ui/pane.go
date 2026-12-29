@@ -294,7 +294,7 @@ func (a *App) runCLI(p *pane, shared []mcp.Server) tea.Cmd {
 		p.id, p.newID = p.NewID(), true
 		c.New = p.id
 	}
-	cmd := exec.Command(p.command, p.Args(c)...)
+	cmd := exec.Command(p.command, slices.Concat(p.Told, p.Args(c))...)
 	env, removed := p.Environ(a.env, a.cfg.UseAPIKeys)
 	if len(removed) > 0 {
 		s := a.withoutKeys(p, removed)
@@ -1049,6 +1049,9 @@ func (a *App) onTile(m tileMsg) tea.Cmd {
 			if p.noSession(p.tile.Text()) {
 				p.id = ""
 				p.why = "It could not find the earlier conversation. The next start is a new one."
+			} else if len(p.Told) > 0 && p.lastKey.IsZero() {
+				a.cover(p, p.Name+" ended at once. If it says that it doesn't know an option, its version doesn't fit what Border-line starts it with: "+
+					strings.Join(p.Told, " ")+". Update it. If that doesn't help, mode = \"own\" under [tools."+p.Key+"] in Border-line's settings leaves these out. Then it may do more without asking you.")
 			}
 		}
 		a.save()

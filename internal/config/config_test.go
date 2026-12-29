@@ -14,6 +14,7 @@ var rules = []Rule{
 	{Key: "claude", Open: true, Default: Tool{Command: "claude", View: "built-in", Mode: "ask"}},
 	{Key: "antigravity", Open: true, Default: Tool{Command: "agy", View: "cli"}, CLIOnly: true},
 	{Key: "extra", Default: Tool{Command: "extra", View: "cli"}, CLIOnly: true},
+	{Key: "told", Default: Tool{Command: "told", View: "cli", Mode: "ask"}, CLIOnly: true, Own: true},
 }
 
 func load(t *testing.T, text string) (Config, error) {
@@ -67,6 +68,9 @@ func TestWrongSettingsAreErrors(t *testing.T) {
 		"[tools.claude]\nview = \"window\"":        "view",
 		"[tools.antigravity]\nview = \"built-in\"": "never drives",
 		"[tools.antigravity]\nmode = \"auto\"":     "own CLI",
+		"[tools.told]\nmode = \"auto\"":            `tools.told.mode is "auto", but it can only be ask or own`,
+		"[tools.told]\nmodel = \"x\"":              "own CLI",
+		"[tools.claude]\nmode = \"own\"":           "ask or auto",
 		"[tools.other]\ncommand = \"x\"":           "other",
 		"this is not toml":                         "config.toml",
 	} {
@@ -76,6 +80,15 @@ func TestWrongSettingsAreErrors(t *testing.T) {
 		}
 		if c.Tools["claude"].Mode != "ask" {
 			t.Errorf("%q: a wrong file changed the settings", text)
+		}
+	}
+}
+
+// Such a tool asks first, until the person wants something else.
+func TestAToolThatIsToldToAsk(t *testing.T) {
+	for text, want := range map[string]string{"": "ask", "[tools.told]\nmode = \"ask\"": "ask", "[tools.told]\nmode = \"own\"": "own"} {
+		if c, err := load(t, text); err != nil || c.Tools["told"].Mode != want || c.Tools["antigravity"].Mode != "" {
+			t.Errorf("%q: %+v, %v", text, c.Tools, err)
 		}
 	}
 }

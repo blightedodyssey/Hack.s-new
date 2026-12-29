@@ -160,7 +160,7 @@ func Main(args []string) int {
 		return 1
 	case has("--version"):
 		fmt.Println(cmp.Or(os.Getenv("FAKE_VERSION"), map[string]string{
-			"claude": "2.1.358 (Claude Code)", "codex": "codex-cli 0.180.0", "agy": "1.5.28",
+			"claude": "2.1.358 (Claude Code)", "codex": "codex-cli 0.180.0", "agy": "1.6.4",
 			"opencode": "1.19.6", "pi": "1.12.0", "hermes": "Hermes Agent v0.19.0",
 		}[name]))
 		return 0

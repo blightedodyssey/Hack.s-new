@@ -53,7 +53,7 @@ func TestSharedServersReachTheAgents(t *testing.T) {
 	if all := w.sent("claude.args") + w.sent("codex.args"); strings.Contains(all, "the-value") {
 		t.Errorf("a value is on a command line: %s", all)
 	}
-	if a := w.sent("agy.args"); a != "\n" {
+	if a := w.sent("agy.args"); a != `--settings {"agentMode":""} --no-server`+"\n" {
 		t.Errorf("Antigravity got %q", a)
 	}
 }

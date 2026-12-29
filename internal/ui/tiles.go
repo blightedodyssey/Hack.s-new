@@ -33,7 +33,10 @@ const maxTiles = 6
 // newPane makes a tile for a tool. number is the one that it had before, or 0 for
 // one that nobody had.
 func (a *App) newPane(ag agents.Agent, number int) *pane {
-	tool := a.cfg.Tools[ag.Key]
+	tool, ag := a.cfg.Tools[ag.Key], a.set(ag)
+	if ag.Start == nil {
+		tool.Mode = "" // which is only about Told
+	}
 	taken := func(n int) bool {
 		return slices.ContainsFunc(a.everyone(), func(p *pane) bool { return p.Key == ag.Key && p.number == n })
 	}
@@ -55,6 +58,14 @@ func (a *App) newPane(ag agents.Agent, number int) *pane {
 	}
 	a.dress(p)
 	return p
+}
+
+// set is the agent as the person's settings want it.
+func (a *App) set(ag agents.Agent) agents.Agent {
+	if a.cfg.Tools[ag.Key].Mode == "own" {
+		return ag.Own()
+	}
+	return ag
 }
 
 // dress gives a tile the colors of the window's theme.
@@ -153,7 +164,7 @@ func (a *App) pickTool() tea.Cmd {
 	var not []choice
 	for _, ag := range agents.Every() {
 		ag, _ = a.knows(ag.Key)
-		c := choice{label: ag.Name, about: asksWhat(ag), value: ag.Key}
+		c := choice{label: ag.Name, about: asksWhat(a.set(ag)), value: ag.Key}
 		if _, err := exec.LookPath(config.Expand(a.cfg.Tools[ag.Key].Command)); err != nil {
 			not = append(not, choice{label: ag.Name + ", not installed", about: ag.Missing})
 			continue

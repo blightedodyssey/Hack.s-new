@@ -25,7 +25,8 @@ view = "built-in"
 mode = "ask"
 
 [tools.antigravity]
-command = "agy"         # this one only has its own CLI, so it has no view, model or mode. opencode, pi and hermes too
+command = "agy"         # this one only has its own CLI, so it has no view and no model. opencode, pi and hermes too
+mode = "ask"            # it is told to ask first. "own": it goes by its own settings
 
 [keys]
 zoom = "f"              # any name from the table in docs/settings.md
@@ -63,7 +64,7 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 | Tool | When it asks you |
 |---|---|
 | Claude Code, Codex | As the mode says, see above |
-| Antigravity | As its own settings say |
+| Antigravity | It is told to ask before it changes a file or runs a command. By itself it begins in an automatic mode that asks less, also outside of its copy. So Border-line starts it with `--settings '{"agentMode":""}'`, which comes before its own settings. That needs version 1.6 or newer. **Nobody has tried yet whether it then really asks**, so look at its first change. What you told it to always allow, it still does without a question. With `mode = "own"` it goes by its own settings alone, and its tile says so |
 | OpenCode | Before it changes a file, runs a command or loads a web page. By itself it would not, so Border-line tells it at every start. Agents that you have set up in OpenCode yourself keep their own rules |
 | Pi | **Never.** It changes files and runs commands right away. Its tile says so all the time |
 | Hermes | **Only before commands that it finds dangerous.** It changes files right away. Its tile says so all the time |
@@ -75,6 +76,7 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 - When a tool takes the place of another, that one is put aside. If nothing was said in it, it is closed.
 - A new window opens with the tools of the last window in which you opened or closed one. That counts before `tiles` in the settings. `borderline pi` opens only that one.
 - Without copies, tiles with the same tool work in the same folder, and Antigravity, OpenCode, Hermes and Codex's own CLI only go on with the last conversation of a folder. Before a second one starts there, Border-line asks OpenCode or Hermes which conversation the first one is in, and remembers it. When it can't tell which conversation was whose, the tile begins a new one and says so. It never opens the one of another tile, also not when that one is closed for good.
+- Antigravity's own way to go on with a conversation also looks in the folders above. If you have used it in one of them since, such as your home folder, it can open that conversation instead. So look at what it shows before you write.
 
 ## Colors
 
@@ -156,13 +158,14 @@ A project can bring files that make a tool run something by itself: hooks, serve
 |---|---|
 | No, close | Nothing starts |
 | Yes, I trust it | The agents start, and the tools go by those files |
-| Yes, but don't run its programs | The agents start without those files. Claude Code then doesn't read the project's `CLAUDE.md`, its skills and its helpers, and Codex doesn't read its `AGENTS.md`. Pi doesn't read its `.pi` folder. Antigravity and OpenCode have no option for this, so they don't start in a project with files for them (`.agents`, `.agent` or `.gemini`, and `.opencode`, `opencode.json` or `tui.json`, also with `.jsonc` at the end). Hermes has none that count here: Border-line always keeps it from starting the plugins of a project |
+| Yes, but don't run its programs | The agents start without those files. Claude Code then doesn't read the project's `CLAUDE.md`, its skills and its helpers, and Codex doesn't read its `AGENTS.md`. Pi doesn't read its `.pi` folder. Antigravity and OpenCode have no option for this, so they don't start in a project with files for them (`.agents`, `.agent`, `_agents`, `_agent` or `.gemini`, and `.opencode`, `opencode.json` or `tui.json`, also with `.jsonc` at the end). Hermes has none that count here: Border-line always keeps it from starting the plugins of a project |
 
 When such a file is new or has changed, Border-line asks again: when you open the folder, before a tool starts, and before an agent gets your next message. Until you say yes, your message stays in the prompt.
 
 What you say yes to when you put an agent's work into your folder, or hand it to another agent, isn't asked about a second time. A file that was put together with what the folder already had is, because you haven't seen it like that. So is a script that was there already and that the new files only name.
 
-- It looks at `.claude`, `.mcp.json`, `.codex`, `.agents`, `.agent`, `.gemini`, `.opencode`, `opencode.json`, `tui.json`, `.pi`, `.vscode`, `.envrc` and `.husky`, in the folder and above it up to the top of the repository. In `.opencode` it skips `node_modules`, which OpenCode fills itself. `.mcp.json` counts in every folder above, because Claude Code takes it from there. Without a repository so do the helpers, commands and skills in `.claude`, and in an agent's copy Claude Code also takes these and `settings.local.json` from the project itself.
+- It looks at `.claude`, `.mcp.json`, `.codex`, `.agents`, `.agent`, `_agents`, `_agent`, `.gemini`, `.opencode`, `opencode.json`, `tui.json`, `.pi`, `.vscode`, `.envrc` and `.husky`, in the folder and above it up to the top of the repository. In `.opencode` it skips `node_modules`, which OpenCode fills itself. `.mcp.json` counts in every folder above, because Claude Code takes it from there. Without a repository so do the helpers, commands and skills in `.claude`, and in an agent's copy Claude Code also takes these and `settings.local.json` from the project itself.
+- A `plugins.json` for Antigravity can name any folder of the project as a plugin. What sets up a tool in there counts too.
 - It follows a command to the scripts that it names, but not from one script to the next. What a command only reads or fills, such as a database or a log, doesn't count. Nor does a program that you start yourself from `.vscode`.
 - What it can't look at, it tells you once in each window.
 - A file that comes while an agent works is only seen before your next message.

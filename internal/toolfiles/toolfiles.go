@@ -21,6 +21,7 @@ var names = []string{
 	".claude", ".mcp.json", // Claude Code
 	".codex",                       // Codex
 	".agents", ".agent", ".gemini", // Antigravity, and skills for all of them
+	"_agents", "_agent", // Antigravity takes these for the same
 	".opencode", "opencode.json", "opencode.jsonc", "tui.json", "tui.jsonc", // OpenCode
 	".pi",                         // Pi
 	".vscode", ".envrc", ".husky", // the editor, direnv and git
@@ -61,6 +62,26 @@ func Scripts(name string, content []byte) []string {
 // "go run" gets a folder and takes all of them.
 const AllGo = "*.go"
 
+// AllIn stands for all that is in a folder in what Scripts returns, because a
+// setting names the folder as a plugin. InPlugin says which files that means. A
+// command can't name a file like this, as it can with a pattern.
+const AllIn = "*:plugin"
+
+// inPlugin are the files by which a plugin starts something.
+var inPlugin = []string{"hooks.json", "mcp_config.json", "mcp.json", "sidecars.json"}
+
+// InPlugin reports whether a file is part of a plugin, by what Scripts returned for
+// the settings. When the whole project is one, or holds them side by side, only
+// the files count that a plugin starts something by.
+func InPlugin(p string, scripts map[string]bool) bool {
+	for at := path.Dir(p); at != "."; at = path.Dir(at) {
+		if scripts[at+"/"+AllIn] {
+			return true
+		}
+	}
+	return scripts[AllIn] && strings.Count(p, "/") <= 1 && slices.Contains(inPlugin, path.Base(p))
+}
+
 func (f *found) scripts(name string) []string {
 	home := "" // where the tool runs that reads this file
 	if i := top(name); i > 0 {
@@ -78,6 +99,11 @@ func (f *found) scripts(name string) []string {
 	for _, v := range f.files {
 		for _, folder := range []string{"", home, path.Dir(name)} {
 			add(folder, here.ReplaceAllString(v, "."))
+		}
+	}
+	for _, v := range f.folders {
+		for _, folder := range []string{"", home, path.Dir(name)} {
+			add(folder, path.Join(here.ReplaceAllString(v, "."), AllIn))
 		}
 	}
 	for _, c := range f.commands {
@@ -143,6 +169,15 @@ func (f *found) change(do func(string) string) {
 	for i, name := range f.files {
 		f.files[i] = do(name)
 	}
+	for i, name := range f.folders {
+		f.folders[i] = do(name)
+	}
+}
+
+// Counts reports whether a file that lies among a tool's settings, or in a plugin,
+// can start something.
+func Counts(name string, content []byte, exec bool) bool {
+	return counts(name, content, exec, read(name, content))
 }
 
 // Runs reports whether a file that a command names can be a program, or can name

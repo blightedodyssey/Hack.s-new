@@ -13,7 +13,7 @@ The command is `borderline`.
 - **Send one message to all, hand work over, resume later.**
 - **One set of skills for all three, and one list of MCP servers**, each on only in the projects that need it. [docs/sharing.md](docs/sharing.md) says how, and what each costs.
 - **You can look away.** A notification says when an agent is done or needs you.
-- **You approve.** Claude Code, Codex and OpenCode ask before they change files or run commands, unless you turn on auto for one of them. Pi never asks and Hermes only sometimes, and their tiles say so. An answer is typed and sent with Enter, and a yes only counts when you have had all of the command or change on your screen.
+- **You approve.** Claude Code, Codex and OpenCode ask before they change files or run commands, unless you turn on auto for one of them. Antigravity is told to, but nobody has tried yet whether it does. Pi never asks and Hermes only sometimes, and their tiles say so. An answer is typed and sent with Enter, and a yes only counts when you have had all of the command or change on your screen.
 
 ## What it never does
 
@@ -25,7 +25,7 @@ The command is `borderline`.
 
 - Linux, and a terminal with 24-bit color. Omarchy's Alacritty is what it is made for.
 - `git` 2.40 or newer, for the copies.
-- The official tools you want to use: Claude Code (`claude`), Codex (`codex`), Antigravity CLI (`agy`), OpenCode (`opencode`), Pi (`pi`), Hermes (`hermes`). A missing one only shows how to install it.
+- The official tools you want to use: Claude Code (`claude`), Codex (`codex`), Antigravity CLI (`agy`, 1.6 or newer), OpenCode (`opencode`), Pi (`pi`), Hermes (`hermes`). A missing one only shows how to install it.
 - Go 1.27, to build it.
 
 ## Install
@@ -99,7 +99,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 - The built-in view can't ask for a password. So a command that needs one, such as `sudo`, fails right away, and the agent is told why.
 - When a tile closes, everything its tool started ends too, such as a development server in the background. Only a browser stays open, and what you opened from it. If Border-line itself is killed, the tools end with it. What they started ends when you open the session again, or with `borderline clean`.
 - A few programs can't be found, so they go on until you end them yourself: those that overwrite their environment, such as Redis and nginx, and those that can't be looked into, such as `ssh-agent`.
-- In a tile, the tools don't use the background services that all their windows can share. Codex runs with `--no-daemon`, and Claude Code without its agent view.
+- In a tile, the tools don't use the background services that all their windows can share. Codex runs with `--no-daemon`, Antigravity with `--no-server`, and Claude Code without its agent view.
 
 **Keys and numbers**
 

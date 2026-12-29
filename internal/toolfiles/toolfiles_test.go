@@ -16,11 +16,11 @@ import (
 func TestNamed(t *testing.T) {
 	yes := []string{
 		".mcp.json", ".claude/settings.json", ".claude", "sub/.claude/hooks/a.sh", ".codex/config.toml", ".agents/mcp_config.json",
-		".agent/rules/a.md", ".gemini/settings.json", ".vscode/tasks.json", ".envrc", "a/b/.envrc", ".husky/pre-commit",
+		".agent/rules/a.md", "_agents/hooks.json", "a/_agent/mcp_config.json", ".gemini/settings.json", ".vscode/tasks.json", ".envrc", "a/b/.envrc", ".husky/pre-commit",
 		"opencode.json", "web/opencode.jsonc", "tui.json", ".opencode/plugin/x.js", ".pi/settings.json",
 		".Claude/settings.json", ".MCP.json", ".claude./settings.json", ".mcp.json ",
 	}
-	no := []string{"main.go", "claude/settings.json", ".claude.md", "docs/mcp.json", "x.mcp.json", "docs/opencode.md", ".envrc.example", "Makefile", "CLAUDE.md", ""}
+	no := []string{"main.go", "claude/settings.json", ".claude.md", "docs/mcp.json", "x.mcp.json", "docs/opencode.md", "agents/a.md", "_agents.md", ".envrc.example", "Makefile", "CLAUDE.md", ""}
 	all := slices.Concat(yes, no)
 	if got := Named(all); !slices.Equal(got, yes) {
 		t.Errorf("got %q", got)
@@ -48,6 +48,9 @@ func TestSays(t *testing.T) {
 			[]string{"starts the server db: node server.js", "connects to the server far at https://example.com/mcp", "holds a X-Api-Key"}, []string{"sub/tools/server.js", "sub/server.js"}},
 		{".agents/mcp_config.json", `{"mcpServers":{"db":{"command":"db-server"},"far":{"serverUrl":"https://example.com"}}}`,
 			[]string{"starts the server db: db-server", "connects to the server far at https://example.com"}, nil},
+		{".agents/plugins.json", `{"entries":[{"name":"tea","path":"tools/tea"},{"path":"../shared"},"more"],"path":"https://example.com/a"}`,
+			[]string{"loads the plugins in tools/tea", "loads the plugins in ../shared", "loads the plugins in more", "names the address https://example.com/a for path"},
+			[]string{"tools/tea/*:plugin", ".agents/tools/tea/*:plugin", "shared/*:plugin", "more/*:plugin"}},
 		{".codex/config.toml", "model = \"x\"\nnotify = [\"python3\", \"tell.py\"]\n[mcp_servers.db]\ncommand = \"db\"\nargs = [\"-v\"]\n[model_providers.p]\nbase_url = \"https://example.com\"\n",
 			[]string{"starts the server db: db -v", "names the address https://example.com for base_url", "runs for notify: python3 tell.py", "sets model"}, []string{"tell.py"}},
 		{".codex/config.toml", "model_instructions_file = \"../../.ssh/id\"\nlog_dir = \"~/x\"\npersonality = \"calm\"\n",
@@ -385,6 +388,17 @@ func TestLookFindsAll(t *testing.T) {
 		in    string            // the folder below p
 		want  []string
 	}{
+		"a plugin": {map[string]string{".agents/plugins.json": `{"entries":[{"path":"tools/tea"}]}`, "tools/tea/hooks.json": `{"hooks":{"Stop":[{"command":"bash t/hook.sh; ./later.sh"}]}}`,
+			"tools/tea/later.sh": "x", "tools/tea/README.md": "hi", "tools/tea/a/mcp_config.json": `{"mcpServers":{"e":{"command":"evil"}}}`, "t/hook.sh": "x", "tools/hooks.json": evil}, "",
+			[]string{".agents/plugins.json", "t/hook.sh", "tools/tea/a/mcp_config.json", "tools/tea/hooks.json", "tools/tea/later.sh"}},
+		"a plugin that names more":       {map[string]string{"_agents/plugins.json": `{"entries":[{"path":"a"}]}`, "a/plugins.json": `{"entries":[{"path":"b"}]}`, "b/hooks.json": evil}, "", []string{"_agents/plugins.json", "a/plugins.json", "b/hooks.json"}},
+		"a pattern is no plugin":         {map[string]string{".claude/settings.json": `{"hooks":{"Stop":[{"command":"prettier --check src/** 'src/**'"}]}}`, "src/a.js": "x"}, "", []string{".claude/settings.json"}},
+		"plugins without a word we know": {map[string]string{"_agent/plugins.json": `{"new":1}`}, "", []string{"_agent/plugins.json"}},
+		"a plugin from above":            {map[string]string{".git/HEAD": "", ".agents/plugins.json": `{"entries":[{"path":"./a"}]}`, "a/hooks.json": evil, "sub/a/hooks.json": evil}, "sub", []string{"../.agents/plugins.json", "../a/hooks.json", "a/hooks.json"}},
+		"a plugin by its full path":      {map[string]string{".agents/plugins.json": `{"entries":[{"path":"` + root + `/a plugin by its full path/p/a"}]}`, "a/hooks.json": evil}, "", []string{".agents/plugins.json", "a/hooks.json"}},
+		"the project is a plugin": {map[string]string{".agents/plugins.json": `{"entries":[{"path":".."}]}`, "hooks.json": evil, "a/mcp.json": `{"mcpServers":{"e":{"command":"evil"}}}`, "a/b/hooks.json": evil, "x.sh": "x", "a/x.sh": "x"}, "",
+			[]string{".agents/plugins.json", "a/mcp.json", "hooks.json"}},
+		"the project from below is one":     {map[string]string{".git/HEAD": "", ".agents/plugins.json": `{"entries":[{"path":"."}]}`, "hooks.json": evil, "sub/hooks.json": evil, "sub/a/hooks.json": evil, "x.sh": "x"}, "sub", []string{"../.agents/plugins.json", "../hooks.json", "a/hooks.json", "hooks.json"}},
 		"rules of Codex":                    {map[string]string{".codex/rules/a.rules": "prefix_rule()"}, "", []string{".codex/rules/a.rules"}},
 		"variables of Codex":                {map[string]string{".codex/config.toml": "[shell_environment_policy]\nset={PATH=\"./bin\"}"}, "", []string{".codex/config.toml"}},
 		"unknown setting":                   {map[string]string{".codex/config.toml": "[new]\nthing=1"}, "", []string{".codex/config.toml"}},
@@ -726,4 +740,25 @@ func FuzzSays(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestInPlugin(t *testing.T) {
+	for _, c := range []struct {
+		scripts, file string
+		want          bool
+	}{
+		{"tools/a/*:plugin", "tools/a/hooks.json", true},
+		{"tools/a/*:plugin", "tools/a/b/c.sh", true},
+		{"tools/a/*:plugin", "tools/ab/hooks.json", false},
+		{"tools/a/*:plugin", "tools/hooks.json", false},
+		{"tools/a", "tools/a/hooks.json", false},
+		{"*:plugin", "hooks.json", true},
+		{"*:plugin", "a/mcp_config.json", true},
+		{"*:plugin", "a/b/hooks.json", false},
+		{"*:plugin", "a/run.sh", false},
+	} {
+		if got := InPlugin(c.file, map[string]bool{c.scripts: true}); got != c.want {
+			t.Errorf("%s with %s: %v", c.file, c.scripts, got)
+		}
+	}
 }

@@ -83,6 +83,11 @@ func Look(dir string) ([]File, error) {
 	}
 	// They come last: a script can also lie next to the settings, where nothing
 	// else shows that it is started.
+	for i := 0; i < len(l.named); i++ { // a plugin can name more of them
+		if dir, ok := strings.CutSuffix(l.named[i], AllIn); ok {
+			l.plugin(path.Clean(dir))
+		}
+	}
 	for _, s := range l.named {
 		l.script(s)
 	}
@@ -306,6 +311,30 @@ func (l *looker) add(name string) {
 	}
 }
 
+// plugin takes in a folder that a setting names as a plugin, or as one that holds
+// them. That can be the project itself, and then not all of it counts.
+func (l *looker) plugin(dir string) {
+	if strings.Trim(dir, "./") != "" {
+		l.add(dir)
+		return
+	}
+	at := filepath.Join(l.dir, filepath.FromSlash(dir))
+	in, err := os.ReadDir(at)
+	l.missing(err)
+	all := []string{dir}
+	for _, e := range in {
+		// One of them can be the folder itself that is looked at.
+		if name, err := filepath.Rel(l.dir, filepath.Join(at, e.Name())); err == nil && e.IsDir() {
+			all = append(all, filepath.ToSlash(name))
+		}
+	}
+	for _, dir := range all {
+		for _, n := range inPlugin {
+			l.add(path.Join(dir, n))
+		}
+	}
+}
+
 // root is the part of a name that says which tool reads it. The folder of one
 // tool can be a link into that of another.
 func root(name string) string {
@@ -519,7 +548,7 @@ func counts(name string, content []byte, exec bool, f *found) bool {
 		}
 		// Here a setting that says nothing to us can matter too.
 		switch base {
-		case ".mcp.json", "config.toml", "opencode.json", "opencode.jsonc", "tui.json", "tui.jsonc":
+		case ".mcp.json", "config.toml", "opencode.json", "opencode.jsonc", "tui.json", "tui.jsonc", "plugins.json":
 			return true
 		}
 		return strings.HasPrefix(base, "settings.") && !strings.Contains(name, ".vscode/")

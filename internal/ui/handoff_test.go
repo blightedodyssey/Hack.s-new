@@ -584,6 +584,7 @@ func TestWhatAToolReadsAndRuns(t *testing.T) {
 		}
 		return strings.Join(toolNames(files), " ")
 	}
+	const plugin = `{"entries":[{"path":"tea"}]}`
 	const runsTool = `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"python3 tool"}]}]}}`
 	for name, c := range map[string]struct {
 		sub    string
@@ -607,6 +608,8 @@ func TestWhatAToolReadsAndRuns(t *testing.T) {
 		"skills behind a link":        {there: []string{".claude/skills", "> ../skills", "skills/a/SKILL.md", "x"}, change: []string{"skills/a/SKILL.md", "y"}, want: "skills/a/SKILL.md"},
 		"a link behind a link":        {there: []string{".agents", "> cfg", "cfg/skills/a", "> ../../more/a", "more/a/SKILL.md", "x"}, change: []string{"more/a/SKILL.md", "y", "more/b", "y"}, want: "more/a/SKILL.md"},
 		"settings without any effect": {there: []string{".codex/config.toml", "> ../codex.toml", "codex.toml", "model = \"x\"\n"}, change: []string{"codex.toml", "model = \"y\"\n"}, want: "codex.toml"},
+		"a plugin":                    {there: []string{".agents/plugins.json", plugin, "tea/hooks.json", "{}"}, change: []string{"tea/hooks.json", runsIt, "tea/README.md", "x", "tea/new.sh", "x", "run.sh", "echo", "hooks.json", runsIt}, want: "run.sh tea/hooks.json tea/new.sh"},
+		"a plugin that comes":         {change: []string{"_agents/plugins.json", plugin, "tea/mcp.json", `{"mcpServers":{"a":{"url":"https://example.com"}}}`}, want: "_agents/plugins.json tea/mcp.json"},
 		"in the folder it is started": {sub: "sub", there: []string{"sub/.claude/settings.json", runsIt, "sub/run.sh", "echo"}, change: []string{"sub/run.sh", "echo 2", "sub/own", "x"}, want: "sub/run.sh"},
 		"from a folder above":         {sub: "sub", there: []string{".claude/settings.json", runsIt, "sub/run.sh", "echo"}, change: []string{"sub/run.sh", "echo 2", "own", "x"}, want: "sub/run.sh"},
 	} {

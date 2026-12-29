@@ -97,6 +97,20 @@ func toolFiles(c worktree.Change, dir, sub string) ([]toolFile, error) {
 		}
 		g.scripts(name, text, runs)
 	}
+	for _, p := range paths {
+		if _, ok := list[p]; ok || !toolfiles.InPlugin(p, runs) {
+			continue
+		}
+		text, err := c.Text(p)
+		if err != nil {
+			return nil, err
+		}
+		if text == nil || toolfiles.Counts(p, text, c.IsProgram(p)) {
+			if err := setting(p, p); err != nil {
+				return nil, err
+			}
+		}
+	}
 	var out []toolFile
 	for _, p := range paths {
 		f, ok := list[p]
