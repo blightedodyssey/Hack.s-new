@@ -3,8 +3,10 @@ package procs
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -433,4 +435,82 @@ func TestALongEnvironment(t *testing.T) {
 			t.Errorf("with room for %d of %d bytes it read %d", room, len(want), len(got))
 		}
 	}
+}
+
+// While a program is being loaded, Linux can also refuse to show its
+// environment for a moment, as if it were another user's.
+func TestAProgramThatIsBeingLoadedIsNotRefused(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again := filepath.Join(t.TempDir(), "again")
+	if err := os.WriteFile(again, []byte(`exec "$BASH" "$0"`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bash, again)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	dir, room := "/proc/"+strconv.Itoa(cmd.Process.Pid), make([]byte, 1<<18)
+	looks, missed := 0, 0
+	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); looks++ {
+		if len(environ(dir, room)) == 0 {
+			missed++
+		}
+	}
+	if missed > 0 {
+		t.Errorf("not read in %d of %d looks", missed, looks)
+	}
+}
+
+// What nobody may look into is given up soon, also when it is busy.
+func TestAProgramThatMayNotBeReadIsGivenUp(t *testing.T) {
+	const inside = "BORDERLINE_TEST_CLOSED"
+	if how := os.Getenv(inside); how != "" {
+		const setDumpable = 4 // PR_SET_DUMPABLE
+		if _, _, errno := syscall.Syscall(syscall.SYS_PRCTL, setDumpable, 0, 0); errno != 0 {
+			t.Fatal(errno)
+		}
+		fmt.Println("closed")
+		for how == "busy" {
+		}
+		time.Sleep(time.Minute)
+	}
+	look := func(t *testing.T, pid int) {
+		t.Helper()
+		dir := "/proc/" + strconv.Itoa(pid)
+		if _, err := os.ReadFile(dir + "/environ"); !errors.Is(err, fs.ErrPermission) {
+			testkit.Skip(t, "this user may look into everything: %v", err)
+		}
+		start := time.Now()
+		for range 5 {
+			if env := environ(dir, make([]byte, 1<<10)); env != nil {
+				t.Fatalf("read %q", env)
+			}
+		}
+		if took := time.Since(start); took > 2*time.Second {
+			t.Errorf("five looks took %v", took)
+		}
+	}
+	for _, how := range []string{"asleep", "busy"} {
+		t.Run(how, func(t *testing.T) {
+			cmd := exec.Command(os.Args[0], "-test.run=^TestAProgramThatMayNotBeReadIsGivenUp$")
+			cmd.Env = append(os.Environ(), inside+"="+how)
+			out, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+			if _, err := fmt.Fscanln(out, new(string)); err != nil {
+				t.Fatal(err)
+			}
+			look(t, cmd.Process.Pid)
+		})
+	}
+	t.Run("another user's", func(t *testing.T) { look(t, 1) })
 }
