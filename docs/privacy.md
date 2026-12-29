@@ -35,6 +35,7 @@ Border-line's files are in `~/.config/borderline` and `~/.local/share/borderline
 | `~/.config/borderline/mcp.json` | The shared MCP servers, and the folders of the projects where each is on. A key that you share with `--pass` or `--bearer` is only named. Everything else is stored as you typed it. Border-line refuses what looks like a key there, but can't recognize every one |
 | `~/.config/borderline/config.toml` | Your settings, if you made the file, such as the folders with your projects |
 | `~/.local/share/borderline/antigravity-servers.json` | The servers that Border-line put into Antigravity's list |
+| `~/.local/share/borderline/antigravity-helper` | What the Antigravity helper remembers of each copy, conversations included. The window does not start this helper yet |
 | `~/.local/share/borderline/servers` | What the MCP servers put there |
 | `~/.agents/skills` | The skills that all agents share. The folder is not only for Border-line |
 | `~/.local/share/borderline/removed-skills` | Skills you removed or replaced |
