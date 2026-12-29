@@ -546,3 +546,61 @@ Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read w
 
 - *Means:* The folder of the project holds keys or sign-ins, as your home folder does. So Codex keeps these closed after a yes too, and the command stays without a network.
 - *Do:* Say yes if the command may change files. If it needs the network, such as `git push`, run it yourself in another terminal.
+
+## OpenCode helpers
+
+These messages belong to the helper connection. The window does not offer it yet.
+
+**`OpenCode tool`**\
+**`Allow this OpenCode action?`**
+
+OpenCode wants to use a tool. Read the command and its folder or the file
+and its new contents. Allow only that action. Refuse if anything is missing.
+
+**`… conflicts with OpenCode permissions`**\
+**`unsupported OpenCode permission mode`**\
+**`Restart OpenCode to change its permission mode`**
+
+The helper sets its own rules on every start. Leave the named override out
+of the helper's environment. Start a new helper in ask or read-only mode.
+
+**`OpenCode needs a trusted project`**\
+**`reviewers cannot use shared servers`**\
+**`ACP cannot forward private variables by name for …`**
+
+Leave the helper off in a project you don't trust. For a reviewer, leave
+all shared servers off. For other helpers, leave out servers that need
+private variables. Don't put their values in the settings.
+
+**`invalid ACP session id`**\
+**`OpenCode returned an invalid session id`**\
+**`OpenCode could not find the saved conversation. Starting a new one.`**\
+**`OpenCode cannot load saved conversations. Starting a new one.`**
+
+The old conversation cannot be used. Check which conversation is open.
+Start a fresh one if needed and give the helper any context it needs again.
+
+**`ACP session is not ready for a prompt`**\
+**`OpenCode is busy`**\
+**`OpenCode is changing models`**
+
+Wait for the current step to finish before sending a prompt or choosing a model.
+
+**`OpenCode did not offer a model selector`**\
+**`OpenCode did not confirm the requested model`**
+
+Check the current model before sending work. Choose an offered one if available.
+
+**`OpenCode stopped before answering`**\
+**`OpenCode stopped: …`**\
+**`missing stop reason`**
+
+The turn ended without a complete answer. Check what changed before trying again.
+
+**`ACP error …`**\
+**`Invalid reply from OpenCode to …`**\
+**`OpenCode did not agree to ACP version 1`**\
+**`Method not supported`**
+
+The programs could not complete a request. Check that the tool supports
+version 1 of the Agent Client Protocol and the requested operation.
