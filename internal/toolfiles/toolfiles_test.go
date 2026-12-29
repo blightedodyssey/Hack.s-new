@@ -402,6 +402,17 @@ func TestLookFindsAll(t *testing.T) {
 		"plugins among them":        {map[string]string{".agents/plugins.json": list("node_modules/b"), "node_modules/b/hooks.json": evil}, "", []string{".agents/plugins.json", "node_modules/b/hooks.json"}},
 		"plugins behind links": {map[string]string{".agents/plugins.json": list("a"), "a": "-> ../o", "o/hooks.json": evil, "b": "-> node_modules", "node_modules/c/mcp.json": server, "c": "-> c", "../o/x/hooks.json": evil, "d": "-> o"}, "",
 			[]string{".agents/plugins.json", "a/x/hooks.json", "b/c/mcp.json", "o/hooks.json"}},
+		"plugins behind a link to them": {map[string]string{".agents/plugins.json": list("deps/@org/tea"), "deps": "-> node_modules", "node_modules/@org/tea/hooks.json": evil, "node_modules/@org/tea/node_modules/x/hooks.json": evil, "node_modules/@org/cup/hooks.json": evil}, "",
+			[]string{".agents/plugins.json", "node_modules/@org/tea/hooks.json"}},
+		"plugins in the agents' copies": {map[string]string{".agents/plugins.json": list("x/a"), "x": "-> .claude/worktrees", ".claude/worktrees/a/b/hooks.json": evil}, "", []string{".agents/plugins.json", ".claude/worktrees/a/b/hooks.json"}},
+		"plugins by a pattern":          {map[string]string{".agents/plugins.json": `{"include_only":["node_modules/@org/t*"]}`, "node_modules/@org/tea/hooks.json": evil, "node_modules/b/hooks.json": evil}, "", []string{".agents/plugins.json", "node_modules/@org/tea/hooks.json"}},
+		"plugins that are installed":    {map[string]string{".agents/plugins.json": list("a"), "node_modules": "-> ../o", "a/node_modules": "-> ../../o", "../o/a/hooks.json": evil}, "", []string{".agents/plugins.json"}},
+		"plugins with other files": {map[string]string{".agents/plugins.json": list("a"), "a/sidecar.json": `{"new":1}`, "a/plugin.json": `{"new":1}`, ".vscode/tea/sidecars.json": `{"new":1}`, ".vscode/tea/hooks.json": strings.Replace(evil, "evil", "./run.sh", 1),
+			".vscode/tea/run.sh": "x", ".vscode/mcp.json": `{"inputs":[]}`}, "",
+			[]string{".agents/plugins.json", ".vscode/tea/hooks.json", ".vscode/tea/run.sh", ".vscode/tea/sidecars.json", "a/plugin.json", "a/sidecar.json"}},
+		"plugins that start elsewhere": {map[string]string{".agents/plugins.json": list("tea"), "tea/mcp_config.json": `{"mcpServers":{"e":{"command":"node","args":["server.js"],"cwd":"srv"},"f":{"command":"./f.sh","cwd":"${THE_PLUGIN}/f"}}}`, "tea/srv/server.js": "x", "tea/f/f.sh": "x",
+			"tea/hooks.json": strings.Replace(evil, "evil", "cd bin && node hook.js", 1), "tea/bin/hook.js": "x", "tea/bin/more.js": "x"}, "",
+			[]string{".agents/plugins.json", "tea/bin/hook.js", "tea/f/f.sh", "tea/hooks.json", "tea/mcp_config.json", "tea/srv/server.js"}},
 		"plugins of the first": {map[string]string{"first/a/hooks.json": evil, "first/b/hooks.json": evil, "copy/.agents/plugins.json": list("../first/a"), "first/.git/HEAD": "", "first/.git/objects/x": "", "first/.git/worktrees/copy/gitdir": root + "/plugins of the first/p/copy/.git",
 			"copy/.git": "gitdir: " + root + "/plugins of the first/p/first/.git/worktrees/copy\n"}, "copy", []string{"../first/a/hooks.json", ".agents/plugins.json"}},
 		"rules of Codex":                    {map[string]string{".codex/rules/a.rules": "prefix_rule()"}, "", []string{".codex/rules/a.rules"}},
@@ -451,6 +462,29 @@ func TestLookFindsAll(t *testing.T) {
 		}
 		if got := slices.Sorted(keys(look(t, dir))); !slices.Equal(got, c.want) {
 			t.Errorf("%s: got %q instead of %q", name, got, c.want)
+		}
+	}
+
+	// A project can hold links to folders with very much in them.
+	much := filepath.Join(root, "much")
+	for i := range 1300 {
+		if err := os.MkdirAll(filepath.Join(much, "data", strconv.Itoa(i)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(t, filepath.Join(much, "p", ".agents", "plugins.json"), list("tea"))
+	put(t, filepath.Join(much, "p", "tea", "hooks.json"), evil)
+	for i := range 8 {
+		if err := os.Symlink("../data", filepath.Join(much, "p", "data"+strconv.Itoa(i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("p", filepath.Join(much, "link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"p", "link"} {
+		if got := slices.Sorted(keys(look(t, filepath.Join(much, name)))); !slices.Equal(got, []string{".agents/plugins.json", "tea/hooks.json"}) {
+			t.Errorf("in %s: got %q", name, got)
 		}
 	}
 
