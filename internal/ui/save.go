@@ -286,6 +286,7 @@ func (a *App) settle(m tea.Msg) []string {
 		}
 	case keptMsg:
 		m.p.moving = false
+		m.p.keeping = false
 		if m.err != nil {
 			m.p.fail(a.kept(m))
 			return failed("Putting "+m.p.Name+"'s changes into your folder", a.kept(m), m.cut)

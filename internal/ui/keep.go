@@ -225,6 +225,7 @@ func (a *App) onChanges(m changesMsg) {
 				return nil
 			}
 			p.moving = true
+			p.keeping = true
 			dir, look, trust := a.dir, a.newFiles(a.dir), a.trust
 			return a.errands.do(func() tea.Msg {
 				change, yes := m.change, m.tools.files
@@ -343,6 +344,7 @@ func (a *App) listed(l listing) func(w int) []canvas.Line {
 func (a *App) onKept(m keptMsg) tea.Cmd {
 	p := m.p
 	p.moving = false
+	p.keeping = false
 	if m.err == nil {
 		p.tree = &m.kept.Tree
 		said := a.moved(p, a.kept(m), m.kept.Tree.Root)

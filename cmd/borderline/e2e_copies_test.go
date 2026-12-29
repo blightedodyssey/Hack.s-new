@@ -180,7 +180,7 @@ func TestUndo(t *testing.T) {
 	s.wait("ready", "1 file not in your folder yet")
 	keep()
 	w.is("new.txt", written)
-	s.quit()
+	s.quitAfterKeep()
 }
 
 // When the person changed the same lines, nothing is written, and there are
@@ -380,7 +380,7 @@ func TestWhyThereAreNoCopies(t *testing.T) {
 		if w.read(filepath.Join(w.app, "b.txt")) == "" {
 			t.Error("the agent's file is not in the folder")
 		}
-		s.quit()
+		s.quitAfterKeep()
 	})
 	t.Run("ignored folder", func(t *testing.T) {
 		w := newWorld(t).project()

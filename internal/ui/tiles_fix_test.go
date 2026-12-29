@@ -428,18 +428,263 @@ func TestQuitWarnsBeforeUndoLost(t *testing.T) {
 		t.Cleanup(func() { b.Close() })
 		b.kept(0, "kept.txt")
 
-		if cmd := b.quitSmall(); cmd != nil {
-			t.Fatalf("first Ctrl+C in small window returned a command: %v", cmd)
-		}
+		b.do(tea.WindowSizeMsg{Width: 31, Height: 13})
+		b.keys("ctrl+c")
 		if !strings.Contains(b.flashText, "What you kept stays in your folder") || !strings.Contains(b.flashText, "Ctrl+] x") {
 			t.Fatalf("small window flash did not warn about kept work undo: %q", b.flashText)
 		}
-		cmd := b.quitSmall()
+		cmd := b.update(press("ctrl+c"))
 		if cmd == nil {
 			t.Fatal("second Ctrl+C in small window did not quit")
 		}
 		if _, ok := cmd().(tea.QuitMsg); !ok {
 			t.Fatalf("second Ctrl+C returned %T, want tea.QuitMsg", cmd())
+		}
+	})
+}
+
+// Quitting while a keep is still running must warn before Close finishes the
+// keep and removes the copy, both on a first keep and on a second keep.
+func TestQuitWarnsWhileKeepIsRunning(t *testing.T) {
+	runQuit := func(b *bench) (quit bool) {
+		b.keys("ctrl+]")
+		cmd := b.update(press("q"))
+		var step func(tea.Cmd)
+		step = func(c tea.Cmd) {
+			if c == nil {
+				return
+			}
+			msg := c()
+			switch m := msg.(type) {
+			case nil:
+			case tea.QuitMsg:
+				quit = true
+			case tea.BatchMsg:
+				for _, sub := range m {
+					step(sub)
+				}
+			default:
+				step(b.update(m))
+			}
+		}
+		step(cmd)
+		return quit
+	}
+
+	for _, second := range []bool{false, true} {
+		name := "first keep in flight"
+		if second {
+			name = "second keep in flight"
+		}
+		t.Run(name, func(t *testing.T) {
+			b := copies(t, 200, 50, 2).installed()
+			t.Cleanup(func() { b.Close() })
+
+			if second {
+				b.kept(0, "first.txt")
+			}
+			b.put(b.panes[0].tree.Path, "kept.txt", "x\n")
+			b.keys("ctrl+]", "k")
+			b.later(answer.Pause)
+			b.keys("2")
+			// Start the keep without running its background errand yet.
+			keepCmd := b.update(press("enter"))
+			if keepCmd == nil || !b.panes[0].moving {
+				t.Fatalf("expected keep to be running: cmd=%v moving=%v", keepCmd != nil, b.panes[0].moving)
+			}
+
+			if runQuit(b) {
+				t.Fatalf("Ctrl+] q quit without warning while keep was running (%s)", name)
+			}
+			b.shows("Quit now?", "What you kept from Claude Code stays in your folder", "Ctrl+] x", "Stay")
+
+			// Answer pause must still protect the warning box.
+			b.keys("2")
+			if cmd := b.update(press("enter")); cmd != nil {
+				if _, ok := cmd().(tea.QuitMsg); ok {
+					t.Fatalf("2 + Enter quit before answer.Pause elapsed (%s)", name)
+				}
+			}
+			if b.dialog == nil {
+				t.Fatalf("dialog closed before answer.Pause elapsed (%s)", name)
+			}
+			b.keys("backspace")
+			b.later(answer.Pause)
+			b.pick("Stay")
+
+			// Let the keep finish cleanly before cleanup.
+			b.run(keepCmd)
+			if !b.has("kept.txt") {
+				t.Fatalf("kept.txt did not land in folder after keep finished")
+			}
+		})
+	}
+}
+
+// Replacing an OpenCode tile that was handed work and never typed in must put
+// it aside instead of closing it after a keep, so Ctrl+] x undo is preserved.
+func TestReplaceOpenCodeAfterHandedKeepPreservesUndo(t *testing.T) {
+	b := copies(t, 200, 50, 2).installed()
+	installCLIStubs(t, "opencode", "pi")
+	t.Cleanup(func() { b.Close() })
+
+	b.setFocus(true, 1)
+	b.openTool("OpenCode", "In this tile, instead of Codex")
+	b.tiles("Claude Code, OpenCode | ")
+
+	b.setFocus(true, 0)
+	b.put(b.panes[0].tree.Path, "handed.txt", "from claude\n")
+	b.keys("ctrl+]", "h")
+	b.pick("OpenCode")
+	oc := b.pane()
+	if oc.Key != "opencode" {
+		t.Fatalf("focused %s, want OpenCode", oc.Name)
+	}
+	if !oc.saved().Empty() {
+		t.Fatalf("precondition failed: expected OpenCode session to be empty (never typed in)")
+	}
+
+	b.yes("k")
+	if !b.has("handed.txt") {
+		t.Fatal("handed.txt was not kept from OpenCode")
+	}
+	if oc.files != 0 {
+		t.Fatalf("expected oc.files == 0 after keep, got %d", oc.files)
+	}
+
+	b.keys("ctrl+]", "p")
+	b.pick("Pi")
+	if strings.Contains(b.screen(), "Nothing was said in OpenCode's tile, so it is closed.") {
+		t.Fatalf("dialog wrongly claimed OpenCode would be closed after a keep:\n%s", b.screen())
+	}
+	b.shows("OpenCode is put aside")
+	b.pick("In this tile, instead of OpenCode")
+	b.tiles("Claude Code, Pi | OpenCode")
+	if oc.tree == nil || !oc.tree.Exists() {
+		t.Fatal("OpenCode's copy was removed when replacing the tile")
+	}
+
+	// Bring OpenCode back and verify Ctrl+] x still undoes the keep.
+	b.keys("ctrl+]", "p")
+	b.pick("OpenCode, as you left it")
+	b.pick("In this tile, instead of Pi")
+	b.yes("x")
+	b.shows("Took OpenCode's last changes back out")
+	if b.has("handed.txt") {
+		t.Fatal("handed.txt was not removed by Ctrl+] x after returning OpenCode from aside")
+	}
+}
+
+// The small window's Ctrl+C warning must reflect real git state, not log text:
+// it warns even after 1500+ log entries evict the keep notice, does not warn
+// after undo or when unkept work keeps the copy, warns while a keep is running,
+// and never quits on a second Ctrl+C before the async check finishes.
+func TestSmallWindowQuitWarning(t *testing.T) {
+	t.Run("warns after 1500 log entries evict keep notice", func(t *testing.T) {
+		b := copies(t, 200, 50, 2).installed()
+		t.Cleanup(func() { b.Close() })
+		b.kept(0, "kept.txt")
+		for range maxEntries + 50 {
+			b.panes[0].say("filler")
+		}
+
+		b.do(tea.WindowSizeMsg{Width: 31, Height: 13})
+		b.keys("ctrl+c")
+		if !strings.Contains(b.flashText, "What you kept stays in your folder") || !strings.Contains(b.flashText, "Ctrl+] x") {
+			t.Fatalf("small window missed undo warning after log eviction: %q", b.flashText)
+		}
+		cmd := b.update(press("ctrl+c"))
+		if cmd == nil {
+			t.Fatal("second Ctrl+C did not quit")
+		}
+		if _, ok := cmd().(tea.QuitMsg); !ok {
+			t.Fatalf("second Ctrl+C returned %T, want tea.QuitMsg", cmd())
+		}
+	})
+
+	t.Run("no warning after undo took the keep back", func(t *testing.T) {
+		b := copies(t, 200, 50, 2).installed()
+		t.Cleanup(func() { b.Close() })
+		b.kept(0, "kept.txt")
+		b.yes("x")
+		b.shows("Took Claude Code's last changes back out")
+
+		b.do(tea.WindowSizeMsg{Width: 31, Height: 13})
+		b.keys("ctrl+c")
+		if !strings.Contains(b.flashText, "Press Ctrl+C again to quit.") {
+			t.Fatalf("missing quit prompt: %q", b.flashText)
+		}
+		if strings.Contains(b.flashText, "What you kept stays in your folder") {
+			t.Fatalf("small window wrongly warned after undo took keep back: %q", b.flashText)
+		}
+	})
+
+	t.Run("no warning when unkept work keeps the copy", func(t *testing.T) {
+		b := copies(t, 200, 50, 2).installed()
+		t.Cleanup(func() { b.Close() })
+		b.kept(0, "kept.txt")
+		b.put(b.panes[0].tree.Path, "wip.txt", "still working\n")
+
+		b.do(tea.WindowSizeMsg{Width: 31, Height: 13})
+		b.keys("ctrl+c")
+		if !strings.Contains(b.flashText, "Press Ctrl+C again to quit.") {
+			t.Fatalf("missing quit prompt: %q", b.flashText)
+		}
+		if strings.Contains(b.flashText, "What you kept stays in your folder") {
+			t.Fatalf("small window wrongly warned when unkept work keeps copy: %q", b.flashText)
+		}
+	})
+
+	t.Run("warns while a keep is running", func(t *testing.T) {
+		b := copies(t, 200, 50, 2).installed()
+		t.Cleanup(func() { b.Close() })
+		b.put(b.panes[0].tree.Path, "kept.txt", "x\n")
+		b.keys("ctrl+]", "k")
+		b.later(answer.Pause)
+		b.keys("2")
+		keepCmd := b.update(press("enter"))
+		if keepCmd == nil || !b.panes[0].moving {
+			t.Fatalf("expected keep to be running")
+		}
+
+		b.do(tea.WindowSizeMsg{Width: 31, Height: 13})
+		b.keys("ctrl+c")
+		if !strings.Contains(b.flashText, "What you kept stays in your folder") || !strings.Contains(b.flashText, "Ctrl+] x") {
+			t.Fatalf("small window missed undo warning while keep was running: %q", b.flashText)
+		}
+		b.run(keepCmd)
+	})
+
+	t.Run("second Ctrl+C during async check does not quit before warning", func(t *testing.T) {
+		b := copies(t, 200, 50, 2).installed()
+		t.Cleanup(func() { b.Close() })
+		b.kept(0, "kept.txt")
+
+		b.do(tea.WindowSizeMsg{Width: 31, Height: 13})
+		checkCmd := b.update(press("ctrl+c"))
+		if checkCmd == nil {
+			t.Fatal("expected async check cmd on first Ctrl+C after keep")
+		}
+		if !strings.Contains(b.flashText, "Looking at the copies") {
+			t.Fatalf("expected Looking at the copies flash, got %q", b.flashText)
+		}
+		// Pressing Ctrl+C again while git is still checking must not quit.
+		if premature := b.update(press("ctrl+c")); premature != nil {
+			if _, ok := premature().(tea.QuitMsg); ok {
+				t.Fatal("second Ctrl+C quit before async copy check finished")
+			}
+		}
+		// Once the check finishes, the warning is shown and the next Ctrl+C quits.
+		b.run(checkCmd)
+		if !strings.Contains(b.flashText, "What you kept stays in your folder") {
+			t.Fatalf("expected undo warning after check completed, got %q", b.flashText)
+		}
+		cmd := b.update(press("ctrl+c"))
+		if cmd == nil {
+			t.Fatal("Ctrl+C after warning did not quit")
+		}
+		if _, ok := cmd().(tea.QuitMsg); !ok {
+			t.Fatalf("Ctrl+C after warning returned %T, want tea.QuitMsg", cmd())
 		}
 	})
 }

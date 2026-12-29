@@ -206,9 +206,10 @@ func (a *App) asideAbout(p *pane) string {
 }
 
 // unused reports whether a tile holds nothing to keep or come back to:
-// nothing in its session, no pending hand-over, and no unkept files.
+// nothing in its session, no pending hand-over, no unkept files, and no kept
+// work whose undo would be lost with its copy.
 func (p *pane) unused() bool {
-	return p.saved().Empty() && p.gift == nil && p.files == 0
+	return p.saved().Empty() && p.gift == nil && p.files == 0 && !p.mayUndo()
 }
 
 // pickPlace asks if a tool gets a tile of its own or takes the place of one. away
