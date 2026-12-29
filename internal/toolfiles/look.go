@@ -51,6 +51,9 @@ func Look(dir string) ([]File, error) {
 	if main != "" {
 		l.tops = append(l.tops, main, resolved(main))
 	}
+	for _, at := range append(Repository(dir), dir) {
+		l.own = append(l.own, resolved(at))
+	}
 	for at, up, inside := dir, "", true; ; at, up = filepath.Dir(at), up+"../" {
 		for _, n := range names {
 			switch {
@@ -240,6 +243,7 @@ type looker struct {
 	real   string // the same folder without links
 	home   string
 	tops   []string // the folders with all of the project
+	own    []string // the same without links, and only those that belong to it for sure
 	seen   map[string]bool
 	kept   map[string]bool // the names in files
 	named  []string        // what these files name
@@ -385,30 +389,37 @@ func (l *looker) file(name, at string, exec bool) {
 }
 
 // leads takes in a link that a setting names. The name can look harmless while
-// the link leads out of the project, and it can lead somewhere else later.
+// the link leads out of the project, and it can lead somewhere else later. Tools
+// don't agree on what stands for the home folder, so it is also taken as written.
 func (l *looker) leads(name, to string) {
-	to = homes.ReplaceAllLiteralString(to, l.home+"/")
 	base := filepath.Dir(filepath.Join(l.dir, filepath.FromSlash(name)))
-	at, says := base+"/"+to, filepath.Join(resolved(base), to)
-	if filepath.IsAbs(to) {
-		at, says = to, filepath.Clean(to)
+	names := []string{to}
+	if at := homes.FindStringIndex(to); at != nil && at[0] == 0 {
+		names = append(names, l.home+"/"+to[at[1]:])
 	}
-	real := place(at) // not made shorter first, because a link can stand before a ".."
-	if real == "" || real == says || slices.ContainsFunc(l.tops, func(top string) bool {
-		in, err := filepath.Rel(top, real)
-		return err == nil && filepath.IsLocal(in)
-	}) {
-		return
+	for _, to := range names {
+		at, says := base+"/"+to, filepath.Join(resolved(base), to)
+		if filepath.IsAbs(to) {
+			at, says = to, filepath.Clean(to)
+		}
+		real := place(at) // not made shorter first, because a link can stand before a ".."
+		if real == "" || real == says || slices.ContainsFunc(l.own, func(top string) bool {
+			in, err := filepath.Rel(top, real)
+			return err == nil && filepath.IsLocal(in)
+		}) {
+			continue
+		}
+		as, err := filepath.Rel(l.dir, at)
+		if err != nil {
+			continue
+		}
+		as = filepath.ToSlash(as)
+		if l.kept[as+" leads"] {
+			continue
+		}
+		l.kept[as+" leads"] = true
+		l.keep(File{Name: as, Hash: Hash([]byte("leads to " + real)), Says: []string{textsafe.RevealLine("leads to " + real + ", and " + name + " names it")}})
 	}
-	as, err := filepath.Rel(l.dir, at)
-	if err != nil {
-		return
-	}
-	if as = filepath.ToSlash(as); l.kept[as+" leads"] {
-		return
-	}
-	l.kept[as+" leads"] = true
-	l.keep(File{Name: as, Hash: Hash([]byte("leads to " + real)), Says: []string{textsafe.RevealLine("leads to " + real + ", and " + name + " names it")}})
 }
 
 // resolved is a folder without links on the way to it.
@@ -449,11 +460,20 @@ func (l *looker) script(name string) {
 		}
 		return
 	}
-	sum, err := peek(at, func(b []byte) bool { return Runs(name, b, fi.Mode()&0o111 != 0) })
+	var points []string
+	sum, err := peek(at, func(b []byte) bool {
+		if strings.EqualFold(path.Ext(name), ".toml") { // Codex's settings can name more of them
+			points = read(name, b).points
+		}
+		return Runs(name, b, fi.Mode()&0o111 != 0)
+	})
 	if err != nil {
 		l.fail(err)
 	} else if sum != "" {
 		l.keep(File{Name: name, Hash: sum})
+	}
+	for _, p := range points {
+		l.leads(name, p)
 	}
 }
 

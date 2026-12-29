@@ -476,7 +476,30 @@ func TestLookSaysWhereALinkLeads(t *testing.T) {
 			t.Errorf("%s: it leads somewhere else now, and nobody is asked", value)
 		}
 	}
-	// The ".." comes after what the link leads to.
+	// What only looks like the home folder or an address, a ".." after what the
+	// link leads to, settings that name more settings, and a file that says that
+	// the home folder is the repository.
+	for _, c := range []struct{ at, value string }{{".codex/x~/notes.md", "x~/notes.md"}, {".codex/$HOME/notes.md", "$HOME/notes.md"}, {".codex/x:/notes.md", "x://notes.md"}} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, c.at)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		link(c.at, "../../../private/id")
+		put(t, filepath.Join(dir, ".codex", "config.toml"), "model_instructions_file = \""+c.value+"\"\n")
+		if all := look(t, dir); len(all) != 2 || all[c.at].Hash == "" {
+			t.Errorf("%s: %+v", c.value, all)
+		}
+	}
+	put(t, filepath.Join(dir, ".codex", "config.toml"), "[agents.a]\nconfig_file = \"../more/a.toml\"\n")
+	put(t, filepath.Join(dir, "more", "a.toml"), "model_instructions_file = \"notes.md\"\n")
+	link("more/notes.md", "../../private/id")
+	if all := look(t, dir); len(all) != 2 || all["more/notes.md"].Hash == "" {
+		t.Errorf("%+v", all)
+	}
+	put(t, filepath.Join(dir, ".git"), "gitdir: "+home+"/.git/worktrees/x\n")
+	put(t, filepath.Join(dir, ".codex", "config.toml"), "model_instructions_file = \"notes.md\"\n")
+	if all := look(t, dir); all[".codex/notes.md"].Hash == "" {
+		t.Errorf("%+v", all)
+	}
 	put(t, filepath.Join(home, "private", "deep", "er", "x"), "x")
 	put(t, filepath.Join(dir, ".codex", "config.toml"), "model_instructions_file = \"deep/../../id\"\n")
 	if all := look(t, dir); len(all) != 2 {
