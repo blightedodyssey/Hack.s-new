@@ -89,12 +89,8 @@ func typing(b *bench) error {
 		return err
 	}
 	b.meter.stage("run")
-	b.s.Paste("Remember this. " + strings.Repeat("A long text to page through. ", 1000) + "That is all.")
-	b.s.Press("enter")
-	if err := b.s.Wait(time.Minute, "That is all."); err != nil {
-		return err
-	}
-	if err := b.watch(2 * time.Second); err != nil { // so that nobody writes any more
+	b.long(500) // for more than one page
+	if err := errors.Join(b.atWork(10*time.Second, 0), b.atWork(time.Minute)); err != nil {
 		return err
 	}
 	b.picture("nobody writes")
@@ -104,13 +100,13 @@ func typing(b *bench) error {
 	if err := b.scroll(n); err != nil {
 		return err
 	}
-	b.tell("flood")
-	if err := b.keys("Claude Code writes", n); err != nil {
+	b.long(20 * n)
+	if err := b.keys("Claude Code writes", n, 0); err != nil {
 		return err
 	}
 	b.s.Press("ctrl+]", "2")
 	b.tell("flood")
-	if err := b.keys("Claude Code and Codex write", n); err != nil {
+	if err := b.keys("Claude Code and Codex write", n, 0, 1); err != nil {
 		return err
 	}
 	if err := b.quit(); err != nil {
@@ -133,40 +129,94 @@ func typing(b *bench) error {
 	if err := b.keys("the third tile writes without a pause", n); err != nil {
 		return err
 	}
-	for _, i := range []string{"1", "2"} {
-		b.s.Press("ctrl+]", i)
-		b.tell("flood")
+	b.long(20 * n)
+	b.s.Press("ctrl+]", "2")
+	b.tell("flood")
+	return b.keys("and the other two write too", n, 0, 1)
+}
+
+// long gives the first tile a text of so many words. The stand-in says it back.
+func (b *bench) long(words int) {
+	var text strings.Builder
+	for i := range words {
+		fmt.Fprintf(&text, "part%d ", i)
 	}
-	return b.keys("and the other two write too", n)
+	b.s.Paste("Remember this: " + text.String())
+	b.s.Press("enter")
+}
+
+// atWork waits until just these of the first two tiles work. A number is worth
+// nothing when its name says something else than what went on.
+func (b *bench) atWork(wait time.Duration, busy ...int) error {
+	for end := time.Now().Add(wait); ; time.Sleep(20 * time.Millisecond) {
+		wrong := ""
+		for i := range 2 {
+			want := "ready"
+			if slices.Contains(busy, i) {
+				want = "working"
+			}
+			if !strings.Contains(b.tile(i), " "+want+" ") {
+				wrong = fmt.Sprintf("tile %d is not %s", i+1, want)
+			}
+		}
+		if wrong == "" {
+			return nil
+		}
+		if time.Now().After(end) {
+			return fmt.Errorf("%s:\n%s", wrong, b.s.Text())
+		}
+	}
 }
 
 // keys types n letters, about ten a second like a fast typist, and says how long
-// each took until it was on the screen.
-func (b *bench) keys(what string, n int) error {
-	return b.time(what+", a key", n, func(i int) (string, func()) {
-		if i%20 == 0 {
-			b.s.Press("ctrl+c") // empties the prompt
+// each took until it was on the screen. Just these tiles work meanwhile.
+func (b *bench) keys(what string, n int, busy ...int) error {
+	if err := b.atWork(10*time.Second, busy...); err != nil {
+		return err
+	}
+	if err := b.time(what+", a key", n, func(i int) (string, func(), error) {
+		var err error
+		if i > 0 && i%20 == 0 {
+			_, err = b.ear.until("", func() { b.s.Press("ctrl+c") }) // empties the prompt
+			time.Sleep(50 * time.Millisecond)
 		}
 		r := rune(0x4e00 + i) // no other text here has these
-		return string(r), func() { b.s.T.Key(tea.KeyPressMsg{Code: r, Text: string(r)}) }
-	})
+		return string(r), func() { b.s.T.Key(tea.KeyPressMsg{Code: r, Text: string(r)}) }, err
+	}); err != nil {
+		return err
+	}
+	b.s.Press("ctrl+c")
+	if err := b.atWork(0, busy...); err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return nil
 }
 
-// scroll goes up a page and down again in the first tile.
+// scroll goes up a page and down again in the first tile. Nobody writes, so what
+// is drawn next is the page.
 func (b *bench) scroll(n int) error {
-	return b.time("a page up or down", n, func(i int) (string, func()) {
-		return "", func() { b.s.Press([]string{"pgup", "pgdown"}[i%2]) }
+	shown := ""
+	return b.time("a page up or down", n, func(i int) (string, func(), error) {
+		now := b.tile(0)
+		if now == shown {
+			return "", nil, errors.New("the page did not move")
+		}
+		shown = now
+		return "", func() { b.s.Press([]string{"pgup", "pgdown"}[i%2]) }, nil
 	})
 }
 
 // time does something n times, and says how long each took until the text was on
 // the screen that has to follow.
-func (b *bench) time(what string, n int, next func(i int) (text string, do func())) error {
+func (b *bench) time(what string, n int, next func(i int) (text string, do func(), err error)) error {
 	before, _ := read(b.cmd.Process.Pid)
 	began, drew := time.Now(), b.drew.Load()
 	var all []time.Duration
 	for i := range n {
-		text, do := next(i)
+		text, do, err := next(i)
+		if err != nil {
+			return fmt.Errorf("%s: %w\n%s", what, err, b.s.Text())
+		}
 		d, err := b.ear.until(text, do)
 		if err != nil {
 			return fmt.Errorf("%s: %w\n%s", what, err, b.s.Text())
@@ -174,7 +224,6 @@ func (b *bench) time(what string, n int, next func(i int) (text string, do func(
 		all = append(all, d)
 		time.Sleep(time.Duration(40+i*37%60) * time.Millisecond)
 	}
-	b.s.Press("ctrl+c")
 	after, _ := read(b.cmd.Process.Pid)
 	took := time.Since(began).Seconds()
 	slices.Sort(all)
