@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,7 +35,8 @@ type planMsg struct {
 	stays map[*pane]bool   // goes on in the person's folder
 	had   bool             // the session had copies before
 	root  string           // the top folder of the project
-	err   error            // no copies can be made
+	first firstCommit
+	err   error // no copies can be made
 }
 
 // copiesMsg says where each agent works.
@@ -46,8 +48,15 @@ type copiesMsg struct {
 	had   bool
 	lack  lack
 	root  string
+	first firstCommit
 	err   error
 	asked bool // about the first commit, and it was a no
+}
+
+// firstCommit is what the person is told before it is made.
+type firstCommit struct {
+	files []worktree.File // that the copies would get
+	below bool            // the folder that was opened is inside the project
 }
 
 // lack is what the copies don't have, or not as it is in the project: git
@@ -154,6 +163,13 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 				m.err = cmp.Or(err, worktree.ErrHome)
 			}
 		}
+		if errors.Is(m.err, worktree.ErrNoCommit) {
+			real, err := filepath.EvalSymlinks(dir)
+			m.first.below = err == nil && real != root
+			if m.first.files, err = worktree.GoesIn(root); err != nil {
+				m.err = err
+			}
+		}
 		if m.err != nil {
 			m.root = root
 			return m
@@ -178,7 +194,7 @@ func (a *App) planCopies(panes ...*pane) tea.Cmd {
 
 func (a *App) onPlan(m planMsg) tea.Cmd {
 	if m.err != nil || len(m.new)+len(m.again) == 0 {
-		return a.onCopies(copiesMsg{panes: m.panes, there: m.there, about: m.about, stays: m.stays, had: m.had, root: m.root, err: m.err})
+		return a.onCopies(copiesMsg{panes: m.panes, there: m.there, about: m.about, stays: m.stays, had: m.had, root: m.root, first: m.first, err: m.err})
 	}
 	old := map[*pane]worktree.Tree{}
 	for p, t := range m.new {
@@ -353,14 +369,18 @@ func (a *App) offerCommit(m copiesMsg) tea.Cmd {
 		m.asked = true
 		return a.onCopies(m)
 	}
+	text := []string{"Each agent can have its own copy of your files, so that they don't get in each other's way. git makes such copies only when a project has a commit, and " + textsafe.Line(config.Short(m.root)) + " has none yet."}
+	if m.first.below {
+		text = append(text, "That is more than the folder you opened: the copies get all of that project.")
+	}
+	text = append(text, "", "Border-line can make an empty one. Your files stay as they are and are not in it. The copies get all that git does not ignore, also a .env. What should stay out has to be in .gitignore first.", "")
 	a.open(&dialog{
 		title: "Make the first commit of this project?",
 		first: "This project has no commit yet",
-		body: a.para("Each agent can have its own copy of your files, so that they don't get in each other's way. git makes such copies only when a project has a commit, and "+textsafe.Line(config.Short(m.root))+" has none yet.",
-			"", "Border-line can make an empty one. Your files stay as they are and are not in it. The copies get all that git does not ignore, also a .env. What should stay out has to be in .gitignore first."),
+		body:  a.para(append(text, whatGoesIn(m.first.files)...)...),
 		items: []choice{
 			{label: "Not now", about: "Then at most one agent starts by itself, directly in your folder."},
-			{label: "Make an empty first commit", about: "Then the agents get copies.", value: "yes"},
+			{label: "Make an empty first commit", about: "Then the agents get copies.", value: "yes", read: true},
 		},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "" {
@@ -372,6 +392,77 @@ func (a *App) offerCommit(m copiesMsg) tea.Cmd {
 		from:   a.clock().Add(answer.Pause),
 	})
 	return nil
+}
+
+// secretName is how files are often called that hold a password or a key.
+var secretName = regexp.MustCompile(`(?i)(^|/)(\.env|\.netrc|\.npmrc|id_(rsa|ecdsa|ed25519))[^/]*$|\.(pem|key|p12|pfx)$|(secret|credential|password)[^/]*$`)
+
+// whatGoesIn says what the copies would get: the names to look at first, then
+// the folders and files at the top, the largest first.
+func whatGoesIn(files []worktree.File) []string {
+	if len(files) == 0 {
+		return []string{"There are no files in it yet."}
+	}
+	type top struct {
+		name string
+		n    int
+		size int64
+	}
+	var list []top
+	var keys []string
+	var total int64
+	at := map[string]int{}
+	for _, f := range files {
+		total += f.Size
+		if secretName.MatchString(f.Path) {
+			keys = append(keys, textsafe.Line(f.Path))
+		}
+		name, _, folder := strings.Cut(f.Path, "/")
+		if folder {
+			name += "/"
+		}
+		i, ok := at[name]
+		if !ok {
+			i, at[name] = len(list), len(list)
+			list = append(list, top{name: name})
+		}
+		list[i].n++
+		list[i].size += f.Size
+	}
+	slices.SortStableFunc(list, func(x, y top) int { return cmp.Compare(y.size, x.size) })
+	var out []string
+	if n := len(keys); n > 0 {
+		names := strings.Join(keys[:min(n, 10)], ", ")
+		if n > 10 {
+			names += " and " + strconv.Itoa(n-10) + " more"
+		}
+		out = append(out, "These names often hold passwords or keys: "+names, "")
+	}
+	out = append(out, "The copies would get "+plural(len(files), "file")+", "+amount(total)+":")
+	for _, x := range list[:min(len(list), 40)] {
+		about := amount(x.size)
+		if strings.HasSuffix(x.name, "/") {
+			about = plural(x.n, "file") + ", " + about
+		}
+		out = append(out, textsafe.Line(x.name)+"  "+about)
+	}
+	if n := len(list) - 40; n > 0 {
+		out = append(out, "and "+strconv.Itoa(n)+" more, none of them larger")
+	}
+	return out
+}
+
+// amount is a size in words that are quick to compare.
+func amount(n int64) string {
+	switch {
+	case n < 1<<10:
+		return strconv.FormatInt(n, 10) + " B"
+	case n < 1<<20:
+		return strconv.FormatInt(n>>10, 10) + " KB"
+	case n < 1<<30:
+		return strconv.FormatFloat(float64(n)/(1<<20), 'f', 1, 64) + " MB"
+	}
+	return strconv.FormatFloat(float64(n)/(1<<30), 'f', 1, 64) + " GB"
 }
 
 // planLate goes on with the tiles whose question had to wait for another box.
@@ -531,6 +622,11 @@ func (a *App) onLoss(m lossMsg) {
 			p.state = waiting
 			return tea.Sequence(stop, a.errands.do(func() tea.Msg {
 				out := freshMsg{p: p, at: place{t, was}}
+				// A new copy, so the same holds as for the first ones.
+				if all, err := worktree.TakesHome(t.Root); all || err != nil {
+					out.err = cmp.Or(err, worktree.ErrHome)
+					return out
+				}
 				base, err := worktree.Start(t.Root)
 				if err == nil {
 					err = t.Remove(m.loss)

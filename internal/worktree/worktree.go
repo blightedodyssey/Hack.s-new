@@ -108,7 +108,46 @@ func TakesHome(root string) (bool, error) {
 		return false, err
 	}
 	fresh, err := r.ask("ls-files", "--others", "--exclude-standard", "--directory", "-z", "--", home)
-	return fresh != "", err
+	if fresh != "" || err != nil {
+		return fresh != "", err
+	}
+	// Before the first commit, "git add ." has made nothing of it safe.
+	head, err := r.resolve("HEAD^{commit}")
+	if head != "" || err != nil {
+		return false, err
+	}
+	staged, err := r.ask("ls-files", "-z", "--", home)
+	return staged != "", err
+}
+
+// File is one that the copies of a project without a commit would get.
+type File struct {
+	Path string // from the top of the project
+	Size int64
+}
+
+// GoesIn lists what Start would store in such a project, so that the person can
+// see it before they say yes.
+func GoesIn(root string) ([]File, error) {
+	r, err := open(root)
+	if err != nil {
+		return nil, err
+	}
+	out, err := r.ask("ls-files", "--cached", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var files []File
+	for p := range strings.SplitSeq(out, "\x00") {
+		// Repositories of their own end in a slash, and are not copied.
+		if p == "" || strings.HasSuffix(p, "/") {
+			continue
+		}
+		if info, err := os.Lstat(filepath.Join(root, p)); err == nil && !info.IsDir() {
+			files = append(files, File{p, info.Size()})
+		}
+	}
+	return files, nil
 }
 
 // Begin gives a project its first commit. It is empty: the copies get the files

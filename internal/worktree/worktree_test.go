@@ -1139,3 +1139,19 @@ func TestStrayOfASubmodule(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+// What is staged goes into the copies too, and "git add ." in the home folder stages
+// all of it. Then nothing there counts as new.
+func TestTakesHomeWhatIsStaged(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	put(t, home, ".ssh/id", "a key")
+	run(t, home, "init", "-q")
+	run(t, home, "add", ".")
+	if got, err := TakesHome(home); !got || err != nil {
+		t.Errorf("%v %v", got, err)
+	}
+}

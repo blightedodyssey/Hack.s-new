@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -2932,6 +2933,85 @@ func TestTheFirstCommitWaitsForTheOtherBox(t *testing.T) {
 	if b.panes[1].tree == nil {
 		t.Errorf("there is no copy, and the agent is in state %d", b.panes[1].state)
 	}
+}
+
+// Before the first commit the person sees what the copies would get, with the names
+// that often hold a password first. A yes only counts when all of it was shown.
+func TestTheFirstCommitShowsWhatGoesIn(t *testing.T) {
+	path := os.Getenv("PATH")
+	b := window(t, 200, 50, 2)
+	t.Setenv("PATH", path)
+	git := func(dir string, args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	}
+	for _, d := range []string{"sub", "node_modules", "other"} {
+		if err := os.Mkdir(filepath.Join(b.dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask := func() {
+		for _, p := range b.panes {
+			p.sess, p.state, p.command, p.why = nil, waiting, "/nowhere/tool", ""
+		}
+		b.run(b.planCopies(b.panes...))
+	}
+	git(b.dir, "init", "-q")
+	ask()
+	b.shows("There are no files in it yet.")
+	b.keys("esc")
+
+	b.put(b.dir, ".gitignore", "node_modules/\n")
+	b.put(b.dir, ".env", "x")
+	b.put(b.dir, "sub/.env.local", "x")
+	b.put(b.dir, "video", strings.Repeat("x", 3<<20))
+	b.put(b.dir, "node_modules/left out", "x")
+	git(filepath.Join(b.dir, "other"), "init", "-q")
+	b.put(b.dir, "other/its own", "x")
+	ask()
+	b.shows("The copies would get 4 files, 3.0 MB:", "video  3.0 MB", "sub/  1 file, 1 B",
+		"These names often hold passwords or keys: .env, sub/.env.local")
+	for _, x := range []string{"node_modules/", "other/", "more than the folder you opened"} {
+		b.hides(x)
+	}
+	b.keys("esc")
+
+	top := b.dir
+	b.dir = filepath.Join(top, "sub")
+	ask()
+	b.shows("That is more than the folder you opened")
+	b.keys("esc")
+	b.dir = top
+
+	for i := range 60 {
+		b.put(b.dir, "file"+strconv.Itoa(i), "x")
+	}
+	ask()
+	b.later(answer.Pause)
+	b.keys("down", "enter")
+	b.shows("Make the first commit of this project?")
+	if _, err := worktree.Root(b.dir); err != worktree.ErrNoCommit {
+		t.Errorf("a yes counted before all was read: %v", err)
+	}
+}
+
+// A fresh copy is a new copy, so it must not hold the whole home folder either.
+func TestNoFreshCopyOfTheHomeFolder(t *testing.T) {
+	b := copies(t, 200, 50, 1)
+	t.Setenv("HOME", b.dir)
+	b.put(b.dir, "a key", "x")
+	b.yes("u")
+	p := b.panes[0]
+	if p.tree == nil {
+		t.Fatal("the earlier copy is gone")
+	}
+	if _, err := os.Lstat(filepath.Join(p.tree.Path, "a key")); err == nil {
+		t.Error("the key is in a copy")
+	}
+	b.shows("There is no fresh copy", "the whole home folder")
 }
 
 // Somebody once typed git init in their home folder, and git takes every folder in it
