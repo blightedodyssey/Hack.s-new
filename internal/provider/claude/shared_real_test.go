@@ -111,7 +111,28 @@ func TestRealSharedServerAtAnAddress(t *testing.T) {
 	if b, _ := os.ReadFile(notes); string(b) != "hello from-outside" {
 		t.Errorf("%q", b)
 	}
-	if strings.Count(said, "The MCP server gone did not start") != 1 || strings.Count(said, "The MCP server wrong ") != 1 || strings.Contains(said, "server notes") {
+	// One line for all that have the same trouble. Claude Code says which one a
+	// wrong key is.
+	var gone, wrong, working int
+	for line := range strings.Lines(said) {
+		_, names, ok := strings.Cut(line, "without MCP servers that ")
+		if !ok {
+			continue
+		}
+		why, names, _ := strings.Cut(names, ": ")
+		names, _, _ = strings.Cut(names, ".")
+		for name := range strings.SplitSeq(names, ", ") {
+			switch {
+			case name == "gone" && why == "did not start":
+				gone++
+			case name == "wrong":
+				wrong++
+			case name == "notes":
+				working++
+			}
+		}
+	}
+	if gone != 1 || wrong != 1 || working != 0 {
 		t.Errorf("said %q", said)
 	}
 }
