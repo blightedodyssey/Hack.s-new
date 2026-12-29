@@ -118,11 +118,18 @@ func (b *bench) lister(command string) (starts func() []string, talks string) {
 			}
 		}
 	})
+	told := "" // at every start
+	for _, x := range agents.All {
+		if x.Command == command {
+			told = strings.Join(x.Told, " ")
+		}
+	}
 	return func() []string {
 		s, _ := os.ReadFile(out)
 		var all []string
 		for l := range strings.Lines(string(s)) {
-			all = append(all, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), "started:")))
+			l = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), "started:"))
+			all = append(all, strings.TrimSpace(strings.TrimPrefix(l, told)))
 		}
 		return all
 	}, talks

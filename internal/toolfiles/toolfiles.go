@@ -70,7 +70,7 @@ func Plugins(paths []string) bool {
 }
 
 // plugin are the files by which a plugin starts something.
-var plugin = []string{"hooks.json", "mcp_config.json", "mcp.json", "sidecars.json"}
+var plugin = []string{"hooks.json", "mcp_config.json", "mcp.json", "sidecars.json", "sidecar.json", "plugin.json"}
 
 // Plugin reports whether a file is one of these.
 func Plugin(p string) bool { return called(p, plugin...) }
@@ -104,13 +104,20 @@ func (f *found) scripts(name string) []string {
 		for _, m := range modules.FindAllStringSubmatch(text, -1) {
 			text += " " + strings.ReplaceAll(m[1], ".", "/")
 		}
-		folders := []string{"", home, path.Join(home, here.ReplaceAllString(c.dir, "."))}
+		dir, from := here.ReplaceAllString(c.dir, "."), []string{home}
 		if Plugin(name) { // it has a way to name its own folder, which we don't know
 			text = variable.ReplaceAllString(text, "./")
-			folders = append(folders, path.Dir(name))
+			if dir != "" {
+				dir = variable.ReplaceAllString(dir+"/", "./")
+			}
+			from = append(from, path.Dir(name))
 		}
-		for _, m := range moves.FindAllStringSubmatch(text, -1) {
-			folders = append(folders, path.Join(home, strings.Trim(m[1], `"'`)))
+		folders := append([]string{""}, from...)
+		for _, at := range from {
+			folders = append(folders, path.Join(at, dir))
+			for _, m := range moves.FindAllStringSubmatch(text, -1) {
+				folders = append(folders, path.Join(at, dir, strings.Trim(m[1], `"'`)), path.Join(at, strings.Trim(m[1], `"'`)))
+			}
 		}
 		slices.Sort(folders)
 		list := words(text)

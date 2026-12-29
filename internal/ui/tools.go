@@ -31,8 +31,11 @@ type toolFile struct {
 type goal struct {
 	change worktree.Change
 	in     map[string]bool // the paths of the change
+	there  []string        // the files in the folder that set up a tool now
 	dir    string
 	sub    string // the folder in it that the tools are started in, or nothing
+
+	plugins bool // there is a list of plugins, see toolfiles.Plugins
 }
 
 // toolFiles finds them in a change that goes into a folder. sub is the folder in
@@ -42,22 +45,31 @@ func toolFiles(c worktree.Change, dir, sub string) ([]toolFile, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	g := goal{c, map[string]bool{}, dir, sub}
+	g := goal{change: c, in: map[string]bool{}, dir: dir, sub: sub}
 	for _, p := range paths {
 		g.in[p] = true
 	}
-	known, err := g.known()
-	if err != nil {
+	// What can't be looked at is told before the next prompt. It doesn't keep an
+	// agent's work out of the folder.
+	there, err := toolfiles.Look(filepath.Join(dir, sub))
+	if errors.Is(err, toolfiles.ErrTooMany) {
 		return nil, err
 	}
-	// A tool follows links, so a file counts by each name that leads to it.
-	as, runs := map[string]string{}, map[string]bool{}
-	for _, name := range known {
-		for _, at := range g.places(name) {
-			if as[at] == "" {
-				as[at] = name
-			}
+	for _, f := range there {
+		if p := path.Join(sub, f.Name); !strings.HasPrefix(p, "../") {
+			g.there = append(g.there, p)
 		}
+	}
+	known, runs := g.known(), map[string]bool{}
+	as := g.names(known)
+	// A list of plugins can come with the change, also by another name.
+	names := slices.Clone(known)
+	for _, p := range paths {
+		names = append(names, under(as, p))
+	}
+	if g.plugins = toolfiles.Plugins(names); g.plugins {
+		known = g.known()
+		as = g.names(known)
 	}
 	list := map[string]toolFile{}
 	setting := func(p, name string) error {
@@ -117,24 +129,10 @@ func toolFiles(c worktree.Change, dir, sub string) ([]toolFile, error) {
 
 // known are the names of all files and folders that set up a tool, those that are
 // there and those that come.
-func (g goal) known() ([]string, error) {
-	// What can't be looked at is told before the next prompt. It doesn't keep an
-	// agent's work out of the folder.
-	there, err := toolfiles.Look(filepath.Join(g.dir, g.sub))
-	if errors.Is(err, toolfiles.ErrTooMany) {
-		return nil, err
-	}
-	all := g.change.Paths()
-	for _, f := range there {
-		if p := path.Join(g.sub, f.Name); !strings.HasPrefix(p, "../") {
-			all = append(all, p)
-		}
-	}
-	plugins := toolfiles.Plugins(all)
-	var list []string
+func (g goal) known() (list []string) {
 	have := map[string]bool{}
 	add := func(name string) bool {
-		if name = path.Clean(name); len(toolfiles.Named([]string{name})) == 0 && !(plugins && toolfiles.Plugin(name)) {
+		if name = path.Clean(name); len(toolfiles.Named([]string{name})) == 0 && !(g.plugins && toolfiles.Plugin(name)) {
 			return false
 		}
 		if !have[name] {
@@ -143,7 +141,7 @@ func (g goal) known() ([]string, error) {
 		}
 		return true
 	}
-	for _, name := range all {
+	for _, name := range slices.Concat(g.change.Paths(), g.there) {
 		add(name)
 	}
 	// Look leaves out what starts nothing now. A link can lead to such a file, so all
@@ -175,9 +173,23 @@ func (g goal) known() ([]string, error) {
 			}
 		}
 		if at == "" || at == "." {
-			return list, nil
+			return list
 		}
 	}
+}
+
+// names has for each place the name by which a tool gets there. It follows links,
+// so a file counts by each name that leads to it.
+func (g goal) names(known []string) map[string]string {
+	as := map[string]string{}
+	for _, name := range known {
+		for _, at := range g.places(name) {
+			if as[at] == "" {
+				as[at] = name
+			}
+		}
+	}
+	return as
 }
 
 // under returns the name of what a path is, or is in, by the places of these.
@@ -200,6 +212,11 @@ func (g goal) scripts(name string, text []byte, runs map[string]bool) {
 	if g.sub != "" {
 		// A tool that is started in a folder also runs there what a file above says.
 		all = append(all, toolfiles.Scripts(path.Join(g.sub, name), text)...)
+		if rel, err := filepath.Rel(g.sub, name); err == nil && toolfiles.Plugin(name) {
+			for _, s := range toolfiles.Scripts(rel, text) {
+				all = append(all, path.Join(g.sub, s))
+			}
+		}
 	}
 	for _, s := range all {
 		for _, at := range g.places(s) {

@@ -181,6 +181,9 @@ func (f *found) walk(at []string, v any) {
 			f.walk(at, x)
 		}
 	case string:
+		if f.list { // it has more ways to name a folder than are known here
+			f.folders = append(f.folders, v)
+		}
 		f.text(at, key, v)
 	case bool:
 		if v && (strings.HasPrefix(strings.ToLower(key), "enable") || slices.Contains(at, "enabledPlugins")) {
@@ -259,7 +262,6 @@ func (f *found) text(at []string, key, v string) {
 	switch {
 	case f.list && (strings.EqualFold(key, "path") || strings.EqualFold(key, "entries")):
 		f.say("loads the plugins in %s", v)
-		f.folders = append(f.folders, v)
 		if leadsOut(key, v) {
 			f.points = append(f.points, v)
 		}
