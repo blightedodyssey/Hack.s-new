@@ -4,36 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"syscall"
 	"testing"
 )
-
-// The person has to be able to read what is deleted without a question.
-func TestTheListOfWhatIsDeletedIsWhole(t *testing.T) {
-	doc, err := os.ReadFile("../../docs/live-test.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	code, err := os.ReadFile("snapshot.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, list, _ := strings.Cut(string(doc), "What tools make again by themselves")
-	list, _, _ = strings.Cut(list, "\n")
-	_, names, _ := strings.Cut(string(code), "switch path.Base(dir) {")
-	names, _, _ = strings.Cut(names, "\n}\n")
-	all := regexp.MustCompile(`"([\w.]+)"`).FindAllStringSubmatch(names, -1)
-	if len(all) < 20 {
-		t.Fatalf("only %q", all)
-	}
-	for _, m := range all {
-		if !strings.Contains(list, "`"+m[1]+"`") {
-			t.Errorf("docs/live-test.md does not name %s", m[1])
-		}
-	}
-}
 
 func TestRemove(t *testing.T) {
 	t.Parallel()
@@ -663,5 +637,19 @@ func TestFilesThatCannotBeDeleted(t *testing.T) {
 	}
 	if said := Rubbish(data, "*"); len(left) != 2 || len(said) != 0 || exists(data, "worktrees/"+filepath.Base(filepath.Dir(filepath.Dir(tr.Path)))) {
 		t.Errorf("%q, %q", left, said)
+	}
+}
+
+// The person has to be able to look up what is deleted without a question.
+func TestWhatToolsMakeAgainIsInTheSettings(t *testing.T) {
+	doc, err := os.ReadFile("../../docs/settings.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, part, _ := strings.Cut(string(doc), "\n## What goes with a copy\n")
+	part, _, _ = strings.Cut(part, "\n## ")
+	want := "- Folders: `" + strings.Join(madeFolders, "`, `") + "`\n- Files: `*" + strings.Join(madeEndings, "`, `*") + "`, `" + strings.Join(madeFiles, "`, `") + "`\n"
+	if !strings.Contains(part, want) {
+		t.Errorf("docs/settings.md has to say:\n%s", want)
 	}
 }

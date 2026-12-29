@@ -16,7 +16,7 @@ It starts with what is known to be missing or weak. Then come installing, a test
 
 **Work that can get lost or stay behind**
 
-- What tools make again by themselves is deleted with a copy without a question when git ignores it. Those are files that end in `.pyc`, `.o`, `.class` or `.tsbuildinfo`, `.DS_Store`, `.eslintcache`, and these folders, if the project has no files of its own in them other than `.gitkeep` and `.gitignore`: `node_modules`, `target`, `dist`, `build`, `out`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.parcel-cache`, `.venv`, `venv`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.gradle` and `.cache`. The other ignored files are asked about.
+- What tools make again, such as `build` and `*.o`, is deleted with a copy without a question when git ignores it. [settings.md](settings.md#what-goes-with-a-copy) has the whole list. The other ignored files are asked about.
 - Nothing mentions what an agent put into `git stash`. It is in your own `git stash list`.
 - Commits that an agent replaced itself, by amending or with a rebase, are not noticed when its copy is deleted.
 - What an agent puts into a submodule is named, but stays in the copy.
@@ -67,7 +67,7 @@ Use a small project you could lose, with git and something not committed in it. 
 | Antigravity's tile | Google's own screen. Sign in there yourself |
 | Ask Claude Code and Codex to change a file | A box asks first and shows the change. `y`, `n` or `s`, then Enter, answers |
 | Ask for something with a long command or a big change | A yes is refused until you have scrolled through all of it |
-| Type a message while a box is open, and press Enter | The message waits for the agent. Nothing is approved |
+| Type a message while a box asks if the agent may do something, and press Enter | The message waits for the agent. Nothing is approved |
 | `s` on an edit by Claude Code, then ask it to delete a file | The next edit goes through. Deleting asks again |
 | Ask Claude Code to run `sleep 20` in the background and to write a long text | The text goes on while it sleeps, and the tile shows that it works again afterwards. Esc stops it |
 | `Ctrl+]` `o` while Codex works in auto | It says that the turn goes on in auto. The next one asks first |
@@ -81,11 +81,11 @@ Use a small project you could lose, with git and something not committed in it. 
 | `Ctrl+]` `p`, and a second Claude Code | A tile called "Claude Code 2" with a conversation of its own. An answer in one does not show in the other |
 | `Ctrl+]` `w`, "Put it aside", then `Ctrl+]` `p` | The tile goes, and comes back with the same conversation |
 | `Ctrl+]` `w` on a tile with changes | It says what "Close it for good" would delete |
-| `Ctrl+]` `h` | Choose who gets one agent's work. It goes there with your next message |
+| `Ctrl+]` `h` | Choose who gets one agent's work. It goes there with your next message. For a tool's own CLI it is copied for you to paste, and changed files go into its copy at once |
 | `Ctrl+]` `k` | Shows an agent's changes. `2`, then Enter, puts them into your folder, not committed |
 | `Ctrl+]` `x` after that | Shows what it takes out again. `2`, then Enter, does it. What you changed elsewhere stays |
 | Change the same line yourself, then `Ctrl+]` `k` | Nothing is written. It says which file, where the agent's version is, and how to go on |
-| `Ctrl+]` `u` | The agent gets a fresh copy, after a question if that deletes work |
+| `Ctrl+]` `u` | It says what that deletes and asks. After a yes the agent gets a fresh copy |
 | `borderline clean` and `borderline resume` in a second window | Both leave the open session alone |
 | `Ctrl+]` `q`, then `borderline resume` | The same conversations are back. A half-written message is in the prompt again |
 | `Ctrl+]` `m` and `o` | Choose a model. Switch between asking first and auto |

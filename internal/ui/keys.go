@@ -28,7 +28,7 @@ var actions = []action{
 	{"zoom", "z", "Zoom this tile, or show all again"},
 	{"all", "a", "Write the next message to every agent"},
 	{"view", "v", "Switch between the built-in view and the tool's own CLI"},
-	{"stop", "s", "Stop what the agent is doing (also Esc)"},
+	{"stop", "s", "Stop the agent, or what it left running"},
 	{"model", "m", "Choose the model"},
 	{"mode", "o", "Switch between asking first and auto, where the agent works by itself"},
 	{"handoff", "h", "Hand this agent's work to another"},

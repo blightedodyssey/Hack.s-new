@@ -19,6 +19,7 @@ type snapshot struct {
 	nested  []string // folders left out, because each is a git repository of its own
 	unread  []string // folders left out, because they can't be read
 	ignored []string // what git ignores and is not in the tree, for copies only
+	links   []delta  // links to repositories that are not as they are in the tree, for copies only
 }
 
 // snapshot stores the files as a git tree. It works on a copy of the staging
@@ -32,7 +33,7 @@ func (r repo) snapshot(like string) (snapshot, error) {
 		return s, err
 	}
 	defer done()
-	files, err := r.align(like)
+	files, links, err := r.align(like)
 	if err != nil {
 		return s, err
 	}
@@ -54,9 +55,21 @@ func (r repo) snapshot(like string) (snapshot, error) {
 	}
 	s.tree = strings.TrimSpace(out)
 	if r.copy {
+		s.links = append(links, r.linksGone(files)...)
 		err = r.ignored(&s, files)
 	}
 	return s, err
+}
+
+// linksGone returns the submodules whose folder is not there any more. In a copy there
+// is one for each, even though it is empty.
+func (r repo) linksGone(files []entry) (gone []delta) {
+	for _, f := range files {
+		if _, err := os.Lstat(filepath.Join(r.dir, f.path)); f.mode == ownRepo && strings.ToUpper(f.flag) != "S" && errors.Is(err, fs.ErrNotExist) {
+			gone = append(gone, delta{status: 'D', path: f.path, old: ownRepo, new: absent})
+		}
+	}
+	return gone
 }
 
 // changed names the files that differ from a commit, as Change does. It stores
@@ -68,9 +81,9 @@ func (r repo) changed(from, like string) ([]string, error) {
 		return nil, err
 	}
 	defer done()
-	files, err := r.align(like)
+	files, _, err := r.align(like)
 	if err == nil && from != like { // it can have a file where like has a folder
-		files, err = r.align(from)
+		files, _, err = r.align(from)
 	}
 	if err != nil {
 		return nil, err
@@ -170,26 +183,28 @@ func copyIndex(from, to string) error {
 
 // align makes the index ready for git add: it knows every file of like, its
 // links to other repositories are those of like, and no flag hides a file.
-// It returns what is in the index then.
-func (r repo) align(like string) ([]entry, error) {
+// It returns what is in the index then, and which links were others before.
+func (r repo) align(like string) (files []entry, links []delta, err error) {
 	ds, err := raw(r.ask("diff-index", "--cached", "-z", "--raw", "--no-abbrev", "--no-renames", like))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var fix strings.Builder
 	for _, d := range ds {
+		if d.old == ownRepo || d.new == ownRepo {
+			links = append(links, d)
+		}
 		if d.status == 'D' || d.new == ownRepo {
 			fix.WriteString(d.entry())
 		}
 	}
 	if fix.Len() > 0 {
 		if _, err := r.do(fix.String(), "update-index", "-z", "--replace", "--index-info"); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	files, err := r.tracked()
-	if err != nil {
-		return nil, err
+	if files, err = r.tracked(); err != nil {
+		return nil, nil, err
 	}
 	var assumed, skipped []string
 	var unknown strings.Builder
@@ -208,16 +223,16 @@ func (r repo) align(like string) ([]entry, error) {
 		// the file holds. Written like this, the index has no time and size of a
 		// file, so git doesn't take one for unchanged without reading it.
 		if _, err := r.do(unknown.String(), "update-index", "-z", "--index-info"); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if len(skipped) > 0 {
 		// With a sparse checkout, a file that is not on disk is not deleted.
-		out, err := r.ask("config", "--type=bool", "--get", "core.sparseCheckout")
-		if err != nil && code(err) != 1 {
-			return nil, err
+		sparse, err := r.sparse()
+		if err != nil {
+			return nil, nil, err
 		}
-		if strings.TrimSpace(out) == "true" {
+		if sparse {
 			skipped = slices.DeleteFunc(skipped, func(p string) bool {
 				_, err := os.Lstat(filepath.Join(r.dir, p))
 				return err != nil
@@ -229,10 +244,42 @@ func (r repo) align(like string) ([]entry, error) {
 			continue
 		}
 		if _, err := r.do(strings.Join(paths, "\x00")+"\x00", "update-index", "-z", flag, "--stdin"); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return files, nil
+	return files, links, nil
+}
+
+func (r repo) sparse() (bool, error) {
+	out, err := r.ask("config", "--type=bool", "--get", "core.sparseCheckout")
+	if code(err) == 1 {
+		err = nil // it is not set
+	}
+	return strings.TrimSpace(out) == "true", err
+}
+
+// hidden returns those of the files that are in the project all the same, although they
+// are not in the folder, because a sparse checkout leaves them out.
+func (r repo) hidden(paths []string) ([]string, error) {
+	paths = slices.DeleteFunc(slices.Clone(paths), func(p string) bool {
+		_, err := os.Lstat(filepath.Join(r.dir, p))
+		return err == nil
+	})
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	if sparse, err := r.sparse(); err != nil || !sparse {
+		return nil, err
+	}
+	files, err := r.tracked()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, f := range files {
+		out[f.path] = strings.ToUpper(f.flag) == "S"
+	}
+	return slices.DeleteFunc(paths, func(p string) bool { return !out[p] }), nil
 }
 
 // entry is a file in the index.
@@ -365,26 +412,24 @@ func (r repo) ignored(s *snapshot, files []entry) error {
 	return err
 }
 
+// Tools make these again by themselves. docs/settings.md has the same lists.
+var (
+	madeFolders = []string{"node_modules", "target", "dist", "build", "out", ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache",
+		".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".gradle", ".cache"}
+	madeEndings = []string{".pyc", ".o", ".class", ".tsbuildinfo"}
+	madeFiles   = []string{".DS_Store", ".eslintcache"}
+)
+
 // rebuildable reports whether a path is something tools make again by
 // themselves. The names are only looked at for what git ignores already. own
 // are the folders with files of the project. One of those is not only a tool's,
 // whatever its name is.
 func rebuildable(p string, own map[string]bool) bool {
 	for dir := range parents(p) {
-		if own[dir] {
-			continue
-		}
-		switch path.Base(dir) {
-		case "node_modules", "target", "dist", "build", "out", ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache",
-			".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".gradle", ".cache":
+		if !own[dir] && slices.Contains(madeFolders, path.Base(dir)) {
 			return true
 		}
 	}
 	name := p[strings.LastIndex(p, "/")+1:]
-	switch path.Ext(name) {
-	case ".pyc", ".o", ".class", ".tsbuildinfo":
-		return true
-	default:
-		return name == ".DS_Store" || name == ".eslintcache"
-	}
+	return slices.Contains(madeEndings, path.Ext(name)) || slices.Contains(madeFiles, name)
 }

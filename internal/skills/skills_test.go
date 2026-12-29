@@ -21,7 +21,7 @@ func home(t *testing.T) string {
 	t.Helper()
 	h := t.TempDir()
 	t.Setenv("HOME", h)
-	for _, v := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR"} {
+	for _, v := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "HERMES_HOME"} {
 		t.Setenv(v, "")
 	}
 	return h
@@ -908,7 +908,7 @@ func TestClaudeReadsTheSetItself(t *testing.T) {
 func TestStarters(t *testing.T) {
 	home(t)
 	all, err := Starters()
-	if err != nil || len(all) != 3 {
+	if err != nil || len(all) != 5 {
 		t.Fatal(len(all), err)
 	}
 	for _, s := range all {
@@ -1016,6 +1016,55 @@ func TestNewSkillsOfOthers(t *testing.T) {
 	said("old")
 	agree()
 	said()
+}
+
+// Codex also takes skills from folders further down. This is what 0.175 and 0.180
+// list when they are asked.
+func TestNewSkillsFurtherDown(t *testing.T) {
+	h := home(t)
+	pool := filepath.Join(h, ".agents/skills")
+	names := func() (all []string) {
+		for _, e := range others(t) {
+			if e.New {
+				all = append(all, e.Name)
+			}
+		}
+		return all
+	}
+	if names() != nil {
+		t.Fatal("something is there")
+	}
+	far := filepath.Join(h, "far")
+	for _, at := range []string{"talking/deep", "top", "top/inner", "a/b/c/d/e/f", "a/b/c/d/e/f/g", ".hidden/x", "a/.git/x"} {
+		put(t, filepath.Join(pool, at, "SKILL.md"), good)
+	}
+	put(t, filepath.Join(far, "x/SKILL.md"), good)
+	if err := errors.Join(os.Symlink(far, filepath.Join(pool, "link")), os.Symlink(pool, filepath.Join(far, "round"))); err != nil {
+		t.Fatal(err)
+	}
+	got := names()
+	for _, want := range []string{"talking/deep", "top", "top/inner", "a/b/c/d/e/f", "link/x"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("%s is not named", want)
+		}
+	}
+	for _, not := range []string{"a/b/c/d/e/f/g", ".hidden/x", "a/.git/x"} {
+		if slices.Contains(got, not) {
+			t.Errorf("%s is named", not)
+		}
+	}
+	if i := slices.IndexFunc(got, func(n string) bool { return strings.HasPrefix(n, "link/round/") }); i >= 0 {
+		t.Errorf("%s is one that is named already", got[i])
+	}
+	// One of ours is compared as a whole, also when a link leads to Claude Code's.
+	if err := errors.Join(os.MkdirAll(ClaudeDir(), 0o755), os.Symlink(ClaudeDir(), filepath.Join(pool, "claude"))); err != nil {
+		t.Fatal(err)
+	}
+	add(t, folder(t, map[string]string{"SKILL.md": good}))
+	put(t, filepath.Join(pool, "say-hello/more/SKILL.md"), good)
+	if got := names(); slices.Contains(got, "say-hello/more") || slices.Contains(got, "claude/say-hello") {
+		t.Errorf("a shared one counts as new: %q", got)
+	}
 }
 
 // What Claude Code had before the first time is the one to go back to.

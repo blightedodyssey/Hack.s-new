@@ -26,6 +26,10 @@ type Change struct {
 	Repos   []string
 	Ignored []string
 	Unread  []string
+	// Links are the submodules that the agent has taken out, added, or moved to another
+	// commit, with a letter as in Files. The project does not have them like that yet.
+	// Those in Repos are not among them.
+	Links []string
 
 	root   string   // the project
 	ends   []string // the copy's last commits at that moment
@@ -149,10 +153,12 @@ func (c Change) at(path string) delta {
 	return delta{}
 }
 
-// Version tells what a file is after the change from everything else it can be.
+// Version tells what a change does to a file from everything else it can do. What
+// was there before belongs to it: a person who has seen what changes has not seen
+// what was the same.
 func (c Change) Version(path string) string {
 	d := c.at(path)
-	return d.new + " " + d.newID
+	return d.old + " " + d.oldID + " " + d.new + " " + d.newID
 }
 
 // IsLink reports whether a file is a link after the change. Text is what it leads
@@ -188,6 +194,27 @@ func (c Change) Before(path string) ([]byte, error) {
 	}
 	out, err := r.ask("cat-file", "blob", d.oldID)
 	return append([]byte{}, out...), err
+}
+
+// Hidden returns the files that the change takes out of the project, and that are not in
+// its folder, because a sparse checkout leaves them out there. The project still has them,
+// and only git can take them out of it. A change with one of them does not get there.
+func (c Change) Hidden() ([]string, error) {
+	r, err := open(c.root)
+	if err != nil {
+		return nil, err
+	}
+	return r.hidden(out(c.deltas))
+}
+
+// out returns the files that go away.
+func out(ds []delta) (paths []string) {
+	for _, d := range ds {
+		if d.new == absent {
+			paths = append(paths, d.path)
+		}
+	}
+	return paths
 }
 
 // list fills in the files.
@@ -248,7 +275,36 @@ func (t Tree) compare(r repo, from string) (Change, error) {
 	if r.replaced() {
 		c.Repos = append(c.Repos, ".git")
 	}
+	if c.Links, err = t.links(s.links, c.Repos); err != nil {
+		return c, err
+	}
 	return c, c.list(r)
+}
+
+// links names those that the project does not have like this, without some folders.
+func (t Tree) links(ds []delta, without []string) ([]string, error) {
+	if len(ds) == 0 {
+		return nil, nil
+	}
+	r, err := open(t.Root)
+	if err != nil {
+		return nil, err
+	}
+	files, err := r.tracked()
+	if err != nil {
+		return nil, err
+	}
+	there := map[string]string{}
+	for _, f := range files {
+		if f.mode == ownRepo {
+			there[f.path] = f.line
+		}
+	}
+	ds = slices.DeleteFunc(ds, func(d delta) bool {
+		has := there[d.path]
+		return slices.Contains(without, d.path) || d.new != ownRepo && has == "" || d.new == ownRepo && strings.HasPrefix(has, d.new+" "+d.newID+" ")
+	})
+	return slices.Compact(slices.Sorted(slices.Values(named(ds)))), nil
 }
 
 // named says each file as in Change.Files.
@@ -319,9 +375,22 @@ func (t Tree) Missing(files []string) []string {
 	if !isDir(t.Path) {
 		return files
 	}
-	return slices.DeleteFunc(slices.Clone(files), func(f string) bool {
+	var gone []string // from both folders
+	left := slices.DeleteFunc(slices.Clone(files), func(f string) bool {
 		_, path, _ := strings.Cut(f, " ")
-		return equal(filepath.Join(t.Root, path), filepath.Join(t.Path, path))
+		same := equal(filepath.Join(t.Root, path), filepath.Join(t.Path, path))
+		if _, err := os.Lstat(filepath.Join(t.Root, path)); same && err != nil {
+			gone = append(gone, path)
+			return false
+		}
+		return same
+	})
+	if len(gone) == 0 {
+		return left
+	}
+	hidden, err := repo{dir: t.Root}.hidden(gone)
+	return slices.DeleteFunc(left, func(f string) bool {
+		return err == nil && slices.Contains(gone, f[2:]) && !slices.Contains(hidden, f[2:])
 	})
 }
 

@@ -60,7 +60,7 @@ func TestSharedServersReachTheAgents(t *testing.T) {
 
 func TestAChangedSkillIsSaid(t *testing.T) {
 	w := newWorld(t).project()
-	if out := w.commandIn("y\ny\ny\n", "skills", "starter"); strings.Count(out, "Done.") != 3 {
+	if out := w.commandIn("y\ny\ny\ny\ny\n", "skills", "starter"); strings.Count(out, "Done.") != 5 {
 		t.Fatal(out)
 	}
 	s := w.open(200, 50)

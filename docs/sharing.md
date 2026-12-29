@@ -1,6 +1,6 @@
 # Sharing skills and tools
 
-Claude Code, Codex and Antigravity can use the same skills and the same MCP servers. You add each once. OpenCode and Pi read the skills too, Hermes does not. None of these three gets the servers.
+Claude Code, Codex and Antigravity can use the same skills and the same MCP servers. You add each once. OpenCode, Pi and Hermes get the skills too, but not the servers.
 
 **Skill first, MCP server second.** A skill is a short text and usually a script. An MCP server is a program that offers an agent more tools. Where a command line tool can do the job, a skill with a script needs fewer calls and far less context. Use an MCP server for what no command line tool does, such as using a browser.
 
@@ -40,21 +40,31 @@ Four MCP servers take 289 MB of memory with one agent and 615 MB with three, bef
 
 ```
 borderline skills                list them
-borderline skills starter        add the three that come with Border-line
+borderline skills starter        add the five that come with Border-line
 borderline skills add FOLDER     share one
 borderline skills remove NAME    take one out again
 ```
 
-The starter skills run a project's tests and show only the failures, find out why a GitHub check failed, and teach an agent to write more such skills. You are asked about each.
+You are asked about each of the starter skills:
+
+- `run-tests-and-show-failures` runs a project's tests and shows only what failed.
+- `explain-failed-github-checks` finds out why a GitHub check failed.
+- `plan-with-questions-first` lets an agent plan a larger change, and ask, before it touches a file. In five tasks with Claude Code it asked first in all five, and without the skill in one.
+- `hand-work-to-another-agent` writes down unfinished work in `HANDOVER.md`, so that another agent can go on.
+- `write-a-shared-skill` teaches an agent to write more such skills.
+
+What holds for every shared skill:
 
 - A skill is a folder with a `SKILL.md`: a name and a description at the top, then the steps. Before it is shared, you see all of it. If it is long, all of it is in a file that Border-line names until you answer. What is not text can't be shown, so Border-line names it.
 - The name matters most. Codex sees only the names until it opens a skill, so `run-tests-and-show-failures` works and `test-helper` doesn't. Claude Code and Antigravity see the description too.
 - Anything that would let an agent skip a question is left out, such as `allowed-tools` and `hooks`. Refused is a skill that makes Claude Code run commands while it loads, or read files outside the project. Border-line knows the ways to write that which tests with the real tool found.
 - A script may do no more than any other command. Claude Code asks before it runs one. Codex runs it in its sandbox and asks when it needs more. If you say yes for the whole session to the script that runs tests, the agent can run anything it writes into a test.
-- They go to `~/.agents/skills`. Codex and Antigravity look there, and Claude Code gets a link. A skill with the same name that Border-line did not add stays as it is, with one exception: when Claude Code has one of its own, and you share that one or have shared the name already, the link takes its place. Border-line tells you before you say yes. That way all agents have the same one.
-- If a shared skill is changed later, also by an agent, or something else takes the place of Claude Code's link to it, Border-line says so when you open a window, and asks before any agent starts. It doesn't look again while the window is open.
-- If a new skill is in `~/.agents/skills` that Border-line did not add, it says so in the same place, until you say yes to starting the agents with it. It names none of those that were there when you opened the first window.
-- A skill you remove or replace is kept. It goes to `~/.local/share/borderline/removed-skills`. If Claude Code had one of its own before, Border-line says where that is when you remove the shared one.
+- They go to `~/.agents/skills`. Codex and Antigravity look there, and so do Pi and OpenCode. Claude Code and Hermes get a link. A skill with the same name that Border-line did not add stays as it is, with one exception: when Claude Code has one of its own, and you share that one or have shared the name already, the link takes its place. Border-line tells you before you say yes. That way all agents have the same one.
+- If a shared skill is changed later, also by an agent, or something else takes the place of a link to it, Border-line says so when you open a window, and asks before any agent starts. It doesn't look again while the window is open.
+- If a new skill is in `~/.agents/skills` that Border-line did not add, also in a folder further down, it says so in the same place, until you say yes to starting the agents with it. It names none of those that were there when you opened the first window.
+- Pi, OpenCode and Hermes get the shared skills in their tiles, and when you start them yourself. Hermes only does if it was on this computer when you shared the skill. If not, share it once more. When Hermes has one of its own with that name, that one stays, unless you share just that one or it took the place of the link. A folder of yours that Hermes has a link to among its skills stays where it is. If it has a link to `~/.agents/skills` or `~/.claude/skills` as a whole, it finds the shared ones there and gets no other link.
+- Hermes changes skills by itself when it learns something. Through the link, that changes the shared one for all agents, and Border-line asks about it at the next start, as about any other change.
+- A skill you remove or replace is kept. It goes to `~/.local/share/borderline/removed-skills`. If Claude Code had something else under this name before, Border-line says where that is when you remove the shared one.
 
 They are there for the agents outside of Border-line too.
 
@@ -78,7 +88,7 @@ borderline mcp add playwright -- npx -y @playwright/mcp@1.2.3 --headless
 
 Use the version you want. Without one, `npx` may fetch another each time.
 
-- A server is on in the project where you add it, and off elsewhere. `add`, `on` and `off` take `--everywhere`. A git project inside another folder counts as a project of its own. After a change, restart a tile with `Ctrl+]` `r`.
+- A server is on in the project where you add it, and off elsewhere. `add`, `on` and `off` take `--everywhere`. One that is on everywhere can't be off in a single project. A git project inside another folder counts as a project of its own. After a change, restart a tile with `Ctrl+]` `r`.
 - Claude Code and Codex ask before each use of a server's tools, also when the server says that a tool only reads. In auto, the provider's own reviewer decides.
 - A server can also offer documents to read. Claude Code asks before it reads one, also in auto. **Codex reads them without a question**, and has no setting to change that. Such a request can carry text from your project to the server.
 - **A server runs as you, outside of any sandbox, from the moment a tile starts.** Only add what you trust.

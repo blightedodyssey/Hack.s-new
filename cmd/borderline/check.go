@@ -343,7 +343,7 @@ func shared(f *finding, cfg config.Config) {
 	changed, gone := 0, 0
 	for _, e := range all {
 		switch {
-		case e.Changed, e.Swapped:
+		case e.Changed, e.Swapped, e.HermesSwapped:
 			changed++
 		case e.Gone:
 			gone++

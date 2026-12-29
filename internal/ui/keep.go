@@ -24,6 +24,7 @@ type changesMsg struct {
 	change  worktree.Change
 	sub     string   // see startsIn
 	missing []string // of its files, in the person's folder
+	hidden  []string // see worktree.Change.Hidden
 	cut     string   // see cutOffs
 	tools   setUp    // what needs a yes of its own
 	rest    []byte   // the patch of everything else
@@ -122,6 +123,13 @@ func (a *App) keep(p *pane) tea.Cmd {
 		var goes worktree.Change
 		if m.change, m.err = t.Changes(); m.err == nil {
 			m.missing = t.Missing(m.change.Files)
+			m.hidden, m.err = m.change.Hidden()
+		}
+		if m.err == nil && len(m.hidden) > 0 { // they stay new in the copy
+			m.missing = slices.DeleteFunc(m.missing, func(f string) bool { return slices.Contains(m.hidden, f[2:]) })
+			m.change, m.err = m.change.Without(m.hidden)
+		}
+		if m.err == nil {
 			goes, m.err = m.change.Into(t.Root)
 		}
 		if m.err == nil {
@@ -171,6 +179,12 @@ func (a *App) onChanges(m changesMsg) {
 	}
 	if n := m.change.Unread; len(n) > 0 {
 		stays = append(stays, names(n)+" can't be read, so that stays in the copy.")
+	}
+	if len(m.hidden) > 0 {
+		stays = append(stays, p.Name+" deleted "+names(m.hidden)+". Your folder leaves that out (sparse checkout), but the project still has it. Only git can delete it there: git rm --sparse")
+	}
+	if n := m.change.Links; len(n) > 0 {
+		stays = append(stays, p.Name+" "+submodules(n)+". Submodules stay as they are in your folder, also when .gitmodules changes. Do that part yourself with git.")
 	}
 	if len(m.missing) == 0 {
 		said := p.Name + " has nothing new for your folder."
@@ -233,6 +247,25 @@ func (a *App) onChanges(m changesMsg) {
 			})
 		},
 	})
+}
+
+// submodules says what an agent did to them.
+func submodules(links []string) string {
+	did := map[byte][]string{}
+	for _, l := range links {
+		did[l[0]] = append(did[l[0]], l[2:])
+	}
+	var all []string
+	if n := did['D']; len(n) > 0 {
+		all = append(all, "took out the submodule "+names(n))
+	}
+	if n := did['A']; len(n) > 0 {
+		all = append(all, "added the submodule "+names(n))
+	}
+	if n := append(did['M'], did['T']...); len(n) > 0 {
+		all = append(all, "changed the submodule "+names(n))
+	}
+	return and(all)
 }
 
 const orNothing = "If any part does not fit, nothing is written."

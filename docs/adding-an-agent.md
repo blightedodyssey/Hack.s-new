@@ -18,7 +18,7 @@ This is enough for any tool that runs in a terminal.
    - If the tool can say how it is doing with OSC 7501, its tile shows that. Should it need a variable to do so, put it in `Env`, which only its own screen gets.
    - Set `Login`, `Logout` and `Status` if the tool has such commands. `Status` must end with code 0 only when signed in.
    - `Servers` in `CLI` are the shared MCP servers. Turn them into options in `Args`, in a form that makes the tool ask before each use. If the tool takes none that way, set `Shared`, as Antigravity does. If it takes them, set `Has` too, so that a name is never used twice. A test asks for one of the two ways: `borderline mcp` has no words yet for an agent that can't use servers.
-   - Shared skills need nothing if the tool reads `~/.agents/skills`. If it doesn't, it needs a link to each skill, as Claude Code has: see `internal/skills/pool.go`, and `listSkills` in `cmd/borderline/share.go`.
+   - Shared skills need nothing if the tool reads `~/.agents/skills`. If it doesn't, it needs a link to each skill, as Claude Code and Hermes have: see `internal/skills/pool.go`, and `listSkills` in `cmd/borderline/share.go`.
 2. Add its look to `Warm` in `internal/theme/theme.go` under the same key. A test asks for the entry. What it leaves out comes from the window, so you can start with `{}` and add:
    - `Glyph`, `Greeting`, the six colors from `Bg` to `Accent`, and a `Mascot` (see `mascot.go`)
    - `Touches`: small bright colors for lists and marks

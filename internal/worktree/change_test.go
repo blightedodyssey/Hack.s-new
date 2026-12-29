@@ -650,6 +650,43 @@ func TestRepositoriesInTheCopy(t *testing.T) {
 	}
 }
 
+// What an agent does to a submodule itself does not get into the project. So it is named
+// for as long as the project has it otherwise.
+func TestSubmodulesThatChange(t *testing.T) {
+	t.Parallel()
+	lib := project(t)
+	root := project(t)
+	for _, name := range []string{"gone", "moved", "deleted", "other", "same"} {
+		run(t, root, "submodule", "add", "-q", lib, name)
+	}
+	commitAll(t, root)
+	tr := create(t, root, "claude")
+	if c := changes(t, tr); len(c.Links) > 0 {
+		t.Fatalf("a new copy: %v", c.Links)
+	}
+	run(t, tr.Path, "rm", "-q", "gone")
+	run(t, tr.Path, "mv", "moved", "to")
+	if err := os.Remove(filepath.Join(tr.Path, "deleted")); err != nil {
+		t.Fatal(err)
+	}
+	run(t, tr.Path, "update-index", "--cacheinfo", "160000,"+strings.Repeat("1", 40)+",other")
+	c := changes(t, tr)
+	if list(c.Links) != "A to|D deleted|D gone|D moved|M other" || list(c.Files) != "M .gitmodules" || len(c.Repos) > 0 {
+		t.Errorf("%v, files %v, repositories %v", c.Links, c.Files, c.Repos)
+	}
+	run(t, tr.Path, "commit", "-qam", "submodules")
+	tr = keep(t, tr)
+	if c := changes(t, tr); list(c.Links) != "A to|D deleted|D gone|D moved|M other" || !c.Empty() {
+		t.Errorf("after the keep: %v, files %v", c.Links, c.Files)
+	}
+	run(t, root, "checkout", "-q", "--", ".gitmodules")
+	run(t, root, "rm", "-q", "gone")
+	run(t, root, "mv", "moved", "to")
+	if c := changes(t, tr); list(c.Links) != "D deleted|M other" {
+		t.Errorf("the person did it too: %v", c.Links)
+	}
+}
+
 // The repository of a submodule stays in git's own folder for the copy when the
 // agent takes the submodule out again. What it committed there is nowhere else.
 func TestASubmoduleThatWasTakenOut(t *testing.T) {
