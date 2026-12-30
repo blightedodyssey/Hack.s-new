@@ -55,7 +55,8 @@ func top(p string) int {
 // and Runs says which of those that do can be run. Scripts that are only named
 // by another script outside of the tools' folders are not followed.
 func Scripts(name string, content []byte) []string {
-	return read(name, content).scripts(name)
+	all, _ := read(name, content).scripts(name)
+	return all
 }
 
 // AllGo stands for all Go files of a folder in what Scripts returns, because
@@ -80,18 +81,25 @@ func called(p string, names ...string) bool {
 	return slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(strings.TrimRight(path.Base(p), ". "), n) })
 }
 
-func (f *found) scripts(name string) []string {
+// scripts returns them by their shortest names. up are those that go up on the
+// way, as they stand there: after a link, that leads somewhere else.
+func (f *found) scripts(name string) (all, up []string) {
 	home := "" // where the tool runs that reads this file
 	if i := top(name); i > 0 {
 		home = path.Clean(name[:i])
 	}
-	var all []string
+	seen := map[string]bool{}
 	add := func(folder, word string) {
 		if word == "" || strings.HasPrefix(word, "-") || strings.HasPrefix(word, "/") || strings.HasPrefix(word, "~") {
 			return
 		}
-		if p := path.Join(folder, word); p != "." && p != ".." && !strings.HasPrefix(p, "../") && !slices.Contains(all, p) {
+		if p := path.Join(folder, word); p != "." && p != ".." && !strings.HasPrefix(p, "../") && !seen[p] {
+			seen[p] = true
 			all = append(all, p)
+		}
+		if p := asWritten(folder, word); strings.Contains(p, "/../") && !seen[p] {
+			seen[p] = true
+			up = append(up, p)
 		}
 	}
 	for _, v := range f.files {
@@ -114,9 +122,15 @@ func (f *found) scripts(name string) []string {
 		}
 		folders := append([]string{""}, from...)
 		for _, at := range from {
-			folders = append(folders, path.Join(at, dir))
-			for _, m := range moves.FindAllStringSubmatch(text, -1) {
-				folders = append(folders, path.Join(at, dir, strings.Trim(m[1], `"'`)), path.Join(at, strings.Trim(m[1], `"'`)))
+			on := asWritten(at, dir) // from one to the next
+			folders = append(folders, on)
+			for i, m := range moves.FindAllStringSubmatch(text, -1) {
+				to := strings.Trim(m[1], `"'`)
+				folders = append(folders, asWritten(at, dir, to), asWritten(at, to))
+				if i < 50 { // these names get longer and longer
+					on = asWritten(on, to)
+					folders = append(folders, on)
+				}
 			}
 		}
 		slices.Sort(folders)
@@ -141,16 +155,26 @@ func (f *found) scripts(name string) []string {
 					}
 				}
 				for _, name := range inFolder {
-					add(folder, path.Join(word, name))
+					add(folder, word+"/"+name)
 				}
 				if slices.Contains(list, "go") {
-					add(folder, path.Join(word, AllGo))
+					add(folder, word+"/"+AllGo)
 				}
 			}
 		}
 	}
 	slices.Sort(all)
-	return all
+	return all, up
+}
+
+// asWritten is path.Join without making ".." shorter.
+func asWritten(parts ...string) string {
+	all := strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), "/")
+	names := slices.DeleteFunc(strings.Split(all, "/"), func(p string) bool { return p == "" || p == "." })
+	if strings.HasPrefix(all, "/") {
+		return "/" + strings.Join(names, "/")
+	}
+	return strings.Join(names, "/")
 }
 
 // whole are the files that are named by their full path.

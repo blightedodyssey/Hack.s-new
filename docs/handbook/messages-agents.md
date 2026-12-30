@@ -728,3 +728,72 @@ The helper left build mode and stopped. Check the tool's settings.
 **`Commands can change files outside this folder.`**
 
 Read the whole command before deciding. Say no if unsure.
+
+## Antigravity helper
+
+**`Antigravity cannot enforce read-only work, even in plan mode.`**\
+**`Antigravity needs a trusted project`**\
+**`Antigravity writes without asking. It needs its own copy of the project.`**
+
+Use a separate copy of a project you trust. Choose another reviewer if
+you need a guarantee that it cannot edit files.
+
+**`Antigravity can run what is in … by itself. Review and approve that file first.`**
+
+Read that file in the copy before launch: it can start programs, or is
+one that gets started. Leave the helper off if you do not want that.
+
+**`… in the copy is not a plain folder, so Antigravity is not started`**\
+**`… in the copy is not a plain file, so Antigravity is not started`**
+
+`.agents`, `.agent`, `_agents`, `_agent` and `.gemini` must be real
+folders there, not links or files, and hold only files and folders.
+
+**`… in the copy is a link, so Antigravity is not started`**
+
+There may be no link anywhere in those folders: it can lead somewhere
+else inside the lock. No other file that sets up a tool may be a link
+either, or lie behind one. Put the file or folder itself there.
+
+**`Antigravity is not started because of .gemini/config.json in the copy: …`**\
+**`it names a folder of its own for each person`**\
+**`it is too big`**
+
+With `personal_customization_dir` this file names one more folder with
+hooks and servers, which Border-line does not look into. Take that line out
+in the copy. If the file can't be read as JSON, correct it.
+
+**`Antigravity is not started, because the files that set up a tool can't all be looked at: …`**
+
+Fix what the last part says, so that Border-line can see what would run.
+
+**`Antigravity is signed out inside its lock, so it is not started: there is no sign-in file …, and the keyring of your desktop is out of its reach on purpose.`**\
+**`Antigravity did not answer. It may be waiting for a sign-in.`**\
+**`Inside its lock it can't reach the keyring of your desktop, and only has the sign-in file ~/.gemini/….`**
+
+The helper can't use a sign-in that your desktop's keyring holds.
+[What does not work inside](../architecture.md#antigravity-as-a-helper)
+says which file it looks for.
+
+**`Allow this Antigravity action?`**
+
+Check the command or the server, tool and arguments. A yes covers this
+one request. Deny it if the details are incomplete.
+
+**`Antigravity is not started, because it can't be locked into its copy: …`**\
+**`this needs Linux 6.12 or newer with Landlock`**\
+**`there is no lock for this kind of processor`**\
+**`HOME does not name a home folder`**\
+**`the .git file of the copy is not a plain file`**\
+**`… is not a plain folder`**\
+**`… is not a plain file`**\
+**`… is a link that can lead to what an earlier turn has left`**
+
+The helper only runs inside its lock, so nothing was started. The last
+part says what is missing or wrong. Bubblewrap has to be at
+`/usr/bin/bwrap`. A sign-in or settings file of Antigravity must be a real
+file, and the folders around it real folders, not links. A link in the copy
+may not lead to `~/.gemini/antigravity-cli`, to a folder above it, or through
+`/proc` or `/dev/fd`: remove it. If a folder can't be opened, make it readable
+or remove it. [What the lock does](../architecture.md#antigravity-as-a-helper)
+says what it needs.

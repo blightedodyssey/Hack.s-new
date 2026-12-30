@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -98,7 +99,8 @@ func lookIn(dir string, list bool) ([]File, error) {
 		}
 		l.plugins()
 	}
-	for _, s := range l.named {
+	slices.Sort(l.named)
+	for _, s := range slices.Compact(l.named) {
 		l.script(s)
 	}
 	slices.SortFunc(l.files, func(a, b File) int { return strings.Compare(a.Name, b.Name) })
@@ -547,10 +549,16 @@ func (l *looker) file(name, at string, exec bool) {
 		l.leads(name, p)
 	}
 	f.change(l.short)
-	for _, s := range f.scripts(below) {
+	names, written := f.scripts(below)
+	for _, s := range names {
 		l.named = append(l.named, path.Join(up, s), s)
 	}
+	for _, s := range written {
+		l.through(l.dir + "/" + up + s)
+		l.through(l.dir + "/" + s)
+	}
 	for _, s := range f.whole() {
+		l.through(s)
 		// What lies elsewhere, such as an installed program, is not the project's.
 		for _, top := range l.tops {
 			in, err := filepath.Rel(top, s)
@@ -562,6 +570,28 @@ func (l *looker) file(name, at string, exec bool) {
 			}
 			break
 		}
+	}
+}
+
+// through takes in a file of the project that lies elsewhere than its name says.
+// The system takes ".." from where a link before it leads.
+func (l *looker) through(at string) {
+	if !strings.Contains(at, "/../") {
+		return
+	}
+	at, all := strings.CutSuffix(at, "/"+AllGo) // that is no file
+	real := place(at)
+	if real == "" || real == place(filepath.Clean(at)) {
+		return
+	}
+	if all {
+		real = filepath.Join(real, AllGo)
+	}
+	if !in(l.tops[1], real) {
+		return // what lies elsewhere is not the project's
+	}
+	if rel, err := filepath.Rel(l.real, real); err == nil {
+		l.named = append(l.named, filepath.ToSlash(rel))
 	}
 }
 
@@ -708,6 +738,10 @@ func counts(name string, content []byte, exec bool, f *found) bool {
 // antigravity are the folders that it takes for its own. Elsewhere the files of a
 // plugin only count with a list of plugins.
 var antigravity = map[string]bool{".agents": true, ".agent": true, "_agents": true, "_agent": true, ".gemini": true}
+
+// AntigravityFolders are the folders of a project that Antigravity takes for its
+// own.
+func AntigravityFolders() []string { return slices.Sorted(maps.Keys(antigravity)) }
 
 // editors reports whether a file is the editor's own list of servers. The person
 // starts these there.

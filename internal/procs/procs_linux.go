@@ -14,6 +14,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // This file holds what only Linux has. There is none for other systems on
@@ -33,6 +35,34 @@ var starter = sync.OnceValue(func() chan func() {
 	return jobs
 })
 
+// Confined is a Start for tools that may do less than Border-line. limit takes
+// rights from a thread, and what starts there has no more. Each tool gets a
+// thread of its own, so no two of them share what confines them.
+func Confined(limit func() error) func(*Tool) error {
+	return func(t *Tool) error {
+		started := make(chan error)
+		go func() {
+			// Never unlocked, so the thread ends with this, and takes its rights with it.
+			runtime.LockOSThread()
+			err := limit()
+			if err == nil {
+				t.prepare(&syscall.SysProcAttr{Setsid: true})
+				err = t.cmd.Start()
+			}
+			started <- err
+			if err != nil {
+				return
+			}
+			// Linux would end the tool with this thread, see starter. So it stays
+			// until the tool has ended. It is left to Wait to take note of that.
+			var info unix.Siginfo
+			for unix.Waitid(unix.P_PID, t.cmd.Process.Pid, &info, unix.WEXITED|unix.WNOWAIT, nil) == unix.EINTR {
+			}
+		}()
+		return <-started
+	}
+}
+
 // Start starts the tool in a session of its own, without a terminal. Otherwise
 // sudo or ssh could ask for a password in the middle of the window, where
 // nobody could answer. If Border-line is gone without having ended the tool,
@@ -46,11 +76,15 @@ func (t *Tool) Start() error { return t.start(&syscall.SysProcAttr{Setsid: true}
 func (t *Tool) StartHere() error { return t.start(&syscall.SysProcAttr{}) }
 
 func (t *Tool) start(how *syscall.SysProcAttr) error {
-	how.Pdeathsig = syscall.SIGTERM // SIGHUP would be ignored after nohup
-	t.cmd.SysProcAttr = how
+	t.prepare(how)
 	err := make(chan error)
 	starter() <- func() { err <- t.cmd.Start() }
 	return <-err
+}
+
+func (t *Tool) prepare(how *syscall.SysProcAttr) {
+	how.Pdeathsig = syscall.SIGTERM // SIGHUP would be ignored after nohup
+	t.cmd.SysProcAttr = how
 }
 
 func (t *Tool) helpers() iter.Seq[*os.Process] {

@@ -2,8 +2,10 @@ package toolfiles
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -795,6 +797,56 @@ func keys(m map[string]File) func(func(string) bool) {
 			if !yield(k) {
 				return
 			}
+		}
+	}
+}
+
+// The system takes ".." from where a link leads, and not from its name. What a
+// command really runs then has another name than the one that stands there.
+func TestUpFromALink(t *testing.T) {
+	hook := func(command string) string {
+		b, _ := json.Marshal(command)
+		return `{"hooks":{"Stop":[{"command":` + string(b) + `}]}}`
+	}
+	for name, c := range map[string]struct{ file, text, runs string }{
+		"after cd":        {".agents/hooks.json", hook("cd web && bash ../scripts/run.sh"), "scripts/run.sh"},
+		"after pushd":     {".agents/hooks.json", hook("pushd 'web' && bash ../scripts/run.sh"), "scripts/run.sh"},
+		"in the name":     {".agents/hooks.json", hook("bash ./web/../scripts/run.sh"), "scripts/run.sh"},
+		"in the folder":   {".agents/hooks.json", hook("cd web/../scripts && bash run.sh"), "scripts/run.sh"},
+		"a full path":     {".agents/hooks.json", hook("bash DIR/web/../scripts/run.sh"), "scripts/run.sh"},
+		"a server's":      {".agents/mcp_config.json", `{"mcpServers":{"a":{"command":"bash","args":["../scripts/run.sh"],"cwd":"web"}}}`, "scripts/run.sh"},
+		"a folder":        {".agents/hooks.json", hook("cd web && node ../scripts"), "scripts/index.js"},
+		"a Go program":    {".agents/hooks.json", hook("cd web && go run ../scripts"), "scripts/main.go"},
+		"far up":          {".agents/hooks.json", hook("cd web && bash ../../scripts/run.sh"), ""},
+		"one by one":      {".agents/hooks.json", hook("cd web && cd .. && bash scripts/run.sh"), "scripts/run.sh"},
+		"another tool's":  {".claude/settings.json", hook("cd web && bash ../scripts/run.sh"), "scripts/run.sh"},
+		"one more folder": {".agents/hooks.json", hook("cd web && cd sub && bash in.sh"), "web/sub/in.sh"},
+	} {
+		dir := t.TempDir()
+		put(t, filepath.Join(dir, c.file), strings.ReplaceAll(c.text, "DIR", dir))
+		for _, at := range []string{"", "x/y/"} {
+			put(t, filepath.Join(dir, at+"scripts/run.sh"), "echo "+at)
+			put(t, filepath.Join(dir, at+"scripts/index.js"), "// "+at)
+			put(t, filepath.Join(dir, at+"scripts/main.go"), "// "+at)
+			put(t, filepath.Join(dir, at+"web/sub/in.sh"), "echo in "+at)
+		}
+		put(t, filepath.Join(dir, "x/scripts/run.sh"), "echo x")
+		if _, there := look(t, dir)[c.runs]; c.runs != "" && !there {
+			t.Errorf("%s: %s is missing", name, c.runs)
+		}
+		if err := errors.Join(os.RemoveAll(filepath.Join(dir, "web")), os.Symlink("x/y/web", filepath.Join(dir, "web"))); err != nil {
+			t.Fatal(err)
+		}
+		want := "x/y/" + c.runs
+		switch c.runs {
+		case "":
+			want = "x/scripts/run.sh"
+		case "web/sub/in.sh":
+			want = c.runs // by the name that stands there, with what is in it now
+		}
+		all := look(t, dir)
+		if _, there := all[want]; !there {
+			t.Errorf("%s: with a link, %s is missing in %q", name, want, slices.Collect(maps.Keys(all)))
 		}
 	}
 }

@@ -19,6 +19,9 @@ import (
 // Reuse the test binary as an ACP peer. Each exchange checks the wire,
 // including the absence of extra requests between expected messages.
 func TestMain(m *testing.M) {
+	if what := os.Getenv("ACP_STARTER"); what != "" {
+		starter(what)
+	}
 	if len(os.Args) == 2 && os.Args[1] == "acp" {
 		peer(os.Getenv("ACP_TEST"))
 		return
@@ -54,6 +57,28 @@ func peer(scenario string) {
 		return []object{{"category": "model", "id": "choose", "type": "select", "currentValue": model, "options": []object{{"name": "Small", "value": "small"}, {"name": "Large", "value": "large"}}}}
 	}
 	init := read("initialize")
+	if scenario == "agy" {
+		agyPeer(init, read, send)
+		return
+	}
+	if scenario == "agylock" {
+		lockPeer(init, send)
+		return
+	}
+	if scenario == "agyprobe" || scenario == "agysilent" {
+		wait := func() {
+			for in.Scan() {
+			}
+		}
+		if scenario == "agyprobe" {
+			probePeer(wait)
+			return
+		}
+		result(init["id"], object{"protocolVersion": 1})
+		read("session/new")
+		wait()
+		return
+	}
 	params := init["params"].(object)
 	var policy struct {
 		Permission map[string]string

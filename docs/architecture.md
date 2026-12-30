@@ -10,7 +10,7 @@ internal/agents             the list of agents: names, commands, rules, adapters
 internal/pick               suggests an available agent, model and effort from placeholder scores
 internal/provider/claude    Claude Code: JSON lines on stdin and stdout
 internal/provider/codex     Codex: `codex app-server`, JSON-RPC
-internal/provider/acp       OpenCode: Agent Client Protocol v1 over standard input and output (not registered)
+internal/provider/acp       OpenCode and Antigravity: Agent Client Protocol v1 over standard input and output (not registered)
 internal/provider/antigravity  one settings file of Antigravity, and nothing else
 internal/omarchy            usage records, menu entry, shortcut, notifications
 internal/feed               what the tiles do, for the panel in the desktop's bar
@@ -71,7 +71,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - `procs.Mark` gives a tool an id in its environment. What the tool starts inherits it, also in the background, with `nohup` or in a session of its own.
 - When a tile closes or its tool ends, everything with that id ends too. So a server that an agent started does not outlive its tile, if it can be found.
 - A browser is the exception. When none was running, a sign-in makes the tool start one, and from then on it is the person's. So is what they open from it, such as a document. `procs` knows that by the variables that GLib, Chromium and most desktops give to a program they open. A browser that a program drives, such as a headless one, ends like the rest. A sign-in that Border-line starts itself gets no id at all.
-- When Border-line is killed, Linux tells each tool to end (`Pdeathsig`). That goes by the thread that started the tool, so one thread starts all of them and never ends. What the tools had started hears nothing. It carries the id of the session too, and `procs.EndSession` ends it when that session is opened again, or with `borderline clean`. A tool that only answers a question, as for `borderline status`, has no session, so what that one had started stays.
+- When Border-line is killed, Linux tells each tool to end (`Pdeathsig`). That goes by the thread that started the tool, so one thread starts all of them and never ends. A tool that may do less than Border-line has a thread of its own, which stays until the tool has ended. What the tools had started hears nothing. It carries the id of the session too, and `procs.EndSession` ends it when that session is opened again, or with `borderline clean`. A tool that only answers a question, as for `borderline status`, has no session, so what that one had started stays.
 - What only Linux has is in `procs_linux.go`. Three small things are elsewhere: when a file was last changed (`internal/worktree/loss.go`), dropping keys that were typed too early (`cmd/borderline/house.go`), and a look at `/proc` in `internal/omarchy/notify.go`. There is no version for other systems, so Border-line does not build there. A port that skipped this part would leave behind what the agents started, and tell nobody.
 - Nothing is ended by its number alone, because the number of an ended program can go to a new one.
 - A program that was started with an empty environment has no id. Codex starts its MCP servers like that. They end when Codex closes their input. One that ignores this is only left running if Codex itself was killed.
@@ -82,6 +82,46 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - A stop has to end the commands too, and the tools' own stop does not. Claude Code lists what is in its background and ends each one when asked. Codex has no such request outside its experimental ones, so Border-line starts it again with the same conversation. It does that only when a command of the stopped turn is left, or any command when the conversation had no turn to stop. Codex does not tell of one that it was just starting, so Border-line also looks for programs that began during the turn.
 - A helper that Codex began in auto keeps that, whatever the next prompt says. Changing to ask starts Codex again in that case.
 - A turn that Codex begins by itself goes by the rules of the last prompt. A prompt that meets such a turn becomes part of it, and its rules only count for the turns after that. If the turn may work in auto although you chose `ask`, Border-line stops it and sends the prompt again. If the turn has left a command or a helper, Codex has to be started again first, and then you are asked to send it yourself. Codex tells of the prompt's own turn only after it has answered the prompt, and that is how Border-line knows one from the other.
+
+## Antigravity as a helper
+
+The window does not start this adapter yet. Antigravity can write before asking, so it only starts in its own Border-line copy and inside a lock: `/usr/bin/bwrap` with Landlock and a system call filter, on Linux 6.12 or newer. If any part of the lock can't be made, Antigravity does not start. It has only been tried with a stand-in, never with the real `agy`.
+
+Inside the lock there is:
+
+| What | How |
+|---|---|
+| `/usr`, the links or folders `/bin`, `/sbin`, `/lib`, `/lib64`, and the few files of `/etc` for names, users and certificates | read-only |
+| The program that is started | read-only |
+| If a shared MCP server runs on this computer: the program of each such server, and an empty folder where `servers` in Border-line's data folder is, to run in. What the real one holds is not there | read-only |
+| Its sign-in file, `settings.json` and `installation_id` in `~/.gemini/antigravity-cli`, `~/.gemini/config` and `~/.gemini/GEMINI.md`. Without a `settings.json` of yours there is an empty one | read-only |
+| Its copy of the project | writable, except the `.git` file |
+| What it remembers of this copy, in place of `~/.gemini/antigravity-cli`, kept in `antigravity-helper` in Border-line's data folder | writable |
+| Home and `/tmp` | empty, and gone when it ends |
+
+It gets only `HOME`, `PATH`, `USER`, `LOGNAME`, `SHELL`, `TZ`, the variables for the terminal, the language (`LANG`, `LANGUAGE` and the `LC_` names of locales), a proxy and certificates, the two that keep its sign-in in a file and it from updating itself, and the marks `BORDERLINE_TILE` and `BORDERLINE_SESSION`, by which Border-line finds it and ends it. It sees no other programs, gets no capabilities and can't make a user namespace of its own. It can't reach the sockets of your session, with or without a file, such as D-Bus, `ssh-agent` or the compositor, and it can't use the kernel's keyrings. Each helper is confined on its own, so it can't reach the sockets of another one.
+
+Before it starts, you have to have said yes to every file in the copy that sets up a tool, as they are now. Those are the files that `toolfiles.Look` finds for all tools: among them `mcp_config.json`, `hooks.json` and `plugins.json` in `.agents`, `.agent`, `_agents` and `_agent`, and the plugins and scripts that these name. A command only shows so much: what it reaches by a variable, by a name that it puts together, or by another script outside of the tools' folders is not found, and runs inside the lock without a yes. It does not start if one of them is a link, or if there is a link anywhere in `.agents`, `.agent`, `_agents`, `_agent` or `.gemini`, or one of these is a link itself. Nor does it start if a link anywhere else in the copy can lead to `~/.gemini/antigravity-cli`, to a folder above it or through `/proc`: a hook could name that link, and what an earlier turn left there would run without a yes. For the same reason it does not start if a folder in the copy can't be listed. The same goes for a `personal_customization_dir` in `.gemini/config.json`, because nobody has looked into that folder.
+
+**What it can still do:**
+
+- **Use the network, all of it.** The internet, your local network and VPN, and every service that listens on this computer, such as a local model server or a gateway that holds other keys. A service that runs commands or hands out keys without asking lets it out of the lock.
+- **Send away what it can see.** That is its own sign-in, its settings with any keys in them, the whole copy and a proxy's password. The servers of the project and of its settings run inside the lock and can do the same.
+- **Write anything in its copy.** Scripts, hooks, tool settings or a git repository of its own run without the lock if you or another tool runs them. Read the changes before you run anything there.
+- **Leave something for its next start in the same copy.** That is what it remembers. It can hold skills, which nobody asks you about.
+- **Use as much processor time, memory and disk as it likes.**
+- **Read a little about this computer:** the open sockets and connections in `/proc/net`, the names of keys in the kernel's keyrings in `/proc/keys`, not what they hold, and from the copy's `.git` file where your project is.
+
+**What does not work inside:**
+
+- `git`, because the project's git folder is not there.
+- Programs installed in your home, such as those from `mise` or `npm`.
+- A shared MCP server that needs more than its program, such as a script with its libraries in your home, or a file from the folder of the servers, or one that writes into that folder.
+- A sign-in that Antigravity keeps in the keyring of your desktop. It is told to use a file instead (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE`), and only sees `antigravity-oauth-token` in `~/.gemini/antigravity-cli`. Without that file it is not started. Newer versions may name it `antigravity-oauth-token-unified`, which the lock does not show yet.
+- Saving its settings, or a new sign-in over the old file.
+- Settings files that are links, which keep it from starting. Links inside `~/.gemini/config` that lead elsewhere find nothing.
+
+An approved edit can't write through a link to your project either.
 
 ## OpenCode as a helper
 

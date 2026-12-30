@@ -237,6 +237,7 @@ With `XDG_CONFIG_HOME` or `XDG_DATA_HOME` set, Border-line's own files are there
 | `~/.local/share/borderline/to-read` | A long skill, while Border-line asks you about it |
 | `~/.local/share/borderline/servers` | Where the shared MCP servers run. What is in it, they put there |
 | `~/.local/share/borderline/antigravity-servers.json` | What Border-line put into Antigravity's settings |
+| `~/.local/share/borderline/antigravity-helper` | What the Antigravity helper remembers, one folder for each copy, and an empty `settings.json` for those who have none. `borderline clean` leaves it. The window does not start this helper yet |
 | `~/.local/share/borderline/sessions` | Saved sessions, readable only by you. They hold the last 400 entries of each tile. To forget one, run `borderline clean` for its copies, and then delete its file. `borderline sessions` shows its name. If Border-line can't read a file, `borderline clean` leaves its copies alone until you delete the file. The official tools keep their own records of the same conversations |
 | `~/.local/share/borderline/worktrees` | The agents' copies of your projects |
 | `~/.local/share/borderline/sessions/ID.lock` | How Border-line notices that a window has the session open. The file stays when the window closes, so finding it says nothing. Don't delete it while Border-line runs. `borderline sessions` shows what is open |
