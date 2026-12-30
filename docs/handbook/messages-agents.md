@@ -748,6 +748,11 @@ one that gets started. Leave the helper off if you do not want that.
 `.agents`, `.agent`, `_agents`, `_agent` and `.gemini` must be real
 folders there, not links or files.
 
+**`… in the copy is a link, so Antigravity is not started`**
+
+There may be no link anywhere in those folders: it can lead somewhere
+else inside the lock. Put the file or folder itself there.
+
 **`Antigravity is not started, because the files that set up a tool can't all be looked at: …`**
 
 Fix what the last part says, so that Border-line can see what would run.

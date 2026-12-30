@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"os"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -55,13 +55,8 @@ func Antigravity(o provider.Options, tree worktree.Tree, data string, agreed []t
 // run by itself and that the person has not said yes to. Which files those can
 // be is for toolfiles to say, as for every other tool.
 func approved(dir string, agreed []toolfiles.File) error {
-	// A link can lead to what is only there inside the lock.
-	for _, name := range toolfiles.AntigravityFolders() {
-		if info, err := os.Lstat(filepath.Join(dir, name)); err == nil && !info.IsDir() {
-			return fmt.Errorf("%s in the copy is not a plain folder, so Antigravity is not started", name)
-		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("Antigravity is not started, because the files that set up a tool can't all be looked at: %w", err)
-		}
+	if err := noLinks(dir); err != nil {
+		return err
 	}
 	files, err := toolfiles.Look(dir)
 	if err != nil {
@@ -76,6 +71,33 @@ func approved(dir string, agreed []toolfiles.File) error {
 		yes := slices.ContainsFunc(agreed, func(a toolfiles.File) bool { return a.Name == f.Name && a.Hash == f.Hash })
 		if err != nil || real != at || !yes {
 			return fmt.Errorf("Antigravity can run what is in %s by itself. Review and approve that file first.", f.Name)
+		}
+	}
+	return nil
+}
+
+// noLinks makes sure that there is no link in any folder of the copy that
+// Antigravity takes for its own. A link can lead to what is only there inside
+// the lock, where nobody could look at it before saying yes.
+func noLinks(dir string) error {
+	for _, name := range toolfiles.AntigravityFolders() {
+		top := filepath.Join(dir, name)
+		err := filepath.WalkDir(top, func(at string, e fs.DirEntry, err error) error {
+			switch {
+			case at == top && errors.Is(err, fs.ErrNotExist):
+				return nil
+			case err != nil:
+				return fmt.Errorf("Antigravity is not started, because the files that set up a tool can't all be looked at: %w", err)
+			case at == top && !e.IsDir():
+				return fmt.Errorf("%s in the copy is not a plain folder, so Antigravity is not started", name)
+			case e.Type()&fs.ModeSymlink != 0:
+				rel, _ := filepath.Rel(dir, at)
+				return fmt.Errorf("%s in the copy is a link, so Antigravity is not started", filepath.ToSlash(rel))
+			}
+			return nil
+		})
+		if err != nil {
+			return err
 		}
 	}
 	return nil

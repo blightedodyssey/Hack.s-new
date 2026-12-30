@@ -267,12 +267,25 @@ func TestAntigravityProjectFiles(t *testing.T) {
 	link(filepath.Join(h.home, ".gemini", "antigravity-cli"), "_agents", "_agents")
 	put(t, filepath.Join(tree.Path, "harmless.json"), server)
 	link("../harmless.json", ".agents/mcp_config.json", ".agents/mcp_config.json")
+
+	// Its own folder holds other things inside the lock than it does here: what an
+	// earlier turn left there.
+	own := filepath.Join(h.home, ".gemini", "antigravity-cli")
+	link(filepath.Join(own, "payload.json"), ".agents/mcp_config.json", ".agents/mcp_config.json")
+	for _, dir := range toolfiles.AntigravityFolders() {
+		link(own, dir+"/sub", dir+"/sub")
+		link(filepath.Join(own, "later"), dir+"/a/b/c", dir+"/a/b/c")
+	}
 }
 
 func TestAntigravitySharedServers(t *testing.T) {
 	h := newHelper(t)
 	t.Setenv("XDG_DATA_HOME", filepath.Dir(h.data))
-	put(t, filepath.Join(mcp.Folder(), "greeting"), "hello from the folder")
+	// What other agents' servers keep there is none of its business.
+	greeting := filepath.Join(mcp.Folder(), "greeting")
+	put(t, greeting, "hello from the folder")
+	inside := filepath.Join(mcp.Folder(), "inside")
+	put(t, inside, "#!/bin/sh\necho from the folder\n")
 	full := filepath.Join(h.home, "bin", "full")
 	put(t, full, "#!/bin/sh\necho by path\n")
 	put(t, filepath.Join(h.home, "tools", "named"), "#!/bin/sh\necho by name\n")
@@ -282,9 +295,10 @@ func TestAntigravitySharedServers(t *testing.T) {
 	put(t, session, "a session")
 	h.o.Env = append(h.o.Env, "PATH="+filepath.Join(h.home, "tools")+":/usr/bin")
 	h.o.Servers = []mcp.Server{
-		{Name: "system", Command: "/usr/bin/cat", Args: []string{"greeting"}},
+		{Name: "system", Command: "/usr/bin/pwd"},
 		{Name: "full", Command: full},
 		{Name: "named", Command: "named"},
+		{Name: "inside", Command: inside},
 	}
 	var p probe
 	for _, s := range h.o.Servers {
@@ -296,11 +310,28 @@ func TestAntigravitySharedServers(t *testing.T) {
 		sh("echo x > "+filepath.Join(mcp.Folder(), "new")),
 		sh("echo x >> "+full),
 		sh("cat "+session),
-		sh("cat "+other))
+		sh("cat "+other),
+		sh("cat "+greeting))
 	said := h.ask(h.copy("agy"), p)
-	want := []string{"hello from the folder true", "by path true", "by name true", " false", " false", " false", " false"}
+	want := []string{mcp.Folder() + " true", "by path true", "by name true", " false", " false", " false", " false", " false", " false"}
 	if fmt.Sprintf("%q", said) != fmt.Sprintf("%q", want) {
 		t.Errorf("said %q, want %q", said, want)
+	}
+
+	// Nor does a link in its place show some other folder.
+	outside := t.TempDir()
+	put(t, filepath.Join(outside, "greeting"), "a secret from outside")
+	if err := os.RemoveAll(mcp.Folder()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, mcp.Folder()); err != nil {
+		t.Fatal(err)
+	}
+	h.o.Servers = h.o.Servers[:1]
+	said = h.ask(h.copy("linked"), probe{Run: [][]string{p.Run[0], sh("cat " + greeting), sh("cat " + filepath.Join(outside, "greeting"))}})
+	want = []string{mcp.Folder() + " true", " false", " false"}
+	if fmt.Sprintf("%q", said) != fmt.Sprintf("%q", want) {
+		t.Errorf("with a link, said %q, want %q", said, want)
 	}
 }
 

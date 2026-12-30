@@ -55,8 +55,9 @@ var settings = []string{
 }
 
 // lock starts "<command> acp" in Bubblewrap. It sees the system folders, its
-// sign-in and settings, the shared MCP servers, and its copy, which alone it
-// shares with the person. Home and /tmp are empty. The network stays.
+// sign-in and settings, the programs of the shared MCP servers, and its copy,
+// which alone it shares with the person. Home and /tmp are empty. The network
+// stays.
 func lock(o provider.Options, data string) (*provider.Pipe, error) {
 	env := o.Env
 	if env == nil {
@@ -123,11 +124,7 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 	}
 	own := filepath.Join(home, ".gemini", "antigravity-cli")
 	args = append(args, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", home)
-	servers, err := serverBinds(o)
-	if err != nil {
-		return nil, err
-	}
-	args = append(args, servers...)
+	args = append(args, serverBinds(o)...)
 	args = append(args, "--ro-bind", command, command, "--bind", state, own)
 	// A link on the way to the settings would show some other folder.
 	for _, at := range []string{filepath.Join(home, ".gemini"), own} {
@@ -186,33 +183,32 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 // system are the folders that the lock shows anyway.
 var system = []string{"/usr", "/bin", "/sbin", "/lib", "/lib64"}
 
-// serverBinds shows the shared MCP servers that run on this computer what they
-// need, read-only: the folder that they run in, and the program of each. The
-// program is looked for as /usr/bin/env will do it, see mcp.Server.Within.
-func serverBinds(o provider.Options) (args []string, err error) {
+// serverBinds gives the shared MCP servers that run on this computer what they
+// need, read-only: a folder to run in, and the program of each. The folder is an
+// empty one. The one outside holds what other agents' servers keep there, and can
+// be a link. The program is looked for as /usr/bin/env will do it, see
+// mcp.Server.Within.
+func serverBinds(o provider.Options) (args []string) {
+	folder := mcp.Folder()
 	for _, s := range o.Servers {
 		if s.Command == "" {
 			continue // it has an address
 		}
 		if args == nil {
-			folder := mcp.Folder()
-			if err := os.MkdirAll(folder, 0o700); err != nil {
-				return nil, err
-			}
-			args = []string{"--ro-bind", folder, folder}
+			args = []string{"--tmpfs", folder, "--remount-ro", folder}
 		}
 		program := s.Command
 		if !filepath.IsAbs(program) {
 			program = find(program, cmp.Or(s.Env["PATH"], value(o.Env, "PATH")))
 		}
 		info, err := os.Stat(program)
-		if err != nil || !info.Mode().IsRegular() || info.Mode()&0o111 == 0 || within(program, o.Dir) ||
+		if err != nil || !info.Mode().IsRegular() || info.Mode()&0o111 == 0 || within(program, o.Dir) || within(program, folder) ||
 			slices.ContainsFunc(system, func(dir string) bool { return within(program, dir) }) {
 			continue // it is there, or the tool says that it is not
 		}
 		args = append(args, "--ro-bind", program, program)
 	}
-	return args, nil
+	return args
 }
 
 // find is the first program of this name in the folders of path, or "".

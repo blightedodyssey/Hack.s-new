@@ -93,7 +93,7 @@ Inside the lock there is:
 |---|---|
 | `/usr`, the links or folders `/bin`, `/sbin`, `/lib`, `/lib64`, and the few files of `/etc` for names, users and certificates | read-only |
 | The program that is started | read-only |
-| If a shared MCP server runs on this computer: the folder that the servers run in, `servers` in Border-line's data folder, and the program of each such server | read-only |
+| If a shared MCP server runs on this computer: the program of each such server, and an empty folder where `servers` in Border-line's data folder is, to run in. What the real one holds is not there | read-only |
 | Its sign-in file, `settings.json` and `installation_id` in `~/.gemini/antigravity-cli`, `~/.gemini/config` and `~/.gemini/GEMINI.md` | read-only |
 | Its copy of the project | writable, except the `.git` file |
 | What it remembers of this copy, in place of `~/.gemini/antigravity-cli`, kept in `antigravity-helper` in Border-line's data folder | writable |
@@ -101,12 +101,12 @@ Inside the lock there is:
 
 It gets only `HOME`, `PATH`, `USER`, `LOGNAME`, `SHELL`, `TZ`, the variables for the terminal, the language (`LANG`, `LANGUAGE` and the `LC_` names of locales), a proxy and certificates, the two that keep its sign-in in a file and it from updating itself, and the marks `BORDERLINE_TILE` and `BORDERLINE_SESSION`, by which Border-line finds it and ends it. It sees no other programs, gets no capabilities and can't make a user namespace of its own. It can't reach the sockets of your session, with or without a file, such as D-Bus, `ssh-agent` or the compositor, and it can't use the kernel's keyrings. Each helper is confined on its own, so it can't reach the sockets of another one.
 
-Before it starts, you have to have said yes to every file in the copy that sets up a tool, as they are now. Those are the files that `toolfiles.Look` finds for all tools: among them `mcp_config.json`, `hooks.json` and `plugins.json` in `.agents`, `.agent`, `_agents` and `_agent`, and the plugins and scripts that these name. It does not start if one of them or such a folder is a link.
+Before it starts, you have to have said yes to every file in the copy that sets up a tool, as they are now. Those are the files that `toolfiles.Look` finds for all tools: among them `mcp_config.json`, `hooks.json` and `plugins.json` in `.agents`, `.agent`, `_agents` and `_agent`, and the plugins and scripts that these name. It does not start if one of them is a link, or if there is a link anywhere in `.agents`, `.agent`, `_agents`, `_agent` or `.gemini`, or one of these is a link itself.
 
 **What it can still do:**
 
 - **Use the network, all of it.** The internet, your local network and VPN, and every service that listens on this computer, such as a local model server or a gateway that holds other keys. A service that runs commands or hands out keys without asking lets it out of the lock.
-- **Send away what it can see.** That is its own sign-in, its settings with any keys in them, the whole copy, a proxy's password and what the shared servers have left in their folder. The servers of the project and of its settings run inside the lock and can do the same.
+- **Send away what it can see.** That is its own sign-in, its settings with any keys in them, the whole copy and a proxy's password. The servers of the project and of its settings run inside the lock and can do the same.
 - **Write anything in its copy.** Scripts, hooks, tool settings or a git repository of its own run without the lock if you or another tool runs them. Read the changes before you run anything there.
 - **Use as much processor time, memory and disk as it likes.**
 - **Read a little about this computer:** the open sockets and connections in `/proc/net`, the names of keys in the kernel's keyrings in `/proc/keys`, not what they hold, and from the copy's `.git` file where your project is.
@@ -115,7 +115,7 @@ Before it starts, you have to have said yes to every file in the copy that sets 
 
 - `git`, because the project's git folder is not there.
 - Programs installed in your home, such as those from `mise` or `npm`.
-- A shared MCP server that needs more than its program and the folder of the servers, such as a script with its libraries in your home, or one that writes into that folder.
+- A shared MCP server that needs more than its program, such as a script with its libraries in your home, or a file from the folder of the servers, or one that writes into that folder.
 - A sign-in that Antigravity keeps in the keyring of your desktop. It is told to use a file instead (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE`), and only sees `antigravity-oauth-token` in `~/.gemini/antigravity-cli`. Without that file it is not started. Newer versions may name it `antigravity-oauth-token-unified`, which the lock does not show yet.
 - Saving its settings, or a new sign-in over the old file.
 - Settings files that are links, which keep it from starting. Links inside `~/.gemini/config` that lead elsewhere find nothing.
