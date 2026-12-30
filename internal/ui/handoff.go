@@ -427,7 +427,9 @@ func (a *App) onGift(m giftMsg) tea.Cmd {
 			switch m.to.state {
 			case signedOut:
 				s = "Copied. Press Enter in " + m.to.Name + "'s tile to sign in, then paste."
-			case ended, held, missing:
+			case missing:
+				s = "Copied. " + m.to.Name + " is not installed."
+			case ended, held:
 				s = "Copied. Press Enter in " + m.to.Name + "'s tile to start it, then paste."
 			default:
 				s = waitToPaste(m.to.Name)

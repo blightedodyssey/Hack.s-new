@@ -345,9 +345,16 @@ func (a *App) paste(m tea.PasteMsg) tea.Cmd {
 		switch {
 		case p.state == asleep || p.state == starting || p.state == waiting:
 			a.flash("Starting " + p.Name + ". Paste again when it shows its prompt.")
-			return a.use(p)
+			cmd := a.use(p)
+			if p.state == missing { // nobody had looked for it yet
+				a.flash("Not pasted: " + p.Name + " is not installed.")
+			}
+			return cmd
+		case p.state == missing:
+			a.flash("Not pasted: " + p.Name + " is not installed.")
+			return nil
 		case !p.canPaste():
-			if p.tile != nil && p.state != ended && !p.tile.Exited() {
+			if p.runsCLI() {
 				a.flash("Wait for " + p.Name + " to show a prompt before pasting.")
 			} else {
 				a.flash("The tool is not running. Paste again when ready.")

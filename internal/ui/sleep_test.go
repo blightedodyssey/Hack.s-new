@@ -423,6 +423,70 @@ func TestPasteNeverSendsWithoutMarks(t *testing.T) {
 	})
 }
 
+// A tool takes seconds to draw. It runs all the same.
+func TestSendToAllCountsAToolThatHasDrawnNothing(t *testing.T) {
+	b := quietWindow(t, 2)
+	p := b.panes[1]
+	p.cli, p.state = true, asleep
+	b.env = nil
+	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), p.command), []byte("#!/bin/sh\nexec /usr/bin/sleep 30\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b.relayout()
+	b.use(p)
+	if p.tile == nil {
+		t.Fatal("the tool did not start")
+	}
+	defer p.tile.Close(0)
+	if s := b.reachHint(); !strings.Contains(s, "Copied to paste into Codex") {
+		t.Errorf("before sending it says %q", s)
+	}
+	b.run(b.submitAll("run the tests"))
+	if want := "Copied. Wait for Codex to show a prompt before pasting."; b.flashText != want || b.copied != "run the tests" {
+		t.Errorf("said %q and copied %q", b.flashText, b.copied)
+	}
+}
+
+// Only a start tells that a sleeping tile's tool is not there.
+func TestAToolThatIsNotInstalledIsCalledThat(t *testing.T) {
+	asleepWithout := func(t *testing.T) (*bench, *pane) {
+		b := quietWindow(t, 2)
+		p := b.panes[1]
+		p.cli, p.state = true, asleep
+		if err := os.Remove(filepath.Join(os.Getenv("PATH"), p.command)); err != nil {
+			t.Fatal(err)
+		}
+		b.relayout()
+		return b, p
+	}
+	t.Run("paste", func(t *testing.T) {
+		b, _ := asleepWithout(t)
+		b.keys("ctrl+]", "2")
+		for range 2 { // asleep, and when it is known
+			b.do(tea.PasteMsg{Content: "ls"})
+			if want := "Not pasted: Codex is not installed."; b.flashText != want {
+				t.Errorf("said %q, want %q", b.flashText, want)
+			}
+		}
+	})
+	t.Run("send to all", func(t *testing.T) {
+		b, _ := asleepWithout(t)
+		b.panes[0].cli = true
+		b.panes[0].state = missing
+		b.run(b.submitAll("run the tests"))
+		if want := "Claude Code and Codex did not get this, because they are not running."; b.flashText != want || b.copied != "" {
+			t.Errorf("said %q and copied %q", b.flashText, b.copied)
+		}
+	})
+	t.Run("hand over", func(t *testing.T) {
+		b, p := asleepWithout(t)
+		b.run(b.onGift(giftMsg{to: p, text: "work", gift: gift{from: b.panes[0], name: "Claude Code", label: "Claude Code's work"}}))
+		if want := "Copied. Codex is not installed."; b.flashText != want {
+			t.Errorf("said %q, want %q", b.flashText, want)
+		}
+	})
+}
+
 func TestHeaderShowsDirectAgentWhileAsleep(t *testing.T) {
 	b := quietWindow(t, 2)
 	b.panes[0].tree, b.panes[0].state = nil, asleep
