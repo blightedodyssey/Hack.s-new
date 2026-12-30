@@ -402,8 +402,11 @@ var sequences = map[string]string{
 		a give b
 		a keep
 		me line x 1
-		a keep / me new n m4
-		a undo / me del o
+		me line x 9 m3
+		me cut x 4
+		a cut x 4
+		a keep
+		a undo
 		a keep
 		a undo`,
 	"a version that is not text, and that it never had": `
@@ -796,7 +799,7 @@ func TestChangesOfMind(t *testing.T) {
 			me line x 1
 			a undo
 			a keep
-			a undo`, "a -x 1, a +x a2"},
+			a undo`, "a -x 1, a +x a2, b -x 1, b +x a2"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1270,8 +1273,9 @@ func (p *player) keep(i int, between string) (wrong string) {
 		if wrong, _ := p.move(between); wrong != "" {
 			return wrong
 		}
-	} else if len(missing) == 0 {
-		return "" // the window has no such choice then
+	}
+	if len(missing) == 0 {
+		return "" // the window had no such choice
 	}
 	before := textsOf(p.root)
 	k, err := tr.Keep(c, all)
