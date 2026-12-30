@@ -836,6 +836,42 @@ says which file it looks for.
 Check the command or the server, tool and arguments. A yes covers this
 one request. Deny it if the details are incomplete.
 
+**`Write the file …`**\
+**`Add to the end of the file …`**\
+**`Change the file …, in … places`**\
+**`Read the file …, lines … to …`**\
+**`…, from line …`**\
+**`…, up to line …`**\
+**`…, from byte …`**\
+**`Use the tool … of the MCP server …, with:`**\
+**`…, with nothing to go on`**
+
+- *Means:* What Antigravity asks to do, in plain words: write, add to, change or read a file, or use a tool of an MCP server with the arguments under it. For a file, the green and red lines show what would change in it as it is now. A command is shown by itself.
+- *Do:* Read it as you would any other question. Reading a file outside the copy can show Antigravity what is private there.
+
+**`This is added at its end.`**\
+**`Antigravity was told not to replace it, so the write should fail.`**\
+**`There is no file with this name yet.`**\
+**`Not all of the text to change is in the file now, so each change is shown by itself.`**\
+**`Some changes are made everywhere the text is found.`**\
+**`Antigravity keeps this file as its own note: …`**
+
+- *Means:* More about a file that Antigravity asks to write or change. When the text it wants to change is not in the file, each change is shown alone, and the file may not end up as you expect.
+- *Do:* Look at the file itself if the lines alone don't say enough.
+
+**`Antigravity says what it is for: …`**\
+**`Antigravity's notification timeout for it: … seconds.`**\
+**`Without Antigravity's own sandbox`**\
+**`It asks to run without Antigravity's own sandbox, as it does for the network, a sign-in or a port. Border-line's lock around Antigravity stays.`**
+
+- *Means:* More about a command that Antigravity asks to run. The first is Antigravity's own words. Without its own sandbox, the command can reach more, but still only what Border-line's lock lets Antigravity reach.
+- *Do:* Say no if you don't know why the command needs that.
+
+**`What it sent: …`**
+
+- *Means:* Antigravity asked something that Border-line can't read as one of the actions above, so each field is shown as it came. It can only be refused.
+- *Do:* Say no. If Antigravity needs it, tell it in a message to do it another way, or do it yourself.
+
 **`Antigravity is not started, because it can't be locked into its copy: …`**\
 **`this needs Linux 6.12 or newer with Landlock`**\
 **`there is no lock for this kind of processor`**\
