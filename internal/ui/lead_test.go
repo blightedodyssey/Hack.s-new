@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -536,5 +537,70 @@ func TestAllTheWorkIsLookedAtOnce(t *testing.T) {
 	l.deal()
 	if len(lead.asks) != 0 {
 		t.Error("it asks again")
+	}
+}
+
+// The yes to the plan covers a helper changing files in its own copy. Commands,
+// files that decide what runs and files elsewhere still ask.
+func TestTheYesCoversFilesInTheHelpersCopy(t *testing.T) {
+	l := gitLeader(t)
+	l.says("write it")
+	l.asks("docs")
+	l.shows("A yes also lets them change files in their own copies without asking.", "Commands still ask.")
+	l.answers("y")
+	p := l.tileOf("t1")
+	l.event(1, provider.Ready{})
+	root := p.tree.Path
+	l.put(root, "there", "x\n")
+	l.put(root, ".claude-hooks-note", "x\n")
+	for name, link := range map[string]string{"out": l.dir, "settings": filepath.Join(root, ".mcp.json")} {
+		if err := os.Symlink(link, filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	helper := p.sess.(*puppet)
+	for i, files := range [][]string{
+		{"new"}, {filepath.Join(root, "sub", "new")}, {"there"},
+	} {
+		id := "ok" + strconv.Itoa(i)
+		l.event(1, provider.Approval{ID: id, Question: "Write this file?", Files: files})
+		if len(p.asks) != 0 || !strings.Contains(helper.told(), "approve "+id+" "+strconv.Itoa(int(provider.Allow))) {
+			t.Errorf("%v was asked about:\n%s", files, helper.told())
+		}
+	}
+	for i, files := range [][]string{
+		nil, // a command
+		{filepath.Join(l.dir, "there")},
+		{"../there"},
+		{"/etc/hosts"},
+		{"out/there"},
+		{"settings"},
+		{".git"},
+		{"sub/.GIT/config"},
+		{".mcp.json"},
+		{".claude/settings.json"},
+		{"there", ".codex/config.toml"},
+		{""},
+		{"."},
+	} {
+		id := "no" + strconv.Itoa(i)
+		l.event(1, provider.Approval{ID: id, Question: "May it?", Files: files})
+		if len(p.asks) != 1 || strings.Contains(helper.told(), "approve "+id+" ") {
+			t.Errorf("%q went through", files)
+		}
+		p.asks = nil
+	}
+	// After a stop nothing is allowed by itself, and the lead's own requests are
+	// never covered.
+	l.setFocus(true, 1)
+	l.keys("esc")
+	l.event(1, provider.Approval{ID: "late", Question: "Write this file?", Files: []string{"new"}})
+	if strings.Contains(helper.told(), "approve late 0") || strings.Contains(helper.told(), "approve late "+strconv.Itoa(int(provider.Allow))) {
+		t.Error("it went through after a stop")
+	}
+	lead := l.tileOf(crew.Lead)
+	l.event(0, provider.Approval{ID: "mine", Question: "Write this file?", Files: []string{"new"}})
+	if len(lead.asks) != 1 {
+		t.Error("the lead was not asked about")
 	}
 }

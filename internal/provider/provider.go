@@ -121,6 +121,9 @@ type (
 		// OnlyNo is set when the tool said too little to know what a yes would
 		// do. Then only no is offered.
 		OnlyNo bool
+		// Files are set when a yes changes these files and does nothing else:
+		// each as the tool names it, in full or from the folder it works in.
+		Files []string
 	}
 	// Question asks the person to choose or to type an answer. One without
 	// items gets an empty answer at once.

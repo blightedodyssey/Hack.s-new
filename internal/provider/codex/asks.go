@@ -313,6 +313,10 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 			a.Subject, a.OnlyNo = "(Codex did not say which files)", true
 		}
 		a.Warning = about.warning
+		// What this asks for that is not known here could be more than files.
+		if !a.OnlyNo && v.Root == "" && len(untold(raw, told)) == 0 {
+			a.Files = about.paths
+		}
 		if v.Root != "" {
 			_, _, warning := provider.CheckPath(s.o.Dir, v.Root)
 			a.Warning = cmp.Or(a.Warning, warning)

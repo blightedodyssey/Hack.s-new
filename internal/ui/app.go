@@ -609,6 +609,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.onBased(m)
 	case gatheredMsg:
 		return a.onGathered(m)
+	case coveredMsg:
+		return a.onCovered(m)
 	case placedMsg:
 		m.p.moving = false
 		return a.update(m.then)

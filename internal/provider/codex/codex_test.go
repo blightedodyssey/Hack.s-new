@@ -186,7 +186,7 @@ func TestFileChange(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(r.dir, "notes.txt"), []byte("one\n"), 0o644)
 	_ = r.Send("edit", "")
 	a := faketest.Next[provider.Approval](t, r)
-	if a.Subject != "notes.txt" || !strings.Contains(a.Diff, "+A line from Codex") {
+	if a.Subject != "notes.txt" || !strings.Contains(a.Diff, "+A line from Codex") || !slices.Equal(a.Files, []string{"notes.txt"}) {
 		t.Fatalf("%+v", a)
 	}
 	_ = r.Approve(a.ID, provider.Allow)

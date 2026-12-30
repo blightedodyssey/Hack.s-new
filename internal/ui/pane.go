@@ -96,8 +96,9 @@ type pane struct {
 	had      string
 	choosing time.Time // when that was, until the tool has answered
 	models   []provider.Model
-	effort   string // for a helper, see provider.Options
-	based    bool   // its copy has what its task builds on
+	effort   string          // for a helper, see provider.Options
+	based    bool            // its copy has what its task builds on
+	checking map[string]bool // requests of which it is being looked whether the yes to the plan covers them
 	log      []*entry
 	logStart int // where the running session's entries begin
 	long     bool
@@ -668,6 +669,9 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 	case provider.Call:
 		return a.called(p, e)
 	case provider.Approval:
+		if a.mayCover(p, &e) {
+			return a.lookAtFiles(p, e)
+		}
 		return a.asked(p, &ask{id: e.ID, approval: &e})
 	case provider.Question:
 		return a.asked(p, &ask{id: e.ID, question: &e})
@@ -675,6 +679,7 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 		p.briefed = 0
 		p.startOver()
 	case provider.Closed:
+		delete(p.checking, e.ID)
 		n := len(p.asks)
 		p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool { return k.id == e.ID })
 		if len(p.asks) != n && p.stopAt.IsZero() { // else "Stopped." says it

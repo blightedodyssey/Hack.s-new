@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -215,7 +216,7 @@ func TestRealPolicies(t *testing.T) {
 		asked, done := r.does(t, provider.Allow, say{Tool: "create", In: "mcp__demo", Args: map[string]any{"title": "x"}})
 		want := provider.Approval{ID: "0", Question: "Use this tool?", Subject: "demo: create\n{\n  \"title\": \"x\"\n}",
 			Reason: "Creates a ticket\ntool_annotations: {\"destructiveHint\":true}\ntool_title: \"Create it\"", Session: "this tool, with any values"}
-		if len(asked) != 1 || asked[0] != want || len(done) != 1 || done[0].Output != "made" {
+		if len(asked) != 1 || !reflect.DeepEqual(asked[0], want) || len(done) != 1 || done[0].Output != "made" {
 			t.Errorf("%+v %+v", asked, done)
 		}
 	})

@@ -726,6 +726,16 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 - *Means:* Agents have given each other many turns since you last did something.
 - *Do:* `y` to let them go on, `n` to have them finish what they are at.
 
+**`A yes also lets them change files in their own copies without asking. Commands still ask.`**\
+**`Your yes to the plan covers this: …`**
+
+- *Means:* On the box before threads start, and later in a helper's tile when it changes a file that your yes covers. What a helper changed you see again, all together, before it goes into your folder.
+- *Do:* Know that a command that you allow while a helper works can run what it has just written, before you have seen it.
+
+**`It did not get the yes: …`**
+
+- *Means:* Border-line tried to pass your yes on to a helper's tool, and could not. The reason follows.
+
 **`This was cut off when the window closed. Let it go on?`**\
 **`What you asked the agent that leads for.`**\
 **`Thread …, …: …`**

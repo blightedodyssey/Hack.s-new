@@ -491,7 +491,11 @@ func (a *App) cardFor(q crew.Ask) provider.Approval {
 	if len(q.Tasks) > 1 {
 		title = "Start these " + strconv.Itoa(len(q.Tasks)) + " threads?"
 	}
-	return provider.Approval{Question: title, Subject: strings.Join(about, "\n\n"), Session: "further threads without a question, in this window"}
+	out := provider.Approval{Question: title, Subject: strings.Join(about, "\n\n"), Session: "further threads without a question, in this window"}
+	if a.cfg.Worktrees {
+		out.Reason = covers
+	}
+	return out
 }
 
 // decideCrew gives the crew the answer to one of its questions.

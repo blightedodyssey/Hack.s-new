@@ -189,26 +189,27 @@ func TestResumeAnOrchestratorsSession(t *testing.T) {
 }
 
 // The lead gives out a task, the person says yes once, a helper does it in a
-// tile of its own, its report comes back to the lead, and after one look its
-// file is in the person's folder.
+// tile of its own and changes a file without a further question, its report
+// comes back to the lead, and after one look the change is in the person's
+// folder.
 func TestALeadAndItsHelper(t *testing.T) {
 	w := orchestrated(t)
 	s := w.lead()
-	s.say(`call start_threads {"threads":[{"title":"greet","task":"write made.txt"}]}`)
+	s.say(`call start_threads {"threads":[{"title":"greet","task":"edit"}]}`)
 	s.wait("Start this thread?")
 	s.wait("t1  greet")
 	s.answer("y")
 	s.wait("Thread t1, greet, is done.")
 	s.wait("Report from thread t1")
 	s.wait("All threads are through.")
-	if _, err := os.Stat(filepath.Join(w.app, "made.txt")); err == nil {
-		t.Fatal("it is in the folder without a look")
+	if got := w.read(filepath.Join(w.app, "notes.txt")); got != "one\ntwo\n" {
+		t.Fatalf("it is in the folder without a look: %q", got)
 	}
 	s.answer("y")
-	s.wait("changes into ~/code/my-app?", "A made.txt", "Put 1 file there")
+	s.wait("changes into ~/code/my-app?", "M notes.txt", "Put 1 file there")
 	s.answer("2")
 	s.wait("Put 1 file into ~/code/my-app, not committed.")
-	if got := w.read(filepath.Join(w.app, "made.txt")); got != "made by Codex\n" {
-		t.Errorf("made.txt is %q", got)
+	if got := w.read(filepath.Join(w.app, "notes.txt")); got != "one\ntwo\nA line from Codex\n" {
+		t.Errorf("notes.txt is %q", got)
 	}
 }

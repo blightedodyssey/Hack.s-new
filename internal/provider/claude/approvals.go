@@ -153,6 +153,7 @@ func (s *Session) request(id string, raw json.RawMessage) {
 	}
 	a := approval(s.o.Dir, s.skills, r)
 	a.ID = id
+	a.Files = changed(r)
 	rules, covers := forSession(s.o.Dir, r)
 	if len(rules) > 0 {
 		a.Session = covers
@@ -263,4 +264,17 @@ func folderRule(dir, file string) (rule, bool) {
 		return rule{}, false
 	}
 	return rule{Tool: "Edit", Content: "/" + real + "/**"}, true
+}
+
+// changed are the files that a yes to this request changes, when that is all it
+// does. What Claude Code asks about for its own safety is left to the person.
+func changed(r permission) []string {
+	name := file(r)
+	if name == "" || r.ReasonType == "safetyCheck" {
+		return nil
+	}
+	if r.Blocked != "" && r.Blocked != name {
+		return []string{name, r.Blocked}
+	}
+	return []string{name}
 }

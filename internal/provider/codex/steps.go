@@ -62,7 +62,10 @@ type item struct {
 
 // step is a step that is running: the turn it began in, and what an approval
 // needs to know about it.
-type step struct{ turn, command, files, diff, warning, server, tool string }
+type step struct {
+	turn, command, files, diff, warning, server, tool string
+	paths                                             []string // of an edit, as Codex names them
+}
 
 // turnError says why a turn failed or why Codex tries again.
 type turnError struct {
@@ -308,6 +311,12 @@ func (s *Session) remember(it item, turn string) {
 	switch {
 	case it.Type == "fileChange" && len(it.Changes) > 0:
 		st.files, st.diff, st.warning = changes(s.o.Dir, it.Changes, true)
+		for _, c := range it.Changes {
+			st.paths = append(st.paths, c.Path)
+			if c.Kind.Move != "" {
+				st.paths = append(st.paths, c.Kind.Move)
+			}
+		}
 	case it.Type != "commandExecution" && it.Type != "mcpToolCall":
 		return
 	}

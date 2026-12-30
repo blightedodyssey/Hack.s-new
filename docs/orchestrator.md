@@ -8,7 +8,7 @@
 
 1. You tell the agent that leads what you want.
 2. It splits the work and asks to start the threads. A box shows each with what it would be told. Nothing starts before your yes.
-3. A helper appears in a tile of its own, in its own copy of the project, and does its task. It asks you before it changes files or runs commands, as always. One helper works at a time, unless you choose more with `Ctrl+]` `g`. New windows keep your choice. The settings file has it as `helpers`.
+3. A helper appears in a tile of its own, in its own copy of the project, and does its task. Your yes to the plan lets it change files in that copy without asking again. It still asks before it runs a command, changes a file that decides what runs (such as anything in `.claude`, `.codex` or `.mcp.json`, or a script that one of those names) or touches anything outside its copy. What it changed you see at the end, before it reaches your folder. So a command that you allow in between can run what the helper has just written. Without copies (`worktrees = false`) every change asks. One helper works at a time, unless you choose more with `Ctrl+]` `g`. New windows keep your choice. The settings file has it as `helpers`.
 4. A thread can build on an earlier one. It waits until that one is done and then starts with its changes, but not with files that set up a tool.
 5. Its report goes to the agent that leads, the tile is put aside, and one line says how it ended.
 6. When all threads are through, what they changed is put together in the copy of the agent that leads. A box asks if you want to look. There you see all of it, and with your yes it goes into your folder once, as with [any other work](handbook/3-your-folder.md). `Ctrl+]` `x` takes it out again.
