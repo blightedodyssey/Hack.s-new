@@ -634,6 +634,7 @@ Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read w
 **`the order of …`**\
 **`where … comes from`**\
 **`the end of …`**\
+**`how much … thinks`**\
 **`… has begun without a yes`**\
 **`who waits for …`**\
 **`the number of a message`**\
@@ -717,6 +718,13 @@ Wait for the current step to finish before sending a prompt or choosing a model.
 **`OpenCode did not confirm the requested model`**
 
 Check the current model before sending work. Choose an offered one if available.
+
+**`… offers no choice of how much it thinks, so it doesn't get the level … and thinks as much as it does by itself.`**\
+**`… offers no level of thinking at or below …, so it keeps its own.`**\
+**`… did not take the level of thinking …: …`**
+
+- *Means:* A helper was to think at its task's level, but the tool didn't take it. It works on, as much as it thinks by itself.
+- *Do:* Nothing is needed. If the work needs more thought, say so in what you tell it.
 
 **`OpenCode stopped before answering`**\
 **`OpenCode stopped: …`**\
@@ -835,6 +843,77 @@ says which file it looks for.
 
 Check the command or the server, tool and arguments. A yes covers this
 one request. Deny it if the details are incomplete.
+
+**`Write the file …`**\
+**`Add to the end of the file …`**\
+**`Change the file …, in … places`**\
+**`Read the file …, lines … to …`**\
+**`…, from line …`**\
+**`…, up to line …`**\
+**`…, from byte …`**\
+**`Use the tool … of the MCP server …, with:`**\
+**`…, with nothing to go on`**
+
+- *Means:* What Antigravity asks to do, in plain words: write, add to, change or read a file, or use a tool of an MCP server with the arguments under it. For a file, the green and red lines show what would change in it as it is now. A command is shown by itself.
+- *Do:* Read it as you would any other question. Reading a file outside the copy can show Antigravity what is private there.
+
+**`This is added at its end.`**\
+**`Antigravity was told not to replace it, so the write should fail.`**\
+**`There is no file with this name yet.`**\
+**`Not all of the text to change is in the file now, so each change is shown by itself.`**\
+**`Some changes are made everywhere the text is found.`**\
+**`Antigravity keeps this file as its own note: …`**
+
+- *Means:* More about a file that Antigravity asks to write or change. When the text it wants to change is not in the file, each change is shown alone, and the file may not end up as you expect.
+- *Do:* Look at the file itself if the lines alone don't say enough.
+
+**`Antigravity's own words: …`**
+
+- *Means:* What Antigravity says the action is for. Border-line shows it as Antigravity wrote it and goes by the action itself, not by these words.
+- *Do:* Check that the words fit the action above them.
+
+**`It runs in …`**\
+**`Antigravity waits … milliseconds for it to finish, then lets it go on in the background.`**\
+**`Keeps running in the background`**\
+**`It keeps running in the background after your yes, until Antigravity ends.`**\
+**`If it still runs … seconds after that, Antigravity is told so.`**\
+**`Without Antigravity's own sandbox`**\
+**`It asks to run without Antigravity's own sandbox, so it can reach what that sandbox keeps from it, such as the network, a sign-in or a port. Border-line's lock still holds: it reaches only the files that Antigravity can reach, and ends with Antigravity.`**
+
+- *Means:* More about a command that Antigravity asks to run: the folder in the copy where it runs, how long Antigravity waits for it, and whether it keeps running, such as a server. Without its own sandbox, the command can use the network and more of what Antigravity itself can use. Border-line's lock still holds for it, as for everything Antigravity starts, and a command that keeps running ends when Antigravity does.
+- *Do:* Say no if you don't know why the command needs the network, or if it should not keep running.
+
+**`Some text to change is in the file more than once. Depending on how agy reads it, every place changes, as shown, or the change fails.`**
+
+- *Means:* agy 1.6.6 has more than one version of its tool to change a file. The box shows the change in every place, which is the most it can do.
+- *Do:* Look at each red and green line.
+
+**`What it sent: …`**\
+**`Only no, because …`**\
+**`the field … is not one that agy 1.6.6 has for this tool`**\
+**`the field … is not text`**\
+**`… true or false`**\
+**`… a whole number`**\
+**`… a list of fields`**\
+**`… a list of changes`**\
+**`… a note with only a summary`**\
+**`the field … is missing`**\
+**`the field … is empty`**\
+**`the field Cwd names a folder outside this agent's copy: …`**\
+**`has a change that can't be read: …`**\
+**`Target or Replacement is missing`**\
+**`a field is in it twice`**\
+**`it is not a list of fields`**\
+**`it asks both to replace the file and to add to its end`**\
+**`it has only half of a change, Target or Replacement`**\
+**`it says AllowMultiple without a change`**\
+**`it names no change`**\
+**`Border-line can't tell what the tool … does`**\
+**`agy 1.6.6 asks for … as …, not as …`**\
+**`no kind`**
+
+- *Means:* Antigravity asked something that Border-line can't take as one of the actions above, so each field is shown as it came, and the last line says which field or part stopped it. It can only be refused. A field that agy 1.6.6 does not have, or one that would change where a command runs, is never guessed at.
+- *Do:* Say no. If Antigravity needs it, tell it in a message to do it another way, or do it yourself. If the real agy sent it, the field named is what Border-line has to learn: report it.
 
 **`Antigravity is not started, because it can't be locked into its copy: …`**\
 **`this needs Linux 6.12 or newer with Landlock`**\

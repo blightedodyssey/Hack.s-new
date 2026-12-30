@@ -769,7 +769,7 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 **`Thread …, …: …`**
 
 - *Means:* The window was closed for good, or the computer restarted, while this was at work. Nothing goes on by itself. There is one box for each.
-- *Do:* `y` has it go on where it was. The agent that leads gets the report of a thread that goes on. If it has a box of its own here, it waits for the `y` to that one. `n` leaves a thread stopped, and the agent that leads is told.
+- *Do:* `y` has it go on where it was. The agent that leads gets the report of a thread that goes on. If it has a box of its own here, it waits for the `y` to that one. After an `n` to letting the agents go on, it waits until you write to it. `n` leaves a thread stopped, and the agent that leads is told.
 
 **`The window closed while this was on its way to …. Send it again?`**\
 **`It may have arrived the first time.`**
@@ -812,6 +812,15 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 **`…, not the pick, …. The agent that leads says: …`**
 
 - *Means:* On the box before threads start: which agent and model would do a thread, and which of another company is next. Or that the agent that leads wants another one than the pick, and why.
+
+**`Reasoning: …`**\
+**`…, if … offers that choice`**\
+**`. The agent that leads asked for ultracode, which only Claude Code has`**\
+**`Reasoning: … can't be told how much to think, so it goes by itself.`**\
+**`Reasoning: ultracode, at xhigh. Claude Code plans a workflow of many agents for it, which uses much more of your plan.`**
+
+- *Means:* On the box before threads start: how much the agent of a thread is to think, from the task's size and weight. Antigravity only takes it where it offers that choice. Ultracode is for a large, hard task, and only Claude Code has it.
+- *Do:* Say no to the box if a level doesn't fit, and tell the agent that leads why.
 
 **`Say why you want another agent than the pick: give a reason.`**\
 **`There is no agent … here.`**\

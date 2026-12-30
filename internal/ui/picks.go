@@ -15,6 +15,7 @@ import (
 type wished struct {
 	Title, Task, Kind, Size string
 	Important               bool
+	Ultracode               bool   // the lead finds it worth Claude Code's ultracode
 	Agent, Reason           string // only if it disagrees with the pick
 	BuildsOn                string `json:"builds_on"`
 }
@@ -43,6 +44,7 @@ func (a *App) wish(lead *pane, w wished) (crew.Wish, error) {
 	if w.Important {
 		t.Risk = pick.High
 	}
+	out.Effort, out.Ultracode = t.Effort(), w.Ultracode
 	plans := map[string]pick.Plan{}
 	for _, ag := range a.opt.Helpers {
 		plans[ag.Key] = a.plan(ag)

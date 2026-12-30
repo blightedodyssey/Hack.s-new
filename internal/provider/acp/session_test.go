@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
@@ -159,6 +160,10 @@ func peer(scenario string) {
 	}
 	if scenario == "bad-id" {
 		sid = "-bad"
+	}
+	if strings.HasPrefix(scenario, "think") {
+		thinkPeer(scenario, newSession, sid, read, result, send, config("small"))
+		return
 	}
 	result(newSession["id"], object{"sessionId": sid, "configOptions": config("small")})
 	switch scenario {
@@ -327,6 +332,9 @@ func start(t *testing.T, scenario string) provider.Session {
 	opts := provider.Options{Command: exe, Dir: t.TempDir(), Env: []string{"ACP_TEST=" + scenario, "GORACE=atexit_sleep_ms=0"}}
 	if scenario == "model" {
 		opts.Model = "large"
+	}
+	if strings.HasPrefix(scenario, "think") {
+		opts.Effort = "high"
 	}
 	if scenario == "resume" || scenario == "lost" {
 		opts.Resume = "old"
@@ -777,5 +785,71 @@ func TestNoReply(t *testing.T) {
 	}
 	if e := next[provider.Exited](t, s); e.Err == "" {
 		t.Fatal(e)
+	}
+}
+
+// thinkPeer offers a level of thinking, or none, and checks what a helper that
+// wants "high" is told. A wrong value makes the peer fail, and so the test.
+func thinkPeer(scenario string, newSession object, sid string, read func(string) object, result func(any, object), send func(object), models []object) {
+	levels := func(current string, options ...object) object {
+		return object{"category": "thought_level", "id": "effort", "type": "select", "currentValue": current, "options": options}
+	}
+	plain := levels("medium", object{"name": "Low", "value": "low"}, object{"name": "Medium", "value": "medium"}, object{"name": "High", "value": "high"})
+	named := levels("t1", object{"name": "Low", "value": "t1"}, object{"name": "Medium", "value": "t2"})
+	switch scenario {
+	case "think-none":
+		result(newSession["id"], object{"sessionId": sid, "configOptions": models})
+		return
+	case "think-above":
+		result(newSession["id"], object{"sessionId": sid, "configOptions": append(models, levels("max", object{"name": "Max", "value": "max"}))})
+		return
+	case "think-already":
+		result(newSession["id"], object{"sessionId": sid, "configOptions": append(models, levels("high", plain["options"].([]object)...))})
+		return
+	}
+	want, offered := "high", plain
+	if scenario == "think-named" {
+		want, offered = "t2", named
+	}
+	result(newSession["id"], object{"sessionId": sid, "configOptions": append(models, offered)})
+	change := read("session/set_config_option")
+	opts := change["params"].(object)
+	if opts["configId"] != "effort" || opts["value"] != want || opts["sessionId"] != sid {
+		panic("told " + fmt.Sprint(opts))
+	}
+	if scenario == "think-refused" {
+		send(object{"id": change["id"], "error": object{"code": -32602, "message": "not now"}})
+		return
+	}
+	offered["currentValue"] = want
+	result(change["id"], object{"configOptions": append(models, offered)})
+}
+
+// A helper is told how much to think where the tool offers a choice, at the
+// level that comes closest without going above. The model stays as it was, and
+// a tool without the choice still starts.
+func TestThinkingLevel(t *testing.T) {
+	for _, tc := range []struct {
+		scenario, notice string
+	}{
+		{"think", ""},
+		{"think-named", ""},
+		{"think-already", ""},
+		{"think-none", "offers no choice"},
+		{"think-above", "at or below high"},
+		{"think-refused", "not now"},
+	} {
+		t.Run(tc.scenario, func(t *testing.T) {
+			s := start(t, tc.scenario)
+			if tc.notice != "" {
+				if n := next[provider.Notice](t, s); n.Bad || !strings.Contains(n.Text, tc.notice) {
+					t.Fatalf("%+v", n)
+				}
+			}
+			if r := next[provider.Ready](t, s); r.Model != "small" || len(r.Models) != 2 {
+				t.Fatalf("%+v", r)
+			}
+			exited(t, s)
+		})
 	}
 }

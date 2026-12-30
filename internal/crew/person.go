@@ -127,6 +127,7 @@ func (c *Crew) No(n int) (live bool) {
 func (c *Crew) Calm(goOn bool) {
 	c.Heard()
 	if !goOn {
+		c.hushed = true
 		for _, p := range c.everyone() {
 			p.awake, p.always = false, false
 		}

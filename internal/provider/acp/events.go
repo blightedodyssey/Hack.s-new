@@ -11,9 +11,9 @@ import (
 )
 
 type tool struct {
-	ToolCallID, Kind, Title, Status string
-	RawInput                        json.RawMessage
-	Content                         []struct {
+	ToolCallID, Name, Kind, Title, Status string
+	RawInput                              json.RawMessage
+	Content                               []struct {
 		Type, Path, OldText, NewText string
 		Content                      struct{ Type, Text string }
 	}
@@ -180,6 +180,18 @@ func (s *session) request(m envelope) {
 			a.deny = v.OptionID
 		}
 	}
+	// agy names the tool that asks. What it asks is read by that name.
+	if s.name == "Antigravity" && t.Name != "" {
+		q := antigravity(t, s.dir)
+		if !q.yes {
+			a.allow = ""
+		}
+		s.serial++
+		key := "permission-" + strconv.Itoa(s.serial)
+		s.asks[key] = a
+		s.emit(provider.Approval{ID: key, Question: q.question, Reason: q.reason, Subject: q.subject, Diff: q.diff, Warning: q.warning, OnlyNo: a.allow == ""})
+		return
+	}
 	// A title or a pattern can describe more than one command. Offer
 	// yes only for a single explicit command, never for a lasting grant.
 	subject, ok := command(t)
@@ -334,11 +346,21 @@ func completeInput(t tool, dir string) bool {
 		}
 		return strings.TrimSpace(fields["command"]) != ""
 	case "edit":
-		// Antigravity writes a whole file with its names in capitals, and says
-		// whether one that is there may be replaced.
+		// Antigravity writes a whole file with its names in capitals. It may say
+		// whether one that is there may be replaced, and leaves that out for a
+		// new file.
+		if _, content := fields["Content"]; content {
+			if _, path := fields["Path"]; path {
+				_, over := fields["Overwrite"]
+				n := 2
+				if over {
+					n = 3
+				}
+				return len(fields) == n && strings.TrimSpace(fields["Path"]) != ""
+			}
+		}
 		if _, over := fields["Overwrite"]; over {
-			_, content := fields["Content"]
-			return content && len(fields) == 3 && strings.TrimSpace(fields["Path"]) != ""
+			return false
 		}
 		if strings.TrimSpace(cmp.Or(fields["path"], fields["filePath"])) == "" {
 			return false

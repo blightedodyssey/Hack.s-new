@@ -12,6 +12,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 
 - `borderline orchestrator` opens a window with the agent that is to lead. It runs in a service in the background, so closing the terminal stops no job, and questions wait for you. `borderline service status` and `stop` see to it. An older Border-line can't open sessions that this one has saved.
 - The agent that leads can give out work. You see each task and say yes once. That yes also lets a helper change files in its own copy; commands still ask. A helper does it in a tile and a copy of its own, one at a time unless you choose more with `Ctrl+]` `g`, and reports back. A thread can build on an earlier one. Important work gets a second reader of another company. A stuck helper gets one more try by another agent, then you are asked. When all are through, you look at their work once and put it into your folder. Claude Code and Codex can lead. Border-line picks the agent and model for each task and shows them before your yes; the list has no real scores yet, so it is a plain order. It has only been tried with stand-ins.
+- Each helper gets a reasoning level, `low`, `medium` or `high`, from its task's size and weight, and the box shows it before your yes. Claude Code and Codex are told it, Antigravity only where it offers that choice. The lead may ask for Claude Code's ultracode for a large task; the box says that it uses much more of your plan. Your own tiles keep their settings.
 
 **The window**
 
@@ -75,9 +76,11 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 - A model chosen with `Ctrl+]` `m` is kept for each tool in the next windows, so a tool no longer goes back to the model in its own settings.
 - Antigravity's tile finds the sign-in that agy 1.6.6 keeps under its newer file names.
 - The question whether you trust a folder also shows git's own settings and hooks there that name a program. With "Yes, but don't run its programs", a tool does not start while there is one.
+- That question looks through git's own settings more closely, and so does a shared skill's check of what it reads.
 - Border-line makes no copies of a project whose own git settings name a filter program, git-lfs aside, and says which setting to move to `~/.gitconfig`.
 - A shared skill whose arguments would choose a file to read or a command to run is refused. A project's Codex settings that change how a shared server asks are named in the trust question, and a yes to Codex's extra access says that it lasts for the turn.
 - A file that Antigravity asks to write can be allowed, and the question shows what it replaces.
+- Every question of agy 1.6.6 is read by the name of its tool: a command, writing, adding to or changing a file, reading a file outside the copy, and a tool of an MCP server can be allowed, and each is shown in plain words with what would change. The fields that agy adds to any tool, such as its own summary, are taken and shown as its words. What can't be read is still shown field by field, says which field stopped it, and can only be refused.
 - A link in your project that leads into it by a full path now leads into the copy there, in copies made from now on.
 - Around links, the box before a keep now names every file that goes away, and a link that would lead back to itself is not put into your folder.
 - The box before a keep or an undo says when your own edit goes into a renamed file.

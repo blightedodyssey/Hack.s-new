@@ -38,6 +38,14 @@ type Task struct {
 	ReadOnly   bool   // must not write; requires an agent with a read-only mode
 }
 
+// Effort is how much an agent should think for the task: low, medium or high.
+// The larger of size and risk decides, so small but important work still gets
+// thought through. It does not depend on the agent, so it holds also for one
+// that the lead asked for instead of the pick.
+func (t Task) Effort() string {
+	return [...]string{"low", "medium", "high"}[min(max(t.Size, t.Risk), High)]
+}
+
 // Plan measures Left and Size in the same units. The zero value is unknown.
 type Plan struct {
 	Left, Size uint64
@@ -183,8 +191,7 @@ func rank(t Task, a map[string]Plan, exclude ...string) (Choice, bool) {
 			}
 		}
 	}
-	effort := [...]string{"low", "medium", "high"}[max(t.Size, t.Risk)]
-	return Choice{best.Agent, best.Company, best.Model, effort}, best.Agent != leader.Agent
+	return Choice{best.Agent, best.Company, best.Model, t.Effort()}, best.Agent != leader.Agent
 }
 
 // spent reports whether a plan is known to have nothing left.

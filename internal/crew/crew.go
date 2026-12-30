@@ -83,6 +83,10 @@ type Task struct {
 	Agent string `json:"agent"`
 	Model string `json:"model,omitempty"`
 	Note  string `json:"note,omitempty"` // about the pick of the agent
+	// Effort and Ultracode are as in Wish. They stay when another agent gets
+	// the task. A task saved before they were has neither.
+	Effort    string `json:"effort,omitempty"`
+	Ultracode bool   `json:"ultracode,omitempty"`
 
 	Asked bool    `json:"asked,omitempty"` // it waits for the person's yes to begin at all
 	Has   bool    `json:"has,omitempty"`   // the files that it begins with
@@ -181,6 +185,9 @@ type Crew struct {
 	made   int
 	asked  int
 	alone  int
+	// hushed says that the person said no to more messages in this window. Like awake,
+	// it is never saved.
+	hushed bool
 }
 
 // New makes a crew without tasks.
@@ -794,10 +801,12 @@ func (c *Crew) report(t *Task) {
 
 // listen lets one hear of a task that the person let go on after the window was
 // opened again. Their yes to the task is also one for its report. Whoever was cut off
-// or has something else that waits goes on only with a yes of its own.
+// or has something else that waits goes on only with a yes of its own. After a no to
+// more messages, nobody wakes by this: as in a window that stayed open, the report
+// waits until the person writes to who gets it.
 func (c *Crew) listen(who Who, t *Task) {
 	p := c.party(who)
-	if t.awake && !p.agreed && p.Stopped == "" && !c.cut(p) && c.next(who) == nil {
+	if t.awake && !c.hushed && !p.agreed && p.Stopped == "" && !c.cut(p) && c.next(who) == nil {
 		c.wake(who)
 	}
 }

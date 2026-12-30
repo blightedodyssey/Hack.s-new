@@ -1064,6 +1064,7 @@ func TestAFileThatDoesNotFit(t *testing.T) {
 		"files of a later one":      func(s *Saved) { s.Tasks[0].Files = "t2" },
 		"files of itself":           func(s *Saved) { s.Tasks[0].Files = "t1" },
 		"ended how":                 func(s *Saved) { s.Tasks[0].Last.How = "well" },
+		"thinks how":                func(s *Saved) { s.Tasks[0].Effort = "--resume x" },
 		"waits for itself":          func(s *Saved) { s.Tasks[0].Waits = []Who{"t1"} },
 		"waits for each other":      func(s *Saved) { s.Tasks[1].Waits = []Who{"t1"}; s.Tasks[0].Waits = []Who{"t2"} },
 		"later for itself":          func(s *Saved) { s.Tasks[0].Later = []Who{"t1"} },
@@ -1958,14 +1959,27 @@ func TestAReportAfterANoToMoreMessages(t *testing.T) {
 			b.give("t1", "Go on where you were stopped.")
 		}
 		b.Calm(false)
-		if !again {
-			b.Write("t1", "faster")
-			b.ends("t1", Done, "")
-			b.give("t1", "faster")
-		}
+		b.Write("t1", "faster")
+		b.ends("t1", Done, "")
+		b.give("t1", "faster")
 		b.ends("t1", Done, "a is done")
 		b.is()
 		b.Write(Lead, "and?")
 		b.is("give lead message: and? + report: a is done")
+	}
+}
+
+// A task keeps how much its agent is to think when the window opens again.
+func TestATaskKeepsItsLevel(t *testing.T) {
+	b := start(t, usual)
+	_, asked, err := b.Propose(b.turn(Lead), []Wish{{Title: "a", Text: "a", Agent: "claude", Effort: "high", Ultracode: true}, {Title: "b", Text: "b", Agent: "codex"}}, false)
+	if err != nil || !asked {
+		t.Fatal(asked, err)
+	}
+	b.again()
+	one, _ := b.Task(1)
+	two, _ := b.Task(2)
+	if one.Effort != "high" || !one.Ultracode || two.Effort != "" || two.Ultracode {
+		t.Fatalf("%+v\n%+v", one, two)
 	}
 }

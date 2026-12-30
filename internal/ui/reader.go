@@ -17,7 +17,7 @@ func (a *App) readerFor(w crew.Wish, after int) (crew.Wish, bool) {
 		return crew.Wish{}, false
 	}
 	return crew.Wish{
-		Title: "second read of " + w.Title, Kind: string(pick.Review), Agent: agent, Model: model, After: after,
+		Title: "second read of " + w.Title, Kind: string(pick.Review), Agent: agent, Model: model, After: after, Effort: readTask(w.Agent).Effort(),
 		Text: "Read what was changed for the task below and say what is wrong or missing. Change nothing.\n\nThe task was:" + "\n" + w.Text,
 		Note: a.named(agent, model) + ".\nA second reader of another company, because this is important. It changes nothing.",
 	}, true
@@ -31,8 +31,13 @@ func (a *App) reader2(writer string) (agent, model string, ok bool) {
 			plans[ag.Key] = a.plan(ag)
 		}
 	}
-	res, ok := pick.Choose(pick.Task{Kind: pick.Review, Risk: pick.High, Writer: writer, ReadOnly: true}, plans)
+	res, ok := pick.Choose(readTask(writer), plans)
 	return res.Best.Agent, res.Best.Model, ok
+}
+
+// readTask is what a second read is: an important review that only reads.
+func readTask(writer string) pick.Task {
+	return pick.Task{Kind: pick.Review, Risk: pick.High, Writer: writer, ReadOnly: true}
 }
 
 // reads reports whether a tile's thread only reads.
