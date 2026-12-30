@@ -604,3 +604,43 @@ func TestTheYesCoversFilesInTheHelpersCopy(t *testing.T) {
 		t.Error("the lead was not asked about")
 	}
 }
+
+// A stuck helper gets one more try by another agent, without a word to the lead
+// about the first. After that the person is asked.
+func TestAStuckHelperIsTriedByAnother(t *testing.T) {
+	l := picking(t)
+	l.says("write tests")
+	l.asks("tests")
+	l.answers("y")
+	l.event(1, provider.Ready{})
+	first := l.tileOf("t1")
+	l.event(1, provider.TurnEnded{Err: "You are out of quota."})
+	two := l.tileOf("t1")
+	if two == nil || two == first || two.Key != "claude" || first.Key != "codex" {
+		t.Fatalf("%+v\n%s", two, l.screen())
+	}
+	lead := l.tileOf(crew.Lead)
+	if got := lead.sess.(*puppet).told(); strings.Contains(got, "Report from thread t1") {
+		t.Errorf("the lead heard of the first failure:\n%s", got)
+	}
+	l.event(l.index(two), provider.Ready{})
+	if got := two.sess.(*puppet).told(); !strings.Contains(got, "write the tests") {
+		t.Errorf("the second one has no task:\n%s", got)
+	}
+	l.event(l.index(two), provider.TurnEnded{Err: "It broke."})
+	if len(l.helpers) != 2 {
+		t.Fatalf("%d helpers: it went on by itself", len(l.helpers))
+	}
+	if got := lead.sess.(*puppet).told(); !strings.Contains(got, "Report from thread t1, tests, which failed") {
+		t.Errorf("the lead did not hear of it:\n%s", got)
+	}
+	if len(lead.asks) != 1 || lead.asks[0].stuck != 1 {
+		t.Fatalf("no question: %+v", lead.asks)
+	}
+	l.event(0, provider.TurnEnded{})
+	l.shows("Thread t1 is stuck. Try it once more?", "It broke.")
+	l.answers("y")
+	if len(l.helpers) != 3 || l.crew.State(1) == crew.Broken {
+		t.Errorf("%d helpers, t1 is %s\n%s", len(l.helpers), l.crew.State(1), l.screen())
+	}
+}

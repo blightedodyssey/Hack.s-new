@@ -78,6 +78,8 @@ type Task struct {
 	Files Who    `json:"files,omitempty"` // whose files it begins with. "" is the person's
 	Needs bool   `json:"needs,omitempty"` // only what that one has finished will do
 	In    bool   `json:"in,omitempty"`    // its files were put together with the others'
+	Kind  string `json:"kind,omitempty"`  // what sort of work it is
+	Tried bool   `json:"tried,omitempty"` // a second agent has had it after a failure
 	Agent string `json:"agent"`
 	Model string `json:"model,omitempty"`
 	Note  string `json:"note,omitempty"` // about the pick of the agent

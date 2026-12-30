@@ -38,6 +38,7 @@ func (a *App) wish(lead *pane, w wished) (crew.Wish, error) {
 	if !known || !slices.Contains(kinds, kind) {
 		return out, crew.Refusal("There is no such kind or size of a task.")
 	}
+	out.Kind = string(kind)
 	t := pick.Task{Kind: kind, Size: size, ReadOnly: kind == pick.Review}
 	if w.Important {
 		t.Risk = pick.High

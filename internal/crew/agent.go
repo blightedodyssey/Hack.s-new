@@ -16,6 +16,7 @@ type Wish struct {
 	Title, Text  string
 	Agent, Model string
 	Note         string // for the person, about why this agent
+	Kind         string // what sort of work it is, as whoever picks the agent says it
 	Files        Who
 	// After is the number in this list, from 1 on, of an earlier one that this
 	// one builds on: it begins with what that one changed, once that is done.
@@ -100,7 +101,7 @@ func (c *Crew) Propose(turn int, want []Wish, ask bool) (tasks []int, asked bool
 		c.made++
 		c.tasks = append(c.tasks, &Task{
 			Party: Party{Who: named(c.made), Talk: 1}, N: c.made, Title: w.Title, Text: w.Text,
-			By: p.Who, Files: w.Files, Needs: needs, Agent: w.Agent, Model: w.Model, Note: w.Note, Asked: true, depth: depth,
+			By: p.Who, Files: w.Files, Needs: needs, Kind: w.Kind, Agent: w.Agent, Model: w.Model, Note: w.Note, Asked: true, depth: depth,
 		})
 		tasks = append(tasks, c.made)
 	}

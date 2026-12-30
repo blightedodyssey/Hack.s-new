@@ -116,7 +116,7 @@ func (a *App) deal() tea.Cmd {
 	for _, p := range a.everyone() {
 		p.stands(crew.Outcome{How: crew.Done})
 	}
-	var cmds []tea.Cmd
+	cmds := a.retries() // before what a failure would have the lead hear
 	due := a.crew.Due()
 	a.cards(due)
 	for _, act := range due {
@@ -160,7 +160,7 @@ func (a *App) hand(act crew.Act) tea.Cmd {
 		if turn, err := a.crew.Begin(act.To, act.Mail.N, act.With...); err == nil {
 			a.crew.Refused(turn, why)
 		}
-		return nil
+		return func() tea.Msg { return redealMsg{} }
 	}
 	switch p.state {
 	case asleep:
@@ -405,7 +405,8 @@ func (a *App) cards(due []crew.Act) {
 	for _, p := range a.everyone() {
 		p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool {
 			return k.crew > 0 && !slices.ContainsFunc(open, func(q crew.Ask) bool { return q.N == k.crew }) || k.crew < 0 && !calm ||
-				k.cut != "" && !slices.Contains(a.cutOff, k.cut) || k.unsure != 0 && !a.unsure(p.who, k.unsure)
+				k.cut != "" && !slices.Contains(a.cutOff, k.cut) || k.unsure != 0 && !a.unsure(p.who, k.unsure) ||
+				k.stuck != 0 && a.crew.State(k.stuck) != crew.Broken
 		})
 	}
 	a.afterRestart()

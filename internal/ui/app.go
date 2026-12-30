@@ -67,6 +67,7 @@ type App struct {
 	seats   int                // that the crew has had
 	told    map[int]crew.State // what each task was at when it was last looked at, see lines
 	cutOff  []crew.Who         // what was cut off when the session was closed, and not decided yet
+	stuckOn map[int]string     // for each task the failure that the person was asked about
 	used    usageMsg           // the plans as last read, for picking
 	aside   []*pane            // tiles that the person has put aside, which run nothing
 	closed  map[string]int     // see session.Session
@@ -611,6 +612,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.onGathered(m)
 	case coveredMsg:
 		return a.onCovered(m)
+	case redealMsg:
+		// Update deals after every message.
 	case placedMsg:
 		m.p.moving = false
 		return a.update(m.then)

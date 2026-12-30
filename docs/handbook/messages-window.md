@@ -736,6 +736,16 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 - *Means:* Border-line tried to pass your yes on to a helper's tool, and could not. The reason follows.
 
+**`Thread …, …, failed: …. It is tried once more, by ….`**
+
+- *Means:* The helper got stuck: its turn failed, or its tool could not start. Another agent does the thread from the same start. What the first one had made stays in its own tile: `Ctrl+]` `p` brings it back.
+
+**`Thread … is stuck. Try it once more?`**\
+**`Thread … stays as it is.`**
+
+- *Means:* The second try failed too, or there is no other agent to try.
+- *Do:* `y` has it tried again. `n` leaves it failed; the agent that leads has been told why.
+
 **`This was cut off when the window closed. Let it go on?`**\
 **`What you asked the agent that leads for.`**\
 **`Thread …, …: …`**

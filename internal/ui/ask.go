@@ -34,6 +34,7 @@ type ask struct {
 	cut     crew.Who // whether this one, which was cut off, goes on
 	unsure  int      // the message of which nobody knows if it arrived
 	look    bool     // whether to look at all the work of the threads now
+	stuck   int      // whether the thread with this number is to be tried once more
 	item    int
 	answers map[string][]string
 
@@ -198,6 +199,9 @@ func (a *App) strayAnswer(text string) bool {
 }
 
 func (a *App) decide(p *pane, k *ask, d provider.Decision) tea.Cmd {
+	if k.stuck != 0 {
+		return a.tryAgain(p, k, d)
+	}
 	if k.look {
 		return a.lookAtAll(p, k, d)
 	}

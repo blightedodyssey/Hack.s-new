@@ -1797,3 +1797,33 @@ func TestAThreadThatBuildsOnAnother(t *testing.T) {
 		}
 	}
 }
+
+// A task that failed goes to another agent. Who waits for it is not told of the
+// failure that another try makes good, and gets the report of that one.
+func TestRetry(t *testing.T) {
+	limits := Limits{Working: 1, Tasks: 7, Depth: 1, Alone: 20}
+	b := start(t, limits)
+	b.hands(Lead, "a")
+	b.ends(Lead, Done, "")
+	if b.Retry(1, "claude", "") {
+		t.Fatal("it has not failed")
+	}
+	b.give("t1", "a")
+	b.ends("t1", Failed, "no quota")
+	b.states(Broken)
+	if !b.Retry(1, "claude", "m") {
+		t.Fatal("no retry")
+	}
+	got := b.tasks[0]
+	if got.Agent != "claude" || got.Model != "m" || !got.Tried || got.Has {
+		t.Fatalf("%+v", got)
+	}
+	b.is("give t1 task: a")
+	b.give("t1", "a")
+	b.ends("t1", Done, "made it")
+	b.is("give lead report: made it")
+	back, _, err := Load(b.Save(), limits)
+	if err != nil || !back.number(1).Tried {
+		t.Fatal(err)
+	}
+}
