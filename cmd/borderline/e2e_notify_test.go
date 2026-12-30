@@ -153,6 +153,9 @@ until [ -e "$FAKE_LOG/end" ]; do sleep 0.05; done`)
 	s := w.open(200, 50)
 	s.wait("Enter opens Codex's own sign-in", "its own CLI")
 	s.leader("2")
+	// A bell in the tile that the person is in says nothing new. The screen
+	// can show the tiles before the window has taken the keys that lead here.
+	s.wait("Codex › ")
 	do("ring 1")
 	s.wait("Ring 1.", "Antigravity needs you")
 	s.T.Focus(false)
