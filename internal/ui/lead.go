@@ -127,7 +127,7 @@ func (a *App) deal() tea.Cmd {
 			cmds = append(cmds, a.hand(act))
 		}
 	}
-	cmds = append(cmds, a.lines())
+	cmds = append(cmds, a.lines(), a.gather())
 	return tea.Batch(cmds...)
 }
 
@@ -153,7 +153,7 @@ func (a *App) hand(act crew.Act) tea.Cmd {
 	if n := a.number(act.To); n > 0 && (p == nil || !slices.Contains(a.panes, p)) {
 		return a.openTask(n, p)
 	}
-	if p == nil {
+	if p == nil || p.moving {
 		return nil
 	}
 	cannot := func(why string) tea.Cmd {

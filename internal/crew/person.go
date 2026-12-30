@@ -257,7 +257,7 @@ func (c *Crew) Hand(n int, agent, model string) {
 	c.Heard()
 	c.wake(t.Who)
 	c.resume(&t.Party)
-	t.Agent, t.Model, t.New = agent, model, true
+	t.Agent, t.Model, t.New, t.In = agent, model, true, false
 	t.wait(t.By)
 	c.settle()
 }

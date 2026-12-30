@@ -46,38 +46,50 @@ func (a *App) base(p, from *pane, t crew.Task) tea.Cmd {
 	}
 	src, dst, sub, put := *from.tree, *p.tree, from.startsIn(), a.putIn
 	return a.bring(p, &dst, func() tea.Msg {
-		w, err := src.Work()
-		if err != nil || w.Empty() {
-			m.err = err
-			return m
-		}
-		w, hidden, err := w.Fitting(dst.Path)
-		if err != nil {
-			m.err = err
-			return m
-		}
-		// Nobody has said yes to what sets up a tool, so that stays behind.
-		goes, err := dst.Gets(w)
-		if err == nil {
-			var s setUp
-			if s, err = setsUp(goes, dst.Path, sub, nil); err == nil && len(s.files) > 0 {
-				m.left = toolNames(s.files)
-				w, err = w.Without(m.left)
-			}
-		}
-		if err == nil && !w.Empty() {
-			err = put(dst, w, func(c worktree.Change) error {
-				s, err := setsUp(c, dst.Path, sub, nil)
-				if err == nil && len(s.files) > 0 {
-					err = unasked{s}
-				}
-				return err
-			})
-		}
-		m.left = append(m.left, hidden...)
-		m.err = err
+		m.left, m.err = carry(src, dst, sub, put)
 		return m
 	})
+}
+
+// putter is worktree.Tree.Give, or what a test has in its place.
+type putter = func(worktree.Tree, worktree.Work, func(worktree.Change) error) error
+
+// carry puts what one copy has changed into another. Nobody has said yes to
+// files that set up a tool there, so those stay behind, as do those that can't
+// go there. left names them.
+func carry(src, dst worktree.Tree, sub string, put putter) (left []string, err error) {
+	w, err := src.Work()
+	if err != nil || w.Empty() {
+		return nil, err
+	}
+	w, hidden, err := w.Fitting(dst.Path)
+	if err != nil {
+		return nil, err
+	}
+	goes, err := dst.Gets(w)
+	if err != nil {
+		return nil, err
+	}
+	s, err := setsUp(goes, dst.Path, sub, nil)
+	if err != nil {
+		return nil, err
+	}
+	if len(s.files) > 0 {
+		left = toolNames(s.files)
+		if w, err = w.Without(left); err != nil {
+			return nil, err
+		}
+	}
+	if !w.Empty() {
+		err = put(dst, w, func(c worktree.Change) error {
+			s, err := setsUp(c, dst.Path, sub, nil)
+			if err == nil && len(s.files) > 0 {
+				err = unasked{s}
+			}
+			return err
+		})
+	}
+	return append(left, hidden...), err
 }
 
 // onBased lets the task begin, or says why it can't.

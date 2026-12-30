@@ -11,7 +11,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 **The orchestrator's window**
 
 - `borderline orchestrator` opens a window with the agent that is to lead. It runs in a service in the background, so closing the terminal stops no job, and questions wait for you. `borderline service status` and `stop` see to it. An older Border-line can't open sessions that this one has saved.
-- The agent that leads can give out work. You see each task and say yes once. A helper does it in a tile and a copy of its own, one at a time unless you choose more with `Ctrl+]` `g`, and reports back. Claude Code and Codex can lead. Border-line picks the agent and model for each task and shows them before your yes; the list has no real scores yet, so it is a plain order. It has only been tried with stand-ins.
+- The agent that leads can give out work. You see each task and say yes once. A helper does it in a tile and a copy of its own, one at a time unless you choose more with `Ctrl+]` `g`, and reports back. A thread can build on an earlier one. When all are through, you look at their work once and put it into your folder. Claude Code and Codex can lead. Border-line picks the agent and model for each task and shows them before your yes; the list has no real scores yet, so it is a plain order. It has only been tried with stand-ins.
 
 **The window**
 

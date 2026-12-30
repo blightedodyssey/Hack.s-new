@@ -607,6 +607,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.flash(string(m))
 	case basedMsg:
 		return a.onBased(m)
+	case gatheredMsg:
+		return a.onGathered(m)
 	case placedMsg:
 		m.p.moving = false
 		return a.update(m.then)

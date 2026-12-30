@@ -802,6 +802,28 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 - *Means:* What the agent that leads asked for was refused. It is told why.
 
+**`All threads are through. Look at their work, to put it into your folder?`**\
+**`…  (not in it: …)`**
+
+- *Means:* No thread is left to run. What the finished ones changed is together in the copy of the agent that leads. Threads that failed or that you stopped are not in it.
+- *Do:* `y` opens the box that shows all of it, where you decide if it goes into your folder. `n` leaves it for later.
+
+**`You can look at it later with … k in this tile.`**
+
+- *Means:* You said no. Nothing is lost.
+
+**`This work is not with the rest: …. … p brings up its tile, and … k puts it into your folder.`**
+
+- *Means:* One thread's changes did not fit with the others', or could not be read. They are still in its own copy.
+
+**`…: its tile is gone`**
+
+- *Means:* The tile of that thread was closed, so its changes could not be put with the others'.
+
+**`Left in the threads' own copies, because they set up a tool or can't go there: …`**
+
+- *Means:* Files that set up a tool do not move from one copy to another without your yes. To have one, put that thread's work into your folder from its own tile.
+
 **`… does not offer the model …, so it uses its own.`**
 
 - *Means:* The list names a model that this tool does not have for you. The helper works with the model the tool starts with.

@@ -12,9 +12,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
+	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/crew"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
+	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
 func (s *puppet) Result(id, text string, ok bool) error {
@@ -433,6 +435,17 @@ func gitLeader(t *testing.T) *led {
 			l.Fatalf("%v\n%s", err, out)
 		}
 	}
+	// The lead has a copy, as in a window that started here.
+	base, err := worktree.Start(l.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lead := l.panes[0]
+	tree, err := worktree.Planned(l.dir, base, config.DataDir(), l.sess.ID, lead.Key).Create()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lead.tree, lead.dir = &tree, tree.Path
 	return l
 }
 
@@ -470,5 +483,58 @@ func TestAThreadBeginsWithWhatItBuildsOn(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(l.dir, "made")); err == nil {
 		t.Error("it is in the person's folder already")
+	}
+}
+
+// When all threads are through, the person looks at all of their work once, and
+// with a yes it goes into their folder.
+func TestAllTheWorkIsLookedAtOnce(t *testing.T) {
+	l := gitLeader(t)
+	l.says("two steps")
+	l.event(0, provider.Call{ID: "c1", Tool: startThreads, Args: json.RawMessage(`{"threads":[{"title":"first","task":"write one"},{"title":"second","task":"write two","builds_on":"first"}]}`)})
+	l.event(0, provider.TurnEnded{})
+	l.answers("y")
+	one := l.tileOf("t1")
+	l.event(1, provider.Ready{})
+	l.put(one.tree.Path, "made", "by the first\n")
+	l.put(one.tree.Path, "also", "by the first\n")
+	l.event(1, provider.TurnEnded{})
+	two := l.tileOf("t2")
+	l.event(l.index(two), provider.Ready{})
+	l.put(two.tree.Path, "made", "by the second\n") // the same line again
+	l.put(two.tree.Path, "text", "2\n")
+	lead := l.tileOf(crew.Lead)
+	l.event(0, provider.TurnEnded{}) // after the first report
+	if len(lead.asks) != 0 {
+		t.Fatalf("too early: %+v", lead.asks[0].approval)
+	}
+	l.event(l.index(two), provider.TurnEnded{})
+	if _, err := os.Stat(filepath.Join(lead.tree.Path, "made")); err == nil {
+		t.Fatal("it was put together while the lead still worked")
+	}
+	l.event(0, provider.TurnEnded{}) // after the second report
+	for name, want := range map[string]string{"made": "by the second\n", "also": "by the first\n", "text": "2\n"} {
+		if got, err := os.ReadFile(filepath.Join(lead.tree.Path, name)); err != nil || string(got) != want {
+			t.Errorf("%s with the lead: %q, %v\n%s", name, got, err, l.screen())
+		}
+	}
+	if _, err := os.Stat(filepath.Join(l.dir, "made")); err == nil {
+		t.Fatal("it is in the person's folder without a look")
+	}
+	l.shows("All threads are through. Look at their work")
+	l.answers("y")
+	if l.dialog == nil {
+		t.Fatalf("no box:\n%s", l.screen())
+	}
+	l.shows("made", "also")
+	l.agree()
+	for name, want := range map[string]string{"made": "by the second\n", "also": "by the first\n", "text": "2\n"} {
+		if got, err := os.ReadFile(filepath.Join(l.dir, name)); err != nil || string(got) != want {
+			t.Errorf("%s in the folder: %q, %v\n%s", name, got, err, l.screen())
+		}
+	}
+	l.deal()
+	if len(lead.asks) != 0 {
+		t.Error("it asks again")
 	}
 }

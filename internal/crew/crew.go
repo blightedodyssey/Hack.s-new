@@ -77,6 +77,7 @@ type Task struct {
 	By    Who    `json:"by"`
 	Files Who    `json:"files,omitempty"` // whose files it begins with. "" is the person's
 	Needs bool   `json:"needs,omitempty"` // only what that one has finished will do
+	In    bool   `json:"in,omitempty"`    // its files were put together with the others'
 	Agent string `json:"agent"`
 	Model string `json:"model,omitempty"`
 	Note  string `json:"note,omitempty"` // about the pick of the agent
@@ -397,6 +398,24 @@ func (c *Crew) State(n int) State {
 // rests reports whether what waits for one goes out only when the person says so.
 // What they have written in this window does anyway.
 func (c *Crew) rests(p *Party) bool { return !p.agreed || !p.awake && !c.written(p.Who) }
+
+// Gathered notes that the files of a task were put together with the others'.
+func (c *Crew) Gathered(n int) {
+	if t := c.number(n); t != nil {
+		t.In = true
+	}
+}
+
+// Blocked reports whether a task waits for one that will not be done by itself.
+func (c *Crew) Blocked(n int) bool {
+	t := c.number(n)
+	if t == nil || t.Asked || !t.Needs || c.ripe(t) {
+		return false
+	}
+	from := c.task(t.Files)
+	s := c.State(from.N)
+	return s == Broken || s == Halted || c.Blocked(from.N)
+}
 
 // ripe reports whether the files are there that a task begins with. Those of
 // another task are, once nobody works on them. For one that was planned to build

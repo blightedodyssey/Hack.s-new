@@ -33,6 +33,7 @@ type ask struct {
 	crew    int      // the question of the crew, -1 whether agents may go on, or 0 for a tool's
 	cut     crew.Who // whether this one, which was cut off, goes on
 	unsure  int      // the message of which nobody knows if it arrived
+	look    bool     // whether to look at all the work of the threads now
 	item    int
 	answers map[string][]string
 
@@ -197,6 +198,9 @@ func (a *App) strayAnswer(text string) bool {
 }
 
 func (a *App) decide(p *pane, k *ask, d provider.Decision) tea.Cmd {
+	if k.look {
+		return a.lookAtAll(p, k, d)
+	}
 	if k.crew != 0 || k.cut != "" || k.unsure != 0 {
 		a.decideCrew(p, k, d)
 		return nil
