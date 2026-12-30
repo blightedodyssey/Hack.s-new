@@ -644,3 +644,40 @@ func TestAStuckHelperIsTriedByAnother(t *testing.T) {
 		t.Errorf("%d helpers, t1 is %s\n%s", len(l.helpers), l.crew.State(1), l.screen())
 	}
 }
+
+// Important work gets a second reader of another company, on the same card. It
+// begins when the work is done, and its changes get a no.
+func TestImportantWorkGetsASecondReader(t *testing.T) {
+	l := picking(t)
+	l.says("fix the lock")
+	l.event(0, provider.Call{ID: "c1", Tool: startThreads, Args: json.RawMessage(`{"threads":[{"title":"lock","task":"fix it","kind":"small change","important":true},{"title":"notes","task":"write notes","builds_on":"lock"}]}`)})
+	l.event(0, provider.TurnEnded{})
+	l.shows("Start these 3 threads?", "second read of lock", "A second reader of another company")
+	if got, _ := l.crew.Task(3); got.Files != "t1" {
+		t.Errorf("the notes build on %q", got.Files)
+	}
+	writer, _ := l.crew.Task(1)
+	read, _ := l.crew.Task(2)
+	if writer.Agent != "codex" || read.Agent != "claude" || read.Files != "t1" || !read.Needs {
+		t.Fatalf("%+v\n%+v", writer, read)
+	}
+	l.answers("y")
+	if len(l.helpers) != 1 || l.crew.State(2) != crew.WaitsFor {
+		t.Fatalf("%d helpers, the reader is %s", len(l.helpers), l.crew.State(2))
+	}
+	l.event(1, provider.Ready{})
+	l.event(1, provider.TurnEnded{})
+	p := l.tileOf("t2")
+	if p == nil || p.Key != "claude" {
+		t.Fatalf("no reader\n%s", l.screen())
+	}
+	l.event(l.index(p), provider.Ready{})
+	l.event(l.index(p), provider.Approval{ID: "w", Question: "Write this file?", Files: []string{"x"}})
+	if got := p.sess.(*puppet).told(); !strings.Contains(got, "approve w "+strconv.Itoa(int(provider.Deny))) || len(p.asks) != 0 {
+		t.Errorf("a reader changed a file:\n%s", got)
+	}
+	l.event(l.index(p), provider.Approval{ID: "r", Question: "Run this command?"})
+	if len(p.asks) != 1 {
+		t.Error("its command was not asked about")
+	}
+}

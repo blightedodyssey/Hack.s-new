@@ -1,8 +1,6 @@
 # The orchestrator's window
 
-> **Being built.** An agent that leads can give out work, one helper at a time. A second reader for important work comes next.
-
-`borderline orchestrator` opens a window with one agent in it, the one that is to lead: Claude Code, or Codex with `borderline orchestrator codex`. You can open any other agent in it by hand, with `Ctrl+]` `p`, as in every window. A folder has one such window. When it runs already, it is shown as it is, also if you name another agent.
+> **Being built.** An agent that leads can give out work, one helper at a time. `borderline orchestrator` opens a window with one agent in it, the one that is to lead: Claude Code, or Codex with `borderline orchestrator codex`. You can open any other agent in it by hand, with `Ctrl+]` `p`, as in every window. A folder has one such window. When it runs already, it is shown as it is, also if you name another agent.
 
 ## Giving out work
 
@@ -23,6 +21,8 @@ The agent that leads says what kind of task it is, how large and whether it is i
 The list has no real scores yet, so it is a plain order: Codex, then Claude Code, then Antigravity, of those that are installed. One whose plan is known to be used up goes last. A task that is a review never goes to Antigravity, because it can't be kept from writing. The agent that leads may ask for another one, only with a reason, which stands on the box.
 
 A Codex helper works with effort `medium`, whatever you use yourself.
+
+Work that is important gets a second reader of another company. It is one more thread on the same box, it starts when the work is done, and it reports what is wrong. It only reads: a change to a file gets a no, and nothing from its copy goes into your folder.
 
 ## It runs in the background
 

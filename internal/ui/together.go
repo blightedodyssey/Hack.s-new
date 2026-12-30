@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/blightedodyssey/hack.s/internal/crew"
+	"github.com/blightedodyssey/hack.s/internal/pick"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
@@ -36,7 +37,7 @@ func (a *App) toGather(lead *pane) (list []crew.Task) {
 	for _, t := range a.crew.Tasks() {
 		switch a.crew.State(t.N) {
 		case crew.Finished:
-			if !t.In {
+			if !t.In && t.Kind != string(pick.Review) { // a reader's copy is not work
 				list = append(list, t)
 			}
 		case crew.Broken, crew.Halted:

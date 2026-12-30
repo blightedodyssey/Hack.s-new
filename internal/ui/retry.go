@@ -70,6 +70,7 @@ func (a *App) handOn(lead *pane, t crew.Task, agent, model string) tea.Cmd {
 		return nil
 	}
 	delete(a.stuckOn, t.N)
+	a.otherReaders(t.Who, agent)
 	lead.say("Thread " + string(t.Who) + ", " + t.Title + ", failed: " + why + ". It is tried once more, by " + a.named(agent, model) + ".")
 	a.save()
 	if old == nil {

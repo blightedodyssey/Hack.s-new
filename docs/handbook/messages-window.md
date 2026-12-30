@@ -746,6 +746,17 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 - *Means:* The second try failed too, or there is no other agent to try.
 - *Do:* `y` has it tried again. `n` leaves it failed; the agent that leads has been told why.
 
+**`second read of …`**\
+**`…. A second reader of another company, because this is important. It changes nothing.`**\
+**`There is no agent of another company here to read it a second time.`**
+
+- *Means:* On the box before threads start. For work that the agent that leads calls important, a second thread reads it when it is done, and reports what is wrong with it.
+
+**`It only reads, so it got a no to changing ….`**\
+**`It did not get the no: …`**
+
+- *Means:* A reader tried to change a file. It was told no, without asking you. Its commands still ask you.
+
 **`This was cut off when the window closed. Let it go on?`**\
 **`What you asked the agent that leads for.`**\
 **`Thread …, …: …`**

@@ -669,6 +669,11 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 	case provider.Call:
 		return a.called(p, e)
 	case provider.Approval:
+		if s := p.sess; s != nil && len(e.Files) > 0 && a.reads(p) {
+			p.say("It only reads, so it got a no to changing " + textsafe.Line(strings.Join(e.Files, ", ")) + ".")
+			id := e.ID
+			return refusal(p, "It did not get the no: ", func() error { return s.Approve(id, provider.Deny) })
+		}
 		if a.mayCover(p, &e) {
 			return a.lookAtFiles(p, e)
 		}

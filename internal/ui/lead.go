@@ -13,6 +13,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/crew"
+	"github.com/blightedodyssey/hack.s/internal/pick"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
@@ -350,6 +351,7 @@ func (a *App) perform(p *pane, c provider.Call) (said string, err error) {
 	switch c.Tool {
 	case startThreads:
 		var want []crew.Wish
+		at := make([]int, len(in.Threads)) // where each of them is in want
 		for i, t := range in.Threads {
 			w, err := a.wish(p, t)
 			if err != nil {
@@ -358,14 +360,22 @@ func (a *App) perform(p *pane, c provider.Call) (said string, err error) {
 			if on := strings.TrimSpace(t.BuildsOn); on != "" {
 				j := slices.IndexFunc(in.Threads[:i], func(x wished) bool { return strings.EqualFold(strings.TrimSpace(x.Title), on) })
 				if j >= 0 {
-					w.After = j + 1
-					w.Note += "\nIt begins with what " + want[j].Title + " changed, once that is done."
+					w.After = at[j] + 1
+					w.Note += "\nIt begins with what " + want[at[j]].Title + " changed, once that is done."
 				} else {
 					w.Files = crew.Who(on)
 					w.Note += "\nIt begins with what " + textsafe.Line(on) + " changed."
 				}
 			}
+			at[i] = len(want)
 			want = append(want, w)
+			if t.Important && w.Kind != string(pick.Review) {
+				if r, ok := a.readerFor(w, len(want)); ok {
+					want = append(want, r)
+				} else {
+					want[at[i]].Note += "\nThere is no agent of another company here to read it a second time."
+				}
+			}
 		}
 		tasks, asked, err := a.crew.Propose(p.turn, want, false)
 		if err != nil {

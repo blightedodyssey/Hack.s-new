@@ -279,6 +279,13 @@ func (c *Crew) Retry(n int, agent, model string) bool {
 	return true
 }
 
+// Assign names another agent for a task that has not begun.
+func (c *Crew) Assign(n int, agent, model string) {
+	if t := c.number(n); t != nil && t.Turn == 0 && !t.Has {
+		t.Agent, t.Model = agent, model
+	}
+}
+
 // renew begins the new conversation of one whose turn is over.
 func (c *Crew) renew(p *Party) {
 	t := c.task(p.Who)
