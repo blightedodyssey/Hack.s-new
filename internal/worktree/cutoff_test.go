@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -204,5 +205,66 @@ func TestCutOffHandOff(t *testing.T) {
 	clean(t, root)
 	if isDir(filepath.Dir(to.Path)) {
 		t.Error("the folder of the session is still there")
+	}
+}
+
+// Where a file and a folder have changed places, git would delete what is there now,
+// with all that is in it, to put back what was there. The command leaves that alone,
+// and says how to get the old one.
+func TestCutOffKeepSwappedFileAndFolder(t *testing.T) {
+	t.Parallel()
+	for what, c := range map[string]struct {
+		was, name, now string // the file of the project, what is left alone, and a file there
+	}{
+		"a folder for a file": {"it's notes", "it's notes", "it's notes/one.md"},
+		"a file for a folder": {"dir/a.txt", "dir", "dir"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			root := project(t, c.was, "as it was\n", "b.txt", "b\n")
+			tr := create(t, root, "claude")
+			if err := os.RemoveAll(filepath.Join(tr.Path, c.name)); err != nil {
+				t.Fatal(err)
+			}
+			put(t, tr.Path, c.now, "from the agent\n")
+			put(t, tr.Path, "b.txt", "b of the agent\n")
+			cutOff(t, root, tr, 4)
+
+			// Written after the crash, where the keep has put something else.
+			mine := c.now
+			if c.name != c.now {
+				mine = c.name + "/mine.txt"
+			}
+			put(t, root, mine, "written after the crash\n")
+			cut := half(t, root)
+			said, command, _ := strings.Cut(cut.Error(), "\ngit ")
+			if !strings.Contains(said, "leaves what is there now") || !strings.Contains(said, c.name) {
+				t.Errorf("it says %q", said)
+			}
+			restore := func(command string) {
+				t.Helper()
+				cmd := exec.Command("sh", "-c", "git "+command)
+				cmd.Dir = root
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("%s: %v\n%s", command, err, out)
+				}
+			}
+			restore(command)
+			if got := get(t, root, mine); got != "written after the crash\n" {
+				t.Errorf("%s is %q after the command", mine, got)
+			}
+			if !exists(root, c.now) || get(t, root, "b.txt") != "b\n" {
+				t.Errorf("after the command b.txt is %q", get(t, root, "b.txt"))
+			}
+
+			// What it says about the old one works.
+			if err := os.Rename(filepath.Join(root, c.name), filepath.Join(t.TempDir(), "aside")); err != nil {
+				t.Fatal(err)
+			}
+			before, _, _ := strings.Cut(command, " -- ")
+			restore(before + " -- '" + strings.ReplaceAll(c.name, "'", `'\''`) + "'")
+			if got := get(t, root, c.was); got != "as it was\n" {
+				t.Errorf("%s is %q", c.was, got)
+			}
+		})
 	}
 }

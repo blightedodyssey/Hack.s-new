@@ -109,7 +109,7 @@ func (a *App) onLast(m lastMsg) {
 	} else {
 		about += "no longer has " + names(gone) + " like this, so that version will be gone. If you may want it back, commit it first."
 	}
-	notes := []string{about}
+	notes := append([]string{about}, moved(m.last.Goes)...)
 	var was []worktree.Tree
 	var too []string
 	for i, s := range m.last.Steps {
@@ -132,7 +132,7 @@ func (a *App) onLast(m lastMsg) {
 		notes = append(notes, "What sets up a tool is too long to be shown here, so Border-line can't change it back. Do it yourself after you have read it.")
 	}
 	a.found(m.d, dialog{
-		body:  a.listed(listing{cut: m.cut, files: m.last.Files, tools: m.tools, notes: notes, careful: len(m.last.Newer) > 0, patch: m.rest, path: m.trees[0].Root}),
+		body:  a.listed(listing{cut: m.cut, files: m.last.Files, tools: m.tools, notes: notes, careful: len(m.last.Newer) > 0 || len(m.last.Goes.MovedFrom) > 0, patch: m.rest, path: m.trees[0].Root}),
 		items: items,
 		pick: func(c choice) tea.Cmd {
 			// Also the copies that have nothing to do with it have to be as they
@@ -156,7 +156,7 @@ func (a *App) onLast(m lastMsg) {
 					out.err = fmt.Errorf("the session could not be saved: %w", err)
 					return out
 				}
-				if out.done, out.err = m.last.Undo(onlyAsked(m.tools.files, was[0].Root, m.sub)); out.err != nil {
+				if out.done, out.err = m.last.Undo(onlyTold(m.last.Goes, onlyAsked(m.tools.files, was[0].Root, m.sub))); out.err != nil {
 					out.cut = cutOffs(was[0].Root, was[0].Root)
 				}
 				return out

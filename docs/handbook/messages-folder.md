@@ -332,6 +332,11 @@ git makes copies only of a project that has a commit. In a project without one, 
 - *Means:* Between your look and your yes, something else was put into your folder or taken out. Nothing was written.
 - *Do:* Press the same key again and look at the new state.
 
+**`What you changed in … goes into ….`**
+
+- *Means:* The change renames a file that you have edited. That file goes away, and your edit is in the new one.
+- *Do:* If your edit should not be there, for example a password in a file that you commit, say "Not now" and move it first. If you say yes, look at the new file before you commit.
+
 ## After putting changes into your folder
 
 **`Put 2 files into …, not committed. Ctrl+] x takes that back out.`**
@@ -408,6 +413,16 @@ git makes copies only of a project that has a commit. In a project without one, 
 - *Means:* There was no room, or no right, to write the new files beside the old ones. Your files were not touched.
 - *Do:* Free some space on the disk, then try again.
 
+**`… would be a link that leads back to itself, so what is there now would be lost`**
+
+- *Means:* The change puts a link in the place of a file or folder, and in your folder that link leads round to itself. Nothing was written.
+- *Do:* Ask the agent to take the link out of its copy, or to lead it somewhere else. Then press the same key again.
+
+**`what you changed would now go into another file, which you have not been told. Look at it again`**
+
+- *Means:* Between your look and your yes, you changed a file that this renames. Nothing was written.
+- *Do:* Press the same key again and read where your change goes.
+
 **`… is on another disk than the project`**
 
 - *Means:* A part of the project is on another disk, and there a file can't be replaced in one step.
@@ -441,6 +456,11 @@ git makes copies only of a project that has a commit. In a project without one, 
 - *Means:* The computer or Border-line stopped while files were being written. git still has your files as they were.
 - *Do:* If something is wrong in the folder, run the command that the message names, there. Then run `borderline clean` and say yes to delete the saved files. [More about this](8-when-something-goes-wrong.md#the-computer-stopped-while-files-were-written).
 
+**`Where a file and a folder have changed places, it leaves what is there now, so that nothing in it is lost: …. To get back what was there, move that elsewhere and run the command with only that name after the --.`**
+
+- *Means:* The message above has this too when a file stands now where a folder was, or the other way round. git would have to delete it to put back what was there.
+- *Do:* Run the command. If you also want what was there, move the named file or folder elsewhere first, and run the command again with only its name after the `--`. Do that before `borderline clean`.
+
 ## A fresh copy
 
 **`… works in your folder itself, so it has everything already.`**
@@ -469,12 +489,14 @@ git makes copies only of a project that has a commit. In a project without one, 
 **`This would be deleted for good: ….`**\
 **`To keep the changed files instead, close this and press Ctrl+] k.`**\
 **`That does not bring the rest. To keep that, copy it yourself from ….`**\
-**`Border-line can't put that into your folder. To keep it, copy it yourself from ….`**
+**`Border-line can't put that into your folder. To keep it, copy it yourself from ….`**\
+**`A staged version is not in the files there: git diff --cached shows it.`**
 
 - *Means:* The agent's copy holds work that is nowhere else. The box names it and says how to keep it.
 - *Do:* Choose "Leave it", save what you need in the way that is named, then ask for the fresh copy again.
 
 **`… changed files, … commits and …`**\
+**`… staged versions`**\
 **`… more such folders`**\
 **`… more ignored files`**\
 **`… (a git repository of its own)`**\
@@ -483,7 +505,7 @@ git makes copies only of a project that has a commit. In a project without one, 
 **`… (can't be read)`**\
 **`something that could not be checked: …`**
 
-- *Means:* What would be lost with a copy: files, commits, files that git ignores, repositories, changes to submodules and what Border-line could not look at.
+- *Means:* What would be lost with a copy: files, versions that are only staged, commits, files that git ignores, repositories, changes to submodules and what Border-line could not look at.
 - *Do:* Save what you need from the folder of the copy before you delete it.
 
 **`Nothing was deleted, because the copy changed after you were asked. It now holds …. To look again, press Ctrl+] u.`**\

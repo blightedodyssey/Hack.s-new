@@ -550,14 +550,18 @@ func (m closedMsg) said() string {
 // howToKeep says how to keep what would be lost with a copy.
 func (a *App) howToKeep(gone worktree.Loss, path string) []string {
 	path = textsafe.Line(config.Short(path))
+	var staged []string
+	if len(gone.Staged) > 0 {
+		staged = []string{"A staged version is not in the files there: git diff --cached shows it."}
+	}
 	if len(gone.Files) == 0 {
-		return []string{"Border-line can't put that into your folder. To keep it, copy it yourself from " + path + "."}
+		return append([]string{"Border-line can't put that into your folder. To keep it, copy it yourself from " + path + "."}, staged...)
 	}
 	out := []string{"To keep the changed files instead, close this and press " + a.leaderName() + " " + a.keyFor("keep") + "."}
 	if gone.Files = nil; gone.Any() {
 		out = append(out, "That does not bring the rest. To keep that, copy it yourself from "+path+".")
 	}
-	return out
+	return append(out, staged...)
 }
 
 // worksDirectly reports whether an agent is in the person's folder itself.

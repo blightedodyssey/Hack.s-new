@@ -179,6 +179,7 @@ type repo struct {
 	gitDir string // git's own folder for it
 	common string // the same for a project; a copy shares the project's
 	copy   bool   // an agent's copy, not a folder of the person
+	home   string // for a copy, the folder of the project
 	// filtered says that filters are off here which the agent's own git uses.
 	filtered bool
 	env      []string
@@ -338,7 +339,8 @@ func (r repo) copyAt(dir string) (repo, error) {
 		if !sameCopy(at, dir) {
 			continue
 		}
-		if !samePlace(at, dir) {
+		moved := !samePlace(at, dir)
+		if moved {
 			// The data folder has another place. After a while git forgets a copy
 			// that is not where it looks for it.
 			if err := config.WriteFile(filepath.Join(own, "gitdir"), []byte(filepath.Join(dir, ".git")+"\n"), 0o644); err != nil {
@@ -346,11 +348,15 @@ func (r repo) copyAt(dir string) (repo, error) {
 			}
 		}
 		// Asked from the project, because the folder of the copy can be gone.
-		c, err := repo{dir: r.dir, gitDir: own, common: r.common, copy: true}.with("GIT_DIR=" + own).without(hooks + "|" + filters)
+		c, err := repo{dir: r.dir, gitDir: own, common: r.common, copy: true, home: r.dir}.with("GIT_DIR=" + own).without(hooks + "|" + filters)
 		c.dir = dir
 		// Projects from Windows have this off. Then git does not see it when
 		// an agent makes a file a program.
-		return c.set("core.fileMode", "true").with("GIT_WORK_TREE=" + dir), err
+		c = c.set("core.fileMode", "true").with("GIT_WORK_TREE=" + dir)
+		if moved && err == nil {
+			err = c.moveLinks(at)
+		}
+		return c, err
 	}
 	return repo{}, ErrUnknown
 }

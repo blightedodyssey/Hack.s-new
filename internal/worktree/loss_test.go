@@ -653,3 +653,53 @@ func TestWhatToolsMakeAgainIsInTheSettings(t *testing.T) {
 		t.Errorf("docs/settings.md has to say:\n%s", want)
 	}
 }
+
+// What the agent has only staged is work too, also when the files are back as they
+// were. It goes with the copy, so that takes a yes.
+func TestOnlyStaged(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "a.txt", "staged work\n")
+	put(t, tr.Path, "new.txt", "staged new file\n")
+	run(t, tr.Path, "add", "a.txt", "new.txt")
+	put(t, tr.Path, "a.txt", "one\ntwo\nthree\n")
+	if err := os.Remove(filepath.Join(tr.Path, "new.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if c := changes(t, tr); !c.Empty() {
+		t.Fatalf("the files have the changes %q", c.Files)
+	}
+	l := tr.Loss()
+	if !l.Any() || l.Error() != "2 staged versions" {
+		t.Errorf("it would lose %q", l.Error())
+	}
+	if err := tr.Remove(Loss{}); err == nil {
+		t.Fatal("the copy was removed without a yes")
+	}
+	// A yes only holds for what was staged then.
+	put(t, tr.Path, "more.txt", "staged later\n")
+	run(t, tr.Path, "add", "more.txt")
+	if err := os.Remove(filepath.Join(tr.Path, "more.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.Remove(l); err == nil {
+		t.Fatal("the yes held for what was staged after it")
+	}
+	if err := tr.Remove(tr.Loss()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// What was staged and then kept is in the project, and nothing is left to lose.
+func TestStagedAndKept(t *testing.T) {
+	t.Parallel()
+	root := project(t)
+	tr := create(t, root, "claude")
+	put(t, tr.Path, "a.txt", "staged and kept\n")
+	run(t, tr.Path, "add", "a.txt")
+	tr = keep(t, tr)
+	if l := tr.Loss(); l.Any() {
+		t.Errorf("it would lose %q", l.Error())
+	}
+}

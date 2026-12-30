@@ -715,3 +715,66 @@ func TestQuitCountsOnlyWhenTheUndoWarningWasSeen(t *testing.T) {
 		t.Fatalf("Quit does not count after reading:\n%s", b.screen())
 	}
 }
+
+// The box names every file that goes away, also when a link in the copy still shows one
+// with the same text. And a link that would lead back to itself is not put there.
+func TestKeepFolderThatBecameALink(t *testing.T) {
+	b := copies(t, 120, 40, 1)
+	src := filepath.Join(b.panes[0].tree.Path, "src")
+	if err := os.Mkdir(src, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b.put(src, "a", "a\n")
+	b.put(src, "b", "b\n")
+	b.yes("k")
+
+	if err := os.RemoveAll(src); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(b.dir, "src"), src); err != nil {
+		t.Fatal(err)
+	}
+	b.keys("ctrl+]", "k")
+	b.shows("D src/a", "D src/b", "Put 3 files there")
+	b.hides("already in your folder")
+	b.agree()
+	b.shows("leads back to itself")
+	for _, name := range []string{"src/a", "src/b"} {
+		if !b.has(name) {
+			t.Errorf("%s is gone from your folder", name)
+		}
+	}
+}
+
+// The box says when the person's own edit goes into another file, and a yes does
+// not hold when that only began after the box was there.
+func TestKeepSaysWhereMyEditGoes(t *testing.T) {
+	b := copies(t, 120, 60, 1)
+	copy := b.panes[0].tree.Path
+	long := "1\n2\n3\n4\n5\n6\n7\n8\n9\n"
+	b.put(copy, "config", long)
+	b.yes("k")
+	if err := os.Rename(filepath.Join(copy, "config"), filepath.Join(copy, "example")); err != nil {
+		t.Fatal(err)
+	}
+
+	b.keys("ctrl+]", "k")
+	b.hides("you changed")
+	b.put(b.dir, "config", long+"mine\n")
+	b.agree()
+	b.shows("Nothing was written")
+	if !b.has("config") || b.has("example") {
+		t.Fatal("the yes held for a box that did not say where the edit goes")
+	}
+
+	b.keys("ctrl+]", "k")
+	b.shows("What you changed in config goes into example.")
+	b.agree()
+	if b.has("config") || !b.has("example") {
+		t.Fatal("it was not kept after a box that says it")
+	}
+
+	b.put(b.dir, "example", long+"mine\nmore\n")
+	b.keys("ctrl+]", "x")
+	b.shows("What you changed in example goes into config.")
+}

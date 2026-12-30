@@ -19,6 +19,7 @@ import (
 // Loss is what would be gone for good if a copy were deleted.
 type Loss struct {
 	Files   []string // as in Change, since the last keep
+	Staged  []string // as Files, but versions that are only in git's staging area
 	Commits int      // that no other branch holds
 	Repos   []string // folders that are git repositories of their own
 	Links   []string // submodules, as in Change
@@ -33,7 +34,7 @@ type Loss struct {
 
 // Any reports whether something would be lost. Not knowing counts as a yes.
 func (l Loss) Any() bool {
-	return len(l.Files) > 0 || l.Commits > 0 || len(l.Repos) > 0 || len(l.Links) > 0 || len(l.Ignored) > 0 || len(l.Unread) > 0 || l.Err != nil
+	return len(l.Files) > 0 || len(l.Staged) > 0 || l.Commits > 0 || len(l.Repos) > 0 || len(l.Links) > 0 || len(l.Ignored) > 0 || len(l.Unread) > 0 || l.Err != nil
 }
 
 // more reports whether anything would be lost that is not in shown.
@@ -68,6 +69,7 @@ func (l Loss) Error() string {
 		count(max(0, len(list)-most), more)
 	}
 	count(len(l.Files), "changed file")
+	count(len(l.Staged), "staged version")
 	count(l.Commits, "commit")
 	count(len(l.Links), "changed submodule")
 	names(l.Repos, " (a git repository of its own)", "more such folder")
@@ -116,6 +118,13 @@ func (t Tree) Loss() Loss {
 		change, l.Err = t.compare(c, t.Base)
 		l.Files, l.Repos, l.Links, l.Ignored, l.Unread = change.Files, change.Repos, change.Links, change.Ignored, change.Unread
 		deltas = change.deltas
+		// The staging area can hold a version that the file no longer has.
+		staged, err := c.staged(t.Base)
+		l.Err = cmp.Or(l.Err, err)
+		// A staged deletion holds nothing that could go.
+		staged = slices.DeleteFunc(staged, func(d delta) bool { return d.new == absent || slices.Contains(change.deltas, d) })
+		l.Staged = named(staged)
+		deltas = append(deltas, staged...)
 	case known: // its folder is gone, or Again did not get to its end
 		deltas, l.Err = c.from(t.Root).staged(t.Base)
 		l.Files, l.Repos = named(deltas), c.modules(nil)

@@ -393,8 +393,10 @@ func (r repo) fill() error {
 	if !r.hasIndex() {
 		args = []string{"reset", "--hard", "--quiet", "--no-recurse-submodules"}
 	}
-	_, err := r.do("", args...)
-	return err
+	if _, err := r.do("", args...); err != nil {
+		return err
+	}
+	return r.turnLinks()
 }
 
 // hasIndex reports whether git knows any file of a copy yet.
