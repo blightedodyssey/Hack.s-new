@@ -91,7 +91,8 @@ type pane struct {
 	latest   bool   // the newest conversation in the folder is not known by id
 	mode     provider.Mode
 	chosen   provider.Mode // what the person chose, until the tool works like that
-	want     string        // the model the person chose, or "" for the tool's default
+	want     string        // the model the person chose or its task has, or "" for the tool's default
+	picked   string        // the model the person chose last, until the tool has answered about it
 	model    string        // the model in use
 	wanted   string        // want and model before the last choice, in case it is refused
 	had      string
@@ -724,7 +725,12 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 	case provider.ModelChanged:
 		p.modelChanged(e)
 		// The tool took the person's choice, so it counts for the next windows too.
-		if e.Answer && e.Refused == "" && e.For != "" && e.For == p.want {
+		// The model of a helper's task counts for that helper only.
+		mine := e.Answer && e.For != "" && e.For == p.picked
+		if mine {
+			p.picked = ""
+		}
+		if mine && e.Refused == "" && e.For == p.want {
 			key, model := p.Key, p.want
 			return a.forLater(func(c *config.Choices) {
 				if c.Models == nil {
