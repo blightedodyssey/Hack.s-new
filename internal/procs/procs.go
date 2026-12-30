@@ -36,7 +36,10 @@ const (
 // Variable holds the marks in the environment of a tool.
 var Variable = strings.ToUpper(brand.Name) + "_TILE"
 
-var session = strings.ToUpper(brand.Name) + "_SESSION"
+// SessionVariable names, in the environment of a tool, the session it belongs to.
+var SessionVariable = strings.ToUpper(brand.Name) + "_SESSION"
+
+var session = SessionVariable
 
 // Tool is an official tool and everything it starts.
 type Tool struct {

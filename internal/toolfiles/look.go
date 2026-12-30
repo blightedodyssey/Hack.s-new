@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -708,6 +709,10 @@ func counts(name string, content []byte, exec bool, f *found) bool {
 // antigravity are the folders that it takes for its own. Elsewhere the files of a
 // plugin only count with a list of plugins.
 var antigravity = map[string]bool{".agents": true, ".agent": true, "_agents": true, "_agent": true, ".gemini": true}
+
+// AntigravityFolders are the folders of a project that Antigravity takes for its
+// own.
+func AntigravityFolders() []string { return slices.Sorted(maps.Keys(antigravity)) }
 
 // editors reports whether a file is the editor's own list of servers. The person
 // starts these there.

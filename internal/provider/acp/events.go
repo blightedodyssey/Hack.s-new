@@ -186,7 +186,7 @@ func (s *session) request(m envelope) {
 			Server, Tool string
 			Arguments    map[string]any
 		}
-		if json.Unmarshal(t.RawInput, &call) == nil && call.Server != "" && call.Tool != "" && call.Arguments != nil {
+		if noRepeats(t.RawInput) && json.Unmarshal(t.RawInput, &call) == nil && call.Server != "" && call.Tool != "" && call.Arguments != nil {
 			subject, ok = string(t.RawInput), true
 		}
 	}
@@ -211,16 +211,59 @@ func (s *session) request(m envelope) {
 		}
 		json.Unmarshal(t.RawInput, &edit)
 		file := cmp.Or(edit.Path, edit.FilePath)
-		name, note := provider.Place(s.dir, file)
+		name, note, warning := provider.CheckPath(s.dir, file)
 		if note != "" {
 			approval.Question = note + " " + approval.Question
 		}
+		approval.Warning = warning
 		if edit.Content != nil {
 			edit.NewString = *edit.Content
 		}
 		approval.Diff = name + "\n" + provider.Diff(edit.OldString, edit.NewString)
 	}
 	s.emit(approval)
+}
+
+// noRepeats reports whether no object in a text has a key twice. Which of the two
+// counts is up to whoever reads it. At the top, two that differ only in capitals
+// are the same here too.
+func noRepeats(raw json.RawMessage) bool {
+	d := json.NewDecoder(strings.NewReader(string(raw)))
+	var value func(depth int) bool
+	value = func(depth int) bool {
+		tok, err := d.Token()
+		if err != nil {
+			return false
+		}
+		open, ok := tok.(json.Delim)
+		if !ok {
+			return true
+		}
+		seen := map[string]bool{}
+		for d.More() {
+			if open == '{' {
+				key, err := d.Token()
+				name, ok := key.(string)
+				if !ok || err != nil {
+					return false
+				}
+				if depth == 0 {
+					name = strings.ToLower(name)
+				}
+				if seen[name] {
+					return false
+				}
+				seen[name] = true
+			}
+			// Deeper ones than these can't be read at a glance anyway.
+			if depth > 100 || !value(depth+1) {
+				return false
+			}
+		}
+		_, err = d.Token()
+		return err == nil
+	}
+	return value(0)
 }
 
 // OpenCode also sends a description and cwd with shell requests. Show

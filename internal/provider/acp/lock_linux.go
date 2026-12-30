@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -12,22 +13,27 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
 
+	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
 var bwrap = "/usr/bin/bwrap" // a test names one that is not there
 
-// passed are the only variables that the locked tool gets, besides LC_*.
-// Others can hold keys, or name the sockets of the desktop.
+// passed are the only variables that the locked tool gets. Others can hold keys,
+// or name the sockets of the desktop.
 var passed = []string{
 	"PATH", "TERM", "COLORTERM", "LANG", "LANGUAGE", "TZ", "USER", "LOGNAME", "SHELL",
+	// The names of the language settings, and not all that begins like them.
+	"LC_ADDRESS", "LC_ALL", "LC_COLLATE", "LC_CTYPE", "LC_IDENTIFICATION", "LC_MEASUREMENT", "LC_MESSAGES",
+	"LC_MONETARY", "LC_NAME", "LC_NUMERIC", "LC_PAPER", "LC_TELEPHONE", "LC_TIME",
+	// By this mark Border-line finds what is left of a session, and ends it.
+	procs.SessionVariable,
 	"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy",
 	"SSL_CERT_FILE", "SSL_CERT_DIR",
 }
@@ -38,21 +44,20 @@ var shown = []string{
 	"gai.conf", "services", "protocols", "passwd", "group", "localtime", "ld.so.cache", "ld.so.conf", "ld.so.conf.d",
 }
 
+// signIn is the only sign-in that it can use inside the lock, below ~/.gemini.
+const signIn = "antigravity-cli/antigravity-oauth-token"
+
 // settings are its sign-in and settings, below ~/.gemini. All are read-only:
 // the next Antigravity without a lock would run what they name.
 var settings = []string{
 	"GEMINI.md", "config",
-	"antigravity-cli/settings.json", "antigravity-cli/installation_id", "antigravity-cli/antigravity-oauth-token",
+	"antigravity-cli/settings.json", "antigravity-cli/installation_id", signIn,
 }
 
 // lock starts "<command> acp" in Bubblewrap. It sees the system folders, its
-// sign-in and settings, and its copy, which alone it shares with the person.
-// Home and /tmp are empty. The network stays.
+// sign-in and settings, the shared MCP servers, and its copy, which alone it
+// shares with the person. Home and /tmp are empty. The network stays.
 func lock(o provider.Options, data string) (*provider.Pipe, error) {
-	start, err := confined()
-	if err != nil {
-		return nil, err
-	}
 	env := o.Env
 	if env == nil {
 		env = os.Environ()
@@ -63,11 +68,11 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 		k, v, _ := strings.Cut(kv, "=")
 		if k == "HOME" {
 			home = v
-		} else if slices.Contains(passed, k) || strings.HasPrefix(k, "LC_") {
+		} else if slices.Contains(passed, k) {
 			o.Env = append(o.Env, kv)
 		}
 	}
-	home, err = filepath.EvalSymlinks(home)
+	home, err := filepath.EvalSymlinks(home)
 	if err != nil || !filepath.IsAbs(home) || home == "/" || within(home, "/usr") || within(home, "/etc") ||
 		within(home, "/proc") || within(home, "/dev") || within(home, o.Dir) {
 		return nil, errors.New("HOME does not name a home folder")
@@ -117,16 +122,33 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 		args = append(args, "--ro-bind-try", at, at)
 	}
 	own := filepath.Join(home, ".gemini", "antigravity-cli")
-	args = append(args, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", home,
-		"--ro-bind", command, command, "--bind", state, own)
+	args = append(args, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", home)
+	servers, err := serverBinds(o)
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, servers...)
+	args = append(args, "--ro-bind", command, command, "--bind", state, own)
+	// A link on the way to the settings would show some other folder.
+	for _, at := range []string{filepath.Join(home, ".gemini"), own} {
+		if info, err := os.Lstat(at); err == nil && !info.IsDir() {
+			return nil, fmt.Errorf("%s is not a plain folder", at)
+		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
+	signedIn := false
 	for _, name := range settings {
 		at := filepath.Join(home, ".gemini", name)
 		info, err := os.Lstat(at)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		if err != nil || !info.IsDir() && !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("%s is not a plain file or folder", at)
+		if name == "config" && (err != nil || !info.IsDir()) {
+			return nil, fmt.Errorf("%s is not a plain folder", at)
+		}
+		if name != "config" && (err != nil || !info.Mode().IsRegular()) {
+			return nil, fmt.Errorf("%s is not a plain file", at)
 		}
 		// A link that it left there would lead the mount somewhere else.
 		if rest, ok := strings.CutPrefix(name, "antigravity-cli/"); ok {
@@ -134,7 +156,14 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 				return nil, fmt.Errorf("%s is not a plain file", filepath.Join(state, rest))
 			}
 		}
+		signedIn = signedIn || name == signIn
 		args = append(args, "--ro-bind", at, at)
+	}
+	// Without it, the tool could wait for a sign-in that can't happen in there.
+	// Only its name is looked at, never what is in it.
+	if !signedIn {
+		return nil, fmt.Errorf("Antigravity is %w inside its lock, so it is not started: there is no sign-in file %s, and the keyring of your desktop is out of its reach on purpose.",
+			provider.ErrSignedOut, filepath.Join(home, ".gemini", signIn))
 	}
 	args = append(args, "--bind", o.Dir, o.Dir, "--ro-bind", link, link, "--remount-ro", "/",
 		"--chdir", o.Dir, "--", command, "acp")
@@ -150,15 +179,66 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 		}
 	}
 	o.Command = bwrap
-	return provider.StartPipeWith(o, args, start)
+	// Each start is confined on its own, so two helpers can't reach each other.
+	return provider.StartPipeWith(o, args, procs.Confined(limit))
+}
+
+// system are the folders that the lock shows anyway.
+var system = []string{"/usr", "/bin", "/sbin", "/lib", "/lib64"}
+
+// serverBinds shows the shared MCP servers that run on this computer what they
+// need, read-only: the folder that they run in, and the program of each. The
+// program is looked for as /usr/bin/env will do it, see mcp.Server.Within.
+func serverBinds(o provider.Options) (args []string, err error) {
+	for _, s := range o.Servers {
+		if s.Command == "" {
+			continue // it has an address
+		}
+		if args == nil {
+			folder := mcp.Folder()
+			if err := os.MkdirAll(folder, 0o700); err != nil {
+				return nil, err
+			}
+			args = []string{"--ro-bind", folder, folder}
+		}
+		program := s.Command
+		if !filepath.IsAbs(program) {
+			program = find(program, cmp.Or(s.Env["PATH"], value(o.Env, "PATH")))
+		}
+		info, err := os.Stat(program)
+		if err != nil || !info.Mode().IsRegular() || info.Mode()&0o111 == 0 || within(program, o.Dir) ||
+			slices.ContainsFunc(system, func(dir string) bool { return within(program, dir) }) {
+			continue // it is there, or the tool says that it is not
+		}
+		args = append(args, "--ro-bind", program, program)
+	}
+	return args, nil
+}
+
+// find is the first program of this name in the folders of path, or "".
+func find(name, path string) string {
+	for _, dir := range filepath.SplitList(path) {
+		at := filepath.Join(dir, name)
+		if info, err := os.Stat(at); filepath.IsAbs(dir) && err == nil && info.Mode().IsRegular() && info.Mode()&0o111 != 0 {
+			return at
+		}
+	}
+	return ""
+}
+
+func value(env []string, name string) (v string) {
+	for _, kv := range env {
+		if k, x, _ := strings.Cut(kv, "="); k == name {
+			v = x
+		}
+	}
+	return v
 }
 
 func within(path, dir string) bool {
 	rel, err := filepath.Rel(dir, path)
 	return err == nil && filepath.IsLocal(rel)
 }
-
-var confined = sync.OnceValues(func() (func(*procs.Tool) error, error) { return procs.Confined(limit) })
 
 // limit takes from this thread what Bubblewrap can't while the network is
 // shared: the sockets of the desktop without a file, and the kernel's keyrings.

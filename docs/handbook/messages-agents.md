@@ -738,10 +738,27 @@ Read the whole command before deciding. Say no if unsure.
 Use a separate copy of a project you trust. Choose another reviewer if
 you need a guarantee that it cannot edit files.
 
-**`Antigravity starts servers from .agents/mcp_config.json automatically. Review and approve that file first.`**
+**`Antigravity can run what is in … by itself. Review and approve that file first.`**
 
-Read the server commands in the copy before launch. Leave the helper
-off if you do not want those programs to run.
+Read that file in the copy before launch: it can start programs, or is
+one that gets started. Leave the helper off if you do not want that.
+
+**`… in the copy is not a plain folder, so Antigravity is not started`**
+
+`.agents`, `.agent`, `_agents`, `_agent` and `.gemini` must be real
+folders there, not links or files.
+
+**`Antigravity is not started, because the files that set up a tool can't all be looked at: …`**
+
+Fix what the last part says, so that Border-line can see what would run.
+
+**`Antigravity is signed out inside its lock, so it is not started: there is no sign-in file …, and the keyring of your desktop is out of its reach on purpose.`**\
+**`Antigravity did not answer. It may be waiting for a sign-in.`**\
+**`Inside its lock it can't reach the keyring of your desktop, and only has the sign-in file ~/.gemini/….`**
+
+The helper can't use a sign-in that your desktop's keyring holds.
+[What does not work inside](../architecture.md#antigravity-as-a-helper)
+says which file it looks for.
 
 **`Allow this Antigravity action?`**
 
@@ -753,11 +770,11 @@ one request. Deny it if the details are incomplete.
 **`there is no lock for this kind of processor`**\
 **`HOME does not name a home folder`**\
 **`the .git file of the copy is not a plain file`**\
-**`… is not a plain file or folder`**\
+**`… is not a plain folder`**\
 **`… is not a plain file`**
 
 The helper only runs inside its lock, so nothing was started. The last
 part says what is missing or wrong. Bubblewrap has to be at
 `/usr/bin/bwrap`. A sign-in or settings file of Antigravity must be a real
-file, not a link. [What the lock does](../architecture.md#antigravity-as-a-helper)
+file, and the folders around it real folders, not links. [What the lock does](../architecture.md#antigravity-as-a-helper)
 says what it needs.
