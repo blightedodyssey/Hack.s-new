@@ -241,10 +241,17 @@ func (c *Crew) Fresh(who Who) {
 // Lost says that the tool has no conversation any more. So it begins a new one like
 // after a swap, a task also, but nobody goes on because of that.
 func (c *Crew) Lost(who Who) {
-	if p := c.party(who); p != nil && !c.proposed(who) {
-		p.New = true
-		c.settle()
+	p := c.party(who)
+	if p == nil || c.proposed(who) {
+		return
 	}
+	// A task with nothing to do needs no new conversation yet. Otherwise it would
+	// begin its whole task again by itself. The next message finds out anew.
+	if c.task(who) != nil && p.Turn == 0 && c.next(who) == nil && !c.begun(who) && !c.unclear(who) {
+		return
+	}
+	p.New = true
+	c.settle()
 }
 
 // Hand gives a task to another agent, which begins it anew with the files as they
