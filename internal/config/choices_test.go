@@ -39,7 +39,9 @@ func TestChoices(t *testing.T) {
 	}
 
 	// A model chosen in a window wins over the tool's settings, for that tool only.
-	if err := Choose(func(c *Choices) { c.Models = map[string]string{"antigravity": "small", "new": "x", "claude": "two words"} }); err != nil {
+	if err := Choose(func(c *Choices) {
+		c.Models = map[string]string{"antigravity": "small", "new": "x", "claude": "two words"}
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if c, err := set.Chosen(); err != nil || c.Tools["antigravity"].Model != "small" || c.Tools["claude"].Model != "" || set.Tools["antigravity"].Model != "" {
