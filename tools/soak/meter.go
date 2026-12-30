@@ -90,12 +90,22 @@ func (m *meter) look() {
 	}
 	at := time.Since(m.first).Seconds()
 	kinds := map[string]*look{}
-	for _, p := range marked(m.mark) {
+	all := marked(m.mark)
+	// The orchestrator's window runs in a service, which starts the agents.
+	windows := []int{m.pid}
+	for _, p := range all {
+		if p.name == "borderline" && strings.HasSuffix(p.line, " service") {
+			windows = append(windows, p.pid)
+		}
+	}
+	for _, p := range all {
 		who := "other" // git, and what an agent started
 		switch {
 		case p.pid == m.pid:
 			who = "borderline"
-		case p.parent == m.pid && slices.Contains([]string{"claude", "codex", "agy"}, p.name):
+		case p.pid != windows[0] && slices.Contains(windows, p.pid):
+			who = "service"
+		case slices.Contains(windows, p.parent) && slices.Contains([]string{"claude", "codex", "agy"}, p.name):
 			who = p.name
 		}
 		l, ok := read(p.pid)
@@ -289,7 +299,7 @@ func rows(name string, looks []look, left int) [][]string {
 		}
 	}
 	rank := func(who string) int {
-		return slices.Index([]string{"borderline", "claude", "codex", "agy", "other"}, who)
+		return slices.Index([]string{"borderline", "service", "claude", "codex", "agy", "other"}, who)
 	}
 	slices.SortStableFunc(order, func(a, b key) int {
 		return cmp.Or(cmp.Compare(stages[a.stage], stages[b.stage]), cmp.Compare(rank(a.who), rank(b.who)))
