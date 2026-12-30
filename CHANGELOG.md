@@ -67,11 +67,13 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 - Codex reads by itself only the open project and its copies. It asks before it reads your other projects, or the settings of a programming tool that hold a key.
 - `CLAUDE_CONFIG_DIR` and `CODEX_HOME` from your shell are used, and the window names the folder at every start. A project never sets them.
 - Without Omarchy, `status`, `setup`, `login` and the tiles name each tool's own install page. `borderline login antigravity` says how to sign in.
+- The README clones the source into `~/.local/src/borderline`, because `~/.agentop` is one of the folders that Border-line offers as projects. [Update](docs/README.md#update) says how to move a clone that is still in `~/.agentop/borderline`.
 
 ### Fixed
 
 - A question to write over a file no longer shows what is in it when the file is outside the agent's folder, or is named like a sign-in or a key.
 - `borderline status` says when Bubblewrap is missing for Antigravity's built-in view, and the docs say what a plain Arch needs and how to update.
+- On a plain Arch the install works as written: the README names git and the PATH step before its lines, the package route names `base-devel`, and the way to remove it says how to delete what Go downloaded.
 - A model chosen with `Ctrl+]` `m` is kept for each tool in the next windows, so a tool no longer goes back to the model in its own settings.
 - Antigravity's tile finds the sign-in that agy 1.6.6 keeps under its newer file names.
 - The question whether you trust a folder also shows git's own settings and hooks there that name a program. With "Yes, but don't run its programs", a tool does not start while there is one.
