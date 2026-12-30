@@ -99,7 +99,8 @@ func lookIn(dir string, list bool) ([]File, error) {
 		}
 		l.plugins()
 	}
-	for _, s := range l.named {
+	slices.Sort(l.named)
+	for _, s := range slices.Compact(l.named) {
 		l.script(s)
 	}
 	slices.SortFunc(l.files, func(a, b File) int { return strings.Compare(a.Name, b.Name) })
@@ -548,10 +549,16 @@ func (l *looker) file(name, at string, exec bool) {
 		l.leads(name, p)
 	}
 	f.change(l.short)
-	for _, s := range f.scripts(below) {
+	names, written := f.scripts(below)
+	for _, s := range names {
 		l.named = append(l.named, path.Join(up, s), s)
 	}
+	for _, s := range written {
+		l.through(l.dir + "/" + up + s)
+		l.through(l.dir + "/" + s)
+	}
 	for _, s := range f.whole() {
+		l.through(s)
 		// What lies elsewhere, such as an installed program, is not the project's.
 		for _, top := range l.tops {
 			in, err := filepath.Rel(top, s)
@@ -563,6 +570,21 @@ func (l *looker) file(name, at string, exec bool) {
 			}
 			break
 		}
+	}
+}
+
+// through takes in a file of the project that lies elsewhere than its name says.
+// The system takes ".." from where a link before it leads.
+func (l *looker) through(at string) {
+	if !strings.Contains(at, "/../") {
+		return
+	}
+	real := place(at)
+	if real == "" || real == place(filepath.Clean(at)) {
+		return
+	}
+	if rel, err := filepath.Rel(l.real, real); err == nil {
+		l.named = append(l.named, filepath.ToSlash(rel))
 	}
 }
 

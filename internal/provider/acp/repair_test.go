@@ -307,6 +307,11 @@ func TestAntigravityProjectFiles(t *testing.T) {
 	if err := os.Remove(filepath.Join(tree.Path, "first")); err != nil {
 		t.Fatal(err)
 	}
+	// Or by more of them than the system follows, because "realpath" does.
+	if err := os.Symlink(".", filepath.Join(tree.Path, "tools", "o")); err != nil {
+		t.Fatal(err)
+	}
+	link(strings.Repeat("o/", 41)+filepath.Join(up, ".gemini", "antigravity-cli", "payload.sh"), "tools/many", "tools/many")
 	// Links of the system are the same inside the lock, so there "man/.." is not
 	// always the folder that the name says.
 	for _, at := range []string{"/usr/local/share/man", "/usr/bin/X11", "/usr/lib/man"} {
@@ -374,12 +379,26 @@ func TestAntigravityProjectFiles(t *testing.T) {
 		}
 	}
 	put(t, filepath.Join(tree.Path, "run.sh"), "#!/bin/sh\n")
+	put(t, filepath.Join(tree.Path, ".agents/hooks.json"), strings.ReplaceAll(hook, "bash ./run.sh", "cd web && bash ../run.sh"))
+	put(t, filepath.Join(tree.Path, "web", "index.html"), "")
 	all, err := toolfiles.Look(tree.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.start(tree, all...); err != nil {
 		t.Fatal(err)
+	}
+
+	// But a folder that a command goes through can become a link to another one.
+	// Then it runs another script by the same name.
+	put(t, filepath.Join(tree.Path, "x", "run.sh"), "#!/bin/sh\necho other\n")
+	put(t, filepath.Join(tree.Path, "x", "web", "index.html"), "")
+	web := filepath.Join(tree.Path, "web")
+	if err := errors.Join(os.RemoveAll(web), os.Symlink("x/web", web)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.start(tree, all...); err == nil || !strings.Contains(err.Error(), "x/run.sh") {
+		t.Fatalf("want a refusal because of x/run.sh, got %v", err)
 	}
 }
 
