@@ -464,6 +464,11 @@ Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read w
 - *Means:* Codex wants to use the network, or files that its sandbox keeps closed.
 - *Do:* Say yes only for what the task needs.
 
+**`A yes gives this access for the rest of this turn, to every command in it.`**
+
+- *Means:* Codex keeps what you allow here until its turn ends, not only for the one command.
+- *Do:* Say yes only if every command of this turn may have it. Otherwise say no, and ask for less.
+
 **`This also allows changes anywhere in …`**
 
 - *Means:* The yes would cover more than this file: every change in that folder.
