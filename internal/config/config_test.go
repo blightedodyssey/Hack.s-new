@@ -72,6 +72,10 @@ func TestWrongSettingsAreErrors(t *testing.T) {
 		"[tools.told]\nmodel = \"x\"":              "own CLI",
 		"[tools.claude]\nmode = \"own\"":           "ask or auto",
 		"[tools.other]\ncommand = \"x\"":           "other",
+		"[tools.claude]\ncommand = \"bin/claude\"": "tools.claude.command",
+		"[tools.claude]\ncommand = \"./claude\"":   "tools.claude.command",
+		"[tools.extra]\ncommand = \"../x/extra\"":  "tools.extra.command",
+		"[tools.claude]\ncommand = \"-c\"":         "tools.claude.command",
 		"this is not toml":                         "config.toml",
 	} {
 		c, err := load(t, text)
@@ -80,6 +84,18 @@ func TestWrongSettingsAreErrors(t *testing.T) {
 		}
 		if c.Tools["claude"].Mode != "ask" {
 			t.Errorf("%q: a wrong file changed the settings", text)
+		}
+	}
+}
+
+// A command is a name that is looked up in PATH, or a full path. Any other
+// path would be taken from the folder that the tool starts in, which is the
+// project or an agent's copy.
+func TestCommandIsANameOrAFullPath(t *testing.T) {
+	t.Setenv("HOME", "/home/me")
+	for _, command := range []string{"claude", "claude-2", "/usr/local/bin/claude", "~/bin/claude", "~/.local/bin/claude"} {
+		if c, err := load(t, "[tools.claude]\ncommand = \""+command+"\"\n"); err != nil || c.Tools["claude"].Command != command {
+			t.Errorf("%s: %v", command, err)
 		}
 	}
 }

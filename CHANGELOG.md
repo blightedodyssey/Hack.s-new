@@ -68,6 +68,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 - Codex reads by itself only the open project and its copies. It asks before it reads your other projects, or the settings of a programming tool that hold a key.
 - `CLAUDE_CONFIG_DIR` and `CODEX_HOME` from your shell are used, and the window names the folder at every start. A project never sets them.
 - Without Omarchy, `status`, `setup`, `login` and the tiles name each tool's own install page. `borderline login antigravity` says how to sign in.
+- A tool's `command` in the settings is a name to look up in `PATH` or a full path, also one that begins with `~/`. Any other path is refused with a message.
 
 ### Fixed
 

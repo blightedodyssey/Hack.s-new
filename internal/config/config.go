@@ -230,6 +230,11 @@ func (c *Config) check(path string, rules []Rule) error {
 	}
 	for _, r := range rules {
 		t := c.Tools[r.Key]
+		// Any other path would be taken from the folder that the tool starts in,
+		// which is the project or an agent's copy.
+		if command := Expand(t.Command); strings.HasPrefix(command, "-") || strings.Contains(command, "/") && !filepath.IsAbs(command) {
+			return fmt.Errorf("%s: tools.%s.command is %q, but it can only be a name to look up in PATH or a full path", path, r.Key, t.Command)
+		}
 		if r.CLIOnly {
 			if t.View != "cli" {
 				return fmt.Errorf("%s: tools.%s.view can only be cli, because Border-line never drives this agent", path, r.Key)
