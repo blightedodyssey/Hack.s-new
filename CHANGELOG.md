@@ -66,6 +66,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 - **The program is called Border-line now, and the command is `borderline`.** Until 28 December 2026 it had other names. Nothing is moved: settings, sessions and copies from before stay where they were, and `borderline` doesn't see them.
 - It has a licence: Apache 2.0.
 - Codex reads by itself only the open project and its copies. It asks before it reads your other projects, or the settings of a programming tool that hold a key.
+- The README clones the source into `~/.local/src/borderline`, because `~/.agentop` is one of the folders that Border-line offers as projects. [Update](docs/README.md#update) says how to move a clone that is still in `~/.agentop/borderline`.
 - `CLAUDE_CONFIG_DIR` and `CODEX_HOME` from your shell are used, and the window names the folder at every start. A project never sets them.
 - Without Omarchy, `status`, `setup`, `login` and the tiles name each tool's own install page. `borderline login antigravity` says how to sign in.
 - A key is on the screen sooner while an agent writes: half of them within 3 to 6 ms instead of 5 to 14 ms, and 95 of 100 within 13 ms instead of 22, measured with stand-ins. The window may draw 120 times a second instead of 60, and draws again only the rows that changed. While nothing changes, it draws nothing, as before.
@@ -74,6 +75,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 
 - A question to write over a file no longer shows what is in it when the file is outside the agent's folder, or is named like a sign-in or a key.
 - `borderline status` says when Bubblewrap is missing for Antigravity's built-in view, and the docs say what a plain Arch needs and how to update.
+- On a plain Arch the install works as written: the README names git and the PATH step before its lines, the package route names `base-devel`, and the way to remove it says how to delete what Go downloaded.
 - A model chosen with `Ctrl+]` `m` is kept for each tool in the next windows, so a tool no longer goes back to the model in its own settings.
 - Antigravity's tile finds the sign-in that agy 1.6.6 keeps under its newer file names.
 - The question whether you trust a folder also shows git's own settings and hooks there that name a program. With "Yes, but don't run its programs", a tool does not start while there is one.
