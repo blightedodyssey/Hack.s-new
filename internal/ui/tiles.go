@@ -302,7 +302,7 @@ func (a *App) mixesUp(key string) string {
 	return "Once you write in the new one, " + and(who) + " can't go on with the earlier conversation, because the tool only knows the newest one of a folder."
 }
 
-// show opens a tile, a new one or one that was put aside, and starts its tool.
+// show opens a tile, a new one or one that was put aside, and prepares its folder.
 // With instead it takes the place of that one.
 func (a *App) show(p, instead *pane) tea.Cmd {
 	a.aside = slices.DeleteFunc(a.aside, func(x *pane) bool { return x == p })
@@ -337,8 +337,8 @@ func (a *App) show(p, instead *pane) tea.Cmd {
 		p.gen++
 		gen := p.gen
 		p.direct = true
-		p.loading()
-		start = func() tea.Msg { return restartMsg{p: p, gen: gen} }
+		p.state = waiting
+		start = func() tea.Msg { return restartMsg{p: p, gen: gen, opening: true} }
 		cmds = append(cmds, a.lookForOthers(p))
 	}
 	wait := func() tea.Msg {
@@ -368,6 +368,7 @@ func (a *App) sameNext() tea.Cmd {
 func (a *App) putAside(p, now *pane) tea.Cmd {
 	stop := a.stop(p)
 	p.state, p.why, p.bell, p.report = ended, "", false, term.Status{}
+	p.requested, p.waking, p.onReady = false, false, ""
 	a.remove(p, now)
 	a.aside = append(a.aside, p)
 	a.unqueue(p)

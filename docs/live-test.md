@@ -64,7 +64,7 @@ Use a small project you could lose, with git and something not committed in it. 
 | Open it full screen | Three tiles side by side. No text cut off, and each tile in colors of its own |
 | Make the window half as wide, then small | Tiles stack, then show one at a time. Nothing overlaps |
 | A tile says "signed out": press Enter in it | The official tool's own sign-in opens. Afterwards the tile says "ready" |
-| Antigravity's tile | Google's own screen. Sign in there yourself |
+| Antigravity's tile: press Enter or click | Google's own screen opens. Sign in there yourself |
 | Ask Claude Code and Codex to change a file | A box asks first and shows the change. `y`, `n` or `s`, then Enter, answers |
 | Ask for something with a long command or a big change | A yes is refused until you have scrolled through all of it |
 | Type a message while a box asks if the agent may do something, and press Enter | The message waits for the agent. Nothing is approved |

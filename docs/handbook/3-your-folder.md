@@ -67,7 +67,7 @@ git makes copies only of a project that has a commit. When yours has none, Borde
 
 There are no copies when the folder is not a git project, when you answer that question with `Not now`, or when your whole home folder is one git project. Then at most one agent works in your folder itself, and the others wait:
 
-![Codex and Antigravity wait, because Claude Code already works in the folder](pictures/held.svg)
+![Codex and Antigravity wait, because Claude Code has the folder](pictures/held.svg)
 
 - Best is a git project with a first commit: `git init`, `git add .` and `git commit -m 'First commit'` in that folder. Then go to each waiting tile and press Enter: that agent gets a copy. The first agent stays in your folder until you quit and start `borderline` again.
 - Or press Enter anyway and choose to start it in your folder. Then both change the same files, and you have to keep an eye on that.

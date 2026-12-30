@@ -96,6 +96,9 @@ func (b live) openTool(tool, place string) {
 	b.keys("ctrl+]", "p")
 	b.pick(tool)
 	b.pick(place)
+	if p := b.pane(); p.state == asleep {
+		b.run(b.use(p))
+	}
 }
 
 // lister puts a tool there that lists its conversations as OpenCode does, and
@@ -185,6 +188,11 @@ func (b *bench) reopened(s *session.Session) live {
 	})
 	c.do(tea.WindowSizeMsg{Width: 200, Height: 50})
 	c.run(a.begin())
+	for _, p := range c.panes {
+		if p.state == asleep {
+			c.run(c.use(p))
+		}
+	}
 	return c
 }
 
@@ -217,6 +225,7 @@ func TestAsideKeepsItsConversation(t *testing.T) {
 	if first.id != "ses_1" || second.id != "" {
 		t.Errorf("they are in %q and %q", first.id, second.id)
 	}
+	b.do(tickMsg{})
 	b.shows("Nobody can tell which conversation in this folder was the one of this tile") // it came last, when the first one was there
 }
 
@@ -233,10 +242,15 @@ func TestAntigravityNeverContinuesAnother(t *testing.T) {
 	b.pick("Antigravity")
 	b.shows("Antigravity 2 then works directly in your folder.", "Once you write in the new", "the newest one of a folder.")
 	b.pick("In this tile, instead of Antigravity")
+	b.run(b.use(b.pane()))
 	b.started(2, starts)
 	b.keys("ctrl+]", "p") // nothing was written there
 	b.pick("Antigravity, as you left it")
 	b.pick("In this tile, instead of Antigravity 2")
+	if b.pane().state != asleep || b.pane().tile != nil {
+		t.Fatal("restoring started the CLI")
+	}
+	b.keys("enter")
 	b.started(3, starts)
 	b.openTool("Antigravity", "In this tile, instead of Antigravity")
 	b.started(4, starts)
@@ -414,6 +428,11 @@ func TestNeverTheConversationOfAnotherBuiltIn(t *testing.T) {
 		a.clock, a.after = func() time.Time { return c.time }, b.after
 		c.do(tea.WindowSizeMsg{Width: 200, Height: 50})
 		c.run(a.begin())
+		for _, p := range c.panes {
+			if p.state == asleep {
+				c.run(c.use(p))
+			}
+		}
 		return c
 	}
 	one, two := session.Tile{Provider: "codex", View: "built-in", Used: true}, session.Tile{Provider: "codex", Number: 2, View: "built-in", Used: true}

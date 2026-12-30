@@ -60,7 +60,9 @@ func TestNoSettings(t *testing.T) {
 // The settings may be written like the documents write them.
 func TestLeaderAsWritten(t *testing.T) {
 	w := newWorld(t).project().config("leader = \"Ctrl+G\"\n[keys]\nzoom = \"F\"\n")
-	s := w.open(200, 50, "claude", ".")
+	s := w.trust(200, 50, "claude", ".")
+	s.wait("asleep")
+	s.Press("ctrl+g", "r")
 	s.wait("ready", "Ctrl+G then")
 	s.Press("ctrl+g", "?")
 	s.wait("Press Ctrl+G, let go, then:")
@@ -256,6 +258,7 @@ func TestUnknownAgentIsKept(t *testing.T) {
 	}
 	w.put(file[0], "{ half")
 	s = w.run(200, 50)
+	s.startTools("123")
 	s.wait("ready")
 	s.say("another one")
 	s.wait("You said: another one")

@@ -22,6 +22,7 @@ func (s screen) pick(tool, place string) {
 	s.wait("where?")
 	s.choose(place)
 	s.gone("where?")
+	s.leader("r")
 }
 
 // ask presses a key until it opens this box. While files are on their way, it
@@ -90,6 +91,7 @@ func TestAnyTool(t *testing.T) {
 	begun := len(w.sent("opencode.args"))
 	pi := strings.Fields(w.sent("pi.args"))
 	s = w.run(220, 60, "resume")
+	s.startTools("12345")
 	s.wait("args: --session ses_1", "args: --session ses_2", "args: --session-id "+pi[1][:8], "OpenCode 2")
 	s.never("Before you go on") // it was told in a box
 	for id, dir := range map[string]string{"ses_1": one, "ses_2": two} {
@@ -104,6 +106,7 @@ func TestAnyTool(t *testing.T) {
 
 	// A window that begins anew has the same tools.
 	s = w.run(220, 60)
+	s.startTools("12345")
 	s.wait("OpenCode (stand-in)", "OpenCode 2", "Pi (stand-in)", "Claude Code", "Codex")
 	s.never("Antigravity")
 	s.quit()
@@ -142,6 +145,7 @@ func TestPutAsideAndClose(t *testing.T) {
 	// The window closes and opens meanwhile.
 	s.quit()
 	s = w.run(200, 55, "resume")
+	s.startTools("12")
 	s.wait("ready", "Codex ›")
 	s.never("I wrote made.txt")
 	if n := w.running("claude"); n != 0 {
@@ -185,6 +189,7 @@ func TestAsideInTheFolderItself(t *testing.T) {
 	s := w.run(200, 55, "opencode")
 	s.wait("Do you trust this folder?")
 	s.choose("Yes, I trust it")
+	s.startTools("1")
 	s.wait("OpenCode (stand-in)")
 	s.say("first tea")
 	s.wait("You said: first tea")
@@ -192,6 +197,7 @@ func TestAsideInTheFolderItself(t *testing.T) {
 	s.choose("OpenCode")
 	s.wait("OpenCode 2 then works directly in your folder.")
 	s.choose("In this tile, instead of OpenCode")
+	s.startTools("1")
 	s.wait("OpenCode 2 ›", "OpenCode 2 works directly in", "OpenCode (stand-in)")
 	s.say("second tea")
 	s.wait("You said: second tea")

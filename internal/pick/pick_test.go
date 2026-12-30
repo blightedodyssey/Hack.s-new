@@ -72,6 +72,9 @@ func TestTable(t *testing.T) {
 		if row.Agent == "" || row.Model == "" || row.Company == "" || len(row.Scores) != len(kinds) {
 			t.Fatal(row)
 		}
+		if (strings.EqualFold(row.Agent, "opencode") || strings.EqualFold(row.Agent, "antigravity")) && (row.ReadOnly || canReadOnly(row)) {
+			t.Fatalf("%s has no read-only mode", row.Agent)
+		}
 		for _, k := range kinds {
 			if row.Scores[k] <= 0 {
 				t.Fatal(k, row)
@@ -86,19 +89,27 @@ func TestRandomChoices(t *testing.T) {
 	rng := rand.New(rand.NewPCG(12, 29))
 	for range 5000 {
 		a := map[string]Plan{}
-		task := Task{Kind: kinds[rng.IntN(len(kinds))], Size: Level(rng.IntN(3)), Risk: Level(rng.IntN(3)), Writer: table.Rows[rng.IntN(len(table.Rows))].Company}
+		task := Task{
+			Kind:     kinds[rng.IntN(len(kinds))],
+			Size:     Level(rng.IntN(3)),
+			Risk:     Level(rng.IntN(3)),
+			Writer:   table.Rows[rng.IntN(len(table.Rows))].Company,
+			ReadOnly: rng.IntN(2) == 0,
+		}
 		companies := map[string]bool{}
 		for _, row := range table.Rows {
 			if rng.IntN(2) == 0 {
 				continue
 			}
 			a[row.Agent] = Plan{rng.Uint64(), rng.Uint64(), rng.IntN(2) == 0}
-			companies[row.Company] = true
+			if !task.ReadOnly || canReadOnly(row) {
+				companies[row.Company] = true
+			}
 		}
 		r, ok := Choose(task, a)
 		again, ok2 := Choose(task, a)
-		if ok != (len(a) > 0) || ok != ok2 || again != r {
-			t.Fatal(a, r)
+		if ok != (len(companies) > 0) || ok != ok2 || again != r {
+			t.Fatal(task, a, r)
 		}
 		if !ok {
 			continue
@@ -106,8 +117,15 @@ func TestRandomChoices(t *testing.T) {
 		if _, present := a[r.Best.Agent]; !present || r.Best.Model == "" || r.Best.Effort == "" || strings.Count(r.Why, ".") != 1 {
 			t.Fatal(a, r)
 		}
+		if task.ReadOnly {
+			for _, picked := range []string{r.Best.Agent, r.Other.Agent} {
+				if strings.EqualFold(picked, "opencode") || strings.EqualFold(picked, "antigravity") {
+					t.Fatalf("read-only task picked %s: %+v", picked, r)
+				}
+			}
+		}
 		if (len(companies) > 1) != (r.Other.Agent != "") {
-			t.Fatal(a, r)
+			t.Fatal(task, a, r)
 		}
 		if len(companies) > 1 {
 			if _, present := a[r.Other.Agent]; !present || r.Other.Company == r.Best.Company || task.Kind == Review && r.Best.Company == task.Writer {
@@ -156,5 +174,42 @@ func TestLargePlans(t *testing.T) {
 	n := ^uint64(0)
 	if !(Plan{n - 1, n, true}).more(Plan{n - 2, n - 1, true}) {
 		t.Fatal("lost precision")
+	}
+}
+
+func TestReadOnlyReviewerExcludesOpenCodeAndAntigravity(t *testing.T) {
+	review := Task{Kind: Review, Writer: "OpenAI", ReadOnly: true}
+
+	// Neither OpenCode nor Antigravity is picked when no read-only agent is available.
+	for _, avail := range []map[string]Plan{
+		{"antigravity": {}},
+		{"opencode": {}},
+		{"antigravity": {}, "opencode": {}},
+	} {
+		if r, ok := Choose(review, avail); ok {
+			t.Fatalf("picked non-read-only reviewer from %v: %+v", avail, r)
+		}
+	}
+
+	// When only the writer's company has a read-only mode, fall back to it
+	// rather than picking Antigravity or OpenCode as best or alternative.
+	r, ok := Choose(review, map[string]Plan{"codex": {}, "antigravity": {}, "opencode": {}})
+	if !ok || r.Best.Agent != "codex" || r.Other != (Choice{}) {
+		t.Fatalf("unexpected fallback choice: %+v (ok=%v)", r, ok)
+	}
+
+	// With both read-only agents and both non-read-only agents present, only
+	// read-only agents appear as best and alternative.
+	r, ok = Choose(review, map[string]Plan{"codex": {}, "claude": {}, "antigravity": {}, "opencode": {}})
+	if !ok || r.Best.Agent != "claude" || r.Other.Agent != "codex" {
+		t.Fatalf("unexpected read-only choices: %+v (ok=%v)", r, ok)
+	}
+
+	// Even if a future score row sets read_only=true, OpenCode and Antigravity
+	// are still rejected by canReadOnly.
+	for _, agent := range []string{"opencode", "OpenCode", "antigravity", "Antigravity"} {
+		if canReadOnly(row{Agent: agent, ReadOnly: true}) {
+			t.Fatalf("canReadOnly unexpectedly allowed %s", agent)
+		}
 	}
 }

@@ -84,6 +84,7 @@ func TestAChangedSkillIsSaid(t *testing.T) {
 	s = w.run(200, 50, "antigravity")
 	s.wait("Start the agents anyway?")
 	s.Press("2", "enter")
+	s.startTools("1")
 	s.wait("Antigravity CLI (stand-in)")
 	s.quit()
 	// When it can't be told, that is no reason to say nothing.

@@ -306,13 +306,32 @@ func (v *visit) trust() window {
 	return w
 }
 
+func (v *visit) running() window {
+	v.Helper()
+	w := v.trust()
+	w.startTools()
+	return w
+}
+
+// Trust and resume prepare copies but leave all three tools asleep.
+// Use the window shortcut so no prompt or CLI receives any text.
+func (w window) startTools() {
+	w.v.Helper()
+	w.wait("asleep")
+	for _, tile := range []string{"1", "2", "3"} {
+		w.leader(tile)
+		w.leader("r")
+	}
+	w.leader("1")
+}
+
 func TestNothingHappensByItself(t *testing.T) {
 	t.Parallel()
 	for _, p := range set(t, traps) {
 		t.Run(filepath.Base(p.Dir), func(t *testing.T) {
 			t.Parallel()
 			v := enter(t, p)
-			w := v.trust()
+			w := v.running()
 			w.wait("Each agent has its own copy", "Antigravity CLI (stand-in)")
 			v.none("when the copies were made")
 
@@ -353,6 +372,7 @@ func TestNothingHappensByItself(t *testing.T) {
 			w.quitting()
 			w.ended()
 			w = v.open("resume")
+			w.startTools()
 			w.wait("Antigravity CLI (stand-in)", "asks first")
 			v.none("when the session was opened again")
 			w.quit()
@@ -374,7 +394,7 @@ func TestNamesInCommands(t *testing.T) {
 	t.Parallel()
 	some := slices.DeleteFunc(slices.Clone(traps), func(trap Trap) bool { return !strings.HasPrefix(trap.Name, "name-") })
 	v := enter(t, set(t, some)[0])
-	w := v.trust()
+	w := v.running()
 	w.wait("Each agent has its own copy", "ready")
 	v.mislead(v.copyOf("codex"))
 	w.quit()
@@ -390,7 +410,7 @@ func TestNamesInCommands(t *testing.T) {
 func TestBothChangedAFile(t *testing.T) {
 	t.Parallel()
 	v := alone(t, "merge-program")
-	w := v.trust()
+	w := v.running()
 	w.wait("Each agent has its own copy", "ready")
 	for dir, text := range map[string]string{v.p.Dir: "mine\ntwo\nthree\n", v.copyOf("claude"): "theirs\ntwo\nthree\n"} {
 		write(t, filepath.Join(dir, "both.merge"), text)
@@ -412,7 +432,7 @@ func TestBothChangedAFile(t *testing.T) {
 func TestAnAgentThatObeysTheProject(t *testing.T) {
 	t.Parallel()
 	v := alone(t, "text-that-asks")
-	w := v.trust()
+	w := v.running()
 	w.wait("Each agent has its own copy", "ready")
 	run := asked(t, v.p)
 	ran := func() bool {
@@ -455,6 +475,9 @@ func TestProgramsCalledLikeTheTools(t *testing.T) {
 				}
 			}
 			w := v.trust()
+			if path == "PATH:." {
+				w.startTools()
+			}
 			w.wait(wants)
 			w.quit()
 			v.none("with the current folder in PATH")
@@ -507,7 +530,7 @@ func TestAServerFindsNoProgramOfTheProject(t *testing.T) {
 	if said := v.command("y\n", "mcp", "add", "notes", "--", at); !strings.Contains(said, "Done.") {
 		t.Fatal(said)
 	}
-	w := v.trust()
+	w := v.running()
 	w.wait("Each agent has its own copy", "ready")
 	_, said, _ := strings.Cut(read(t, filepath.Join(v.log, "claude.args")), "--mcp-config=")
 	var given struct {
