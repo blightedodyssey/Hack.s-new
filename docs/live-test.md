@@ -73,7 +73,9 @@ Use a small project you could lose, with git and something not committed in it. 
 | `Ctrl+]` `o` while Codex works in auto | It says that the turn goes on in auto. The next one asks first |
 | Esc while one works | It stops, and says so |
 | Ask Codex to run `sleep 300`, and press Esc while it runs | It says that Codex was started again. `pgrep -a sleep` finds nothing, and the conversation goes on |
-| Ask each to start a small web server in the background | The tile says "1 still running" and names it. `Ctrl+]` `s` ends it. `Ctrl+]` `q` before that names it and asks |
+| Ask Claude Code and Codex to start a small web server in the background | The tile says "1 still running" and names it. `Ctrl+]` `s` ends it. `Ctrl+]` `q` before that names it and asks |
+| Ask Antigravity to start a small web server in the background, then press `Ctrl+]` `s` | The tile does not say that it runs, and `Ctrl+]` `q` does not name it. After `Ctrl+]` `s` it says that Antigravity was started again, `ss -ltn` no longer lists the server, and the conversation goes on |
+| Ask Antigravity to run `sleep 300`, and press Esc while it runs | `pgrep -a sleep` finds nothing, and the conversation goes on |
 | `Ctrl+]` `a`, a question, Enter | All three get it |
 | `Ctrl+]` `v` on Claude Code, then again | Its own CLI with the same conversation, then back. The first time, that asks if you trust the folder. No is marked first, so go to Yes with the arrow before Enter |
 | `Ctrl+]` `v` on Codex, then again | The same, also with a question about trust the first time. This has never been tried with a signed-in account |

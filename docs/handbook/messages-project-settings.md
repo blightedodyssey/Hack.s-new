@@ -33,6 +33,11 @@ In each message, `…` stands for a name, a number or a reason that changes.
 
 **`Yes, but don't run its programs`**\
 **`Claude Code and Codex then also don't read its CLAUDE.md, AGENTS.md, skills and helpers.`**\
+**`…'s built-in view doesn't start then, because it needs a trusted project. …`**
+
+- *Means:* Said in the box about trusting a folder. With "don't run its programs", Antigravity's built-in view stays off.
+- *Do:* Trust the folder if you want that view. Otherwise use Antigravity's own CLI, with `Ctrl+]` `v`.
+
 **`… doesn't start then, because it has no option against the files for it here. …`**\
 **`… don't start then, because they have no option against the files for them here. …`**
 

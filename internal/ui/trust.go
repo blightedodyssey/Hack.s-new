@@ -43,6 +43,11 @@ func (a *App) without() string {
 	for _, ag := range agents.Every() {
 		add(ag)
 	}
+	// A locked view doesn't start without the files for it either.
+	all := a.everyone()
+	if i := slices.IndexFunc(all, (*pane).needsCopy); i >= 0 && !slices.Contains(not, all[i].Name) {
+		s = all[i].Name + "'s built-in view doesn't start then, because it needs a trusted project. " + s
+	}
 	switch len(not) {
 	case 0:
 		return s
@@ -278,6 +283,10 @@ func (a *App) mayStart(p *pane) bool {
 	if a.trust.Limited {
 		if name := goesBy(p.Agent, p.dir); name != "" {
 			a.notStarted(p, p.Name+" does what "+name+" in this project says and has no option against that. You said that the project's programs must not run.")
+			return false
+		}
+		if p.Locked && !p.cli {
+			a.notStarted(p, p.Name+"'s built-in view needs a trusted project. You said that the project's programs must not run. "+a.leaderName()+" "+a.keyFor("view")+" shows its own CLI.")
 			return false
 		}
 		return true

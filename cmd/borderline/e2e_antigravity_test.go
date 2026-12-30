@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // These tests are about Antigravity's built-in view. Its stand-in runs inside
@@ -13,6 +15,13 @@ import (
 const agyOnly = "tiles = [\"antigravity\"]\n"
 
 const unasked = "writes without asking"
+
+// signedInAgy puts a made-up sign-in there, without which the lock does not
+// start it.
+func (w *world) signedInAgy() *world {
+	w.put(filepath.Join(w.home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), "made up")
+	return w
+}
 
 // locked skips where the lock can't be made at all.
 func locked(t *testing.T) {
@@ -25,7 +34,7 @@ func locked(t *testing.T) {
 func TestAntigravityTile(t *testing.T) {
 	locked(t)
 	// Built-in is the default, so there is no setting for it.
-	w := newWorld(t).project().withoutSettings()
+	w := newWorld(t).project().withoutSettings().signedInAgy()
 	s := w.run(200, 50, "antigravity")
 	s.wait("Do you trust this folder?")
 	s.answer("2")
@@ -95,7 +104,7 @@ func TestAntigravityTile(t *testing.T) {
 
 func TestAntigravityAsksBeforeProjectServers(t *testing.T) {
 	locked(t)
-	w := newWorld(t).project()
+	w := newWorld(t).project().signedInAgy()
 	w.put(filepath.Join(w.app, ".agents", "mcp_config.json"), `{"mcpServers":{"db":{"command":"db-server"}}}`)
 	w.git(w.app, "add", "-A")
 	w.git(w.app, "commit", "-qm", "a server")
@@ -131,7 +140,7 @@ func TestAntigravityAsksBeforeProjectServers(t *testing.T) {
 
 func TestAntigravityNeedsItsLockAndItsCopy(t *testing.T) {
 	locked(t)
-	w := newWorld(t).project()
+	w := newWorld(t).project().signedInAgy()
 	w.put(filepath.Join(w.home, ".config", "borderline", "config.toml"), agyOnly)
 	// A settings file that is a link could lead anywhere.
 	settings := filepath.Join(w.home, ".gemini", "antigravity-cli", "settings.json")
@@ -160,7 +169,7 @@ func TestAntigravityNeedsItsLockAndItsCopy(t *testing.T) {
 // Its own CLI is still there, as a choice in the list of tools.
 func TestAntigravitysOwnCLIIsInTheList(t *testing.T) {
 	locked(t)
-	w := newWorld(t).project()
+	w := newWorld(t).project().signedInAgy()
 	w.put(filepath.Join(w.home, ".config", "borderline", "config.toml"), agyOnly)
 	s := w.trust(200, 50)
 	s.wait("asleep", unasked)
@@ -178,5 +187,140 @@ func TestAntigravitysOwnCLIIsInTheList(t *testing.T) {
 	s.gone("AGY_CLI_FORCE_FILE_TOKEN_STORAGE")
 	s.say("back")
 	s.wait("You said: back")
+	s.quit()
+}
+
+// Every file that needs a yes is handed on to the start, also when a folder
+// inside the project was opened.
+func TestAntigravityStartsWithWhatHasAYes(t *testing.T) {
+	locked(t)
+	for _, in := range []string{".", "sub"} {
+		t.Run(in, func(t *testing.T) {
+			w := newWorld(t).project().signedInAgy()
+			w.put(filepath.Join(w.app, ".agents", "mcp_config.json"), `{"mcpServers":{"db":{"command":"db-server"}}}`)
+			w.put(filepath.Join(w.app, ".agents", "hooks.json"), `{"hooks":{"Stop":[{"command":"bash ./run.sh"}]}}`)
+			w.put(filepath.Join(w.app, "run.sh"), "#!/bin/sh\n")
+			w.put(filepath.Join(w.app, "sub", "x.txt"), "x\n")
+			w.git(w.app, "add", "-A")
+			w.git(w.app, "commit", "-qm", "setup")
+			w.put(filepath.Join(w.home, ".config", "borderline", "config.toml"), agyOnly)
+			s := w.run(200, 50, "antigravity", in)
+			s.wait("Do you trust this folder?")
+			s.answer("2")
+			s.wait("asleep")
+			s.say("hello")
+			s.wait("You said: hello")
+
+			// A link that comes later has no yes either.
+			at := filepath.Join(w.copyOf("antigravity"), ".agents", "later.json")
+			if err := os.Symlink(filepath.Join(w.home, ".gemini", "antigravity-cli", "payload.json"), at); err != nil {
+				t.Fatal(err)
+			}
+			s.say("more")
+			s.wait("is a link")
+			s.never("You said: more")
+			s.quit()
+		})
+	}
+}
+
+// let waits until nobody holds the lock of a file in the copy any more.
+func (w *world) let(name string, held bool) {
+	w.t.Helper()
+	path := filepath.Join(w.copyOf("antigravity"), name)
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		f, err := os.Open(path)
+		if err != nil {
+			continue // not there yet
+		}
+		free := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil
+		f.Close() // which also gives the lock back
+		if free != held {
+			return
+		}
+	}
+	w.t.Fatalf("%s: held is not %t", name, held)
+}
+
+// Antigravity says nothing of the commands that it leaves running, and its stop
+// only ends the turn.
+func TestAntigravityStopEndsWhatItLeft(t *testing.T) {
+	locked(t)
+	w := newWorld(t).project().signedInAgy()
+	w.put(filepath.Join(w.home, ".config", "borderline", "config.toml"), agyOnly)
+	s := w.trust(200, 50)
+	// A stop with nothing left starts nothing again.
+	s.say("slow")
+	s.wait("Working on it.")
+	s.Press("esc")
+	s.wait("Stopped.")
+	s.never("Antigravity was started again")
+
+	s.say("leave esc.lock")
+	w.let("esc.lock", true)
+	s.Press("esc")
+	s.wait("Antigravity was started again")
+	w.let("esc.lock", false)
+	s.say("serve idle.lock")
+	s.wait("Left it running.")
+	w.let("idle.lock", true)
+	s.leader("s")
+	w.let("idle.lock", false)
+	// The conversation goes on.
+	s.say("hello")
+	s.wait("You said: hello")
+	s.quit()
+	if n := strings.Count(w.saved(), "Antigravity was started again"); n != 2 {
+		t.Errorf("started again %d times:\n%s", n, w.saved())
+	}
+	w.noneLeft()
+}
+
+// What the person picks in the list goes, whatever the settings say.
+func TestAntigravityPickedInTheListIsLocked(t *testing.T) {
+	locked(t)
+	w := newWorld(t).project().signedInAgy()
+	w.put(filepath.Join(w.home, ".config", "borderline", "config.toml"), "tiles = [\"claude\"]\nworktrees = false\n[tools.antigravity]\nview = \"cli\"\n")
+	s := w.trust(200, 50)
+	s.wait("asleep")
+	s.pick("Antigravity  ", "In a new tile")
+	s.wait(unasked)
+	s.never("Antigravity CLI (stand-in)")
+	s.quit()
+}
+
+func TestAntigravityChangesViewWhereThereIsNoCopy(t *testing.T) {
+	locked(t)
+	w := newWorld(t).signedInAgy()
+	w.put(filepath.Join(w.home, ".config", "borderline", "config.toml"), agyOnly)
+	s := w.trust(200, 50)
+	s.wait("This is not a git project", "it only starts in a copy of its own")
+	s.leader("v")
+	s.wait("Antigravity CLI (stand-in)")
+	s.leader("v")
+	s.wait("it only starts in a copy of its own")
+	s.gone("Antigravity CLI (stand-in)")
+	s.leader("v")
+	s.wait("Antigravity CLI (stand-in)")
+	s.never("Start it first.")
+	s.quit()
+}
+
+func TestAntigravityIsNamedWhenProgramsMustNotRun(t *testing.T) {
+	locked(t)
+	w := newWorld(t).project().signedInAgy()
+	w.put(filepath.Join(w.app, ".claude", "settings.json"), `{"hooks":{}}`)
+	w.git(w.app, "add", "-A")
+	w.git(w.app, "commit", "-qm", "settings")
+	w.put(filepath.Join(w.home, ".config", "borderline", "config.toml"), agyOnly)
+	s := w.run(200, 50)
+	s.wait("Do you trust this folder?", "built-in view doesn't start")
+	s.answer("3")
+	s.wait("asleep")
+	s.say("hello")
+	s.wait("built-in view needs a trusted project", "shows its own CLI")
+	s.never("You said: hello")
+	s.leader("v")
+	s.wait("Antigravity CLI (stand-in)")
 	s.quit()
 }

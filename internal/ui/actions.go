@@ -360,6 +360,20 @@ func (a *App) switchView(p *pane) tea.Cmd {
 		a.flash(p.Name + " only runs in its own CLI. Border-line never drives it.")
 		return nil
 	}
+	// A tile that is held for want of a copy can change to the view that needs
+	// none. That goes the way of Enter, so two agents don't share the folder
+	// without a yes.
+	if p.state == held && p.needsCopy() {
+		if a.halfway() {
+			a.flash(onTheWay)
+			return nil
+		}
+		a.unqueue(p)
+		p.cli, p.why, p.state, p.requested = true, "", waiting, true
+		p.tree, p.old = p.old, nil
+		a.save()
+		return a.planCopies(p)
+	}
 	if p.state == waiting || p.state == held {
 		a.flash("Start it first.")
 		return nil

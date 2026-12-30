@@ -248,7 +248,9 @@ func (a *App) pickPlace(ag agents.Agent, away, now *pane, cli bool) tea.Cmd {
 	p := away
 	if away == nil {
 		p = a.newPane(ag, 0)
-		p.cli = p.cli || cli
+		// A locked tool's own CLI is a choice of its own in the list, so the
+		// other one is the built-in view, whatever the settings say.
+		p.cli = cli || p.cli && !p.Locked
 	}
 	d := &dialog{title: "Open " + p.Name + " where?", ready: a.settled}
 	own := choice{label: "In a new tile", value: "new"}

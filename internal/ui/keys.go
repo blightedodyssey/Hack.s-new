@@ -436,7 +436,9 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 	case "stop":
 		return a.interrupt(p)
 	case "model", "mode":
-		if !p.cli && (p.state == asleep || p.state == waiting || p.state == starting) {
+		// A locked tool has no mode to switch, so nothing is started for that.
+		never := act == "mode" && p.Locked
+		if !never && !p.cli && (p.state == asleep || p.state == waiting || p.state == starting) {
 			p.onReady = act
 			return a.use(p)
 		}

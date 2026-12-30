@@ -236,11 +236,11 @@ func TestAntigravityNeverContinuesAnother(t *testing.T) {
 	b.env = nil
 	ownCLIOnly(b.App)
 	starts, _ := b.lister("agy")
-	b.openTool("Antigravity", "In this tile, instead of Claude Code")
+	b.openTool("Antigravity, its own CLI", "In this tile, instead of Claude Code")
 	b.started(1, starts)
 	b.keys("enter")
 	b.keys("ctrl+]", "p")
-	b.pick("Antigravity")
+	b.pick("Antigravity, its own CLI")
 	b.shows("Antigravity 2 then works directly in your folder.", "Once you write in the new", "the newest one of a folder.")
 	b.pick("In this tile, instead of Antigravity")
 	b.run(b.use(b.pane()))
@@ -253,7 +253,7 @@ func TestAntigravityNeverContinuesAnother(t *testing.T) {
 	}
 	b.keys("enter")
 	b.started(3, starts)
-	b.openTool("Antigravity", "In this tile, instead of Antigravity")
+	b.openTool("Antigravity, its own CLI", "In this tile, instead of Antigravity")
 	b.started(4, starts)
 	b.keys("enter")
 	b.openTool("Antigravity, as you left it", "In this tile, instead of Antigravity 2")

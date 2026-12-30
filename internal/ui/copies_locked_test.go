@@ -1,9 +1,12 @@
 package ui
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
+	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
 // With copies switched off the others work in the folder. Antigravity still
@@ -29,5 +32,33 @@ func TestALockedToolNeverWorksInTheFolder(t *testing.T) {
 	b.run(b.switchView(p))
 	if p.cli || p.worksDirectly() || p.sess != nil {
 		t.Fatalf("it works in the folder:\n%s", b.screen())
+	}
+}
+
+// There is nothing to switch to, so a tool that sleeps goes on sleeping.
+func TestAskingForAutoDoesNotStartALockedTool(t *testing.T) {
+	b := window(t, 200, 50, 1)
+	ag, _ := agents.Find("antigravity")
+	p := b.newPane(ag, 0)
+	b.insert(p, 1, 1)
+	b.focus = 1
+	p.dir, p.state = b.dir, asleep
+	b.do(press("ctrl+]"))
+	b.do(press("o"))
+	if p.state != asleep || p.onReady != "" {
+		t.Fatalf("state %d, then %q", p.state, p.onReady)
+	}
+	b.shows("has no auto mode here")
+}
+
+func TestALockedToolWithoutAFreshCopy(t *testing.T) {
+	b := window(t, 200, 50, 1)
+	ag, _ := agents.Find("antigravity")
+	p := b.newPane(ag, 0)
+	b.insert(p, 1, 1)
+	p.tree = &worktree.Tree{Root: b.dir, Path: b.dir + "/gone"}
+	b.run(b.onFresh(freshMsg{p: p, at: place{tree: *p.tree}, err: errors.New("no room")}))
+	if p.state != held || strings.Contains(p.why, "directly in your folder") || !strings.Contains(p.why, "only starts in a copy") {
+		t.Fatalf("state %d: %s", p.state, p.why)
 	}
 }

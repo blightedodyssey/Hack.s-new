@@ -16,7 +16,7 @@ In short:
 | What an agent sends to an MCP server | That server, and whoever runs it |
 
 - What an agent may do without a question depends on its mode. [settings.md](settings.md#modes) says what each mode means. Codex reads by itself the project, your other projects and the agents' copies of them, `/tmp`, the system, programming tools and your `Pictures`. For the rest of your home folder it has to ask, unless you open that folder as the project. After a yes, a command can read everything that you can. This limit is only for Codex: Claude Code and Antigravity go by their own rules.
-- The tools, and the servers and commands that they start, see the variables that are set in your shell. Only those that would make a company or API account pay are left out, unless you set `use_api_keys = true`.
+- The tools, and the servers and commands that they start, see the variables that are set in your shell. Only those that would make a company or API account pay are left out, unless you set `use_api_keys = true`. Antigravity's built-in view gets none of them either way: it only gets [a short list of variables](architecture.md#antigravity-as-a-helper).
 - The tools start as soon as you open a folder that you trust. They can contact their makers then, before you have written anything. Border-line asks Claude Code and Codex for your limits and their models at that moment. The shared MCP servers that are on start with them.
 - The official tools can send more by themselves, such as numbers about how they are used. Their own settings and documents say what.
 - When Border-line connects to Codex, it says its name and its version. By [OpenAI's documentation](https://learn.chatgpt.com/docs/app-server.md), the name tells programs apart in its "Compliance Logs Platform".

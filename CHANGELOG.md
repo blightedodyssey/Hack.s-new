@@ -29,7 +29,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 - Quitting asks first when an agent still has files not in your folder or when quitting would lose `Ctrl+]` `x` undo.
 - When you open a folder, Border-line shows which of its files make a tool run something, such as hooks and MCP servers. When they change where a tool sends what you write, or whose account it uses, that comes first. You can also say "Yes, but don't run its programs". It asks again when such a file changes.
 - Codex reads by itself only what work on projects needs. For the rest of your home folder, with your keys, sign-ins and documents, it has to ask, unless you open that folder as the project. [docs/settings.md](docs/settings.md#modes) has the list.
-- Settings in your terminal that would make a tool charge a company or API account are kept from the tools, unless you set `use_api_keys = true`.
+- Settings in your terminal that would make a tool charge a company or API account are kept from the tools, unless you set `use_api_keys = true`. Antigravity's built-in view never gets them.
 
 **Your project**
 

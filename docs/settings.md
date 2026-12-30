@@ -163,7 +163,7 @@ A project can bring files that make a tool run something by itself: hooks, serve
 |---|---|
 | No, close | Nothing starts |
 | Yes, I trust it and run its programs | The agents start, and the tools go by those files |
-| Yes, but don't run its programs | The agents start without those files. Claude Code then doesn't read the project's `CLAUDE.md`, its skills and its helpers, and Codex doesn't read its `AGENTS.md`. Pi doesn't read its `.pi` folder. Antigravity and OpenCode have no option for this, so they don't start in a project with files for them (`.agents`, `.agent`, `_agents`, `_agent` or `.gemini`, and `.opencode`, `opencode.json` or `tui.json`, also with `.jsonc` at the end). Hermes has none that count here: Border-line always keeps it from starting the plugins of a project |
+| Yes, but don't run its programs | The agents start without those files. Claude Code then doesn't read the project's `CLAUDE.md`, its skills and its helpers, and Codex doesn't read its `AGENTS.md`. Pi doesn't read its `.pi` folder. Antigravity's built-in view doesn't start at all, because it needs a trusted project. Its own CLI and OpenCode have no option for this, so they don't start in a project with files for them (`.agents`, `.agent`, `_agents`, `_agent` or `.gemini`, and `.opencode`, `opencode.json` or `tui.json`, also with `.jsonc` at the end). Hermes has none that count here: Border-line always keeps it from starting the plugins of a project |
 
 When such a file is new or has changed, Border-line asks again: when you open the folder, before a tool starts, and before an agent gets your next message. Until you say yes, your message stays in the prompt.
 

@@ -52,7 +52,7 @@ If something does not work, `borderline status` shows the same check, with what 
 | Command | What it does |
 |---|---|
 | `borderline` | Open the tiles in this folder. In a git project each agent gets its own copy |
-| `borderline claude` | Open one agent, or `codex`, `antigravity`, `opencode`, `pi` or `hermes`. It works **directly in the folder**, without a copy, except Antigravity, which always gets one. One that can change files without asking, such as Pi, needs your yes to that first |
+| `borderline claude` | Open one agent, or `codex`, `antigravity`, `opencode`, `pi` or `hermes`. It works **directly in the folder**, without a copy, except Antigravity in its built-in view, which always gets one. One that can change files without asking, such as Pi, needs your yes to that first |
 | `borderline resume` | Open the last session of this folder again, also with what you had written and not sent when you quit |
 | `borderline resume ID FOLDER` | The same after you moved the project or renamed your home folder. It asks again if you trust the folder, and MCP servers that were on there are off until you turn them on again |
 | `borderline sessions` | List saved sessions, and which are open |

@@ -680,7 +680,11 @@ func (a *App) onFresh(m freshMsg) tea.Cmd {
 			a.explain(p, "There is no fresh copy.", "There is no fresh copy: "+m.err.Error(), "", false)
 		}
 		if !m.at.tree.Exists() {
-			a.hold(p, "Its copy could not be made. It would work directly in your folder.", false)
+			then := "It would work directly in your folder."
+			if p.needsCopy() {
+				then = p.onlyCopy()
+			}
+			a.hold(p, "Its copy could not be made. "+then, false)
 			p.old, p.tree, p.dir = p.tree, nil, a.dir
 			return nil
 		}

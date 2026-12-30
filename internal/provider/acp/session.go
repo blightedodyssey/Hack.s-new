@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -102,6 +102,7 @@ type session struct {
 	models                     []provider.Model
 	asks                       map[string]permission
 	tools                      map[string]bool
+	calm, before               []int // the programs that ran once it was ready, and at the last prompt
 }
 
 func (s *session) ID() string                              { id, _ := s.id.Load().(string); return id }
@@ -150,6 +151,13 @@ func (s *session) Send(text, others string) error {
 	}
 	blocks = append(blocks, object{"type": "text", "text": text})
 	s.tools = make(map[string]bool)
+	if s.name == "Antigravity" {
+		// A link that came after the start was never looked at either.
+		if err := noLinks(s.dir); err != nil {
+			return err
+		}
+		s.before = s.p.Helpers()
+	}
 	s.emit(provider.TurnStarted{})
 	err := s.call("session/prompt", object{"sessionId": s.ID(), "prompt": blocks})
 	if err != nil {
@@ -161,6 +169,10 @@ func (s *session) Send(text, others string) error {
 func (s *session) Interrupt() error {
 	s.mu.Lock()
 	defer s.post()
+	if s.ready && !s.dead && s.pending != "session/prompt" {
+		s.renew(s.calm) // what an earlier turn has left running
+		return nil
+	}
 	if s.dead || s.pending != "session/prompt" || s.stopping {
 		return nil
 	}
@@ -168,6 +180,15 @@ func (s *session) Interrupt() error {
 	s.arm(2 * time.Second)
 	s.withdraw()
 	return s.p.Write(object{"jsonrpc": "2.0", "method": "session/cancel", "params": object{"sessionId": s.ID()}})
+}
+
+// renew asks for Antigravity to be started again if a program runs that did not
+// run when these were noted. Its own stop only ends the turn, and it says
+// nothing of the commands that it leaves running.
+func (s *session) renew(noted []int) {
+	if s.name == "Antigravity" && slices.ContainsFunc(s.p.Helpers(), func(pid int) bool { return !slices.Contains(noted, pid) }) {
+		s.emit(provider.Renew{Why: "Antigravity was started again to end what it had left running."})
+	}
 }
 
 func (s *session) finish(end provider.TurnEnded) {
@@ -260,6 +281,9 @@ func (s *session) choose(model string) error {
 func (s *session) accept() {
 	if !s.ready {
 		s.ready = true
+		if s.name == "Antigravity" {
+			s.calm = s.p.Helpers()
+		}
 		s.emit(provider.Ready{Model: s.model, Models: s.models})
 	}
 }
@@ -340,6 +364,9 @@ func (s *session) receive(raw json.RawMessage) {
 			default:
 				end.Err = s.name + " stopped: " + cmp.Or(result.StopReason, "missing stop reason")
 			}
+		}
+		if s.stopping || end.Interrupted {
+			s.renew(s.before) // first, so that it takes effect with the end of the turn
 		}
 		s.finish(end)
 		return

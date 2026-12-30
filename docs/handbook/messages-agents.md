@@ -94,6 +94,11 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Means:* You stopped Codex, but a command went on. Codex can't end one by itself, so Border-line started it again.
 - *Do:* Nothing. The conversation goes on where it was.
 
+**`Antigravity was started again to end what it had left running.`**
+
+- *Means:* You stopped Antigravity, but a program that it had started went on. It can't end one by itself, so Border-line started it again.
+- *Do:* Nothing. The conversation goes on where it was.
+
 **`Claude Code stopped`**\
 **`Codex stopped`**
 
@@ -766,6 +771,11 @@ Read the whole command before deciding. Say no if unsure.
 
 Use a separate copy of a project you trust. Choose another reviewer if
 you need a guarantee that it cannot edit files.
+
+**`Antigravity's built-in view needs a trusted project. You said that the project's programs must not run. Ctrl+] v shows its own CLI.`**
+
+Press `Ctrl+]` `v` for its own CLI, or `Ctrl+]` `t` to decide again
+about the folder.
 
 **`Antigravity can run what is in … by itself. Review and approve that file first.`**
 

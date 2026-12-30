@@ -4,14 +4,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // agyACP plays "agy acp". As Antigravity, it changes files without asking:
 // "write NAME" writes one and "edit" adds a line to notes.txt. "run ..." and
-// "tool" ask first, "slow" works until it is stopped, "signout" says that the
-// account is signed out, and anything else is repeated with the model in use.
+// "tool" ask first, "slow" works until it is stopped, "leave NAME" does too and
+// "serve NAME" ends its turn, both leaving a command running that holds the lock
+// of that file, "signout" says that the account is signed out, and anything else
+// is repeated with the model in use.
 //
 // It runs inside the lock, so it keeps what was said where it may write, in
 // Antigravity's own folder, and notes nothing in FAKE_LOG.
@@ -125,6 +129,13 @@ func agyACP() int {
 				ask("mcp", "Use a tool", obj{"server": "notes", "tool": "find", "arguments": obj{"word": "hello"}})
 			case "slow":
 				say("Working on it. ")
+			case "leave": // as slow, with a command that a stop does not end
+				leaveRunning(rest)
+				say("Working on it. ")
+			case "serve": // a command that goes on after the turn
+				leaveRunning(rest)
+				say("Left it running.")
+				end("end_turn")
 			case "signout":
 				o.send(obj{"jsonrpc": "2.0", "id": m.ID, "error": obj{"code": -32000, "message": "Sign in first"}})
 			default:
@@ -145,4 +156,14 @@ func agyACP() int {
 		}
 	})
 	return 0
+}
+
+// leaveRunning starts a command in a session of its own that holds the lock of
+// this file for a minute.
+func leaveRunning(name string) {
+	c := exec.Command("/usr/bin/flock", "-x", name, "/usr/bin/sleep", "60")
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := c.Start(); err == nil {
+		go func() { _ = c.Wait() }()
+	}
 }
