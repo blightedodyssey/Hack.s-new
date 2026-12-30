@@ -49,8 +49,8 @@ type Rule struct {
 	// CLIOnly agents have no built-in view, and their model and mode belong
 	// to their own screen.
 	CLIOnly bool
-	// Own is set for one of these that is told to ask first. With "own" as its
-	// mode it is not.
+	// Own is set for an agent that has no auto mode and whose own CLI is told
+	// to ask first. With "own" as its mode it is not.
 	Own bool
 }
 
@@ -215,8 +215,12 @@ func (c *Config) check(path string, rules []Rule) error {
 		if t.View != "built-in" && t.View != "cli" {
 			return bad("tools."+r.Key+".view", t.View, "built-in", "cli")
 		}
-		if t.Mode != "ask" && t.Mode != "auto" {
-			return bad("tools."+r.Key+".mode", t.Mode, "ask", "auto")
+		other := "auto"
+		if r.Own {
+			other = "own"
+		}
+		if t.Mode != "ask" && t.Mode != other {
+			return bad("tools."+r.Key+".mode", t.Mode, "ask", other)
 		}
 	}
 	return nil

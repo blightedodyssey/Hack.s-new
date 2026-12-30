@@ -10,7 +10,7 @@ internal/agents             the list of agents: names, commands, rules, adapters
 internal/pick               suggests an available agent, model and effort from placeholder scores
 internal/provider/claude    Claude Code: JSON lines on stdin and stdout
 internal/provider/codex     Codex: `codex app-server`, JSON-RPC
-internal/provider/acp       OpenCode and Antigravity: Agent Client Protocol v1 over standard input and output (not registered)
+internal/provider/acp       Antigravity, and OpenCode (not registered): Agent Client Protocol v1 over standard input and output
 internal/provider/antigravity  one settings file of Antigravity, and nothing else
 internal/omarchy            usage records, menu entry, shortcut, notifications
 internal/feed               what the tiles do, for the panel in the desktop's bar
@@ -79,13 +79,15 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - Codex, Claude Code and Antigravity can hand their work to a service that all their windows share. Its processes would carry the id of the tile that happened to start it, and end with that tile. So Codex's own CLI is started with `--no-daemon`, Antigravity with `--no-server`, and Claude Code with `CLAUDE_CODE_DISABLE_AGENT_VIEW=1`.
 - An adapter's tool has no terminal, because it starts in a session of its own. So `sudo` or `ssh` fails right away when it needs a password, and the agent hears why. It can't ask in the middle of the window, where nobody could answer.
 - An adapter's tool that closes its output or its input has ended for Border-line, and is stopped if it runs on. Without its output a question could be missed, and without its input it would not hear of a stop.
-- A stop has to end the commands too, and the tools' own stop does not. Claude Code lists what is in its background and ends each one when asked. Codex has no such request outside its experimental ones, so Border-line starts it again with the same conversation. It does that only when a command of the stopped turn is left, or any command when the conversation had no turn to stop. Codex does not tell of one that it was just starting, so Border-line also looks for programs that began during the turn.
+- A stop has to end the commands too, and the tools' own stop does not. Claude Code lists what is in its background and ends each one when asked. Codex has no such request outside its experimental ones, so Border-line starts it again with the same conversation. It does that only when a command of the stopped turn is left, or any command when the conversation had no turn to stop. Codex does not tell of one that it was just starting, so Border-line also looks for programs that began during the turn. Antigravity has no such request either, and tells of no command at all. So Border-line starts it again when a program that began during a stopped turn still runs, or, on a stop without a turn, one that began after it was ready. What it leaves running after a turn that ends by itself is not named, neither by the tile nor when you quit. `Ctrl+]` `s` ends it, and so does closing the tile.
 - A helper that Codex began in auto keeps that, whatever the next prompt says. Changing to ask starts Codex again in that case.
 - A turn that Codex begins by itself goes by the rules of the last prompt. A prompt that meets such a turn becomes part of it, and its rules only count for the turns after that. If the turn may work in auto although you chose `ask`, Border-line stops it and sends the prompt again. If the turn has left a command or a helper, Codex has to be started again first, and then you are asked to send it yourself. Codex tells of the prompt's own turn only after it has answered the prompt, and that is how Border-line knows one from the other.
 
 ## Antigravity as a helper
 
-The window does not start this adapter yet. Antigravity can write before asking, so it only starts in its own Border-line copy and inside a lock: `/usr/bin/bwrap` with Landlock and a system call filter, on Linux 6.12 or newer. If any part of the lock can't be made, Antigravity does not start. It has only been tried with a stand-in, never with the real `agy`.
+This is Antigravity's built-in view, the default for it. Antigravity can write before asking, so it only starts in its own Border-line copy and inside a lock: `/usr/bin/bwrap` with Landlock and a system call filter, on Linux 6.12 or newer. If any part of the lock can't be made, Antigravity does not start, and the tile says why. It has only been tried with a stand-in, never with the real `agy`.
+
+The window treats it as an agent that is `Locked`. Its tile gets a copy even with copies switched off, and starts at the top of that copy. It has no auto mode, and Border-line opens no sign-in for it. Before a start, the project's `.agents/mcp_config.json` goes to the adapter only as far as you have said yes to it. A change to the file during a session is asked about before your next message, but the running program may have seen it already. On a resume it sends all old messages again and forgets the model: the adapter shows none of them and sets the model once more.
 
 Inside the lock there is:
 

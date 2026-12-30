@@ -277,6 +277,9 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		}
 		return a.start(p)
 	case signedOut:
+		if p.SignInHelp != "" && !p.cli {
+			return a.again(p) // after a sign-in somewhere else
+		}
 		if p.Login == nil || p.login {
 			return nil
 		}
@@ -361,12 +364,35 @@ func (a *App) switchView(p *pane) tea.Cmd {
 		a.flash(p.Name + " only runs in its own CLI. Border-line never drives it.")
 		return nil
 	}
+	// A tile that is held for want of a copy can change to the view that needs
+	// none. That goes the way of Enter, so two agents don't share the folder
+	// without a yes.
+	if p.state == held && p.needsCopy() {
+		if a.halfway() {
+			a.flash(onTheWay)
+			return nil
+		}
+		a.unqueue(p)
+		p.cli, p.why, p.state, p.requested = true, "", waiting, true
+		p.tree, p.old = p.old, nil
+		a.save()
+		return a.planCopies(p)
+	}
 	if p.state == waiting || p.state == held {
 		a.flash("Start it first.")
 		return nil
 	}
 	if a.inTheWay(p) {
 		return nil
+	}
+	// A view that needs a copy gets one first.
+	needsCopy := p.Locked && p.cli && p.tree == nil
+	if needsCopy {
+		if a.halfway() {
+			a.flash(onTheWay)
+			return nil
+		}
+		p.tree, p.old = p.old, nil
 	}
 	a.keepID(p)
 	a.unqueue(p)
@@ -375,8 +401,11 @@ func (a *App) switchView(p *pane) tea.Cmd {
 			p.id = "" // nothing was said in it
 		}
 		p.newID = false
-		p.latest = p.id == "" && p.used
-		if p.used {
+		p.latest = p.id == "" && p.used && !p.Locked
+		switch {
+		case p.Locked && p.used:
+			p.say("Back in the built-in view. It can't see what you said in " + p.Name + "'s own CLI.")
+		case p.used:
 			p.say("Back in the built-in view. Anything you said in " + p.Name + "'s own CLI is remembered, but not shown here.")
 		}
 	}
@@ -388,12 +417,20 @@ func (a *App) switchView(p *pane) tea.Cmd {
 	if p.state == asleep {
 		p.cli = !p.cli
 		a.save()
+		if needsCopy {
+			p.state = waiting
+			return a.planCopies(p)
+		}
 		return nil
 	}
 	stop := a.stop(p)
 	gen := p.gen
 	p.cli = !p.cli
 	p.loading()
+	if needsCopy {
+		p.state = waiting
+		return tea.Sequence(stop, a.planCopies(p))
+	}
 	return tea.Sequence(stop, func() tea.Msg { return restartMsg{p: p, gen: gen} })
 }
 
@@ -406,6 +443,10 @@ func (p *pane) nextMode() provider.Mode {
 func (a *App) switchMode(p *pane) tea.Cmd {
 	if p.cli {
 		a.flash("Change this inside " + p.Name + "'s own CLI.")
+		return nil
+	}
+	if p.Locked {
+		a.flash(p.Name + " has no auto mode here. It writes files without asking, in its own copy.")
 		return nil
 	}
 	if p.sess == nil {

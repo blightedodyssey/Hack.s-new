@@ -576,7 +576,7 @@ It is `~/.config/borderline/config.toml`. Most of these messages name the file f
 **`…: tools.….view can only be cli, because Border-line never drives this agent`**\
 **`…: set the model and mode of … in its own CLI, not here`**
 
-- *Means:* Antigravity runs only as its own CLI, and only you choose its model and mode there.
+- *Means:* OpenCode, Pi and Hermes run only as their own CLI, and only you choose their model and mode there.
 - *Do:* Take the line out.
 
 **`the settings file has a key for …, but there are only: …`**

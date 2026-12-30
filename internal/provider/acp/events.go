@@ -58,7 +58,8 @@ func (s *session) update(params json.RawMessage) {
 	case "agent_message_chunk":
 		var block struct{ Type, Text string }
 		if json.Unmarshal(u.Content, &block) == nil && block.Type == "text" {
-			id := cmp.Or(u.MessageID, "acp-"+strconv.Itoa(s.next))
+			// Without a name, a message ends where a step begins.
+			id := cmp.Or(u.MessageID, fmt.Sprintf("acp-%d-%d", s.next, s.part))
 			s.emit(provider.Text{ID: id, Delta: block.Text})
 		}
 	case "tool_call", "tool_call_update":
@@ -80,6 +81,7 @@ func (s *session) step(t tool) {
 			return
 		}
 		s.tools[id] = true
+		s.part++
 		s.emit(provider.ToolStarted{ID: id, Title: cmp.Or(t.Title, t.Kind, s.name+" tool")})
 	} else if !active {
 		return
@@ -384,6 +386,7 @@ func (s *session) Approve(key string, decision provider.Decision) error {
 	if decision == provider.Allow && a.allow != "" {
 		option = a.allow
 	}
+	defer s.heard()
 	return s.answer(a.rpc, option)
 }
 

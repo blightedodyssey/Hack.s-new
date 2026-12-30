@@ -59,8 +59,8 @@ var settings = []string{"GEMINI.md", "config", mainSettings, "antigravity-cli/in
 // lock starts "<command> acp" in Bubblewrap. It sees the system folders, its
 // sign-in and settings, the programs of the shared MCP servers, and its copy,
 // which alone it shares with the person. Home and /tmp are empty. The network
-// stays.
-func lock(o provider.Options, data string) (*provider.Pipe, error) {
+// stays. own is the folder that holds in there what earlier turns left.
+func lock(o provider.Options, data string) (p *provider.Pipe, own string, err error) {
 	env := o.Env
 	if env == nil {
 		env = os.Environ()
@@ -75,10 +75,10 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 			o.Env = append(o.Env, kv)
 		}
 	}
-	home, err := filepath.EvalSymlinks(home)
+	home, err = filepath.EvalSymlinks(home)
 	if err != nil || !filepath.IsAbs(home) || home == "/" || within(home, "/usr") || within(home, "/etc") ||
 		within(home, "/proc") || within(home, "/dev") || within(home, o.Dir) {
-		return nil, errors.New("HOME does not name a home folder")
+		return nil, "", errors.New("HOME does not name a home folder")
 	}
 	// The sign-in in the keyring of the desktop is out of reach, so it has to be a file.
 	o.Env = append(o.Env, "HOME="+home, "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1", "AGY_CLI_DISABLE_AUTO_UPDATE=1")
@@ -91,13 +91,13 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 		command, err = filepath.EvalSymlinks(command)
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	// Border-line follows this file to git's folder outside of the lock.
 	link := filepath.Join(o.Dir, ".git")
 	if info, err := os.Lstat(link); err != nil || !info.Mode().IsRegular() {
-		return nil, errors.New("the .git file of the copy is not a plain file")
+		return nil, "", errors.New("the .git file of the copy is not a plain file")
 	}
 
 	// What it remembers of this copy. Its own folder holds the other
@@ -105,7 +105,7 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 	sum := sha256.Sum256([]byte(o.Dir))
 	state := filepath.Join(data, "antigravity-helper", hex.EncodeToString(sum[:8]))
 	if err := os.MkdirAll(state, 0o700); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	args := []string{
@@ -124,20 +124,20 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 		at := "/etc/" + name
 		args = append(args, "--ro-bind-try", at, at)
 	}
-	own := filepath.Join(home, ".gemini", "antigravity-cli")
+	own = filepath.Join(home, ".gemini", "antigravity-cli")
 	args = append(args, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", home)
 	args = append(args, serverBinds(o)...)
 	args = append(args, "--ro-bind", command, command, "--bind", state, own)
 	// A link on the way to the settings would show some other folder.
 	for _, at := range []string{filepath.Join(home, ".gemini"), own} {
 		if info, err := os.Lstat(at); err == nil && !info.IsDir() {
-			return nil, fmt.Errorf("%s is not a plain folder", at)
+			return nil, "", fmt.Errorf("%s is not a plain folder", at)
 		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
+			return nil, "", err
 		}
 	}
 	if err := noWayTo(own, o.Dir); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	signedIn := false
 	for _, name := range settings {
@@ -148,7 +148,7 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 			// It would make its own there, and go by them the next time.
 			from = filepath.Join(filepath.Dir(state), "settings.json")
 			if err := config.WriteFile(from, []byte("{}\n"), 0o600); err != nil {
-				return nil, err
+				return nil, "", err
 			}
 			info, err = os.Lstat(from)
 		}
@@ -156,15 +156,15 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 			continue
 		}
 		if name == "config" && (err != nil || !info.IsDir()) {
-			return nil, fmt.Errorf("%s is not a plain folder", at)
+			return nil, "", fmt.Errorf("%s is not a plain folder", at)
 		}
 		if name != "config" && (err != nil || !info.Mode().IsRegular()) {
-			return nil, fmt.Errorf("%s is not a plain file", at)
+			return nil, "", fmt.Errorf("%s is not a plain file", at)
 		}
 		// A link that it left there would lead the mount somewhere else.
 		if rest, ok := strings.CutPrefix(name, "antigravity-cli/"); ok {
 			if left, err := os.Lstat(filepath.Join(state, rest)); err == nil && !left.Mode().IsRegular() {
-				return nil, fmt.Errorf("%s is not a plain file", filepath.Join(state, rest))
+				return nil, "", fmt.Errorf("%s is not a plain file", filepath.Join(state, rest))
 			}
 		}
 		signedIn = signedIn || name == signIn
@@ -173,7 +173,7 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 	// Without it, the tool could wait for a sign-in that can't happen in there.
 	// Only its name is looked at, never what is in it.
 	if !signedIn {
-		return nil, fmt.Errorf("Antigravity is %w inside its lock, so it is not started: there is no sign-in file %s, and the keyring of your desktop is out of its reach on purpose.",
+		return nil, "", fmt.Errorf("Antigravity is %w inside its lock, so it is not started: there is no sign-in file %s, and the keyring of your desktop is out of its reach on purpose.",
 			provider.ErrSignedOut, filepath.Join(home, ".gemini", signIn))
 	}
 	args = append(args, "--bind", o.Dir, o.Dir, "--ro-bind", link, link, "--remount-ro", "/",
@@ -182,7 +182,7 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 	// A file that was open for Border-line itself would stay open in there.
 	open, err := os.ReadDir("/proc/self/fd")
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	for _, f := range open {
 		if fd, err := strconv.Atoi(f.Name()); err == nil && fd > 2 {
@@ -191,7 +191,8 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 	}
 	o.Command = bwrap
 	// Each start is confined on its own, so two helpers can't reach each other.
-	return provider.StartPipeWith(o, args, procs.Confined(limit))
+	p, err = provider.StartPipeWith(o, args, procs.Confined(limit))
+	return p, own, err
 }
 
 // noWayTo makes sure that no link in the copy leads to this folder, where an
@@ -272,7 +273,7 @@ var system = []string{"/usr", "/bin", "/sbin", "/lib", "/lib64"}
 // mcp.Server.Within.
 func serverBinds(o provider.Options) (args []string) {
 	folder := mcp.Folder()
-	for _, s := range o.Servers {
+	for _, s := range slices.Concat(o.Servers, o.OwnServers) {
 		if s.Command == "" {
 			continue // it has an address
 		}

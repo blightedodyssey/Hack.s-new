@@ -173,6 +173,13 @@ func (w *world) config(text string) *world {
 	if !strings.HasPrefix(text, "tiles") {
 		text = allThree + text
 	}
+	// Most tests are about Antigravity's own CLI. Its built-in view has tests
+	// of its own, which say so.
+	if !strings.Contains(text, "[tools.antigravity]") {
+		text += "\n[tools.antigravity]\nview = \"cli\"\n"
+	} else if !strings.Contains(text, "view = \"built-in\"") {
+		text = strings.Replace(text, "[tools.antigravity]\n", "[tools.antigravity]\nview = \"cli\"\n", 1)
+	}
 	w.put(filepath.Join(w.home, ".config", "borderline", "config.toml"), text)
 	return w
 }
@@ -583,8 +590,6 @@ func TestNothingIsTypedIntoACLI(t *testing.T) {
 	s.leader("s")
 	s.leader("m")
 	s.leader("o")
-	s.leader("v")
-	s.wait("Border-line never drives it")
 	s.leader("y")
 	s.leader("k")
 	s.wait("Antigravity has nothing new for your folder.")

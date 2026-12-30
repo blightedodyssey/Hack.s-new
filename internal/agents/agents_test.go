@@ -23,7 +23,7 @@ func TestEveryAgentIsComplete(t *testing.T) {
 			t.Errorf("%q is there twice", a.Key)
 		}
 		seen[a.Key], seen[a.Command] = true, true
-		if a.Start != nil && (a.Login == nil || a.Status == nil) {
+		if a.Start != nil && (a.Login == nil || a.Status == nil) && a.SignInHelp == "" {
 			t.Errorf("%s has a built-in view, so Border-line must be able to open its sign-in and check it", a.Name)
 		}
 		if a.Start != nil && len(a.APIKeys) == 0 {
@@ -36,13 +36,17 @@ func TestEveryAgentIsComplete(t *testing.T) {
 }
 
 // The person's account depends on this one.
-func TestAntigravityIsNeverDriven(t *testing.T) {
+func TestAntigravityIsOnlyDrivenInItsLock(t *testing.T) {
 	a, ok := Find("agy")
 	if !ok {
 		t.Fatal("Antigravity is gone")
 	}
-	if a.Start != nil || a.Login != nil || a.Logout != nil || a.Status != nil || a.NewID != nil {
-		t.Error("Border-line can run Antigravity by itself")
+	if !a.Locked || a.Login != nil || a.Logout != nil || a.Status != nil || a.NewID != nil || len(a.Modes) > 0 {
+		t.Error("Border-line can do more with Antigravity than ask it in a locked copy")
+	}
+	// Without a copy, nothing starts.
+	if s, err := a.Start(provider.Options{Command: "/nowhere/agy", Dir: t.TempDir()}); err == nil || s != nil {
+		t.Error("it started without a copy")
 	}
 	for _, used := range []bool{false, true} {
 		for _, m := range []provider.Mode{"", provider.Ask, provider.Auto} {
@@ -80,7 +84,7 @@ func TestAToolThatIsToldToAsk(t *testing.T) {
 func TestTheModeIsAlwaysSaid(t *testing.T) {
 	other := map[provider.Mode]provider.Mode{provider.Ask: provider.Auto, provider.Auto: provider.Ask}
 	for _, a := range All {
-		if a.Start == nil {
+		if a.Start == nil || a.Locked { // which has no modes
 			continue
 		}
 		for _, c := range []CLI{{}, {Used: true}, {Resume: "id"}, {New: "id"}, {Model: "m"}} {

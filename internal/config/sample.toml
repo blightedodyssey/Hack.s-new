@@ -23,8 +23,9 @@
 #mode = "ask"
 
 [tools.antigravity]
-#command = "agy"         # this one only has its own CLI, so it has no view and no model. opencode, pi and hermes too
-#mode = "ask"            # it is told to ask first. "own": it goes by its own settings
+#command = "agy"
+#view = "built-in"       # or "cli", its own CLI
+#mode = "ask"            # no auto mode. "own": its own CLI goes by its own settings
 
 [keys]
 #zoom = "f"              # any name from the table in docs/settings.md

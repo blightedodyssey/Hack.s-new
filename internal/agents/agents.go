@@ -13,6 +13,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/edit"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/provider/acp"
 	"github.com/blightedodyssey/hack.s/internal/provider/antigravity"
 	"github.com/blightedodyssey/hack.s/internal/provider/claude"
 	"github.com/blightedodyssey/hack.s/internal/provider/codex"
@@ -44,15 +45,23 @@ type Agent struct {
 	// Default agents open when the settings don't name the tiles.
 	Default bool
 
-	// Start opens the built-in view. It is nil for an agent that Border-line
-	// must not drive; such an agent only ever runs in its own screen.
+	// Start opens the built-in view. It is nil for an agent that only runs in
+	// its own screen.
 	Start func(provider.Options) (provider.Session, error)
+	// Locked is set for a tool whose built-in view writes files without asking.
+	// That view only starts in a copy of its own, inside a lock, has no auto
+	// mode, and keeps its conversations apart from those of the tool's own CLI.
+	Locked bool
+	// SignInHelp says how to sign in, for a built-in view whose sign-in
+	// Border-line can't open.
+	SignInHelp string
 	// Args are the arguments for the agent's own screen.
 	Args func(CLI) []string
 	// Env are settings for the agent's own screen that it takes as variables.
 	Env []string
 	// Modes are the options among Args that say each mode, in pairs of a name
-	// and a value. An agent with a built-in view needs both modes. A test
+	// and a value. An agent with a built-in view needs both modes, unless it is
+	// Locked. A test
 	// checks that Args always holds them, so no setting of the tool itself
 	// can choose a looser mode unseen.
 	Modes map[provider.Mode][]string
@@ -199,10 +208,16 @@ var All = []Agent{
 		Tested:  []string{"0.175.0", "0.180.0"},
 	},
 	{
-		// Google suspends accounts for driving Antigravity from other
-		// programs. So this one has no Start, no commands Border-line could run
-		// by itself, and nothing here may ever send it a prompt.
+		// People have reported accounts that Google suspended after Antigravity
+		// was driven from other programs. The built-in view uses the tool's own
+		// "agy acp" and nothing else. There are no commands here that
+		// Border-line could run by itself.
 		Key: "antigravity", Name: "Antigravity", Command: "agy", Usage: "agy", Default: true,
+		Start: func(o provider.Options) (provider.Session, error) {
+			return acp.Antigravity(o, o.Copy, config.DataDir(), o.Agreed)
+		},
+		Locked:     true,
+		SignInHelp: "Sign in in a terminal, with the sign-in kept in a file: AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy",
 		Args: func(c CLI) []string {
 			if c.Used {
 				return []string{"--continue"}
@@ -308,9 +323,9 @@ func Rules() []config.Rule {
 		if a.Start == nil {
 			r.CLIOnly = true
 			r.Default.View, r.Default.Mode = "cli", ""
-			if r.Own = len(a.Told) > 0; r.Own {
-				r.Default.Mode = "ask"
-			}
+		}
+		if r.Own = len(a.Told) > 0; r.Own {
+			r.Default.Mode = "ask"
 		}
 		out = append(out, r)
 	}

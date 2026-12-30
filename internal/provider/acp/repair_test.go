@@ -499,6 +499,13 @@ func TestAntigravitySharedServers(t *testing.T) {
 		t.Errorf("said %q, want %q", said, want)
 	}
 
+	// Those that it has in its own settings run as well.
+	h.o.Servers, h.o.OwnServers = nil, h.o.Servers
+	if said := h.ask(h.copy("own"), p); fmt.Sprintf("%q", said) != fmt.Sprintf("%q", want) {
+		t.Errorf("with its own settings, said %q, want %q", said, want)
+	}
+	h.o.Servers, h.o.OwnServers = h.o.OwnServers, nil
+
 	// Nor does a link in its place show some other folder.
 	outside := t.TempDir()
 	put(t, filepath.Join(outside, "greeting"), "a secret from outside")

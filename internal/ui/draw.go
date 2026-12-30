@@ -425,6 +425,9 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 		}
 	case held:
 		head, enter = "Not started yet", "Enter tries again and asks first"
+		if p.needsCopy() {
+			enter = "Enter tries again" // it never asks for the folder itself
+		}
 	case starting:
 		if time.Since(p.since) < 15*time.Second {
 			return nil
@@ -434,7 +437,10 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 		text = key + a.keyFor("restart") + " starts it again. " + key + a.keyFor("view") + " shows its own CLI, which may say what is wrong."
 	case signedOut:
 		head, enter = "Signed out", "Enter opens "+p.Name+"'s own sign-in"
-		if p.Login == nil {
+		switch {
+		case p.SignInHelp != "" && !p.cli:
+			enter, text = "Enter starts it again", p.SignInHelp
+		case p.Login == nil:
 			enter = ""
 		}
 	case missing:
@@ -476,6 +482,13 @@ func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 	auto := canvas.Style{Fg: p.colors.warn, Bold: true}
 	var views []canvas.Line // the longest that fits is shown
 	switch {
+	case !p.cli && p.Locked:
+		short := canvas.Line{{Text: "writes without asking", Style: auto}}
+		views = []canvas.Line{
+			slices.Concat(canvas.Line{{Text: "built-in view · ", Style: muted}}, short, canvas.Line{{Text: ", in its own copy", Style: muted}}),
+			slices.Concat(short, canvas.Line{{Text: ", in its own copy", Style: muted}}),
+			short,
+		}
 	case !p.cli && p.mode == provider.Auto:
 		views = []canvas.Line{{{Text: "built-in view · ", Style: muted}, {Text: "auto", Style: auto}}, {{Text: "auto", Style: auto}}}
 	case !p.cli:
@@ -646,12 +659,16 @@ func (a *App) drawStrip(c *canvas.Canvas) {
 // enterDoes is what the empty prompt says for a tile that takes no message.
 func (p *pane) enterDoes() string {
 	switch {
+	case p.state == signedOut && p.SignInHelp != "" && !p.cli:
+		return "Enter starts " + p.Name + " again"
 	case p.state == signedOut && p.Login != nil:
 		return "Enter signs in to " + p.Name
 	case p.state == missing:
 		return "Enter looks for " + p.Name + " again"
 	case p.state == ended:
 		return "Enter starts " + p.Name + " again"
+	case p.needsCopy() && p.state == held:
+		return "Enter tries again"
 	case p.state == held:
 		return "Enter tries again and asks first"
 	}

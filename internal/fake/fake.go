@@ -137,6 +137,10 @@ func Main(args []string) int {
 		return 2
 	}
 	switch {
+	case has("acp"):
+		// Whatever it is called: the lock starts the program itself, not the
+		// link that gave it the tool's name.
+		return agyACP()
 	case has("auth", "login"), has("login") && !has("login", "status"):
 		fmt.Println("Signing in with the stand-in...")
 		if wait, _ := time.ParseDuration(os.Getenv("FAKE_SIGN_IN")); wait > 0 {

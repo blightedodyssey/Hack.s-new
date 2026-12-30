@@ -13,11 +13,13 @@ The command is `borderline`.
 - **Send one message to all, hand work over, resume later.**
 - **One set of skills for all three, and one list of MCP servers**, each on only in the projects that need it. [docs/sharing.md](sharing.md) says how, and what each costs.
 - **You can look away.** A notification says when an agent is done or needs you.
-- **You approve.** Claude Code, Codex and OpenCode ask before they change files or run commands that do more than read, unless you turn on auto for one of them. Antigravity is told to, but nobody has tried yet whether it does. Pi never asks and Hermes only sometimes, and their tiles say so. An answer is typed and sent with Enter, and a yes only counts when you have had all of the command or change on your screen.
+- **You approve.** Claude Code, Codex and OpenCode ask before they change files or run commands that do more than read, unless you turn on auto for one of them. Antigravity asks before commands and tools, but **it writes files without asking**, so it only works in its own copy, inside a lock. Pi never asks and Hermes only sometimes, and their tiles say so. An answer is typed and sent with Enter, and a yes only counts when you have had all of the command or change on your screen.
 
 ## What it never does
 
-- It never types into a tool's own CLI. Only your keys, your pastes and your mouse get there. Antigravity only ever runs that way. It is the careful choice: people have reported suspended accounts after driving it from other programs.
+- It never types into a tool's own CLI. Only your keys, your pastes and your mouse get there.
+
+**A warning about Antigravity.** People have reported suspended accounts after driving it from other programs. Its built-in view does that, through the tool's own `agy acp`. It has only been tried with a stand-in. If you don't want the risk, set `view = "cli"` under `[tools.antigravity]`, and only you type to it.
 - It never reads, copies or stores a sign-in token. Signing in happens in each official tool.
 - It has no switch to approve everything, no account switching, no telemetry and no background service.
 
@@ -50,7 +52,7 @@ If something does not work, `borderline status` shows the same check, with what 
 | Command | What it does |
 |---|---|
 | `borderline` | Open the tiles in this folder. In a git project each agent gets its own copy |
-| `borderline claude` | Open one agent, or `codex`, `antigravity`, `opencode`, `pi` or `hermes`. It works **directly in the folder**, without a copy. One that can change files without asking, such as Pi, needs your yes to that first |
+| `borderline claude` | Open one agent, or `codex`, `antigravity`, `opencode`, `pi` or `hermes`. It works **directly in the folder**, without a copy, except Antigravity in its built-in view, which always gets one. One that can change files without asking, such as Pi, needs your yes to that first |
 | `borderline resume` | Open the last session of this folder again, also with what you had written and not sent when you quit |
 | `borderline resume ID FOLDER` | The same after you moved the project or renamed your home folder. It asks again if you trust the folder, and MCP servers that were on there are off until you turn them on again |
 | `borderline sessions` | List saved sessions, and which are open |

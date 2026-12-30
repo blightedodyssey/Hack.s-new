@@ -135,6 +135,11 @@ func one(o options, bin, name string, run func(*bench) error) error {
 			return err
 		}
 	}
+	// The cases that have the third tile are about a tool's own CLI.
+	settings := filepath.Join(home, ".config", "borderline")
+	if err := errors.Join(os.MkdirAll(settings, 0o755), os.WriteFile(filepath.Join(settings, "config.toml"), []byte("[tools.antigravity]\nview = \"cli\"\n"), 0o600)); err != nil {
+		return err
+	}
 	mark := fmt.Sprintf("BORDERLINE_SOAK=%s", home)
 	b.env = []string{
 		"HOME=" + home, "PATH=" + tools, "TMPDIR=" + tmp, "TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8", mark,

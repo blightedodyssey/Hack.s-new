@@ -67,15 +67,15 @@ git makes copies only of a project that has a commit. When yours has none, Borde
 
 There are no copies when the folder is not a git project, when you answer that question with `Not now`, or when your whole home folder is one git project. Then at most one agent works in your folder itself, and the others wait:
 
-![Codex and Antigravity wait, because Claude Code has the folder](pictures/held.svg)
+![Without git there are no copies: Codex waits because Claude Code already works in the folder, Antigravity because it needs a copy](pictures/held.svg)
 
 - Best is a git project with a first commit: `git init`, `git add .` and `git commit -m 'First commit'` in that folder. Then go to each waiting tile and press Enter: that agent gets a copy. The first agent stays in your folder until you quit and start `borderline` again.
-- Or press Enter anyway and choose to start it in your folder. Then both change the same files, and you have to keep an eye on that.
+- Or, for another agent than Antigravity, press Enter anyway and choose to start it in your folder. Then both change the same files, and you have to keep an eye on that.
 
 There are two more ways to work without copies:
 
-- `borderline claude` (or `codex`, `antigravity`) opens one agent alone, directly in your folder.
-- `worktrees = false` in the [settings](../settings.md) lets all agents work in your folder.
+- `borderline claude` (or `codex`) opens one agent alone, directly in your folder.
+- `worktrees = false` in the [settings](../settings.md) lets agents work in your folder. Antigravity's built-in view still gets a copy, because it writes without asking. In a folder without git it does not start.
 
 When an agent works directly in your folder, its changes are there at once. `Ctrl+]` `k`, `x` and `u` don't apply, and Border-line says so. Use git to look at the changes and to take them back.
 

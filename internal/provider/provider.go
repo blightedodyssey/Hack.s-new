@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/mcp"
+	"github.com/blightedodyssey/hack.s/internal/toolfiles"
+	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
 // Mode is how much the agent may do without asking.
@@ -265,12 +267,20 @@ type Options struct {
 	// Servers are the shared MCP servers that are on in this project. The
 	// tool runs them and asks before it uses them.
 	Servers []mcp.Server
+	// OwnServers are the shared ones that the tool has in its own settings. It
+	// is not told of them, but a lock has to let their programs in.
+	OwnServers []mcp.Server
 	// Limited keeps the tool from everything that the project's own files set
 	// up. Otherwise the person has seen it and agreed to it.
 	Limited bool
 	// Projects are the folders where the person keeps projects. A tool that is
 	// told what it may read by itself can read them.
 	Projects []string
+	// Copy is the copy of the project that Dir is, and Agreed the files in it
+	// that set up a tool and that the person said yes to, as toolfiles.Look(Dir)
+	// names them. Only a tool that writes without asking reads them.
+	Copy   worktree.Tree
+	Agreed []toolfiles.File
 }
 
 // outer describes the terminal Border-line itself runs in. A tile is another

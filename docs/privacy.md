@@ -11,12 +11,12 @@ In short:
 | What | Who gets it |
 |---|---|
 | What you write to an agent, and what it reads, runs and answers | The maker of its tool: Anthropic for Claude Code, OpenAI for Codex, Google for Antigravity. If your shell or the settings of the tool name another address, such as `ANTHROPIC_BASE_URL`, it goes there instead. You use each with your own account, under its terms |
-| A message to all | The makers of Claude Code and Codex, and Google if you paste it into Antigravity |
+| A message to all | The makers of the agents that get it: Claude Code, Codex, and Google for Antigravity's built-in view. For its own CLI, Google if you paste it there |
 | Work that you hand to another agent, with what you had asked for and the last answer | The maker of that agent too |
 | What an agent sends to an MCP server | That server, and whoever runs it |
 
 - What an agent may do without a question depends on its mode. [settings.md](settings.md#modes) says what each mode means. Codex reads by itself the project, your other projects and the agents' copies of them, `/tmp`, the system, programming tools and your `Pictures`. For the rest of your home folder it has to ask, unless you open that folder as the project. After a yes, a command can read everything that you can. This limit is only for Codex: Claude Code and Antigravity go by their own rules.
-- The tools, and the servers and commands that they start, see the variables that are set in your shell. Only those that would make a company or API account pay are left out, unless you set `use_api_keys = true`.
+- The tools, and the servers and commands that they start, see the variables that are set in your shell. Only those that would make a company or API account pay are left out, unless you set `use_api_keys = true`. Antigravity's built-in view gets none of them either way: it only gets [a short list of variables](architecture.md#antigravity-as-a-helper).
 - The tools start as soon as you open a folder that you trust. They can contact their makers then, before you have written anything. Border-line asks Claude Code and Codex for your limits and their models at that moment. The shared MCP servers that are on start with them.
 - The official tools can send more by themselves, such as numbers about how they are used. Their own settings and documents say what.
 - When Border-line connects to Codex, it says its name and its version. By [OpenAI's documentation](https://learn.chatgpt.com/docs/app-server.md), the name tells programs apart in its "Compliance Logs Platform".
@@ -29,13 +29,13 @@ Border-line's files are in `~/.config/borderline` and `~/.local/share/borderline
 
 | Where | What is in it |
 |---|---|
-| `~/.local/share/borderline/sessions` | One file for each session: the project's folder, what you wrote, what the agents answered, the commands with their output, the edits, and what you had not sent yet. At most the last 400 entries of each tile. Of what is said in a tool's own CLI, and so in Antigravity, Border-line saves none of the words |
+| `~/.local/share/borderline/sessions` | One file for each session: the project's folder, what you wrote, what the agents answered, the commands with their output, the edits, and what you had not sent yet. At most the last 400 entries of each tile. Of what is said in a tool's own CLI, Border-line saves none of the words |
 | `~/.local/share/borderline/worktrees` | The agents' copies of your projects, with your changes that were not committed. Files that git ignores are not put there |
 | `~/.local/share/borderline/trusted.json` | The folders you said you trust and when, and which of their files that make a tool run something you agreed to |
 | `~/.config/borderline/mcp.json` | The shared MCP servers, and the folders of the projects where each is on. A key that you share with `--pass` or `--bearer` is only named. Everything else is stored as you typed it. Border-line refuses what looks like a key there, but can't recognize every one |
 | `~/.config/borderline/config.toml` | Your settings, if you made the file, such as the folders with your projects |
 | `~/.local/share/borderline/antigravity-servers.json` | The servers that Border-line put into Antigravity's list |
-| `~/.local/share/borderline/antigravity-helper` | What the Antigravity helper remembers of each copy, conversations included. The window does not start this helper yet |
+| `~/.local/share/borderline/antigravity-helper` | What Antigravity remembers of each copy in its built-in view, conversations included |
 | `~/.local/share/borderline/servers` | What the MCP servers put there |
 | `~/.agents/skills` | The skills that all agents share. The folder is not only for Border-line |
 | `~/.local/share/borderline/removed-skills` | Skills you removed or replaced |

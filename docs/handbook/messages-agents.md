@@ -94,6 +94,11 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Means:* You stopped Codex, but a command went on. Codex can't end one by itself, so Border-line started it again.
 - *Do:* Nothing. The conversation goes on where it was.
 
+**`Antigravity was started again to end what it had left running.`**
+
+- *Means:* You stopped Antigravity, but a program that it had started went on. It can't end one by itself, so Border-line started it again.
+- *Do:* Nothing. The conversation goes on where it was.
+
 **`Claude Code stopped`**\
 **`Codex stopped`**
 
@@ -714,7 +719,7 @@ version 1 of the Agent Client Protocol and the requested operation.
 **`Too many ACP tools`**\
 **`Too many ACP questions`**
 
-The helper stopped after a missing reply or too many requests.
+The helper stopped after a missing reply, half an hour without a word in a turn, or too many requests.
 Check what changed in the folder before starting again.
 
 **`ACP window is busy`**
@@ -729,7 +734,36 @@ The helper left build mode and stopped. Check the tool's settings.
 
 Read the whole command before deciding. Say no if unsure.
 
-## Antigravity helper
+## Antigravity
+
+**`… writes files without asking, so it only starts in a copy of its own.`**\
+**`writes without asking`**\
+**`built-in view · `**\
+**`, in its own copy`**
+
+- *Means:* Antigravity asks before commands and tools, but not before it writes a file. So it works in a copy, also with copies switched off, and inside a lock.
+- *Do:* Look at what it changed with `Ctrl+]` `k` before you keep it. In a folder without git it can't start.
+
+**`Writes files without asking, so in its own copy. Commands and tools need your yes`**\
+**`…, its own CLI`**
+
+- *Means:* The two choices for Antigravity in the list of tools.
+- *Do:* Choose the second to type to Google's program yourself.
+
+**`… has no auto mode here. It writes files without asking, in its own copy.`**
+
+- *Means:* There is nothing to switch.
+- *Do:* Nothing.
+
+**`Back in the built-in view. It can't see what you said in …'s own CLI.`**
+
+- *Means:* The two views of Antigravity keep their conversations apart.
+- *Do:* Tell it again what it needs.
+
+**`Sign in in a terminal, with the sign-in kept in a file: AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy`**
+
+- *Means:* The locked tile is signed out, and can't reach the keyring of your desktop. Border-line opens no sign-in for Antigravity.
+- *Do:* Run that command, sign in there, then press Enter in the tile.
 
 **`Antigravity cannot enforce read-only work, even in plan mode.`**\
 **`Antigravity needs a trusted project`**\
@@ -737,6 +771,11 @@ Read the whole command before deciding. Say no if unsure.
 
 Use a separate copy of a project you trust. Choose another reviewer if
 you need a guarantee that it cannot edit files.
+
+**`Antigravity's built-in view needs a trusted project. You said that the project's programs must not run. Ctrl+] v shows its own CLI.`**
+
+Press `Ctrl+]` `v` for its own CLI, or `Ctrl+]` `t` to decide again
+about the folder.
 
 **`Antigravity can run what is in … by itself. Review and approve that file first.`**
 

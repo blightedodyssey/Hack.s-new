@@ -1,6 +1,6 @@
 # 2. Answering questions
 
-Claude Code and Codex ask before they change a file, and before they run a command that does more than look at something. The question is in a box in the agent's tile, and the top of the tile says `needs you`. If you are in another window, a notification tells you. Antigravity asks in its own window. Border-line tells it to ask first, but nobody has tried yet whether it always does. Pi never asks, and Hermes only before some commands. Their tiles say so.
+Claude Code and Codex ask before they change a file, and before they run a command that does more than look at something. The question is in a box in the agent's tile, and the top of the tile says `needs you`. If you are in another window, a notification tells you. Antigravity asks before commands and tools, and you can allow one once or deny it. It does not ask before it writes a file, which is why it works in its own copy. Pi never asks, and Hermes only before some commands. Their tiles say so.
 
 ![A question in Claude Code's tile](pictures/question.svg)
 

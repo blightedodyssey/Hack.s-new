@@ -15,7 +15,7 @@ Border-line itself costs nothing. The agents use your own plans with Anthropic, 
 - Zoom the tile with `Ctrl+]` `z` to see also when a limit starts again, such as `resets 15:45`.
 - The color warns you: `context` from 80% on, a limit from 75% on, and more strongly from 90% on.
 - The limits are those of your whole plan. What you use in other programs counts too.
-- Antigravity's tile and the tools' own CLIs can show less. Ask there with `/context` in Claude Code and `/status` in Codex.
+- The tools' own CLIs can show less. Ask there with `/context` in Claude Code and `/status` in Codex.
 
 ## Use less
 

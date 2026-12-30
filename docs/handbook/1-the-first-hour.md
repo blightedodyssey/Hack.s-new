@@ -20,7 +20,7 @@ If a tool is signed out, sign in with its own sign-in:
 borderline login
 ```
 
-This goes through Claude Code and Codex and leaves out what is signed in already. Antigravity has its sign-in in its own window. You find it there once you start its tile with Enter or a click. You always sign in with the tool itself. Border-line does not read or keep your sign-in.
+This goes through Claude Code and Codex and leaves out what is signed in already. For Antigravity, sign in in a terminal with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy`, because its locked tile can only read a sign-in that is kept in a file. You always sign in with the tool itself. Border-line does not read or keep your sign-in.
 
 ## Make a practice project
 
@@ -66,7 +66,7 @@ In a tool's own CLI, press Enter or click in the tile to start the tool. That fi
 - **The prompt** is below the tiles. The name in it says who gets your message.
 - **The last line** shows the keys you can press now. Messages from Border-line appear there for a few seconds.
 
-Antigravity is different: its tile shows Google's own program, and what you type there goes straight to it.
+Antigravity has the same prompt and keys. **It writes files without asking**, so it only works in its own copy, inside a lock, and its tile says so all the time. It asks before commands and tools. It has no auto mode. Its own CLI is a choice of its own in the list under `Ctrl+]` `p`. There you type straight to Google's program. People have reported suspended accounts after driving Antigravity from other programs, so read [the warning](../README.md#what-it-never-does) first.
 
 ## The key before all others
 
@@ -128,7 +128,7 @@ Press `Ctrl+]` `a`. The prompt now says `All`.
 
 ![The prompt says All, and who gets the message](pictures/all.svg)
 
-What you send goes to Claude Code and Codex. Border-line never types into Antigravity's tile. It copies your message, and the focus goes there: paste it with Ctrl+Shift+V and press Enter.
+What you send goes to all agents in the built-in view. Border-line never types into a tool's own CLI. For such a tile it copies your message, and the focus goes there: paste it with Ctrl+Shift+V and press Enter.
 
 ## Stop for today
 

@@ -43,6 +43,11 @@ func (a *App) without() string {
 	for _, ag := range agents.Every() {
 		add(ag)
 	}
+	// A locked view doesn't start without the files for it either.
+	all := a.everyone()
+	if i := slices.IndexFunc(all, (*pane).needsCopy); i >= 0 && !slices.Contains(not, all[i].Name) {
+		s = all[i].Name + "'s built-in view doesn't start then, because it needs a trusted project. " + s
+	}
 	switch len(not) {
 	case 0:
 		return s
@@ -74,6 +79,18 @@ func (a *App) newFiles(dir string) func() ([]toolfiles.File, error) {
 		}
 		return slices.DeleteFunc(list, func(f toolfiles.File) bool { return a.agreed(t, dir, f) }), err
 	}
+}
+
+// agreedIn are the files of a tile's copy that set up a tool and that the person
+// said yes to, as they are now, named from the top of the copy.
+func (a *App) agreedIn(p *pane) []toolfiles.File {
+	// What can't be looked at, or has no yes, is for the tool's start to refuse.
+	list, _ := toolfiles.Look(p.tree.Path)
+	return slices.DeleteFunc(list, func(f toolfiles.File) bool {
+		// The yes is noted with the name seen from the folder that was opened.
+		name, err := filepath.Rel(p.dir, filepath.Join(p.tree.Path, filepath.FromSlash(f.Name)))
+		return err != nil || !a.agreed(a.trust, p.dir, toolfiles.File{Name: filepath.ToSlash(name), Hash: f.Hash})
+	})
 }
 
 // allOf is all that such an error says, and the same in each copy.
@@ -266,6 +283,10 @@ func (a *App) mayStart(p *pane) bool {
 	if a.trust.Limited {
 		if name := goesBy(p.Agent, p.dir); name != "" {
 			a.notStarted(p, p.Name+" does what "+name+" in this project says and has no option against that. You said that the project's programs must not run.")
+			return false
+		}
+		if p.Locked && !p.cli {
+			a.notStarted(p, p.Name+"'s built-in view needs a trusted project. You said that the project's programs must not run. "+a.leaderName()+" "+a.keyFor("view")+" shows its own CLI.")
 			return false
 		}
 		return true

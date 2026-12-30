@@ -43,14 +43,40 @@ func Antigravity(o provider.Options, tree worktree.Tree, data string, agreed []t
 		return nil, err
 	}
 	o.Dir, o.Mode, o.Command = dir, provider.Ask, cmp.Or(o.Command, "agy")
-	p, err := lock(o, data)
+	p, own, err := lock(o, data)
 	if errors.Is(err, provider.ErrSignedOut) {
 		return nil, err
 	}
 	if err != nil {
 		return nil, fmt.Errorf("Antigravity is not started, because it can't be locked into its copy: %w", err)
 	}
-	return startACP(o, p, servers, "Antigravity")
+	s, err := startACP(o, p, servers, "Antigravity")
+	if err != nil {
+		return nil, err
+	}
+	s.look = func() error { return stillClosed(dir, own) }
+	return s, nil
+}
+
+// stillClosed looks again, before each message, for what the window can't see
+// among the files that it asks about.
+func stillClosed(dir, own string) error {
+	err := noLinks(dir)
+	if err == nil {
+		err = noOtherFolder(dir)
+	}
+	if err == nil {
+		err = noWayTo(own, dir)
+	}
+	if err == nil {
+		return nil
+	}
+	// It runs already, so these words would not be true.
+	why := strings.TrimSuffix(err.Error(), ", so Antigravity is not started")
+	for _, start := range []string{"Antigravity is not started, because ", "Antigravity is not started because of "} {
+		why = strings.TrimPrefix(why, start)
+	}
+	return errors.New(why)
 }
 
 // approved makes sure that Antigravity finds nothing in its copy that it would

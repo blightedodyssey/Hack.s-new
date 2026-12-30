@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -56,10 +56,14 @@ func OpenCode(o provider.Options) (provider.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return startACP(o, p, servers, "OpenCode")
+	s, err := startACP(o, p, servers, "OpenCode")
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
-func startACP(o provider.Options, p *provider.Pipe, servers []object, name string) (provider.Session, error) {
+func startACP(o provider.Options, p *provider.Pipe, servers []object, name string) (*session, error) {
 	key, value := p.ChildMark()
 	for _, server := range servers {
 		if env, ok := server["env"].([]object); ok {
@@ -85,6 +89,7 @@ type session struct {
 	mode    provider.Mode
 	servers []object
 	p       *provider.Pipe
+	look    func() error // what has to be right before each message, or nil
 	// Serialize events with their state transitions. ID and Close must
 	// remain usable even while the reader is waiting for space in Events.
 	batch                      []provider.Event
@@ -96,12 +101,13 @@ type session struct {
 	id                         atomic.Value
 	dir, resume, want          string
 	ready, dead, stopping      bool
-	next, serial               int
+	next, serial, part         int
 	pending                    string
 	model, configID, requested string
 	models                     []provider.Model
 	asks                       map[string]permission
 	tools                      map[string]bool
+	calm, before               []int // the programs that ran once it was ready, and at the last prompt
 }
 
 func (s *session) ID() string                              { id, _ := s.id.Load().(string); return id }
@@ -113,6 +119,10 @@ func (s *session) Reply(string, map[string][]string) error { return provider.Err
 // changes it.
 var answerIn = time.Minute
 
+// quietIn is how long a turn may go on without a word from the peer. Only a test
+// changes it.
+var quietIn = 30 * time.Minute
+
 // agySignIn is what to know when Antigravity does not get on with its sign-in.
 const agySignIn = "Inside its lock it can't reach the keyring of your desktop, and only has the sign-in file ~/.gemini/" + signIn + "."
 
@@ -123,13 +133,22 @@ func (s *session) call(method string, params object) error {
 	err := s.p.Write(object{"jsonrpc": "2.0", "id": s.next, "method": method, "params": params})
 	if err == nil {
 		s.pending = method
-		limit := answerIn
-		if method == "session/prompt" {
-			limit = 30 * time.Minute
-		}
-		s.arm(limit)
+		s.arm(answerIn)
+		s.heard()
 	}
 	return err
+}
+
+// heard begins the wait for the next word of a turn. There is none while the
+// person is asked something.
+func (s *session) heard() {
+	if s.pending != "session/prompt" || s.stopping || s.dead {
+		return
+	}
+	s.disarm()
+	if len(s.asks) == 0 {
+		s.arm(quietIn)
+	}
 }
 
 func (s *session) Send(text, others string) error {
@@ -144,12 +163,21 @@ func (s *session) Send(text, others string) error {
 	if !s.ready || s.pending != "" {
 		return errors.New("ACP session is not ready for a prompt")
 	}
+	// With the lock, so that a stop waits for the turn that it is meant for.
+	if s.look != nil {
+		if err := s.look(); err != nil {
+			return err
+		}
+	}
 	var blocks []object
 	if others != "" {
 		blocks = append(blocks, object{"type": "text", "text": others})
 	}
 	blocks = append(blocks, object{"type": "text", "text": text})
 	s.tools = make(map[string]bool)
+	if s.name == "Antigravity" {
+		s.before = s.p.Helpers()
+	}
 	s.emit(provider.TurnStarted{})
 	err := s.call("session/prompt", object{"sessionId": s.ID(), "prompt": blocks})
 	if err != nil {
@@ -161,6 +189,10 @@ func (s *session) Send(text, others string) error {
 func (s *session) Interrupt() error {
 	s.mu.Lock()
 	defer s.post()
+	if s.ready && !s.dead && s.pending != "session/prompt" {
+		s.renew(s.calm) // what an earlier turn has left running
+		return nil
+	}
 	if s.dead || s.pending != "session/prompt" || s.stopping {
 		return nil
 	}
@@ -168,6 +200,15 @@ func (s *session) Interrupt() error {
 	s.arm(2 * time.Second)
 	s.withdraw()
 	return s.p.Write(object{"jsonrpc": "2.0", "method": "session/cancel", "params": object{"sessionId": s.ID()}})
+}
+
+// renew asks for Antigravity to be started again if a program runs that did not
+// run when these were noted. Its own stop only ends the turn, and it says
+// nothing of the commands that it leaves running.
+func (s *session) renew(noted []int) {
+	if s.name == "Antigravity" && slices.ContainsFunc(s.p.Helpers(), func(pid int) bool { return !slices.Contains(noted, pid) }) {
+		s.emit(provider.Renew{Why: "Antigravity was started again to end what it had left running."})
+	}
 }
 
 func (s *session) finish(end provider.TurnEnded) {
@@ -260,6 +301,9 @@ func (s *session) choose(model string) error {
 func (s *session) accept() {
 	if !s.ready {
 		s.ready = true
+		if s.name == "Antigravity" {
+			s.calm = s.p.Helpers()
+		}
 		s.emit(provider.Ready{Model: s.model, Models: s.models})
 	}
 }
@@ -287,6 +331,7 @@ func (s *session) receive(raw json.RawMessage) {
 		} else if m.Method == "session/update" {
 			s.update(m.Params)
 		}
+		s.heard()
 		return
 	}
 	var reply float64
@@ -340,6 +385,9 @@ func (s *session) receive(raw json.RawMessage) {
 			default:
 				end.Err = s.name + " stopped: " + cmp.Or(result.StopReason, "missing stop reason")
 			}
+		}
+		if s.stopping || end.Interrupted {
+			s.renew(s.before) // first, so that it takes effect with the end of the turn
 		}
 		s.finish(end)
 		return
