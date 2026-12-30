@@ -1,6 +1,6 @@
 # 9. Giving out work
 
-> **Being built.** This chapter was tried with stand-ins only, never with real agents. [The orchestrator's window](../orchestrator.md) has all the details.
+> **Being built.** The pictures were made with stand-ins. With real accounts, the agent and model that Border-line picks fit, and notifications come through. Whether a real Claude Code or Codex gives out work like this as the lead has not been tried yet. [The orchestrator's window](../orchestrator.md) has all the details.
 
 In the orchestrator's window one agent leads. You tell it what you want, and it splits the work into threads. Each thread goes to a helper: another agent, in a tile and a copy of its own. At the end you look at all their work once, and put it into your folder.
 
@@ -84,7 +84,7 @@ In a terminal:
 | `borderline service status` | Lists the windows that run, with how many agents work and how many wait for you |
 | `borderline service stop` | Ends them all. It asks first when something is at work |
 
-Notifications still say when an agent is done or needs you, also while no terminal shows the window. They were not tried for this handbook.
+Notifications still say when an agent is done or needs you, also while no terminal shows the window. This was tried with real accounts.
 
 **Every message about this is explained in** [the window](messages-window.md#in-the-window-of-an-agent-that-leads) and [the commands](messages-commands.md#the-orchestrators-window-and-its-service).
 
