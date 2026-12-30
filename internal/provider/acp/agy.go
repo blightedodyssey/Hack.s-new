@@ -2,9 +2,11 @@ package acp
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -55,7 +57,7 @@ func Antigravity(o provider.Options, tree worktree.Tree, data string, agreed []t
 // run by itself and that the person has not said yes to. Which files those can
 // be is for toolfiles to say, as for every other tool.
 func approved(dir string, agreed []toolfiles.File) error {
-	if err := noLinks(dir); err != nil {
+	if err := cmp.Or(noLinks(dir), noOtherFolder(dir)); err != nil {
 		return err
 	}
 	files, err := toolfiles.Look(dir)
@@ -69,7 +71,10 @@ func approved(dir string, agreed []toolfiles.File) error {
 		at := filepath.Join(dir, filepath.FromSlash(f.Name))
 		real, err := filepath.EvalSymlinks(at)
 		yes := slices.ContainsFunc(agreed, func(a toolfiles.File) bool { return a.Name == f.Name && a.Hash == f.Hash })
-		if err != nil || real != at || !yes {
+		if err == nil && real != at {
+			return isLink(dir, at)
+		}
+		if err != nil || !yes {
 			return fmt.Errorf("Antigravity can run what is in %s by itself. Review and approve that file first.", f.Name)
 		}
 	}
@@ -91,14 +96,40 @@ func noLinks(dir string) error {
 			case at == top && !e.IsDir():
 				return fmt.Errorf("%s in the copy is not a plain folder, so Antigravity is not started", name)
 			case e.Type()&fs.ModeSymlink != 0:
-				rel, _ := filepath.Rel(dir, at)
-				return fmt.Errorf("%s in the copy is a link, so Antigravity is not started", filepath.ToSlash(rel))
+				return isLink(dir, at)
 			}
 			return nil
 		})
 		if err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func isLink(dir, at string) error {
+	rel, _ := filepath.Rel(dir, at)
+	return fmt.Errorf("%s in the copy is a link, so Antigravity is not started", filepath.ToSlash(rel))
+}
+
+// noOtherFolder makes sure that the project's settings don't name one more
+// folder with hooks and servers, because nobody has looked into that one.
+func noOtherFolder(dir string) error {
+	content, err := os.ReadFile(filepath.Join(dir, ".gemini", "config.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	var keys map[string]json.RawMessage
+	if err == nil {
+		err = json.Unmarshal(content, &keys)
+	}
+	for key := range keys {
+		if strings.EqualFold(strings.ReplaceAll(key, "_", ""), "personalCustomizationDir") {
+			err = errors.New("it names a folder of its own for each person")
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("Antigravity is not started because of .gemini/config.json in the copy: %w", err)
 	}
 	return nil
 }

@@ -94,14 +94,14 @@ Inside the lock there is:
 | `/usr`, the links or folders `/bin`, `/sbin`, `/lib`, `/lib64`, and the few files of `/etc` for names, users and certificates | read-only |
 | The program that is started | read-only |
 | If a shared MCP server runs on this computer: the program of each such server, and an empty folder where `servers` in Border-line's data folder is, to run in. What the real one holds is not there | read-only |
-| Its sign-in file, `settings.json` and `installation_id` in `~/.gemini/antigravity-cli`, `~/.gemini/config` and `~/.gemini/GEMINI.md` | read-only |
+| Its sign-in file, `settings.json` and `installation_id` in `~/.gemini/antigravity-cli`, `~/.gemini/config` and `~/.gemini/GEMINI.md`. Without a `settings.json` of yours there is an empty one | read-only |
 | Its copy of the project | writable, except the `.git` file |
 | What it remembers of this copy, in place of `~/.gemini/antigravity-cli`, kept in `antigravity-helper` in Border-line's data folder | writable |
 | Home and `/tmp` | empty, and gone when it ends |
 
 It gets only `HOME`, `PATH`, `USER`, `LOGNAME`, `SHELL`, `TZ`, the variables for the terminal, the language (`LANG`, `LANGUAGE` and the `LC_` names of locales), a proxy and certificates, the two that keep its sign-in in a file and it from updating itself, and the marks `BORDERLINE_TILE` and `BORDERLINE_SESSION`, by which Border-line finds it and ends it. It sees no other programs, gets no capabilities and can't make a user namespace of its own. It can't reach the sockets of your session, with or without a file, such as D-Bus, `ssh-agent` or the compositor, and it can't use the kernel's keyrings. Each helper is confined on its own, so it can't reach the sockets of another one.
 
-Before it starts, you have to have said yes to every file in the copy that sets up a tool, as they are now. Those are the files that `toolfiles.Look` finds for all tools: among them `mcp_config.json`, `hooks.json` and `plugins.json` in `.agents`, `.agent`, `_agents` and `_agent`, and the plugins and scripts that these name. It does not start if one of them is a link, or if there is a link anywhere in `.agents`, `.agent`, `_agents`, `_agent` or `.gemini`, or one of these is a link itself.
+Before it starts, you have to have said yes to every file in the copy that sets up a tool, as they are now. Those are the files that `toolfiles.Look` finds for all tools: among them `mcp_config.json`, `hooks.json` and `plugins.json` in `.agents`, `.agent`, `_agents` and `_agent`, and the plugins and scripts that these name. It does not start if one of them is a link, or if there is a link anywhere in `.agents`, `.agent`, `_agents`, `_agent` or `.gemini`, or one of these is a link itself. Nor does it start if a link anywhere else in the copy leads to `~/.gemini/antigravity-cli`, to a folder above it or through `/proc`: a hook could name that link, and what an earlier turn left there would run without a yes. The same goes for a `personal_customization_dir` in `.gemini/config.json`, because nobody has looked into that folder.
 
 **What it can still do:**
 

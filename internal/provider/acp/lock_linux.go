@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/provider"
@@ -47,12 +49,12 @@ var shown = []string{
 // signIn is the only sign-in that it can use inside the lock, below ~/.gemini.
 const signIn = "antigravity-cli/antigravity-oauth-token"
 
+// mainSettings say among other things what it may do without asking.
+const mainSettings = "antigravity-cli/settings.json"
+
 // settings are its sign-in and settings, below ~/.gemini. All are read-only:
 // the next Antigravity without a lock would run what they name.
-var settings = []string{
-	"GEMINI.md", "config",
-	"antigravity-cli/settings.json", "antigravity-cli/installation_id", signIn,
-}
+var settings = []string{"GEMINI.md", "config", mainSettings, "antigravity-cli/installation_id", signIn}
 
 // lock starts "<command> acp" in Bubblewrap. It sees the system folders, its
 // sign-in and settings, the programs of the shared MCP servers, and its copy,
@@ -134,10 +136,22 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 			return nil, err
 		}
 	}
+	if err := noWayTo(own, o.Dir); err != nil {
+		return nil, err
+	}
 	signedIn := false
 	for _, name := range settings {
 		at := filepath.Join(home, ".gemini", name)
+		from := at
 		info, err := os.Lstat(at)
+		if errors.Is(err, os.ErrNotExist) && name == mainSettings {
+			// It would make its own there, and go by them the next time.
+			from = filepath.Join(filepath.Dir(state), "settings.json")
+			if err := config.WriteFile(from, []byte("{}\n"), 0o600); err != nil {
+				return nil, err
+			}
+			info, err = os.Lstat(from)
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -154,7 +168,7 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 			}
 		}
 		signedIn = signedIn || name == signIn
-		args = append(args, "--ro-bind", at, at)
+		args = append(args, "--ro-bind", from, at)
 	}
 	// Without it, the tool could wait for a sign-in that can't happen in there.
 	// Only its name is looked at, never what is in it.
@@ -178,6 +192,50 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 	o.Command = bwrap
 	// Each start is confined on its own, so two helpers can't reach each other.
 	return provider.StartPipeWith(o, args, procs.Confined(limit))
+}
+
+// noWayTo makes sure that no other link in the copy leads to this folder, where
+// an earlier turn can have left something. A script that a hook names can lie
+// anywhere in the copy, and as such a link it looks like one that is not there.
+func noWayTo(own, dir string) error {
+	return filepath.WalkDir(dir, func(at string, e fs.DirEntry, err error) error {
+		if err == nil && e.Type()&fs.ModeSymlink != 0 && leadsTo(own, dir, at) {
+			return fmt.Errorf("%s is a link to where Antigravity keeps what it remembers", at)
+		}
+		return nil // what can't be read, the tool can't read either
+	})
+}
+
+// leadsTo reports whether a link in the copy leads into a folder, or to one above
+// it. It is followed by hand, because the folder holds other things inside the
+// lock than it does here. Links outside of the copy are not there at all, except
+// for those that lead a program to its own folders.
+func leadsTo(folder, dir, link string) bool {
+	ways := []string{folder, "/proc", "/dev/fd"}
+	at, rest := filepath.Dir(link), []string{filepath.Base(link)}
+	for links := 0; len(rest) > 0; {
+		next := filepath.Join(at, rest[0]) // also for "", "." and ".."
+		rest = rest[1:]
+		if slices.ContainsFunc(ways, func(way string) bool { return within(next, way) }) {
+			return true
+		}
+		to := ""
+		if within(next, dir) {
+			to, _ = os.Readlink(next)
+		}
+		if to == "" {
+			at = next
+			continue
+		}
+		if links++; links > 40 { // as many as the system follows
+			return false
+		}
+		if filepath.IsAbs(to) {
+			at = "/"
+		}
+		rest = append(strings.Split(to, "/"), rest...)
+	}
+	return slices.ContainsFunc(ways, func(way string) bool { return within(way, at) })
 }
 
 // system are the folders that the lock shows anyway.
