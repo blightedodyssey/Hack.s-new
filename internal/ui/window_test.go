@@ -1797,7 +1797,7 @@ func TestSecretText(t *testing.T) {
 // goes out with the work. What ends in the background moves nobody.
 func TestHandOver(t *testing.T) {
 	b := window(t, 200, 50, 3)
-	b.panes[2].cli = true
+	b.ownCLI(2, "")
 	hand := func(from, to string) (done tea.Cmd) {
 		b.keys("ctrl+]")
 		b.write(from)
@@ -2467,6 +2467,7 @@ func TestNoCopies(t *testing.T) {
 		if c.err == worktree.ErrNoCommit {
 			b.keys("esc") // the question about it
 		}
+		b.wakeTiles()
 		if got := b.panes[0].state == missing; got != c.starts { // it tried to start
 			t.Errorf("%v: the first agent is in state %d", c.err, b.panes[0].state)
 		}
@@ -2885,6 +2886,7 @@ func TestTheFirstCommitIsAQuestion(t *testing.T) {
 			b.later(answer.Pause)
 		}
 		b.keys(c.keys...)
+		b.wakeTiles()
 		if open := b.dialog != nil; open != (c.want[0] == waiting) {
 			t.Errorf("%s: a question is open: %v", c.name, open)
 		}
@@ -2924,6 +2926,7 @@ func TestTheFirstCommitWaitsForTheOtherBox(t *testing.T) {
 	b.keys("esc")
 	b.shows(question)
 	b.keys("esc")
+	b.wakeTiles()
 	if b.dialog != nil || b.panes[0].state != missing || b.panes[1].state != held {
 		t.Errorf("after a no the agents are in state %d and %d", b.panes[0].state, b.panes[1].state)
 	}

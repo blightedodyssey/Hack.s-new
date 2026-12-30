@@ -35,6 +35,7 @@ type Task struct {
 	Kind       Kind
 	Size, Risk Level
 	Writer     string // writer's company for a review, if known
+	ReadOnly   bool   // must not write; requires an agent with a read-only mode
 }
 
 // Plan measures Left and Size in the same units. The zero value is unknown.
@@ -62,7 +63,18 @@ type Result struct {
 
 type row struct {
 	Agent, Company, Model string
+	ReadOnly              bool `json:"read_only"`
 	Scores                map[Kind]int
+}
+
+// canReadOnly reports whether a row's agent has a real read-only mode.
+// OpenCode and Antigravity have no read-only mode, so neither may be picked
+// when the caller requires an agent that must not write.
+func canReadOnly(r row) bool {
+	if !r.ReadOnly {
+		return false
+	}
+	return !strings.EqualFold(r.Agent, "opencode") && !strings.EqualFold(r.Agent, "antigravity")
 }
 
 //go:embed scores.json
@@ -143,6 +155,9 @@ func rank(t Task, a map[string]Plan, exclude ...string) (Choice, bool) {
 	var eligible []row
 	for _, r := range table.Rows {
 		if _, ok := a[r.Agent]; !ok || excluded(r.Company) || r.Scores[t.Kind] <= 0 {
+			continue
+		}
+		if t.ReadOnly && !canReadOnly(r) {
 			continue
 		}
 		eligible = append(eligible, r)

@@ -1,0 +1,348 @@
+package acp
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/blightedodyssey/hack.s/internal/provider"
+)
+
+type tool struct {
+	ToolCallID, Kind, Title, Status string
+	RawInput                        json.RawMessage
+	Content                         []struct {
+		Type, Path, OldText, NewText string
+		Content                      struct{ Type, Text string }
+	}
+}
+
+func (s *session) update(params json.RawMessage) {
+	var v struct {
+		SessionID string
+		Update    struct {
+			SessionUpdate, MessageID, CurrentModeID string
+			Content                                 json.RawMessage
+			ConfigOptions                           []configOption
+			Used, Size                              float64
+		}
+	}
+	// session/load replays history before it returns. Those messages
+	// aren't a new turn and must not open approvals or append text.
+	if json.Unmarshal(params, &v) != nil || s.ID() == "" || v.SessionID != s.ID() {
+		return
+	}
+	u := v.Update
+	if u.SessionUpdate == "current_mode_update" && u.CurrentModeID != "build" && s.pending != "session/set_mode" {
+		s.abort("OpenCode changed permission modes")
+		return
+	}
+	if u.SessionUpdate == "config_option_update" {
+		old := s.model
+		s.configure(u.ConfigOptions)
+		if old != s.model && s.pending != "session/set_config_option" {
+			s.emit(provider.ModelChanged{Model: s.model})
+		}
+		return
+	}
+	if s.pending != "session/prompt" || s.stopping {
+		return
+	}
+	switch u.SessionUpdate {
+	case "usage_update":
+		if u.Size > 0 && u.Used >= 0 {
+			s.emit(provider.Context{Used: min(1, u.Used/u.Size)})
+		}
+	case "agent_message_chunk":
+		var block struct{ Type, Text string }
+		if json.Unmarshal(u.Content, &block) == nil && block.Type == "text" {
+			id := cmp.Or(u.MessageID, "acp-"+strconv.Itoa(s.next))
+			s.emit(provider.Text{ID: id, Delta: block.Text})
+		}
+	case "tool_call", "tool_call_update":
+		var data struct{ Update tool }
+		if json.Unmarshal(params, &data) == nil {
+			s.step(data.Update)
+		}
+	}
+}
+
+func (s *session) step(t tool) {
+	id := t.ToolCallID
+	if id == "" {
+		return
+	}
+	if active, seen := s.tools[id]; !seen {
+		if len(s.tools) >= 1024 || len(id) > 1024 {
+			s.abort("Too many ACP tools")
+			return
+		}
+		s.tools[id] = true
+		s.emit(provider.ToolStarted{ID: id, Title: cmp.Or(t.Title, t.Kind, "OpenCode tool")})
+	} else if !active {
+		return
+	}
+	var output, diff strings.Builder
+	for _, c := range t.Content {
+		switch c.Type {
+		case "content":
+			if c.Content.Type == "text" {
+				output.WriteString(c.Content.Text)
+			}
+		case "diff":
+			name, note := provider.Place(s.dir, c.Path)
+			fmt.Fprintln(&diff, name, note)
+			diff.WriteString(provider.Diff(c.OldText, c.NewText))
+		}
+	}
+	if t.Status == "completed" || t.Status == "failed" {
+		s.tools[id] = false
+		for key, a := range s.asks {
+			if a.tool == id {
+				s.cancel(key, a)
+			}
+		}
+		s.emit(provider.ToolDone{ID: id, OK: t.Status == "completed", Output: output.String(), Diff: diff.String()})
+	} else if output.Len() > 0 {
+		s.emit(provider.ToolOutput{ID: id, Delta: output.String()})
+	}
+}
+
+type permission struct {
+	id                any // Compare decoded ids, including escaped strings and equivalent numbers.
+	rpc               json.RawMessage
+	tool, allow, deny string
+}
+
+func (s *session) request(m envelope) {
+	var id any
+	if json.Unmarshal(m.ID, &id) != nil {
+		return
+	}
+	switch id.(type) {
+	case string, float64:
+	default:
+		s.reject(m)
+		return
+	}
+	for key, a := range s.asks {
+		if a.id == id {
+			s.cancel(key, a)
+			s.reject(m)
+			return
+		}
+	}
+	if m.Method != "session/request_permission" {
+		s.reject(m)
+		return
+	}
+	var p struct {
+		SessionID string
+		ToolCall  tool
+		Options   []struct{ Kind, OptionID string }
+	}
+	if json.Unmarshal(m.Params, &p) != nil || s.pending != "session/prompt" || s.stopping || p.SessionID != s.ID() || p.ToolCall.ToolCallID == "" {
+		s.reject(m)
+		return
+	}
+	t := p.ToolCall
+	if active, seen := s.tools[t.ToolCallID]; seen && !active {
+		s.reject(m)
+		return
+	}
+	for key, a := range s.asks {
+		if a.tool == t.ToolCallID {
+			s.cancel(key, a)
+			s.reject(m)
+			return
+		}
+	}
+	if len(s.asks) >= 64 || len(m.ID) > 1024 || len(t.ToolCallID) > 1024 {
+		s.abort("Too many ACP questions")
+		return
+	}
+	a := permission{id: id, rpc: m.ID, tool: t.ToolCallID}
+	seen := map[string]bool{}
+	for _, v := range p.Options {
+		if v.OptionID == "" || len(v.OptionID) > 1024 || seen[v.OptionID] || v.Kind == "allow_once" && a.allow != "" || v.Kind == "reject_once" && a.deny != "" {
+			s.reject(m)
+			return
+		}
+		seen[v.OptionID] = true
+		switch v.Kind {
+		case "allow_once":
+			a.allow = v.OptionID
+		case "reject_once":
+			a.deny = v.OptionID
+		}
+	}
+	// A title or a pattern can describe more than one command. Offer
+	// yes only for a single explicit command, never for a lasting grant.
+	subject, ok := command(t)
+	if !ok && completeInput(t, s.dir) {
+		subject, ok = string(t.RawInput), true
+	}
+	if !ok {
+		a.allow = ""
+		subject = string(m.Params)
+	}
+	s.serial++
+	key := "permission-" + strconv.Itoa(s.serial)
+	s.asks[key] = a
+	approval := provider.Approval{ID: key, Question: "Allow this OpenCode action?", Reason: t.Title, Subject: subject, OnlyNo: a.allow == ""}
+	if ok && t.Kind == "execute" {
+		approval.Question = "Commands can change files outside this folder. " + approval.Question
+	}
+	if ok && t.Kind == "edit" {
+		var edit struct {
+			Path, FilePath, OldString, NewString string
+			Content                              *string
+		}
+		json.Unmarshal(t.RawInput, &edit)
+		file := cmp.Or(edit.Path, edit.FilePath)
+		name, note := provider.Place(s.dir, file)
+		if note != "" {
+			approval.Question = note + " " + approval.Question
+		}
+		if edit.Content != nil {
+			edit.NewString = *edit.Content
+		}
+		approval.Diff = name + "\n" + provider.Diff(edit.OldString, edit.NewString)
+	}
+	s.emit(approval)
+}
+
+// OpenCode also sends a description and cwd with shell requests. Show
+// every field. Never let a repeated key change the action after review.
+func completeInput(t tool, dir string) bool {
+	d := json.NewDecoder(strings.NewReader(string(t.RawInput)))
+	if tok, _ := d.Token(); tok != json.Delim('{') {
+		return false
+	}
+	fields := map[string]string{}
+	for d.More() {
+		key, err := d.Token()
+		name, ok := key.(string)
+		if !ok || err != nil {
+			return false
+		}
+		if _, seen := fields[name]; seen {
+			return false
+		}
+		var v any
+		if d.Decode(&v) != nil {
+			return false
+		}
+		switch value := v.(type) {
+		case string:
+			if name == "replaceAll" || name == "background" || name == "timeout" {
+				return false
+			}
+			fields[name] = value
+		case bool:
+			if !(t.Kind == "execute" && name == "background" || t.Kind == "edit" && name == "replaceAll") {
+				return false
+			}
+			fields[name] = "bool"
+		case float64:
+			if t.Kind != "execute" || name != "timeout" || value <= 0 {
+				return false
+			}
+			fields[name] = "number"
+		default:
+			return false
+		}
+	}
+	switch t.Kind {
+	case "execute":
+		for k, v := range fields {
+			switch k {
+			case "command", "timeout", "background":
+			case "description":
+				if v == "" {
+					return false
+				}
+			case "cwd", "workdir":
+				if v != dir {
+					return false
+				}
+			default:
+				return false
+			}
+		}
+		return strings.TrimSpace(fields["command"]) != ""
+	case "edit":
+		if strings.TrimSpace(cmp.Or(fields["path"], fields["filePath"])) == "" {
+			return false
+		}
+		_, write := fields["content"]
+		_, old := fields["oldString"]
+		_, replacement := fields["newString"]
+		return write && len(fields) == 2 || old && replacement && (len(fields) == 3 || len(fields) == 4 && fields["replaceAll"] == "bool")
+	}
+	return false
+}
+
+func command(t tool) (string, bool) {
+	if t.Kind != "execute" {
+		return "", false
+	}
+	d := json.NewDecoder(strings.NewReader(string(t.RawInput)))
+	if tok, _ := d.Token(); tok != json.Delim('{') {
+		return "", false
+	}
+	if key, _ := d.Token(); key != "command" {
+		return "", false
+	}
+	var cmd string
+	if d.Decode(&cmd) != nil || strings.TrimSpace(cmd) == "" || d.More() {
+		return "", false
+	}
+	return cmd, true
+}
+
+func (s *session) reject(m envelope) {
+	if m.Method == "session/request_permission" {
+		s.answer(m.ID, "")
+	} else {
+		s.p.Write(object{"jsonrpc": "2.0", "id": m.ID, "error": object{"code": -32601, "message": "Method not supported"}})
+	}
+	s.emit(provider.Notice{Text: provider.NotShown("OpenCode", m.Method)})
+}
+
+func (s *session) answer(id json.RawMessage, option string) error {
+	outcome := object{"outcome": "cancelled"}
+	if option != "" {
+		outcome = object{"outcome": "selected", "optionId": option}
+	}
+	return s.p.Write(object{"jsonrpc": "2.0", "id": id, "result": object{"outcome": outcome}})
+}
+
+func (s *session) Approve(key string, decision provider.Decision) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.asks[key]
+	if !ok || s.dead {
+		return provider.ErrStale
+	}
+	delete(s.asks, key)
+	option := a.deny
+	if decision == provider.Allow && a.allow != "" {
+		option = a.allow
+	}
+	return s.answer(a.rpc, option)
+}
+
+func (s *session) cancel(key string, a permission) {
+	delete(s.asks, key)
+	s.answer(a.rpc, "")
+	s.emit(provider.Closed{ID: key})
+}
+
+func (s *session) withdraw() {
+	for key, a := range s.asks {
+		s.cancel(key, a)
+	}
+}

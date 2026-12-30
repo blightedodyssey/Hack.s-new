@@ -13,6 +13,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
+	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
@@ -155,23 +156,35 @@ func (a *App) wrap(to *pane, f func(place func(giftMsg) giftMsg) tea.Msg) tea.Cm
 		dst = &t
 	}
 	cli := to.cli
+	trust, look, dir := a.trust, a.newFiles(to.dir), to.dir
 	return a.bring(to, dst, func() tea.Msg {
-		return f(func(m giftMsg) giftMsg {
+		var agreed []toolfiles.File
+		msg := f(func(m giftMsg) giftMsg {
 			g := &m.gift
 			g.label = g.name + "'s work"
 			if !g.change.Empty() {
 				g.label += ", " + plural(len(g.change.Files), "file")
 			}
 			if cli {
-				m.placed, m.why, m.err = g.place(dst, a.putIn)
+				var went worktree.Change
+				m.placed, m.why, m.err = g.place(dst, func(t worktree.Tree, w worktree.Work, ok func(worktree.Change) error) error {
+					return a.putIn(t, w, func(c worktree.Change) error { went = c; return ok(c) })
+				})
 				if u, ok := errors.AsType[unasked](m.err); ok {
 					m.tools, m.err = u.setUp, nil
 				} else if m.err == nil {
+					if m.placed {
+						agreed = a.comeWith(trust, went, slices.Collect(maps.Keys(g.yes)), dst.Path, dir, look)
+					}
 					m.text = g.words(m.placed)
 				}
 			}
 			return m
 		})
+		if len(agreed) > 0 {
+			return agreedMsg{dir, agreed, msg}
+		}
+		return msg
 	})
 }
 
@@ -404,19 +417,35 @@ func (a *App) onGift(m giftMsg) tea.Cmd {
 		return a.askTools(m)
 	}
 	if m.text != "" {
+		wake := a.use(m.to)
 		s := "Copied " + m.gift.label + ". Paste it into " + m.to.Name + " with Ctrl+Shift+V."
 		if m.placed {
 			m.to.files = max(m.to.files, len(m.gift.change.Files))
 			s = "Copied " + m.gift.label + ", and the files are in " + m.to.Name + "'s copy. Paste with Ctrl+Shift+V."
 		}
+		if !m.to.canPaste() {
+			switch m.to.state {
+			case signedOut:
+				s = "Copied. Press Enter in " + m.to.Name + "'s tile to sign in, then paste."
+			case missing:
+				s = "Copied. " + m.to.Name + " is not installed."
+			case ended, held:
+				s = "Copied. Press Enter in " + m.to.Name + "'s tile to start it, then paste."
+			default:
+				s = waitToPaste(m.to.Name)
+			}
+			if m.placed {
+				s += " The files are in " + m.to.Name + "'s copy."
+			}
+		}
 		if m.why != "" {
 			s += " The files go along as text, because " + m.why + "."
 		}
 		a.flash(s)
-		return tea.Batch(tea.SetClipboard(m.text), a.count(m.to))
+		return tea.Batch(wake, tea.SetClipboard(m.text), a.count(m.to))
 	}
 	m.to.gift = &m.gift
-	return nil
+	return a.use(m.to)
 }
 
 func (a *App) index(p *pane) int {

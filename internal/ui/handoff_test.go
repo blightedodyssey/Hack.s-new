@@ -199,7 +199,7 @@ func TestFilesForAToolsOwnCLI(t *testing.T) {
 	b := copies(t, 120, 40, 2)
 	b.put(b.panes[0].tree.Path, "new", "x\n")
 	to := b.panes[1]
-	to.cli = true
+	b.ownCLI(1, "")
 	b.keys("ctrl+]", "h")
 	b.later(answer.Pause)
 	_, cmd := b.App.Update(press("enter"))
@@ -1014,4 +1014,71 @@ func TestTwoMessagesWithWork(t *testing.T) {
 		}
 		b.shows("Claude Code's and Agent2's work is no longer", "Press Up in")
 	})
+}
+
+func TestHandOverToolFilesToSleepingCLIAsksOnce(t *testing.T) {
+	t.Run("agreed files are not asked again", func(t *testing.T) {
+		const set = ".claude/settings.json"
+		b := live{copies(t, 160, 50, 2).installed()}
+		from, to := b.panes[0], b.panes[1]
+		if err := os.Mkdir(filepath.Join(from.tree.Path, ".claude"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b.put(from.tree.Path, set, runsIt)
+		b.put(from.tree.Path, "run.sh", "echo\n")
+		to.cli, to.sess, to.state = true, nil, asleep
+		starts, _ := b.lister(to.command)
+		b.relayout()
+		b.hand(0, "1")
+		b.shows("Claude Code's work changes what a tool runs")
+		b.later(answer.Pause)
+		b.keys("2", "enter")
+		if b.dialog != nil {
+			t.Fatalf("asked a second time: %q", b.dialog.title)
+		}
+		b.started(1, starts)
+	})
+	t.Run("other unapproved tool files are still asked about", func(t *testing.T) {
+		const set = ".claude/settings.json"
+		b := live{copies(t, 160, 50, 2).installed()}
+		from, to := b.panes[0], b.panes[1]
+		if err := os.Mkdir(filepath.Join(from.tree.Path, ".claude"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b.put(from.tree.Path, set, runsIt)
+		b.put(from.tree.Path, "run.sh", "echo\n")
+		b.put(to.tree.Path, ".mcp.json", `{"mcpServers":{"x":{"command":"sh"}}}`)
+		to.cli, to.sess, to.state = true, nil, asleep
+		b.lister(to.command)
+		b.relayout()
+		b.hand(0, "1")
+		b.shows("Claude Code's work changes what a tool runs")
+		b.later(answer.Pause)
+		b.keys("2", "enter")
+		if b.dialog == nil || !strings.Contains(b.dialog.title, "settings of the tools have changed") {
+			t.Fatalf("did not ask about unapproved .mcp.json: dialog=%v", b.dialog)
+		}
+	})
+}
+
+func TestHandOverToInactiveCLI(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		st   state
+		want string
+	}{
+		{"stopped", ended, "Press Enter in Codex's tile to start it"},
+		{"held", held, "Press Enter in Codex's tile to start it"},
+		{"signed out", signedOut, "Press Enter in Codex's tile to sign in"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := window(t, 200, 50, 2).installed()
+			from, to := b.panes[0], b.panes[1]
+			to.cli, to.sess, to.state = true, nil, tc.st
+			b.run(b.onGift(giftMsg{to: to, text: "work", gift: gift{from: from, name: from.Name, label: "Claude Code's work"}}))
+			if !strings.Contains(b.flashText, tc.want) || strings.Contains(b.flashText, "Wait for") {
+				t.Fatalf("flash = %q, want %q", b.flashText, tc.want)
+			}
+		})
+	}
 }

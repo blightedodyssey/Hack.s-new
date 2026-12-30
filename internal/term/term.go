@@ -599,6 +599,9 @@ func (t *Tile) Key(k tea.KeyPressMsg) {
 	t.emu.SendKey(uv.KeyPressEvent(uv.Key(k)))
 }
 
+// Bracketed reports whether the tool asked for paste marks (DEC mode 2004).
+func (t *Tile) Bracketed() bool { return t.bracketed.Load() }
+
 // Paste passes on text the person pasted while this tile had the focus.
 func (t *Tile) Paste(p tea.PasteMsg) {
 	if t.Exited() {

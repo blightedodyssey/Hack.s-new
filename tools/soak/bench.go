@@ -268,6 +268,14 @@ func (b *bench) pick(title string) error {
 
 // here waits for the three tiles. Claude Code and Codex say that they are ready.
 func (b *bench) here(third string) error {
+	// Exercise all three tools, including when opening a saved session.
+	if err := b.s.Wait(time.Minute, "asleep"); err != nil {
+		return err
+	}
+	for _, tile := range []string{"1", "2", "3"} {
+		b.s.Press("ctrl+]", tile, "ctrl+]", "r")
+	}
+	b.s.Press("ctrl+]", "1")
 	for end := time.Now().Add(30 * time.Minute); ; time.Sleep(50 * time.Millisecond) {
 		text := b.s.Text()
 		if strings.Count(text, " ready ") >= 2 && strings.Contains(text, third) {

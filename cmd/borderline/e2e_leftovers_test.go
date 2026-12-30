@@ -44,6 +44,7 @@ func TestWhatAKillLeavesRunning(t *testing.T) {
 	}
 	kill(w.open(200, 50), 1)
 	s := w.run(200, 50, "resume")
+	s.startTools("1")
 	s.wait("ready", "Something that an agent had started was", "the last time, so it was ended.")
 	if w.commands() != 0 {
 		t.Error("the server still runs")
@@ -85,6 +86,7 @@ func TestCutOffKeep(t *testing.T) {
 	id := strings.Fields(w.command("sessions"))[0]
 	for _, args := range [][]string{{"claude"}, {}} { // one agent would build on these files, more get copies of them
 		s = w.run(200, 50, args...)
+		s.startTools("1")
 		s.wait("ready")
 		s.leader("z")
 		s.wait(said, command, "borderline clean takes this message away")
@@ -103,6 +105,7 @@ func TestCutOffKeep(t *testing.T) {
 		t.Errorf("%s", out)
 	}
 	s = w.run(200, 50, "resume", id)
+	s.startTools("1")
 	s.wait("ready │")
 	s.leader("k")
 	s.wait("Put 1 file there")
@@ -168,6 +171,7 @@ func TestAnotherProjectInItsPlace(t *testing.T) {
 	s = w.run(200, 50, "resume", id, at)
 	s.wait("Do you trust this folder?")
 	s.answer("2")
+	s.startTools("1")
 	s.wait("ready", "Each agent has its own copy of ~/code/my-app-old", "1 file not in your folder yet")
 	s.quit()
 	// While the project is there, another folder is a mistake.
@@ -191,6 +195,7 @@ func TestDataFolderBehindALink(t *testing.T) {
 		t.Errorf("clean took the copy of a session for nobody's:\n%s", out)
 	}
 	s = w.run(200, 50, "resume")
+	s.startTools("1")
 	s.wait("ready", where, "1 file not in your folder yet")
 	w.put(filepath.Join(w.copyOf("codex"), "other.txt"), "work\n")
 	s.leader("2")
@@ -227,6 +232,7 @@ func TestRenamedHome(t *testing.T) {
 	s = w.run(200, 50, "resume", id, w.app)
 	s.wait("Do you trust this folder?")
 	s.answer("2")
+	s.startTools("1")
 	s.wait("ready", where, "1 file not in your folder yet")
 	s.leader("k")
 	s.wait("Put 1 file there")
@@ -298,6 +304,7 @@ func TestFolderOfACopyIsDeleted(t *testing.T) {
 	w.contains("quit", s.ended(), "Claude Code has 1 changed file and 1 commit", "the branch "+branch+" in ~/code/my-app")
 	w.contains("clean", w.commandIn("\n", "clean"), "the branch "+branch, "A staged.txt", "commits: 1", "Delete this work for good?")
 	s = w.run(200, 50, "resume")
+	s.startTools("1")
 	s.wait("ready", where, "The folder of Claude Code's copy was gone. It was made again", "from what git still had of it.", "2 files not in your folder yet")
 	s.never("waiting for you")
 	if w.read(filepath.Join(at, "deep.txt")) != "work\n" || w.read(filepath.Join(at, "staged.txt")) != "work\n" {
@@ -320,6 +327,7 @@ func TestCopyThatCannotComeBack(t *testing.T) {
 	w.put(at, "in the way")
 	s = w.run(200, 50, "resume")
 	s.wait("waiting for you", "Its copy could not be made again")
+	s.startTools("2")
 	s.wait("Codex", "ready")
 	branch := strings.TrimSpace(w.git(w.app, "branch", "--list", "--format=%(refname:short)", "borderline/*/claude"))
 	s.quitting("ctrl+]")

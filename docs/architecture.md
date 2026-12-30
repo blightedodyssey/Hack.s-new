@@ -10,6 +10,7 @@ internal/agents             the list of agents: names, commands, rules, adapters
 internal/pick               suggests an available agent, model and effort from placeholder scores
 internal/provider/claude    Claude Code: JSON lines on stdin and stdout
 internal/provider/codex     Codex: `codex app-server`, JSON-RPC
+internal/provider/acp       OpenCode: Agent Client Protocol v1 over standard input and output (not registered)
 internal/provider/antigravity  one settings file of Antigravity, and nothing else
 internal/omarchy            usage records, menu entry, shortcut, notifications
 internal/feed               what the tiles do, for the panel in the desktop's bar
@@ -81,6 +82,30 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - A stop has to end the commands too, and the tools' own stop does not. Claude Code lists what is in its background and ends each one when asked. Codex has no such request outside its experimental ones, so Border-line starts it again with the same conversation. It does that only when a command of the stopped turn is left, or any command when the conversation had no turn to stop. Codex does not tell of one that it was just starting, so Border-line also looks for programs that began during the turn.
 - A helper that Codex began in auto keeps that, whatever the next prompt says. Changing to ask starts Codex again in that case.
 - A turn that Codex begins by itself goes by the rules of the last prompt. A prompt that meets such a turn becomes part of it, and its rules only count for the turns after that. If the turn may work in auto although you chose `ask`, Border-line stops it and sends the prompt again. If the turn has left a command or a helper, Codex has to be started again first, and then you are asked to send it yourself. Codex tells of the prompt's own turn only after it has answered the prompt, and that is how Border-line knows one from the other.
+
+## OpenCode as a helper
+
+The window does not start this adapter yet. For a trusted project, call
+`acp.OpenCode` with the tile's working folder, environment, model, saved
+session ID in `Resume` and enabled servers. Use only `provider.Ask`. OpenCode 1.x gets permission rules
+for every launch, with project settings, formatters, language servers
+and delegation disabled. A saved session in another mode must switch
+to build first. Trust the installed tool and its global settings.
+There is no read-only mode. Plugins can run outside ACP and there is
+no OS sandbox. A command can change files outside the project.
+
+Read Events until it closes. Wait for Ready, save ID(), then Send one
+prompt at a time. Append Text deltas and match tool steps by ID. Show
+the whole Approval, respect OnlyNo and answer once with Approve. Remove
+a question on Closed. Interrupt cancels a turn. Wait for TurnEnded before
+another prompt or SetModel, and use ModelChanged to confirm the choice.
+Close the session on startup failure and when the tile or window closes.
+The shared provider pipe stops helpers on close and on unexpected exit.
+
+Both new and loaded sessions get ACP stdio and HTTP server descriptions.
+Start local servers in the shared server folder. Private variable references
+are refused because these ACP fields take literal values. Keep launch
+policy separate from the wire protocol when testing another ACP peer.
 
 ## The copies
 
