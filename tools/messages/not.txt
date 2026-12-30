@@ -246,3 +246,4 @@ Read what was changed for the task below and say what is wrong or missing. Chang
 # Parts of a longer line, which the handbook explains with it
 when a tool looks at the files
 when a tool uses git
+when a tool fetches or pushes

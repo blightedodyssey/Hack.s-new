@@ -76,6 +76,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 - A model chosen with `Ctrl+]` `m` is kept for each tool in the next windows, so a tool no longer goes back to the model in its own settings.
 - Antigravity's tile finds the sign-in that agy 1.6.6 keeps under its newer file names.
 - The question whether you trust a folder also shows git's own settings and hooks there that name a program. With "Yes, but don't run its programs", a tool does not start while there is one.
+- That question looks through git's own settings more closely, and so does a shared skill's check of what it reads.
 - Border-line makes no copies of a project whose own git settings name a filter program, git-lfs aside, and says which setting to move to `~/.gitconfig`.
 - A shared skill whose arguments would choose a file to read or a command to run is refused. A project's Codex settings that change how a shared server asks are named in the trust question, and a yes to Codex's extra access says that it lasts for the turn.
 - A file that Antigravity asks to write can be allowed, and the question shows what it replaces.
