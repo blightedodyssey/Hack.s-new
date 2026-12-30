@@ -13,6 +13,7 @@ a helper (…)
 async question
 Border-line could not read this request
 Allow the … MCP server to run tool …?
+Give out work to other agents and follow it.
 
 # Entries in the menu and in the list of shortcuts
 borderline (added by borderline setup)
@@ -218,6 +219,29 @@ not a git repository (or any
 must be run in a work tree
 dubious ownership
 not now
+
+# Between the parts of the background service, never on a screen
+the service is running already
+the service is ending
+
+# The tools of the agent that leads, and what it is told when it uses them
+Give out tasks to other agents. Each works by itself in a copy of the project and reports back to you. Describe each task by its kind, size and weight: Border-line picks the agent and the model for it. The person sees the tasks and says yes first.
+Write to one of your threads. What comes of it comes back as a report.
+Stop one of your threads.
+From Border-line, not from the person: you lead in this window. Split what the person wants into tasks, and give them to other agents with start_threads instead of doing them yourself. They report back to you by themselves, so end your turn after you have given out work.
+From Border-line, not from the person: another agent gave you this task. Do it and nothing else. When you are done, say in a few lines what you did. That is your report.
+Go on with what is written above.
+Only the agent that leads can do this.
+Border-line could not read this.
+The person is asked whether … may start. End your turn. The reports come to you by themselves.
+… started. End your turn. The reports come to you by themselves.
+The person is asked first. End your turn.
+Sent. The report comes to you by itself.
+Border-line has no such tool.
+{"type":"object","required":["threads"],"properties":{"threads":{"type":"array","items":{"type":"object","required":["title","task"],"properties":{"title":{"type":"string","description":"a few words"},"task":{"type":"string","description":"all that the agent needs to know; it knows nothing of this conversation"},"kind":{"type":"string","enum":["plan","small change","large change","tests","review","code questions","web research","documents","pictures","text sorting"]},"size":{"type":"string","enum":["small","medium","large"]},"important":{"type":"boolean","description":"true if a mistake would cost much"},"builds_on":{"type":"string","description":"if it needs the changes of another thread: that thread's number such as t1, or the title of one earlier in this list. It then waits for it and begins with its changes"},"agent":{"type":"string","description":"leave this out. Only if you disagree with the pick, such as claude or codex"},"reason":{"type":"string","description":"why you disagree with the pick. The person reads it"}}}}}}
+{"type":"object","required":["thread","message"],"properties":{"thread":{"type":"string","description":"such as t1"},"message":{"type":"string"}}}
+{"type":"object","required":["thread"],"properties":{"thread":{"type":"string","description":"such as t1"}}}
+Read what was changed for the task below and say what is wrong or missing. Change nothing. The task was: …
 
 # Parts of a longer line, which the handbook explains with it
 when a tool looks at the files

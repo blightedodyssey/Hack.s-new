@@ -135,7 +135,7 @@ func tilesInAnyOrder(t *testing.T, seed uint64, end string) {
 	check := func() {
 		tags, trees, ids := map[string]bool{}, map[string]bool{}, map[string]bool{}
 		for _, p := range b.everyone() {
-			if p.state == asleep && (p.sess != nil || p.tile != nil || p.coming != nil || len(p.queue) > 0) {
+			if p.state == asleep && (p.sess != nil || p.tile != nil || p.coming != nil || len(p.waits()) > 0) {
 				t.Errorf("%s is asleep with a process or waiting message", p.Name)
 			}
 			if tags[p.tag()] {

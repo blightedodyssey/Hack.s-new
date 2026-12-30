@@ -5,6 +5,7 @@ People: see the [documentation](docs/README.md). This is what an agent has to kn
 **You may be running in a tile of the Border-line that the person is using.**
 
 - Never stop programs by their name, as `pkill borderline` or `killall claude` do. That closes the person's window or another agent. Stop only what you started, by its number.
+- Never run `borderline service stop` for the person's own service. It ends their agents. To try the orchestrator's window, give it an empty `HOME`, which also gets it a service of its own.
 - Never build over the installed command, install, or update anything, unless the person asked for just that. `go build -o "$(mktemp -d)/borderline" ./cmd/borderline` is enough to try something.
 - Leave these alone: `~/.config/borderline`, `~/.local/share/borderline`, and the folders of the official tools, such as `~/.claude` and `~/.codex`. To try the window or a command that writes, give it an empty folder as `HOME`, and unset the `XDG_` variables.
 - Use the stand-ins for the official tools (`tools/fake`). Never sign in or out.

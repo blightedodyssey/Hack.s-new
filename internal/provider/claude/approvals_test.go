@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -304,7 +305,7 @@ func TestApprovalShowsEverything(t *testing.T) {
 			want: provider.Approval{Question: "Use Skill?", Subject: "skill: other\nBorder-line did not find the file of this skill, so what it runs is not known."}},
 	} {
 		got := approval(dir, skillsOf(provider.Options{Dir: dir}), permission{Tool: c.tool, Input: json.RawMessage(c.input), Blocked: c.blocked, Reason: c.reason})
-		if got != c.want {
+		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s:\n got %#v\nwant %#v", c.name, got, c.want)
 		}
 	}
@@ -405,6 +406,28 @@ func TestLongCommandBesideABroaderRule(t *testing.T) {
 			if !strings.Contains(words, "Bash: "+long) || !strings.Contains(words, broad) {
 				t.Errorf("the yes covers %q, but the person reads %q", given, words)
 			}
+		}
+	}
+}
+
+// Which files a yes changes is told only when that is all it does.
+func TestChangedFiles(t *testing.T) {
+	for _, c := range []struct {
+		tool, input, blocked, why string
+		want                      []string
+	}{
+		{"Write", `{"file_path":"/a/b"}`, "", "", []string{"/a/b"}},
+		{"Edit", `{"file_path":"b"}`, "/a/b", "", []string{"b", "/a/b"}},
+		{"MultiEdit", `{"file_path":"b"}`, "b", "rule", []string{"b"}},
+		{"NotebookEdit", `{"notebook_path":"n"}`, "", "", []string{"n"}},
+		{"Write", `{"file_path":"/a/.git/config"}`, "", "safetyCheck", nil},
+		{"Write", `{"file_path":7}`, "", "", nil},
+		{"Bash", `{"command":"echo x > b"}`, "/a/b", "", nil},
+		{"mcp__files__write", `{"file_path":"b"}`, "", "", nil},
+	} {
+		got := changed(permission{Tool: c.tool, Input: json.RawMessage(c.input), Blocked: c.blocked, ReasonType: c.why})
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s %s: %q", c.tool, c.input, got)
 		}
 	}
 }

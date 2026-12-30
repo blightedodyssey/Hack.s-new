@@ -46,6 +46,7 @@ var actions = []action{
 	{"narrower", "<", "Make this tile smaller (also left and up)"},
 	{"even", "=", "Make all tiles the same size"},
 	{"colors", "c", "Follow your Omarchy theme, or not"},
+	{"helpers", "g", "Choose how many helpers work at once"},
 	{"help", "?", "Show all keys"},
 	{"quit", "q", "Quit"},
 }
@@ -216,7 +217,7 @@ func (a *App) promptKey(p *pane, name string, k tea.KeyPressMsg) tea.Cmd {
 		switch {
 		case a.all:
 			a.setAll(false)
-		case p.state == working, len(p.queue) > 0:
+		case p.state == working, len(p.waits()) > 0:
 			return a.interrupt(p)
 		default:
 			a.flashText, p.scroll = "", 0
@@ -473,7 +474,7 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 	case "copy":
 		if s := p.lastReply(); s != "" && !p.cli {
 			a.flash("Copied " + p.Name + "'s last reply.")
-			return tea.SetClipboard(textsafe.Clean(s)) // as it is on the screen
+			return a.copyText(textsafe.Clean(s)) // as it is on the screen
 		}
 		a.flash("There is no reply to copy here. Drag over text to copy it.")
 	case "expand":
@@ -495,6 +496,8 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 		for i := range a.share {
 			a.share[i] = 1
 		}
+	case "helpers":
+		a.chooseHelpers()
 	case "colors":
 		return a.otherColors()
 	case "help":

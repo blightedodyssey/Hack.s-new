@@ -22,6 +22,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/crew"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/procs"
@@ -45,6 +46,9 @@ type Options struct {
 	Notices []string            // to show at the start
 	Warning string              // to agree to before any agent starts
 	Agreed  func() error        // called then
+	Lead    string              // in the orchestrator's window, the key of the agent that leads
+	Helpers []agents.Agent      // that the lead's tasks can be given to
+	Host    Host                // for a window in the background service, or nil
 }
 
 // App is the window.
@@ -61,10 +65,16 @@ type App struct {
 	heard   []string
 	changed *again // the open question about files that set up the tools
 	panes   []*pane
-	aside   []*pane          // tiles that the person has put aside, which run nothing
-	closed  map[string]int   // see session.Session
-	left    map[string][]int // the same
-	share   []float64        // of the space, for each tile
+	crew    *crew.Crew         // what waits for each tile, and whose turn runs
+	seats   int                // that the crew has had
+	told    map[int]crew.State // what each task was at when it was last looked at, see lines
+	cutOff  []crew.Who         // what was cut off when the session was closed, and not decided yet
+	stuckOn map[int]string     // for each task the failure that the person was asked about
+	used    usageMsg           // the plans as last read, for picking
+	aside   []*pane            // tiles that the person has put aside, which run nothing
+	closed  map[string]int     // see session.Session
+	left    map[string][]int   // the same
+	share   []float64          // of the space, for each tile
 	focus   int
 	zoom    bool
 	all     bool // the prompt goes to every agent
@@ -118,6 +128,7 @@ type App struct {
 	chooser chooser
 	ending  sync.WaitGroup // tools that were told to end
 	bar     bar            // what the desktop's bar can read, see offer
+	viewer  int            // the program that shows a window in the service, see Watched
 }
 
 type (
@@ -136,7 +147,8 @@ type (
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
-	a := &App{opt: o, cfg: o.Config, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}, down: map[tea.MouseButton]buttonDown{}}
+	a := &App{opt: o, cfg: o.Config, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}, down: map[tea.MouseButton]buttonDown{}, told: map[int]crew.State{}}
+	a.crew = crew.New(a.limits())
 	a.life, a.hush = context.WithCancel(context.Background())
 	a.theme = a.wantedTheme()
 	var removed []string
@@ -163,6 +175,7 @@ func New(o Options) (*App, error) {
 			a.insert(a.newPane(ag, 0), len(a.panes), 1)
 		}
 	}
+	a.appoint()
 	for _, p := range a.panes {
 		// The same at every start of this window is no reason for a box either.
 		if _, removed := p.Environ(a.env, a.cfg.UseAPIKeys); len(removed) > 0 {
@@ -175,6 +188,7 @@ func New(o Options) (*App, error) {
 // restore puts back what a saved session had.
 func (a *App) restore() {
 	a.closed, a.left = maps.Clone(a.sess.Closed), maps.Clone(a.sess.Left)
+	a.recall()
 	for _, t := range a.sess.Tiles {
 		ag, ok := a.knows(t.Provider)
 		if !ok {
@@ -183,7 +197,8 @@ func (a *App) restore() {
 			a.dropped(t.Provider, t)
 			continue
 		}
-		p := a.newPane(ag, max(1, t.Number))
+		p := a.makePane(ag, max(1, t.Number))
+		a.place(p, crew.Who(t.Who))
 		if t.Aside || len(a.panes) == maxTiles {
 			p.state = ended
 			a.aside = append(a.aside, p)
@@ -213,7 +228,7 @@ func (a *App) restore() {
 			}
 		}
 		for _, text := range t.Waiting {
-			p.queue = append(p.queue, message{shown: text, text: text})
+			p.queue(message{shown: text, text: text})
 		}
 	}
 	if len(a.panes) == 0 && len(a.aside) > 0 { // the file was edited
@@ -280,6 +295,7 @@ func (a *App) begin() tea.Cmd {
 	copies := a.cfg.Worktrees && (len(a.panes) > 1 || !one.direct && !one.belongsHere())
 	if a.sess == nil {
 		a.sess = session.New(a.dir)
+		a.sess.Lead = a.opt.Lead
 		var err error
 		if a.held, err = session.Lock(a.sess.ID); err != nil {
 			a.opt.Notices = append(a.opt.Notices, "This window could not mark its session as open, so don't run "+brand.Name+" clean while it is. "+err.Error())
@@ -380,6 +396,9 @@ func (a *App) onOthers(p *pane) {
 // usage reads the limits Omarchy collected, now and once a minute.
 func (a *App) usage() tea.Cmd {
 	names := map[string]string{}
+	for _, ag := range a.opt.Helpers {
+		names[ag.Key] = ag.Usage
+	}
 	for _, p := range a.panes {
 		names[p.Key] = p.Usage
 	}
@@ -395,6 +414,7 @@ func (a *App) usage() tea.Cmd {
 }
 
 func (a *App) onUsage(m usageMsg) tea.Cmd {
+	a.used = m
 	for _, p := range a.panes {
 		if u, ok := m[p.Key]; ok && u.At.After(p.limitsAt) {
 			p.limits, p.limitsAt, p.limitsOld = u.Windows, u.At, u.Stale
@@ -489,7 +509,7 @@ func (a *App) tickIfNeeded() tea.Cmd {
 func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := a.update(m)
 	a.showCovered()
-	cmd = tea.Batch(cmd, a.sendLate(), a.planLate())
+	cmd = tea.Batch(cmd, a.sendLate(), a.planLate(), a.deal())
 	news := a.sendNews()
 	if err := a.saver.failed(); err != nil {
 		a.flash("This session could not be saved: " + err.Error())
@@ -572,8 +592,15 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.onUsage(m)
 	case themeMsg:
 		return a.onTheme(m)
+	case watchedMsg:
+		a.watched(int(m))
 	case awayMsg:
 		a.setFocus(false, a.focus)
+	case tookMsg:
+		if m.turn != 0 && m.p.turn == m.turn {
+			a.crew.Took(m.turn)
+			a.save()
+		}
 	case restartMsg:
 		switch {
 		case m.gen != m.p.gen:
@@ -593,6 +620,14 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.inform(m.p, m.text, m.bad)
 	case flashMsg:
 		a.flash(string(m))
+	case basedMsg:
+		return a.onBased(m)
+	case gatheredMsg:
+		return a.onGathered(m)
+	case coveredMsg:
+		return a.onCovered(m)
+	case redealMsg:
+		// Update deals after every message.
 	case placedMsg:
 		m.p.moving = false
 		return a.update(m.then)

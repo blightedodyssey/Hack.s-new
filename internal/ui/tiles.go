@@ -30,9 +30,16 @@ import (
 // maxTiles is how many are open at the same time.
 const maxTiles = 6
 
-// newPane makes a tile for a tool. number is the one that it had before, or 0 for
-// one that nobody had.
+// newPane makes a tile for a tool, with a place in the crew. number is the one
+// that it had before, or 0 for one that nobody had.
 func (a *App) newPane(ag agents.Agent, number int) *pane {
+	p := a.makePane(ag, number)
+	a.seat(p)
+	return p
+}
+
+// makePane is newPane without that place.
+func (a *App) makePane(ag agents.Agent, number int) *pane {
 	tool, ag := a.cfg.Tools[ag.Key], a.set(ag)
 	switch {
 	case ag.Start == nil, ag.Locked:
@@ -282,7 +289,10 @@ func (a *App) pickPlace(ag agents.Agent, away, now *pane, cli bool) tea.Cmd {
 		}
 		about += " " + a.mixesUp(ag.Key)
 	}
-	d.items = []choice{own, {label: "In this tile, instead of " + now.Name, about: about, value: "here"}}
+	d.items = []choice{own}
+	if !a.isLead(now) { // which stays where it is
+		d.items = append(d.items, choice{label: "In this tile, instead of " + now.Name, about: about, value: "here"})
+	}
 	d.pick = func(c choice) tea.Cmd {
 		switch {
 		case c.value == "":
@@ -323,6 +333,9 @@ func (a *App) mixesUp(key string) string {
 // With instead it takes the place of that one.
 func (a *App) show(p, instead *pane) tea.Cmd {
 	a.aside = slices.DeleteFunc(a.aside, func(x *pane) bool { return x == p })
+	if instead != nil && a.isLead(instead) {
+		instead = nil
+	}
 	at, share, direct := len(a.panes), 1.0, a.direct(instead)
 	if instead != nil {
 		at = a.index(instead)
@@ -372,6 +385,9 @@ func (a *App) show(p, instead *pane) tea.Cmd {
 
 // sameNext has the next window open with the tools that this one shows now.
 func (a *App) sameNext() tea.Cmd {
+	if a.leads() {
+		return nil // its tiles come and go with the work
+	}
 	var keys []string
 	for _, p := range a.panes {
 		keys = append(keys, p.Key)
@@ -383,6 +399,9 @@ func (a *App) sameNext() tea.Cmd {
 // keyboard goes to now, as in remove. Messages that wait and any pending
 // hand-over stay with the tile so bringing it back restores them.
 func (a *App) putAside(p, now *pane) tea.Cmd {
+	if a.isLead(p) {
+		return nil
+	}
 	stop := a.stop(p)
 	p.state, p.why, p.bell, p.report = ended, "", false, term.Status{}
 	p.requested, p.waking, p.onReady = false, false, ""
@@ -404,6 +423,10 @@ type closingMsg struct {
 
 // closeTile asks what is to become of a tile.
 func (a *App) closeTile(p *pane) tea.Cmd {
+	if a.isLead(p) {
+		a.flash("The agent that leads stays in the window.")
+		return nil
+	}
 	if len(a.panes) == 1 {
 		a.flash("This is the only tile. " + a.leaderName() + " " + a.keyFor("tool") + " puts another tool in its place.")
 		return nil

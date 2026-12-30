@@ -120,7 +120,7 @@ func TestAMessageWithFilesWaits(t *testing.T) {
 	claude.moving = true
 	b.write("Go on")
 	b.keys("enter")
-	if s := b.agent(1).told(); s != "" || len(codex.queue) != 1 {
+	if s := b.agent(1).told(); s != "" || len(codex.waits()) != 1 {
 		t.Fatalf("it was sent in the middle: %q", s)
 	}
 	b.event(1, provider.TurnEnded{})
@@ -132,8 +132,8 @@ func TestAMessageWithFilesWaits(t *testing.T) {
 	// The person can take it back meanwhile.
 	for _, k := range [][]string{{"ctrl+]", "s"}, {"esc"}} {
 		b.keys(k...)
-		if s := b.agent(1).told(); s != "" || len(codex.queue) != 0 || codex.gift == nil || b.edit.String() != "Go on" {
-			t.Fatalf("%v: told %q, waiting %d, prompt %q", k, s, len(codex.queue), b.edit.String())
+		if s := b.agent(1).told(); s != "" || len(codex.waits()) != 0 || codex.gift == nil || b.edit.String() != "Go on" {
+			t.Fatalf("%v: told %q, waiting %d, prompt %q", k, s, len(codex.waits()), b.edit.String())
 		}
 		b.keys("enter")
 	}
@@ -898,8 +898,8 @@ func TestTwoMessagesWithWork(t *testing.T) {
 		b.hand(2, "2")
 		b.write("the second")
 		b.keys("enter")
-		if len(to.queue) != 2 {
-			t.Fatalf("%d wait", len(to.queue))
+		if len(to.waits()) != 2 {
+			t.Fatalf("%d wait", len(to.waits()))
 		}
 		// Only now a tool runs that script.
 		if err := os.Mkdir(filepath.Join(to.tree.Path, ".claude"), 0o755); err != nil {

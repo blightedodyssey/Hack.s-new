@@ -15,7 +15,12 @@ import (
 type Wish struct {
 	Title, Text  string
 	Agent, Model string
+	Note         string // for the person, about why this agent
+	Kind         string // what sort of work it is, as whoever picks the agent says it
 	Files        Who
+	// After is the number in this list, from 1 on, of an earlier one that this
+	// one builds on: it begins with what that one changed, once that is done.
+	After int
 }
 
 // Refusal says to an agent why it can't do something.
@@ -73,6 +78,9 @@ func (c *Crew) Propose(turn int, want []Wish, ask bool) (tasks []int, asked bool
 		return nil, false, refuse("One window can have %d threads, and there are %d.", c.limits.Tasks, len(c.tasks))
 	}
 	for i, w := range want {
+		if w.After < 0 || w.After > i || w.After > 0 && w.Files != Person {
+			return nil, false, refuse("Thread %d can only build on one before it in this list.", i+1)
+		}
 		t := c.reach(p.Who, w.Files)
 		switch {
 		case strings.TrimSpace(w.Title) == "" || strings.TrimSpace(w.Text) == "" || w.Agent == "":
@@ -84,11 +92,16 @@ func (c *Crew) Propose(turn int, want []Wish, ask bool) (tasks []int, asked bool
 			return nil, false, refuse("%s is not done yet. Wait for its report first.", t.Who)
 		}
 	}
+	before := c.made
 	for _, w := range want {
+		needs := w.After > 0
+		if needs {
+			w.Files = named(before + w.After)
+		}
 		c.made++
 		c.tasks = append(c.tasks, &Task{
 			Party: Party{Who: named(c.made), Talk: 1}, N: c.made, Title: w.Title, Text: w.Text,
-			By: p.Who, Files: w.Files, Agent: w.Agent, Model: w.Model, Asked: true, depth: depth,
+			By: p.Who, Files: w.Files, Needs: needs, Kind: w.Kind, Agent: w.Agent, Model: w.Model, Note: w.Note, Asked: true, depth: depth,
 		})
 		tasks = append(tasks, c.made)
 	}

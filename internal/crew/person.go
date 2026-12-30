@@ -264,9 +264,33 @@ func (c *Crew) Hand(n int, agent, model string) {
 	c.Heard()
 	c.wake(t.Who)
 	c.resume(&t.Party)
-	t.Agent, t.Model, t.New = agent, model, true
+	t.Agent, t.Model, t.New, t.In = agent, model, true, false
 	t.wait(t.By)
 	c.settle()
+}
+
+// Retry gives a task that failed to another agent, which begins it as the first
+// one did. That it failed is not told to those who wait, if they don't have it
+// yet: they get a report when this try is through.
+func (c *Crew) Retry(n int, agent, model string) bool {
+	t := c.number(n)
+	if t == nil || c.State(n) != Broken {
+		return false
+	}
+	c.drop(func(m *Mail) bool { return m.From == t.Who && m.Kind == Report && m.Way == Waiting })
+	t.wait(t.Later...)
+	c.resume(&t.Party)
+	t.Agent, t.Model, t.New, t.In, t.Has, t.Tried = agent, model, true, false, false, true
+	t.wait(t.By)
+	c.settle()
+	return true
+}
+
+// Assign names another agent for a task that has not begun.
+func (c *Crew) Assign(n int, agent, model string) {
+	if t := c.number(n); t != nil && t.Turn == 0 && !t.Has {
+		t.Agent, t.Model = agent, model
+	}
 }
 
 // renew begins the new conversation of one whose turn is over.

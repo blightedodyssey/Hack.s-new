@@ -28,12 +28,18 @@ _borderline() {
   fi
 
   if ((at == 1)); then
-    words='claude codex antigravity resume sessions login logout status skills mcp clean setup version help'
+    words='claude codex antigravity orchestrator service resume sessions login logout status skills mcp clean setup version help'
     folders=1
   else
     case ${COMP_WORDS[1]}:$at in
       claude:2 | codex:2 | antigravity:2 | agy:2 | resume:3) folders=1 ;;
       resume:2) words=$(_borderline_list sessions) ;;
+      orchestrator:2)
+        words='claude codex antigravity'
+        folders=1
+        ;;
+      orchestrator:3) folders=1 ;;
+      service:2) words='status stop' ;;
       login:2 | logout:2) words='claude codex' ;;
       setup:2) words='--undo' ;;
       skills:2) words='list starter add remove' ;;

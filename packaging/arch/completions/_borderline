@@ -83,6 +83,8 @@ _borderline() {
     'claude:open Claude Code alone, directly in the folder'
     'codex:open Codex alone, directly in the folder'
     'antigravity:open Antigravity alone, directly in the folder'
+    'orchestrator:open the window of an agent that leads, which runs in the background'
+    'service:what runs in the background'
     'resume:open the last session of this folder again, or another one'
     'sessions:list saved sessions'
     "login:sign in with the agent's own tool"
@@ -104,6 +106,12 @@ _borderline() {
   ((CURRENT--))
   case $words[1]:$CURRENT in
     (claude|codex|antigravity|agy):2) _files -/ ;;
+    orchestrator:2)
+      _values 'agent' claude codex antigravity
+      _files -/
+      ;;
+    orchestrator:3) _files -/ ;;
+    service:2) _values 'what' status stop ;;
     resume:2) _borderline_sessions ;;
     resume:3) _files -/ ;;
     (login|logout):2) _values 'agent' claude codex ;;

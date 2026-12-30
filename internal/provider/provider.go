@@ -7,6 +7,7 @@
 package provider
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -120,6 +121,9 @@ type (
 		// OnlyNo is set when the tool said too little to know what a yes would
 		// do. Then only no is offered.
 		OnlyNo bool
+		// Files are set when a yes changes these files and does nothing else:
+		// each as the tool names it, in full or from the folder it works in.
+		Files []string
 	}
 	// Question asks the person to choose or to type an answer. One without
 	// items gets an empty answer at once.
@@ -130,7 +134,13 @@ type (
 	// Forgot means that a new conversation began in the tool itself, such as
 	// after /clear. What was said before is not in it.
 	Forgot struct{}
-	// Closed means an approval or question no longer needs an answer.
+	// Call is the agent using one of Options.Tools. It waits for Caller.Result,
+	// or until Closed takes it back.
+	Call struct {
+		ID, Tool string
+		Args     json.RawMessage
+	}
+	// Closed means an approval, a question or a call no longer needs an answer.
 	Closed struct{ ID string }
 	// Limits reports how much of the plan is used.
 	Limits struct{ Windows []Window }
@@ -215,6 +225,7 @@ func (ToolOutput) event()   {}
 func (ToolDone) event()     {}
 func (Approval) event()     {}
 func (Question) event()     {}
+func (Call) event()         {}
 func (Closed) event()       {}
 func (Limits) event()       {}
 func (Context) event()      {}
@@ -223,6 +234,24 @@ func (Status) event()       {}
 func (ModeChanged) event()  {}
 func (ModelChanged) event() {}
 func (Exited) event()       {}
+
+// Caller is a Session that can offer its agent Options.Tools.
+type Caller interface {
+	// Result answers a Call.
+	Result(id, text string, ok bool) error
+}
+
+// Tool is something that Border-line does for an agent, besides what its own
+// tool can.
+type Tool struct {
+	Name, About string
+	Schema      json.RawMessage // of the input, as JSON Schema
+}
+
+// Offers reports whether one of these tools has this name.
+func Offers(tools []Tool, name string) bool {
+	return slices.ContainsFunc(tools, func(t Tool) bool { return t.Name == name })
+}
 
 // ErrGone is returned when the tool has already ended.
 var ErrGone = errors.New("the tool is not running")
@@ -259,8 +288,11 @@ type Options struct {
 	Dir     string
 	Env     []string
 	Model   string
-	Mode    Mode
-	Resume  string
+	// Effort is how much the model thinks, for a tool that can be told. Empty
+	// leaves that to the tool and the person's settings.
+	Effort string
+	Mode   Mode
+	Resume string
 	// Latest asks for the newest conversation in Dir when Resume is empty.
 	// Adapters that can't look one up start a new one.
 	Latest bool
@@ -273,6 +305,9 @@ type Options struct {
 	// Limited keeps the tool from everything that the project's own files set
 	// up. Otherwise the person has seen it and agreed to it.
 	Limited bool
+	// Tools are Border-line's own, for the agent to use besides those it has.
+	// Only a Caller offers them.
+	Tools []Tool
 	// Projects are the folders where the person keeps projects. A tool that is
 	// told what it may read by itself can read them.
 	Projects []string

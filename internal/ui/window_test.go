@@ -505,7 +505,7 @@ func TestAnswerRules(t *testing.T) {
 		b.later(time.Hour)
 		b.write("y")
 		b.keys("enter")
-		if got := b.agent(0).told() + b.agent(1).told(); got != "send ysend y" || len(b.panes[0].queue) != 1 {
+		if got := b.agent(0).told() + b.agent(1).told(); got != "send ysend y" || len(b.panes[0].waits()) != 1 {
 			t.Fatalf("y did not only go out as a message: %q", got)
 		}
 	})
@@ -684,8 +684,8 @@ func TestStartsAgainForATool(t *testing.T) {
 	if p.gen == gen || s.told() != "close" || p.id != s.id || p.renew != "" {
 		t.Errorf("gen %d, told %q, id %q", p.gen, s.told(), p.id)
 	}
-	if len(p.queue) != 1 || p.queue[0].text != "later" {
-		t.Errorf("the waiting message: %+v", p.queue)
+	if len(p.waits()) != 1 || p.waits()[0].text != "later" {
+		t.Errorf("the waiting message: %+v", p.waits())
 	}
 	b.shows("Only that ends it.")
 	b.hides("from before")
@@ -3111,8 +3111,8 @@ func TestASentenceIsNoYesToWorkingInTheFolder(t *testing.T) {
 		b.write("more")
 	}
 	for _, p := range b.panes {
-		if p.state != held || len(p.queue) != 0 {
-			t.Errorf("%s is in state %d, and %d messages wait", p.Name, p.state, len(p.queue))
+		if p.state != held || len(p.waits()) != 0 {
+			t.Errorf("%s is in state %d, and %d messages wait", p.Name, p.state, len(p.waits()))
 		}
 	}
 	b.keys("esc")
@@ -3311,8 +3311,8 @@ func TestARestartSendsNothing(t *testing.T) {
 	b.keys("enter")
 	p.command = "/nowhere/tool"
 	b.keys("ctrl+]", "r")
-	if len(p.queue) != 0 || b.edit.String() != "two" {
-		t.Errorf("%d messages wait, and the prompt holds %q", len(p.queue), b.edit.String())
+	if len(p.waits()) != 0 || b.edit.String() != "two" {
+		t.Errorf("%d messages wait, and the prompt holds %q", len(p.waits()), b.edit.String())
 	}
 }
 
@@ -3731,7 +3731,7 @@ func TestNothingIsSentAfterAnError(t *testing.T) {
 	if got := b.agent(0).told(); got != "send one" {
 		t.Errorf("told %q", got)
 	}
-	if got := b.edit.String(); got != "two\n\nthree" || len(b.panes[0].queue) != 0 {
+	if got := b.edit.String(); got != "two\n\nthree" || len(b.panes[0].waits()) != 0 {
 		t.Errorf("the prompt holds %q", got)
 	}
 	b.shows("You've hit your usage limit", "back in the prompt")

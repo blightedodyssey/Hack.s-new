@@ -131,6 +131,16 @@ func folder() (string, error) {
 	return filepath.Join(d, "sources"), nil
 }
 
+// Folder makes the folder for Border-line's sockets, which only the person can
+// use, and returns it.
+func Folder() (string, error) {
+	d, err := folder()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Dir(d), nil
+}
+
 // Open makes the socket of a window. The id is that of its session.
 func Open(id string) (*Feed, error) {
 	dir, err := folder()
@@ -228,7 +238,7 @@ func (f *Feed) accept() {
 			continue
 		}
 		f.mu.Lock()
-		ok := !f.closed && len(f.open) < maxReaders && mine(c)
+		ok := !f.closed && len(f.open) < maxReaders && Mine(c)
 		if ok {
 			f.open[c] = true
 		}
@@ -247,8 +257,8 @@ func (f *Feed) accept() {
 	}
 }
 
-// mine reports whether the reader is a program of the same person.
-func mine(c *net.UnixConn) bool {
+// Mine reports whether the other end of a socket is a program of the same person.
+func Mine(c *net.UnixConn) bool {
 	raw, err := c.SyscallConn()
 	if err != nil {
 		return false

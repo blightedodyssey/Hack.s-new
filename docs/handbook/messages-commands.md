@@ -5,6 +5,7 @@ What `borderline` prints in a terminal, without the window. An error begins with
 In each message, `…` stands for a name, a number or a reason that changes.
 
 - [When Border-line does not start](#when-border-line-does-not-start)
+- [The orchestrator's window and its service](#the-orchestrators-window-and-its-service)
 - [Opening a session again](#opening-a-session-again)
 - [Cleaning up](#cleaning-up)
 - [What `borderline status` says](#what-borderline-status-says)
@@ -60,7 +61,111 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Means:* You quit, and Border-line saves the session and removes empty copies.
 - *Do:* Wait. Only if it hangs: Ctrl+C three times leaves at once. No work is lost then, but empty copies can stay, and `borderline clean` removes them.
 
+## The orchestrator's window and its service
+
+[The page about it](../orchestrator.md) says what the service is.
+
+**`All in the window goes on. Open it again with: borderline orchestrator`**
+
+- *Means:* The terminal no longer shows the window, but the window runs on in the background.
+- *Do:* Nothing, or run that in the same folder to see it again. `borderline service status` says what is at work.
+
+**`The window is shown somewhere else now.`**
+
+- *Means:* You opened the same window in another terminal. Only one shows it at a time.
+- *Do:* Go on there, or open it here again.
+
+**`… is not a folder; see borderline help`**
+
+- *Means:* What you named after `borderline orchestrator` is no folder.
+- *Do:* Name a folder, or none to take the current one.
+
+**`… can't lead yet. Claude Code and Codex can`**
+
+- *Means:* Border-line has no way yet to give this agent the tools with which it hands out work.
+- *Do:* Run `borderline orchestrator` or `borderline orchestrator codex`. The other agent can still do the work, and you can open it by hand in the window.
+
+**`there is no folder for the service: …`**
+
+- *Means:* The service needs the folder that `XDG_RUNTIME_DIR` names, which a desktop session has.
+- *Do:* Start it from a terminal on your desktop.
+
+**`the service could not be started: …`**\
+**`the service was started, but does not answer: …`**\
+**`the service does not answer`**\
+**`the connection ended: …`**\
+**`the service could not lock its socket: …`**
+
+- *Means:* The terminal could not reach the service.
+- *Do:* Try again. If it stays, `~/.local/share/borderline/service.log` says more.
+
+**`the service's socket belongs to another user`**
+
+- *Means:* What listens where the service should is not yours. Border-line does not talk to it.
+- *Do:* Find out who else uses your account's runtime folder before you go on.
+
+**`An agent started this. Only you may use the service.`**\
+**`the service could not be set up: …`**
+
+- *Means:* What you press in the window counts as your yes. So nothing that an agent started may show the window or stop the service, and it can't start one.
+- *Do:* Use it from a terminal of your own. If you see this there, the terminal was opened from inside an agent's tool; open a new one from your desktop.
+
+**`the service is gone. Open the window again to see what was cut off`**
+
+- *Means:* The service ended while the terminal showed the window, for example because it was stopped or it crashed. What the agents did is saved.
+- *Do:* Run `borderline orchestrator` again.
+
+**`The service that runs is of another version (…). End it with "borderline service stop", which stops its agents, and open the window again.`**
+
+- *Means:* Border-line was updated while its service ran.
+- *Do:* When the agents are done, run `borderline service stop` and open the window again.
+
+**`The window has just ended. Open it again.`**
+
+- *Means:* The window was ending as you asked for it.
+- *Do:* Open it again.
+
+**`The window stopped because of an error. The service's log says more. …`**
+
+- *Means:* Something in Border-line went wrong. The session was saved.
+- *Do:* Open the window again. `~/.local/share/borderline/service.log` says what happened.
+
+**`nobody is looking at this window, so there is no terminal for it`**
+
+- *Means:* Something needed your terminal, such as a sign-in, and none shows the window.
+- *Do:* Open the window and try again.
+
+**`… service takes status or stop, but got …; see borderline help`**
+
+- *Means:* `borderline service` knows only these two words.
+- *Do:* Use one of them.
+
+**`Nothing runs in the background.`**\
+**`The service runs, without a window.`**\
+**`The service runs these windows:`**\
+**`…: agents at work: …, waiting for you: …, …`**\
+**`a folder not chosen yet`**\
+**`nobody looks at it`**\
+**`open in a terminal`**
+
+- *Means:* What `borderline service status` says. For each window: its project, how many agents work, how many wait for your answer, and whether a terminal shows it.
+- *Do:* Nothing.
+
+**`Stop it all anyway? [y/N]`**\
+**`Nothing was stopped.`**\
+**`The service has ended.`**
+
+- *Means:* `borderline service stop` ends every window. When an agent is at work or waits for you, it asks first.
+- *Do:* `y` stops all. The sessions are saved, and `borderline orchestrator` opens them again.
+
 ## Opening a session again
+
+**`The last session of this folder is open in another window, so this is a new one.`**\
+**`the session … can't be opened: …`**\
+**`the session … can't be opened, and … resume … says more: …`**
+
+- *Means:* The orchestrator's window could not take up the last session of this folder.
+- *Do:* Close the other window that has it, or run `borderline resume` with its id to see why.
 
 **`borderline resume takes a session id and a folder; see borderline help`**
 
@@ -567,6 +672,11 @@ It is `~/.config/borderline/config.toml`. Most of these messages name the file f
 
 - *Means:* The value has the wrong form.
 - *Do:* Write it as the message says.
+
+**`…: helpers is …, but it has to be 1 or more`**
+
+- *Means:* The settings file asks for no helper at all.
+- *Do:* Write `helpers = 1` or a larger number, or take the line out.
 
 **`…: there is no setting called …`**
 

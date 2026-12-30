@@ -23,6 +23,7 @@ type codex struct {
 	made    int                          // for the ids of turns and messages
 	turns   map[string]*codexTurn        // what is running, by thread
 	agreed  map[string]bool              // what the person allowed for the session
+	tools   []any                        // of the program that started it
 	auto    bool                         // Codex's own reviewer decides, not the person
 	loose   bool                         // the helper began in auto, and keeps that
 	tokens  int                          // in the conversation
@@ -105,6 +106,9 @@ func (c *codex) call(id json.RawMessage, method string, p obj) {
 		}
 		ok(obj{"data": found})
 	case "thread/start", "thread/resume":
+		if spaces, given := p["dynamicTools"].([]any); given && len(spaces) > 0 {
+			c.tools, _ = spaces[0].(obj)["tools"].([]any)
+		}
 		if method == "thread/resume" && named != thread {
 			no("no rollout found for thread id " + named)
 			return
@@ -388,6 +392,7 @@ func (t *codexTurn) help(string) (string, any) {
 
 // play does what the prompt says.
 func (t *codexTurn) play(p string) (status string, e any) {
+	p = work(p)
 	first, rest, _ := strings.Cut(p, " ")
 	switch first {
 	case "run":
@@ -494,6 +499,33 @@ func (t *codexTurn) play(p string) (status string, e any) {
 		a := t.ask("mcpServer/elicitation/request", obj{"serverName": "tickets", "mode": "form", "message": "Fill this in", "_meta": nil, "requestedSchema": obj{"type": "object", "properties": obj{"name": obj{"type": "string"}}}})
 		b, _ := json.Marshal(a)
 		t.say("Form " + string(b))
+	case "call":
+		name, args, _ := strings.Cut(rest, " ")
+		in := obj{}
+		if json.Unmarshal([]byte(args), &in) != nil || !offered(t.tools, name) {
+			t.say("Border-line said: there is no such tool")
+			break
+		}
+		i := obj{"id": "call-" + t.id, "type": "dynamicToolCall", "namespace": "borderline", "tool": name, "arguments": in, "status": "inProgress", "contentItems": nil, "success": nil}
+		t.item("started", i)
+		a := t.ask("item/tool/call", obj{"callId": i["id"], "namespace": "borderline", "tool": name, "arguments": in})
+		if a == nil {
+			i["status"], i["success"], i["contentItems"] = "failed", false, []obj{}
+			t.item("completed", i)
+			t.open = nil // the real tool never says that this one is settled
+			return "interrupted", nil
+		}
+		i["status"], i["success"], i["contentItems"] = "completed", a["success"], a["contentItems"]
+		if a["success"] != true {
+			i["status"] = "failed"
+		}
+		t.item("completed", i)
+		said := ""
+		list, _ := a["contentItems"].([]any)
+		for _, x := range list {
+			said += fmt.Sprint(x.(obj)["text"])
+		}
+		t.say("Border-line said: " + said)
 	case "slow":
 		return t.onAndOn(p)
 	case "serve", "build", "sudden":

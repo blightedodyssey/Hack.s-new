@@ -38,6 +38,8 @@ complete -c borderline -f
 complete -c borderline -n '__borderline_after' -a claude -d 'Open Claude Code alone, directly in the folder'
 complete -c borderline -n '__borderline_after' -a codex -d 'Open Codex alone, directly in the folder'
 complete -c borderline -n '__borderline_after' -a antigravity -d 'Open Antigravity alone, directly in the folder'
+complete -c borderline -n '__borderline_after' -a orchestrator -d 'Open the window of an agent that leads, which runs in the background'
+complete -c borderline -n '__borderline_after' -a service -d 'What runs in the background'
 complete -c borderline -n '__borderline_after' -a resume -d 'Open the last session of this folder again, or another one'
 complete -c borderline -n '__borderline_after' -a sessions -d 'List saved sessions'
 complete -c borderline -n '__borderline_after' -a login -d "Sign in with the agent's own tool"
@@ -53,6 +55,10 @@ complete -c borderline -n '__borderline_after' -a help -d 'Show the commands'
 # Folders
 complete -c borderline -n '__borderline_after' -a '(__fish_complete_directories (commandline -ct))'
 complete -c borderline -n '__borderline_first claude codex antigravity agy' -a '(__fish_complete_directories (commandline -ct))'
+complete -c borderline -n '__borderline_after orchestrator' -a 'claude codex antigravity'
+complete -c borderline -n '__borderline_after orchestrator' -a '(__fish_complete_directories (commandline -ct))'
+complete -c borderline -n '__borderline_first orchestrator' -a '(__fish_complete_directories (commandline -ct))'
+complete -c borderline -n '__borderline_after service' -a 'status stop'
 complete -c borderline -n '__borderline_after skills add' -a '(__fish_complete_directories (commandline -ct))'
 
 complete -c borderline -n '__borderline_first resume' -ka '(__borderline_sessions)'

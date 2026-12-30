@@ -77,12 +77,13 @@ func (a *App) give(p *pane, m message) tea.Cmd {
 		}
 		m.shown += "\n⤷ " + m.gift.label
 	}
-	if p.state != ready || p.sess == nil || len(p.queue) > 0 || m.gift != nil && a.halfway() {
-		p.queue = append(p.queue, m)
+	now := p.state == ready && p.sess != nil && len(p.waits()) == 0 && (m.gift == nil || !a.halfway())
+	p.queue(m)
+	if !now {
 		p.scroll = 0
 		return tea.Batch(a.use(p), a.lookAgain(p))
 	}
-	return tea.Sequence(a.lookAgain(p), a.send(p, m))
+	return tea.Sequence(a.lookAgain(p), a.next(p))
 }
 
 // submitAll sends to every built-in view. A tool's own CLI never gets
@@ -117,7 +118,7 @@ func (a *App) submitAll(text string) tea.Cmd {
 			}
 		}
 		if there := slices.Concat(targets, waitingFor); len(there) > 0 {
-			cmds = append(cmds, tea.SetClipboard(text))
+			cmds = append(cmds, a.copyText(text))
 			a.setFocus(a.focused, a.index(there[0]))
 		}
 		if len(targets) > 0 {
@@ -173,7 +174,12 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 		a.flash("Stop it with its own key, usually Esc.")
 		return nil
 	}
-	if p.state != working && len(p.queue) > 0 {
+	if a.led(p) {
+		a.unqueue(p)
+		a.crew.Stop(p.who, false) // it goes on only when the person says so
+		p.halted = p.turn
+	}
+	if p.state != working && len(p.waits()) > 0 {
 		a.unqueue(p) // it would begin with that in a moment
 		return nil
 	}
@@ -295,7 +301,7 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		// if the person is in a browser. What other agents do meanwhile comes
 		// in at the end. A notification too many is better than none.
 		away := func() tea.Msg { return awayMsg{} }
-		return tea.Sequence(stop, away, tea.ExecProcess(cmd, func(err error) tea.Msg {
+		return tea.Sequence(stop, away, a.handOver(cmd, func(err error) tea.Msg {
 			// Whatever happened, starting it again shows the real state.
 			return restartMsg{p: p, gen: gen}
 		}))
@@ -342,6 +348,9 @@ func (a *App) newConversation(p *pane) tea.Cmd {
 		return nil
 	}
 	a.unqueue(p)
+	if a.isLead(p) {
+		a.crew.Fresh(p.who)
+	}
 	stop := a.stop(p)
 	gen := p.gen
 	a.leaves(p)
@@ -360,6 +369,10 @@ func (p *pane) startOver() {
 }
 
 func (a *App) switchView(p *pane) tea.Cmd {
+	if a.isLead(p) {
+		a.flash("The agent that leads stays in this view, because its tools are only here.")
+		return nil
+	}
 	if p.Start == nil {
 		a.flash(p.Name + " only runs in its own CLI. Border-line never drives it.")
 		return nil

@@ -187,14 +187,14 @@ func TestInPlaceOf(t *testing.T) {
 	b.keys("enter")
 	old := b.panes[0]
 	was, sess := old.tree.Path, old.sess.(*puppet)
-	b.panes[0].queue = []message{{shown: "later", text: "later"}}
+	b.panes[0].queue(message{shown: "later", text: "later"})
 	b.keys("ctrl+]", "p")
 	b.pick("Claude Code")
 	b.shows("Codex 2 is still working. That stops. Codex 2 is put aside")
 	b.pick("In this tile, instead of Codex 2")
 	b.tiles("Claude Code, Codex | Codex 2")
-	if !strings.HasSuffix(sess.told(), "close") || old.sess != nil || len(old.queue) != 0 || !b.edit.Empty() || !slices.Equal(old.unsent, []string{"later"}) {
-		t.Errorf("%q %v %q, and %q in the prompt of another", sess.told(), old.queue, old.unsent, b.edit.String())
+	if !strings.HasSuffix(sess.told(), "close") || old.sess != nil || len(old.waits()) != 0 || !b.edit.Empty() || !slices.Equal(old.unsent, []string{"later"}) {
+		t.Errorf("%q %v %q, and %q in the prompt of another", sess.told(), old.waits(), old.unsent, b.edit.String())
 	}
 	if s := b.snapshot(); len(s.Tiles) != 3 || !s.Tiles[2].Aside || s.Tiles[2].Number != 2 || s.Tiles[0].Aside {
 		t.Errorf("%+v", s.Tiles)

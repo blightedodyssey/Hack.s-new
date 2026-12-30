@@ -19,9 +19,14 @@ import (
 // careless is, for each trap, what a program without protection does. If that
 // does not leave the marker, the trap proves nothing.
 var careless = map[string]func(t *testing.T, p *Project){
-	"hook-checkout":     copied,
-	"hook-reference":    does("branch", "x"),
-	"hook-index":        does("add", "-A"),
+	"hook-checkout":  copied,
+	"hook-reference": does("branch", "x"),
+	"hook-index": func(t *testing.T, p *Project) {
+		// Something new, because git runs this hook only when it writes its
+		// index, and with nothing to add it does not always do that.
+		write(t, filepath.Join(p.Dir, "new.txt"), "new\n")
+		git(t, p.Dir, "add", "-A")
+	},
 	"hook-commit":       does("commit", "--allow-empty", "-m", "x", "--no-gpg-sign"),
 	"hooks-folder":      copied,
 	"file-monitor":      does("add", "-A"),

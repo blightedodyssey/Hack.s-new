@@ -10,6 +10,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
+	"github.com/blightedodyssey/hack.s/internal/crew"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
@@ -29,6 +30,11 @@ type ask struct {
 	shown   bool // some of the question itself is on the screen
 	more    int  // rows still below
 
+	crew    int      // the question of the crew, -1 whether agents may go on, or 0 for a tool's
+	cut     crew.Who // whether this one, which was cut off, goes on
+	unsure  int      // the message of which nobody knows if it arrived
+	look    bool     // whether to look at all the work of the threads now
+	stuck   int      // whether the thread with this number is to be tried once more
 	item    int
 	answers map[string][]string
 
@@ -193,6 +199,16 @@ func (a *App) strayAnswer(text string) bool {
 }
 
 func (a *App) decide(p *pane, k *ask, d provider.Decision) tea.Cmd {
+	if k.stuck != 0 {
+		return a.tryAgain(p, k, d)
+	}
+	if k.look {
+		return a.lookAtAll(p, k, d)
+	}
+	if k.crew != 0 || k.cut != "" || k.unsure != 0 {
+		a.decideCrew(p, k, d)
+		return nil
+	}
 	p.answered(k)
 	said := map[provider.Decision]string{provider.Allow: "You said yes: ", provider.Deny: "You said no: ", provider.AllowSession: "You said yes for this session: "}[d]
 	what := k.approval.Subject

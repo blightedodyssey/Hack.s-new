@@ -1759,3 +1759,71 @@ func TestGoOnWaitsForUnclearMessage(t *testing.T) {
 	b.GoOn(Lead)
 	b.is()
 }
+
+// One yes covers a plan in which one thread builds on another. It waits until
+// that one is done, also over a restart, and a stop or a failure is not done.
+func TestAThreadThatBuildsOnAnother(t *testing.T) {
+	limits := Limits{Working: 2, Tasks: 7, Depth: 1, Alone: 20}
+	for _, bad := range []int{-1, 1, 2, 3} {
+		b := start(t, limits)
+		want := wishes("a", "b")
+		want[0].After = bad
+		if _, _, err := b.Propose(b.turn(Lead), want, false); err == nil {
+			t.Error(bad, "was taken")
+		}
+	}
+	for _, how := range []How{Done, Failed} {
+		b := start(t, limits)
+		want := wishes("a", "b")
+		want[1].After = 1
+		if _, _, err := b.Propose(b.turn(Lead), want, false); err != nil {
+			t.Fatal(err)
+		}
+		b.Yes(1, false)
+		b.ends(Lead, Done, "")
+		if got := b.tasks[1]; got.Files != "t1" || !got.Needs {
+			t.Fatalf("%+v", got)
+		}
+		b.is("give t1 task: a")
+		b.give("t1", "a")
+		b.is()
+		back, _, err := Load(b.Save(), limits)
+		if err != nil || !back.number(2).Needs || back.ripe(back.number(2)) {
+			t.Fatal(err)
+		}
+		b.ends("t1", how, "")
+		if got := b.ripe(b.number(2)); got != (how == Done) {
+			t.Errorf("after %s, b is ripe: %v", how, got)
+		}
+	}
+}
+
+// A task that failed goes to another agent. Who waits for it is not told of the
+// failure that another try makes good, and gets the report of that one.
+func TestRetry(t *testing.T) {
+	limits := Limits{Working: 1, Tasks: 7, Depth: 1, Alone: 20}
+	b := start(t, limits)
+	b.hands(Lead, "a")
+	b.ends(Lead, Done, "")
+	if b.Retry(1, "claude", "") {
+		t.Fatal("it has not failed")
+	}
+	b.give("t1", "a")
+	b.ends("t1", Failed, "no quota")
+	b.states(Broken)
+	if !b.Retry(1, "claude", "m") {
+		t.Fatal("no retry")
+	}
+	got := b.tasks[0]
+	if got.Agent != "claude" || got.Model != "m" || !got.Tried || got.Has {
+		t.Fatalf("%+v", got)
+	}
+	b.is("give t1 task: a")
+	b.give("t1", "a")
+	b.ends("t1", Done, "made it")
+	b.is("give lead report: made it")
+	back, _, err := Load(b.Save(), limits)
+	if err != nil || !back.number(1).Tried {
+		t.Fatal(err)
+	}
+}

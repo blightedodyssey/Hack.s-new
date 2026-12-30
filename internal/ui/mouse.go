@@ -207,5 +207,5 @@ func (a *App) endSelection() tea.Cmd {
 		return nil
 	}
 	a.flash("Copied.")
-	return tea.SetClipboard(text)
+	return a.copyText(text)
 }

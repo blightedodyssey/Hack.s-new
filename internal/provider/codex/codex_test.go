@@ -186,7 +186,7 @@ func TestFileChange(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(r.dir, "notes.txt"), []byte("one\n"), 0o644)
 	_ = r.Send("edit", "")
 	a := faketest.Next[provider.Approval](t, r)
-	if a.Subject != "notes.txt" || !strings.Contains(a.Diff, "+A line from Codex") {
+	if a.Subject != "notes.txt" || !strings.Contains(a.Diff, "+A line from Codex") || !slices.Equal(a.Files, []string{"notes.txt"}) {
 		t.Fatalf("%+v", a)
 	}
 	_ = r.Approve(a.ID, provider.Allow)
@@ -636,5 +636,16 @@ func TestEndsAtOnce(t *testing.T) {
 				t.Errorf("%+v", e)
 			}
 		})
+	}
+}
+
+// A helper is told how much to think, whatever Codex would do by itself.
+func TestEffortOfAHelper(t *testing.T) {
+	r := open(t, provider.Options{Effort: "medium"}, "FAKE_EFFORT=high")
+	faketest.Next[provider.Ready](t, r)
+	_ = r.Send("one", "")
+	r.end(t)
+	if got := strings.Join(r.told(t, "turn/start"), "\n"); !strings.Contains(got, `"effort":"medium"`) {
+		t.Error(got)
 	}
 }

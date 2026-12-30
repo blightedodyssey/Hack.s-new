@@ -14,7 +14,7 @@ Thank you for looking at Border-line. It is a personal project and unfinished, s
 
 ## Before you suggest something new
 
-Some things are left out on purpose. Border-line never types into a tool's own CLI. It has no switch to approve everything, no account switching, no telemetry and no background service. The [documentation](docs/README.md#what-it-never-does) has the list.
+Some things are left out on purpose. Border-line never types into a tool's own CLI. It has no switch to approve everything, no account switching and no telemetry. Only the orchestrator's window runs in the background. The [documentation](docs/README.md#what-it-never-does) has the list.
 
 ## Setting up
 

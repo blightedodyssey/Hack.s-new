@@ -117,13 +117,16 @@ func (a *App) snapshot() *session.Session {
 		_ = a.keepID(p)
 		t := p.saved()
 		t.Aside = i >= len(a.panes)
+		if a.led(p) {
+			t.Who = string(p.who)
+		}
 		for _, e := range t.Log {
 			if title == "" && e.Kind == "you" {
 				title, _, _ = strings.Cut(e.Text, "\n")
 			}
 		}
 		lost := []*gift{p.gift}
-		for _, m := range p.queue {
+		for _, m := range p.waits() {
 			lost = append(lost, m.gift)
 		}
 		if s := noLonger(lost...); s != "" { // the next window has only the text
@@ -132,6 +135,10 @@ func (a *App) snapshot() *session.Session {
 		x.Tiles = append(x.Tiles, t)
 	}
 	x.Tiles = append(x.Tiles, a.others...)
+	if a.leads() {
+		kept := a.crew.Save()
+		x.Crew = &kept
+	}
 	x.Closed, x.Left = maps.Clone(a.closed), maps.Clone(a.left)
 	x.Draft = ""
 	if !a.edit.secret {
@@ -166,7 +173,7 @@ func (p *pane) saved() session.Tile {
 		t.Log = append(t.Log, e.Entry)
 	}
 	t.Waiting = append(t.Waiting, p.unsent...)
-	for _, m := range p.queue {
+	for _, m := range p.waits() {
 		t.Waiting = append(t.Waiting, m.text)
 	}
 	return t

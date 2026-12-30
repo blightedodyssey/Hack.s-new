@@ -11,6 +11,7 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - [At the bottom of a tile, and while an agent works](#at-the-bottom-of-a-tile-and-while-an-agent-works)
 - [The line under a question](#the-line-under-a-question)
 - [Writing to all agents](#writing-to-all-agents)
+- [In the window of an agent that leads](#in-the-window-of-an-agent-that-leads)
 - [Notifications](#notifications)
 - [In a panel in the desktop's bar](#in-a-panel-in-the-desktops-bar)
 
@@ -123,6 +124,11 @@ These stay for a few seconds. Then the keys are shown again.
 
 - *Means:* Border-line shows the models that the tool names, and it has not named any yet. Mostly it is still starting.
 - *Do:* Wait for "ready" and try again.
+
+**`Press Ctrl+C again to close this window. All goes on.`**
+
+- *Means:* In the orchestrator's window something is at work. A second Ctrl+C within two seconds closes only what shows the window. All in it goes on.
+- *Do:* Press it again to leave, or nothing to stay.
 
 **`Press Ctrl+C again to quit.`**\
 **`What you kept stays in your folder, and Ctrl+] x can't take it back out after you quit.`**
@@ -317,6 +323,12 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 - *Means:* You are about to turn on auto. The company's own reviewer, or a sandbox, then takes the place of your questions.
 - *Do:* Keep asking if you are not sure. You can switch back at any time with `Ctrl+]` `o`.
+
+**`Leave it running`**\
+**`Closes this window. All goes on, and you can come back`**
+
+- *Means:* The extra choice of "Quit now?" in the orchestrator's window. The window runs on in the background, and `borderline orchestrator` shows it again.
+- *Do:* Choose it to go away and let the agents work.
 
 **`Quit now?`**\
 **`Stay`**\
@@ -698,6 +710,180 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 - *Means:* This tool runs in its own CLI, where Border-line never types. Your message is on the clipboard.
 - *Do:* Go to that tile, paste with Ctrl+Shift+V and press Enter.
+
+## In the window of an agent that leads
+
+[The page about it](../orchestrator.md) says how it works.
+
+**`Start this thread?`**\
+**`Start these … threads?`**\
+**`further threads without a question, in this window`**
+
+- *Means:* The agent that leads wants to give out work. The box shows each thread: its number, its title, the agent that would do it and what it would be told. [The page about it](../orchestrator.md#who-does-a-task) says how that agent is picked.
+- *Do:* `y` starts them, `n` starts none. `s` starts them and lets this agent start more without asking, until you close the window.
+
+**`Let thread … go on?`**
+
+- *Means:* The agent that leads wants to write to a thread that you stopped, or that has not worked since the window was opened again.
+- *Do:* Answer `y` or `n`.
+
+**`The agents have kept each other busy for a long time. Let them go on?`**\
+**`What they write to each other waits after a no, until you write to them.`**
+
+- *Means:* Agents have given each other many turns since you last did something.
+- *Do:* `y` to let them go on, `n` to have them finish what they are at.
+
+**`A yes also lets them change files in their own copies without asking. Commands still ask.`**\
+**`Your yes to the plan covers this: …`**
+
+- *Means:* On the box before threads start, and later in a helper's tile when it changes a file that your yes covers. What a helper changed you see again, all together, before it goes into your folder.
+- *Do:* Know that a command that you allow while a helper works can run what it has just written, before you have seen it.
+
+**`It did not get the yes: …`**
+
+- *Means:* Border-line tried to pass your yes on to a helper's tool, and could not. The reason follows.
+
+**`Thread …, …, failed: …. It is tried once more, by ….`**
+
+- *Means:* The helper got stuck: its turn failed, or its tool could not start. Another agent does the thread from the same start. What the first one had made stays in its own tile: `Ctrl+]` `p` brings it back.
+
+**`Thread … is stuck. Try it once more?`**\
+**`Thread … stays as it is.`**
+
+- *Means:* The second try failed too, or there is no other agent to try.
+- *Do:* `y` has it tried again. `n` leaves it failed; the agent that leads has been told why.
+
+**`second read of …`**\
+**`…. A second reader of another company, because this is important. It changes nothing.`**\
+**`There is no agent of another company here to read it a second time.`**
+
+- *Means:* On the box before threads start. For work that the agent that leads calls important, a second thread reads it when it is done, and reports what is wrong with it.
+
+**`It only reads, so it got a no to changing ….`**\
+**`It did not get the no: …`**
+
+- *Means:* A reader tried to change a file. It was told no, without asking you. Its commands still ask you.
+
+**`This was cut off when the window closed. Let it go on?`**\
+**`What you asked the agent that leads for.`**\
+**`Thread …, …: …`**
+
+- *Means:* The window was closed for good, or the computer restarted, while this was at work. Nothing goes on by itself. There is one box for each.
+- *Do:* `y` has it go on where it was. `n` leaves a thread stopped, and the agent that leads is told.
+
+**`The window closed while this was on its way to …. Send it again?`**\
+**`It may have arrived the first time.`**
+
+- *Means:* Nobody knows if the agent got your message.
+- *Do:* `y` sends it again. `n` drops it; it stays in the tile's log.
+
+**`You said yes, also to further threads: …`**
+
+- *Means:* You answered `s`. The agent that leads starts more threads without a question.
+
+**`How many helpers may work at once?`**\
+**`Choose how many helpers work at once`**\
+**`Each one uses memory and your plan while it works. Those at work now go on.`**\
+**`Keep …`**\
+**`One more: …`**\
+**`One less: …`**
+
+- *Means:* The box of `Ctrl+]` `g`. There is no most.
+- *Do:* Pick a number. More helpers start at once if tasks wait. New windows keep your choice.
+
+**`Only the window of an agent that leads has helpers.`**
+
+- *Do:* Open one with `borderline orchestrator`.
+
+**`The agent that leads stays in the window.`**\
+**`The agent that leads stays in this view, because its tools are only here.`**
+
+- *Means:* The tile of the agent that leads can't be closed or put aside, and it can't change to the tool's own CLI.
+- *Do:* To have another agent lead, close the window and name it: `borderline orchestrator codex`.
+
+**`Thread …, …, is done.`**\
+**`Thread …, …, failed: …`**\
+**`Thread …, …, was stopped.`**
+
+- *Means:* One line for each thread when it is through. Its tile is put aside; `Ctrl+]` `p` brings it back.
+
+**`… with …`**\
+**`. Else: …`**\
+**`…, not the pick, …. The agent that leads says: …`**
+
+- *Means:* On the box before threads start: which agent and model would do a thread, and which of another company is next. Or that the agent that leads wants another one than the pick, and why.
+
+**`Say why you want another agent than the pick: give a reason.`**\
+**`There is no agent … here.`**\
+**`… can't review, because it can't be kept from writing.`**\
+**`There is no such kind or size of a task.`**
+
+- *Means:* What the agent that leads asked for was refused. It is told why, and nothing started.
+
+**`It begins with what … changed.`**\
+**`It begins with what … changed, once that is done.`**
+
+- *Means:* On the box before threads start: this thread builds on another. It waits for that one to be done, and its copy gets that one's changes before it begins.
+
+**`Its copy has what …, … changed.`**\
+**`Left out, because they set up a tool or can't go there: …`**
+
+- *Means:* The changes are in the helper's copy. Files that set up a tool do not move from one copy to another without your yes, so they stayed behind. You are asked about them when you put that thread's work into your folder.
+
+**`… could not get the changes of …, …: …`**\
+**`the tile of … is gone`**
+
+- *Means:* A thread that builds on another could not begin. The agent that leads is told.
+- *Do:* Read the reason. Ask the agent that leads to give the work out again.
+
+**`Thread … can only build on one before it in this list.`**
+
+- *Means:* What the agent that leads asked for was refused. It is told why.
+
+**`All threads are through. Look at their work, to put it into your folder?`**\
+**`…  (not in it: …)`**
+
+- *Means:* No thread is left to run. What the finished ones changed is together in the copy of the agent that leads. Threads that failed or that you stopped are not in it.
+- *Do:* `y` opens the box that shows all of it, where you decide if it goes into your folder. `n` leaves it for later.
+
+**`You can look at it later with … k in this tile.`**
+
+- *Means:* You said no. Nothing is lost.
+
+**`This work is not with the rest: …. … p brings up its tile, and … k puts it into your folder.`**
+
+- *Means:* One thread's changes did not fit with the others', or could not be read. They are still in its own copy.
+
+**`…: its tile is gone`**
+
+- *Means:* The tile of that thread was closed, so its changes could not be put with the others'.
+
+**`Left in the threads' own copies, because they set up a tool or can't go there: …`**
+
+- *Means:* Files that set up a tool do not move from one copy to another without your yes. To have one, put that thread's work into your folder from its own tile.
+
+**`… does not offer the model …, so it uses its own.`**
+
+- *Means:* The list names a model that this tool does not have for you. The helper works with the model the tool starts with.
+
+**`Your task, from the agent that leads. It is thread …`**\
+**`The agent that leads writes to you: …`**\
+**`Report from thread …`**\
+**`(It said nothing.)`**\
+**`… could not start. …`**
+
+- *Means:* What one agent is told by another, or why a thread could not begin. It stands in the tile of the one that is told, so that you see it too.
+
+**`Its tool got no answer: …`**\
+**`Border-line could not save this: …`**
+
+- *Means:* Something the agent that leads asked for did not come about, or it did not hear that it had.
+- *Do:* Read the reason. For a disk that is full, make room and ask the agent to try again.
+
+**`The threads of this session are gone: …`**
+
+- *Means:* What the session file says about the threads does not fit together, for example because it was edited.
+- *Do:* The conversations are still there. Ask the agent that leads to give out the work again.
 
 ## Notifications
 

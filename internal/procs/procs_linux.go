@@ -175,9 +175,10 @@ func atWork(dir string) bool {
 // hasNone reports whether a program was started without any environment. Linux
 // says where in its memory that begins and ends. Both are the same for a moment
 // while it is being loaded, but Linux notes where its code ends only after that.
+// To who may not look, as can be for a moment, it shows 0 for both.
 func hasNone(dir string) bool {
 	f := stat(dir)
-	return len(f) > 48 && f[24] != "0" && f[47] == f[48]
+	return len(f) > 48 && f[24] != "0" && f[47] != "0" && f[47] == f[48]
 }
 
 // stat returns what Linux says about a program, from its state on, which is the

@@ -27,6 +27,7 @@ type Notice struct {
 	Title, Text string
 	Instead     string // the id of an earlier one that this takes the place of
 	Window      string // the title of Border-line's window, which a click goes to; more can follow it after " · "
+	Viewer      int    // the program that shows it, when that is not this one
 }
 
 var number = regexp.MustCompile(`^[0-9]+$`)
@@ -50,7 +51,7 @@ func (n Notice) Send() (id string, err error) {
 		// Without a name of our own it would count as one of Omarchy's, and
 		// low is for news that can be missed.
 		args = append(args, "-p", "--app-name", brand.Title, "-u", "normal", n.Title, text)
-		if w := windowOf(n.Window); w != "" {
+		if w := windowOf(n.Window, cmp.Or(n.Viewer, os.Getpid())); w != "" {
 			args = append(args, "--exec", "sh", "-c", focus, "focus", w)
 		}
 	} else if tool, err = exec.LookPath("notify-send"); err == nil {
@@ -93,12 +94,13 @@ const focus = `hyprctl dispatch "hl.dsp.focus({ window = \"address:$1\" })" >/de
 
 var address = regexp.MustCompile(`^0x[0-9a-f]+$`)
 
-// windowOf finds the window Border-line runs in, by Hyprland's name for it. It
-// is the one whose program started Border-line, by way of a shell or not. Some
+// windowOf finds the window Border-line is shown in, by Hyprland's name for it.
+// It is the one whose program started the one that shows it, by way of a shell
+// or not. Some
 // terminals are one program for all their windows, so then the title decides.
 // When it can't tell, as in tmux, it returns "". It takes little time, because
 // a notification without a click is better than none.
-func windowOf(title string) string {
+func windowOf(title string, from int) string {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	out, err := output(ctx, "hyprctl", "clients", "-j")
@@ -112,7 +114,7 @@ func windowOf(title string) string {
 	if json.Unmarshal([]byte(out), &all) != nil {
 		return ""
 	}
-	for pid := os.Getpid(); pid > 1; pid = parent(pid) {
+	for pid := from; pid > 1; pid = parent(pid) {
 		var ours, named []string
 		for _, w := range all {
 			if w.Pid != pid || !address.MatchString(w.Address) {

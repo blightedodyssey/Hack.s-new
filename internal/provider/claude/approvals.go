@@ -87,6 +87,10 @@ type permission struct {
 	// Only this one call may be allowed.
 	NoRule    bool `json:"suppress_always_allow_rule"`
 	Unchecked bool `json:"auto_mode_unchecked"`
+	Server    struct {
+		Name   string `json:"name"`
+		Source string `json:"source"` // "sdk" is the program that started Claude Code
+	} `json:"mcp_server"`
 }
 
 // suggestion is a change of permissions that Claude Code would make for "do
@@ -126,9 +130,17 @@ func (s *Session) request(id string, raw json.RawMessage) {
 		s.p.Emit(provider.Notice{Text: provider.NoForm(e.Server, e.Message, e.URL)})
 		return
 	}
+	if r.Subtype == "mcp_message" && len(s.o.Tools) > 0 {
+		s.serve(id, raw)
+		return
+	}
 	if err != nil || r.Subtype != "can_use_tool" || r.Tool == "" || fields(r.Input) == nil {
 		s.refuse(id, "Border-line does not support this request")
 		s.p.Emit(provider.Notice{Text: provider.NotShown("Claude Code", r.Subtype)})
+		return
+	}
+	if s.own(r) {
+		_ = s.respond(id, map[string]any{"behavior": "allow", "updatedInput": r.Input})
 		return
 	}
 	p := pending{input: r.Input}
@@ -141,6 +153,7 @@ func (s *Session) request(id string, raw json.RawMessage) {
 	}
 	a := approval(s.o.Dir, s.skills, r)
 	a.ID = id
+	a.Files = changed(r)
 	rules, covers := forSession(s.o.Dir, r)
 	if len(rules) > 0 {
 		a.Session = covers
@@ -251,4 +264,17 @@ func folderRule(dir, file string) (rule, bool) {
 		return rule{}, false
 	}
 	return rule{Tool: "Edit", Content: "/" + real + "/**"}, true
+}
+
+// changed are the files that a yes to this request changes, when that is all it
+// does. What Claude Code asks about for its own safety is left to the person.
+func changed(r permission) []string {
+	name := file(r)
+	if name == "" || r.ReasonType == "safetyCheck" {
+		return nil
+	}
+	if r.Blocked != "" && r.Blocked != name {
+		return []string{name, r.Blocked}
+	}
+	return []string{name}
 }

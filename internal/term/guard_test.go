@@ -34,6 +34,20 @@ var reviewed = map[string]int{
 	"ui.App.paste: term.Tile.Paste": 1,
 	"ui.App.mouse: term.Tile.Mouse": 3, // pressed, moved, let go
 	"ui.App.mouse: term.Tile.Wheel": 1,
+	// The orchestrator's window runs in a service. The terminal that shows it
+	// sends what Bubble Tea made of the person's input, and the service makes
+	// the same of it again. Nothing else gets in there: the socket takes only
+	// this user, and nothing that an agent started (internal/service/peer.go).
+	"service.show.Update: makes tea.Key":             1,
+	"service.show.Update: makes tea.Mouse":           4,
+	"service.host.listen: makes tea.KeyPressMsg":     1,
+	"service.host.listen: makes tea.PasteMsg":        1,
+	"service.host.listen: makes tea.MouseClickMsg":   1,
+	"service.host.listen: makes tea.MouseReleaseMsg": 1,
+	"service.host.listen: makes tea.MouseMotionMsg":  1,
+	"service.host.listen: makes tea.MouseWheelMsg":   1,
+	// What the window asks of the terminal about the mouse, which is no input.
+	"service.frame.view: makes tea.MouseMode": 1,
 	// Only to look up the name of a key.
 	"ui.keyName: makes tea.Key":           1,
 	"ui.keyName: changes tea.KeyPressMsg": 1,

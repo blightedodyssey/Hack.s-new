@@ -1,0 +1,215 @@
+package main
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// The orchestrator's window runs in a service in the background. These tests
+// run the real program: a window in a test terminal, and the service it starts.
+
+// orchestrated is a world with a place for the service's socket. Whatever the
+// test does, no service is left when it ends.
+func orchestrated(t *testing.T) *world {
+	t.Helper()
+	w := newWorld(t).project()
+	// The path to a socket can only have some hundred bytes, and that of a
+	// test's own folder is often longer.
+	runtime, err := os.MkdirTemp("", "bl-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.env = append(w.env, "XDG_RUNTIME_DIR="+runtime)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), soon)
+		defer cancel()
+		stop := exec.CommandContext(ctx, w.binary, "service", "stop")
+		stop.Env, stop.Stdin = w.env, strings.NewReader("y\n")
+		if out, err := stop.CombinedOutput(); err != nil {
+			t.Errorf("the service could not be stopped: %v\n%s\n%s", err, out, w.read(filepath.Join(w.home, ".local", "share", "borderline", "service.log")))
+		}
+		_ = os.RemoveAll(runtime)
+	})
+	return w
+}
+
+// lead opens the orchestrator's window and starts its agent.
+func (w *world) lead() screen {
+	w.t.Helper()
+	s := w.trust(120, 40, "orchestrator")
+	s.startTools("1")
+	s.wait("ready")
+	return s
+}
+
+// hangUp is what happens when the person closes the terminal.
+func (s screen) hangUp() {
+	s.w.t.Helper()
+	if err := s.cmd.Process.Signal(syscall.SIGHUP); err != nil {
+		s.w.t.Fatal(err)
+	}
+	s.ended()
+}
+
+// back opens the window again.
+func (w *world) back() screen {
+	w.t.Helper()
+	return w.run(120, 40, "orchestrator")
+}
+
+// status waits until the service says this about its windows.
+func (w *world) status(want ...string) string {
+	w.t.Helper()
+	var out string
+	until(w.t, strings.Join(want, " and "), func() bool {
+		out = w.command("service", "status")
+		for _, x := range want {
+			if !strings.Contains(out, x) {
+				return false
+			}
+		}
+		return true
+	})
+	return out
+}
+
+// Closing the window stops no job, and the window comes back as it is then.
+func TestClosingTheWindowStopsNoJob(t *testing.T) {
+	w := orchestrated(t)
+	s := w.lead()
+	hasNot(t, s.Text(), "Codex", "Antigravity") // the lead is alone
+	done := filepath.Join(w.home, "done")
+	s.say("wait " + done)
+	s.wait("I wait for it.")
+	s.hangUp()
+	w.status("agents at work: 1", "waiting for you: 0", "nobody looks at it")
+	w.put(done, "")
+	w.status("agents at work: 0", "nobody looks at it")
+
+	s = w.back()
+	s.wait("There it is.")
+	w.status("open in a terminal")
+}
+
+// A question waits while nobody looks, and nothing is answered for the person.
+func TestAQuestionWaitsForThePerson(t *testing.T) {
+	w := orchestrated(t)
+	s := w.lead()
+	s.say("run rm notes.txt")
+	s.wait("Run this command?")
+	s.hangUp()
+	w.status("waiting for you: 1", "nobody looks at it")
+	if ran := w.sent("ran"); ran != "" {
+		t.Fatalf("ran without a yes: %q", ran)
+	}
+
+	s = w.back()
+	s.wait("Run this command?", "rm notes.txt")
+	if ran := w.sent("ran"); ran != "" {
+		t.Fatalf("ran without a yes: %q", ran)
+	}
+	s.answer("y")
+	until(t, "the command to run", func() bool { return strings.Contains(w.sent("ran"), "rm notes.txt") })
+}
+
+// Quitting while something runs offers to leave it, and then it goes on.
+// Stopping the service asks first, and keeps the session.
+func TestLeaveItRunningAndStopTheService(t *testing.T) {
+	w := orchestrated(t)
+	s := w.lead()
+	s.say("slow")
+	s.wait("working")
+	s.leader("q")
+	s.wait("Quit now?", "Leave it running")
+	time.Sleep(pause)
+	s.Press("down")
+	s.Press("enter")
+	said := s.ended()
+	has(t, said, "All in the window goes on")
+
+	has(t, w.commandIn("n\n", "service", "stop"), "agents at work: 1", "Stop it all anyway? [y/N]", "Nothing was stopped.")
+	w.status("agents at work: 1")
+	has(t, w.commandIn("y\n", "service", "stop"), "resume", "The service has ended.")
+	has(t, w.command("service", "status"), "Nothing runs in the background.")
+
+	// As after a restart of the computer: the same session opens again.
+	s = w.back()
+	s.wait("slow")
+}
+
+// A second terminal takes the window over. There is only one of it.
+func TestOneWindowForAFolder(t *testing.T) {
+	w := orchestrated(t)
+	first := w.lead()
+	first.say("hello there")
+	first.wait("You said")
+	second := w.back()
+	second.wait("You said")
+	has(t, first.ended(), "shown somewhere else")
+	if out := w.status("open in a terminal"); strings.Count(out, "code/my-app") != 1 {
+		t.Errorf("not one window:\n%s", out)
+	}
+}
+
+// Quitting with nothing at work ends the window, and the service with it.
+func TestQuittingAnIdleWindowEndsIt(t *testing.T) {
+	w := orchestrated(t)
+	s := w.lead()
+	s.leader("q")
+	s.ended()
+	until(t, "the service to end", func() bool {
+		return strings.Contains(w.command("service", "status"), "Nothing runs")
+	})
+}
+
+// resume finds the orchestrator's session too: it shows the window when that
+// runs, and opens it in the service when it does not.
+func TestResumeAnOrchestratorsSession(t *testing.T) {
+	w := orchestrated(t)
+	s := w.lead()
+	s.say("hello there")
+	s.wait("You said")
+	s.hangUp()
+
+	s = w.run(120, 40, "resume")
+	s.wait("You said")
+	w.status("open in a terminal")
+	s.hangUp()
+
+	has(t, w.commandIn("y\n", "service", "stop"), "The service has ended.")
+	s = w.run(120, 40, "resume")
+	s.wait("You said")
+	w.status("open in a terminal")
+}
+
+// The lead gives out a task, the person says yes once, a helper does it in a
+// tile of its own and changes a file without a further question, its report
+// comes back to the lead, and after one look the change is in the person's
+// folder.
+func TestALeadAndItsHelper(t *testing.T) {
+	w := orchestrated(t)
+	s := w.lead()
+	s.say(`call start_threads {"threads":[{"title":"greet","task":"edit"}]}`)
+	s.wait("Start this thread?")
+	s.wait("t1  greet")
+	s.answer("y")
+	s.wait("Thread t1, greet, is done.")
+	s.wait("Report from thread t1")
+	s.wait("All threads are through.")
+	if got := w.read(filepath.Join(w.app, "notes.txt")); got != "one\ntwo\n" {
+		t.Fatalf("it is in the folder without a look: %q", got)
+	}
+	s.answer("y")
+	s.wait("changes into ~/code/my-app?", "M notes.txt", "Put 1 file there")
+	s.answer("2")
+	s.wait("Put 1 file into ~/code/my-app, not committed.")
+	if got := w.read(filepath.Join(w.app, "notes.txt")); got != "one\ntwo\nA line from Codex\n" {
+		t.Errorf("notes.txt is %q", got)
+	}
+}

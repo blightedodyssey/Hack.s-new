@@ -514,3 +514,30 @@ func TestAProgramThatMayNotBeReadIsGivenUp(t *testing.T) {
 	}
 	t.Run("another user's", func(t *testing.T) { look(t, 1) })
 }
+
+// Linux shows where the environment is only to who may look into the program.
+// To all others it shows zeros, which is not the same as none.
+func TestNoLookIsNotNoEnvironment(t *testing.T) {
+	line := func(endCode, begins, ends string) string {
+		f := slices.Repeat([]string{"0"}, 50) // from the state on
+		f[0], f[24], f[47], f[48] = "S", endCode, begins, ends
+		return "7 (a tool) " + strings.Join(f, " ") + "\n"
+	}
+	dir := t.TempDir()
+	for _, c := range []struct {
+		line string
+		none bool
+	}{
+		{line("1", "0", "0"), false},          // no look
+		{line("4096", "9000", "9000"), true},  // started without any
+		{line("4096", "9000", "9100"), false}, // has one
+		{line("0", "9000", "9000"), false},    // being loaded
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "stat"), []byte(c.line), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := hasNone(dir); got != c.none {
+			t.Errorf("%q: %v", c.line, got)
+		}
+	}
+}

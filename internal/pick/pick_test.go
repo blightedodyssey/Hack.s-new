@@ -7,7 +7,38 @@ import (
 	"time"
 )
 
+// scored has the test read the scores, as once the list has real ones.
+func scored(t *testing.T) {
+	was := table.Placeholders
+	table.Placeholders = false
+	t.Cleanup(func() { table.Placeholders = was })
+}
+
+// Placeholder scores say nothing, so the order of the list counts.
+func TestPlainOrderWithPlaceholders(t *testing.T) {
+	all := map[string]Plan{"codex": {}, "claude": {}, "antigravity": {}}
+	for _, k := range kinds {
+		if r, ok := Choose(Task{Kind: k}, all); !ok || r.Best.Agent != "codex" || r.Other.Agent != "claude" {
+			t.Error(k, r)
+		}
+	}
+	// What is left of a plan does not turn the order, unless nothing is left.
+	for _, c := range []struct {
+		codex Plan
+		want  string
+	}{{Plan{1, 100, true}, "codex"}, {Plan{0, 100, true}, "claude"}} {
+		r, _ := Choose(Task{Kind: Tests}, map[string]Plan{"codex": c.codex, "claude": {90, 100, true}})
+		if r.Best.Agent != c.want {
+			t.Error(c.codex, r.Best)
+		}
+	}
+	if r, ok := Choose(Task{Kind: Tests}, map[string]Plan{"codex": {0, 1, true}}); !ok || r.Best.Agent != "codex" {
+		t.Error("the only one is picked, whatever is left", r)
+	}
+}
+
 func TestChoices(t *testing.T) {
+	scored(t)
 	a := map[string]Plan{"codex": {}, "claude": {}}
 	for _, tc := range []struct {
 		task                Task
@@ -42,6 +73,7 @@ func TestChoices(t *testing.T) {
 }
 
 func TestBalance(t *testing.T) {
+	scored(t)
 	for _, tc := range []struct {
 		a, b Plan
 		want string

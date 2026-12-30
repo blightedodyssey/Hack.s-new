@@ -96,7 +96,7 @@ func (a *App) doing(p *pane) (state, why string, approval bool) {
 		// Text that a command prints in the tile can say this too, so it
 		// never counts as the agent asking for permission.
 		return feed.Blocked, whyBlocked(p.report.Kind), false
-	case p.needsYou(), p.state == held, len(p.queue) > 0 && p.queue[0].undecided:
+	case p.needsYou(), p.state == held, p.holdsFirst():
 		return feed.Blocked, "It waits for you", false
 	case p.atWork():
 		return feed.Working, "", false

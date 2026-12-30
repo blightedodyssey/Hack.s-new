@@ -5,9 +5,9 @@ Border-line starts the official tools and draws them. It does no agent work itse
 ```
 cmd/borderline              commands, start and end of the window
 internal/ui                 the window: tiles, prompt, actions
-internal/crew          tasks, turns and messages between agents
+internal/service            keeps windows running in the background, and shows them in a terminal
 internal/agents             the list of agents: names, commands, rules, adapters
-internal/pick               suggests an available agent, model and effort from placeholder scores
+internal/pick               suggests an agent, model and effort for a task from a list
 internal/provider/claude    Claude Code: JSON lines on stdin and stdout
 internal/provider/codex     Codex: `codex app-server`, JSON-RPC
 internal/provider/acp       Antigravity, and OpenCode (not registered): Agent Client Protocol v1 over standard input and output
@@ -22,6 +22,7 @@ internal/term               a tool's own CLI: a pseudo-terminal and an emulator
 internal/theme              colors and mascots, also from the Omarchy theme
 internal/canvas             drawing on a grid of cells
 internal/session            saved sessions and trusted folders
+internal/crew               tasks, turns and messages between agents
 internal/worktree           a git copy of the project for each agent
 internal/answer             what counts as an answer, and when a yes counts
 internal/toolfiles          which files of a project set up the tools, and what they say
@@ -39,7 +40,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 
 1. **Never type into a tool's own CLI.** Only `ui` hands keys, pastes and mouse events to `term`, and only ones that came from the person's terminal. `internal/term/guard_test.go` lists every place in the program that can do this, and fails when there is a new one, until a person has looked at it. The tests of `internal/term` and `cmd/borderline` compare the bytes that arrive, also after a tile was closed.
 2. **Never touch tokens.** Sign-in is a command of the official tool, run in the person's terminal. Nothing opens the tools' own config or credential files. The one exception is Antigravity's file for MCP servers, because Antigravity takes them nowhere else. It holds no sign-in to Antigravity. Border-line changes it only after showing the change and a yes, and takes out only what it put there.
-3. **Show what would run.** An approval shows the whole command or change, with hidden characters made visible (`textsafe.Reveal`). A yes needs Enter and only counts when all of it was on screen. An answer to a question only counts when the question was, and the number of a choice only when that choice was: `internal/answer` decides that, without knowing about the window. Anything an adapter does not understand is shown as it came, or refused, never approved.
+3. **Show what would run.** An approval shows the whole command or change, with hidden characters made visible (`textsafe.Reveal`). A yes needs Enter and only counts when all of it was on screen. An answer to a question only counts when the question was, and the number of a choice only when that choice was: `internal/answer` decides that, without knowing about the window. Anything an adapter does not understand is shown as it came, or refused, never approved. There is one yes that counts ahead: the one to a plan of the agent that leads also covers a helper changing files in its own copy (`ui/covered.go`). It never covers a command, a file outside that copy, anything under `.git`, a file that sets up a tool or that such a file names, or a request of which the adapter can't say that it only changes files (`provider.Approval.Files`).
 4. **Text from an agent is hostile.** It goes through `textsafe.Clean` before it is drawn, and through `Reveal` when it is something to approve or a step the agent takes. What the person writes is kept as it is, without control characters, and goes through `Typed` to be drawn. What is printed without a window goes through `say` in `cmd/borderline`, which cleans it. That holds for names of files and folders too.
 5. **Say the mode every time.** The defaults of the tools change. Both tools have started to approve things by themselves in some versions.
 6. **Never lose work.** A copy that holds anything new is not deleted without a yes. "Keep" writes all files or none.
@@ -203,12 +204,26 @@ policy separate from the wire protocol when testing another ACP peer.
 - `mcp.Change`, `skills.Apply` and `session.Remember` hold a lock while they read, change and write a list, because several windows and commands can do so at once (`config.Locked`). They give up after 10 seconds, so one that hangs does not stop the others.
 - There is no service in between that all agents would use. It would save memory when several heavy servers are on, but no context, and one fault in it would stop all three. It would also show the agents, and the approvals, its own tools instead of the real ones.
 
+## Border-line's own tools
+
+A session that is a `provider.Caller` can offer its agent tools of Border-line's
+own (`Options.Tools`): Claude Code and Codex. To Claude Code they are an MCP
+server that lives in Border-line, to Codex they are dynamic tools. A use comes
+as the event `Call` and waits for `Result`. The tool itself is not asked for a
+permission then, because Border-line decides what needs the person.
+
 ## The crew
 
 The window owns one `internal/crew` Crew. Feed it one event at a time.
 Start with `New(Limits{...})`, then `Seat` the lead and each ordinary tile.
 Use stable names. Tasks get their own names. The window owns the tools,
 copies and files. Crew only says what should happen next.
+
+The window uses it for what waits for each tile (`ui/crew.go`). A turn can end
+in many ways, so the window reads that off the tile (`stands`) when it matters.
+In the window of an agent that leads (`ui/lead.go`) it also gives out tasks:
+`deal` runs after every message and does what is due, the crew's questions are
+cards with the same rules as a tool's, and the crew is saved with the session.
 
 - Use `Write` for the person's words. Keep the mail number. `TakeBackOne`
   returns the waiting message and true once. Put its text back in the editor.
@@ -231,6 +246,15 @@ copies and files. Crew only says what should happen next.
 - Save changes as part of the session. On reopen use `Load` with current
   limits. Return back mail to the person even on error. Ask them to
   `Decide` each Unclear message before sending it again.
+
+## The background service
+
+The orchestrator's window runs in a service, so that closing its terminal stops nothing. `internal/service` runs the window as it is, in Bubble Tea without a terminal. `borderline orchestrator` is the program in the terminal: it draws the pictures it gets, and sends keys, pastes, clicks and the size back. The service knows nothing of what a window does.
+
+- Nothing is drawn while nobody looks, so nothing counts as seen then. `ui` is told when somebody looks anew (`Watched`), and forgets what was read before. So a yes counts only for who has had all of it in front of them.
+- What needs a terminal of its own goes through `ui.Host`: the clipboard, the bell, a sign-in and leaving.
+- The socket is in `$XDG_RUNTIME_DIR/borderline`, one for each data folder, and only takes programs of the same person that no agent started (`service/peer.go`).
+- Only one program shows a window. Why it is built like this is in [adr/0001](adr/0001-the-orchestrator-runs-in-a-service.md).
 
 ## Tests
 

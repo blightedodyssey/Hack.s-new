@@ -3,7 +3,8 @@
 // the permission checks; this only shows its messages and passes answers on.
 //
 // claude.go holds the conversation, turns.go what counts as working,
-// approvals.go and describe.go the questions, and limits.go the usage.
+// approvals.go and describe.go the questions, own.go the tools that Border-line
+// itself offers, and limits.go the usage.
 package claude
 
 import (
@@ -28,7 +29,9 @@ type Session struct {
 	closing chan struct{}    // closed when the session ends
 	close   sync.Once
 	checked chan struct{} // closed when "claude auth status" has gone
-	later   func(func())  // runs something in a moment
+	listed  chan struct{} // closed when Claude Code knows Border-line's own tools
+	once    sync.Once
+	later   func(func()) // runs something in a moment
 
 	mu        sync.Mutex
 	id        string
@@ -41,7 +44,8 @@ type Session struct {
 	model     string
 	seq       int
 	pending   map[string]pending
-	halting   atomic.Bool // the turn that was told to stop still runs
+	calls     map[string]json.RawMessage // uses of Border-line's own tools, with their ids for Claude Code
+	halting   atomic.Bool                // the turn that was told to stop still runs
 	control   map[string]func(reply)
 	windows   map[string]provider.Window
 
@@ -125,7 +129,8 @@ func Start(o provider.Options) (*Session, error) {
 		o: o, id: o.Resume, spoken: o.Resume != "", model: o.Model,
 		mode: provider.Ask, chosen: provider.Ask,
 		pending: map[string]pending{}, control: map[string]func(reply){}, windows: map[string]provider.Window{}, servers: map[string]string{},
-		closing: make(chan struct{}), checked: make(chan struct{}),
+		closing: make(chan struct{}), checked: make(chan struct{}), listed: make(chan struct{}),
+		calls: map[string]json.RawMessage{},
 		later: func(f func()) { time.AfterFunc(2*time.Second, f) },
 	}
 	if s.id == "" {
@@ -157,7 +162,11 @@ func Start(o provider.Options) (*Session, error) {
 // event Exited says why, so a failed write is not reported here.
 func (s *Session) initialize() {
 	open := make(chan struct{})
-	_ = s.ask(map[string]any{"subtype": "initialize"}, func(r reply) {
+	hello := map[string]any{"subtype": "initialize"}
+	if len(s.o.Tools) > 0 {
+		hello["sdkMcpServers"] = []string{server}
+	}
+	_ = s.ask(hello, func(r reply) {
 		if r.Error != "" {
 			s.p.Emit(provider.Notice{Text: "Claude Code could not start: " + r.Error, Bad: true})
 			return
@@ -180,7 +189,19 @@ func (s *Session) initialize() {
 		// The answer can come before the mode below was sent. A prompt that is
 		// sent at once would then still go by the old one.
 		<-open
-		s.p.Emit(ev)
+		// It could also go out before Claude has Border-line's own tools.
+		if len(s.o.Tools) > 0 {
+			go func() {
+				select {
+				case <-s.listed:
+				case <-s.closing:
+				case <-time.After(10 * time.Second):
+				}
+				s.p.Emit(ev)
+			}()
+		} else {
+			s.p.Emit(ev)
+		}
 		_ = s.ask(map[string]any{"subtype": "get_usage", "skip_behaviors": true}, func(r reply) {
 			if r.Error == "" {
 				s.usage(r.Response)
@@ -415,7 +436,8 @@ func (s *Session) message(raw json.RawMessage) {
 	case "control_request":
 		s.request(m.RequestID, m.Request)
 	case "control_cancel_request":
-		if _, ok := s.take(m.RequestID, true); ok {
+		_, asked := s.take(m.RequestID, true)
+		if _, called := s.called(m.RequestID); asked || called {
 			s.p.Emit(provider.Closed{ID: m.RequestID})
 		}
 	case "control_response":
@@ -454,7 +476,7 @@ func (s *Session) system(sub string, raw json.RawMessage) {
 		s.began()
 		without := map[string][]string{}
 		for _, m := range v.Servers { // said again with every turn
-			if s.servers[m.Name] != m.Status {
+			if m.Name != server && s.servers[m.Name] != m.Status {
 				without[m.Status] = append(without[m.Status], strings.TrimPrefix(m.Name, "claude.ai "))
 			}
 			s.servers[m.Name] = m.Status
@@ -603,6 +625,9 @@ func (s *Session) assistant(raw json.RawMessage, nested bool, fail string) {
 				continue
 			}
 			title, diff := Describe(b.Name, b.Input)
+			if name, ok := strings.CutPrefix(b.Name, "mcp__"+server+"__"); ok && provider.Offers(s.o.Tools, name) {
+				title = "Border-line: " + name
+			}
 			s.p.Emit(provider.ToolStarted{ID: b.ID, Title: title, Diff: diff, Nested: nested})
 		}
 	}

@@ -21,6 +21,8 @@
 //	"form"         an MCP server wants a form filled in
 //	"signout"      reports that the account is signed out
 //	"fail"         ends with an error
+//	"call NAME {}" uses one of Border-line's own tools with these arguments, and
+//	               repeats what Border-line answered
 //
 // Only the stand-in for Claude Code:
 //
@@ -81,6 +83,14 @@ import (
 	"time"
 )
 
+// offered reports whether one of these tools has this name.
+func offered(tools []any, name string) bool {
+	return slices.ContainsFunc(tools, func(t any) bool {
+		x, _ := t.(map[string]any)
+		return x["name"] == name
+	})
+}
+
 // refused checks option values the way the real tools do. A stand-in that
 // takes anything once hid that the real Codex no longer knew a value.
 func refused(name string, args []string) string {
@@ -114,6 +124,21 @@ func together(parts []any) string {
 		out = append(out, text)
 	}
 	return strings.Join(out, "\n\n")
+}
+
+// work is what a prompt asks for. In the window of an agent that leads,
+// Border-line sends text of its own along with it. Of a lead that leaves what
+// the person wrote. A helper has nothing from the person, so it does its task.
+func work(prompt string) string {
+	if strings.HasPrefix(prompt, "Go on with what is written above.") {
+		if _, task, ok := strings.Cut(prompt, "\nYour task, from the agent that leads. It is thread "); ok {
+			_, task, _ = strings.Cut(task, ":\n\n")
+			task, _, _ = strings.Cut(task, "\n\n")
+			return task
+		}
+	}
+	own, _, _ := strings.Cut(prompt, "\n\nFrom Border-line, not from the person: ")
+	return own
 }
 
 // Main runs the stand-in and returns its exit code.

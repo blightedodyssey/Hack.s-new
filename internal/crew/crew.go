@@ -76,8 +76,13 @@ type Task struct {
 	Text  string `json:"text"`
 	By    Who    `json:"by"`
 	Files Who    `json:"files,omitempty"` // whose files it begins with. "" is the person's
+	Needs bool   `json:"needs,omitempty"` // only what that one has finished will do
+	In    bool   `json:"in,omitempty"`    // its files were put together with the others'
+	Kind  string `json:"kind,omitempty"`  // what sort of work it is
+	Tried bool   `json:"tried,omitempty"` // a second agent has had it after a failure
 	Agent string `json:"agent"`
 	Model string `json:"model,omitempty"`
+	Note  string `json:"note,omitempty"` // about the pick of the agent
 
 	Asked bool    `json:"asked,omitempty"` // it waits for the person's yes to begin at all
 	Has   bool    `json:"has,omitempty"`   // the files that it begins with
@@ -396,16 +401,37 @@ func (c *Crew) State(n int) State {
 // What they have written in this window does anyway.
 func (c *Crew) rests(p *Party) bool { return !p.agreed || !p.awake && !c.written(p.Who) }
 
+// Gathered notes that the files of a task were put together with the others'.
+func (c *Crew) Gathered(n int) {
+	if t := c.number(n); t != nil {
+		t.In = true
+	}
+}
+
+// Blocked reports whether a task waits for one that will not be done by itself.
+func (c *Crew) Blocked(n int) bool {
+	t := c.number(n)
+	if t == nil || t.Asked || !t.Needs || c.ripe(t) {
+		return false
+	}
+	from := c.task(t.Files)
+	s := c.State(from.N)
+	return s == Broken || s == Halted || c.Blocked(from.N)
+}
+
 // ripe reports whether the files are there that a task begins with. Those of
-// another task are, once nobody works on them.
+// another task are, once nobody works on them. For one that was planned to build
+// on it, they are only once it is done.
 func (c *Crew) ripe(t *Task) bool {
 	from := c.task(t.Files)
 	if t.Has || from == nil || from.Who == t.By {
 		return true
 	}
 	switch c.State(from.N) {
-	case Finished, Broken, Halted:
+	case Finished:
 		return true
+	case Broken, Halted:
+		return !t.Needs
 	}
 	return false
 }

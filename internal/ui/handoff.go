@@ -262,17 +262,19 @@ func (a *App) askTools(m giftMsg) tea.Cmd {
 
 // decided sends the message that waited for a decision about its work.
 func (a *App) decided(p *pane, g *gift) tea.Cmd {
-	m := &p.queue[0]
+	m := p.waits()[0]
 	m.shown = strings.TrimSuffix(m.shown, m.gift.label) + g.label
 	m.gift, m.undecided = g, false
+	p.mail[m.n] = m
 	return a.next(p)
 }
 
 // withoutWork gives that message back to the person instead, without its work.
 // What waits behind it has nothing to do with that and goes on.
 func (a *App) withoutWork(p *pane) tea.Cmd {
-	m := p.queue[0]
-	p.queue = p.queue[1:]
+	m := p.waits()[0]
+	p.crew.TakeBackOne(m.n)
+	delete(p.mail, m.n)
 	p.say(noLonger(m.gift))
 	a.giveBack(p, m.text, p.gift != nil)
 	a.save()
@@ -442,7 +444,7 @@ func (a *App) onGift(m giftMsg) tea.Cmd {
 			s += " The files go along as text, because " + m.why + "."
 		}
 		a.flash(s)
-		return tea.Batch(wake, tea.SetClipboard(m.text), a.count(m.to))
+		return tea.Batch(wake, a.copyText(m.text), a.count(m.to))
 	}
 	m.to.gift = &m.gift
 	return a.use(m.to)
