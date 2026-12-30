@@ -20,7 +20,7 @@ If a tool is signed out, sign in with its own sign-in:
 borderline login
 ```
 
-This goes through Claude Code and Codex and leaves out what is signed in already. For Antigravity, sign in in a terminal with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy`, because its locked tile can only read a sign-in that is kept in a file. You always sign in with the tool itself. Border-line does not read or keep your sign-in.
+This goes through Claude Code and Codex and leaves out what is signed in already. For Antigravity, sign in in a terminal with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy`, because its locked tile can only read a sign-in that is kept in a file. `borderline login antigravity` prints that line for you. Antigravity's tile also needs Bubblewrap, which the [documentation](../README.md#needs) names. You always sign in with the tool itself. Border-line does not read or keep your sign-in.
 
 ## Make a practice project
 
@@ -53,7 +53,14 @@ The first time in a folder, Border-line asks if you trust it.
 
 Press `2`, then Enter, to say yes. Enter alone closes Border-line.
 
-**Say yes only to a project that you know.** A project can come with settings that make the tools run its programs. If there are some, the box says what they do. If you have just downloaded a project and not looked at it yet, choose No, or `Yes, but don't run its programs`. Then Claude Code and Codex work there without the project's own settings, instructions (`CLAUDE.md`, `AGENTS.md`) and skills, and Antigravity and OpenCode do not start if the project has settings for them. You can decide again later with `Ctrl+]` `t`.
+**Say yes only to a project that you know.** A project can come with settings that make the tools run its programs, and git's own settings and hooks in it can name programs too. If there are some, the box says what they do. If you have just downloaded a project and not looked at it yet, choose No, or `Yes, but don't run its programs`. Then:
+
+- Claude Code and Codex work there without the project's own settings, instructions (`CLAUDE.md`, `AGENTS.md`) and skills.
+- Antigravity's built-in view does not start, because it needs a trusted project. `Ctrl+]` `v` shows its own CLI instead.
+- OpenCode does not start if the project has settings for it.
+- No tool starts while git's own settings in the project name a program, such as a folder of hooks. The tile says which setting it is.
+
+You can decide again later with `Ctrl+]` `t`.
 
 The tiles open with their tools asleep. You can read an old conversation without starting the tool. In the built-in view, the first letter you type starts it. Sending it a message from another tile or opening its model list does too.
 
@@ -132,7 +139,7 @@ What you send goes to all agents in the built-in view. Border-line never types i
 
 ## Stop for today
 
-Press `Ctrl+]` `q`. If an agent has work that is not in your folder, Border-line names the place where it is. To go on later, open the same folder and run:
+Press `Ctrl+]` `q`. If something would be cut off or left behind, such as work that is not in your folder, a box asks `Quit now?`. Enter alone stays: press `2`, then Enter, to quit. Then Border-line names the place where the work is. To go on later, open the same folder and run:
 
 ```
 borderline resume

@@ -11,6 +11,7 @@ The command is `borderline`.
 - **Any of your tools in any tile.** `Ctrl+]` `p` also opens OpenCode, Pi or Hermes in its own CLI, or a second tile with the same tool. A tile can be put aside and brought back.
 - **A copy of the project for each agent** (a git worktree), so they can't overwrite each other. You choose what goes into your folder.
 - **Send one message to all, hand work over, resume later.**
+- **Or one agent leads.** In the [orchestrator's window](orchestrator.md) it splits your work into threads for the others, after your yes, and you look at all of it once before it goes into your folder. It is being built.
 - **One set of skills for all three, and one list of MCP servers**, each on only in the projects that need it. [docs/sharing.md](sharing.md) says how, and what each costs.
 - **You can look away.** A notification says when an agent is done or needs you.
 - **You approve.** Claude Code, Codex and OpenCode ask before they change files or run commands that do more than read, unless you turn on auto for one of them. Antigravity asks before commands and tools, but **it writes files without asking**, so it only works in its own copy, inside a lock. Pi never asks and Hermes only sometimes, and their tiles say so. An answer is typed and sent with Enter, and a yes only counts when you have had all of the command or change on your screen.
@@ -27,25 +28,25 @@ The command is `borderline`.
 ## Needs
 
 - Linux, and a terminal with 24-bit color. Omarchy's Alacritty is what it is made for.
-- `git` 2.40 or newer, for the copies.
+- `git` 2.40 or newer, for the copies (on Arch: `sudo pacman -S git`).
 - The official tools you want to use: Claude Code (`claude`), Codex (`codex`), Antigravity CLI (`agy`, 1.6 or newer), OpenCode (`opencode`), Pi (`pi`), Hermes (`hermes`). A missing one only shows how to install it.
 - For Antigravity's built-in view, which is one of the three tiles at the start: Bubblewrap at `/usr/bin/bwrap` (on Arch: `sudo pacman -S bubblewrap`) and Linux 6.12 or newer. Without them that tile does not start, and `borderline status` says so.
-- Go 1.27, to build it.
+- Go 1.27, to build it (on Arch: `sudo pacman -S go`).
 
 ## Install
 
 If you already have another program called `borderline`, with files at `~/.local/bin/borderline`, `~/.config/borderline` or `~/.local/share/borderline`, don't install this one next to it. They would get in each other's way.
 
 ```
-git clone https://github.com/blightedodyssey/Hack.s-new ~/.agentop/borderline
-cd ~/.agentop/borderline
+git clone https://github.com/blightedodyssey/Hack.s-new ~/.local/src/borderline
+cd ~/.local/src/borderline
 go build -o ~/.local/bin/borderline ./cmd/borderline
 borderline setup
 ```
 
-On a plain Arch, `~/.local/bin` is not in your `PATH`, so the last line says `command not found`. Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.bashrc`, open a new terminal, and run `borderline setup` again. Omarchy has it there already.
+On a plain Arch, `~/.local/bin` is not in your `PATH`, so the last line says `command not found`. Before it, add `export PATH="$HOME/.local/bin:$PATH"` to `~/.bashrc` and open a new terminal. If you have run it already, do that and run `borderline setup` again. Omarchy has it there already.
 
-On Arch and Omarchy you can build a package instead, which also brings a manual page and completions for bash, zsh and fish: run `makepkg -si` in `packaging/arch/borderline-git`, then `borderline setup`. It takes what is on GitHub now. Delete `~/.local/bin/borderline` if you have built that before, or your shell may go on starting it.
+On Arch and Omarchy you can build a package instead, which also brings a manual page and completions for bash, zsh and fish: run `sudo pacman -S --needed base-devel` once, because `makepkg` needs `fakeroot` and `gcc` from it, then `makepkg -si` in `packaging/arch/borderline-git`, then `borderline setup`. It takes what is on GitHub now. Delete `~/.local/bin/borderline` if you have built that before, or your shell may go on starting it.
 
 `setup` first shows what is there and what is missing. Then it asks, one question after the other: to sign in to Claude Code and Codex, to add a menu entry and a shortcut to Omarchy, and to make a settings file. It shows each edit of your Omarchy files before it makes it, and keeps a backup. What is there already it skips, so you can run it again at any time. `borderline setup --undo` takes the menu entry and the shortcut out again.
 
@@ -57,10 +58,16 @@ If something does not work, `borderline status` shows the same check, with what 
 
 Quit Border-line first. A window that is open goes on with the old version until you quit it.
 
-- Built by hand: `cd ~/.agentop/borderline && git pull && go build -o ~/.local/bin/borderline ./cmd/borderline`
-- The package: `cd ~/.agentop/borderline && git pull`, then `makepkg -si` in `packaging/arch/borderline-git` again.
+The source is kept out of the folders that Border-line offers as projects, so that no agent works on it by mistake. If yours is in `~/.agentop/borderline`, as an earlier README said, move it first: `mkdir -p ~/.local/src && mv ~/.agentop/borderline ~/.local/src/`.
+
+- Built by hand: `cd ~/.local/src/borderline && git pull && go build -o ~/.local/bin/borderline ./cmd/borderline`
+- The package: `cd ~/.local/src/borderline && git pull`, then `makepkg -si` in `packaging/arch/borderline-git` again.
 
 Then read what [CHANGELOG.md](../CHANGELOG.md) says first under the newest heading. Saved sessions open in the new version. An older version can't open those that a newer one saved.
+
+## Remove
+
+[Remove it again](live-test.md#remove-it-again) lists the steps. Begin with `borderline clean`, so that no work is lost.
 
 ## Use
 
