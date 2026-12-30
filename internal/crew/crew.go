@@ -644,7 +644,7 @@ func (c *Crew) Ended(turn int, out Outcome, counting bool) {
 	if p == nil {
 		return
 	}
-	p.Turn, p.counts = 0, counting
+	p.Turn, p.counts = 0, p.counts || counting // an earlier turn may still be counted
 	t := c.task(p.Who)
 	if t != nil {
 		t.Last = out
