@@ -16,6 +16,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
+	"github.com/blightedodyssey/hack.s/internal/crew"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/provider"
@@ -101,8 +102,11 @@ type pane struct {
 	scroll   int
 	rows     int // height of the log when it was last drawn, rowsW cells wide
 	rowsW    int
-	queue    []message
 	unsent   []string // messages that went back to the person, who can't see them now
+	who      crew.Who // its place in the crew
+	crew     *crew.Crew
+	turn     int             // in the crew, while one runs
+	mail     map[int]message // that wait, by their number in the crew
 	asks     []*ask
 	gift     *gift              // work handed over, sent with the next prompt
 	giving   *giving            // the last message, which can still be on its way
@@ -185,7 +189,7 @@ type (
 // prepared runs after the folder has been opened, including after resume.
 // A key or a message can have arrived while the copy was being made.
 func (a *App) prepared(p *pane) tea.Cmd {
-	if p.requested || len(p.queue) > 0 {
+	if p.requested || len(p.waits()) > 0 {
 		p.waking = true
 		return a.start(p)
 	}
@@ -578,7 +582,7 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 			p.state, p.waking = ready, false
 			box := p.onReady
 			p.onReady = ""
-			if box != "" && p == a.pane() && !a.all && a.dialog == nil && len(p.queue) == 0 {
+			if box != "" && p == a.pane() && !a.all && a.dialog == nil && len(p.waits()) == 0 {
 				if box == "model" {
 					a.pickModel(p)
 				} else {
@@ -785,6 +789,14 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 	case !p.stopAt.IsZero():
 		a.unqueue(p) // the turn was over before the stop arrived
 	}
+	out := crew.Outcome{How: crew.Done}
+	switch {
+	case e.Interrupted:
+		out.How = crew.Cut
+	case e.Err != "":
+		out = crew.Outcome{How: crew.Failed, Text: e.Err}
+	}
+	p.stands(out)
 	a.save()
 	if p.over = (ending{}); !e.Interrupted {
 		p.over = a.howEnded(p, e.Err != "")
@@ -793,7 +805,7 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 		return a.count(p)
 	}
 	switch {
-	case e.Interrupted, len(p.queue) > 0:
+	case e.Interrupted, len(p.waits()) > 0:
 	case e.Err == "" && len(p.asks) > 0:
 		p.late = true // it is not done, it needs the person
 	default:
@@ -802,7 +814,7 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 	switch {
 	case p.renew != "":
 		return tea.Batch(a.count(p), a.startedAgain(p))
-	case len(p.queue) > 0:
+	case len(p.waits()) > 0:
 		return tea.Batch(a.count(p), a.next(p))
 	}
 	return a.count(p)
@@ -811,13 +823,14 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 // unqueue puts messages that were not sent back in the prompt, or where Up
 // finds them.
 func (a *App) unqueue(p *pane) {
-	if len(p.queue) == 0 {
+	waiting := p.unwait()
+	if len(waiting) == 0 {
 		return
 	}
 	var text []string
 	var lost []*gift
 	apart := p.gift != nil // what waited has nothing to do with that work
-	for _, m := range p.queue {
+	for _, m := range waiting {
 		text = append(text, m.text)
 		if p.gift == nil {
 			p.gift = m.gift
@@ -825,7 +838,6 @@ func (a *App) unqueue(p *pane) {
 			lost = append(lost, m.gift)
 		}
 	}
-	p.queue = nil
 	if s := noLonger(lost...); s != "" {
 		p.say(s)
 	}
@@ -869,6 +881,8 @@ func (a *App) giveBack(p *pane, all string, apart bool) {
 
 // message is a prompt: what the log shows, and what the agent gets.
 type message struct {
+	n           int // in the crew, while it waits
+	turn        int // that it went out with
 	shown, text string
 	gift        *gift
 	undecided   bool   // the person has to say first what of that work goes along
@@ -878,19 +892,30 @@ type message struct {
 // holds reports whether the first message that waits needs a decision about this
 // work.
 func (p *pane) holds(g *gift) bool {
-	return len(p.queue) > 0 && p.queue[0].undecided && p.queue[0].gift == g
+	list := p.waits()
+	return len(list) > 0 && list[0].undecided && list[0].gift == g
+}
+
+// holdsFirst reports whether the first message that waits needs a decision.
+func (p *pane) holdsFirst() bool {
+	list := p.waits()
+	return len(list) > 0 && list[0].undecided
 }
 
 // next sends a message that waited for the agent to be ready.
 func (a *App) next(p *pane) tea.Cmd {
-	if len(p.queue) == 0 || p.state != ready || p.sess == nil {
+	list := p.waits()
+	if len(list) == 0 || p.state != ready || p.sess == nil {
 		return nil
 	}
-	m := p.queue[0]
+	m := list[0]
 	if m.undecided || m.gift != nil && a.halfway() {
 		return nil // decided or sendLate does it
 	}
-	p.queue = p.queue[1:]
+	if !p.takes(m.n) {
+		return nil
+	}
+	m.turn = p.turn
 	return a.send(p, m)
 }
 
@@ -903,7 +928,7 @@ func (a *App) sendLate() tea.Cmd {
 		cmds = append(cmds, a.onGift(m)) // or it waits on
 	}
 	for _, p := range a.panes {
-		if len(p.queue) > 0 && p.queue[0].gift != nil && !a.halfway() {
+		if list := p.waits(); len(list) > 0 && list[0].gift != nil && !a.halfway() {
 			cmds = append(cmds, a.next(p))
 		}
 	}
@@ -1072,7 +1097,11 @@ func (a *App) takeBack(m notGivenMsg) {
 	} else if m.m.entry != nil {
 		m.m.entry.State = notGiven
 	}
-	p.queue = append([]message{m.m}, p.queue...)
+	if p.turn != 0 && p.turn == m.m.turn {
+		p.crew.Recalled(p.turn) // it waits again, and not as one that went out
+		p.turn = 0
+	}
+	p.putFirst(m.m)
 	if !ok {
 		a.unqueue(p)
 	}

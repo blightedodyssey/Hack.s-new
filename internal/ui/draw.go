@@ -332,7 +332,7 @@ func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 	pal := p.colors
 	muted := canvas.Style{Fg: pal.muted}
 	var below []canvas.Line
-	for _, m := range p.queue {
+	for _, m := range p.waits() {
 		below = append(below, canvas.Line{{Text: "› ", Style: muted}, {Text: canvas.Truncate(textsafe.Line(m.shown), r.W-14), Style: muted}, {Text: "  (next)", Style: canvas.Style{Fg: pal.accent}}})
 	}
 	if p.state == working && len(p.asks) == 0 {

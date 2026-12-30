@@ -218,7 +218,7 @@ func TestNoNewsWhileThePersonIsHere(t *testing.T) {
 	// Nor for a turn after which the next message goes out.
 	b.do(tea.BlurMsg{})
 	b.event(0, provider.TurnStarted{})
-	b.panes[0].queue = []message{{text: "next"}}
+	b.panes[0].queue(message{text: "next"})
 	b.event(0, provider.TurnEnded{})
 	if got := news(); got[0] != "" || b.agent(0).told() != "send next" {
 		t.Errorf("%q", got)

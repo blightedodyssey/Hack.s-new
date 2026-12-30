@@ -21,6 +21,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/crew"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/session"
@@ -61,6 +62,8 @@ type App struct {
 	heard   []string
 	changed *again // the open question about files that set up the tools
 	panes   []*pane
+	crew    *crew.Crew       // what waits for each tile, and whose turn runs
+	seats   int              // that the crew has had
 	aside   []*pane          // tiles that the person has put aside, which run nothing
 	closed  map[string]int   // see session.Session
 	left    map[string][]int // the same
@@ -137,7 +140,7 @@ type (
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
-	a := &App{opt: o, cfg: o.Config, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}, down: map[tea.MouseButton]buttonDown{}}
+	a := &App{opt: o, cfg: o.Config, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}, down: map[tea.MouseButton]buttonDown{}, crew: crew.New(limits)}
 	a.life, a.hush = context.WithCancel(context.Background())
 	a.theme = a.wantedTheme()
 	var removed []string
@@ -214,7 +217,7 @@ func (a *App) restore() {
 			}
 		}
 		for _, text := range t.Waiting {
-			p.queue = append(p.queue, message{shown: text, text: text})
+			p.queue(message{shown: text, text: text})
 		}
 	}
 	if len(a.panes) == 0 && len(a.aside) > 0 { // the file was edited

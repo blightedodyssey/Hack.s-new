@@ -45,7 +45,7 @@ func TestOnlyTheTileInUseStarts(t *testing.T) {
 	}
 	b.write("bc")
 	b.keys("enter")
-	if len(p.queue) != 1 {
+	if len(p.waits()) != 1 {
 		t.Fatal("the message did not wait")
 	}
 	b.event(0, provider.Ready{})
@@ -83,7 +83,7 @@ func TestAnUnsentMessageComesBack(t *testing.T) {
 	if b.edit.Empty() {
 		b.keys("up")
 	}
-	if b.edit.String() != "something to save" || len(p.queue) > 0 {
+	if b.edit.String() != "something to save" || len(p.waits()) > 0 {
 		t.Fatal("lost the message or left it queued")
 	}
 }

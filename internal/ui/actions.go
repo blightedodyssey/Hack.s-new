@@ -77,12 +77,13 @@ func (a *App) give(p *pane, m message) tea.Cmd {
 		}
 		m.shown += "\n⤷ " + m.gift.label
 	}
-	if p.state != ready || p.sess == nil || len(p.queue) > 0 || m.gift != nil && a.halfway() {
-		p.queue = append(p.queue, m)
+	now := p.state == ready && p.sess != nil && len(p.waits()) == 0 && (m.gift == nil || !a.halfway())
+	p.queue(m)
+	if !now {
 		p.scroll = 0
 		return tea.Batch(a.use(p), a.lookAgain(p))
 	}
-	return tea.Sequence(a.lookAgain(p), a.send(p, m))
+	return tea.Sequence(a.lookAgain(p), a.next(p))
 }
 
 // submitAll sends to every built-in view. A tool's own CLI never gets
@@ -173,7 +174,7 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 		a.flash("Stop it with its own key, usually Esc.")
 		return nil
 	}
-	if p.state != working && len(p.queue) > 0 {
+	if p.state != working && len(p.waits()) > 0 {
 		a.unqueue(p) // it would begin with that in a moment
 		return nil
 	}

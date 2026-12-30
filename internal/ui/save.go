@@ -123,7 +123,7 @@ func (a *App) snapshot() *session.Session {
 			}
 		}
 		lost := []*gift{p.gift}
-		for _, m := range p.queue {
+		for _, m := range p.waits() {
 			lost = append(lost, m.gift)
 		}
 		if s := noLonger(lost...); s != "" { // the next window has only the text
@@ -166,7 +166,7 @@ func (p *pane) saved() session.Tile {
 		t.Log = append(t.Log, e.Entry)
 	}
 	t.Waiting = append(t.Waiting, p.unsent...)
-	for _, m := range p.queue {
+	for _, m := range p.waits() {
 		t.Waiting = append(t.Waiting, m.text)
 	}
 	return t

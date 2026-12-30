@@ -216,7 +216,7 @@ func (a *App) promptKey(p *pane, name string, k tea.KeyPressMsg) tea.Cmd {
 		switch {
 		case a.all:
 			a.setAll(false)
-		case p.state == working, len(p.queue) > 0:
+		case p.state == working, len(p.waits()) > 0:
 			return a.interrupt(p)
 		default:
 			a.flashText, p.scroll = "", 0

@@ -57,6 +57,7 @@ func (a *App) newPane(ag agents.Agent, number int) *pane {
 		Agent: ag, number: number, command: config.Expand(tool.Command), cli: tool.View == "cli" || ag.Start == nil,
 		mode: provider.Mode(tool.Mode), want: tool.Model, model: tool.Model, dir: a.dir,
 	}
+	a.seat(p)
 	a.dress(p)
 	return p
 }
