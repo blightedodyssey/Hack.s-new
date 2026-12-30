@@ -67,6 +67,11 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 
 ### Fixed
 
+- A link in your project that leads into it by a full path now leads into the copy there, in copies made from now on.
+- Around links, the box before a keep now names every file that goes away, and a link that would lead back to itself is not put into your folder.
+- The box before a keep or an undo says when your own edit goes into a renamed file.
+- The command after a cut-off leaves alone what now stands in the place of a file or folder.
+- A copy that holds a version that is only staged is not deleted without a question.
 - Emoji made of several parts no longer push the other tiles out of place.
 - A few odd bytes from a tool no longer hold up the window for seconds.
 - What you type or paste reaches the agent as it is, with tabs and joined letters. Only escape sequences and control characters are taken out.

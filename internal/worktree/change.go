@@ -30,6 +30,11 @@ type Change struct {
 	// commit, with a letter as in Files. The project does not have them like that yet.
 	// Those in Repos are not among them.
 	Links []string
+	// MovedFrom are files that go away although the person has changed them, because
+	// the change renames them. What they changed goes into MovedTo. Only a change that
+	// says what it would do in a folder has these, see Into.
+	MovedFrom []string
+	MovedTo   []string
 
 	root   string   // the project
 	ends   []string // the copy's last commits at that moment
@@ -429,8 +434,8 @@ func (t Tree) Missing(files []string) []string {
 	var gone []string // from both folders
 	left := slices.DeleteFunc(slices.Clone(files), func(f string) bool {
 		_, path, _ := strings.Cut(f, " ")
-		same := equal(filepath.Join(t.Root, path), filepath.Join(t.Path, path))
-		if _, err := os.Lstat(filepath.Join(t.Root, path)); same && err != nil {
+		same := equal(t.Root, t.Path, path)
+		if _, err := lstat(t.Root, path); same && err != nil {
 			gone = append(gone, path)
 			return false
 		}
@@ -466,11 +471,23 @@ func (t Tree) Waiting() ([]string, error) {
 	return t.Missing(files), err
 }
 
-// equal reports whether git would take two files for the same, or both are not
-// there. Not knowing counts as a no.
-func equal(a, b string) bool {
-	x, errA := os.Lstat(a)
-	y, errB := os.Lstat(b)
+// lstat is os.Lstat of a file in a folder, as git sees it: what is below a link is
+// not in the folder, wherever the link leads.
+func lstat(dir, path string) (fs.FileInfo, error) {
+	for p := range parents(path) {
+		if fi, err := os.Lstat(filepath.Join(dir, p)); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+			return nil, fs.ErrNotExist
+		}
+	}
+	return os.Lstat(filepath.Join(dir, path))
+}
+
+// equal reports whether git would take a file for the same in the project and in a
+// copy, or it is in neither. Not knowing counts as a no.
+func equal(root, copy, path string) bool {
+	x, errA := lstat(root, path)
+	y, errB := lstat(copy, path)
+	a, b := filepath.Join(root, path), filepath.Join(copy, path)
 	if errA != nil || errB != nil {
 		// There is also none where its folder is a file.
 		none := func(err error) bool { return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) }
@@ -483,7 +500,8 @@ func equal(a, b string) bool {
 	case x.Mode().Type() == fs.ModeSymlink:
 		c, errA := os.Readlink(a)
 		d, errB := os.Readlink(b)
-		return errA == nil && errB == nil && c == d
+		in, ok := turned(c, root, copy)
+		return errA == nil && errB == nil && (c == d || ok && in == d)
 	case !x.Mode().IsRegular(), x.Size() != y.Size(), x.Mode()&run != y.Mode()&run:
 		return false
 	}

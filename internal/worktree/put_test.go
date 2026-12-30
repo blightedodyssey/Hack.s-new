@@ -641,3 +641,125 @@ func TestPutWhatGitDoesNotSee(t *testing.T) {
 		}
 	})
 }
+
+// What is below a link is not a file of that folder. So the files of a folder that
+// the agent has made a link are gone from its copy, wherever the link leads.
+func TestFolderBecameLink(t *testing.T) {
+	t.Parallel()
+	mine := func(t *testing.T) (string, Tree) {
+		root := project(t, "src/a.txt", "alpha\n", "src/b.txt", "beta\n")
+		put(t, root, "src/a.txt", "alpha\nnot committed\n")
+		return root, create(t, root, "claude")
+	}
+	link := func(t *testing.T, tr Tree, to string) Change {
+		t.Helper()
+		if err := os.RemoveAll(filepath.Join(tr.Path, "src")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(to, filepath.Join(tr.Path, "src")); err != nil {
+			t.Fatal(err)
+		}
+		c := changes(t, tr)
+		if got := tr.Missing(c.Files); list(got) != list(c.Files) {
+			t.Errorf("of %q only %q are said to be missing", c.Files, got)
+		}
+		return c
+	}
+	for _, to := range []string{"src", "src/further", "alias"} {
+		t.Run("to "+to+" in the project", func(t *testing.T) {
+			root, tr := mine(t)
+			// One more way to the same place.
+			if err := os.Symlink("src", filepath.Join(root, "alias")); err != nil {
+				t.Fatal(err)
+			}
+			c := link(t, tr, filepath.Join(root, to))
+			before := files(t, root)
+			if _, err := tr.Keep(c, all); err == nil {
+				t.Error("kept a link that leads back to itself")
+			}
+			same(t, "after the refused keep", before, files(t, root))
+			clean(t, root)
+		})
+	}
+	t.Run("to where the files went", func(t *testing.T) {
+		root, tr := mine(t)
+		if err := os.Rename(filepath.Join(tr.Path, "src"), filepath.Join(tr.Path, "lib")); err != nil {
+			t.Fatal(err)
+		}
+		keepThis(t, tr, link(t, tr, "lib"))
+		if got := get(t, root, "src/a.txt"); got != "alpha\nnot committed\n" {
+			t.Errorf("src/a.txt is %q", got)
+		}
+		if to, err := os.Readlink(filepath.Join(root, "src")); to != "lib" {
+			t.Errorf("src leads to %q, %v", to, err)
+		}
+		clean(t, root)
+	})
+}
+
+// git takes what the person changed in a file along to where the change has renamed
+// it. Whoever says yes has to be told, so what a change would do names that.
+func TestMyEditGoesAlong(t *testing.T) {
+	t.Parallel()
+	body := "host: localhost\nport: 5432\nuser: app\nname: app\npool: 10\n\ntimeout: 30\nretries: 3\nlog: info\npassword:\n"
+	root := project(t, "config.yaml", body)
+	tr := create(t, root, "claude")
+	if err := os.Rename(filepath.Join(tr.Path, "config.yaml"), filepath.Join(tr.Path, "config.example.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	c := changes(t, tr)
+	into := func() Change {
+		t.Helper()
+		goes, err := c.Into(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return goes
+	}
+	if g := into(); len(g.MovedFrom) != 0 || len(g.MovedTo) != 0 {
+		t.Errorf("nothing was changed, and it moves %q to %q", g.MovedFrom, g.MovedTo)
+	}
+	put(t, root, "config.yaml", strings.Replace(body, "password:\n", "password: mine\n", 1))
+	if g := into(); list(g.MovedFrom) != "config.yaml" || list(g.MovedTo) != "config.example.yaml" {
+		t.Errorf("it moves %q to %q", g.MovedFrom, g.MovedTo)
+	}
+	// The yes gets the same, and so does an undo after it.
+	var asked Change
+	k, err := tr.Keep(c, func(goes Change) error { asked = goes; return nil })
+	if err != nil || list(asked.MovedTo) != "config.example.yaml" {
+		t.Fatal(asked.MovedTo, err)
+	}
+	put(t, root, "config.example.yaml", strings.Replace(get(t, root, "config.example.yaml"), "log: info", "log: debug", 1))
+	if l := last(t, k.Tree); list(l.Goes.MovedFrom) != "config.example.yaml" || list(l.Goes.MovedTo) != "config.yaml" {
+		t.Errorf("the undo moves %q to %q", l.Goes.MovedFrom, l.Goes.MovedTo)
+	}
+}
+
+// A link is where it leads, not what is there. So one that the person has changed
+// is theirs, also when the file behind it reads the same.
+func TestMyLinkIsNotReadThrough(t *testing.T) {
+	t.Parallel()
+	out := t.TempDir()
+	for _, n := range []string{"a", "b", "c"} {
+		put(t, out, n, "same\n")
+	}
+	root := project(t)
+	lead := func(dir, to string) {
+		t.Helper()
+		_ = os.Remove(filepath.Join(dir, "l"))
+		if err := os.Symlink(filepath.Join(out, to), filepath.Join(dir, "l")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lead(root, "a")
+	commitAll(t, root)
+	tr := create(t, root, "claude")
+	lead(tr.Path, "b")
+	lead(root, "c")
+	if _, err := tr.Keep(changes(t, tr), all); !isConflict(err) {
+		t.Error(err)
+	}
+	if to, _ := os.Readlink(filepath.Join(root, "l")); to != filepath.Join(out, "c") {
+		t.Errorf("the person's link leads to %q", to)
+	}
+}

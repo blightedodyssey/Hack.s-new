@@ -24,6 +24,7 @@ type changesMsg struct {
 	change  worktree.Change
 	sub     string   // see startsIn
 	missing []string // of its files, in the person's folder
+	goes    worktree.Change
 	hidden  []string // see worktree.Change.Fitting
 	cut     string   // see cutOffs
 	tools   setUp    // what needs a yes of its own
@@ -128,16 +129,15 @@ func (a *App) keep(p *pane) tea.Cmd {
 	d := a.look(p, "Put "+p.Name+"'s changes into "+textsafe.Line(config.Short(t.Root))+"?")
 	return a.errands.do(func() tea.Msg {
 		m := changesMsg{d: d, p: p, tree: t, sub: sub, cut: cutOffs(t.Root, t.Root, t.Path)}
-		var goes worktree.Change
 		if m.change, m.err = t.Changes(); m.err == nil {
 			m.change, m.hidden, m.err = m.change.Fitting(t.Root)
 		}
 		if m.err == nil {
 			m.missing = t.Missing(m.change.Files)
-			goes, m.err = m.change.Into(t.Root)
+			m.goes, m.err = m.change.Into(t.Root)
 		}
 		if m.err == nil {
-			m.tools, m.rest, m.err = apart(m.change, goes, t.Root, sub)
+			m.tools, m.rest, m.err = apart(m.change, m.goes, t.Root, sub)
 		}
 		return m
 	})
@@ -206,6 +206,7 @@ func (a *App) onChanges(m changesMsg) {
 		a.found(m.d, dialog{body: a.para(append([]string{said}, stays...)...)})
 		return
 	}
+	stays = append(moved(m.goes), stays...)
 	const how = "As edits that are not committed. "
 	tools := toolNames(m.tools.files)
 	others := slices.DeleteFunc(slices.Clone(m.missing), func(f string) bool { return slices.Contains(tools, f[2:]) })
@@ -245,7 +246,7 @@ func (a *App) onChanges(m changesMsg) {
 					}
 				}
 				var went worktree.Change
-				asked := onlyAsked(yes, t.Root, m.sub)
+				asked := onlyTold(m.goes, onlyAsked(yes, t.Root, m.sub))
 				k, err := t.Keep(change, func(c worktree.Change) error { went = c; return asked(c) })
 				if err != nil {
 					return keptMsg{p: p, kept: k, cut: cutOffs(t.Root, t.Root), err: err}
@@ -255,6 +256,28 @@ func (a *App) onChanges(m changesMsg) {
 			})
 		},
 	})
+}
+
+// moved says where a change takes what the person has changed, see worktree.Change.
+func moved(goes worktree.Change) []string {
+	if len(goes.MovedFrom) == 0 {
+		return nil
+	}
+	return []string{"What you changed in " + names(goes.MovedFrom) + " goes into " + names(goes.MovedTo) + "."}
+}
+
+// onlyTold lets a change go ahead if it takes nothing of the person's to another
+// file than the box has said, which showed goes.
+func onlyTold(goes worktree.Change, then func(worktree.Change) error) func(worktree.Change) error {
+	return func(c worktree.Change) error {
+		said := func(now, shown []string) bool {
+			return !slices.ContainsFunc(now, func(p string) bool { return !slices.Contains(shown, p) })
+		}
+		if !said(c.MovedFrom, goes.MovedFrom) || !said(c.MovedTo, goes.MovedTo) {
+			return errors.New("what you changed would now go into another file, which you have not been told. Look at it again")
+		}
+		return then(c)
+	}
 }
 
 // pathsOf returns the files of a list as in worktree.Change that have one of these letters,

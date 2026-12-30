@@ -323,6 +323,11 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Do:* Read the reason. For a copy that a container wrote into, it is mostly a matter of rights.
 
 **`…  (git ignores it)`**\
+**`…  (a staged version)`**
+
+- *Means:* The agent has staged a version of this file that the file itself no longer has. It goes with the copy.
+- *Do:* If you may want it, say no, and look at it with `git diff --cached` in the copy.
+
 **`…  (a git repository of its own)`**\
 **`…  (can't be read)`**\
 **`changed files that are already in your folder: 2`**\

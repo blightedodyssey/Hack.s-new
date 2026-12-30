@@ -184,6 +184,7 @@ func tidy(in *bufio.Reader, out io.Writer, t worktree.Tree, about block) bool {
 	if n := len(l.Files) - len(missing); n > 0 {
 		say(out, "  changed files that are already in your folder: %d\n", n)
 	}
+	list(l.Staged, "  %s  (a staged version)\n")
 	list(l.Ignored, "  %s  (git ignores it)\n")
 	list(l.Links, "  %s  (a submodule)\n")
 	list(l.Repos, "  %s  (a git repository of its own)\n")

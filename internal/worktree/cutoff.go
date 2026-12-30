@@ -4,6 +4,7 @@ import (
 	"errors"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
 // CutOff is a keep, an undo or a hand-off that was stopped in the middle, by a
@@ -105,10 +107,57 @@ func (c CutOff) running() bool {
 // Error says what happened, and how to get the files back. It does not say
 // which of the three it was, so it has to be true for all of them.
 func (c CutOff) Error() string {
-	return "Changing files in " + config.Short(c.Dir) + " was cut off, so some of them may have changed and others not. " +
-		"This gets the files back as they were just before that, and undoes what you changed there since. New files that were put there stay. Run it in that folder:\n" +
-		"git restore --overlay --source=" + c.Ref + " --worktree -- :/"
+	said := "Changing files in " + config.Short(c.Dir) + " was cut off, so some of them may have changed and others not. " +
+		"This gets the files back as they were just before that, and undoes what you changed there since. New files that were put there stay. "
+	command := "git restore --overlay --source=" + c.Ref + " --worktree -- :/"
+	if swapped := c.swapped(); len(swapped) > 0 {
+		for _, p := range swapped {
+			command += " " + quoted(":(exclude,literal,top)"+p)
+		}
+		said += "Where a file and a folder have changed places, it leaves what is there now, so that nothing in it is lost: " +
+			strings.Join(some(swapped), ", ") + ". To get back what was there, move that elsewhere and run the command with only that name after the --. "
+	}
+	return said + "Run it in that folder:\n" + command
 }
+
+// swapped lists where a file stands now in the place of a folder, or a folder with
+// files in it where a file was. To put back what was there, git deletes all of that.
+// A name that can't be shown as it is counts by the folder it is in.
+func (c CutOff) swapped() []string {
+	r, err := open(c.root)
+	if err != nil {
+		return nil
+	}
+	out, err := r.ask("ls-tree", "-r", "-z", c.Ref)
+	if err != nil {
+		return nil // then the command can't read it either
+	}
+	found := map[string]bool{}
+	add := func(p string) {
+		for textsafe.Line(p) != p {
+			p = path.Dir(p)
+		}
+		found[p] = true
+	}
+	for l := range strings.SplitSeq(out, "\x00") {
+		about, p, ok := strings.Cut(l, "\t")
+		if !ok || strings.HasPrefix(about, ownRepo) {
+			continue
+		}
+		for at := range parents(p) {
+			if fi, err := lstat(c.Dir, at); err == nil && fi.Mode().IsRegular() {
+				add(at)
+			}
+		}
+		if fi, err := lstat(c.Dir, p); err == nil && fi.IsDir() && holds(filepath.Join(c.Dir, p)) {
+			add(p)
+		}
+	}
+	return slices.Sorted(maps.Keys(found))
+}
+
+// quoted is a word for a shell.
+func quoted(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // Remove deletes the files as they were.
 func (c CutOff) Remove() error {

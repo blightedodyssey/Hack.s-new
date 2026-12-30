@@ -57,7 +57,7 @@ func (h Halfway) Error() string { return h.Err.Error() }
 //
 // While that happens, the files as they were are also a commit under
 // refs/borderline/before-keep/. If the computer stops in the middle, this gets
-// them back: git restore --overlay --source=<that ref> --worktree -- :/
+// them back. CutOff.Error names the command for that.
 //
 // The error is a *Conflict when the change does not fit, and Halfway when the
 // folder is not as it was. With every other error nothing was written.
@@ -93,6 +93,8 @@ type fitted struct {
 	mine   string   // and that as a commit
 	now    string   // the files with the change, as a tree
 	deltas []delta  // between these two
+	from   []string // see Change.MovedFrom
+	to     []string
 }
 
 func fit(dir string, c Change) (f fitted, err error) {
@@ -153,7 +155,8 @@ func fit(dir string, c Change) (f fitted, err error) {
 	if bad = append(bad, r.inTheWay(f.deltas, f.before.nested)...); len(bad) > 0 {
 		return f, &Conflict{bad}
 	}
-	return f, nil
+	f.from, f.to, err = r.moved(c, f.was, f.now)
+	return f, err
 }
 
 func (f fitted) like() string { return cmp.Or(f.change.like, f.change.From) }
@@ -161,7 +164,7 @@ func (f fitted) like() string { return cmp.Or(f.change.like, f.change.From) }
 // goes is what it really does there. A file that both sides changed is put together
 // from the two, so this can be a version that neither of them has. It has no patch.
 func (f fitted) goes() Change {
-	return Change{From: f.was, To: f.now, Files: named(f.deltas), root: f.change.root, deltas: f.deltas}
+	return Change{From: f.was, To: f.now, Files: named(f.deltas), MovedFrom: f.from, MovedTo: f.to, root: f.change.root, deltas: f.deltas}
 }
 
 func (f fitted) ask(allow func(Change) error) error {
@@ -249,7 +252,8 @@ func (r repo) asKept(files string, c Change) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	differ = slices.DeleteFunc(differ, func(d delta) bool { return !changed[d.path] || d.status != 'M' || d.old != d.new })
+	// No filter changes a link, and reading one reads the file that it leads to.
+	differ = slices.DeleteFunc(differ, func(d delta) bool { return !changed[d.path] || d.status != 'M' || d.old != d.new || d.new == link })
 	if len(differ) == 0 {
 		return files, nil
 	}
@@ -380,6 +384,43 @@ func (r repo) elsewhere(ds []delta, c Change, mine string) ([]string, error) {
 		bad = append(bad, other[0].path)
 	}
 	return bad, nil
+}
+
+// moved finds where git takes what the person changed in a file that the change
+// renames: that file goes away, and one that comes holds more than the change has
+// for it.
+func (r repo) moved(c Change, mine, now string) (from, to []string, err error) {
+	gone, come := out(c.deltas), []string{}
+	for _, d := range c.deltas {
+		if d.old == absent {
+			come = append(come, d.path)
+		}
+	}
+	if len(gone) == 0 || len(come) == 0 {
+		return nil, nil, nil
+	}
+	edits, err := r.diff(c.From, mine)
+	if err != nil {
+		return nil, nil, err
+	}
+	more, err := r.diff(c.To, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, d := range edits {
+		if d.new != absent && slices.Contains(gone, d.path) {
+			from = append(from, d.path)
+		}
+	}
+	for _, d := range more {
+		if slices.Contains(come, d.path) {
+			to = append(to, d.path)
+		}
+	}
+	if len(from) == 0 || len(to) == 0 {
+		return nil, nil, nil
+	}
+	return from, to, nil
 }
 
 // inTheWay lists the new files that can't take their place, because something
@@ -608,6 +649,11 @@ func (s *swap) prepare(r repo, tree string) error {
 			return err
 		}
 		if !fi.Mode().IsRegular() {
+			if r.copy && d.new == link {
+				if err := r.turnLink(filepath.Join(s.top.Name(), s.newFile(d.path))); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		if err := s.settle(d); err != nil {
@@ -693,6 +739,18 @@ func (s *swap) run() error {
 		if d.new != absent {
 			if err := s.place(d.path); err != nil {
 				return because(d.path, err)
+			}
+		}
+	}
+	// A link that took the place of something can lead back to itself, also by way of
+	// other links. Then what was there is not anywhere any more.
+	for _, d := range s.ds {
+		// Only where a file or a folder was. A new link that goes round takes nothing.
+		took := d.old != absent && d.old != link ||
+			slices.ContainsFunc(s.ds, func(x delta) bool { return x.new == absent && strings.HasPrefix(x.path, d.path+"/") })
+		if d.new == link && took {
+			if _, err := os.Stat(filepath.Join(s.top.Name(), s.at(d.path))); errors.Is(err, syscall.ELOOP) {
+				return fmt.Errorf("%s would be a link that leads back to itself, so what is there now would be lost", d.path)
 			}
 		}
 	}
