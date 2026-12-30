@@ -696,3 +696,41 @@ func TestFolderBecameLink(t *testing.T) {
 		clean(t, root)
 	})
 }
+
+// git takes what the person changed in a file along to where the change has renamed
+// it. Whoever says yes has to be told, so what a change would do names that.
+func TestMyEditGoesAlong(t *testing.T) {
+	t.Parallel()
+	body := "host: localhost\nport: 5432\nuser: app\nname: app\npool: 10\n\ntimeout: 30\nretries: 3\nlog: info\npassword:\n"
+	root := project(t, "config.yaml", body)
+	tr := create(t, root, "claude")
+	if err := os.Rename(filepath.Join(tr.Path, "config.yaml"), filepath.Join(tr.Path, "config.example.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	c := changes(t, tr)
+	into := func() Change {
+		t.Helper()
+		goes, err := c.Into(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return goes
+	}
+	if g := into(); len(g.MovedFrom) != 0 || len(g.MovedTo) != 0 {
+		t.Errorf("nothing was changed, and it moves %q to %q", g.MovedFrom, g.MovedTo)
+	}
+	put(t, root, "config.yaml", strings.Replace(body, "password:\n", "password: mine\n", 1))
+	if g := into(); list(g.MovedFrom) != "config.yaml" || list(g.MovedTo) != "config.example.yaml" {
+		t.Errorf("it moves %q to %q", g.MovedFrom, g.MovedTo)
+	}
+	// The yes gets the same, and so does an undo after it.
+	var asked Change
+	k, err := tr.Keep(c, func(goes Change) error { asked = goes; return nil })
+	if err != nil || list(asked.MovedTo) != "config.example.yaml" {
+		t.Fatal(asked.MovedTo, err)
+	}
+	put(t, root, "config.example.yaml", strings.Replace(get(t, root, "config.example.yaml"), "log: info", "log: debug", 1))
+	if l := last(t, k.Tree); list(l.Goes.MovedFrom) != "config.example.yaml" || list(l.Goes.MovedTo) != "config.yaml" {
+		t.Errorf("the undo moves %q to %q", l.Goes.MovedFrom, l.Goes.MovedTo)
+	}
+}

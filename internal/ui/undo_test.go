@@ -745,3 +745,36 @@ func TestKeepFolderThatBecameALink(t *testing.T) {
 		}
 	}
 }
+
+// The box says when the person's own edit goes into another file, and a yes does
+// not hold when that only began after the box was there.
+func TestKeepSaysWhereMyEditGoes(t *testing.T) {
+	b := copies(t, 120, 60, 1)
+	copy := b.panes[0].tree.Path
+	long := "1\n2\n3\n4\n5\n6\n7\n8\n9\n"
+	b.put(copy, "config", long)
+	b.yes("k")
+	if err := os.Rename(filepath.Join(copy, "config"), filepath.Join(copy, "example")); err != nil {
+		t.Fatal(err)
+	}
+
+	b.keys("ctrl+]", "k")
+	b.hides("you changed")
+	b.put(b.dir, "config", long+"mine\n")
+	b.agree()
+	b.shows("Nothing was written")
+	if !b.has("config") || b.has("example") {
+		t.Fatal("the yes held for a box that did not say where the edit goes")
+	}
+
+	b.keys("ctrl+]", "k")
+	b.shows("What you changed in config goes into example.")
+	b.agree()
+	if b.has("config") || !b.has("example") {
+		t.Fatal("it was not kept after a box that says it")
+	}
+
+	b.put(b.dir, "example", long+"mine\nmore\n")
+	b.keys("ctrl+]", "x")
+	b.shows("What you changed in example goes into config.")
+}

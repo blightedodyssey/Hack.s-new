@@ -30,6 +30,11 @@ type Change struct {
 	// commit, with a letter as in Files. The project does not have them like that yet.
 	// Those in Repos are not among them.
 	Links []string
+	// MovedFrom are files that go away although the person has changed them, because
+	// the change renames them. What they changed goes into MovedTo. Only a change that
+	// says what it would do in a folder has these, see Into.
+	MovedFrom []string
+	MovedTo   []string
 
 	root   string   // the project
 	ends   []string // the copy's last commits at that moment

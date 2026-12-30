@@ -69,6 +69,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 **The copies**
 
 - A copy starts with your files as they are, including edits you have not committed. Files that git ignores, such as `.env` and installed packages, are not in it. What you changed in a folder that can't be read isn't either, and Border-line says so. A single file that can't be read keeps the copies from being made at all, and the tile names it.
+- A link that leads into your project by a full path leads into the copy there, so the agent does not change your files through it. In your folder it stays as you wrote it. A link to somewhere outside your project still leads there.
 - `Ctrl+]` `k` puts an agent's changes into your folder as edits that are not committed. If something doesn't fit, nothing is written.
 - `Ctrl+]` `x` takes an agent's last changes back out, also while it works. Pressed again, it goes one step further back. What you changed since then stays, and if something doesn't fit, nothing is written. It works for as long as that copy is there: until the agent gets a fresh one, or you quit and the copy holds nothing new.
 - If two agents made the same change and you take it back for one, it counts as new for the other again too.

@@ -332,6 +332,11 @@ git makes copies only of a project that has a commit. In a project without one, 
 - *Means:* Between your look and your yes, something else was put into your folder or taken out. Nothing was written.
 - *Do:* Press the same key again and look at the new state.
 
+**`What you changed in … goes into ….`**
+
+- *Means:* The change renames a file that you have edited. That file goes away, and your edit is in the new one.
+- *Do:* If your edit should not be there, for example a password in a file that you commit, say "Not now" and move it first. If you say yes, look at the new file before you commit.
+
 ## After putting changes into your folder
 
 **`Put 2 files into …, not committed. Ctrl+] x takes that back out.`**
@@ -407,6 +412,16 @@ git makes copies only of a project that has a commit. In a project without one, 
 
 - *Means:* There was no room, or no right, to write the new files beside the old ones. Your files were not touched.
 - *Do:* Free some space on the disk, then try again.
+
+**`… would be a link that leads back to itself, so what is there now would be lost`**
+
+- *Means:* The change puts a link in the place of a file or folder, and in your folder that link leads round to itself. Nothing was written.
+- *Do:* Ask the agent to take the link out of its copy, or to lead it somewhere else. Then press the same key again.
+
+**`what you changed would now go into another file, which you have not been told. Look at it again`**
+
+- *Means:* Between your look and your yes, you changed a file that this renames. Nothing was written.
+- *Do:* Press the same key again and read where your change goes.
 
 **`… is on another disk than the project`**
 
