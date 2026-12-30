@@ -554,7 +554,7 @@ func (a *App) pickModel(p *pane) {
 		if p.choosing.IsZero() { // or nobody knows if the last one holds
 			p.wanted, p.had = p.want, p.model
 		}
-		p.want, p.model, p.choosing = c.value, c.value, a.clock()
+		p.want, p.model, p.choosing, p.picked = c.value, c.value, a.clock(), c.value
 		return refusal(p, noModel, func() error { return s.SetModel(c.value) })
 	}
 	a.open(d)
