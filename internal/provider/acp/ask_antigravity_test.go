@@ -135,8 +135,15 @@ func TestAntigravityCommand(t *testing.T) {
 		t.Errorf("the command is not shown by itself: %q", a.Subject)
 	}
 
-	a, p = agyAsks(t, dir, "default_api:run_command", "execute", `{"CommandLine":"go test ./...","toolSummary":"Run the tests","NotificationTimeoutSeconds":30,"BypassSandbox":true}`)
-	yes(t, a, p, "go test ./...", "Run the tests", "30 seconds", "Without Antigravity's own sandbox", "such as the network", "Border-line's lock still holds")
+	a, p = agyAsks(t, dir, "default_api:run_command", "execute", `{"CommandLine":"go test ./...","toolSummary":"Run the tests","NotificationTimeoutSeconds":30,"BypassSandbox":false}`)
+	yes(t, a, p, "go test ./...", "Run the tests", "30 seconds")
+
+	// A command never runs without agy's own sandbox, and the box says why.
+	a, p = agyAsks(t, dir, "run_command", "execute", `{"CommandLine":"go test ./...","BypassSandbox":true}`)
+	onlyNo(t, a, p)
+	if !strings.Contains(a.Reason, "the field BypassSandbox asks to run it without Antigravity's own sandbox") || !strings.Contains(a.Subject, "BypassSandbox: true") {
+		t.Errorf("it does not name the field that stopped it: %+v", a)
+	}
 
 	// agy reads the names without regard to capitals, so this is the same.
 	a, p = agyAsks(t, dir, "run_command", "execute", `{"commandline":"pwd"}`)

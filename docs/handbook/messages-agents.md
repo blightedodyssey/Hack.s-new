@@ -861,27 +861,26 @@ one request. Deny it if the details are incomplete.
 **`Antigravity was told not to replace it, so the write should fail.`**\
 **`There is no file with this name yet.`**\
 **`Not all of the text to change is in the file now, so each change is shown by itself.`**\
+**`Some changes meet, so what the file becomes depends on the order in which Antigravity makes them. So each change is shown by itself.`**\
 **`Some changes are made everywhere the text is found.`**\
 **`Antigravity keeps this file as its own note: …`**
 
-- *Means:* More about a file that Antigravity asks to write or change. When the text it wants to change is not in the file, each change is shown alone, and the file may not end up as you expect.
+- *Means:* More about a file that Antigravity asks to write or change. When the text it wants to change is not in the file, or one change works on the text of another, each change is shown alone, and the file may not end up as you expect.
 - *Do:* Look at the file itself if the lines alone don't say enough.
 
 **`Antigravity's own words: …`**
 
-- *Means:* What Antigravity says the action is for. Border-line shows it as Antigravity wrote it and goes by the action itself, not by these words.
+- *Means:* What Antigravity says the action is for. Border-line shows it as Antigravity wrote it, on one line, and goes by the action itself, not by these words.
 - *Do:* Check that the words fit the action above them.
 
 **`It runs in …`**\
 **`Antigravity waits … milliseconds for it to finish, then lets it go on in the background.`**\
 **`Keeps running in the background`**\
 **`It keeps running in the background after your yes, until Antigravity ends.`**\
-**`If it still runs … seconds after that, Antigravity is told so.`**\
-**`Without Antigravity's own sandbox`**\
-**`It asks to run without Antigravity's own sandbox, so it can reach what that sandbox keeps from it, such as the network, a sign-in or a port. Border-line's lock still holds: it reaches only the files that Antigravity can reach, and ends with Antigravity.`**
+**`If it still runs … seconds after that, Antigravity is told so.`**
 
-- *Means:* More about a command that Antigravity asks to run: the folder in the copy where it runs, how long Antigravity waits for it, and whether it keeps running, such as a server. Without its own sandbox, the command can use the network and more of what Antigravity itself can use. Border-line's lock still holds for it, as for everything Antigravity starts, and a command that keeps running ends when Antigravity does.
-- *Do:* Say no if you don't know why the command needs the network, or if it should not keep running.
+- *Means:* More about a command that Antigravity asks to run: the folder in the copy where it runs, how long Antigravity waits for it, and whether it keeps running, such as a server. A command that keeps running ends when Antigravity does.
+- *Do:* Say no if the command should not keep running.
 
 **`Some text to change is in the file more than once. Depending on how agy reads it, every place changes, as shown, or the change fails.`**
 
@@ -900,6 +899,11 @@ one request. Deny it if the details are incomplete.
 **`the field … is missing`**\
 **`the field … is empty`**\
 **`the field Cwd names a folder outside this agent's copy: …`**\
+**`the field … has a line break in it`**\
+**`the field ServerName is not a single name`**\
+**`the field ToolName is not a single name`**\
+**`a name in the field Arguments has a line break in it`**\
+**`the field BypassSandbox asks to run it without Antigravity's own sandbox`**\
 **`has a change that can't be read: …`**\
 **`Target or Replacement is missing`**\
 **`a field is in it twice`**\
@@ -908,11 +912,12 @@ one request. Deny it if the details are incomplete.
 **`it has only half of a change, Target or Replacement`**\
 **`it says AllowMultiple without a change`**\
 **`it names no change`**\
+**`it has a change in Target and more in Edits`**\
 **`Border-line can't tell what the tool … does`**\
 **`agy 1.6.6 asks for … as …, not as …`**\
 **`no kind`**
 
-- *Means:* Antigravity asked something that Border-line can't take as one of the actions above, so each field is shown as it came, and the last line says which field or part stopped it. It can only be refused. A field that agy 1.6.6 does not have, or one that would change where a command runs, is never guessed at.
+- *Means:* Antigravity asked something that Border-line can't take as one of the actions above, so each field is shown as it came, and the last line says which field or part stopped it. It can only be refused. A field that agy 1.6.6 does not have, or one that would change where a command runs, is never guessed at. A command is never allowed to run without Antigravity's own sandbox.
 - *Do:* Say no. If Antigravity needs it, tell it in a message to do it another way, or do it yourself. If the real agy sent it, the field named is what Border-line has to learn: report it.
 
 **`Antigravity is not started, because it can't be locked into its copy: …`**\
