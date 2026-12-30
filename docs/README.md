@@ -28,6 +28,7 @@ The command is `borderline`.
 - Linux, and a terminal with 24-bit color. Omarchy's Alacritty is what it is made for.
 - `git` 2.40 or newer, for the copies.
 - The official tools you want to use: Claude Code (`claude`), Codex (`codex`), Antigravity CLI (`agy`, 1.6 or newer), OpenCode (`opencode`), Pi (`pi`), Hermes (`hermes`). A missing one only shows how to install it.
+- For Antigravity's built-in view, which is one of the three tiles at the start: Bubblewrap at `/usr/bin/bwrap` (on Arch: `sudo pacman -S bubblewrap`) and Linux 6.12 or newer. Without them that tile does not start, and `borderline status` says so.
 - Go 1.27, to build it.
 
 ## Install
@@ -41,11 +42,24 @@ go build -o ~/.local/bin/borderline ./cmd/borderline
 borderline setup
 ```
 
+On a plain Arch, `~/.local/bin` is not in your `PATH`, so the last line says `command not found`. Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.bashrc`, open a new terminal, and run `borderline setup` again. Omarchy has it there already.
+
 On Arch and Omarchy you can build a package instead, which also brings a manual page and completions for bash, zsh and fish: run `makepkg -si` in `packaging/arch/borderline-git`, then `borderline setup`. It takes what is on GitHub now. Delete `~/.local/bin/borderline` if you have built that before, or your shell may go on starting it.
 
 `setup` first shows what is there and what is missing. Then it asks, one question after the other: to sign in to Claude Code and Codex, to add a menu entry and a shortcut to Omarchy, and to make a settings file. It shows each edit of your Omarchy files before it makes it, and keeps a backup. What is there already it skips, so you can run it again at any time. `borderline setup --undo` takes the menu entry and the shortcut out again.
 
+For Antigravity, `setup` asks nothing. Sign in once in a terminal with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy`, because its built-in view can only read a sign-in that is kept in a file.
+
 If something does not work, `borderline status` shows the same check, with what to do about it. It names none of your projects, so you can show it to someone who helps you.
+
+## Update
+
+Quit Border-line first. A window that is open goes on with the old version until you quit it.
+
+- Built by hand: `cd ~/.agentop/borderline && git pull && go build -o ~/.local/bin/borderline ./cmd/borderline`
+- The package: `cd ~/.agentop/borderline && git pull`, then `makepkg -si` in `packaging/arch/borderline-git` again.
+
+Then read what [CHANGELOG.md](../CHANGELOG.md) says first under the newest heading. Saved sessions open in the new version. An older version can't open those that a newer one saved.
 
 ## Use
 
