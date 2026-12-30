@@ -342,6 +342,85 @@ var sequences = map[string]string{
 		me run x
 		b run x
 		b back`,
+	"back, when the person has done all of it too": `
+		me line x 5 m1
+		me cut x 1
+		a cut x 1
+		a back`,
+	"back, when the person has done all of it too, after an earlier keep": `
+		a line x 9 a1
+		a keep
+		me line x 5 m2
+		me cut x 1
+		a cut x 1
+		a back
+		a undo`,
+	"back, when another one's keep and the person have done all of it": `
+		a line x 1 a2
+		me line x 5 m6
+		me cut x 1
+		a give c
+		c keep / me del n
+		a back
+		c undo`,
+	"back, with a file that the person has made run too, and nothing else": `
+		me ins x 5 m4
+		a run x
+		me run x
+		a back`,
+	"the project goes back to an older line of both": `
+		a line x 1 a1
+		a commit
+		a give b
+		b line x 1 b2
+		b give a
+		a restore
+		b keep
+		a keep
+		a undo`,
+	"the project goes back to an older version of a new file": `
+		a new n a1
+		a commit
+		a give b
+		b new n b2
+		b give a
+		a restore
+		b keep
+		a keep`,
+	"a line that it began with and took out, brought back by another one": `
+		a line x 5 a1
+		a commit
+		a keep
+		b fresh
+		b cut x 5
+		b keep
+		b give a
+		a restore
+		a keep`,
+	"taken out by the person, kept once more, and undone": `
+		a line x 1 a2
+		a give b
+		a keep
+		me line x 1
+		me line x 9 m3
+		me cut x 4
+		a cut x 4
+		a keep
+		a undo
+		a keep
+		a undo`,
+	"a version that is not text, and that it never had": `
+		a bin o a1
+		a give b
+		b noend o
+		b keep
+		a new o a5`,
+	"a version that is not text, and it goes back to the first one": `
+		a bin o a1
+		a give b
+		b noend o
+		b keep
+		a restore`,
 }
 
 func TestSequences(t *testing.T) {
@@ -686,6 +765,41 @@ func TestChangesOfMind(t *testing.T) {
 			c undo
 			c fresh
 			a undo`, "a +n b1, b +n b1"},
+		"a better version, and the first one goes back to its own": {`
+			a line x 1 a1
+			a commit
+			a give b
+			b line x 1 b2
+			b give a
+			b keep
+			a restore
+			a keep`, ""},
+		"the same, and an undo": {`
+			a line x 1 a1
+			a commit
+			a give b
+			b line x 1 b2
+			b give a
+			b keep
+			a restore
+			a keep
+			a undo`, "a -x b2, a +x a1"},
+		"a keep that has nothing to write, and an undo of the other one's": {`
+			a line x 1 a2
+			me line x 5 m6
+			me cut x 1
+			a give c
+			c keep
+			a keep
+			c undo`, "a +x a2, c +x a2"},
+		"a line that the person has taken out, kept once more, and an undo": {`
+			a line x 1 a2
+			a give b
+			a keep
+			me line x 1
+			a undo
+			a keep
+			a undo`, "a -x 1, a +x a2, b -x 1, b +x a2"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -857,15 +971,36 @@ type player struct {
 	// taken has the words that a hand-over took out of each copy. If its agent writes one
 	// again, and takes it out before anything notes what the copy has, that shows nowhere.
 	taken []map[string]bool
+	// notes has the files of each copy at the moments when Border-line notes them.
+	notes [][]map[string]string
 	// replaced has the words in commits of each copy, with their file, for which a
 	// later version was kept.
 	replaced []map[string]bool
 	// before is what the project had before a move, or since the person did something
 	// in the middle of it.
 	before map[string]string
+	seen
+	// kept has what the person had seen before each keep of a copy that can be undone.
+	kept [][]seen
+	// undone is the last of those when the move was an undo.
+	undone *seen
+}
+
+// seen is what the person knows of, by copy. So that copy need not offer it.
+type seen struct {
 	// out has the words that left the project because the person did that, or was
 	// shown it.
-	out map[string]bool
+	out []map[string]bool
+	// over has the words that came into the project after the person had seen the copy's
+	// own version there, see overruled. The number is that of its notes by then.
+	over []map[string]int
+}
+
+func (s seen) clone() (c seen) {
+	for i := range s.out {
+		c.out, c.over = append(c.out, maps.Clone(s.out[i])), append(c.over, maps.Clone(s.over[i]))
+	}
+	return c
 }
 
 // play makes the moves, and returns what is wrong after which one.
@@ -896,7 +1031,7 @@ func players(t *testing.T, copies int) *player {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &player{root: filepath.Join(dir, "p"), data: filepath.Join(dir, "data"), out: map[string]bool{}, gifts: map[string]Work{}}
+	p := &player{root: filepath.Join(dir, "p"), data: filepath.Join(dir, "data"), gifts: map[string]Work{}}
 	put(t, p.root, "x", "1\n}\n3\n4\n5\n}\n7\n8\n9\n")
 	put(t, p.root, "d/e", "e\n")
 	put(t, p.root, "o", "o\n")
@@ -916,6 +1051,8 @@ func players(t *testing.T, copies int) *player {
 		p.names, p.trees = append(p.names, name), append(p.trees, tr)
 		p.began, p.had, p.replaced = append(p.began, nil), append(p.had, nil), append(p.replaced, nil)
 		p.now, p.taken = append(p.now, nil), append(p.taken, nil)
+		p.notes, p.kept = append(p.notes, nil), append(p.kept, nil)
+		p.out, p.over = append(p.out, map[string]bool{}), append(p.over, nil)
 		p.begin(len(p.trees) - 1)
 	}
 	return p
@@ -925,6 +1062,8 @@ func players(t *testing.T, copies int) *player {
 func (p *player) begin(i int) {
 	p.began[i], p.had[i], p.replaced[i] = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	p.now[i], p.taken[i] = map[string]bool{}, map[string]bool{}
+	p.notes[i], p.kept[i], p.over[i] = nil, nil, map[string]int{}
+	p.noted(i)
 	for w, of := range wordsIn(textsOf(p.trees[i].Path)) {
 		for _, f := range of {
 			p.began[i][w+" "+f] = true
@@ -948,7 +1087,9 @@ func (p *player) move(m string) (wrong string, look bool) {
 
 // noted says that there is a note now of what a copy has.
 func (p *player) noted(i int) {
-	for w := range wordsIn(textsOf(p.trees[i].Path)) {
+	texts := textsOf(p.trees[i].Path)
+	p.notes[i] = append(p.notes[i], texts)
+	for w := range wordsIn(texts) {
 		delete(p.taken[i], w)
 	}
 }
@@ -956,8 +1097,7 @@ func (p *player) noted(i int) {
 func (p *player) make(m string) (wrong string, look bool) {
 	m, between, _ := strings.Cut(m, " / ")
 	f := append(strings.Fields(m), "", "", "")
-	p.before = textsOf(p.root)
-	undone := false
+	p.before, p.undone = textsOf(p.root), nil
 	if f[0] == "me" {
 		change(p.root, f[1:])
 	} else {
@@ -1005,7 +1145,7 @@ func (p *player) make(m string) (wrong string, look bool) {
 		case "keep":
 			wrong, look = p.keep(i, between), true
 		case "undo":
-			wrong, undone = p.undo(i, between)
+			wrong, _ = p.undo(i, between)
 			look = true
 		case "back":
 			wrong, look = p.back(i), true
@@ -1020,30 +1160,91 @@ func (p *player) make(m string) (wrong string, look bool) {
 			return wrong, false
 		}
 	}
-	texts := textsOf(p.root)
-	after := wordsIn(texts)
-	for w := range wordsIn(p.before) {
-		if len(after[w]) > 0 {
-			continue
-		}
-		if undone {
-			delete(p.out, w) // it counts as new again
-		} else {
-			p.out[w] = true
-		}
-	}
-	for w := range after {
-		delete(p.out, w)
-	}
-	p.before = texts
+	p.see(slices.Index(p.names, f[0]), textsOf(p.root))
 	return "", look
 }
 
+// see notes what a move changed in the project, which has these files now. The person
+// did that, or was shown it. who is the copy whose keep or undo it was.
+//
+// After an undo, everybody offers again what they did before the keep. The work of that
+// copy counts as new again in any case.
+func (p *player) see(who int, texts map[string]string) {
+	before, after := wordsIn(p.before), wordsIn(texts)
+	for i := range p.trees {
+		for w := range before {
+			if len(after[w]) == 0 {
+				p.out[i][w] = p.undone == nil || i != who && p.undone.out[i][w]
+			}
+		}
+		for w, of := range after {
+			if len(before[w]) == 0 && p.undone != nil {
+				p.over[i][w] = p.undone.over[i][w]
+			} else if len(before[w]) == 0 {
+				delete(p.over[i], w)
+				if slices.ContainsFunc(of, func(f string) bool { return p.overruled(i, w, f, texts[f]) }) {
+					p.over[i][w] = len(p.notes[i])
+				}
+			}
+			delete(p.out[i], w)
+		}
+	}
+	p.before, p.undone = texts, nil
+}
+
+// overruled reports whether a word comes into a file of the project after the person
+// has seen there what a copy has instead. Then that one does not offer its version once
+// more:
+//
+//   - The word comes in the place of a line that the copy still has, and got later than
+//     the word. So the project goes back to an older version of the copy.
+//   - The copy began with the word and took it out, and the person has seen it leave the
+//     project.
+//
+// As everywhere, only what is noted of a copy counts.
+func (p *player) overruled(i int, word, file, text string) bool {
+	has := func(files map[string]string) bool { return slices.Contains(wordsIn(files)[word], file) }
+	// again reports whether the copy got the word once more after it was without.
+	again := func(notes []map[string]string) bool { return did(notes, has) }
+	if p.out[i][word] && has(p.notes[i][0]) && !again(p.notes[i]) {
+		return true
+	}
+	for _, at := range places(p.before[file], text) {
+		if !slices.ContainsFunc(at.came, func(l string) bool { return slices.Contains(aWord.FindAllString(l, -1), word) }) {
+			continue
+		}
+		for _, l := range at.gone {
+			lacks := func(files map[string]string) bool { return !slices.Contains(strings.Split(files[file], "\n"), l) }
+			got := slices.IndexFunc(p.notes[i], func(files map[string]string) bool { return !lacks(files) })
+			if says(l) && got >= 0 && !slices.ContainsFunc(p.notes[i][got:], lacks) && !again(p.notes[i][got:]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// settled reports whether a copy need not offer to take a word out of the project.
+func (p *player) settled(i int, word string, of []string) bool {
+	if at := p.over[i][word]; at > 0 && !slices.ContainsFunc(p.notes[i][at:], func(files map[string]string) bool { return len(wordsIn(files)[word]) > 0 }) {
+		return true
+	}
+	// A file that is not text only counts as a whole. This one is of somebody else.
+	return slices.ContainsFunc(of, func(f string) bool {
+		now := contents(p.before[f])
+		return strings.Contains(now, "\x00") && !slices.ContainsFunc(p.notes[i], func(files map[string]string) bool { return contents(files[f]) == now })
+	})
+}
+
 func (p *player) receive(i int, w Work) (wrong string) {
-	before := wordsIn(textsOf(p.trees[i].Path))
+	had := textsOf(p.trees[i].Path)
+	before := wordsIn(had)
 	err := p.trees[i].Give(w, all)
 	if _, ok := errors.AsType[*Conflict](err); err != nil && !ok {
 		return "error: give: " + err.Error()
+	}
+	if err == nil {
+		p.notes[i] = append(p.notes[i], had)
 	}
 	after := wordsIn(textsOf(p.trees[i].Path))
 	for w := range before {
@@ -1072,8 +1273,9 @@ func (p *player) keep(i int, between string) (wrong string) {
 		if wrong, _ := p.move(between); wrong != "" {
 			return wrong
 		}
-	} else if len(missing) == 0 {
-		return "" // the window has no such choice then
+	}
+	if len(missing) == 0 {
+		return "" // the window had no such choice
 	}
 	before := textsOf(p.root)
 	k, err := tr.Keep(c, all)
@@ -1082,6 +1284,13 @@ func (p *player) keep(i int, between string) (wrong string) {
 	}
 	if k.After != nil {
 		return "error: after a keep: " + k.After.Error()
+	}
+	nothing := maps.Equal(before, textsOf(p.root))
+	if nothing != (k.Files == 0) {
+		return fmt.Sprintf("miscounted: the keep says that it wrote %d files", k.Files)
+	}
+	if !nothing {
+		p.kept[i] = append(p.kept[i], p.clone())
 	}
 	for _, f := range c.paths() {
 		now, err := try(p.root, "show", c.To+":"+f)
@@ -1108,7 +1317,9 @@ func (p *player) undo(i int, between string) (wrong string, undone bool) {
 	if err != nil {
 		return "error: last: " + err.Error(), false
 	}
-	if l.Empty() {
+	if n := len(p.kept[i]); l.Empty() != (n == 0) {
+		return fmt.Sprintf("undo: there are %d keeps of %s to take back, and it offers %q", n, p.names[i], l.Files), false
+	} else if n == 0 {
 		return "", false
 	}
 	if between != "" {
@@ -1124,11 +1335,14 @@ func (p *player) undo(i int, between string) (wrong string, undone bool) {
 	for n, s := range l.Steps {
 		p.trees[slices.Index(p.trees, s.Was)] = u.Trees[n]
 	}
+	last := len(p.kept[i]) - 1
+	p.undone, p.kept[i] = &p.kept[i][last], p.kept[i][:last]
 	return "", true
 }
 
 // back keeps an agent's work and takes that back. Then each copy offers again what it
-// did before.
+// did before. When the project had all of it already, the keep writes nothing. Then
+// there is nothing to take back, and an undo would be about the keep before that one.
 func (p *player) back(i int) (wrong string) {
 	offered := func() (all []string) {
 		for _, tr := range p.trees {
@@ -1137,9 +1351,12 @@ func (p *player) back(i int) (wrong string) {
 		}
 		return all
 	}
-	before, was := offered(), p.trees[i]
+	before, was, had := offered(), p.trees[i], textsOf(p.root)
 	if wrong := p.keep(i, ""); wrong != "" || p.trees[i] == was {
 		return wrong
+	}
+	if maps.Equal(had, textsOf(p.root)) {
+		return ""
 	}
 	if wrong, undone := p.undo(i, ""); wrong != "" || !undone {
 		return cmp.Or(wrong, "no undo: right after a keep")
@@ -1239,7 +1456,7 @@ func (p *player) check() (wrong string) {
 		goes, comes := wordsOf(minus), wordsOf(plus)
 		here := wordsIn(textsOf(tr.Path))
 		for w, of := range here {
-			if len(in[w]) > 0 || p.out[w] {
+			if len(in[w]) > 0 || p.out[i][w] {
 				continue
 			}
 			for _, f := range of {
@@ -1260,7 +1477,7 @@ func (p *player) check() (wrong string) {
 			}
 		}
 		for w := range p.now[i] {
-			if len(here[w]) == 0 && len(in[w]) > 0 && !goes[w] && !slices.ContainsFunc(in[w], func(f string) bool { return onlyNamed(c.Patch, f) }) {
+			if len(here[w]) == 0 && len(in[w]) > 0 && !goes[w] && !p.settled(i, w, in[w]) && !slices.ContainsFunc(in[w], func(f string) bool { return onlyNamed(c.Patch, f) }) {
 				return fmt.Sprintf("taken out: %s is not in %s any more, but in the project, and Changes has only %q", w, p.names[i], c.Files)
 			}
 		}
@@ -1275,7 +1492,7 @@ func (p *player) commits(i int, l Loss) (wrong string) {
 	}
 	in := wordsIn(textsOf(p.root))
 	for w := range p.committed(p.trees[i]) {
-		if word, _, _ := strings.Cut(w, " "); len(in[word]) == 0 && !p.out[word] && !p.began[i][w] && !p.replaced[i][w] {
+		if word, _, _ := strings.Cut(w, " "); len(in[word]) == 0 && !p.out[i][word] && !p.began[i][w] && !p.replaced[i][w] {
 			return fmt.Sprintf("lost: %s is only in a commit of %s, and Loss says nothing", w, p.names[i])
 		}
 	}
@@ -1363,6 +1580,44 @@ func textsOf(dir string) map[string]string {
 }
 
 const canRun = "can be run"
+
+// contents is a file of textsOf without that line.
+func contents(text string) string { return strings.TrimSuffix(text, "\n"+canRun) }
+
+// spot is a place where two texts differ, with the lines of both.
+type spot struct{ gone, came []string }
+
+// places finds them, by the longest list of lines that both have.
+func places(old, now string) (all []spot) {
+	a, b := strings.Split(contents(old), "\n"), strings.Split(contents(now), "\n")
+	same := make([][]int, len(a)+1) // how many from there on
+	for i := range same {
+		same[i] = make([]int, len(b)+1)
+	}
+	for i := len(a) - 1; i >= 0; i-- {
+		for k := len(b) - 1; k >= 0; k-- {
+			if same[i][k] = max(same[i+1][k], same[i][k+1]); a[i] == b[k] {
+				same[i][k] = same[i+1][k+1] + 1
+			}
+		}
+	}
+	var at spot
+	i, k := 0, 0
+	for i < len(a) || k < len(b) {
+		switch {
+		case i < len(a) && k < len(b) && a[i] == b[k]:
+			all, at = append(all, at), spot{}
+			i, k = i+1, k+1
+		case k == len(b) || i < len(a) && same[i+1][k] >= same[i][k+1]:
+			at.gone = append(at.gone, a[i])
+			i++
+		default:
+			at.came = append(at.came, b[k])
+			k++
+		}
+	}
+	return append(all, at)
+}
 
 func change(dir string, f []string) {
 	p := filepath.Join(dir, f[1])
