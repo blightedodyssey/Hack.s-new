@@ -87,6 +87,64 @@ func (t *Tool) prepare(how *syscall.SysProcAttr) {
 	t.cmd.SysProcAttr = how
 }
 
+// handles are of the helpers that were told to end, by their numbers. A program
+// that ends loses its environment first, and the mark with it, so a look doesn't
+// find it any more. But for a moment its files and locks are still open, and what
+// one of its threads was writing still arrives. Its handle says when all of that
+// is over.
+type handles map[int]int
+
+// note adds a helper. Without a handle, which a very old Linux doesn't have,
+// only the looks count.
+func (h handles) note(p *os.Process) {
+	if h == nil {
+		return
+	}
+	if fd, ok := h[p.Pid]; ok {
+		if !readable(fd, 0) {
+			return
+		}
+		// That one has ended, and its number went to this one.
+		_ = unix.Close(fd)
+		delete(h, p.Pid)
+	}
+	_ = p.WithHandle(func(handle uintptr) {
+		if fd, err := unix.FcntlInt(handle, unix.F_DUPFD_CLOEXEC, 0); err == nil {
+			h[p.Pid] = fd
+		}
+	})
+}
+
+// ended waits until all of them have ended, and reports whether they had by
+// then.
+func (h handles) ended(by time.Time) bool {
+	for _, fd := range h {
+		if !readable(fd, time.Until(by)) {
+			return false
+		}
+	}
+	return true
+}
+
+func (h handles) forget() {
+	for _, fd := range h {
+		_ = unix.Close(fd)
+	}
+}
+
+// readable waits for a handle to become readable, for no longer than limit.
+// Linux makes it so when the program has ended with all of its threads, also
+// when nobody has taken note of that yet.
+func readable(handle int, limit time.Duration) bool {
+	for end := time.Now().Add(limit); ; {
+		left := max(0, time.Until(end)+time.Millisecond-1).Milliseconds()
+		n, err := unix.Poll([]unix.PollFd{{Fd: int32(handle), Events: unix.POLLIN}}, int(left))
+		if err != unix.EINTR {
+			return n > 0
+		}
+	}
+}
+
 func (t *Tool) helpers() iter.Seq[*os.Process] {
 	return func(yield func(*os.Process) bool) {
 		dirs, _ := filepath.Glob("/proc/[0-9]*")
