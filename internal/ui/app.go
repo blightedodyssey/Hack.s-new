@@ -65,6 +65,7 @@ type App struct {
 	crew    *crew.Crew         // what waits for each tile, and whose turn runs
 	seats   int                // that the crew has had
 	told    map[int]crew.State // what each task was at when it was last looked at, see lines
+	cutOff  []crew.Who         // what was cut off when the session was closed, and not decided yet
 	aside   []*pane            // tiles that the person has put aside, which run nothing
 	closed  map[string]int     // see session.Session
 	left    map[string][]int   // the same
@@ -573,6 +574,11 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.watched(int(m))
 	case awayMsg:
 		a.setFocus(false, a.focus)
+	case tookMsg:
+		if m.turn != 0 && m.p.turn == m.turn {
+			a.crew.Took(m.turn)
+			a.save()
+		}
 	case restartMsg:
 		switch {
 		case m.gen != m.p.gen:

@@ -726,6 +726,19 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 - *Means:* Agents have given each other many turns since you last did something.
 - *Do:* `y` to let them go on, `n` to have them finish what they are at.
 
+**`This was cut off when the window closed. Let it go on?`**\
+**`What you asked the agent that leads for.`**\
+**`Thread …, …: …`**
+
+- *Means:* The window was closed for good, or the computer restarted, while this was at work. Nothing goes on by itself. There is one box for each.
+- *Do:* `y` has it go on where it was. `n` leaves a thread stopped, and the agent that leads is told.
+
+**`The window closed while this was on its way to …. Send it again?`**\
+**`It may have arrived the first time.`**
+
+- *Means:* Nobody knows if the agent got your message.
+- *Do:* `y` sends it again. `n` drops it; it stays in the tile's log.
+
 **`You said yes, also to further threads: …`**
 
 - *Means:* You answered `s`. The agent that leads starts more threads without a question.

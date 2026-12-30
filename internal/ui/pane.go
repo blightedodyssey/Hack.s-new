@@ -980,8 +980,10 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 	// That the message is on its way has to be on disk before the tool has it,
 	// or it could go out twice after the window was killed.
 	saved := func() {}
+	var took tea.Msg
 	if a.leads() {
 		saved = func() { _ = a.saver.wait() }
+		took = tookMsg{p, m.turn}
 	}
 	unseen, look, dir := a.unseen(p, m, now), a.newFiles(p.dir), p.dir
 	if g == nil {
@@ -995,6 +997,9 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 			saved()
 			if err := s.Send(m.text, m.others); err != nil {
 				return notGivenMsg{p, now, m, false, err}
+			}
+			if took != nil {
+				return took
 			}
 			return nil
 		})
@@ -1112,6 +1117,14 @@ func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 		return tea.Batch(a.count(p), a.askTools(giftMsg{to: p, wait: m.m.gift, gift: *m.m.gift, tools: ask.setUp}))
 	}
 	return a.count(p)
+}
+
+// tookMsg says that a tool has accepted a prompt. The crew is told in the
+// window of an agent that leads, where it is saved: after a restart it has the
+// tool go on, and does not send the same once more.
+type tookMsg struct {
+	p    *pane
+	turn int
 }
 
 // inCopy says that files went into an agent's copy, but the message with them

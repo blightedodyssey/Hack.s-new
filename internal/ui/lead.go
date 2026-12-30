@@ -367,9 +367,11 @@ func (a *App) cards(due []crew.Act) {
 	open := a.crew.Questions()
 	for _, p := range a.everyone() {
 		p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool {
-			return k.crew > 0 && !slices.ContainsFunc(open, func(q crew.Ask) bool { return q.N == k.crew }) || k.crew < 0 && !calm
+			return k.crew > 0 && !slices.ContainsFunc(open, func(q crew.Ask) bool { return q.N == k.crew }) || k.crew < 0 && !calm ||
+				k.cut != "" && !slices.Contains(a.cutOff, k.cut) || k.unsure != 0 && !a.unsure(p.who, k.unsure)
 		})
 	}
+	a.afterRestart()
 	put := func(who crew.Who, n int, q provider.Approval) {
 		p := a.tileOf(who)
 		if p == nil || slices.ContainsFunc(p.asks, func(k *ask) bool { return k.crew == n }) {
@@ -384,6 +386,51 @@ func (a *App) cards(due []crew.Act) {
 	if calm {
 		put(crew.Lead, -1, provider.Approval{Question: "The agents have kept each other busy for a long time. Let them go on?", Subject: "What they write to each other waits after a no, until you write to them."})
 	}
+}
+
+// afterRestart asks about what was cut off when the session was closed, one
+// question for each, in the lead's tile. Nothing of it goes on by itself.
+func (a *App) afterRestart() {
+	lead := a.tileOf(crew.Lead)
+	if lead == nil {
+		return
+	}
+	open := a.crew.Open()
+	a.cutOff = slices.DeleteFunc(a.cutOff, func(who crew.Who) bool { return !slices.Contains(open, who) })
+	add := func(k *ask) {
+		if !slices.ContainsFunc(lead.asks, func(x *ask) bool { return x.cut == k.cut && x.unsure == k.unsure && x.crew == 0 && x.id == k.id }) {
+			a.asked(lead, k)
+			k.stopped = false
+		}
+	}
+	for _, who := range a.cutOff {
+		q := provider.Approval{Question: "This was cut off when the window closed. Let it go on?", Subject: "What you asked the agent that leads for."}
+		if t, ok := a.crew.Task(a.number(who)); ok {
+			q.Subject = "Thread " + string(who) + ", " + t.Title + ":\n" + t.Text
+		}
+		add(&ask{id: "cut " + string(who), cut: who, approval: &q})
+	}
+	for _, p := range a.everyone() {
+		if !a.led(p) {
+			continue
+		}
+		for _, m := range a.crew.Mail(p.who) {
+			if m.Way != crew.Unclear {
+				continue
+			}
+			q := provider.Approval{Question: "The window closed while this was on its way to " + p.Name + ". Send it again?", Subject: m.Text,
+				Warning: "It may have arrived the first time."}
+			add(&ask{id: "unsure " + strconv.Itoa(m.N), unsure: m.N, approval: &q})
+		}
+	}
+}
+
+// unsure reports whether the person still has to say what becomes of message n.
+// The question about it is in the lead's tile, whoever it is for.
+func (a *App) unsure(at crew.Who, n int) bool {
+	return at == crew.Lead && slices.ContainsFunc(a.everyone(), func(p *pane) bool {
+		return a.led(p) && slices.ContainsFunc(a.crew.Mail(p.who), func(m crew.Mail) bool { return m.N == n && m.Way == crew.Unclear })
+	})
 }
 
 // cardFor says what a question of the crew is about.
@@ -413,6 +460,16 @@ func (a *App) decideCrew(p *pane, k *ask, d provider.Decision) {
 	said := map[provider.Decision]string{provider.Allow: "You said yes: ", provider.Deny: "You said no: ", provider.AllowSession: "You said yes, also to further threads: "}[d]
 	p.say(said + canvas.Truncate(textsafe.RevealLine(k.approval.Question), 200))
 	switch {
+	case k.unsure != 0:
+		a.crew.Decide(k.unsure, d != provider.Deny)
+	case k.cut != "":
+		a.cutOff = slices.DeleteFunc(a.cutOff, func(who crew.Who) bool { return who == k.cut })
+		switch {
+		case d != provider.Deny:
+			a.crew.GoOn(k.cut)
+		case a.number(k.cut) > 0:
+			a.crew.Stop(k.cut, false) // and the lead hears of it
+		}
 	case k.crew < 0:
 		a.crew.Calm(d != provider.Deny)
 	case d == provider.Deny:
@@ -488,6 +545,7 @@ func (a *App) recall() {
 	for _, t := range c.Tasks() {
 		a.told[t.N] = c.State(t.N) // that was said before
 	}
+	a.cutOff = c.Open()
 }
 
 // place gives a saved tile the place that it had in the crew.

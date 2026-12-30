@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/blightedodyssey/hack.s/internal/crew"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
@@ -243,5 +245,71 @@ func TestALeadsWindowIsSaved(t *testing.T) {
 	a.deal()
 	if a.tileOf("t1") != nil {
 		t.Error("it began without a yes in this window")
+	}
+}
+
+// again opens the saved session of this window in a new one, as after a restart.
+func (l *led) again() *led {
+	l.Helper()
+	l.sess.Lead = l.opt.Lead
+	l.save()
+	if err := l.saver.wait(); err != nil {
+		l.Fatal(err)
+	}
+	s, err := session.Load(l.sess.ID)
+	if err != nil {
+		l.Fatal(err)
+	}
+	o := l.opt
+	o.Session = s
+	a, err := New(o)
+	if err != nil {
+		l.Fatal(err)
+	}
+	a.cfg = l.cfg
+	l.Cleanup(func() { _ = a.saver.wait() })
+	b := &bench{T: l.T, App: a, time: l.time}
+	a.clock = func() time.Time { return b.time }
+	a.after = func(time.Duration, func() tea.Msg) tea.Cmd { return nil }
+	next := &led{bench: b}
+	for _, p := range a.panes {
+		p.sess, p.state, p.dir = &puppet{id: p.Key + "-id"}, ready, a.dir
+		p.gen++
+	}
+	b.do(tea.WindowSizeMsg{Width: l.w, Height: l.h})
+	return next
+}
+
+// What was at work when the window closed waits for the person, who is asked.
+func TestAfterARestartThePersonChooses(t *testing.T) {
+	for word, want := range map[string]crew.State{"y": crew.Working, "n": crew.Halted} {
+		l := leader(t)
+		l.says("write the docs")
+		l.asks("docs")
+		l.answers("y")
+		l.event(1, provider.Ready{})
+
+		n := l.again()
+		if s := n.crew.State(1); s != crew.CutOff {
+			t.Fatal(s)
+		}
+		n.shows("This was cut off when the window closed. Let it go on?", "Thread t1, docs:")
+		for _, p := range n.panes {
+			if s := p.sess.(*puppet).told(); strings.Contains(s, "send") {
+				t.Fatalf("%s went on by itself: %s", p.Name, s)
+			}
+		}
+		n.answers(word)
+		if s := n.crew.State(1); s != want {
+			t.Errorf("%s: %s", word, s)
+		}
+		if word == "y" {
+			if got := n.tileOf("t1").sess.(*puppet).told(); !strings.Contains(got, "Go on where you were stopped.") {
+				t.Error(got)
+			}
+		}
+		if len(n.tileOf(crew.Lead).asks) != 0 {
+			t.Error("it asks on")
+		}
 	}
 }

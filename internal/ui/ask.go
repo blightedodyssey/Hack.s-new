@@ -10,6 +10,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
+	"github.com/blightedodyssey/hack.s/internal/crew"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
@@ -29,7 +30,9 @@ type ask struct {
 	shown   bool // some of the question itself is on the screen
 	more    int  // rows still below
 
-	crew    int // the question of the crew, -1 whether agents may go on, or 0 for a tool's
+	crew    int      // the question of the crew, -1 whether agents may go on, or 0 for a tool's
+	cut     crew.Who // whether this one, which was cut off, goes on
+	unsure  int      // the message of which nobody knows if it arrived
 	item    int
 	answers map[string][]string
 
@@ -194,7 +197,7 @@ func (a *App) strayAnswer(text string) bool {
 }
 
 func (a *App) decide(p *pane, k *ask, d provider.Decision) tea.Cmd {
-	if k.crew != 0 {
+	if k.crew != 0 || k.cut != "" || k.unsure != 0 {
 		a.decideCrew(p, k, d)
 		return nil
 	}

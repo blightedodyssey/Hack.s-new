@@ -30,7 +30,7 @@ The service starts by itself when you open the window, and ends when its last wi
 | `borderline service status` | Lists the windows that run, with how many agents work and how many wait for you |
 | `borderline service stop` | Ends them all. It asks first when something is at work |
 
-After a restart of the computer or of the service, `borderline orchestrator` opens the last session of the folder again, as `borderline resume` does. What was running then has stopped, and goes on only when you say so.
+After a restart of the computer or of the service, `borderline orchestrator` opens the last session of the folder again, as `borderline resume` does. What was running then has stopped. A box for each asks if it is to go on, and nothing does without your yes.
 
 ## Only you can use it
 
