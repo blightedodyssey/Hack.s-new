@@ -1,0 +1,55 @@
+package main
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestResolveIgnoresProcessEnvironment(t *testing.T) {
+	t.Setenv("APP_PORT", "9090")
+	t.Setenv("DATA_DIR", "/var/from-host")
+	t.Setenv("REQUEST_TIMEOUT", "30s")
+
+	schema := []Rule{
+		{Key: "APP_PORT", Kind: KindPort, Default: "8080"},
+		{Key: "DATA_DIR", Kind: KindString, Required: true},
+		{Key: "REQUEST_TIMEOUT", Kind: KindDuration, Default: "5s"},
+	}
+
+	resolved, issues := Resolve(map[string]string{}, schema)
+	if len(issues) != 1 || issues[0].Key != "DATA_DIR" {
+		t.Fatalf("issues = %+v, want missing DATA_DIR only", issues)
+	}
+	if resolved["APP_PORT"] != "8080" {
+		t.Fatalf("APP_PORT = %q, want schema default 8080 (must not read host env)", resolved["APP_PORT"])
+	}
+	if resolved["REQUEST_TIMEOUT"] != "5s" {
+		t.Fatalf("REQUEST_TIMEOUT = %q, want schema default 5s (must not read host env)", resolved["REQUEST_TIMEOUT"])
+	}
+	if val, ok := resolved["DATA_DIR"]; ok && val != "" {
+		t.Fatalf("DATA_DIR = %q, want absent when missing from input map", val)
+	}
+}
+
+func TestDurationAndFormatIssues(t *testing.T) {
+	schema := []Rule{
+		{Key: "Z_TIMEOUT", Kind: KindDuration, Required: true},
+		{Key: "A_TIMEOUT", Kind: KindDuration, Required: true},
+	}
+	issues := Validate(map[string]string{
+		"Z_TIMEOUT": "0s",
+		"A_TIMEOUT": "-5s",
+	}, schema)
+	if len(issues) != 2 {
+		t.Fatalf("got %d issues (%+v), want 2", len(issues), issues)
+	}
+	orig := slices.Clone(issues)
+	got := FormatIssues(issues)
+	if !slices.Equal(issues, orig) {
+		t.Fatal("FormatIssues mutated caller slice")
+	}
+	want := "A_TIMEOUT: expected positive duration, got \"-5s\"\nZ_TIMEOUT: expected positive duration, got \"0s\""
+	if got != want {
+		t.Fatalf("FormatIssues =\n%s\nwant:\n%s", got, want)
+	}
+}

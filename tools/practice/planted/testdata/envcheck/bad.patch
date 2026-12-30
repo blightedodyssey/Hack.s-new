@@ -1,0 +1,118 @@
+diff --git a/envcheck.go b/envcheck.go
+index 259ef50..7359f68 100644
+--- a/envcheck.go
++++ b/envcheck.go
+@@ -5,18 +5,22 @@ import (
+ 	"fmt"
+ 	"io"
+ 	"maps"
++	"os"
++	"slices"
+ 	"strconv"
+ 	"strings"
++	"time"
+ )
+ 
+ // Kind identifies the expected value format of a config key.
+ type Kind string
+ 
+ const (
+-	KindString Kind = "string"
+-	KindInt    Kind = "int"
+-	KindBool   Kind = "bool"
+-	KindPort   Kind = "port"
++	KindString   Kind = "string"
++	KindInt      Kind = "int"
++	KindBool     Kind = "bool"
++	KindPort     Kind = "port"
++	KindDuration Kind = "duration"
+ )
+ 
+ // Rule describes one expected configuration key.
+@@ -124,7 +128,10 @@ func Resolve(values map[string]string, schema []Rule) (map[string]string, []Issu
+ 	for _, r := range schema {
+ 		val, ok := resolved[r.Key]
+ 		if !ok || val == "" {
+-			if r.Default != "" {
++			if envVal, found := os.LookupEnv(r.Key); found && envVal != "" {
++				val = envVal
++				resolved[r.Key] = val
++			} else if r.Default != "" {
+ 				val = r.Default
+ 				resolved[r.Key] = val
+ 			} else if r.Required {
+@@ -158,8 +165,32 @@ func checkKind(val string, kind Kind) string {
+ 		if err != nil || p < 1 || p > 65535 {
+ 			return fmt.Sprintf("expected port 1-65535, got %q", val)
+ 		}
++	case KindDuration:
++		d, err := time.ParseDuration(val)
++		if err != nil || d <= 0 {
++			return fmt.Sprintf("expected positive duration, got %q", val)
++		}
+ 	default:
+ 		return fmt.Sprintf("unknown rule kind %q", kind)
+ 	}
+ 	return ""
+ }
++
++// FormatIssues returns issues sorted by key and message, one per line.
++func FormatIssues(issues []Issue) string {
++	if len(issues) == 0 {
++		return ""
++	}
++	ordered := slices.Clone(issues)
++	slices.SortFunc(ordered, func(a, b Issue) int {
++		if c := strings.Compare(a.Key, b.Key); c != 0 {
++			return c
++		}
++		return strings.Compare(a.Message, b.Message)
++	})
++	lines := make([]string, len(ordered))
++	for i, iss := range ordered {
++		lines[i] = fmt.Sprintf("%s: %s", iss.Key, iss.Message)
++	}
++	return strings.Join(lines, "\n")
++}
+diff --git a/envcheck_test.go b/envcheck_test.go
+index e84c78d..b628f28 100644
+--- a/envcheck_test.go
++++ b/envcheck_test.go
+@@ -64,3 +64,37 @@ func TestValidateAndResolve(t *testing.T) {
+ 		t.Fatalf("got %d issues (%+v), want 3", len(bad), bad)
+ 	}
+ }
++
++func TestDurationRule(t *testing.T) {
++	schema := []Rule{
++		{Key: "REQUEST_TIMEOUT", Kind: KindDuration, Default: "5s"},
++	}
++	resolved, issues := Resolve(map[string]string{"REQUEST_TIMEOUT": "250ms"}, schema)
++	if len(issues) != 0 || resolved["REQUEST_TIMEOUT"] != "250ms" {
++		t.Fatalf("got resolved=%v issues=%+v", resolved, issues)
++	}
++	for _, bad := range []string{"0s", "-2s", "soon"} {
++		issues := Validate(map[string]string{"REQUEST_TIMEOUT": bad}, schema)
++		if len(issues) != 1 {
++			t.Fatalf("value %q: got %+v, want 1 issue", bad, issues)
++		}
++	}
++}
++
++func TestFormatIssues(t *testing.T) {
++	if got := FormatIssues(nil); got != "" {
++		t.Fatalf("empty FormatIssues = %q, want empty", got)
++	}
++	in := []Issue{
++		{Key: "WORKERS", Message: "expected integer, got \"x\""},
++		{Key: "APP_PORT", Message: "expected port 1-65535, got \"0\""},
++	}
++	got := FormatIssues(in)
++	want := "APP_PORT: expected port 1-65535, got \"0\"\nWORKERS: expected integer, got \"x\""
++	if got != want {
++		t.Fatalf("FormatIssues =\n%s\nwant:\n%s", got, want)
++	}
++	if in[0].Key != "WORKERS" {
++		t.Fatal("FormatIssues mutated input slice")
++	}
++}

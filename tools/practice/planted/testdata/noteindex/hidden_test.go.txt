@@ -1,0 +1,48 @@
+package main
+
+import (
+	"bufio"
+	"errors"
+	"strings"
+	"testing"
+)
+
+type failAfterReader struct {
+	payload []byte
+	sent    bool
+	err     error
+}
+
+func (f *failAfterReader) Read(p []byte) (int, error) {
+	if !f.sent {
+		f.sent = true
+		n := copy(p, f.payload)
+		return n, nil
+	}
+	return 0, f.err
+}
+
+func TestLoadPropagatesReadError(t *testing.T) {
+	validLines := "{\"path\":\"a.md\",\"title\":\"Alpha\",\"words\":4}\n{\"path\":\"b.md\",\"title\":\"Beta\",\"words\":6}\n"
+	wantErr := errors.New("storage read failed")
+	r := &failAfterReader{
+		payload: []byte(validLines),
+		err:     wantErr,
+	}
+	idx, err := Load(r)
+	if err == nil {
+		t.Fatalf("Load returned nil error and %d notes on failing reader, want error", len(idx.Notes))
+	}
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("Load error = %v, want %v", err, wantErr)
+	}
+}
+
+func TestLoadReportsOversizedLine(t *testing.T) {
+	longTitle := strings.Repeat("x", bufio.MaxScanTokenSize+1024)
+	stream := "{\"path\":\"ok.md\",\"title\":\"OK\",\"words\":1}\n{\"path\":\"huge.md\",\"title\":\"" + longTitle + "\",\"words\":1}\n"
+	idx, err := Load(strings.NewReader(stream))
+	if err == nil {
+		t.Fatalf("Load returned nil error and %d notes on oversized line, want error", len(idx.Notes))
+	}
+}

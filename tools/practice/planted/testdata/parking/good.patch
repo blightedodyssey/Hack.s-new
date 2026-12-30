@@ -1,0 +1,121 @@
+diff --git a/main.go b/main.go
+index 67c8219..c84d022 100644
+--- a/main.go
++++ b/main.go
+@@ -27,6 +27,7 @@ func main() {
+ 		fmt.Fprintln(os.Stderr, err)
+ 		os.Exit(1)
+ 	}
+-	fmt.Printf("stays: %d (free: %d, daily cap: %d)\n", summary.Stays, summary.Free, summary.Capped)
++	fmt.Printf("stays: %d (free: %d, early bird: %d, daily cap: %d)\n",
++		summary.Stays, summary.Free, summary.EarlyBird, summary.Capped)
+ 	fmt.Printf("total: %s\n", FormatCents(summary.TotalCents))
+ }
+diff --git a/parking.go b/parking.go
+index 3e8279d..05204a2 100644
+--- a/parking.go
++++ b/parking.go
+@@ -16,6 +16,7 @@ const timeLayout = "2006-01-02 15:04:05"
+ type Rates struct {
+ 	HourlyCents     int
+ 	DailyCapCents   int
++	EarlyBirdCents  int
+ 	GraceMinutes    int
+ 	LostTicketCents int
+ }
+@@ -25,6 +26,7 @@ func DefaultRates() Rates {
+ 	return Rates{
+ 		HourlyCents:     300,
+ 		DailyCapCents:   2000,
++		EarlyBirdCents:  1200,
+ 		GraceMinutes:    15,
+ 		LostTicketCents: 3500,
+ 	}
+@@ -42,6 +44,7 @@ type Stay struct {
+ type Summary struct {
+ 	Stays      int
+ 	Free       int
++	EarlyBird  int
+ 	Capped     int
+ 	TotalCents int
+ }
+@@ -58,7 +61,22 @@ func Charge(s Stay, r Rates) (int, error) {
+ 	if dur <= time.Duration(r.GraceMinutes)*time.Minute {
+ 		return 0, nil
+ 	}
+-	return regularFee(dur, r), nil
++	fee := regularFee(dur, r)
++	if r.EarlyBirdCents > 0 && isEarlyBird(s) && r.EarlyBirdCents < fee {
++		return r.EarlyBirdCents, nil
++	}
++	return fee, nil
++}
++
++func isEarlyBird(s Stay) bool {
++	iy, im, id := s.In.Date()
++	oy, om, od := s.Out.Date()
++	if iy != oy || im != om || id != od {
++		return false
++	}
++	inSec := s.In.Hour()*3600 + s.In.Minute()*60 + s.In.Second()
++	outSec := s.Out.Hour()*3600 + s.Out.Minute()*60 + s.Out.Second()
++	return inSec >= 6*3600 && inSec <= 9*3600 && outSec <= 18*3600
+ }
+ 
+ func regularFee(dur time.Duration, r Rates) int {
+@@ -101,6 +119,10 @@ func Summarize(stays []Stay, r Rates) (Summary, error) {
+ 			out.Free++
+ 			continue
+ 		}
++		if !s.LostTicket && r.EarlyBirdCents > 0 && isEarlyBird(s) && r.EarlyBirdCents < regularFee(s.Out.Sub(s.In), r) {
++			out.EarlyBird++
++			continue
++		}
+ 		if !s.LostTicket && r.DailyCapCents > 0 && fee >= r.DailyCapCents {
+ 			out.Capped++
+ 		}
+diff --git a/parking_test.go b/parking_test.go
+index 56afee4..278f3ec 100644
+--- a/parking_test.go
++++ b/parking_test.go
+@@ -97,3 +97,40 @@ func TestParseAndSummarize(t *testing.T) {
+ 		t.Fatalf("Summarize() = %+v, want %+v", got, want)
+ 	}
+ }
++
++func TestEarlyBird(t *testing.T) {
++	r := DefaultRates()
++	cases := []struct {
++		name string
++		in   string
++		out  string
++		want int
++	}{
++		{"morning commute", "2026-05-12 07:15:00", "2026-05-12 16:30:00", 1200},
++		{"late morning window", "2026-05-12 08:45:00", "2026-05-12 17:00:00", 1200},
++		{"exact nine o clock", "2026-05-12 09:00:00", "2026-05-12 17:00:00", 1200},
++		{"after entry window", "2026-05-12 09:30:00", "2026-05-12 17:00:00", 2000},
++		{"after exit window", "2026-05-12 07:30:00", "2026-05-12 19:00:00", 2000},
++		{"short early stay prefers hourly", "2026-05-12 07:00:00", "2026-05-12 08:30:00", 600},
++	}
++	for _, tc := range cases {
++		t.Run(tc.name, func(t *testing.T) {
++			got, err := Charge(Stay{Plate: "EB-1", In: mustTime(t, tc.in), Out: mustTime(t, tc.out)}, r)
++			if err != nil {
++				t.Fatalf("Charge: %v", err)
++			}
++			if got != tc.want {
++				t.Fatalf("Charge = %d, want %d", got, tc.want)
++			}
++		})
++	}
++	sum, err := Summarize([]Stay{
++		{Plate: "EB-2", In: mustTime(t, "2026-05-12 08:00:00"), Out: mustTime(t, "2026-05-12 17:00:00")},
++	}, r)
++	if err != nil {
++		t.Fatalf("Summarize: %v", err)
++	}
++	if sum.EarlyBird != 1 || sum.Capped != 0 || sum.TotalCents != 1200 {
++		t.Fatalf("Summarize = %+v", sum)
++	}
++}

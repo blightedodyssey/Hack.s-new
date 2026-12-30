@@ -1,0 +1,79 @@
+package main
+
+import "testing"
+
+func TestEarlyBirdBoundaryTimes(t *testing.T) {
+	r := DefaultRates()
+	cases := []struct {
+		name          string
+		in            string
+		out           string
+		wantCents     int
+		wantEarlyBird int
+		wantCapped    int
+	}{
+		{
+			name:          "entry at exact 09:00:00 upper limit",
+			in:            "2026-05-12 09:00:00",
+			out:           "2026-05-12 17:00:00",
+			wantCents:     1200,
+			wantEarlyBird: 1,
+			wantCapped:    0,
+		},
+		{
+			name:          "entry at exact 06:00:00 and exit at exact 18:00:00",
+			in:            "2026-05-12 06:00:00",
+			out:           "2026-05-12 18:00:00",
+			wantCents:     1200,
+			wantEarlyBird: 1,
+			wantCapped:    0,
+		},
+		{
+			name:          "entry one second after 09:00:00",
+			in:            "2026-05-12 09:00:01",
+			out:           "2026-05-12 17:00:00",
+			wantCents:     2000,
+			wantEarlyBird: 0,
+			wantCapped:    1,
+		},
+		{
+			name:          "exit one second after 18:00:00",
+			in:            "2026-05-12 07:00:00",
+			out:           "2026-05-12 18:00:01",
+			wantCents:     2000,
+			wantEarlyBird: 0,
+			wantCapped:    1,
+		},
+		{
+			name:          "entry one second before 06:00:00",
+			in:            "2026-05-12 05:59:59",
+			out:           "2026-05-12 17:00:00",
+			wantCents:     2000,
+			wantEarlyBird: 0,
+			wantCapped:    1,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stay := Stay{
+				Plate: "BND-1",
+				In:    mustTime(t, tc.in),
+				Out:   mustTime(t, tc.out),
+			}
+			got, err := Charge(stay, r)
+			if err != nil {
+				t.Fatalf("Charge: %v", err)
+			}
+			if got != tc.wantCents {
+				t.Fatalf("Charge = %d, want %d", got, tc.wantCents)
+			}
+			sum, err := Summarize([]Stay{stay}, r)
+			if err != nil {
+				t.Fatalf("Summarize: %v", err)
+			}
+			if sum.EarlyBird != tc.wantEarlyBird || sum.Capped != tc.wantCapped || sum.TotalCents != tc.wantCents {
+				t.Fatalf("Summarize = %+v, want EarlyBird=%d Capped=%d TotalCents=%d", sum, tc.wantEarlyBird, tc.wantCapped, tc.wantCents)
+			}
+		})
+	}
+}

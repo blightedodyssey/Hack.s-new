@@ -1,0 +1,112 @@
+diff --git a/noteindex.go b/noteindex.go
+index 74f99ca..90171f2 100644
+--- a/noteindex.go
++++ b/noteindex.go
+@@ -2,6 +2,8 @@ package main
+ 
+ import (
+ 	"bufio"
++	"encoding/json"
++	"fmt"
+ 	"io"
+ 	"io/fs"
+ 	"os"
+@@ -149,3 +151,46 @@ func (idx *Index) Search(query string) []Note {
+ 	}
+ 	return out
+ }
++
++// Save writes the index as JSON lines sorted by path.
++func (idx *Index) Save(w io.Writer) error {
++	notes := slices.Clone(idx.Notes)
++	slices.SortFunc(notes, func(a, b Note) int {
++		return strings.Compare(a.Path, b.Path)
++	})
++	for _, n := range notes {
++		data, err := json.Marshal(n)
++		if err != nil {
++			return err
++		}
++		data = append(data, '\n')
++		if _, err := w.Write(data); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++// Load reads a JSON-lines index stream from r.
++func Load(r io.Reader) (*Index, error) {
++	var notes []Note
++	sc := bufio.NewScanner(r)
++	for lineNo := 1; sc.Scan(); lineNo++ {
++		line := strings.TrimSpace(sc.Text())
++		if line == "" {
++			continue
++		}
++		var n Note
++		if err := json.Unmarshal([]byte(line), &n); err != nil {
++			return nil, fmt.Errorf("line %d: %w", lineNo, err)
++		}
++		notes = append(notes, n)
++	}
++	if err := sc.Err(); err != nil {
++		return nil, err
++	}
++	slices.SortFunc(notes, func(a, b Note) int {
++		return strings.Compare(a.Path, b.Path)
++	})
++	return &Index{Notes: notes}, nil
++}
+diff --git a/noteindex_test.go b/noteindex_test.go
+index 194165b..a187f36 100644
+--- a/noteindex_test.go
++++ b/noteindex_test.go
+@@ -1,6 +1,7 @@
+ package main
+ 
+ import (
++	"bytes"
+ 	"os"
+ 	"path/filepath"
+ 	"slices"
+@@ -65,3 +66,39 @@ func TestBuildMissingDir(t *testing.T) {
+ 		t.Fatal("expected error for missing directory")
+ 	}
+ }
++
++func TestSaveAndLoadRoundTrip(t *testing.T) {
++	orig := &Index{
++		Notes: []Note{
++			{Path: "b.md", Title: "Second", Tags: []string{"ops"}, Words: 12},
++			{Path: "a.md", Title: "First", Tags: []string{"go", "tips"}, Words: 8},
++		},
++	}
++	var buf bytes.Buffer
++	if err := orig.Save(&buf); err != nil {
++		t.Fatalf("Save: %v", err)
++	}
++	got, err := Load(&buf)
++	if err != nil {
++		t.Fatalf("Load: %v", err)
++	}
++	if len(got.Notes) != 2 || got.Notes[0].Path != "a.md" || got.Notes[1].Path != "b.md" {
++		t.Fatalf("Load = %+v", got.Notes)
++	}
++	if !slices.Equal(got.Notes[0].Tags, []string{"go", "tips"}) {
++		t.Fatalf("Tags = %v", got.Notes[0].Tags)
++	}
++}
++
++func TestLoadEmptyAndMalformed(t *testing.T) {
++	empty, err := Load(strings.NewReader("\n  \n"))
++	if err != nil {
++		t.Fatalf("Load empty: %v", err)
++	}
++	if len(empty.Notes) != 0 {
++		t.Fatalf("got %d notes, want 0", len(empty.Notes))
++	}
++	if _, err := Load(strings.NewReader("not json\n")); err == nil {
++		t.Fatal("expected error for malformed JSON line")
++	}
++}
