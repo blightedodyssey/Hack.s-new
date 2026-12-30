@@ -83,6 +83,11 @@ func Args(o provider.Options, id string) []string {
 	if o.Model != "" {
 		a = append(a, "--model", o.Model)
 	}
+	// Only for this session: Claude Code saves nothing of it, so the person's
+	// own default stays. A model that lacks the level takes the next lower one.
+	if o.Effort != "" {
+		a = append(a, "--effort", o.Effort)
+	}
 	// The mode can change while it runs, and these settings can't.
 	a = append(a, settings(true, o.Servers)...)
 	a = append(a, servers(o.Servers)...)

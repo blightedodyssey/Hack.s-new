@@ -395,3 +395,18 @@ func TestServersThatDidNotStart(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// A helper is told how much to think for this session only. The person's own
+// tiles get no level, so their settings decide.
+func TestEffortOnlyWhenTold(t *testing.T) {
+	if a := Args(provider.Options{}, "id"); slices.Contains(a, "--effort") {
+		t.Fatalf("a level without being told: %q", a)
+	}
+	for _, level := range []string{"low", "medium", "high", provider.Ultracode} {
+		a := Args(provider.Options{Effort: level}, "id")
+		i := slices.Index(a, "--effort")
+		if i < 0 || i+1 >= len(a) || a[i+1] != level {
+			t.Fatalf("%s: %q", level, a)
+		}
+	}
+}

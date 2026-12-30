@@ -152,7 +152,7 @@ func repository(dir string) (top, main string) {
 
 // kept is where git keeps what it knows about a folder with a file named .git, or "".
 func kept(top string) string {
-	b, err := os.ReadFile(filepath.Join(top, ".git"))
+	b, err := readNow(filepath.Join(top, ".git"), maxBytes)
 	if err != nil {
 		return ""
 	}
@@ -204,7 +204,7 @@ func Repository(dir string) []string {
 		// git goes by where its folder really is, and not by the links on the way.
 		back := func(to string) bool { return to != "" && place(from(place(git), to)) == place(top) }
 		common, copied := filepath.Dir(filepath.Dir(git)), filepath.Base(filepath.Dir(git)) == "worktrees"
-		note, _ := os.ReadFile(filepath.Join(git, "gitdir"))
+		note, _ := readNow(filepath.Join(git, "gitdir"), maxBytes)
 		switch {
 		case copied && back(filepath.Dir(strings.TrimSpace(string(note)))) && place(common) == filepath.Dir(filepath.Dir(place(git))) && is(common):
 			if common == filepath.Join(main, ".git") {
@@ -222,10 +222,15 @@ func Repository(dir string) []string {
 	return all
 }
 
-// worktree is the folder that git's settings for a submodule name, or "".
+// worktree is the folder that git's settings for a submodule name, or "". They
+// are in git's folder for it, or in the one that its commondir names.
 func worktree(git string) string {
-	for _, name := range []string{"config.worktree", "config"} {
-		b, _ := os.ReadFile(filepath.Join(git, name))
+	common, err := commonOf(git)
+	if err != nil {
+		return ""
+	}
+	for _, at := range []string{filepath.Join(git, "config.worktree"), filepath.Join(common, "config")} {
+		b, _ := readNow(at, maxBytes)
 		for line := range strings.Lines(string(b)) {
 			if k, v, ok := strings.Cut(line, "="); ok && strings.TrimSpace(k) == "worktree" {
 				return strings.Trim(strings.TrimSpace(v), `"`)

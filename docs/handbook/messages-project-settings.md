@@ -266,6 +266,10 @@ These lines stand below the name of a file. Those that say where a tool sends wh
 
 **`…: git's settings include too many other files`**\
 **`…: git's settings are too big to be looked at`**\
+**`…: git's settings are not a plain file`**\
+**`…: git's hooks are not in a plain folder`**\
+**`… is not a plain file or folder, so git's settings can't be looked at`**\
+**`… is not a plain file, so git's settings can't be looked at`**\
 **`…: git can't read these settings: …`**
 
 - *Means:* Border-line could not look through all of git's own settings in the project, so it can't say what git would run there.
