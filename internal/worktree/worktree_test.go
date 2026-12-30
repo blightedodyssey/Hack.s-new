@@ -1344,3 +1344,27 @@ func TestFullPathLinkIntoTheCopy(t *testing.T) {
 		t.Errorf("after the undo src/a.txt is %q", got)
 	}
 }
+
+// A link that was turned is marked as one that git leaves alone. That is not a
+// sparse checkout, so one that is taken out is taken out.
+func TestTurnedLinkIsNotHidden(t *testing.T) {
+	t.Parallel()
+	root := project(t, "shared/conf.txt", "original\n")
+	if err := os.Symlink(filepath.Join(root, "shared"), filepath.Join(root, "web")); err != nil {
+		t.Fatal(err)
+	}
+	commitAll(t, root)
+	first, second := create(t, root, "claude"), create(t, root, "codex")
+	for _, tr := range []Tree{first, second} {
+		if err := os.Remove(filepath.Join(tr.Path, "web")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, err := first.Work()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, left, err := w.Fitting(second.Path); err != nil || len(left) != 0 {
+		t.Errorf("a sparse checkout is said to leave out %q, %v", left, err)
+	}
+}

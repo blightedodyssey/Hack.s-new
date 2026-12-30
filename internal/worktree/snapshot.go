@@ -283,9 +283,14 @@ func (r repo) hidden(paths []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	sparse, err := r.sparse()
+	if err != nil {
+		return nil, err
+	}
 	out := map[string]bool{}
 	for _, f := range files {
-		out[f.path] = strings.ToUpper(f.flag) == "S"
+		// Without a sparse checkout, a link can be marked so by turnLinks.
+		out[f.path] = strings.ToUpper(f.flag) == "S" && (sparse || f.mode != link)
 	}
 	return slices.DeleteFunc(paths, func(p string) bool { return !out[p] }), nil
 }
