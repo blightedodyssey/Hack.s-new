@@ -65,6 +65,21 @@ func goesBy(ag agents.Agent, dir string) string {
 	return ""
 }
 
+// gitRunsHere says why git's own settings in a folder would run a program of the
+// project when a tool uses git there, or "". The tools leave out the project's
+// own settings when its programs must not run, but their git still goes by its
+// settings.
+func gitRunsHere(dir string) string {
+	list, err := toolfiles.LookGit(dir)
+	switch {
+	case len(list) > 0:
+		return "git's own settings or hooks in this project (" + list[0].Name + ") name a program that git runs when the tool uses git."
+	case err != nil:
+		return "git's own settings in this project can't all be looked at: " + err.Error() + "."
+	}
+	return ""
+}
+
 // newFiles looks for those in a folder that the person has not agreed to as they
 // are. It is made here and can run anywhere.
 func (a *App) newFiles(dir string) func() ([]toolfiles.File, error) {
@@ -289,6 +304,10 @@ func (a *App) mayStart(p *pane) bool {
 			a.notStarted(p, p.Name+"'s built-in view needs a trusted project. You said that the project's programs must not run. "+a.leaderName()+" "+a.keyFor("view")+" shows its own CLI.")
 			return false
 		}
+		if why := gitRunsHere(p.dir); why != "" {
+			a.notStarted(p, p.Name+" does not start, because "+why+" You said that the project's programs must not run.")
+			return false
+		}
 		return true
 	}
 	list, err := a.newFiles(p.dir)()
@@ -306,7 +325,7 @@ func (a *App) mayStart(p *pane) bool {
 // mayStart does, but only looks.
 func (a *App) nothingNew(p *pane) bool {
 	if a.trust.Limited {
-		return goesBy(p.Agent, p.dir) == ""
+		return goesBy(p.Agent, p.dir) == "" && gitRunsHere(p.dir) == ""
 	}
 	list, err := a.newFiles(p.dir)()
 	return len(list) == 0 && err == nil

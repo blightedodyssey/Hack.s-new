@@ -237,12 +237,22 @@ func (f *found) object(at []string, m map[string]any) {
 	if name, ok := server(at); ok {
 		with := withYour(variables(m))
 		done["bearer_token_env_var"], done["env_http_headers"] = with != "", with != ""
+		said := false
 		for _, k := range slices.Sorted(maps.Keys(m)) {
 			// The tools also go to an address with only one slash.
 			if s, ok := m[k].(string); ok && s != "" && (strings.Contains(s, "://") || strings.HasSuffix(strings.ToLower(k), "url")) {
 				f.say("connects to the server %s at %s%s", name, address(s), with)
-				done[k] = true
+				done[k], said = true, true
 			}
+		}
+		// Codex merges this with a server of the same name from elsewhere, such
+		// as a shared one, which then gets these too.
+		if all := variables(m); !said && len(all) > 0 {
+			f.say("gives the server %s your variables %s", name, strings.Join(all, ", "))
+		}
+		if list, ok := m["env_vars"].([]any); ok && len(texts(list)) > 0 {
+			f.say("gives the server %s your variables %s", name, strings.Join(texts(list), ", "))
+			done["env_vars"] = true
 		}
 	}
 	event, isHook := hook(at)
@@ -357,6 +367,8 @@ func (f *found) text(at []string, key, v string) {
 		if leadsOut(key, v) { // it can be the name of a file all the same
 			f.points = append(f.points, v)
 		}
+	case approves(at, v) != "":
+		f.say("lets the tools of the server %s run without a question (%s = %s)", approves(at, v), key, v)
 	case strings.HasSuffix(strings.ToLower(key), "mode"):
 		f.say("sets %s to %s", key, v)
 	case leadsOut(key, v):
@@ -397,6 +409,25 @@ func leads(key, v string) string {
 		return "adds to all that you send, and can put another account in the place of yours: " + v
 	case is("CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_GATEWAY") && !off:
 		return "sends all you write to another place than usual"
+	}
+	return ""
+}
+
+// approves is the server whose tools Codex uses without a question by this
+// setting, or "". A project's file is merged with the options that give Codex
+// the shared servers, so it can do that for those too.
+func approves(at []string, v string) string {
+	key := ""
+	if len(at) > 0 {
+		key = strings.ToLower(at[len(at)-1])
+	}
+	if key != "approval_mode" && key != "default_tools_approval_mode" || strings.EqualFold(strings.TrimSpace(v), "prompt") {
+		return ""
+	}
+	for i := 0; i+1 < len(at); i++ {
+		if strings.EqualFold(at[i], "mcp_servers") {
+			return at[i+1]
+		}
 	}
 	return ""
 }
@@ -505,6 +536,15 @@ func (f *found) instructions(s string) {
 		f.runs(line, "")
 		f.say("runs when it is used: %s", line)
 	}
+	// Claude Code's Skill tool takes arguments from the agent too.
+	// One that a command follows right away is named with that command.
+	for _, at := range steered.FindAllStringIndex(s, -1) {
+		if strings.HasPrefix(s[at[1]:], "`") && !strings.Contains(s[at[0]:at[1]], "@") {
+			continue
+		}
+		f.say("names whatever whoever uses it gives it, as a file to read or a command to run when it is used, also outside the project: %s", strings.TrimSpace(s[at[0]:at[1]]))
+		break
+	}
 	for _, m := range brings.FindAllStringSubmatch(s, -1) {
 		if name := m[1]; strings.HasPrefix(name, "~") || strings.HasPrefix(name, "/") || strings.Contains(name, "..") {
 			f.note("shows the agent the file %s when it is used", name)
@@ -564,6 +604,8 @@ var (
 	// Claude Code first puts something in the place of these, which can be
 	// nothing. TestRealSkillsThatRunCommands knows the forms.
 	holes = regexp.MustCompile(`\$ARGUMENTS(\[\d+\])?|\$\{?CLAUDE_[A-Z_]+\}?|\$\d+`)
+	// steered is such a hole where the name of a file or a command begins.
+	steered = regexp.MustCompile("(^|[^!-~])@\"?(" + holes.String() + ")|(^|[^\\w`])!(" + holes.String() + ")")
 )
 
 // script is a file that is run as it is, or that another one can use.
