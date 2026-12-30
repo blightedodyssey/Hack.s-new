@@ -82,6 +82,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 - A shared skill whose arguments would choose a file to read or a command to run is refused. A project's Codex settings that change how a shared server asks are named in the trust question, and a yes to Codex's extra access says that it lasts for the turn.
 - A file that Antigravity asks to write can be allowed, and the question shows what it replaces.
 - Every question of agy 1.6.6 is read by the name of its tool: a command, writing, adding to or changing a file, reading a file outside the copy, and a tool of an MCP server can be allowed, and each is shown in plain words with what would change. The fields that agy adds to any tool, such as its own summary, are taken and shown as its words. What can't be read is still shown field by field, says which field stopped it, and can only be refused.
+- Antigravity's questions read more plainly: its own words stay on one line, a file, folder, server or tool is named on one line, and when changes to a file build on each other, each is shown by itself. A command that would run without Antigravity's own sandbox, or a change that is given in both ways at once, can only be refused.
 - A link in your project that leads into it by a full path now leads into the copy there, in copies made from now on.
 - Around links, the box before a keep now names every file that goes away, and a link that would lead back to itself is not put into your folder.
 - The box before a keep or an undo says when your own edit goes into a renamed file.
