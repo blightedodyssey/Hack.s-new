@@ -174,6 +174,11 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 		a.flash("Stop it with its own key, usually Esc.")
 		return nil
 	}
+	if a.led(p) {
+		a.unqueue(p)
+		a.crew.Stop(p.who, false) // it goes on only when the person says so
+		p.halted = p.turn
+	}
 	if p.state != working && len(p.waits()) > 0 {
 		a.unqueue(p) // it would begin with that in a moment
 		return nil
@@ -343,6 +348,9 @@ func (a *App) newConversation(p *pane) tea.Cmd {
 		return nil
 	}
 	a.unqueue(p)
+	if a.isLead(p) {
+		a.crew.Fresh(p.who)
+	}
 	stop := a.stop(p)
 	gen := p.gen
 	a.leaves(p)
@@ -361,6 +369,10 @@ func (p *pane) startOver() {
 }
 
 func (a *App) switchView(p *pane) tea.Cmd {
+	if a.isLead(p) {
+		a.flash("The agent that leads stays in this view, because its tools are only here.")
+		return nil
+	}
 	if p.Start == nil {
 		a.flash(p.Name + " only runs in its own CLI. Border-line never drives it.")
 		return nil

@@ -1,0 +1,247 @@
+package ui
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/blightedodyssey/hack.s/internal/crew"
+	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/session"
+)
+
+func (s *puppet) Result(id, text string, ok bool) error {
+	return s.note("result %s %v %s", id, ok, text)
+}
+
+// led is a window with an agent that leads, and the tools that its helpers get.
+type led struct {
+	*bench
+	helpers []*puppet
+}
+
+func leader(t *testing.T) *led {
+	t.Helper()
+	l := &led{bench: window(t, 200, 60, 1)}
+	l.opt.Lead = "claude"
+	l.appoint()
+	l.cfg.Worktrees = false
+	tool := l.cfg.Tools["claude"]
+	tool.Command = "/bin/true" // the helper is a puppet, and this only has to be there
+	l.cfg.Tools["claude"] = tool
+	l.opt.Agents[0].Start = func(provider.Options) (provider.Session, error) {
+		s := &puppet{id: "helper"}
+		l.helpers = append(l.helpers, s)
+		return s, nil
+	}
+	return l
+}
+
+// asks has the lead give out tasks with these titles, and ends its turn.
+func (l *led) asks(titles ...string) {
+	l.Helper()
+	var list []map[string]string
+	for _, x := range titles {
+		list = append(list, map[string]string{"title": x, "task": "write the " + x})
+	}
+	args, _ := json.Marshal(map[string]any{"threads": list})
+	l.event(0, provider.Call{ID: "c1", Tool: startThreads, Args: args})
+	l.event(0, provider.TurnEnded{})
+}
+
+// answers types an answer once the question has been up for a while.
+func (l *led) answers(word string) {
+	l.Helper()
+	l.later(time.Second)
+	l.write(word)
+	l.keys("enter")
+}
+
+// says writes to the lead.
+func (l *led) says(text string) {
+	l.Helper()
+	l.write(text)
+	l.keys("enter")
+}
+
+// One yes starts the helper in a tile of its own. Its report goes to the lead,
+// and its tile goes.
+func TestALeadGivesOutATask(t *testing.T) {
+	l := leader(t)
+	l.says("write the docs")
+	if got := l.agent(0).told(); !strings.Contains(got, "you lead in this window") || !strings.HasSuffix(got, "write the docs") {
+		t.Fatal(got)
+	}
+
+	l.asks("docs")
+	if got := l.agent(0).told(); !strings.Contains(got, "result c1 true The person is asked whether t1 may start.") {
+		t.Fatal(got)
+	}
+	l.shows("Start this thread?", "t1  docs", "write the docs")
+	if len(l.panes) != 1 {
+		t.Fatal("it began without a yes")
+	}
+
+	l.answers("y")
+	if len(l.panes) != 2 || len(l.helpers) != 1 {
+		t.Fatalf("%d tiles, %d helpers", len(l.panes), len(l.helpers))
+	}
+	if l.pane() != l.panes[0] {
+		t.Error("the helper took the keyboard")
+	}
+	l.event(1, provider.Ready{})
+	got := l.helpers[0].told()
+	for _, want := range []string{"Do it and nothing else", "It is thread t1, docs:\n\nwrite the docs", followUp} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the helper was not told %q:\n%s", want, got)
+		}
+	}
+	if s := l.crew.State(1); s != crew.Working {
+		t.Fatal(s)
+	}
+
+	l.event(1, provider.TextDone{ID: "x", Text: "The docs are written."})
+	l.event(1, provider.TurnEnded{})
+	if got := l.agent(0).told(); !strings.Contains(got, "Report from thread t1, docs, which is done:\n\nThe docs are written.") {
+		t.Error(got)
+	}
+	if len(l.panes) != 1 {
+		t.Error("the helper's tile is still there")
+	}
+	l.shows("Thread t1, docs, is done.")
+}
+
+func TestANoStartsNothing(t *testing.T) {
+	l := leader(t)
+	l.says("write the docs")
+	l.asks("docs")
+	l.answers("n")
+	if len(l.panes) != 1 || len(l.crew.Tasks()) != 0 || len(l.asking0()) != 0 {
+		t.Fatalf("%d tiles, %+v", len(l.panes), l.crew.Tasks())
+	}
+	l.says("then do it yourself")
+	if got := l.agent(0).told(); !strings.Contains(got, "The person said no") {
+		t.Error(got)
+	}
+}
+
+func (l *led) asking0() []*ask { return l.panes[0].asks }
+
+// A yes counts only for what has been up long enough, as for any question.
+func TestAQuickYesStartsNothing(t *testing.T) {
+	l := leader(t)
+	l.says("write the docs")
+	l.asks("docs")
+	l.write("y")
+	l.keys("enter")
+	if len(l.panes) != 1 || l.crew.State(1) != crew.Proposed {
+		t.Error("it began")
+	}
+}
+
+// One helper works at a time, and the next one begins when it is done.
+func TestOneHelperAtATime(t *testing.T) {
+	l := leader(t)
+	l.says("two things")
+	l.asks("docs", "tests")
+	l.answers("y")
+	if len(l.panes) != 2 || l.crew.State(2) != crew.Ready {
+		t.Fatalf("%d tiles, t2 is %s", len(l.panes), l.crew.State(2))
+	}
+	l.event(1, provider.Ready{})
+	l.event(1, provider.TurnEnded{})
+	if len(l.helpers) != 2 || len(l.panes) != 2 {
+		t.Fatalf("%d helpers, %d tiles", len(l.helpers), len(l.panes))
+	}
+	l.event(1, provider.Ready{})
+	if l.crew.State(1) != crew.Finished || l.crew.State(2) != crew.Working {
+		t.Errorf("%s, %s", l.crew.State(1), l.crew.State(2))
+	}
+}
+
+// The person's stop is the person's: the lead hears of it, and nothing goes on.
+func TestThePersonStopsAHelper(t *testing.T) {
+	l := leader(t)
+	l.says("write the docs")
+	l.asks("docs")
+	l.answers("y")
+	l.event(1, provider.Ready{})
+	l.setFocus(true, 1)
+	l.keys("esc")
+	if got := l.helpers[0].told(); strings.Count(got, "interrupt") != 1 {
+		t.Fatal(got)
+	}
+	l.event(1, provider.TurnEnded{Interrupted: true})
+	if s := l.crew.State(1); s != crew.Halted {
+		t.Error(s)
+	}
+	l.setFocus(true, 0)
+	l.says("what now")
+	if got := l.agent(0).told(); !strings.Contains(got, "The person stopped t1.") {
+		t.Error(got)
+	}
+}
+
+// The lead can stop its own helper.
+func TestTheLeadStopsAHelper(t *testing.T) {
+	l := leader(t)
+	l.says("write the docs")
+	l.asks("docs")
+	l.answers("y")
+	l.event(1, provider.Ready{})
+	l.says("stop that")
+	l.event(0, provider.Call{ID: "c2", Tool: stopThread, Args: json.RawMessage(`{"thread":"t1"}`)})
+	if got := l.helpers[0].told(); strings.Count(got, "interrupt") != 1 {
+		t.Fatal(got)
+	}
+	if got := l.agent(0).told(); !strings.Contains(got, "result c2 true Stopped.") {
+		t.Error(got)
+	}
+}
+
+// Only the lead has the tools, and it stays where they are.
+func TestTheLeadStays(t *testing.T) {
+	l := leader(t)
+	l.closeTile(l.panes[0])
+	l.switchView(l.panes[0])
+	if l.panes[0].cli || len(l.panes) != 1 {
+		t.Error("it went")
+	}
+	if _, err := l.perform(&pane{}, provider.Call{Tool: startThreads}); err == nil {
+		t.Error("another one could give out tasks")
+	}
+}
+
+// What the lead hears of is on disk by then, and comes back with the session.
+// Nothing goes on by itself, and a yes is asked for again.
+func TestALeadsWindowIsSaved(t *testing.T) {
+	l := leader(t)
+	l.says("write the docs")
+	l.asks("docs")
+	l.sess.Lead = l.opt.Lead
+	l.save()
+	if err := l.saver.wait(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := session.Load(l.sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Crew == nil || len(s.Crew.Tasks) != 1 || s.Tiles[0].Who != "lead" {
+		t.Fatalf("%+v %+v", s.Crew, s.Tiles)
+	}
+	o := l.opt
+	o.Session = s
+	a, err := New(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := a.tileOf(crew.Lead); p == nil || a.crew.State(1) != crew.Proposed || len(a.crew.Questions()) != 1 {
+		t.Fatalf("%v %s", p, a.crew.State(1))
+	}
+	a.deal()
+	if a.tileOf("t1") != nil {
+		t.Error("it began without a yes in this window")
+	}
+}

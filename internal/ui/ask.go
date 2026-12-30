@@ -29,6 +29,7 @@ type ask struct {
 	shown   bool // some of the question itself is on the screen
 	more    int  // rows still below
 
+	crew    int // the question of the crew, -1 whether agents may go on, or 0 for a tool's
 	item    int
 	answers map[string][]string
 
@@ -193,6 +194,10 @@ func (a *App) strayAnswer(text string) bool {
 }
 
 func (a *App) decide(p *pane, k *ask, d provider.Decision) tea.Cmd {
+	if k.crew != 0 {
+		a.decideCrew(p, k, d)
+		return nil
+	}
 	p.answered(k)
 	said := map[provider.Decision]string{provider.Allow: "You said yes: ", provider.Deny: "You said no: ", provider.AllowSession: "You said yes for this session: "}[d]
 	what := k.approval.Subject

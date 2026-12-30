@@ -126,6 +126,21 @@ func together(parts []any) string {
 	return strings.Join(out, "\n\n")
 }
 
+// work is what a prompt asks for. In the window of an agent that leads,
+// Border-line sends text of its own along with it. Of a lead that leaves what
+// the person wrote. A helper has nothing from the person, so it does its task.
+func work(prompt string) string {
+	if strings.HasPrefix(prompt, "Go on with what is written above.") {
+		if _, task, ok := strings.Cut(prompt, "\nYour task, from the agent that leads. It is thread "); ok {
+			_, task, _ = strings.Cut(task, ":\n\n")
+			task, _, _ = strings.Cut(task, "\n\n")
+			return task
+		}
+	}
+	own, _, _ := strings.Cut(prompt, "\n\nFrom Border-line, not from the person: ")
+	return own
+}
+
 // Main runs the stand-in and returns its exit code.
 func Main(args []string) int {
 	name := filepath.Base(args[0])

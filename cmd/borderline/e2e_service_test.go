@@ -187,3 +187,16 @@ func TestResumeAnOrchestratorsSession(t *testing.T) {
 	s.wait("You said")
 	w.status("open in a terminal")
 }
+
+// The lead gives out a task, the person says yes once, a helper does it in a
+// tile of its own, and its report comes back to the lead.
+func TestALeadAndItsHelper(t *testing.T) {
+	w := orchestrated(t)
+	s := w.lead()
+	s.say(`call start_threads {"threads":[{"title":"greet","task":"hello there"}]}`)
+	s.wait("Start this thread?")
+	s.wait("t1  greet")
+	s.answer("y")
+	s.wait("Thread t1, greet, is done.")
+	s.wait("Report from thread t1")
+}

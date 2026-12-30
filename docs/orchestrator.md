@@ -1,8 +1,17 @@
 # The orchestrator's window
 
-> **Being built.** So far this page is about where the window runs. Handing out work to other agents comes next.
+> **Being built.** An agent that leads can give out work, one helper at a time. Picking a model for each task, a second reader, and putting all of the finished work into your folder in one step come next.
 
-`borderline orchestrator` opens a window with one agent in it, the one that is to lead: Claude Code unless you name another, as in `borderline orchestrator codex`. You can open any other agent in it by hand, with `Ctrl+]` `p`, as in every window. A folder has one such window. When it runs already, it is shown as it is, also if you name another agent.
+`borderline orchestrator` opens a window with one agent in it, the one that is to lead: Claude Code, or Codex with `borderline orchestrator codex`. You can open any other agent in it by hand, with `Ctrl+]` `p`, as in every window. A folder has one such window. When it runs already, it is shown as it is, also if you name another agent.
+
+## Giving out work
+
+1. You tell the agent that leads what you want.
+2. It splits the work and asks to start the threads. A box shows each with what it would be told. Nothing starts before your yes.
+3. A helper appears in a tile of its own, in its own copy of the project, and does its task. It is the same tool as the one that leads, so far. It asks you before it changes files or runs commands, as always. One helper works at a time.
+4. Its report goes to the agent that leads, the tile is put aside, and one line says how it ended.
+
+`Esc` stops a tile, as always. What you stop stays stopped until you say otherwise, and the agent that leads is told. Its files stay in its own copy: bring it back with `Ctrl+]` `p` and put them into your folder with `Ctrl+]` `k`.
 
 ## It runs in the background
 

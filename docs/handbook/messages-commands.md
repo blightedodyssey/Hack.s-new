@@ -80,10 +80,10 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Means:* What you named after `borderline orchestrator` is no folder.
 - *Do:* Name a folder, or none to take the current one.
 
-**`… can't lead, because only you can type to it`**
+**`… can't lead yet. Claude Code and Codex can`**
 
-- *Means:* This agent runs only in its own CLI, and Border-line never types there.
-- *Do:* Name another one, such as `borderline orchestrator codex`.
+- *Means:* Border-line has no way yet to give this agent the tools with which it hands out work.
+- *Do:* Run `borderline orchestrator` or `borderline orchestrator codex`. The other agent can still do the work, and you can open it by hand in the window.
 
 **`there is no folder for the service: …`**
 

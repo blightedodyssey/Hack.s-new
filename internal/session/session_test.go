@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/crew"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
@@ -122,6 +123,14 @@ func TestVersions(t *testing.T) {
 	three.Tiles = append(slices.Clone(two.Tiles), Tile{Provider: "codex", View: "cli", Number: 2, Aside: true, Direct: true})
 	four := three
 	four.Version, four.Lead = 4, "claude"
+	four.Tiles = slices.Clone(three.Tiles)
+	four.Tiles[0].Who = "lead"
+	four.Crew = &crew.Saved{
+		Seats: []crew.Party{{Who: crew.Lead, Talk: 1}},
+		Tasks: []crew.Task{{Party: crew.Party{Who: "t1", Talk: 1}, N: 1, Title: "docs", Text: "write them", By: crew.Lead, Agent: "claude", Asked: true}},
+		Asks:  []crew.Ask{{N: 1, From: crew.Lead, Talk: 1, Tasks: []int{1}}},
+		Made:  1, Asked: 1,
+	}
 	all := []Session{want, two, three, four}
 	if len(all) != version {
 		t.Fatalf("version %d has no session here", version)

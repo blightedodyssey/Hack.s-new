@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/crew"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
@@ -37,6 +38,7 @@ type Entry struct {
 // Tile is what is remembered about one tile.
 type Tile struct {
 	Provider string `json:"provider"`
+	Who      string `json:"who,omitempty"`    // its name in Crew, for the lead and for a task
 	Number   int    `json:"number,omitempty"` // among the tiles with the same tool, from 2 on
 	Aside    bool   `json:"aside,omitempty"`  // the person has put it aside
 	View     string `json:"view"`
@@ -80,6 +82,9 @@ type Session struct {
 	Tiles   []Tile    `json:"tiles"`
 	// Lead marks the orchestrator's window, and names the agent that leads it.
 	Lead string `json:"lead,omitempty"`
+	// Crew is what the orchestrator's window has given out: the tasks, what
+	// waits for whom, and what the person was asked.
+	Crew *crew.Saved `json:"crew,omitempty"`
 	// Closed has the highest number of a tile that was closed for good, for each
 	// tool. A new one with that number would find the old conversation.
 	Closed map[string]int `json:"closed,omitempty"`

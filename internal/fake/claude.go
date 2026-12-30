@@ -618,6 +618,7 @@ func (c *claude) turn(p prompt) int {
 	if signedOut("claude") || strings.Contains(p.text, "signout") {
 		return c.failed("authentication_failed", "Not logged in")
 	}
+	p.text = work(p.text)
 	first, rest, _ := strings.Cut(p.text, " ")
 	if first == "/compact" { // commands of Claude Code itself have no init
 		c.system("status", obj{"status": "compacting"})

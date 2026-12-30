@@ -392,6 +392,7 @@ func (t *codexTurn) help(string) (string, any) {
 
 // play does what the prompt says.
 func (t *codexTurn) play(p string) (status string, e any) {
+	p = work(p)
 	first, rest, _ := strings.Cut(p, " ")
 	switch first {
 	case "run":

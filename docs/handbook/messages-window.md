@@ -11,6 +11,7 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - [At the bottom of a tile, and while an agent works](#at-the-bottom-of-a-tile-and-while-an-agent-works)
 - [The line under a question](#the-line-under-a-question)
 - [Writing to all agents](#writing-to-all-agents)
+- [In the window of an agent that leads](#in-the-window-of-an-agent-that-leads)
 - [Notifications](#notifications)
 - [In a panel in the desktop's bar](#in-a-panel-in-the-desktops-bar)
 
@@ -702,6 +703,63 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 - *Means:* This tool runs in its own CLI, where Border-line never types. Your message is on the clipboard.
 - *Do:* Go to that tile, paste with Ctrl+Shift+V and press Enter.
+
+## In the window of an agent that leads
+
+[The page about it](../orchestrator.md) says how it works.
+
+**`Start this thread?`**\
+**`Start these … threads?`**\
+**`further threads without a question, in this window`**
+
+- *Means:* The agent that leads wants to give out work. The box shows each thread: its number, its title, the agent that would do it and what it would be told.
+- *Do:* `y` starts them, `n` starts none. `s` starts them and lets this agent start more without asking, until you close the window.
+
+**`Let thread … go on?`**
+
+- *Means:* The agent that leads wants to write to a thread that you stopped, or that has not worked since the window was opened again.
+- *Do:* Answer `y` or `n`.
+
+**`The agents have kept each other busy for a long time. Let them go on?`**\
+**`What they write to each other waits after a no, until you write to them.`**
+
+- *Means:* Agents have given each other many turns since you last did something.
+- *Do:* `y` to let them go on, `n` to have them finish what they are at.
+
+**`You said yes, also to further threads: …`**
+
+- *Means:* You answered `s`. The agent that leads starts more threads without a question.
+
+**`The agent that leads stays in the window.`**\
+**`The agent that leads stays in this view, because its tools are only here.`**
+
+- *Means:* The tile of the agent that leads can't be closed or put aside, and it can't change to the tool's own CLI.
+- *Do:* To have another agent lead, close the window and name it: `borderline orchestrator codex`.
+
+**`Thread …, …, is done.`**\
+**`Thread …, …, failed: …`**\
+**`Thread …, …, was stopped.`**
+
+- *Means:* One line for each thread when it is through. Its tile is put aside; `Ctrl+]` `p` brings it back.
+
+**`Your task, from the agent that leads. It is thread …`**\
+**`The agent that leads writes to you: …`**\
+**`Report from thread …`**\
+**`(It said nothing.)`**\
+**`… could not start. …`**
+
+- *Means:* What one agent is told by another, or why a thread could not begin. It stands in the tile of the one that is told, so that you see it too.
+
+**`Its tool got no answer: …`**\
+**`Border-line could not save this: …`**
+
+- *Means:* Something the agent that leads asked for did not come about, or it did not hear that it had.
+- *Do:* Read the reason. For a disk that is full, make room and ask the agent to try again.
+
+**`The threads of this session are gone: …`**
+
+- *Means:* What the session file says about the threads does not fit together, for example because it was edited.
+- *Do:* The conversations are still there. Ask the agent that leads to give out the work again.
 
 ## Notifications
 

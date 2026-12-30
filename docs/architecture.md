@@ -5,8 +5,7 @@ Border-line starts the official tools and draws them. It does no agent work itse
 ```
 cmd/borderline              commands, start and end of the window
 internal/ui                 the window: tiles, prompt, actions
-internal/service       keeps windows running in the background, and shows them in a terminal
-internal/crew          tasks, turns and messages between agents
+internal/service            keeps windows running in the background, and shows them in a terminal
 internal/agents             the list of agents: names, commands, rules, adapters
 internal/pick               suggests an available agent, model and effort from placeholder scores
 internal/provider/claude    Claude Code: JSON lines on stdin and stdout
@@ -23,6 +22,7 @@ internal/term               a tool's own CLI: a pseudo-terminal and an emulator
 internal/theme              colors and mascots, also from the Omarchy theme
 internal/canvas             drawing on a grid of cells
 internal/session            saved sessions and trusted folders
+internal/crew               tasks, turns and messages between agents
 internal/worktree           a git copy of the project for each agent
 internal/answer             what counts as an answer, and when a yes counts
 internal/toolfiles          which files of a project set up the tools, and what they say
@@ -219,9 +219,11 @@ Start with `New(Limits{...})`, then `Seat` the lead and each ordinary tile.
 Use stable names. Tasks get their own names. The window owns the tools,
 copies and files. Crew only says what should happen next.
 
-So far the window uses it for what waits for each tile (`ui/crew.go`). A turn
-can end in many ways, so the window reads that off the tile (`stands`) when it
-matters. It does not yet give out tasks.
+The window uses it for what waits for each tile (`ui/crew.go`). A turn can end
+in many ways, so the window reads that off the tile (`stands`) when it matters.
+In the window of an agent that leads (`ui/lead.go`) it also gives out tasks:
+`deal` runs after every message and does what is due, the crew's questions are
+cards with the same rules as a tool's, and the crew is saved with the session.
 
 - Use `Write` for the person's words. Keep the mail number. `TakeBackOne`
   returns the waiting message and true once. Put its text back in the editor.

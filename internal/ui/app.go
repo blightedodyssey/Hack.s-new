@@ -62,12 +62,13 @@ type App struct {
 	heard   []string
 	changed *again // the open question about files that set up the tools
 	panes   []*pane
-	crew    *crew.Crew       // what waits for each tile, and whose turn runs
-	seats   int              // that the crew has had
-	aside   []*pane          // tiles that the person has put aside, which run nothing
-	closed  map[string]int   // see session.Session
-	left    map[string][]int // the same
-	share   []float64        // of the space, for each tile
+	crew    *crew.Crew         // what waits for each tile, and whose turn runs
+	seats   int                // that the crew has had
+	told    map[int]crew.State // what each task was at when it was last looked at, see lines
+	aside   []*pane            // tiles that the person has put aside, which run nothing
+	closed  map[string]int     // see session.Session
+	left    map[string][]int   // the same
+	share   []float64          // of the space, for each tile
 	focus   int
 	zoom    bool
 	all     bool // the prompt goes to every agent
@@ -140,7 +141,7 @@ type (
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
-	a := &App{opt: o, cfg: o.Config, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}, down: map[tea.MouseButton]buttonDown{}, crew: crew.New(limits)}
+	a := &App{opt: o, cfg: o.Config, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}, down: map[tea.MouseButton]buttonDown{}, crew: crew.New(limits), told: map[int]crew.State{}}
 	a.life, a.hush = context.WithCancel(context.Background())
 	a.theme = a.wantedTheme()
 	var removed []string
@@ -167,6 +168,7 @@ func New(o Options) (*App, error) {
 			a.insert(a.newPane(ag, 0), len(a.panes), 1)
 		}
 	}
+	a.appoint()
 	for _, p := range a.panes {
 		// The same at every start of this window is no reason for a box either.
 		if _, removed := p.Environ(a.env, a.cfg.UseAPIKeys); len(removed) > 0 {
@@ -179,6 +181,7 @@ func New(o Options) (*App, error) {
 // restore puts back what a saved session had.
 func (a *App) restore() {
 	a.closed, a.left = maps.Clone(a.sess.Closed), maps.Clone(a.sess.Left)
+	a.recall()
 	for _, t := range a.sess.Tiles {
 		ag, ok := a.knows(t.Provider)
 		if !ok {
@@ -187,7 +190,8 @@ func (a *App) restore() {
 			a.dropped(t.Provider, t)
 			continue
 		}
-		p := a.newPane(ag, max(1, t.Number))
+		p := a.makePane(ag, max(1, t.Number))
+		a.place(p, crew.Who(t.Who))
 		if t.Aside || len(a.panes) == maxTiles {
 			p.state = ended
 			a.aside = append(a.aside, p)
@@ -482,7 +486,7 @@ func (a *App) tickIfNeeded() tea.Cmd {
 func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := a.update(m)
 	a.showCovered()
-	cmd = tea.Batch(cmd, a.sendLate(), a.planLate())
+	cmd = tea.Batch(cmd, a.sendLate(), a.planLate(), a.deal())
 	news := a.sendNews()
 	if err := a.saver.failed(); err != nil {
 		a.flash("This session could not be saved: " + err.Error())

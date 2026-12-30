@@ -48,6 +48,9 @@ type Agent struct {
 	// Start opens the built-in view. It is nil for an agent that only runs in
 	// its own screen.
 	Start func(provider.Options) (provider.Session, error)
+	// Leads is set for an agent whose built-in view can be given Border-line's
+	// own tools (provider.Caller), so that it can lead the orchestrator's window.
+	Leads bool
 	// Locked is set for a tool whose built-in view writes files without asking.
 	// That view only starts in a copy of its own, inside a lock, has no auto
 	// mode, and keeps its conversations apart from those of the tool's own CLI.
@@ -145,7 +148,7 @@ func Every() []Agent { return slices.Concat(All, More) }
 // All are the agents that Border-line is made for, in the order they are shown.
 var All = []Agent{
 	{
-		Key: "claude", Name: "Claude Code", Command: "claude", Usage: "claude", Default: true,
+		Key: "claude", Name: "Claude Code", Command: "claude", Usage: "claude", Default: true, Leads: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(claude.Start(o)) },
 		Args: func(c CLI) []string {
 			a := claude.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers, c.Limited)
@@ -178,7 +181,7 @@ var All = []Agent{
 		Tested:  []string{"2.1.341", "2.1.358"},
 	},
 	{
-		Key: "codex", Name: "Codex", Command: "codex", Usage: "codex", Default: true,
+		Key: "codex", Name: "Codex", Command: "codex", Usage: "codex", Default: true, Leads: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(codex.Start(o)) },
 		Args: func(c CLI) []string {
 			a := codex.CLIArgs(provider.Options{

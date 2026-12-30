@@ -31,8 +31,8 @@ func orchestrator(args []string) error {
 	lead := ""
 	if len(args) > 0 {
 		if ag, ok := agents.Find(args[0]); ok {
-			if ag.Start == nil {
-				return fmt.Errorf("%s can't lead, because only you can type to it", ag.Name)
+			if !ag.Leads {
+				return fmt.Errorf("%s can't lead yet. Claude Code and Codex can", ag.Name)
 			}
 			lead, args = ag.Key, args[1:]
 		}

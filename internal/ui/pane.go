@@ -107,6 +107,9 @@ type pane struct {
 	crew     *crew.Crew
 	turn     int             // in the crew, while one runs
 	mail     map[int]message // that wait, by their number in the crew
+	briefed  int             // the start (gen) that was told what Border-line wants of it, see compose
+	halted   int             // the turn that was told to stop because the crew says so
+	stuck    bool            // the last prompt did not reach it, so only the person's next one goes
 	asks     []*ask
 	gift     *gift              // work handed over, sent with the next prompt
 	giving   *giving            // the last message, which can still be on its way
@@ -253,6 +256,9 @@ func (a *App) startNow(p *pane) tea.Cmd {
 	o := provider.Options{
 		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
 		Servers: shared, Limited: a.trust.Limited, Projects: a.cfg.Projects,
+	}
+	if a.isLead(p) {
+		o.Tools = leadTools
 	}
 	if p.Locked {
 		// The lock is around the whole copy, also when a folder inside the
@@ -463,6 +469,7 @@ func (a *App) stop(p *pane) tea.Cmd {
 	a.keepID(p)
 	p.gen++
 	p.cutOff()
+	p.cut(crew.Cut)
 	if p.hush != nil {
 		p.hush()
 	}
@@ -656,11 +663,14 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 			}
 			t.changed()
 		}
+	case provider.Call:
+		return a.called(p, e)
 	case provider.Approval:
 		return a.asked(p, &ask{id: e.ID, approval: &e})
 	case provider.Question:
 		return a.asked(p, &ask{id: e.ID, question: &e})
 	case provider.Forgot:
+		p.briefed = 0
 		p.startOver()
 	case provider.Closed:
 		n := len(p.asks)
@@ -796,6 +806,9 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 	case e.Err != "":
 		out = crew.Outcome{How: crew.Failed, Text: e.Err}
 	}
+	if out.How == crew.Done {
+		out.Text = p.lastWords()
+	}
 	p.stands(out)
 	a.save()
 	if p.over = (ending{}); !e.Interrupted {
@@ -881,8 +894,10 @@ func (a *App) giveBack(p *pane, all string, apart bool) {
 
 // message is a prompt: what the log shows, and what the agent gets.
 type message struct {
-	n           int // in the crew, while it waits
-	turn        int // that it went out with
+	n           int    // in the crew, while it waits
+	turn        int    // that it went out with
+	others      string // what goes along that the person did not write
+	theirs      bool   // the person wrote none of it
 	shown, text string
 	gift        *gift
 	undecided   bool   // the person has to say first what of that work goes along
@@ -902,11 +917,20 @@ func (p *pane) holdsFirst() bool {
 	return len(list) > 0 && list[0].undecided
 }
 
+// cut ends the turn that runs in the crew, if one does: the tool is gone.
+func (p *pane) cut(how crew.How) {
+	if p.turn != 0 {
+		p.crew.Took(p.turn) // what it got stays with its conversation
+		p.crew.Ended(p.turn, crew.Outcome{How: how}, false)
+		p.turn = 0
+	}
+}
+
 // next sends a message that waited for the agent to be ready.
 func (a *App) next(p *pane) tea.Cmd {
 	list := p.waits()
-	if len(list) == 0 || p.state != ready || p.sess == nil {
-		return nil
+	if len(list) == 0 || p.state != ready || p.sess == nil || a.led(p) {
+		return nil // deal sends for those that the lead has to do with
 	}
 	m := list[0]
 	if m.undecided || m.gift != nil && a.halfway() {
@@ -937,7 +961,9 @@ func (a *App) sendLate() tea.Cmd {
 
 // send gives the agent a prompt now.
 func (a *App) send(p *pane, m message) tea.Cmd {
-	m.entry = p.add("you", "", m.shown)
+	if !m.theirs {
+		m.entry = p.add("you", "", m.shown)
+	}
 	p.scroll, p.halting = 0, false
 	p.dropStopped()
 	p.begin()
@@ -951,6 +977,12 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 	s, g, gen, trust := p.sess, m.gift, p.gen, a.trust
 	now := &giving{}
 	p.giving = now
+	// That the message is on its way has to be on disk before the tool has it,
+	// or it could go out twice after the window was killed.
+	saved := func() {}
+	if a.leads() {
+		saved = func() { _ = a.saver.wait() }
+	}
 	unseen, look, dir := a.unseen(p, m, now), a.newFiles(p.dir), p.dir
 	if g == nil {
 		return a.errands.do(func() tea.Msg {
@@ -960,7 +992,8 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 			if !now.finish() {
 				return notGivenMsg{p, now, m, false, nil}
 			}
-			if err := s.Send(m.text, ""); err != nil {
+			saved()
+			if err := s.Send(m.text, m.others); err != nil {
 				return notGivenMsg{p, now, m, false, err}
 			}
 			return nil
@@ -996,7 +1029,8 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 		if err != nil || !now.finish() {
 			return notGivenMsg{p, now, m, placed, err}
 		}
-		if err := s.Send(m.text, g.words(placed)); err != nil {
+		saved()
+		if err := s.Send(m.text, strings.TrimSpace(m.others+"\n\n"+g.words(placed))); err != nil {
 			return notGivenMsg{p, now, m, placed, err}
 		}
 		switch {
@@ -1101,7 +1135,12 @@ func (a *App) takeBack(m notGivenMsg) {
 		p.crew.Recalled(p.turn) // it waits again, and not as one that went out
 		p.turn = 0
 	}
-	p.putFirst(m.m)
+	if a.led(p) {
+		p.stuck, p.briefed = !ok, 0
+	}
+	if !m.m.theirs {
+		p.putFirst(m.m)
+	}
 	if !ok {
 		a.unqueue(p)
 	}
@@ -1120,6 +1159,7 @@ func (p *pane) noSession(said string) bool {
 }
 
 func (a *App) exited(p *pane, why string) tea.Cmd {
+	p.cut(crew.Failed)
 	why = strings.TrimSpace(textsafe.Clean(why))
 	p.cutOff()
 	a.keepID(p)
