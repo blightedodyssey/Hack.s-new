@@ -97,14 +97,16 @@ func TestTheMarkOfATool(t *testing.T) {
 	kin := []int{os.Getpid()} // so that only the mark can tell
 	// A large environment takes Linux longer to put in place, and the mark
 	// comes last in it.
+	var pad []string
 	for i := range 2000 {
-		t.Setenv("BL_PAD"+strconv.Itoa(i), "x")
+		pad = append(pad, "BL_PAD"+strconv.Itoa(i)+"=x")
 	}
 	// Right after its start a program can seem to have no environment, so this
 	// looks at many of them at that moment.
 	for i := range 600 {
 		mark, want := []string{"", procs.Variable + "=", procs.Variable + "=abc"}[i%3], i%3 == 2
 		cmd := play("wait", "", "", nil)
+		cmd.Env = append(cmd.Env, pad...)
 		if mark != "" {
 			cmd.Env = append(cmd.Env, mark)
 		}
@@ -112,7 +114,9 @@ func TestTheMarkOfATool(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got := byAgent(cmd.Process.Pid, kin); got != want {
-			t.Errorf("%q, start %d: %v", mark, i, got)
+			env := procs.Environ(cmd.Process.Pid)
+			line, _ := os.ReadFile("/proc/" + strconv.Itoa(cmd.Process.Pid) + "/cmdline")
+			t.Errorf("%q, start %d: %v; then %d bytes, stat %v, %q", mark, i, got, len(env), stat(cmd.Process.Pid), line)
 		}
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
