@@ -11,9 +11,9 @@ import (
 )
 
 type tool struct {
-	ToolCallID, Kind, Title, Status string
-	RawInput                        json.RawMessage
-	Content                         []struct {
+	ToolCallID, Name, Kind, Title, Status string
+	RawInput                              json.RawMessage
+	Content                               []struct {
 		Type, Path, OldText, NewText string
 		Content                      struct{ Type, Text string }
 	}
@@ -179,6 +179,18 @@ func (s *session) request(m envelope) {
 		case "reject_once":
 			a.deny = v.OptionID
 		}
+	}
+	// agy names the tool that asks. What it asks is read by that name.
+	if s.name == "Antigravity" && t.Name != "" {
+		q := antigravity(t, s.dir)
+		if !q.yes {
+			a.allow = ""
+		}
+		s.serial++
+		key := "permission-" + strconv.Itoa(s.serial)
+		s.asks[key] = a
+		s.emit(provider.Approval{ID: key, Question: q.question, Reason: q.reason, Subject: q.subject, Diff: q.diff, Warning: q.warning, OnlyNo: a.allow == ""})
+		return
 	}
 	// A title or a pattern can describe more than one command. Offer
 	// yes only for a single explicit command, never for a lasting grant.
