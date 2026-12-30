@@ -398,7 +398,7 @@ func (a *App) offerCommit(m copiesMsg) tea.Cmd {
 		first: "This project has no commit yet",
 		body:  a.para(append(text, whatGoesIn(m.first.files)...)...),
 		items: []choice{
-			{label: "Not now", about: "Then at most one agent starts by itself, directly in your folder."},
+			{label: "Not now", about: "Then at most one agent works directly in your folder."},
 			{label: "Make an empty first commit", about: "Then the agents get copies.", value: "yes", read: true},
 		},
 		pick: func(c choice) tea.Cmd {
@@ -517,7 +517,6 @@ func (a *App) onBegun(m begunMsg) tea.Cmd {
 // was meant for an agent with a copy, so it goes back to the person.
 func (a *App) hold(p *pane, why string, ask bool) {
 	a.unqueue(p)
-	p.pastes = nil
 	p.state, p.why = held, why
 	a.tell(p, true, "needs you", "It has not started yet")
 	if !ask || a.dialog != nil {
@@ -554,7 +553,7 @@ func (a *App) where() string {
 		open = open && p.state != idle && p.state != waiting
 		if p.tree != nil {
 			copies++
-		} else if p.state != held && p.state != missing && p.state != asleep {
+		} else if p.state != held && p.state != missing {
 			direct = append(direct, p.Name)
 		}
 	}

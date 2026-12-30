@@ -276,6 +276,168 @@ func TestAntigravityProjectFiles(t *testing.T) {
 		link(own, dir+"/sub", dir+"/sub")
 		link(filepath.Join(own, "later"), dir+"/a/b/c", dir+"/a/b/c")
 	}
+
+	// What a file names can lie anywhere in the copy, so no link there may lead to
+	// what an earlier turn left either.
+	put(t, filepath.Join(tree.Path, ".agents/hooks.json"), hook)
+	put(t, filepath.Join(tree.Path, ".agents/plugins.json"), `{"entries":[{"path":"tools/tea"}]}`)
+	put(t, filepath.Join(own, "there"), "a log")
+	up, err := filepath.Rel(filepath.Join(tree.Path, "tools"), h.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for at, to := range map[string]string{
+		"run.sh":       filepath.Join(own, "payload.sh"),
+		"tools/tea":    own,
+		"tools/later":  filepath.Join(own, "tea"),
+		"tools/on":     filepath.Join(own, "tea", "..", "..", ".."),
+		"tools/home":   up,
+		"tools/a/b/c":  "/",
+		"tools/around": "/usr/../" + own,
+		"tools/proc":   "/proc/self/root" + own,
+		"tools/fd":     "/dev/fd/../root" + own,
+	} {
+		link(to, at, at)
+	}
+	// Also when it leads there by another one.
+	if err := os.Symlink("tools/next", filepath.Join(tree.Path, "first")); err != nil {
+		t.Fatal(err)
+	}
+	link(own, "tools/next", "what an earlier turn has left")
+	if err := os.Remove(filepath.Join(tree.Path, "first")); err != nil {
+		t.Fatal(err)
+	}
+	// Links of the system are the same inside the lock, so there "man/.." is not
+	// always the folder that the name says.
+	for _, at := range []string{"/usr/local/share/man", "/usr/bin/X11", "/usr/lib/man"} {
+		if real, err := filepath.EvalSymlinks(at); err == nil && strings.Count(real, "/") < strings.Count(at, "/") {
+			link(at+strings.Repeat("/..", strings.Count(real, "/"))+own+"/payload.sh", "run.sh", "run.sh")
+		}
+	}
+
+	// What can't be listed can still be opened by its name.
+	tea := filepath.Join(tree.Path, "tools", "tea")
+	put(t, filepath.Join(tea, "hooks.json"), hook)
+	hidden := func(at, why string) {
+		t.Helper()
+		all, err := toolfiles.Look(tree.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(at, 0311); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.start(tree, all...); err == nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("want a refusal because of %s, got %v", why, err)
+		}
+		if err := os.Chmod(at, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hidden(tea, "permission denied")
+	put(t, filepath.Join(tree.Path, "bin", "sub", "a"), "")
+	hidden(filepath.Join(tree.Path, "bin", "sub"), "permission denied")
+	// Nor can the end of a very long path.
+	deep, err := os.OpenRoot(tree.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	part := strings.Repeat("d", 250)
+	for range 16 {
+		if err := deep.Mkdir(part, 0700); err != nil {
+			t.Fatal(err)
+		}
+		next, err := deep.OpenRoot(part)
+		if err != nil {
+			t.Fatal(err)
+		}
+		deep.Close()
+		deep = next
+	}
+	if err := deep.Symlink(filepath.Join(own, "payload.sh"), "l"); err != nil {
+		t.Fatal(err)
+	}
+	deep.Close()
+	link(strings.Repeat(part+"/", 16)+"l", "run.sh", "too long")
+	if err := os.RemoveAll(filepath.Join(tree.Path, part)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Other links hide nothing from an earlier turn.
+	for at, to := range map[string]string{
+		"tools/in": "../harmless.json", "tools/full": filepath.Join(tree.Path, "harmless.json"),
+		"tools/python": "/usr/bin/python3", "tools/none": "nowhere", "tools/round": "round",
+		"tools/off": "/dev/null", "tools/project": h.root, "tools/sh": "/bin/sh",
+	} {
+		if err := os.Symlink(to, filepath.Join(tree.Path, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(t, filepath.Join(tree.Path, "run.sh"), "#!/bin/sh\n")
+	all, err := toolfiles.Look(tree.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.start(tree, all...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Its settings can name one more folder with hooks and servers, which nobody
+// looks into before saying yes.
+func TestAntigravityOtherFolder(t *testing.T) {
+	h := newHelper(t)
+	tree := h.copy("agy")
+	at := filepath.Join(tree.Path, ".gemini", "config.json")
+	for _, content := range []string{
+		`{"personal_customization_dir":"people/{user}"}`,
+		`{"a":1,"personalCustomizationDir":"people/x"}`,
+		`{"personal\u005fcustomization_dir":""}`,
+		`{"personal_customization_dir":"people/x",}`, // it may read more than JSON
+	} {
+		put(t, at, content)
+		if _, err := h.start(tree); err == nil || !strings.Contains(err.Error(), ".gemini/config.json") {
+			t.Errorf("%s: want a refusal, got %v", content, err)
+		}
+	}
+	put(t, at, `{"something":"else"}`)
+	if _, err := h.start(tree); err != nil {
+		t.Error(err)
+	}
+	// It is not read when that would take all memory, or never end.
+	if err := os.Truncate(at, 1<<40); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.start(tree); err == nil || !strings.Contains(err.Error(), "too big") {
+		t.Errorf("want a refusal, got %v", err)
+	}
+	os.Remove(at)
+	if err := syscall.Mkfifo(at, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.start(tree); err == nil || !strings.Contains(err.Error(), "not a plain file") {
+		t.Errorf("want a refusal, got %v", err)
+	}
+}
+
+// Without settings of the person, it must not leave some for its next start:
+// they could let it run commands without asking.
+func TestAntigravityLeavesNoSettings(t *testing.T) {
+	h := newHelper(t)
+	tree := h.copy("agy")
+	settings := filepath.Join(h.home, ".gemini", "antigravity-cli", "settings.json")
+	look := probe{Run: [][]string{{"/usr/bin/sh", "-c", "echo left > " + settings}, {"/usr/bin/cat", settings}}}
+	for range 2 {
+		if said := h.ask(tree, look); fmt.Sprintf("%q", said) != `[" false" "{} true"]` {
+			t.Errorf("said %q", said)
+		}
+		if err := os.Remove(filepath.Join(tree.Path, "said.json")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Lstat(settings); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the person's home got settings: %v", err)
+	}
 }
 
 func TestAntigravitySharedServers(t *testing.T) {

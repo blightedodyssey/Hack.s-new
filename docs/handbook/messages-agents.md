@@ -782,15 +782,25 @@ about the folder.
 Read that file in the copy before launch: it can start programs, or is
 one that gets started. Leave the helper off if you do not want that.
 
-**`… in the copy is not a plain folder, so Antigravity is not started`**
+**`… in the copy is not a plain folder, so Antigravity is not started`**\
+**`… in the copy is not a plain file, so Antigravity is not started`**
 
 `.agents`, `.agent`, `_agents`, `_agent` and `.gemini` must be real
-folders there, not links or files.
+folders there, not links or files, and hold only files and folders.
 
 **`… in the copy is a link, so Antigravity is not started`**
 
 There may be no link anywhere in those folders: it can lead somewhere
-else inside the lock. Put the file or folder itself there.
+else inside the lock. No other file that sets up a tool may be a link
+either, or lie behind one. Put the file or folder itself there.
+
+**`Antigravity is not started because of .gemini/config.json in the copy: …`**\
+**`it names a folder of its own for each person`**\
+**`it is too big`**
+
+With `personal_customization_dir` this file names one more folder with
+hooks and servers, which Border-line does not look into. Take that line out
+in the copy. If the file can't be read as JSON, correct it.
 
 **`Antigravity is not started, because the files that set up a tool can't all be looked at: …`**
 
@@ -815,10 +825,14 @@ one request. Deny it if the details are incomplete.
 **`HOME does not name a home folder`**\
 **`the .git file of the copy is not a plain file`**\
 **`… is not a plain folder`**\
-**`… is not a plain file`**
+**`… is not a plain file`**\
+**`… is a link that can lead to what an earlier turn has left`**
 
 The helper only runs inside its lock, so nothing was started. The last
 part says what is missing or wrong. Bubblewrap has to be at
 `/usr/bin/bwrap`. A sign-in or settings file of Antigravity must be a real
-file, and the folders around it real folders, not links. [What the lock does](../architecture.md#antigravity-as-a-helper)
+file, and the folders around it real folders, not links. A link in the copy
+may not lead to `~/.gemini/antigravity-cli`, to a folder above it, or through
+`/proc` or `/dev/fd`: remove it. If a folder can't be opened, make it readable
+or remove it. [What the lock does](../architecture.md#antigravity-as-a-helper)
 says what it needs.

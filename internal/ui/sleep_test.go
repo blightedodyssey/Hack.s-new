@@ -2,11 +2,15 @@ package ui
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
 // Open the folder with a saved conversation. No process has said anything yet.
@@ -232,6 +236,9 @@ func TestClipboardShortcutsWakeCLI(t *testing.T) {
 			if p.tile == nil || b.pane() != p {
 				t.Fatalf("no paste target: %s", b.flashText)
 			}
+			if !strings.Contains(b.flashText, "Wait for "+p.Name+" to show a prompt") {
+				t.Fatalf("told to paste before prompt: %q", b.flashText)
+			}
 			b.started(1, starts)
 			b.waitFor("ready", p.tile.Text)
 			b.do(tea.PasteMsg{Content: "once"})
@@ -254,12 +261,15 @@ func TestPasteDuringCopy(t *testing.T) {
 	if strings.Contains(b.flashText, "Paste it into") || !p.requested {
 		t.Fatal(b.flashText)
 	}
-	b.do(tea.PasteMsg{Content: "actual-paste"})
+	b.do(tea.PasteMsg{Content: "actual-paste\n"})
+	if !strings.Contains(b.flashText, "Paste again") {
+		t.Fatalf("flash = %q", b.flashText)
+	}
 	b.run(b.prepared(p))
 	b.started(1, starts)
 	b.waitFor("ready", p.tile.Text)
-	b.waitFor("actual-paste", p.tile.Text)
-	if strings.Count(p.tile.Text(), "actual-paste") != 1 || strings.Contains(p.tile.Text(), "from clipboard") {
+	time.Sleep(100 * time.Millisecond)
+	if strings.Contains(p.tile.Text(), "actual-paste") || strings.Contains(p.tile.Text(), "from clipboard") {
 		t.Fatal(p.tile.Text())
 	}
 }
@@ -270,9 +280,9 @@ func TestDelayedPasteStaysWithItsStart(t *testing.T) {
 			b := quietWindow(t, 2)
 			p := b.pane()
 			p.cli, p.state = true, waiting
-			b.do(tea.PasteMsg{Content: "private"})
-			if len(p.pastes) != 1 {
-				t.Fatal("no pending paste")
+			b.do(tea.PasteMsg{Content: "private\n"})
+			if !p.requested || !strings.Contains(b.flashText, "Paste again") {
+				t.Fatalf("requested=%v flash=%q", p.requested, b.flashText)
 			}
 			switch how {
 			case "aside":
@@ -283,9 +293,211 @@ func TestDelayedPasteStaysWithItsStart(t *testing.T) {
 			case "held":
 				b.hold(p, "waiting for a copy", false)
 			}
-			if len(p.pastes) != 0 {
-				t.Fatal("paste survived a stopped start")
+			if p.tile != nil {
+				t.Fatal("CLI started unexpectedly")
 			}
 		})
 	}
+}
+
+func TestPasteNeverSendsWithoutMarks(t *testing.T) {
+	const danger = "git push --force\n"
+	writeTool := func(t *testing.T, cmd, script string) string {
+		t.Helper()
+		bin := os.Getenv("PATH")
+		got := filepath.Join(bin, cmd+".got")
+		if err := os.WriteFile(filepath.Join(bin, cmd), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	t.Run("asleep", func(t *testing.T) {
+		b := live{quietWindow(t, 1)}
+		p := b.pane()
+		p.cli, p.state = true, asleep
+		b.env = nil
+		got := writeTool(t, p.command, "#!/bin/sh\n/usr/bin/stty raw -echo\n/usr/bin/sleep 0.3\nprintf '\\033[?2004hprompt'\nexec /usr/bin/timeout 2 /usr/bin/cat > "+filepath.Join(os.Getenv("PATH"), p.command+".got")+"\n")
+		b.relayout()
+		b.do(tea.PasteMsg{Content: danger})
+		if p.tile == nil {
+			t.Fatal("paste did not wake the CLI tile")
+		}
+		b.waitFor("prompt", p.tile.Text)
+		time.Sleep(100 * time.Millisecond)
+		if read, _ := os.ReadFile(got); len(read) != 0 {
+			p.tile.Close(0)
+			t.Fatalf("sleeping paste sent %q before prompt", read)
+		}
+		b.do(tea.PasteMsg{Content: danger})
+		b.waitFor("\x1b[200~"+danger+"\x1b[201~", func() string {
+			d, _ := os.ReadFile(got)
+			return string(d)
+		})
+		p.tile.Close(0)
+	})
+
+	t.Run("waiting for copy", func(t *testing.T) {
+		b := live{quietWindow(t, 1)}
+		p := b.pane()
+		p.cli, p.state = true, waiting
+		b.env = nil
+		got := writeTool(t, p.command, "#!/bin/sh\n/usr/bin/stty raw -echo\n/usr/bin/sleep 0.3\nprintf '\\033[?2004hprompt'\nexec /usr/bin/timeout 2 /usr/bin/cat > "+filepath.Join(os.Getenv("PATH"), p.command+".got")+"\n")
+		b.relayout()
+		b.do(tea.PasteMsg{Content: danger})
+		b.run(b.prepared(p))
+		if p.tile == nil {
+			t.Fatal("paste did not request start")
+		}
+		b.waitFor("prompt", p.tile.Text)
+		time.Sleep(100 * time.Millisecond)
+		if read, _ := os.ReadFile(got); len(read) != 0 {
+			p.tile.Close(0)
+			t.Fatalf("paste during copy sent %q", read)
+		}
+		p.tile.Close(0)
+	})
+
+	t.Run("just starting", func(t *testing.T) {
+		b := live{quietWindow(t, 1)}
+		p := b.pane()
+		p.cli, p.state = true, asleep
+		b.env = nil
+		got := writeTool(t, p.command, "#!/bin/sh\n/usr/bin/stty raw -echo\n/usr/bin/sleep 0.3\nprintf '\\033[?2004hprompt'\nexec /usr/bin/timeout 2 /usr/bin/cat > "+filepath.Join(os.Getenv("PATH"), p.command+".got")+"\n")
+		b.relayout()
+		_, _ = b.App.Update(press("enter"))
+		if p.tile == nil {
+			t.Fatal("enter did not start CLI tile")
+		}
+		b.do(tea.PasteMsg{Content: danger})
+		b.waitFor("prompt", p.tile.Text)
+		time.Sleep(100 * time.Millisecond)
+		if read, _ := os.ReadFile(got); len(read) != 0 {
+			p.tile.Close(0)
+			t.Fatalf("paste while just starting sent %q", read)
+		}
+		p.tile.Close(0)
+	})
+
+	t.Run("running without marks", func(t *testing.T) {
+		b := live{quietWindow(t, 1)}
+		p := b.pane()
+		p.cli, p.state = true, asleep
+		b.env = nil
+		got := writeTool(t, p.command, "#!/bin/sh\n/usr/bin/stty raw -echo\nprintf 'ready'\nexec /usr/bin/timeout 2 /usr/bin/cat > "+filepath.Join(os.Getenv("PATH"), p.command+".got")+"\n")
+		b.relayout()
+		b.run(b.use(p))
+		b.waitFor("ready", p.tile.Text)
+		b.do(tea.PasteMsg{Content: danger})
+		time.Sleep(150 * time.Millisecond)
+		if read, _ := os.ReadFile(got); len(read) != 0 {
+			p.tile.Close(0)
+			t.Fatalf("paste without bracketed paste sent %q", read)
+		}
+		p.tile.Close(0)
+	})
+
+	t.Run("keys typed while waking arrive once", func(t *testing.T) {
+		b := live{quietWindow(t, 1)}
+		p := b.pane()
+		p.cli, p.state = true, asleep
+		b.env = nil
+		got := writeTool(t, p.command, "#!/bin/sh\n/usr/bin/stty raw -echo\n/usr/bin/sleep 0.2\nprintf 'prompt'\nexec /usr/bin/timeout 2 /usr/bin/cat > "+filepath.Join(os.Getenv("PATH"), p.command+".got")+"\n")
+		b.relayout()
+		b.keys("enter")
+		if p.tile == nil {
+			t.Fatal("enter did not wake CLI tile")
+		}
+		b.write("hi")
+		b.waitFor("prompt", p.tile.Text)
+		b.waitFor("hi", func() string {
+			d, _ := os.ReadFile(got)
+			return string(d)
+		})
+		time.Sleep(100 * time.Millisecond)
+		if read, _ := os.ReadFile(got); string(read) != "hi" {
+			p.tile.Close(0)
+			t.Fatalf("typed keys while waking = %q, want %q", read, "hi")
+		}
+		p.tile.Close(0)
+	})
+}
+
+// A tool takes seconds to draw. It runs all the same.
+func TestSendToAllCountsAToolThatHasDrawnNothing(t *testing.T) {
+	b := quietWindow(t, 2)
+	p := b.panes[1]
+	p.cli, p.state = true, asleep
+	b.env = nil
+	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), p.command), []byte("#!/bin/sh\nexec /usr/bin/sleep 30\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b.relayout()
+	b.use(p)
+	if p.tile == nil {
+		t.Fatal("the tool did not start")
+	}
+	defer p.tile.Close(0)
+	if s := b.reachHint(); !strings.Contains(s, "Copied to paste into Codex") {
+		t.Errorf("before sending it says %q", s)
+	}
+	b.run(b.submitAll("run the tests"))
+	if want := "Copied. Wait for Codex to show a prompt before pasting."; b.flashText != want || b.copied != "run the tests" {
+		t.Errorf("said %q and copied %q", b.flashText, b.copied)
+	}
+}
+
+// Only a start tells that a sleeping tile's tool is not there.
+func TestAToolThatIsNotInstalledIsCalledThat(t *testing.T) {
+	asleepWithout := func(t *testing.T) (*bench, *pane) {
+		b := quietWindow(t, 2)
+		p := b.panes[1]
+		p.cli, p.state = true, asleep
+		if err := os.Remove(filepath.Join(os.Getenv("PATH"), p.command)); err != nil {
+			t.Fatal(err)
+		}
+		b.relayout()
+		return b, p
+	}
+	t.Run("paste", func(t *testing.T) {
+		b, _ := asleepWithout(t)
+		b.keys("ctrl+]", "2")
+		for range 2 { // asleep, and when it is known
+			b.do(tea.PasteMsg{Content: "ls"})
+			if want := "Not pasted: Codex is not installed."; b.flashText != want {
+				t.Errorf("said %q, want %q", b.flashText, want)
+			}
+		}
+	})
+	t.Run("send to all", func(t *testing.T) {
+		b, _ := asleepWithout(t)
+		b.panes[0].cli = true
+		b.panes[0].state = missing
+		b.run(b.submitAll("run the tests"))
+		if want := "Claude Code and Codex did not get this, because they are not running."; b.flashText != want || b.copied != "" {
+			t.Errorf("said %q and copied %q", b.flashText, b.copied)
+		}
+	})
+	t.Run("hand over", func(t *testing.T) {
+		b, p := asleepWithout(t)
+		b.run(b.onGift(giftMsg{to: p, text: "work", gift: gift{from: b.panes[0], name: "Claude Code", label: "Claude Code's work"}}))
+		if want := "Copied. Codex is not installed."; b.flashText != want {
+			t.Errorf("said %q, want %q", b.flashText, want)
+		}
+	})
+}
+
+func TestHeaderShowsDirectAgentWhileAsleep(t *testing.T) {
+	b := quietWindow(t, 2)
+	b.panes[0].tree, b.panes[0].state = nil, asleep
+	b.panes[1].tree, b.panes[1].state = &worktree.Tree{Root: b.dir, Path: filepath.Join(b.dir, "copy")}, asleep
+	b.dirty = true
+	b.shows("Claude Code works directly in")
+	b.hides("Each agent has its own copy")
+
+	b1 := quietWindow(t, 1)
+	b1.panes[0].tree, b1.panes[0].state = nil, asleep
+	b1.dirty = true
+	b1.shows("Claude Code works directly in")
+	b1.hides("Nothing runs yet")
 }

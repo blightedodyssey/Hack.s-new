@@ -33,10 +33,13 @@ These stay for a few seconds. Then the keys are shown again.
 - *Means:* You are handing over work, and Border-line is still reading the first agent's files.
 - *Do:* Wait a moment, then press Enter again. Your text stays in the prompt.
 
-**`Copied. Wait for … to show a prompt before pasting.`**
+**`Copied. Wait for … to show a prompt before pasting.`**\
+**`Copied. Press Enter in …'s tile to start it, then paste.`**\
+**`Copied. Press Enter in …'s tile to sign in, then paste.`**\
+**`Copied. … is not installed.`**
 
-- *Means:* The text is on the clipboard. The tool has no terminal ready yet.
-- *Do:* Check the tile for a startup question or error. Paste with Ctrl+Shift+V when the tool is ready.
+- *Means:* The text is on the clipboard. The tool has no prompt ready yet, has not started or signed in, or is not there.
+- *Do:* Start or sign in if needed, wait for the tool's prompt, then paste with Ctrl+Shift+V. The tile says how to install a tool that is not there.
 
 **`Copied. Paste it into … with Ctrl+Shift+V and press Enter there.`**
 
@@ -773,8 +776,11 @@ A panel is not a part of Border-line, but it can ask what each tile does. These 
 - *Means:* What the agent in this tile does. A tool's own screen doesn't tell Border-line more than whether it runs.
 - *Do:* Go to the window to see more.
 
-**`The tile changed while starting. Paste again when ready.`**\
+**`Starting …. Paste again when it shows its prompt.`**\
+**`Wait for … to show a prompt before pasting.`**\
+**`Not pasted: … would take line breaks as Enter right now.`**\
+**`Not pasted: … is not installed.`**\
 **`The tool is not running. Paste again when ready.`**
 
-- *Means:* Your paste could not reach the selected tool.
-- *Do:* Check the tile and the clipboard, then paste into the right prompt.
+- *Means:* Your paste was not sent to the selected tool, because it is not running yet, has not turned on bracketed paste or is not installed.
+- *Do:* Wait for the tool's prompt, then paste with Ctrl+Shift+V. The tile says how to install a tool that is not there.

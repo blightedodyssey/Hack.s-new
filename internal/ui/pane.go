@@ -52,10 +52,9 @@ type pane struct {
 	cli   bool // shows the tool's own screen
 	state state
 
-	waking    bool           // return messages if the first start fails
-	requested bool           // also while the copy is being made
-	pastes    []tea.PasteMsg // only terminal events received while this CLI starts
-	onReady   string         // a box that needs the tool first
+	waking    bool   // return messages if the first start fails
+	requested bool   // also while the copy is being made
+	onReady   string // a box that needs the tool first
 
 	why     string    // one line about the state, when there is more to say
 	login   bool      // its sign-in is about to open, or open
@@ -368,17 +367,6 @@ func (a *App) runCLI(p *pane, shared []mcp.Server) tea.Cmd {
 	p.waking = false
 	p.tile, p.state, p.opened, p.lastKey = t, ready, a.clock(), time.Time{}
 	t.Focus(a.focused && a.pane() == p && !a.all)
-	pastes := p.pastes
-	p.pastes = nil
-	if len(pastes) > 0 {
-		if a.pane() == p && !a.all && a.dialog == nil {
-			for _, m := range pastes {
-				a.paste(m)
-			}
-		} else {
-			a.flash("The tile changed while starting. Paste again when ready.")
-		}
-	}
 	return waitTile(p, p.gen, sig)
 }
 
@@ -454,7 +442,6 @@ func (p *pane) endSteps(all bool) {
 // that: also when the window closes before the command runs, Close knows of
 // what is still ending.
 func (a *App) stop(p *pane) tea.Cmd {
-	p.pastes = nil
 	a.keepID(p)
 	p.gen++
 	p.cutOff()
@@ -513,7 +500,6 @@ func (a *App) onStarted(m startedMsg) tea.Cmd {
 }
 
 func (a *App) startFailed(p *pane) {
-	p.pastes = nil
 	p.onReady = ""
 	if p.waking {
 		p.waking = false

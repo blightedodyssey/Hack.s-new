@@ -12,7 +12,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 
 - Claude Code, Codex and Antigravity in one terminal window: side by side, stacked, or one at a time, whatever fits.
 - Tiles open with their tools asleep and start each tool only when you first use it.
-- Each agent has its own color, and the header shows Aurora in the active agent's colors.
+- Each agent has its own color, and Aurora's hands and sparkles in the header take the active agent's color.
 - Two views for Claude Code, Codex and Antigravity: one drawn by Border-line, and the tool's own CLI. `Ctrl+]` `v` changes between them.
 - Antigravity has a tile like the other two, and it is now the default: the same prompt and keys, streamed answers, stop, its models, how full the conversation is, and allow once or deny for commands and tools. It writes files without asking, so it only works in its own copy, inside a lock, and the tile says so. If the lock can't be made, it does not start. Its own CLI is still in the list under `Ctrl+]` `p`. It has only been tried with a stand-in, and people have reported suspended accounts after driving Antigravity from other programs.
 - OpenCode, Pi and Hermes in their own CLI: `Ctrl+]` `p` opens any of the six tools in a new tile or in place of one, also the same one twice. `Ctrl+]` `w` puts a tile aside or closes it for good.

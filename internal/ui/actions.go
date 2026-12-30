@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -106,17 +107,20 @@ func (a *App) submitAll(text string) tea.Cmd {
 		var targets, waitingFor []*pane
 		for _, p := range to.paste {
 			cmds = append(cmds, a.use(p))
-			if p.canPaste() {
+			switch {
+			case p.state == missing: // nobody had looked for it yet
+				to.not = append(to.not, p)
+			case p.canPaste():
 				targets = append(targets, p)
-			} else {
+			default:
 				waitingFor = append(waitingFor, p)
 			}
 		}
-		cmds = append(cmds, tea.SetClipboard(text))
-		if len(targets) == 0 {
-			a.setFocus(a.focused, a.index(waitingFor[0]))
-		} else {
-			a.setFocus(a.focused, a.index(targets[0]))
+		if there := slices.Concat(targets, waitingFor); len(there) > 0 {
+			cmds = append(cmds, tea.SetClipboard(text))
+			a.setFocus(a.focused, a.index(there[0]))
+		}
+		if len(targets) > 0 {
 			say = append(say, "Copied. Paste it into "+and(paneNames(targets))+" with Ctrl+Shift+V and press Enter there.")
 		}
 		if len(waitingFor) > 0 {
@@ -145,7 +149,7 @@ func (a *App) submitAll(text string) tea.Cmd {
 func (a *App) reach() (to struct{ sent, paste, not []*pane }) {
 	for _, p := range a.panes {
 		switch {
-		case p.cli && (p.state == asleep || p.state == starting || p.state == waiting || p.canPaste()):
+		case p.cli && (p.state == asleep || p.state == starting || p.state == waiting || p.runsCLI()):
 			to.paste = append(to.paste, p)
 		case !p.cli && p.usable():
 			to.sent = append(to.sent, p)
@@ -629,8 +633,15 @@ func ago(t, now time.Time) string {
 	}
 }
 
-func (p *pane) canPaste() bool {
+// runsCLI reports whether the tool's own screen has a process, also one that
+// has not drawn anything yet.
+func (p *pane) runsCLI() bool {
 	return p.tile != nil && p.state != ended && !p.tile.Exited()
+}
+
+// canPaste reports whether it also looks ready for a paste.
+func (p *pane) canPaste() bool {
+	return p.runsCLI() && (p.tile.Bracketed() || strings.TrimSpace(p.tile.Text()) != "")
 }
 
 func waitToPaste(name string) string {
