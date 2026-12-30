@@ -1368,3 +1368,37 @@ func TestTurnedLinkIsNotHidden(t *testing.T) {
 		t.Errorf("a sparse checkout is said to leave out %q, %v", left, err)
 	}
 }
+
+// The turned links of a copy go along when Border-line's data folder gets another
+// place.
+func TestTurnedLinkAfterAMove(t *testing.T) {
+	t.Parallel()
+	root := project(t, "shared/conf.txt", "original\n")
+	if err := os.Symlink(filepath.Join(root, "shared"), filepath.Join(root, "web")); err != nil {
+		t.Fatal(err)
+	}
+	commitAll(t, root)
+	base, err := Start(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := filepath.EvalSymlinks(t.TempDir())
+	tr, err := Create(root, base, data, session, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := data + "-moved"
+	if err := os.Rename(data, now); err != nil {
+		t.Fatal(err)
+	}
+	if tr, err = tr.In(now); err != nil {
+		t.Fatal(err)
+	}
+	if c := changes(t, tr); !c.Empty() {
+		t.Errorf("the moved copy has the changes %q", c.Files)
+	}
+	put(t, tr.Path, "web/conf.txt", "agent\n")
+	if got := get(t, tr.Path, "shared/conf.txt"); got != "agent\n" || get(t, root, "shared/conf.txt") != "original\n" {
+		t.Errorf("the copy has %q", got)
+	}
+}

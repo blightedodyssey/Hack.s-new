@@ -96,6 +96,32 @@ func (r repo) turnLinks() error {
 	return err
 }
 
+// moveLinks leads the turned links of a copy to where it is now.
+func (r repo) moveLinks(old string) error {
+	files, err := r.tracked()
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		if f.mode != link {
+			continue
+		}
+		at := filepath.Join(r.dir, f.path)
+		to, err := os.Readlink(at)
+		rest, ok := strings.CutPrefix(to, old)
+		if err != nil || !ok || rest != "" && rest[0] != '/' {
+			continue
+		}
+		if err := os.Remove(at); err != nil {
+			return err
+		}
+		if err := os.Symlink(r.dir+rest, at); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // turnedFrom reports whether a link of a copy is the one of a commit, only turned.
 // It returns git's id for that one.
 func (r repo) turnedFrom(commit, path, now string) (id string, ok bool, err error) {
