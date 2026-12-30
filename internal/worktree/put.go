@@ -744,7 +744,10 @@ func (s *swap) run() error {
 	// A link that took the place of something can lead back to itself, also by way of
 	// other links. Then what was there is not anywhere any more.
 	for _, d := range s.ds {
-		if d.new == link && d.old != link {
+		// Only where a file or a folder was. A new link that goes round takes nothing.
+		took := d.old != absent && d.old != link ||
+			slices.ContainsFunc(s.ds, func(x delta) bool { return x.new == absent && strings.HasPrefix(x.path, d.path+"/") })
+		if d.new == link && took {
 			if _, err := os.Stat(filepath.Join(s.top.Name(), s.at(d.path))); errors.Is(err, syscall.ELOOP) {
 				return fmt.Errorf("%s would be a link that leads back to itself, so what is there now would be lost", d.path)
 			}

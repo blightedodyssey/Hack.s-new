@@ -121,7 +121,8 @@ func (t Tree) Loss() Loss {
 		// The staging area can hold a version that the file no longer has.
 		staged, err := c.staged(t.Base)
 		l.Err = cmp.Or(l.Err, err)
-		staged = slices.DeleteFunc(staged, func(d delta) bool { return slices.Contains(change.deltas, d) })
+		// A staged deletion holds nothing that could go.
+		staged = slices.DeleteFunc(staged, func(d delta) bool { return d.new == absent || slices.Contains(change.deltas, d) })
 		l.Staged = named(staged)
 		deltas = append(deltas, staged...)
 	case known: // its folder is gone, or Again did not get to its end
