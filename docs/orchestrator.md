@@ -22,7 +22,13 @@ The agent that leads says what kind of task it is, how large and whether it is i
 
 The list has no real scores yet, so it is a plain order: Codex, then Claude Code, then Antigravity, of those that are installed. One whose plan is known to be used up goes last. A task that is a review never goes to Antigravity, because it can't be kept from writing. The agent that leads may ask for another one, only with a reason, which stands on the box.
 
-A Codex helper works with effort `medium`, whatever you use yourself.
+Each helper also gets a reasoning level from the same list: `low`, `medium` or `high`, by the larger of the task's size and weight. So a small task that is important is thought through at `high`. The box shows it for each task before your yes, and it holds also for an agent that the lead asked for instead of the pick. Only the helper's tile is told. Your own tiles go by your settings, and nothing of the helper's level is saved in a tool's settings.
+
+- Claude Code gets it with `--effort`. A model that lacks the level takes the next lower one.
+- Codex gets it with each turn. A model that lacks it takes the next lower one it lists, or its own default when it lists none lower.
+- Antigravity's built-in view runs `agy acp`, and Google's documentation doesn't say that it takes a level there. So it is only set where Antigravity offers that choice itself, which ACP counts for the one conversation. The box says "if Antigravity offers that choice", and the tile says when it didn't. Nobody has tried this with the real Antigravity yet.
+
+For a large and hard task the lead may ask for Claude Code's ultracode: Claude then thinks at `xhigh` and plans a workflow of many agents for the task, which uses much more of your plan. The box says so. Only Claude Code has it. When the task goes to another agent, that one gets the usual level, and the box says that the lead asked for ultracode.
 
 Work that is important gets a second reader of another company. It is one more thread on the same box, it starts when the work is done, and it reports what is wrong. It only reads: a change to a file gets a no, and nothing from its copy goes into your folder.
 

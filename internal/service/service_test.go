@@ -127,7 +127,16 @@ func serve(t *testing.T) *boards {
 			t.Error("the service does not end")
 		}
 	})
-	s.until("the socket", func() bool { _, err := os.Stat(s.socket); return err == nil })
+	// The socket's file is there before it listens, and a dial in between is
+	// refused. So wait until one gets through, as reach does. The service
+	// drops a line that says nothing.
+	s.until("the socket", func() bool {
+		l, err := dial(s.socket)
+		if err == nil {
+			_ = l.c.Close()
+		}
+		return err == nil
+	})
 	return s
 }
 

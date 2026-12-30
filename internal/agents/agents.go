@@ -22,6 +22,19 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
+// Thinking says how far a helper can be told how much to think.
+type Thinking int
+
+const (
+	NoLevel Thinking = iota // it can't be told, and thinks as much as it does by itself
+	// Level is for a tool that takes the level, or the next lower one that its
+	// model has.
+	Level
+	// Offered is for one that takes it only when it offers such a choice itself,
+	// which can't be known before it runs.
+	Offered
+)
+
 // CLI says how the agent's own screen should start.
 type CLI struct {
 	Resume string // the conversation to open, or ""
@@ -57,6 +70,11 @@ type Agent struct {
 	// NoReview is set for an agent that can't be kept from writing, so it is
 	// never picked to review.
 	NoReview bool
+	// Thinks says whether a helper of this agent can be told how much to think
+	// (provider.Options.Effort). Ultracode is set for one that also takes
+	// provider.Ultracode.
+	Thinks    Thinking
+	Ultracode bool
 	// Locked is set for a tool whose built-in view writes files without asking.
 	// That view only starts in a copy of its own, inside a lock, has no auto
 	// mode, and keeps its conversations apart from those of the tool's own CLI.
@@ -158,6 +176,8 @@ func Every() []Agent { return slices.Concat(All, More) }
 var All = []Agent{
 	{
 		Key: "claude", Name: "Claude Code", Command: "claude", Usage: "claude", Default: true, Leads: true,
+		// --effort, with ultracode since 2.1.203. See code.claude.com/docs/en/cli-reference.
+		Thinks: Level, Ultracode: true,
 		Start: func(o provider.Options) (provider.Session, error) { return some(claude.Start(o)) },
 		Args: func(c CLI) []string {
 			a := claude.CLIArgs(c.Resume, c.Model, c.Mode, c.Servers, c.Limited)
@@ -192,7 +212,9 @@ var All = []Agent{
 	},
 	{
 		Key: "codex", Name: "Codex", Command: "codex", Usage: "codex", Default: true, Leads: true,
-		Start: func(o provider.Options) (provider.Session, error) { return some(codex.Start(o)) },
+		// The effort of each turn, among those that its model/list names.
+		Thinks: Level,
+		Start:  func(o provider.Options) (provider.Session, error) { return some(codex.Start(o)) },
 		Args: func(c CLI) []string {
 			a := codex.CLIArgs(provider.Options{
 				Command: c.Command, Resume: c.Resume, Model: c.Model, Mode: c.Mode, Servers: c.Servers, Dir: c.Dir, Projects: c.Projects, Limited: c.Limited,
@@ -230,8 +252,11 @@ var All = []Agent{
 		Start: func(o provider.Options) (provider.Session, error) {
 			return acp.Antigravity(o, o.Copy, config.DataDir(), o.Agreed)
 		},
-		Locked:     true,
-		NoReview:   true,
+		Locked:   true,
+		NoReview: true,
+		// Its CLI has --effort, but "agy acp" is not documented to take it. So
+		// only a thought_level option of ACP is used, where it offers one.
+		Thinks:     Offered,
 		SignInHelp: "Sign in in a terminal, with the sign-in kept in a file: AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy",
 		Args: func(c CLI) []string {
 			if c.Used {

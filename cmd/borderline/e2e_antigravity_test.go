@@ -61,7 +61,7 @@ func TestAntigravityTile(t *testing.T) {
 	s.answer("n")
 	s.wait("Did not run echo no.")
 	s.say("tool")
-	s.wait(`"server"`)
+	s.wait("Use the tool find of the MCP server notes", "word: hello")
 	s.answer("y")
 	s.wait("Ran the tool.")
 	s.say("slow")
