@@ -58,13 +58,15 @@ func agyACP() int {
 			"content": []obj{{"type": "diff", "path": name, "oldText": old, "newText": new}}})
 		say("Changed " + name + ".")
 	}
-	ask := func(kind, title string, input obj) {
+	// ask asks as agy 1.6.6 does: by the name of the tool, with its fields as
+	// the model wrote them, and the same two options every time.
+	ask := func(name, kind, title string, input obj) {
 		waiting = fmt.Sprint("ask", turn)
-		update(obj{"sessionUpdate": "tool_call", "toolCallId": waiting, "kind": kind, "title": title, "status": "pending"})
+		update(obj{"sessionUpdate": "tool_call", "toolCallId": waiting, "name": name, "kind": kind, "title": title, "status": "pending"})
 		o.send(obj{"jsonrpc": "2.0", "id": waiting, "method": "session/request_permission", "params": obj{
 			"sessionId": session,
-			"toolCall":  obj{"toolCallId": waiting, "kind": kind, "title": title, "rawInput": input},
-			"options":   []obj{{"kind": "allow_once", "optionId": "once"}, {"kind": "reject_once", "optionId": "no"}},
+			"toolCall":  obj{"toolCallId": waiting, "name": name, "kind": kind, "title": title, "status": "pending", "rawInput": input},
+			"options":   []obj{{"kind": "allow_once", "optionId": "allow", "name": "Allow"}, {"kind": "reject_once", "optionId": "deny", "name": "Deny"}},
 		}})
 	}
 	open := func(id json.RawMessage) {
@@ -123,10 +125,10 @@ func agyACP() int {
 				end("end_turn")
 			case "run":
 				command = rest
-				ask("execute", "Run a command", obj{"command": rest})
+				ask("run_command", "execute", rest, obj{"CommandLine": rest})
 			case "tool":
 				command = "the tool"
-				ask("mcp", "Use a tool", obj{"server": "notes", "tool": "find", "arguments": obj{"word": "hello"}})
+				ask("call_mcp_tool", "execute", "MCP Tool find", obj{"ServerName": "notes", "ToolName": "find", "Arguments": obj{"word": "hello"}})
 			case "slow":
 				say("Working on it. ")
 			case "leave": // as slow, with a command that a stop does not end
@@ -147,7 +149,7 @@ func agyACP() int {
 				return
 			}
 			status, said := "completed", "Ran "+command+"."
-			if m.Result.Outcome.OptionID != "once" {
+			if m.Result.Outcome.OptionID != "allow" {
 				status, said = "failed", "Did not run "+command+"."
 			}
 			update(obj{"sessionUpdate": "tool_call_update", "toolCallId": waiting, "status": status})
