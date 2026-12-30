@@ -109,9 +109,12 @@ func byAgent(pid int, kin []int) bool {
 		case at == self:
 			return true
 		}
-		env, err := os.ReadFile("/proc/" + strconv.Itoa(at) + "/environ")
-		if err != nil && n == 0 {
-			return true // what nobody may look into is not let in
+		env := procs.Environ(at)
+		if len(env) == 0 && n == 0 {
+			// What nobody may look into is not let in, nor what has no
+			// environment at all: that takes the mark away, and the
+			// person's terminal always has one.
+			return true
 		}
 		for _, kv := range bytes.Split(env, []byte{0}) {
 			if bytes.HasPrefix(kv, []byte(procs.Variable+"=")) && len(kv) > len(procs.Variable)+1 {

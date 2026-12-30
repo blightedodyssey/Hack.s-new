@@ -95,7 +95,10 @@ func TestAProgramFromAToolIsTurnedAway(t *testing.T) {
 // The mark that tools get tells too, for the tools of other windows.
 func TestTheMarkOfATool(t *testing.T) {
 	kin := []int{os.Getpid()} // so that only the mark can tell
-	for mark, want := range map[string]bool{"": false, procs.Variable + "=": false, procs.Variable + "=abc": true} {
+	// Right after its start a program can seem to have no environment, so this
+	// looks at many of them at that moment.
+	for i := range 600 {
+		mark, want := []string{"", procs.Variable + "=", procs.Variable + "=abc"}[i%3], i%3 == 2
 		cmd := play("wait", "", "", nil)
 		if mark != "" {
 			cmd.Env = append(cmd.Env, mark)
@@ -104,10 +107,26 @@ func TestTheMarkOfATool(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got := byAgent(cmd.Process.Pid, kin); got != want {
-			t.Errorf("%q: %v", mark, got)
+			t.Errorf("%q, start %d: %v", mark, i, got)
 		}
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
+	}
+}
+
+// Without any environment there is no mark to find, so that is not let in.
+func TestAProgramWithoutAnEnvironmentIsTurnedAway(t *testing.T) {
+	cmd := exec.Command("sleep", "10")
+	cmd.Env = []string{}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}()
+	if !byAgent(cmd.Process.Pid, []int{os.Getpid()}) {
+		t.Error("it was let in")
 	}
 }
 
