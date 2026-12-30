@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/crew"
@@ -33,11 +34,12 @@ const (
 var leadTools = []provider.Tool{
 	{
 		Name:  startThreads,
-		About: "Give out tasks to other agents. Each works by itself in a copy of the project and reports back to you. Describe each task by its kind, size and weight: Border-line picks the agent and the model for it. The person sees the tasks and says yes first.",
+		About: "Give out tasks to other agents. Each works by itself in a copy of the project and reports back to you. Describe each task by its kind, size and weight: Border-line picks the agent, the model and how much it thinks. The person sees the tasks and says yes first.",
 		Schema: json.RawMessage(`{"type":"object","required":["threads"],"properties":{"threads":{"type":"array","items":{"type":"object","required":["title","task"],"properties":{` +
 			`"title":{"type":"string","description":"a few words"},"task":{"type":"string","description":"all that the agent needs to know; it knows nothing of this conversation"},` +
 			`"kind":{"type":"string","enum":["plan","small change","large change","tests","review","code questions","web research","documents","pictures","text sorting"]},` +
 			`"size":{"type":"string","enum":["small","medium","large"]},"important":{"type":"boolean","description":"true if a mistake would cost much"},` +
+			`"ultracode":{"type":"boolean","description":"leave this out. Only for a large, hard task that is worth it: Claude Code then plans a workflow of many agents for it, which uses much more of the person's plan. Only Claude Code has it. Another agent thinks as the size and weight say"},` +
 			`"builds_on":{"type":"string","description":"if it needs the changes of another thread: that thread's number such as t1, or the title of one earlier in this list. It then waits for it and begins with its changes"},` +
 			`"agent":{"type":"string","description":"leave this out. Only if you disagree with the pick, such as claude or codex"},"reason":{"type":"string","description":"why you disagree with the pick. The person reads it"}}}}}}`),
 	},
@@ -289,7 +291,7 @@ func (a *App) openTask(n int, p *pane) tea.Cmd {
 		}
 		p = a.makePane(ag, 0)
 		p.who, p.crew, p.mail = t.Who, a.crew, map[int]message{}
-		p.thinksAsAHelper()
+		a.thinksAsAHelper(p)
 		p.cli = p.Start == nil
 	} else {
 		a.aside = slices.DeleteFunc(a.aside, func(x *pane) bool { return x == p })
@@ -496,7 +498,7 @@ func (a *App) cardFor(q crew.Ask) provider.Approval {
 		if t.Note != "" {
 			name = t.Note
 		}
-		about = append(about, string(t.Who)+"  "+t.Title+"  ("+name+")\n"+t.Text)
+		about = append(about, string(t.Who)+"  "+t.Title+"  ("+name+")\n"+a.reasoning(t)+t.Text)
 	}
 	title := "Start this thread?"
 	if len(q.Tasks) > 1 {
@@ -612,7 +614,7 @@ func (a *App) place(p *pane, who crew.Who) {
 	p.who, p.crew, p.mail = who, a.crew, map[int]message{}
 	a.crew.Seat(who) // which does nothing for a task
 	if who != crew.Lead {
-		p.thinksAsAHelper()
+		a.thinksAsAHelper(p)
 	}
 }
 
@@ -656,10 +658,47 @@ func (a *App) chooseHelpers() {
 	})
 }
 
-// thinksAsAHelper has Codex think as much as a helper needs, whatever the person
-// uses for themselves.
-func (p *pane) thinksAsAHelper() {
-	if p.Key == "codex" {
-		p.effort = "medium"
+// thinksAsAHelper has a helper think as much as its task needs, whatever the
+// person uses for themselves. Only the helper's own tile is told: the person's
+// tiles keep their settings.
+func (a *App) thinksAsAHelper(p *pane) {
+	t, _ := a.crew.Task(a.number(p.who))
+	p.effort = effortOf(p.Agent, t)
+}
+
+// effortOf is how much the agent is to think for the task. Ultracode only goes
+// to one that has it. A task saved before tasks had a level has none, and then
+// only Codex is told: medium, as before.
+func effortOf(ag agents.Agent, t crew.Task) string {
+	switch {
+	case ag.Thinks == agents.NoLevel:
+		return ""
+	case t.Ultracode && ag.Ultracode:
+		return provider.Ultracode
+	case t.Effort == "" && ag.Key == "codex":
+		return "medium"
 	}
+	return t.Effort
+}
+
+// reasoning says on the plan how much the agent of a task is to think.
+func (a *App) reasoning(t crew.Task) string {
+	ag, ok := a.knows(t.Agent)
+	level := effortOf(ag, t)
+	switch {
+	case !ok || t.Effort == "":
+		return ""
+	case ag.Thinks == agents.NoLevel:
+		return "Reasoning: " + ag.Name + " can't be told how much to think, so it goes by itself.\n"
+	case level == provider.Ultracode:
+		return "Reasoning: ultracode, at xhigh. Claude Code plans a workflow of many agents for it, which uses much more of your plan.\n"
+	}
+	line := "Reasoning: " + level
+	if ag.Thinks == agents.Offered {
+		line += ", if " + ag.Name + " offers that choice"
+	}
+	if t.Ultracode {
+		line += ". The agent that leads asked for ultracode, which only Claude Code has"
+	}
+	return line + ".\n"
 }

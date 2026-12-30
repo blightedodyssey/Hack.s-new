@@ -12,6 +12,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 
 - `borderline orchestrator` opens a window with the agent that is to lead. It runs in a service in the background, so closing the terminal stops no job, and questions wait for you. `borderline service status` and `stop` see to it. An older Border-line can't open sessions that this one has saved.
 - The agent that leads can give out work. You see each task and say yes once. That yes also lets a helper change files in its own copy; commands still ask. A helper does it in a tile and a copy of its own, one at a time unless you choose more with `Ctrl+]` `g`, and reports back. A thread can build on an earlier one. Important work gets a second reader of another company. A stuck helper gets one more try by another agent, then you are asked. When all are through, you look at their work once and put it into your folder. Claude Code and Codex can lead. Border-line picks the agent and model for each task and shows them before your yes; the list has no real scores yet, so it is a plain order. It has only been tried with stand-ins.
+- Each helper gets a reasoning level, `low`, `medium` or `high`, from its task's size and weight, and the box shows it before your yes. Claude Code and Codex are told it, Antigravity only where it offers that choice. The lead may ask for Claude Code's ultracode for a large task; the box says that it uses much more of your plan. Your own tiles keep their settings.
 
 **The window**
 
