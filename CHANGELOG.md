@@ -69,6 +69,9 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 - `borderline status` says when Bubblewrap is missing for Antigravity's built-in view, and the docs say what a plain Arch needs and how to update.
 - A model chosen with `Ctrl+]` `m` is kept for each tool in the next windows, so a tool no longer goes back to the model in its own settings.
 - Antigravity's tile finds the sign-in that agy 1.6.6 keeps under its newer file names.
+- The question whether you trust a folder also shows git's own settings and hooks there that name a program. With "Yes, but don't run its programs", a tool does not start while there is one.
+- Border-line makes no copies of a project whose own git settings name a filter program, git-lfs aside, and says which setting to move to `~/.gitconfig`.
+- A shared skill whose arguments would choose a file to read or a command to run is refused. A project's Codex settings that change how a shared server asks are named in the trust question, and a yes to Codex's extra access says that it lasts for the turn.
 - A file that Antigravity asks to write can be allowed, and the question shows what it replaces.
 - A link in your project that leads into it by a full path now leads into the copy there, in copies made from now on.
 - Around links, the box before a keep now names every file that goes away, and a link that would lead back to itself is not put into your folder.
