@@ -334,11 +334,21 @@ func completeInput(t tool, dir string) bool {
 		}
 		return strings.TrimSpace(fields["command"]) != ""
 	case "edit":
-		// Antigravity writes a whole file with its names in capitals, and says
-		// whether one that is there may be replaced.
+		// Antigravity writes a whole file with its names in capitals. It may say
+		// whether one that is there may be replaced, and leaves that out for a
+		// new file.
+		if _, content := fields["Content"]; content {
+			if _, path := fields["Path"]; path {
+				_, over := fields["Overwrite"]
+				n := 2
+				if over {
+					n = 3
+				}
+				return len(fields) == n && strings.TrimSpace(fields["Path"]) != ""
+			}
+		}
 		if _, over := fields["Overwrite"]; over {
-			_, content := fields["Content"]
-			return content && len(fields) == 3 && strings.TrimSpace(fields["Path"]) != ""
+			return false
 		}
 		if strings.TrimSpace(cmp.Or(fields["path"], fields["filePath"])) == "" {
 			return false
