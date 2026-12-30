@@ -21,6 +21,9 @@ func init() {
 	if base == "" {
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == "service" { // the orchestrator's, which has profiles of its own
+		base += "-service"
+	}
 	first, _ := strconv.Atoi(os.Getenv("SOAK_PROFILES_FROM"))
 	long, _ := time.ParseDuration(os.Getenv("SOAK_PROFILES_FOR"))
 	now := make(chan os.Signal, 4)
