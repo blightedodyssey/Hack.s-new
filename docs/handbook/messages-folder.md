@@ -474,12 +474,14 @@ git makes copies only of a project that has a commit. In a project without one, 
 **`This would be deleted for good: ….`**\
 **`To keep the changed files instead, close this and press Ctrl+] k.`**\
 **`That does not bring the rest. To keep that, copy it yourself from ….`**\
-**`Border-line can't put that into your folder. To keep it, copy it yourself from ….`**
+**`Border-line can't put that into your folder. To keep it, copy it yourself from ….`**\
+**`A staged version is not in the files there: git diff --cached shows it.`**
 
 - *Means:* The agent's copy holds work that is nowhere else. The box names it and says how to keep it.
 - *Do:* Choose "Leave it", save what you need in the way that is named, then ask for the fresh copy again.
 
 **`… changed files, … commits and …`**\
+**`… staged versions`**\
 **`… more such folders`**\
 **`… more ignored files`**\
 **`… (a git repository of its own)`**\
@@ -488,7 +490,7 @@ git makes copies only of a project that has a commit. In a project without one, 
 **`… (can't be read)`**\
 **`something that could not be checked: …`**
 
-- *Means:* What would be lost with a copy: files, commits, files that git ignores, repositories, changes to submodules and what Border-line could not look at.
+- *Means:* What would be lost with a copy: files, versions that are only staged, commits, files that git ignores, repositories, changes to submodules and what Border-line could not look at.
 - *Do:* Save what you need from the folder of the copy before you delete it.
 
 **`Nothing was deleted, because the copy changed after you were asked. It now holds …. To look again, press Ctrl+] u.`**\
