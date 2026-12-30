@@ -250,8 +250,10 @@ func canLeadTo(folder, dir, link string) bool {
 		case err != nil:
 			return true
 		}
-		if links++; links > 40 { // as many as the system follows
-			return false
+		// The system gives up here, but a program can follow them by hand and go
+		// on. Only from a link to itself it can't.
+		if links++; links > 40 {
+			return len(rest) > 0 || to != part
 		}
 		if filepath.IsAbs(to) {
 			at, unknown = "/", false
