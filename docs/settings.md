@@ -8,6 +8,7 @@ theme = "omarchy"       # follow your Omarchy theme, if there is one. "own": alw
 tiles = ["claude", "codex", "antigravity"]  # also "opencode", "pi", "hermes". See "Tools and tiles"
 worktrees = true        # false: all agents work in your folder itself
 notify = "all"          # "needs-you": not when an agent is just done. "off": never
+helpers = 1             # with "borderline orchestrator": how many helpers work at once
 use_api_keys = false    # true: tools see API keys such as ANTHROPIC_API_KEY, and may bill them
 
 # Which projects to offer when you start in your home folder.
@@ -133,6 +134,7 @@ While you are in another window, a notification says that an agent is done, need
 | `narrower` | `<` | Make this tile smaller. Left and up do the same |
 | `even` | `=` | Make all tiles the same size |
 | `colors` | `c` | Follow your Omarchy theme, or go back to Border-line's own colors. It stays that way for new windows |
+| `helpers` | `g` | With `borderline orchestrator`: choose how many helpers work at once. New windows keep your choice |
 | `help` | `?` | Show all keys |
 | `quit` | `q` | Quit |
 | | `pgup`, `pgdown` | Scroll a tool's own CLI |

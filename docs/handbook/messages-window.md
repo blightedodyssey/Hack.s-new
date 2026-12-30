@@ -743,6 +743,20 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 - *Means:* You answered `s`. The agent that leads starts more threads without a question.
 
+**`How many helpers may work at once?`**\
+**`Choose how many helpers work at once`**\
+**`Each one uses memory and your plan while it works. Those at work now go on.`**\
+**`Keep …`**\
+**`One more: …`**\
+**`One less: …`**
+
+- *Means:* The box of `Ctrl+]` `g`. There is no most.
+- *Do:* Pick a number. More helpers start at once if tasks wait. New windows keep your choice.
+
+**`Only the window of an agent that leads has helpers.`**
+
+- *Do:* Open one with `borderline orchestrator`.
+
 **`The agent that leads stays in the window.`**\
 **`The agent that leads stays in this view, because its tools are only here.`**
 

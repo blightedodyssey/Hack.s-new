@@ -142,7 +142,8 @@ type (
 
 // New makes a window. Nothing runs until Bubble Tea starts it.
 func New(o Options) (*App, error) {
-	a := &App{opt: o, cfg: o.Config, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}, down: map[tea.MouseButton]buttonDown{}, crew: crew.New(limits), told: map[int]crew.State{}}
+	a := &App{opt: o, cfg: o.Config, dir: o.Dir, focused: true, dirty: true, saver: &saver{}, held: o.Held, errands: &errands{}, clock: time.Now, after: after, putIn: worktree.Tree.Give, boxed: map[string]bool{}, down: map[tea.MouseButton]buttonDown{}, told: map[int]crew.State{}}
+	a.crew = crew.New(a.limits())
 	a.life, a.hush = context.WithCancel(context.Background())
 	a.theme = a.wantedTheme()
 	var removed []string

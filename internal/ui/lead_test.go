@@ -313,3 +313,28 @@ func TestAfterARestartThePersonChooses(t *testing.T) {
 		}
 	}
 }
+
+// How many helpers work at once is the person's choice, with no most.
+func TestThePersonChoosesHowManyHelpers(t *testing.T) {
+	l := leader(t)
+	l.says("two things")
+	l.asks("docs", "tests")
+	l.answers("y")
+	if len(l.helpers) != 1 {
+		t.Fatal(len(l.helpers))
+	}
+	l.keys("ctrl+]", "g")
+	l.shows("How many helpers may work at once?", "One more: 2")
+	l.keys("down", "enter")
+	if len(l.helpers) != 2 {
+		t.Fatalf("%d helpers", len(l.helpers))
+	}
+	l.event(1, provider.Ready{})
+	l.event(2, provider.Ready{})
+	if l.crew.State(1) != crew.Working || l.crew.State(2) != crew.Working {
+		t.Errorf("t1 is %s, t2 is %s", l.crew.State(1), l.crew.State(2))
+	}
+	if c, err := l.cfg.Chosen(); err != nil || c.Helpers != 2 {
+		t.Error(c.Helpers, err)
+	}
+}

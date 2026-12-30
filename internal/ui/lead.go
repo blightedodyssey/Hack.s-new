@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/blightedodyssey/hack.s/internal/canvas"
+	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/crew"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
@@ -537,7 +538,7 @@ func (a *App) recall() {
 		return
 	}
 	// What the person wrote and did not go out is in the tiles' Waiting.
-	c, _, err := crew.Load(*a.sess.Crew, limits)
+	c, _, err := crew.Load(*a.sess.Crew, a.limits())
 	if err != nil {
 		a.opt.Notices = append(a.opt.Notices, "The threads of this session are gone: "+textsafe.Line(err.Error()))
 	}
@@ -556,4 +557,44 @@ func (a *App) place(p *pane, who crew.Who) {
 	}
 	p.who, p.crew, p.mail = who, a.crew, map[int]message{}
 	a.crew.Seat(who) // which does nothing for a task
+}
+
+// limits are those of the crew in this window. How many helpers work at once is
+// the person's choice.
+func (a *App) limits() crew.Limits {
+	l := limits
+	l.Working = max(1, a.cfg.Helpers)
+	return l
+}
+
+// chooseHelpers asks how many helpers may work at once. There is no most.
+func (a *App) chooseHelpers() {
+	if !a.leads() {
+		a.flash("Only the window of an agent that leads has helpers.")
+		return
+	}
+	n := a.limits().Working
+	items := []choice{{label: "Keep " + strconv.Itoa(n)}, {label: "One more: " + strconv.Itoa(n+1), value: "more"}}
+	if n > 1 {
+		items = append(items, choice{label: "One less: " + strconv.Itoa(n-1), value: "less"})
+	}
+	a.open(&dialog{
+		title: "How many helpers may work at once?",
+		body:  a.para("Each one uses memory and your plan while it works. Those at work now go on."),
+		items: items,
+		pick: func(c choice) tea.Cmd {
+			to := n
+			switch c.value {
+			case "more":
+				to++
+			case "less":
+				to--
+			default:
+				return nil
+			}
+			a.cfg.Helpers = to
+			a.crew.Limit(a.limits())
+			return a.forLater(func(c *config.Choices) { c.Helpers = to })
+		},
+	})
 }

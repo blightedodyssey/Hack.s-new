@@ -34,7 +34,8 @@ type Config struct {
 	Tiles      []string          `toml:"tiles"`
 	UseAPIKeys bool              `toml:"use_api_keys"`
 	Worktrees  bool              `toml:"worktrees"`
-	Notify     string            `toml:"notify"` // "all", "needs-you" or "off"
+	Notify     string            `toml:"notify"`  // "all", "needs-you" or "off"
+	Helpers    int               `toml:"helpers"` // of an agent that leads: how many work at once
 	Projects   []string          `toml:"projects"`
 	Keys       map[string]string `toml:"keys"`
 	Tools      map[string]Tool   `toml:"tools"`
@@ -62,7 +63,7 @@ var Sample string
 // Default is what applies without a settings file.
 func Default(rules []Rule) Config {
 	c := Config{
-		Leader: "ctrl+]", Theme: "omarchy", Worktrees: true, Notify: "all",
+		Leader: "ctrl+]", Theme: "omarchy", Worktrees: true, Notify: "all", Helpers: 1,
 		Projects: []string{"~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"},
 		Keys:     map[string]string{}, Tools: map[string]Tool{},
 	}
@@ -166,6 +167,8 @@ func kind(name string) string {
 	switch {
 	case name == "use_api_keys" || name == "worktrees":
 		return "true or false"
+	case name == "helpers":
+		return "a number"
 	case name == "tiles" || name == "projects":
 		return `a list of texts in quotes, such as ["a", "b"]`
 	case name == "keys" || name == "tools" || inTools && !strings.Contains(tool, "."):
@@ -180,6 +183,9 @@ func (c *Config) check(path string, rules []Rule) error {
 	}
 	if !themes[c.Theme] {
 		return bad("theme", c.Theme, "omarchy", "own")
+	}
+	if c.Helpers < 1 {
+		return fmt.Errorf("%s: helpers is %d, but it has to be 1 or more", path, c.Helpers)
 	}
 	if c.Notify != "all" && c.Notify != "needs-you" && c.Notify != "off" {
 		return bad("notify", c.Notify, "all", "needs-you", "off")

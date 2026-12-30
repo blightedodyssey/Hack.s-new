@@ -21,6 +21,8 @@ type Choices struct {
 	// Tiles are the tools of the window in which tiles were opened or closed
 	// last. The same one can be there twice.
 	Tiles []string `json:"tiles,omitempty"`
+	// Helpers is how many of them work at once for an agent that leads.
+	Helpers int `json:"helpers,omitempty"`
 }
 
 // ChoicesPath is where they are kept.
@@ -76,6 +78,9 @@ func (c Config) Chosen() (Config, error) {
 	was, err := choices()
 	if themes[was.Theme] {
 		c.Theme = was.Theme
+	}
+	if was.Helpers > 0 {
+		c.Helpers = was.Helpers
 	}
 	known := slices.DeleteFunc(was.Tiles, func(key string) bool { _, ok := c.Tools[key]; return !ok })
 	if len(known) > 0 {

@@ -46,6 +46,7 @@ var actions = []action{
 	{"narrower", "<", "Make this tile smaller (also left and up)"},
 	{"even", "=", "Make all tiles the same size"},
 	{"colors", "c", "Follow your Omarchy theme, or not"},
+	{"helpers", "g", "Choose how many helpers work at once"},
 	{"help", "?", "Show all keys"},
 	{"quit", "q", "Quit"},
 }
@@ -495,6 +496,8 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 		for i := range a.share {
 			a.share[i] = 1
 		}
+	case "helpers":
+		a.chooseHelpers()
 	case "colors":
 		return a.otherColors()
 	case "help":

@@ -657,6 +657,11 @@ It is `~/.config/borderline/config.toml`. Most of these messages name the file f
 - *Means:* The value has the wrong form.
 - *Do:* Write it as the message says.
 
+**`…: helpers is …, but it has to be 1 or more`**
+
+- *Means:* The settings file asks for no helper at all.
+- *Do:* Write `helpers = 1` or a larger number, or take the line out.
+
 **`…: there is no setting called …`**
 
 - *Means:* There is no such setting. Mostly it is misspelled, or stands under the wrong heading.
