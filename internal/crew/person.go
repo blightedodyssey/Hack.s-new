@@ -33,8 +33,8 @@ func (c *Crew) Write(to Who, text string) (mail int) {
 // that it announced something and did not do it. It is no word of the person, and
 // what they write takes its place.
 func (c *Crew) Prompt(who Who, text string) {
-	if p := c.party(who); p == nil || p.Stopped != "" {
-		return
+	if p := c.party(who); p == nil || p.Stopped != "" || c.proposed(who) {
+		return // a task without a yes has nothing to go on with, and Load refuses its mail
 	}
 	c.Unprompt(who)
 	c.post(Mail{App: true, To: who, Kind: GoOn, Text: text})
