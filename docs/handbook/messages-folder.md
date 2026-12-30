@@ -441,6 +441,11 @@ git makes copies only of a project that has a commit. In a project without one, 
 - *Means:* The computer or Border-line stopped while files were being written. git still has your files as they were.
 - *Do:* If something is wrong in the folder, run the command that the message names, there. Then run `borderline clean` and say yes to delete the saved files. [More about this](8-when-something-goes-wrong.md#the-computer-stopped-while-files-were-written).
 
+**`Where a file and a folder have changed places, it leaves what is there now, so that nothing in it is lost: …. To get back what was there, move that elsewhere and run the command with only that name after the --.`**
+
+- *Means:* The message above has this too when a file stands now where a folder was, or the other way round. git would have to delete it to put back what was there.
+- *Do:* Run the command. If you also want what was there, move the named file or folder elsewhere first, and run the command again with only its name after the `--`. Do that before `borderline clean`.
+
 ## A fresh copy
 
 **`… works in your folder itself, so it has everything already.`**

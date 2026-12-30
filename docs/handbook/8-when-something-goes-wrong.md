@@ -71,7 +71,7 @@ It is rare: Border-line was just putting changes into your folder, taking them o
 
 1. Look at that folder with `git status` and `git diff`.
 2. If all is right there, go to step 4.
-3. If not, run the command from the message, **in the folder that the message names** and nowhere else. The files there are then as they were before. **It also takes back what you changed since.** New files stay: delete those that you don't want.
+3. If not, run the command from the message, **in the folder that the message names** and nowhere else. The files there are then as they were before. **It also takes back what you changed since.** New files stay: delete those that you don't want. Where a file and a folder have changed places, the message names them, and the command leaves them alone.
 4. When everything is right, run `borderline clean` and answer `y` to the question about the files as they were. The message goes away. After that it asks about copies with work. Those are other questions: `n` keeps the work.
 
 Do this before you press `Ctrl+]` `k` again.
