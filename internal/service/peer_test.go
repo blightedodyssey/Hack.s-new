@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bufio"
 	"fmt"
 	"os"
 	"os/exec"
@@ -35,7 +36,8 @@ func TestMain(m *testing.M) {
 		say(out, strconv.Itoa(child.Process.Pid))
 	case "end":
 		time.Sleep(100 * time.Millisecond)
-	case "wait":
+	case "wait": // says that it runs, and stays
+		fmt.Println()
 		time.Sleep(20 * time.Second)
 	default:
 		os.Exit(m.Run())
@@ -48,6 +50,28 @@ func play(as, socket, out string, how *syscall.SysProcAttr) *exec.Cmd {
 	cmd.Env = []string{"BL_PLAY=" + as, "BL_SOCKET=" + socket, "BL_OUT=" + out}
 	cmd.SysProcAttr = how
 	return cmd
+}
+
+// running starts a program and returns once it runs its own code, as one does
+// that asks to connect. Until then it can seem to have no environment, a part of
+// it, or that of who started it.
+func running(t *testing.T, cmd *exec.Cmd) int {
+	t.Helper()
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	if _, err := bufio.NewReader(out).ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	return cmd.Process.Pid
 }
 
 // say puts text into a file, all at once.
@@ -95,46 +119,27 @@ func TestAProgramFromAToolIsTurnedAway(t *testing.T) {
 // The mark that tools get tells too, for the tools of other windows.
 func TestTheMarkOfATool(t *testing.T) {
 	kin := []int{os.Getpid()} // so that only the mark can tell
-	// A large environment takes Linux longer to put in place, and the mark
-	// comes last in it.
-	var pad []string
-	for i := range 2000 {
-		pad = append(pad, "BL_PAD"+strconv.Itoa(i)+"=x")
-	}
-	// Right after its start a program can seem to have no environment, so this
-	// looks at many of them at that moment.
-	for i := range 600 {
-		mark, want := []string{"", procs.Variable + "=", procs.Variable + "=abc"}[i%3], i%3 == 2
+	for mark, want := range map[string]bool{"": false, procs.Variable + "=": false, procs.Variable + "=abc": true} {
 		cmd := play("wait", "", "", nil)
-		cmd.Env = append(cmd.Env, pad...)
 		if mark != "" {
 			cmd.Env = append(cmd.Env, mark)
 		}
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
+		if got := byAgent(running(t, cmd), kin); got != want {
+			t.Errorf("%q: %v", mark, got)
 		}
-		if got := byAgent(cmd.Process.Pid, kin); got != want {
-			env, _ := procs.Environ(cmd.Process.Pid)
-			line, _ := os.ReadFile("/proc/" + strconv.Itoa(cmd.Process.Pid) + "/cmdline")
-			t.Errorf("%q, start %d: %v; then %d bytes, stat %v, %q", mark, i, got, len(env), stat(cmd.Process.Pid), line)
-		}
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
 	}
 }
 
 // Without any environment there is no mark to find, so that is not let in.
 func TestAProgramWithoutAnEnvironmentIsTurnedAway(t *testing.T) {
-	cmd := exec.Command("sleep", "10")
+	cmd := exec.Command("sh", "-c", "echo; read x")
 	cmd.Env = []string{}
-	if err := cmd.Start(); err != nil {
+	in, err := cmd.StdinPipe() // which keeps it waiting
+	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	}()
-	if !byAgent(cmd.Process.Pid, []int{os.Getpid()}) {
+	t.Cleanup(func() { _ = in.Close() })
+	if !byAgent(running(t, cmd), []int{os.Getpid()}) {
 		t.Error("it was let in")
 	}
 }

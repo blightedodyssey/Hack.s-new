@@ -2,7 +2,6 @@ package procs
 
 import (
 	"bytes"
-	"encoding/binary"
 	"errors"
 	"io"
 	"io/fs"
@@ -112,54 +111,6 @@ func (t *Tool) helpers() iter.Seq[*os.Process] {
 			}
 		}
 	}
-}
-
-// Environ reads the environment of a program, also of one that was started just
-// now. whole is false when it can't be said that this is all of it, and env is
-// nil for one that can't be looked into.
-func Environ(pid int) (env []byte, whole bool) {
-	return wholeEnviron("/proc/" + strconv.Itoa(pid))
-}
-
-// wholeEnviron reads until it has all of it. While a program is being loaded,
-// Linux can give only a part, also one that fits where Linux says at that moment
-// that the environment ends: some kernels move that end along entry by entry.
-// What doesn't move is the name of the program's file, which Linux puts right
-// after the last entry.
-func wholeEnviron(dir string) (env []byte, whole bool) {
-	room := make([]byte, 1<<16)
-	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
-		if env = environ(dir, room); env == nil {
-			break
-		}
-		if f := stat(dir); len(f) > 48 {
-			from, err1 := strconv.ParseUint(f[47], 10, 64)
-			to, err2 := strconv.ParseUint(f[48], 10, 64)
-			if err1 == nil && err2 == nil && from != 0 && to-from == uint64(len(env)) && to == fileName(dir) {
-				return env, true
-			}
-		}
-	}
-	return env, false
-}
-
-// fileName is where Linux has put the name of a program's file, or 0.
-func fileName(dir string) uint64 {
-	const atExecFn = 31 // of the list of facts that Linux gives to a program
-	b, _ := os.ReadFile(dir + "/auxv")
-	word := strconv.IntSize / 8
-	number := func(at int) uint64 {
-		if word == 4 {
-			return uint64(binary.NativeEndian.Uint32(b[at:]))
-		}
-		return binary.NativeEndian.Uint64(b[at:])
-	}
-	for at := 0; at+2*word <= len(b); at += 2 * word {
-		if number(at) == atExecFn {
-			return number(at + word)
-		}
-	}
-	return 0
 }
 
 // environ reads the environment of a program, into room if that is enough. When
