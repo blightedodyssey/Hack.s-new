@@ -223,7 +223,8 @@ copies and files. Crew only says what should happen next.
   **Persist Save() before sending anything.** Send Mail and With together
   through the adapter. Never type into a tool's own CLI.
 - Keep the turn number for replies. Call `Took` on acceptance, then `Ended`
-  with the outcome. If counting changes, call `Counted` when done.
+  with the outcome. If counting changes, call `Counted` when done, once for
+  each turn that ended with counting.
   Use `Woke` for a turn the tool starts itself. Use `Unsent` for a retry,
   `Refused` for failure or `Recalled` for a stop only when delivery
   definitely did not happen. On a lost connection use `Gone`.
