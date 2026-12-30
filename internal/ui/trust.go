@@ -76,19 +76,16 @@ func (a *App) newFiles(dir string) func() ([]toolfiles.File, error) {
 	}
 }
 
-// agreedMCP is the project's list of MCP servers in a tile's copy, if the
-// person said yes to it as it is now.
-func (a *App) agreedMCP(p *pane) []byte {
-	file := filepath.Join(p.tree.Path, ".agents", "mcp_config.json")
-	content, err := os.ReadFile(file)
-	if err != nil {
-		return nil
-	}
-	name, err := filepath.Rel(p.dir, file)
-	if err != nil || !a.agreed(a.trust, p.dir, toolfiles.File{Name: filepath.ToSlash(name), Hash: toolfiles.Hash(content)}) {
-		return nil
-	}
-	return content
+// agreedIn are the files of a tile's copy that set up a tool and that the person
+// said yes to, as they are now, named from the top of the copy.
+func (a *App) agreedIn(p *pane) []toolfiles.File {
+	// What can't be looked at, or has no yes, is for the tool's start to refuse.
+	list, _ := toolfiles.Look(p.tree.Path)
+	return slices.DeleteFunc(list, func(f toolfiles.File) bool {
+		// The yes is noted with the name seen from the folder that was opened.
+		name, err := filepath.Rel(p.dir, filepath.Join(p.tree.Path, filepath.FromSlash(f.Name)))
+		return err != nil || !a.agreed(a.trust, p.dir, toolfiles.File{Name: filepath.ToSlash(name), Hash: f.Hash})
+	})
 }
 
 // allOf is all that such an error says, and the same in each copy.

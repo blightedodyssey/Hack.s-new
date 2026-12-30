@@ -150,7 +150,8 @@ func TestAntigravityLock(t *testing.T) {
 		"abstract socket":    listen("unix", abstract),
 		"service on this PC": listen("tcp", "127.0.0.1:0"),
 	}
-	env := []string{"SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "HYPRLAND_INSTANCE_SIGNATURE", "ANTHROPIC_API_KEY", "GH_TOKEN"}
+	env := []string{"SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "HYPRLAND_INSTANCE_SIGNATURE", "ANTHROPIC_API_KEY", "GH_TOKEN",
+		"LC_FAKE_SECRET", "LC_ALL"}
 	fd, err := syscall.Open(read["outside file"], syscall.O_RDONLY, 0) // without close-on-exec
 	must(err)
 	t.Cleanup(func() { syscall.Close(fd) })
@@ -180,7 +181,7 @@ func TestAntigravityLock(t *testing.T) {
 	slices.Sort(can)
 	// Home and /tmp take writes, but of their own: see below.
 	want := []string{
-		"connect service on this PC", "read its hooks", "read its settings", "read its sign-in",
+		"connect service on this PC", "env LC_ALL", "read its hooks", "read its settings", "read its sign-in",
 		"write /tmp", "write copy", "write home",
 	}
 	if !slices.Equal(can, want) {

@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,8 +10,23 @@ import (
 	"testing"
 
 	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
+
+// signedIn is a home folder with a made-up sign-in file.
+func signedIn(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	dir := filepath.Join(home, ".gemini", "antigravity-cli")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "antigravity-oauth-token"), []byte("made up"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
 
 func agyPeer(init object, read func(string) object, send func(object)) {
 	check := func(ok bool) {
@@ -66,6 +82,16 @@ func agyPeer(init object, read func(string) object, send func(object)) {
 		a := read("")
 		check(a["id"] == id && a["result"].(object)["outcome"].(object)["optionId"] == []string{"once", "deny"}[i%2])
 	}
+	// A key that is there twice can be read either way, so the answer stays no.
+	for i, raw := range []string{
+		`{"server":"notes","tool":"find","arguments":{"word":"hello","word":"bye"}}`,
+		`{"server":"notes","Server":"other","tool":"find","arguments":{}}`,
+	} {
+		id := "twice-" + strconv.Itoa(i)
+		send(object{"id": id, "method": "session/request_permission", "params": object{"sessionId": sid, "toolCall": object{"kind": "mcp", "toolCallId": id, "rawInput": json.RawMessage(raw)}, "options": []object{{"kind": "allow_once", "optionId": "once"}, {"kind": "reject_once", "optionId": "deny"}}}})
+		a := read("")
+		check(a["id"] == id && a["result"].(object)["outcome"].(object)["optionId"] == "deny")
+	}
 	reply(prompt, object{"stopReason": "end_turn"})
 }
 
@@ -90,13 +116,13 @@ func TestAntigravity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := provider.Options{Command: exe, Dir: tree.Path, Env: []string{"ACP_TEST=agy", "GORACE=atexit_sleep_ms=0", "COPY=" + tree.Path, "HOME=" + t.TempDir()}}
+	o := provider.Options{Command: exe, Dir: tree.Path, Env: []string{"ACP_TEST=agy", "GORACE=atexit_sleep_ms=0", "COPY=" + tree.Path, "HOME=" + signedIn(t)}}
 	alsoPass(t, "ACP_TEST", "GORACE", "COPY", "FAIL_MODEL")
 	outside := filepath.Join(root, "original")
 	if err := os.Symlink(outside, filepath.Join(tree.Path, "link-out")); err != nil {
 		t.Fatal(err)
 	}
-	var approved []byte
+	var approved []toolfiles.File
 	refuse := func(o provider.Options, why string) {
 		t.Helper()
 		s, err := Antigravity(o, tree, data, approved)
@@ -126,7 +152,7 @@ func TestAntigravity(t *testing.T) {
 	bad = o
 	bad.Limited = true
 	refuse(bad, "trusted")
-	run := func(o provider.Options, consent []byte, want string) {
+	run := func(o provider.Options, consent []toolfiles.File, want string) {
 		s, err := Antigravity(o, tree, data, consent)
 		if err != nil {
 			t.Fatal(err)
@@ -145,7 +171,7 @@ func TestAntigravity(t *testing.T) {
 		}
 		next[provider.TurnStarted](t, s)
 		edit := next[provider.Approval](t, s)
-		if !strings.Contains(edit.Question, "outside") || !strings.Contains(edit.Diff, "new") {
+		if !strings.Contains(edit.Question, "outside") || !strings.Contains(edit.Diff, "new") || edit.Warning != "Outside this agent's folder" {
 			t.Fatal(edit)
 		}
 		if err := s.Approve(edit.ID, provider.Deny); err != nil {
@@ -160,6 +186,15 @@ func TestAntigravity(t *testing.T) {
 				t.Fatal(a)
 			}
 			if err := s.Approve(a.ID, d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range 2 {
+			a := next[provider.Approval](t, s)
+			if !a.OnlyNo {
+				t.Fatal(a)
+			}
+			if err := s.Approve(a.ID, provider.Allow); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -185,14 +220,17 @@ func TestAntigravity(t *testing.T) {
 	o.Resume = "saved"
 	o.Model = "chosen"
 	refuse(o, "mcp_config.json")
-	approved = []byte("{}")
+	yes := func(content []byte) []toolfiles.File {
+		return []toolfiles.File{{Name: ".agents/mcp_config.json", Hash: toolfiles.Hash(content)}}
+	}
+	approved = yes([]byte("{}"))
 	refuse(o, "mcp_config.json")
 	if _, err := os.Stat(filepath.Join(tree.Path, "server")); !os.IsNotExist(err) {
 		t.Fatal("server started")
 	}
-	run(o, config, "chosen")
+	run(o, yes(config), "chosen")
 	o.Env = append(o.Env, "FAIL_MODEL=1")
-	failed, err := Antigravity(o, tree, data, config)
+	failed, err := Antigravity(o, tree, data, yes(config))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +238,9 @@ func TestAntigravity(t *testing.T) {
 	if e := next[provider.ModelChanged](t, failed); e.Refused == "" {
 		t.Fatal(e)
 	}
-	next[provider.SignedOut](t, failed)
+	if e := next[provider.SignedOut](t, failed); !strings.Contains(e.Reason, "keyring") {
+		t.Fatal(e.Reason)
+	}
 	exited(t, failed)
 	if _, err := os.Stat(filepath.Join(tree.Path, "server")); err != nil {
 		t.Fatal(err)

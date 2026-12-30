@@ -1,21 +1,24 @@
 package acp
 
 import (
-	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
-	"os"
+	"io/fs"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
 // Antigravity runs only in the helper's assigned Border-line worktree.
-// Pass nil until the person agrees to the exact project MCP file.
-// lock says what it can still reach from there.
-func Antigravity(o provider.Options, tree worktree.Tree, data string, agreed []byte) (provider.Session, error) {
+// agreed are the files of that copy that set up a tool and that the person has
+// said yes to, named as toolfiles.Look(tree.Path) names them. lock says what it
+// can still reach from there.
+func Antigravity(o provider.Options, tree worktree.Tree, data string, agreed []toolfiles.File) (provider.Session, error) {
 	if o.Mode != "" && o.Mode != provider.Ask {
 		return nil, errors.New("Antigravity cannot enforce read-only work, even in plan mode.")
 	}
@@ -30,8 +33,8 @@ func Antigravity(o provider.Options, tree worktree.Tree, data string, agreed []b
 	if err != nil || resolve != nil || !filepath.IsAbs(dir) || dir != tree.Path || dir != copy.Path || dir == tree.Root || !tree.Exists() || tree.Known() != nil {
 		return nil, errors.New("Antigravity writes without asking. It needs its own copy of the project.")
 	}
-	if !approvedMCP(dir, agreed) {
-		return nil, errors.New("Antigravity starts servers from .agents/mcp_config.json automatically. Review and approve that file first.")
+	if err := approved(dir, agreed); err != nil {
+		return nil, err
 	}
 	servers, err := mcpServers(o)
 	if err != nil {
@@ -39,29 +42,63 @@ func Antigravity(o provider.Options, tree worktree.Tree, data string, agreed []b
 	}
 	o.Dir, o.Mode, o.Command = dir, provider.Ask, cmp.Or(o.Command, "agy")
 	p, err := lock(o, data)
+	if errors.Is(err, provider.ErrSignedOut) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, fmt.Errorf("Antigravity is not started, because it can't be locked into its copy: %w", err)
 	}
 	return startACP(o, p, servers, "Antigravity")
 }
 
-func approvedMCP(dir string, agreed []byte) bool {
-	folder := filepath.Join(dir, ".agents")
-	info, err := os.Lstat(folder)
+// approved makes sure that Antigravity finds nothing in its copy that it would
+// run by itself and that the person has not said yes to. Which files those can
+// be is for toolfiles to say, as for every other tool.
+func approved(dir string, agreed []toolfiles.File) error {
+	if err := noLinks(dir); err != nil {
+		return err
+	}
+	files, err := toolfiles.Look(dir)
 	if err != nil {
-		return os.IsNotExist(err)
+		return fmt.Errorf("Antigravity is not started, because the files that set up a tool can't all be looked at: %w", err)
 	}
-	if !info.IsDir() {
-		return false
+	for _, f := range files {
+		if strings.HasPrefix(f.Name, "../") {
+			continue // the lock hides what is above the copy
+		}
+		at := filepath.Join(dir, filepath.FromSlash(f.Name))
+		real, err := filepath.EvalSymlinks(at)
+		yes := slices.ContainsFunc(agreed, func(a toolfiles.File) bool { return a.Name == f.Name && a.Hash == f.Hash })
+		if err != nil || real != at || !yes {
+			return fmt.Errorf("Antigravity can run what is in %s by itself. Review and approve that file first.", f.Name)
+		}
 	}
-	path := filepath.Join(folder, "mcp_config.json")
-	info, err = os.Lstat(path)
-	if err != nil {
-		return os.IsNotExist(err)
+	return nil
+}
+
+// noLinks makes sure that there is no link in any folder of the copy that
+// Antigravity takes for its own. A link can lead to what is only there inside
+// the lock, where nobody could look at it before saying yes.
+func noLinks(dir string) error {
+	for _, name := range toolfiles.AntigravityFolders() {
+		top := filepath.Join(dir, name)
+		err := filepath.WalkDir(top, func(at string, e fs.DirEntry, err error) error {
+			switch {
+			case at == top && errors.Is(err, fs.ErrNotExist):
+				return nil
+			case err != nil:
+				return fmt.Errorf("Antigravity is not started, because the files that set up a tool can't all be looked at: %w", err)
+			case at == top && !e.IsDir():
+				return fmt.Errorf("%s in the copy is not a plain folder, so Antigravity is not started", name)
+			case e.Type()&fs.ModeSymlink != 0:
+				rel, _ := filepath.Rel(dir, at)
+				return fmt.Errorf("%s in the copy is a link, so Antigravity is not started", filepath.ToSlash(rel))
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
 	}
-	if agreed == nil || !info.Mode().IsRegular() || info.Size() != int64(len(agreed)) {
-		return false
-	}
-	content, err := os.ReadFile(path)
-	return err == nil && bytes.Equal(content, agreed)
+	return nil
 }

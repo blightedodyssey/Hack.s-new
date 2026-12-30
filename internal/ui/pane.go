@@ -254,7 +254,7 @@ func (a *App) startNow(p *pane) tea.Cmd {
 	if p.Locked {
 		// The lock is around the whole copy, also when a folder inside the
 		// project was opened.
-		o.Dir, o.Copy, o.Agreed = p.tree.Path, *p.tree, a.agreedMCP(p)
+		o.Dir, o.Copy, o.Agreed = p.tree.Path, *p.tree, a.agreedIn(p)
 	}
 	gen, begin, c := p.gen, p.Start, &coming{}
 	p.coming = c

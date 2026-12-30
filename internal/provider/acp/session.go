@@ -109,6 +109,13 @@ func (s *session) Close()                                  { s.p.Close() }
 func (s *session) Events() <-chan provider.Event           { return s.p.Events() }
 func (s *session) Reply(string, map[string][]string) error { return provider.ErrStale }
 
+// answerIn is how long the peer has for a reply that is not a turn. Only a test
+// changes it.
+var answerIn = time.Minute
+
+// agySignIn is what to know when Antigravity does not get on with its sign-in.
+const agySignIn = "Inside its lock it can't reach the keyring of your desktop, and only has the sign-in file ~/.gemini/" + signIn + "."
+
 // Only one outbound request can be in flight. Cancellation is a
 // notification, and the peer's own requests have a separate id space.
 func (s *session) call(method string, params object) error {
@@ -116,7 +123,7 @@ func (s *session) call(method string, params object) error {
 	err := s.p.Write(object{"jsonrpc": "2.0", "id": s.next, "method": method, "params": params})
 	if err == nil {
 		s.pending = method
-		limit := time.Minute
+		limit := answerIn
 		if method == "session/prompt" {
 			limit = 30 * time.Minute
 		}
@@ -317,6 +324,9 @@ func (s *session) receive(raw json.RawMessage) {
 		if method == "session/set_config_option" || method == "session/set_model" {
 			s.emit(provider.ModelChanged{Answer: true, For: s.requested, Model: s.model, Refused: why})
 		}
+		if s.name == "Antigravity" {
+			why = strings.TrimSuffix(why, ".") + ". " + agySignIn
+		}
 		s.emit(provider.SignedOut{Reason: why})
 		return
 	}
@@ -509,7 +519,11 @@ func (s *session) arm(limit time.Duration) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if n == s.generation && !s.dead {
-			s.abort("ACP request timed out")
+			why := "ACP request timed out"
+			if s.name == "Antigravity" && !s.ready {
+				why = "Antigravity did not answer. It may be waiting for a sign-in. " + agySignIn
+			}
+			s.abort(why)
 		}
 	})
 }
