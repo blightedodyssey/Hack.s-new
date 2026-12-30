@@ -2,6 +2,7 @@ package service
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -39,6 +40,13 @@ func TestMain(m *testing.M) {
 	case "wait": // says that it runs, and stays
 		fmt.Println()
 		time.Sleep(20 * time.Second)
+	case "start": // starts the service without the mark that it has itself
+		child := play("service", socket, out, nil)
+		_ = child.Run()
+	case "service": // says why the service would not start
+		lonely = time.Second
+		err := Serve(context.Background(), socket, "v1", nil)
+		say(out, fmt.Sprint(err))
 	default:
 		os.Exit(m.Run())
 	}
@@ -118,7 +126,7 @@ func TestAProgramFromAToolIsTurnedAway(t *testing.T) {
 
 // The mark that tools get tells too, for the tools of other windows.
 func TestTheMarkOfATool(t *testing.T) {
-	kin := []int{os.Getpid()} // so that only the mark can tell
+	kin := []proc{at(os.Getpid())} // so that only the mark can tell
 	for mark, want := range map[string]bool{"": false, procs.Variable + "=": false, procs.Variable + "=abc": true} {
 		cmd := play("wait", "", "", nil)
 		if mark != "" {
@@ -139,7 +147,7 @@ func TestAProgramWithoutAnEnvironmentIsTurnedAway(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = in.Close() })
-	if !byAgent(running(t, cmd), []int{os.Getpid()}) {
+	if !byAgent(running(t, cmd), []proc{at(os.Getpid())}) {
 		t.Error("it was let in")
 	}
 }
@@ -172,5 +180,76 @@ func TestAnAgentCannotStartTheService(t *testing.T) {
 	err := Serve(t.Context(), filepath.Join(t.TempDir(), "s.sock"), "v1", nil)
 	if err == nil || err.Error() != notForAgents {
 		t.Error(err)
+	}
+}
+
+// A tool could start the service with its mark taken away. Then what the tool
+// starts would be among the programs that started the service.
+func TestAServiceThatAToolStartedEnds(t *testing.T) {
+	dir, err := os.MkdirTemp("", "bl-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	out := filepath.Join(dir, "out")
+	cmd := play("start", filepath.Join(dir, "s.sock"), out, nil)
+	cmd.Env = append(cmd.Env, procs.Variable+"=abc")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(out); string(b) != notForAgents {
+		t.Errorf("%q", b)
+	}
+}
+
+// The number of a program that started the service can go to another one once
+// it has ended. That one is not taken for it.
+func TestANumberCountsOnlyForItsProgram(t *testing.T) {
+	cmd := exec.Command("sleep", "10")
+	cmd.Env = []string{}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}()
+	pid := cmd.Process.Pid
+	if !byAgent(pid, []proc{{pid: pid, start: "1"}}) {
+		t.Error("it was let in")
+	}
+	if byAgent(pid, []proc{at(pid)}) {
+		t.Error("the program itself was not known")
+	}
+}
+
+// What has more programs above it than are looked at is not let in.
+func TestALongLineIsTurnedAway(t *testing.T) {
+	dir := t.TempDir()
+	script, ready := filepath.Join(dir, "line"), filepath.Join(dir, "ready")
+	body := "#!/bin/sh\nif [ \"$1\" -gt 0 ]; then \"$0\" $(($1 - 1)); true; else echo $$ > " + ready + "; sleep 20; fi\n"
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(script, strconv.Itoa(deepest+5))
+	cmd.Env = []string{"PATH=/usr/bin:/bin"}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		_ = cmd.Wait()
+	}()
+	var pid int
+	for end := time.Now().Add(20 * time.Second); pid == 0; time.Sleep(10 * time.Millisecond) {
+		b, _ := os.ReadFile(ready)
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+		if time.Now().After(end) {
+			t.Fatal("the line did not start")
+		}
+	}
+	if !byAgent(pid, []proc{at(os.Getpid())}) {
+		t.Error("it was let in")
 	}
 }

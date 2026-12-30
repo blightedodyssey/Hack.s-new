@@ -102,6 +102,9 @@ func serve(t *testing.T) *boards {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	t.Setenv(procs.Variable, "") // the tests can be run by an agent
+	was := byTool
+	byTool = func([]proc) bool { return false }
+	t.Cleanup(func() { byTool = was })
 	ctx, stop := context.WithCancel(context.Background())
 	s := &boards{t: t, socket: filepath.Join(dir, "s.sock"), ended: make(chan error, 1), stop: stop}
 	go func() {
