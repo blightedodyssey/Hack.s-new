@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+	"golang.org/x/sys/unix"
 
 	"github.com/blightedodyssey/hack.s/internal/fake/testkit"
 )
@@ -56,9 +57,11 @@ func start(t *testing.T, count int, script string) (tool *Tool, done chan struct
 	return tool, done, pids
 }
 
+// running reports whether a program has not ended yet. One that has shows Z until
+// its starter takes note of that, and X for a moment while it does.
 func running(pid int) bool {
-	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	return err == nil && !strings.Contains(string(b), ") Z ")
+	f := stat(fmt.Sprintf("/proc/%d", pid))
+	return len(f) > 0 && f[0] != "Z" && f[0] != "X"
 }
 
 func until(t *testing.T, what string, ok func() bool) {
@@ -202,7 +205,10 @@ func TestSession(t *testing.T) {
 	if EndSession("") {
 		t.Error("no session at all ended something")
 	}
-	if !EndSession(id) || running(mine) || !running(theirs) {
+	if !EndSession(id) {
+		t.Error("it found nothing to end")
+	}
+	if running(mine) || !running(theirs) {
 		t.Errorf("running: this session's %v, another one's %v", running(mine), running(theirs))
 	}
 	if EndSession(id) {
@@ -220,6 +226,72 @@ func TestSession(t *testing.T) {
 	}
 	if KillSession(id); !running(mine) {
 		t.Error("it would have killed itself")
+	}
+}
+
+// A program that ends loses its mark first and its files last. This one holds a
+// lock and has so much memory to give back that the time in between is long. The
+// next one to need that lock, or to read those files, must not come too early.
+func TestWhatEndedHasLetGo(t *testing.T) {
+	const inside = "BORDERLINE_TEST_LOCK"
+	if lock := os.Getenv(inside); lock != "" {
+		f, err := os.Create(lock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+			t.Fatal(err)
+		}
+		// The same 32 MB again and again, so it only looks like a lot.
+		const size = 32 << 20
+		memory, err := unix.MemfdCreate("memory", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := unix.Ftruncate(memory, size); err != nil {
+			t.Fatal(err)
+		}
+		for range 64 {
+			if _, err := unix.Mmap(memory, 0, size, unix.PROT_READ, unix.MAP_SHARED|unix.MAP_POPULATE); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fmt.Println("locked")
+		time.Sleep(time.Minute)
+	}
+	id := uniqueSessionID()
+	for name, end := range map[string]func(*Tool, chan struct{}){
+		"the tile closes":       func(tool *Tool, done chan struct{}) { tool.Stop(syscall.SIGTERM, done, time.Second) },
+		"the session ends":      func(*Tool, chan struct{}) { EndSession(id) },
+		"the session is killed": func(*Tool, chan struct{}) { KillSession(id) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			lock := filepath.Join(t.TempDir(), "lock")
+			cmd := exec.Command("bash", "-c", `"$0" "$1" & wait`, os.Args[0], "-test.run=^TestWhatEndedHasLetGo$")
+			cmd.Env = append(InSession(os.Environ(), id), inside+"="+lock)
+			out, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			tool, done := Mark(cmd), make(chan struct{})
+			if err := tool.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer tool.Stop(syscall.SIGKILL, done, time.Second)
+			if line, err := bufio.NewReader(out).ReadString('\n'); line != "locked\n" {
+				t.Fatalf("%q: %v", line, err)
+			}
+			go func() { _ = cmd.Wait(); close(done) }()
+			f, err := os.Open(lock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			end(tool, done)
+			if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+				t.Errorf("it still holds its lock: %v", err)
+			}
+		})
 	}
 }
 
