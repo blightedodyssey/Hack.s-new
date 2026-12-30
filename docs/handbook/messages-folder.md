@@ -71,6 +71,11 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Means:* git, or the disk, refused. The reason stands behind the colon.
 - *Do:* Mend the reason, then press Enter in the tile. Reasons that Border-line words itself are explained below.
 
+**`Border-line makes no copies of this project and puts nothing into it, because … in the project's own git settings (…) names a program that git would run. Move that setting to ~/.gitconfig, and it works.`**
+
+- *Means:* The project's own git settings name a filter, a program that git runs on files as it reads or writes them. Border-line's own git never runs a program that a project names, and keep can't work without the filter, so there are no copies and no keep here. git-lfs is not such a program.
+- *Do:* If you know the filter, move the setting named here from the project's file to `~/.gitconfig`, which is yours. Then press Enter in the tile. A filter from a tool such as git-crypt or nbstripout works again that way.
+
 **`Its copy can't be used`**
 
 - *Means:* The copy is there, but its folder can't be opened or made complete.
