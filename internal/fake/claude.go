@@ -43,6 +43,9 @@ type claude struct {
 	own    bool // the program that started it offers tools of its own
 	rpcs   int
 	offers []any // those tools
+	// taken is closed once it has the list of them. A prompt can come before:
+	// the program sends it as soon as it has sent the list.
+	taken chan struct{}
 }
 
 // task is a command or a helper in the background, and how to end it.
@@ -78,6 +81,7 @@ func (c *claude) run(args []string) int {
 	c.dir, _ = os.Getwd()
 	c.model, c.mode = claudeModel("default"), "default"
 	c.pending = map[string]chan json.RawMessage{}
+	c.taken = make(chan struct{})
 	c.more, c.quit = make(chan struct{}, 1), make(chan int, 1)
 	c.turnOn, c.stopTurn = context.WithCancel(context.Background())
 	c.helpersOn, c.stopHelpers = context.WithCancel(context.Background())
@@ -460,11 +464,21 @@ func (c *claude) connect() {
 		c.offers, _ = list["tools"].([]any)
 		c.mu.Unlock()
 	}
+	close(c.taken)
 }
 
 // borderline uses one of the tools that Border-line offers.
 func (c *claude) borderline(name, args string) (said string, stopped bool) {
 	in := obj{}
+	c.mu.Lock()
+	own := c.own
+	c.mu.Unlock()
+	if own {
+		select {
+		case <-c.taken:
+		case <-time.After(5 * time.Second):
+		}
+	}
 	c.mu.Lock()
 	tools := c.offers
 	c.mu.Unlock()
