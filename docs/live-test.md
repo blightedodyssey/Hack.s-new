@@ -36,11 +36,11 @@ It starts with what is known to be missing or weak. Then come installing, a test
 
 If `~/.local/bin/borderline`, `~/.config/borderline` or `~/.local/share/borderline` is there before you install this one for the first time, stop here. It is from another program with this name, and they would get in each other's way.
 
-In the folder where you keep the project, such as `~/.agentop/borderline`:
+In the folder where you keep the project, such as `~/.local/src/borderline`:
 
 ```
-git clone https://github.com/blightedodyssey/Hack.s-new ~/.agentop/borderline
-cd ~/.agentop/borderline
+git clone https://github.com/blightedodyssey/Hack.s-new ~/.local/src/borderline
+cd ~/.local/src/borderline
 go test ./...
 go build -o ~/.local/bin/borderline ./cmd/borderline
 borderline status
@@ -131,6 +131,7 @@ Start with [architecture.md](architecture.md). The parts where a mistake would h
    - in `~/.config/borderline`: `config.toml` and `mcp.json`
    - in `~/.local/share/borderline`: `sessions`, `servers`, `removed-skills`, `to-read`, `skills.json`, `other-skills`, `choices.json`, `antigravity-servers.json`, `antigravity-helper`, `service.log` and `trusted.json`
    - these two folders, if they are empty then
-   - the folder with the source, such as `~/.agentop/borderline`
+   - the folder with the source, such as `~/.local/src/borderline`
+   - if you built it by hand and need Go for nothing else: `go clean -cache -modcache` before you remove Go. `rm -rf ~/go` can't delete what Go downloaded, because Go makes those files read-only
 
 Your sign-ins belong to the official tools and stay as they are.

@@ -139,7 +139,7 @@ What you send goes to all agents in the built-in view. Border-line never types i
 
 ## Stop for today
 
-Press `Ctrl+]` `q`. If an agent has work that is not in your folder, Border-line names the place where it is. To go on later, open the same folder and run:
+Press `Ctrl+]` `q`. If something would be cut off or left behind, such as work that is not in your folder, a box asks `Quit now?`. Enter alone stays: press `2`, then Enter, to quit. Then Border-line names the place where the work is. To go on later, open the same folder and run:
 
 ```
 borderline resume
