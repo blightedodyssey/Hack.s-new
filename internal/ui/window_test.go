@@ -2382,6 +2382,7 @@ func TestSaveAndOpenAgain(t *testing.T) {
 	}
 	b.panes[1].tree = tree("codex")
 	b.others = []session.Tile{{Provider: "goose", ID: "honk", Tree: tree("goose")}}
+	_ = b.saver.wait() // Enter has saved it too, and that could come after this one
 	if err := b.snapshot().Save(); err != nil {
 		t.Fatal(err)
 	}
