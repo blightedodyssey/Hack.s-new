@@ -194,44 +194,66 @@ func lock(o provider.Options, data string) (*provider.Pipe, error) {
 	return provider.StartPipeWith(o, args, procs.Confined(limit))
 }
 
-// noWayTo makes sure that no other link in the copy leads to this folder, where
-// an earlier turn can have left something. A script that a hook names can lie
+// noWayTo makes sure that no link in the copy leads to this folder, where an
+// earlier turn can have left something. A script that a hook names can lie
 // anywhere in the copy, and as such a link it looks like one that is not there.
+// Nor may anything hide: a tool that knows the name of a file can open it in a
+// folder that can't be listed.
 func noWayTo(own, dir string) error {
 	return filepath.WalkDir(dir, func(at string, e fs.DirEntry, err error) error {
-		if err == nil && e.Type()&fs.ModeSymlink != 0 && leadsTo(own, dir, at) {
-			return fmt.Errorf("%s is a link to where Antigravity keeps what it remembers", at)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return nil // it is gone by now
+		case err != nil:
+			return err
+		case e.Type()&fs.ModeSymlink != 0 && canLeadTo(own, dir, at):
+			return fmt.Errorf("%s is a link that can lead to what an earlier turn has left", at)
 		}
-		return nil // what can't be read, the tool can't read either
+		return nil
 	})
 }
 
-// leadsTo reports whether a link in the copy leads into a folder, or to one above
-// it. It is followed by hand, because the folder holds other things inside the
-// lock than it does here. Links outside of the copy are not there at all, except
-// for those that lead a program to its own folders.
-func leadsTo(folder, dir, link string) bool {
+// canLeadTo reports whether a link in the copy leads into a folder or to one above
+// it, or could. It is followed by hand, because the folder holds other things
+// inside the lock than it does here. The copy and the system are the same in
+// there, with their links. Of all else only the names are known, and the ways by
+// which a program comes to its own folders.
+func canLeadTo(folder, dir, link string) bool {
 	ways := []string{folder, "/proc", "/dev/fd"}
 	at, rest := filepath.Dir(link), []string{filepath.Base(link)}
+	unknown := false // whether links could be on the way to at
 	for links := 0; len(rest) > 0; {
-		next := filepath.Join(at, rest[0]) // also for "", "." and ".."
+		part := rest[0]
 		rest = rest[1:]
+		if part == "" || part == "." {
+			continue
+		}
+		if part == ".." && unknown {
+			return true
+		}
+		next := filepath.Join(at, part)
 		if slices.ContainsFunc(ways, func(way string) bool { return within(next, way) }) {
 			return true
 		}
-		to := ""
-		if within(next, dir) {
-			to, _ = os.Readlink(next)
-		}
-		if to == "" {
+		same := within(next, dir) || slices.ContainsFunc(system, func(dir string) bool { return within(next, dir) })
+		unknown = !same && !within(dir, next)
+		if !same || part == ".." {
 			at = next
 			continue
+		}
+		to, err := os.Readlink(next)
+		switch {
+		case errors.Is(err, unix.EINVAL), errors.Is(err, unix.ENOENT), errors.Is(err, unix.ENOTDIR):
+			at = next // no link
+			continue
+		case err != nil:
+			return true
 		}
 		if links++; links > 40 { // as many as the system follows
 			return false
 		}
 		if filepath.IsAbs(to) {
-			at = "/"
+			at, unknown = "/", false
 		}
 		rest = append(strings.Split(to, "/"), rest...)
 	}

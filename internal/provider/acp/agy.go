@@ -57,7 +57,10 @@ func Antigravity(o provider.Options, tree worktree.Tree, data string, agreed []t
 // run by itself and that the person has not said yes to. Which files those can
 // be is for toolfiles to say, as for every other tool.
 func approved(dir string, agreed []toolfiles.File) error {
-	if err := cmp.Or(noLinks(dir), noOtherFolder(dir)); err != nil {
+	if err := noLinks(dir); err != nil {
+		return err
+	}
+	if err := noOtherFolder(dir); err != nil {
 		return err
 	}
 	files, err := toolfiles.Look(dir)
@@ -97,6 +100,8 @@ func noLinks(dir string) error {
 				return fmt.Errorf("%s in the copy is not a plain folder, so Antigravity is not started", name)
 			case e.Type()&fs.ModeSymlink != 0:
 				return isLink(dir, at)
+			case !e.IsDir() && !e.Type().IsRegular(): // a pipe would never end
+				return fmt.Errorf("%s in the copy is not a plain file, so Antigravity is not started", inCopy(dir, at))
 			}
 			return nil
 		})
@@ -108,16 +113,30 @@ func noLinks(dir string) error {
 }
 
 func isLink(dir, at string) error {
+	return fmt.Errorf("%s in the copy is a link, so Antigravity is not started", inCopy(dir, at))
+}
+
+// inCopy is what a file is called in the copy.
+func inCopy(dir, at string) string {
 	rel, _ := filepath.Rel(dir, at)
-	return fmt.Errorf("%s in the copy is a link, so Antigravity is not started", filepath.ToSlash(rel))
+	return filepath.ToSlash(rel)
 }
 
 // noOtherFolder makes sure that the project's settings don't name one more
 // folder with hooks and servers, because nobody has looked into that one.
 func noOtherFolder(dir string) error {
-	content, err := os.ReadFile(filepath.Join(dir, ".gemini", "config.json"))
+	const most = 1 << 20
+	at := filepath.Join(dir, ".gemini", "config.json")
+	info, err := os.Stat(at)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
+	}
+	var content []byte
+	if err == nil && info.Size() > most {
+		err = errors.New("it is too big")
+	}
+	if err == nil {
+		content, err = os.ReadFile(at)
 	}
 	var keys map[string]json.RawMessage
 	if err == nil {

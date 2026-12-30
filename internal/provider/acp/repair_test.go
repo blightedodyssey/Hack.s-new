@@ -303,13 +303,71 @@ func TestAntigravityProjectFiles(t *testing.T) {
 	if err := os.Symlink("tools/next", filepath.Join(tree.Path, "first")); err != nil {
 		t.Fatal(err)
 	}
-	link(own, "tools/next", "is a link to where")
+	link(own, "tools/next", "what an earlier turn has left")
+	if err := os.Remove(filepath.Join(tree.Path, "first")); err != nil {
+		t.Fatal(err)
+	}
+	// Links of the system are the same inside the lock, so there "man/.." is not
+	// always the folder that the name says.
+	for _, at := range []string{"/usr/local/share/man", "/usr/bin/X11", "/usr/lib/man"} {
+		if real, err := filepath.EvalSymlinks(at); err == nil && strings.Count(real, "/") < strings.Count(at, "/") {
+			link(at+strings.Repeat("/..", strings.Count(real, "/"))+own+"/payload.sh", "run.sh", "run.sh")
+		}
+	}
+
+	// What can't be listed can still be opened by its name.
+	tea := filepath.Join(tree.Path, "tools", "tea")
+	put(t, filepath.Join(tea, "hooks.json"), hook)
+	hidden := func(at, why string) {
+		t.Helper()
+		all, err := toolfiles.Look(tree.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(at, 0311); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.start(tree, all...); err == nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("want a refusal because of %s, got %v", why, err)
+		}
+		if err := os.Chmod(at, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hidden(tea, "permission denied")
+	put(t, filepath.Join(tree.Path, "bin", "sub", "a"), "")
+	hidden(filepath.Join(tree.Path, "bin", "sub"), "permission denied")
+	// Nor can the end of a very long path.
+	deep, err := os.OpenRoot(tree.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	part := strings.Repeat("d", 250)
+	for range 16 {
+		if err := deep.Mkdir(part, 0700); err != nil {
+			t.Fatal(err)
+		}
+		next, err := deep.OpenRoot(part)
+		if err != nil {
+			t.Fatal(err)
+		}
+		deep.Close()
+		deep = next
+	}
+	if err := deep.Symlink(filepath.Join(own, "payload.sh"), "l"); err != nil {
+		t.Fatal(err)
+	}
+	deep.Close()
+	link(strings.Repeat(part+"/", 16)+"l", "run.sh", "too long")
+	if err := os.RemoveAll(filepath.Join(tree.Path, part)); err != nil {
+		t.Fatal(err)
+	}
 
 	// Other links hide nothing from an earlier turn.
 	for at, to := range map[string]string{
 		"tools/in": "../harmless.json", "tools/full": filepath.Join(tree.Path, "harmless.json"),
 		"tools/python": "/usr/bin/python3", "tools/none": "nowhere", "tools/round": "round",
-		"tools/off": "/dev/null", "tools/project": h.root,
+		"tools/off": "/dev/null", "tools/project": h.root, "tools/sh": "/bin/sh",
 	} {
 		if err := os.Symlink(to, filepath.Join(tree.Path, at)); err != nil {
 			t.Fatal(err)
@@ -345,6 +403,20 @@ func TestAntigravityOtherFolder(t *testing.T) {
 	put(t, at, `{"something":"else"}`)
 	if _, err := h.start(tree); err != nil {
 		t.Error(err)
+	}
+	// It is not read when that would take all memory, or never end.
+	if err := os.Truncate(at, 1<<40); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.start(tree); err == nil || !strings.Contains(err.Error(), "too big") {
+		t.Errorf("want a refusal, got %v", err)
+	}
+	os.Remove(at)
+	if err := syscall.Mkfifo(at, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.start(tree); err == nil || !strings.Contains(err.Error(), "not a plain file") {
+		t.Errorf("want a refusal, got %v", err)
 	}
 }
 
