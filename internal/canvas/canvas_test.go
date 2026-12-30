@@ -5,6 +5,9 @@ import (
 	"math/rand/v2"
 	"strings"
 	"testing"
+	"unsafe"
+
+	uv "github.com/charmbracelet/ultraviolet"
 )
 
 func TestTruncate(t *testing.T) {
@@ -70,3 +73,53 @@ func TestFill(t *testing.T) {
 		t.Error("another size gives the old one")
 	}
 }
+
+// odd is a color that Go can't compare with ==.
+type odd []uint8
+
+func (o odd) RGBA() (r, g, b, a uint32) { return uint32(o[0]) * 0x101, 0, 0, 0xffff }
+
+// RenderAfter reuses the rows that did not change since the canvas before, and
+// has to give just what rendering all of them gives.
+func TestRenderAfter(t *testing.T) {
+	const w, h = 14, 6
+	fg, bg := color.White, color.Black
+	var last, spare *Canvas
+	for seed := range uint64(2000) {
+		r := rand.New(rand.NewPCG(seed, 2))
+		c := spare.Again(w, h, fg, bg)
+		for range r.IntN(4) {
+			st := Style{Fg: []color.Color{color.Gray{99}, odd{7}, nil}[r.IntN(3)], Bold: r.IntN(2) == 0}
+			c.Text(r.IntN(w), r.IntN(h), w, []string{"日本語", "a", "👍", "spin"}[r.IntN(4)], st)
+		}
+		got, want := c.RenderAfter(last), uvRender(c)
+		if got != want {
+			t.Fatalf("%d: after the one before it gives\n%q, not\n%q", seed, got, want)
+		}
+		last, spare = c, last
+	}
+	// A row that stayed the same is not rendered again.
+	a := New(w, h, fg, bg)
+	a.Text(0, 1, w, "same", Style{})
+	a.Text(0, 2, w, "before", Style{})
+	a.Render()
+	b := New(w, h, fg, bg)
+	b.Text(0, 1, w, "same", Style{})
+	b.Text(0, 2, w, "after", Style{})
+	b.RenderAfter(a)
+	if unsafe.StringData(b.rows[1]) != unsafe.StringData(a.rows[1]) {
+		t.Error("a row that stayed the same was rendered again")
+	}
+	if b.rows[2] == a.rows[2] {
+		t.Error("a row that changed was not rendered again")
+	}
+	// One of another size, or one that is drawn on again, is no help.
+	if got, want := New(w+1, h, fg, bg).RenderAfter(b), uvRender(New(w+1, h, fg, bg)); got != want {
+		t.Errorf("another size gives %q", got)
+	}
+	if c := b.Again(w, h, fg, bg); c.RenderAfter(a) != uvRender(c) {
+		t.Error("a canvas drawn on again keeps its old rows")
+	}
+}
+
+func uvRender(c *Canvas) string { return uv.Lines(c.buf.Lines).Render() }
