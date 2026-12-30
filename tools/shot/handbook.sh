@@ -2,10 +2,14 @@
 # Makes the pictures of the handbook again, with the stand-ins and in a home of
 # its own:
 #
-#	tools/shot/handbook.sh [folder for the pictures]
+#	tools/shot/handbook.sh [folder for the pictures] [file for the front page]
+#
+# With rsvg-convert and the font JetBrains Mono installed, it also makes the
+# picture of the front page, docs/border-line.png unless you name another file.
 set -e
 cd "$(dirname "$0")/../.."
 out=$(realpath "${1:-docs/handbook/pictures}")
+front=$(realpath "${2:-docs/border-line.png}")
 t=$(mktemp -d /tmp/pictures-XXXX)
 trap 'rm -rf "$t"' EXIT
 mkdir -p "$t/bin"
@@ -14,16 +18,22 @@ go build -o "$t/shot" ./tools/shot
 for name in claude codex agy; do go build -o "$t/bin/$name" ./tools/fake; done
 
 # in_new HOME-NAME COMMAND... runs a command in the practice project of a new
-# home, without anything from this one.
+# home, without anything from this one. The orchestrator's service gets a
+# folder of its own there, and Antigravity an empty file where it keeps its
+# sign-in: Border-line only looks at its name.
 in_new() {
 	h=$t/$1
 	shift
-	mkdir -p "$h/log" "$h/code/first-try"
-	env -i HOME="$h" FAKE_LOG="$h/log" PATH="$t/bin:$PATH" LC_ALL=C.UTF-8 TERM=xterm-256color t="$t" out="$out" "$@"
+	mkdir -p "$h/log" "$h/code/first-try" "$h/run" "$h/.gemini/antigravity-cli"
+	chmod 700 "$h/run"
+	: >"$h/.gemini/antigravity-cli/antigravity-oauth-token"
+	env -i HOME="$h" FAKE_LOG="$h/log" PATH="$t/bin:$PATH" LC_ALL=C.UTF-8 TERM=xterm-256color XDG_RUNTIME_DIR="$h/run" t="$t" out="$out" front="$front" "$@"
 }
 git_project='cd ~/code/first-try; git config --global user.name You; git config --global user.email you@example.com
 git init -q -b main; printf "one\ntwo\n" > notes.txt; echo "# First try" > README.md; git add .; git commit -qm "First commit"; '
 window='"$t/shot" -w 160 -h 45 "$@" -- borderline'
+# The orchestrator's window goes on in its service, which is ended after it.
+lead='"$t/shot" -w 160 -h 45 "$@" -- borderline orchestrator; s=$?; echo y | borderline service stop >/dev/null; exit $s'
 open=(wait:trust sleep:1500ms press:2 press:enter wait:Antigravity wait:asleep sleep:1500ms)
 key='press:ctrl+]'
 edit=('type:edit notes.txt: add a line' press:enter 'wait:Make this edit?' sleep:1s)
@@ -44,13 +54,30 @@ in_new d bash -c "$git_project$window" _ "${open[@]}" "${edit[@]}" "${kept[@]}" 
 	"$key" press:k 'wait:Not now' "${put[@]}" "$key" press:1 "$key" press:k 'wait:Not now' "${yes[@]}" 'wait:Two ways to go on' "shot:$out/clash.svg" &
 in_new e bash -c "$git_project$window" _ "${open[@]}" 'type:limits please' press:enter wait:Noted sleep:300ms 'type:full 87' press:enter 'wait:a lot to keep' sleep:500ms "shot:$out/numbers.svg" &
 in_new f bash -c "$git_project$window" _ "${open[@]}" 'type:crash now' press:enter 'wait:Enter starts it again' sleep:300ms "shot:$out/stopped.svg" press:enter sleep:3s \
-	'type:serve a page' press:enter 'wait:still running' "$key" press:q sleep:500ms "shot:$out/quit.svg" &
+	'type:serve a page' press:enter 'wait:still running' "$key" press:q 'wait:Stop and quit' sleep:500ms "shot:$out/quit.svg" &
 in_new g bash -c "cd ~/code/first-try; echo hi > notes.txt; $window" _ wait:trust sleep:1500ms press:2 press:enter sleep:3s "shot:$out/held.svg" &
 in_new h bash -c "export FAKE_SIGNED_OUT=1; $git_project$window" _ "${open[@]}" "$key" press:2 "$key" press:r 'wait:signed out' sleep:1s "shot:$out/signedout.svg" &
 in_new i bash -c "$git_project"'mkdir ~/skill
 printf -- "---\nname: tidy-notes\ndescription: Sort the notes by date.\n---\nSort them.\n" > ~/skill/SKILL.md
 echo y | borderline skills add ~/skill > ~/said; echo "one more line" >> ~/.agents/skills/tidy-notes/SKILL.md; '"$window" _ \
 	wait:trust sleep:1500ms press:2 press:enter 'wait:Start the agents anyway' "shot:$out/changed.svg" &
+# The stand-in for the agent that leads is told which threads to give out. A
+# real agent writes that itself, from what you asked for.
+threads() { echo "type:call start_threads {\"threads\":[{\"title\":\"$1\",\"task\":\"$2\",\"kind\":\"$3\",\"size\":\"small\"}]}"; }
+in_new j bash -c "$git_project$lead" _ "${open[@]:0:4}" wait:asleep sleep:1s "$(threads 'Add a line to notes.txt' 'edit notes.txt: add a line at the end' 'small change')" press:enter \
+	'wait:Start this thread?' sleep:1500ms "shot:$out/lead-plan.svg" type:y press:enter 'wait:All threads are through.' sleep:1s "shot:$out/lead-through.svg" \
+	type:y press:enter 'wait:Put 1 file there' sleep:1s "shot:$out/lead-keep.svg" &
+in_new k bash -c "$git_project$lead" _ "${open[@]:0:4}" wait:asleep sleep:1s "$(threads 'Run the tests' 'run make test' tests)" press:enter \
+	'wait:Start this thread?' sleep:1500ms type:y press:enter 'wait:Click here to answer' sleep:1s "shot:$out/lead-helper.svg" \
+	"$key" press:g 'wait:Keep 1' sleep:500ms "shot:$out/lead-helpers.svg" press:esc sleep:500ms "$key" press:q 'wait:Leave it running' sleep:500ms "shot:$out/lead-quit.svg" press:esc &
+# The front page: one agent wrote something, another checks it, the third asks.
+if command -v rsvg-convert >/dev/null && fc-list | grep -q 'JetBrains Mono'; then
+	in_new l bash -c "$git_project"'"$t/shot" -w 132 -h 38 "$@" -- borderline && rsvg-convert -z 1.6 "$t/front.svg" -o "$front"' _ "${open[@]}" "${edit[@]}" type:y press:enter 'wait:Ctrl+] k' sleep:500ms \
+		"$key" press:h 'wait:goes with your next' press:enter 'wait:work, 1 file' 'type:slow test it' press:enter sleep:1500ms \
+		"$key" press:3 'type:run go test ./...' press:enter 'wait:Allow this Antigravity' sleep:2s "shot:$t/front.svg" &
+else
+	echo "No rsvg-convert or JetBrains Mono, so the picture of the front page stays as it is." >&2
+fi
 wrong=0
 for job in $(jobs -p); do wait "$job" || wrong=1; done
 exit $wrong

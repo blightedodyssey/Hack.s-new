@@ -83,3 +83,5 @@ Do this before you press `Ctrl+]` `k` again.
 ## Take Border-line out again
 
 [Remove it again](../live-test.md#remove-it-again) lists the steps. Begin with `borderline clean`, so that no work is lost.
+
+**Next:** [giving out work](9-giving-out-work.md)

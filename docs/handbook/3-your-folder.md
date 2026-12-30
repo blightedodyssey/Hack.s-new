@@ -65,7 +65,7 @@ This would be deleted for good: 1 changed file.
 
 git makes copies only of a project that has a commit. When yours has none, Border-line asks if it should make an empty one. Before you say yes, it shows what the copies would get. [The first commit](messages-folder.md#the-first-commit) explains that box.
 
-There are no copies when the folder is not a git project, when you answer that question with `Not now`, or when your whole home folder is one git project. Then at most one agent works in your folder itself, and the others wait:
+There are no copies when the folder is not a git project, when you answer that question with `Not now`, or when your whole home folder is one git project. There are none either when the project's own git settings name a filter program, git-lfs aside. The tile names the setting: move it to your own `~/.gitconfig`, where it works, and press Enter in the tile again. Then at most one agent works in your folder itself, and the others wait:
 
 ![Without git there are no copies: Codex waits because Claude Code already works in the folder, Antigravity because it needs a copy](pictures/held.svg)
 
