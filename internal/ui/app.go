@@ -290,7 +290,8 @@ func (a *App) begin() tea.Cmd {
 	a.opt.Notices = nil
 	for _, p := range a.panes {
 		p.dir, p.state = a.dir, waiting
-		copies = copies || p.tree != nil
+		// One that can't do without a copy says nothing of the others.
+		copies = copies || p.tree != nil && !p.Locked
 	}
 	cmds := []tea.Cmd{a.lookForCutOffs()}
 	for _, p := range a.aside {
@@ -304,7 +305,7 @@ func (a *App) begin() tea.Cmd {
 	} else {
 		var own, here []*pane
 		for _, p := range a.panes {
-			if p.needsCopy() {
+			if p.needsCopy() || p.tree != nil {
 				own = append(own, p)
 			} else {
 				here = append(here, p)

@@ -719,7 +719,7 @@ version 1 of the Agent Client Protocol and the requested operation.
 **`Too many ACP tools`**\
 **`Too many ACP questions`**
 
-The helper stopped after a missing reply or too many requests.
+The helper stopped after a missing reply, half an hour without a word in a turn, or too many requests.
 Check what changed in the folder before starting again.
 
 **`ACP window is busy`**

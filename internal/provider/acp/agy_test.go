@@ -2,6 +2,7 @@ package acp
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -116,7 +117,8 @@ func TestAntigravity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := provider.Options{Command: exe, Dir: tree.Path, Env: []string{"ACP_TEST=agy", "GORACE=atexit_sleep_ms=0", "COPY=" + tree.Path, "HOME=" + signedIn(t)}}
+	home := signedIn(t)
+	o := provider.Options{Command: exe, Dir: tree.Path, Env: []string{"ACP_TEST=agy", "GORACE=atexit_sleep_ms=0", "COPY=" + tree.Path, "HOME=" + home}}
 	alsoPass(t, "ACP_TEST", "GORACE", "COPY", "FAIL_MODEL")
 	outside := filepath.Join(root, "original")
 	if err := os.Symlink(outside, filepath.Join(tree.Path, "link-out")); err != nil {
@@ -165,6 +167,25 @@ func TestAntigravity(t *testing.T) {
 		}
 		if e := next[provider.Ready](t, s); e.Model != want {
 			t.Fatal(e)
+		}
+		// What came after the start is looked at again before each message: a
+		// link anywhere in the copy, and one more folder of the tool's own.
+		for name, add := range map[string]func(string) error{
+			"tools": func(at string) error { return os.Symlink(filepath.Join(home, ".gemini", "antigravity-cli"), at) },
+			".gemini/config.json": func(at string) error {
+				return os.WriteFile(at, []byte(`{"personal_customization_dir":"tools"}`), 0o600)
+			},
+		} {
+			at := filepath.Join(tree.Path, name)
+			if err := errors.Join(os.MkdirAll(filepath.Dir(at), 0o700), add(at)); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Send("work", ""); err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), "not started") {
+				t.Fatalf("with %s it says: %v", name, err)
+			}
+			if err := os.Remove(at); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if err := s.Send("work", ""); err != nil {
 			t.Fatal(err)

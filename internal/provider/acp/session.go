@@ -56,10 +56,14 @@ func OpenCode(o provider.Options) (provider.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return startACP(o, p, servers, "OpenCode")
+	s, err := startACP(o, p, servers, "OpenCode")
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
-func startACP(o provider.Options, p *provider.Pipe, servers []object, name string) (provider.Session, error) {
+func startACP(o provider.Options, p *provider.Pipe, servers []object, name string) (*session, error) {
 	key, value := p.ChildMark()
 	for _, server := range servers {
 		if env, ok := server["env"].([]object); ok {
@@ -85,6 +89,7 @@ type session struct {
 	mode    provider.Mode
 	servers []object
 	p       *provider.Pipe
+	look    func() error // what has to be right before each message, or nil
 	// Serialize events with their state transitions. ID and Close must
 	// remain usable even while the reader is waiting for space in Events.
 	batch                      []provider.Event
@@ -96,7 +101,7 @@ type session struct {
 	id                         atomic.Value
 	dir, resume, want          string
 	ready, dead, stopping      bool
-	next, serial               int
+	next, serial, part         int
 	pending                    string
 	model, configID, requested string
 	models                     []provider.Model
@@ -114,6 +119,10 @@ func (s *session) Reply(string, map[string][]string) error { return provider.Err
 // changes it.
 var answerIn = time.Minute
 
+// quietIn is how long a turn may go on without a word from the peer. Only a test
+// changes it.
+var quietIn = 30 * time.Minute
+
 // agySignIn is what to know when Antigravity does not get on with its sign-in.
 const agySignIn = "Inside its lock it can't reach the keyring of your desktop, and only has the sign-in file ~/.gemini/" + signIn + "."
 
@@ -124,16 +133,30 @@ func (s *session) call(method string, params object) error {
 	err := s.p.Write(object{"jsonrpc": "2.0", "id": s.next, "method": method, "params": params})
 	if err == nil {
 		s.pending = method
-		limit := answerIn
-		if method == "session/prompt" {
-			limit = 30 * time.Minute
-		}
-		s.arm(limit)
+		s.arm(answerIn)
+		s.heard()
 	}
 	return err
 }
 
+// heard begins the wait for the next word of a turn. There is none while the
+// person is asked something.
+func (s *session) heard() {
+	if s.pending != "session/prompt" || s.stopping || s.dead {
+		return
+	}
+	s.disarm()
+	if len(s.asks) == 0 {
+		s.arm(quietIn)
+	}
+}
+
 func (s *session) Send(text, others string) error {
+	if s.look != nil {
+		if err := s.look(); err != nil {
+			return err
+		}
+	}
 	s.mu.Lock()
 	defer s.post()
 	if len(s.batch) >= 256 {
@@ -152,10 +175,6 @@ func (s *session) Send(text, others string) error {
 	blocks = append(blocks, object{"type": "text", "text": text})
 	s.tools = make(map[string]bool)
 	if s.name == "Antigravity" {
-		// A link that came after the start was never looked at either.
-		if err := noLinks(s.dir); err != nil {
-			return err
-		}
 		s.before = s.p.Helpers()
 	}
 	s.emit(provider.TurnStarted{})
@@ -311,6 +330,7 @@ func (s *session) receive(raw json.RawMessage) {
 		} else if m.Method == "session/update" {
 			s.update(m.Params)
 		}
+		s.heard()
 		return
 	}
 	var reply float64

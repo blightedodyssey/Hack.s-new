@@ -237,6 +237,27 @@ func peer(scenario string) {
 		end("end_turn")
 		return
 	}
+	if scenario == "unnamed" {
+		say := func(text string) {
+			update(sid, object{"sessionUpdate": "agent_message_chunk", "content": object{"type": "text", "text": text}})
+		}
+		say("I will ")
+		say("read it.")
+		update(sid, object{"sessionUpdate": "tool_call", "toolCallId": "call", "title": "Read"})
+		update(sid, object{"sessionUpdate": "tool_call_update", "toolCallId": "call", "status": "completed"})
+		say("It is ")
+		say("empty.")
+		end("end_turn")
+		return
+	}
+	if scenario == "busy" {
+		for range 12 {
+			time.Sleep(100 * time.Millisecond)
+			update(sid, object{"sessionUpdate": "agent_message_chunk", "content": object{"type": "text", "text": "x"}})
+		}
+		end("end_turn")
+		return
+	}
 	if scenario == "unknown" {
 		send(object{"id": 9, "method": "fs/read_text_file", "params": object{}})
 		res := read("")
@@ -287,6 +308,10 @@ func peer(scenario string) {
 		answer("")
 	case "allow", "write":
 		answer("yes")
+	case "stuck":
+		answer("yes")
+		in.Scan()
+		return
 	default:
 		answer("no")
 	}
@@ -374,6 +399,21 @@ func TestStream(t *testing.T) {
 	if end := next[provider.TurnEnded](t, s); end != (provider.TurnEnded{}) {
 		t.Fatal(end)
 	}
+	exited(t, s)
+}
+
+// Without a name for each message, what is said after a step must not end up
+// with what was said before it.
+func TestStreamWithoutNames(t *testing.T) {
+	s := turn(t, "unnamed")
+	first, more := next[provider.Text](t, s), next[provider.Text](t, s)
+	next[provider.ToolStarted](t, s)
+	next[provider.ToolDone](t, s)
+	last, end := next[provider.Text](t, s), next[provider.Text](t, s)
+	if first.ID != more.ID || last.ID != end.ID || first.ID == last.ID {
+		t.Errorf("the messages are %q, %q, then a step, %q, %q", first.ID, more.ID, last.ID, end.ID)
+	}
+	next[provider.TurnEnded](t, s)
 	exited(t, s)
 }
 
@@ -644,6 +684,57 @@ func TestPeerLimits(t *testing.T) {
 			}
 		})
 	}
+}
+
+// quick makes a turn that says nothing end soon.
+func quick(t *testing.T) {
+	before := quietIn
+	quietIn = 400 * time.Millisecond
+	t.Cleanup(func() { quietIn = before })
+}
+
+// The time for a turn does not run while the person thinks about a question.
+func TestQuestionWaits(t *testing.T) {
+	quick(t)
+	s := turn(t, "allow")
+	a := next[provider.Approval](t, s)
+	select {
+	case e := <-s.Events():
+		t.Fatalf("while the question was open: %#v", e)
+	case <-time.After(3 * quietIn):
+	}
+	if err := s.Approve(a.ID, provider.Allow); err != nil {
+		t.Fatal(err)
+	}
+	if end := next[provider.TurnEnded](t, s); end.Err != "" {
+		t.Fatal(end)
+	}
+	exited(t, s)
+}
+
+// Once the answer is there, it runs again.
+func TestNoReplyAfterAnswer(t *testing.T) {
+	quick(t)
+	s := turn(t, "stuck")
+	if err := s.Approve(next[provider.Approval](t, s).ID, provider.Allow); err != nil {
+		t.Fatal(err)
+	}
+	if end := next[provider.TurnEnded](t, s); end.Err == "" {
+		t.Fatal(end)
+	}
+}
+
+// A long turn goes on for as long as the tool does something.
+func TestLongTurn(t *testing.T) {
+	quick(t)
+	s := turn(t, "busy")
+	for range 12 {
+		next[provider.Text](t, s)
+	}
+	if end := next[provider.TurnEnded](t, s); end.Err != "" {
+		t.Fatal(end)
+	}
+	exited(t, s)
 }
 
 func TestNoReply(t *testing.T) {

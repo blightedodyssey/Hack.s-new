@@ -254,6 +254,7 @@ func (a *App) startNow(p *pane) tea.Cmd {
 		// The lock is around the whole copy, also when a folder inside the
 		// project was opened.
 		o.Dir, o.Copy, o.Agreed = p.tree.Path, *p.tree, a.agreedIn(p)
+		o.OwnServers = a.ownServers(p)
 	}
 	gen, begin, c := p.gen, p.Start, &coming{}
 	p.coming = c
@@ -314,6 +315,19 @@ func (a *App) shared(p *pane) []mcp.Server {
 		a.cover(p, m)
 	}
 	return on
+}
+
+// ownServers are the shared MCP servers that a tile has in its own settings. It
+// needs no word of them, but its lock does.
+func (a *App) ownServers(p *pane) []mcp.Server {
+	if p.Shared == nil {
+		return nil
+	}
+	list, err := mcp.Load()
+	if err != nil {
+		p.sayOnce(p.Name + " starts without the shared MCP servers. " + err.Error())
+	}
+	return list.Everywhere()
 }
 
 func (a *App) startCLI(p *pane, shared []mcp.Server) tea.Cmd {

@@ -29,7 +29,7 @@ Border-line's files are in `~/.config/borderline` and `~/.local/share/borderline
 
 | Where | What is in it |
 |---|---|
-| `~/.local/share/borderline/sessions` | One file for each session: the project's folder, what you wrote, what the agents answered, the commands with their output, the edits, and what you had not sent yet. At most the last 400 entries of each tile. Of what is said in a tool's own CLI, and so in Antigravity, Border-line saves none of the words |
+| `~/.local/share/borderline/sessions` | One file for each session: the project's folder, what you wrote, what the agents answered, the commands with their output, the edits, and what you had not sent yet. At most the last 400 entries of each tile. Of what is said in a tool's own CLI, Border-line saves none of the words |
 | `~/.local/share/borderline/worktrees` | The agents' copies of your projects, with your changes that were not committed. Files that git ignores are not put there |
 | `~/.local/share/borderline/trusted.json` | The folders you said you trust and when, and which of their files that make a tool run something you agreed to |
 | `~/.config/borderline/mcp.json` | The shared MCP servers, and the folders of the projects where each is on. A key that you share with `--pass` or `--bearer` is only named. Everything else is stored as you typed it. Border-line refuses what looks like a key there, but can't recognize every one |

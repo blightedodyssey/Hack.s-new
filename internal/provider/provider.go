@@ -267,6 +267,9 @@ type Options struct {
 	// Servers are the shared MCP servers that are on in this project. The
 	// tool runs them and asks before it uses them.
 	Servers []mcp.Server
+	// OwnServers are the shared ones that the tool has in its own settings. It
+	// is not told of them, but a lock has to let their programs in.
+	OwnServers []mcp.Server
 	// Limited keeps the tool from everything that the project's own files set
 	// up. Otherwise the person has seen it and agreed to it.
 	Limited bool
