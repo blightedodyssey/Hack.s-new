@@ -153,6 +153,11 @@ until [ -e "$FAKE_LOG/end" ]; do sleep 0.05; done`)
 	s := w.open(200, 50)
 	s.wait("Enter opens Codex's own sign-in", "its own CLI")
 	s.leader("2")
+	// Keys go out before the window has read them: open moves through every
+	// tile, Antigravity's last, and back to the first. A ring while Antigravity
+	// still has the keyboard is rightly no news, so it rings only once the
+	// prompt is Codex's.
+	s.wait("Codex › Enter signs in to Codex")
 	do("ring 1")
 	s.wait("Ring 1.", "Antigravity needs you")
 	s.T.Focus(false)
