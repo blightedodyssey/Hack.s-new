@@ -541,3 +541,24 @@ func TestNoLookIsNotNoEnvironment(t *testing.T) {
 		}
 	}
 }
+
+// A part of an environment is not the environment: a mark could be in the rest.
+func TestOnlyAWholeEnvironmentCounts(t *testing.T) {
+	dir := t.TempDir()
+	put := func(name, text string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := slices.Repeat([]string{"0"}, 50) // from the state on
+	f[0], f[24], f[47], f[48] = "S", "4096", "9000", "9008"
+	put("stat", "7 (a tool) "+strings.Join(f, " ")+"\n")
+	put("environ", "A=1\x00")
+	if got := wholeEnviron(dir); got != nil {
+		t.Errorf("a half was taken: %q", got)
+	}
+	put("environ", "A=1\x00B=2\x00")
+	if got := wholeEnviron(dir); string(got) != "A=1\x00B=2\x00" {
+		t.Errorf("%q", got)
+	}
+}

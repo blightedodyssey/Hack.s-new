@@ -113,10 +113,29 @@ func (t *Tool) helpers() iter.Seq[*os.Process] {
 	}
 }
 
-// Environ reads the environment of a program, also of one that was started just
-// now and seems to have none yet. It is nil for one that can't be looked into.
-func Environ(pid int) []byte {
-	return environ("/proc/"+strconv.Itoa(pid), make([]byte, 1<<16))
+// Environ reads the whole environment of a program, also of one that was started
+// just now. It is nil for one that can't be looked into.
+func Environ(pid int) []byte { return wholeEnviron("/proc/" + strconv.Itoa(pid)) }
+
+// wholeEnviron reads until it has all of it. While a program is being loaded,
+// Linux can give only a part, so this goes by where Linux says that the
+// environment begins and ends.
+func wholeEnviron(dir string) []byte {
+	room := make([]byte, 1<<16)
+	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		env := environ(dir, room)
+		if env == nil {
+			break
+		}
+		if f := stat(dir); len(f) > 48 && f[24] != "0" {
+			from, err1 := strconv.ParseUint(f[47], 10, 64)
+			to, err2 := strconv.ParseUint(f[48], 10, 64)
+			if err1 == nil && err2 == nil && from != 0 && to-from == uint64(len(env)) {
+				return env
+			}
+		}
+	}
+	return nil
 }
 
 // environ reads the environment of a program, into room if that is enough. When

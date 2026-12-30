@@ -95,6 +95,11 @@ func TestAProgramFromAToolIsTurnedAway(t *testing.T) {
 // The mark that tools get tells too, for the tools of other windows.
 func TestTheMarkOfATool(t *testing.T) {
 	kin := []int{os.Getpid()} // so that only the mark can tell
+	// A large environment takes Linux longer to put in place, and the mark
+	// comes last in it.
+	for i := range 2000 {
+		t.Setenv("BL_PAD"+strconv.Itoa(i), "x")
+	}
 	// Right after its start a program can seem to have no environment, so this
 	// looks at many of them at that moment.
 	for i := range 600 {
