@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -303,6 +304,34 @@ func TestStop(t *testing.T) {
 		t.Fatalf("%q %v %v", lines, running, err)
 	}
 	s.next(a, "the end", isGone)
+}
+
+// A service that ends by itself hangs up on whoever has just connected. When it
+// never read the question, nothing runs any more, and that is no error. When it
+// did read it, nobody knows what became of it, and that is one.
+func TestAskedWhileItEnds(t *testing.T) {
+	for _, read := range []bool{false, true} {
+		socket := filepath.Join(t.TempDir(), "s")
+		ln, err := net.Listen("unix", socket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			if read {
+				_, _ = newLine(c).read()
+			}
+			_ = ln.Close()
+			_ = c.Close()
+		}()
+		_, _, running, err := Stop(socket)
+		if running != read || (err != nil) != read {
+			t.Errorf("it read the question: %v. Stop says that it runs: %v, and %v", read, running, err)
+		}
+	}
 }
 
 func TestWhatIsRefused(t *testing.T) {
