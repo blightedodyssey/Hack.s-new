@@ -31,7 +31,12 @@ type gatheredMsg struct {
 // toGather are the finished tasks whose work is not yet with the lead's. It is
 // empty while anything is still to come.
 func (a *App) toGather(lead *pane) (list []crew.Task) {
-	if lead == nil || lead.tree == nil || lead.moving || lead.state != ready || lead.busy() || len(a.crew.Mail(crew.Lead)) > 0 || a.halfway() {
+	if lead == nil || lead.tree == nil || lead.moving || lead.state != ready || lead.busy() || a.halfway() {
+		return nil
+	}
+	// A note, such as that the person stopped a thread, goes along with the next message.
+	// There may be none until they write, so it keeps nobody waiting.
+	if slices.ContainsFunc(a.crew.Mail(crew.Lead), func(m crew.Mail) bool { return m.Kind != crew.Note || m.Way != crew.Waiting }) {
 		return nil
 	}
 	for _, t := range a.crew.Tasks() {

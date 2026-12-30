@@ -322,6 +322,86 @@ func TestAfterARestartThePersonChooses(t *testing.T) {
 	}
 }
 
+// reopened is again for a window with copies, in which every tile has its own again.
+func (l *led) reopened() *led {
+	l.Helper()
+	n := l.again()
+	for _, p := range n.everyone() {
+		if p.tree == nil && p.old != nil {
+			p.tree, p.old = p.old, nil
+		}
+		if p.tree != nil {
+			p.dir = p.tree.Path
+		}
+	}
+	return n
+}
+
+// After a restart, a yes to a helper is enough for all that comes of it: the lead
+// gets the report, and the person is asked to look at the work. They need not write.
+func TestAfterARestartTheReportArrives(t *testing.T) {
+	l := gitLeader(t)
+	l.says("write the docs")
+	l.asks("docs")
+	l.answers("y")
+	l.event(1, provider.Ready{})
+	l.event(1, provider.Approval{ID: "a1", Question: "Run this command?", Subject: "make docs"})
+
+	n := l.reopened()
+	n.shows("This was cut off when the window closed. Let it go on?", "Thread t1, docs:")
+	n.answers("y")
+	one := n.tileOf("t1")
+	n.put(one.tree.Path, "made", "by the first\n")
+	n.event(n.index(one), provider.TextDone{ID: "x", Text: "The docs are written."})
+	n.event(n.index(one), provider.TurnEnded{})
+	n.shows("Thread t1, docs, is done.")
+	lead := n.tileOf(crew.Lead)
+	if got := lead.sess.(*puppet).told(); !strings.Contains(got, "Report from thread t1, docs, which is done:\n\nThe docs are written.") {
+		t.Fatalf("the lead was told only: %s\n%s", got, n.screen())
+	}
+	n.event(n.index(lead), provider.TurnEnded{})
+	n.shows("All threads are through. Look at their work")
+}
+
+// The same with two helpers, of which the person lets only one go on. The no can come
+// before the other one is done or after the lead has its report.
+func TestAfterARestartOnlyOneGoesOn(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		l := gitLeader(t)
+		l.cfg.Helpers = 2
+		l.crew.Limit(l.limits())
+		l.says("two things")
+		l.asks("docs", "tests")
+		l.answers("y")
+		l.event(1, provider.Ready{})
+		l.event(2, provider.Ready{})
+
+		n := l.reopened()
+		n.shows("Let it go on?", "Thread t1, docs:")
+		n.answers("y")
+		if !late {
+			n.shows("Let it go on?", "Thread t2, tests:")
+			n.answers("n")
+		}
+		one, lead := n.tileOf("t1"), n.tileOf(crew.Lead)
+		n.put(one.tree.Path, "made", "by the first\n")
+		n.event(n.index(one), provider.TurnEnded{})
+		if got := lead.sess.(*puppet).told(); !strings.Contains(got, "Report from thread t1, docs, which is done") {
+			t.Fatalf("late %v: the lead was told only: %s\n%s", late, got, n.screen())
+		}
+		n.event(n.index(lead), provider.TurnEnded{})
+		if late {
+			n.hides("All threads are through.") // nobody has said yet what becomes of t2
+			n.shows("Let it go on?", "Thread t2, tests:")
+			n.answers("n")
+		}
+		if s := n.crew.State(2); s != crew.Halted {
+			t.Errorf("late %v: t2 is %s", late, s)
+		}
+		n.shows("All threads are through. Look at their work", "t2  tests  (not in it: stopped)")
+	}
+}
+
 // How many helpers work at once is the person's choice, with no most.
 func TestThePersonChoosesHowManyHelpers(t *testing.T) {
 	l := leader(t)
