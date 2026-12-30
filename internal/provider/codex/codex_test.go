@@ -649,3 +649,23 @@ func TestEffortOfAHelper(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// A helper's level that the model lacks becomes the next lower one it has. With
+// none lower the model keeps its own, so the turn does not fail.
+func TestEffortThatTheModelLacks(t *testing.T) {
+	for _, tc := range []struct{ model, want, sent string }{
+		{"gpt-5.6-codex", "high", `"effort":"high"`},
+		{"gpt-5.6-codex", "ultracode", `"effort":"high"`},
+		{"gpt-5.6-mini", "high", `"effort":"high"`},
+		{"gpt-5.6-mini", "low", ""},
+	} {
+		r := open(t, provider.Options{Model: tc.model, Effort: tc.want})
+		faketest.Next[provider.Ready](t, r)
+		_ = r.Send("one", "")
+		r.end(t)
+		got := strings.Join(r.told(t, "turn/start"), "\n")
+		if tc.sent == "" && strings.Contains(got, `"effort"`) || tc.sent != "" && !strings.Contains(got, tc.sent) {
+			t.Errorf("%s at %s: %s", tc.model, tc.want, got)
+		}
+	}
+}

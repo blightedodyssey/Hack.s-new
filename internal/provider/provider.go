@@ -289,7 +289,9 @@ type Options struct {
 	Env     []string
 	Model   string
 	// Effort is how much the model thinks, for a tool that can be told. Empty
-	// leaves that to the tool and the person's settings.
+	// leaves that to the tool and the person's settings. It is one of Efforts,
+	// or Ultracode for Claude Code. Only a helper gets one: the person's own
+	// tiles go by the person's settings.
 	Effort string
 	Mode   Mode
 	Resume string
@@ -316,6 +318,39 @@ type Options struct {
 	// names them. Only a tool that writes without asking reads them.
 	Copy   worktree.Tree
 	Agreed []toolfiles.File
+}
+
+// Efforts are the levels of thinking that the tools name alike, the least
+// first. Ultracode is Claude Code's own: xhigh, and Claude plans a workflow of
+// many agents for a task that is worth it.
+var Efforts = []string{"minimal", "low", "medium", "high", "xhigh", "max"}
+
+const Ultracode = "ultracode"
+
+// rank is where a level stands in Efforts, or -1 for one that it does not name.
+func rank(level string) int {
+	level = strings.ToLower(strings.TrimSpace(level))
+	if level == Ultracode {
+		level = "xhigh"
+	}
+	return slices.Index(Efforts, level)
+}
+
+// Nearest is the one of offered that comes closest to want without going
+// above it, as Claude Code does for a model that lacks a level. It is "" when
+// all that is offered lies above, or nothing is a known level: the tool then
+// keeps its own. offered are a tool's own names for its levels.
+func Nearest(want string, offered []string) string {
+	w, best, at := rank(want), "", -1
+	if w < 0 {
+		return ""
+	}
+	for _, o := range offered {
+		if r := rank(o); r <= w && r > at {
+			best, at = o, r
+		}
+	}
+	return best
 }
 
 // outer describes the terminal Border-line itself runs in. A tile is another

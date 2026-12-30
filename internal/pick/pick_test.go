@@ -245,3 +245,23 @@ func TestReadOnlyReviewerExcludesOpenCodeAndAntigravity(t *testing.T) {
 		}
 	}
 }
+
+// The level of a task does not depend on who does it, and the larger of size
+// and risk decides.
+func TestEffortOfATask(t *testing.T) {
+	for _, tc := range []struct {
+		task Task
+		want string
+	}{
+		{Task{}, "low"},
+		{Task{Size: Medium}, "medium"},
+		{Task{Risk: Medium}, "medium"},
+		{Task{Size: High}, "high"},
+		{Task{Size: Low, Risk: High}, "high"},
+		{Task{Size: High + 3}, "high"}, // never out of range
+	} {
+		if got := tc.task.Effort(); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.task, got, tc.want)
+		}
+	}
+}

@@ -335,3 +335,26 @@ func TestReplaced(t *testing.T) {
 		t.Errorf("only that one is left: %q", old)
 	}
 }
+
+// A level that a tool lacks becomes the next lower one it has, and never a
+// higher one.
+func TestNearestEffort(t *testing.T) {
+	for _, tc := range []struct {
+		want    string
+		offered []string
+		got     string
+	}{
+		{"medium", []string{"low", "medium", "high"}, "medium"},
+		{"high", []string{"Low", "Medium"}, "Medium"},
+		{"low", []string{"high"}, ""},
+		{"ultracode", []string{"low", "high", "xhigh", "max"}, "xhigh"},
+		{"ultracode", []string{"low", "high"}, "high"},
+		{"high", []string{"fast", "deep"}, ""},
+		{"unknown", []string{"low"}, ""},
+		{"medium", nil, ""},
+	} {
+		if got := Nearest(tc.want, tc.offered); got != tc.got {
+			t.Errorf("Nearest(%q, %q) = %q, want %q", tc.want, tc.offered, got, tc.got)
+		}
+	}
+}

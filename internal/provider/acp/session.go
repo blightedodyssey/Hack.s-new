@@ -70,7 +70,7 @@ func startACP(o provider.Options, p *provider.Pipe, servers []object, name strin
 			server["env"] = append(env, object{"name": key, "value": value})
 		}
 	}
-	s := &session{name: name, mode: o.Mode, servers: servers, p: p, dir: o.Dir, resume: o.Resume, want: o.Model, asks: make(map[string]permission)}
+	s := &session{name: name, mode: o.Mode, servers: servers, p: p, dir: o.Dir, resume: o.Resume, want: o.Model, think: o.Effort, asks: make(map[string]permission)}
 	s.mu.Lock()
 	err := s.call("initialize", object{"protocolVersion": 1, "clientCapabilities": object{}})
 	s.mu.Unlock()
@@ -105,9 +105,14 @@ type session struct {
 	pending                    string
 	model, configID, requested string
 	models                     []provider.Model
-	asks                       map[string]permission
-	tools                      map[string]bool
-	calm, before               []int // the programs that ran once it was ready, and at the last prompt
+	// How much it thinks, for a helper: the level wanted, and the tool's own
+	// choice of it, if it offers one. thinking is set while it is told.
+	think, thinkID, thinkNow string
+	thinks                   []struct{ Value, Name string }
+	thinking, thought        bool
+	asks                     map[string]permission
+	tools                    map[string]bool
+	calm, before             []int // the programs that ran once it was ready, and at the last prompt
 }
 
 func (s *session) ID() string                              { id, _ := s.id.Load().(string); return id }
@@ -230,7 +235,7 @@ func (s *session) exit(why string) {
 	s.disarm()
 	s.dead = true
 	why = cmp.Or(s.failure, why)
-	if s.pending == "session/set_config_option" || s.pending == "session/set_model" {
+	if (s.pending == "session/set_config_option" && !s.thinking) || s.pending == "session/set_model" {
 		s.emit(provider.ModelChanged{Answer: true, For: s.requested, Model: s.model, Refused: cmp.Or(why, s.name+" stopped before answering")})
 	}
 	if s.pending == "session/prompt" {
@@ -299,6 +304,20 @@ func (s *session) choose(model string) error {
 }
 
 func (s *session) accept() {
+	if !s.ready && !s.thought && s.think != "" {
+		s.thought = true // once, whatever comes of it
+		if v := s.thinkValue(); v != "" && v != s.thinkNow {
+			s.thinking = true
+			if err := s.call("session/set_config_option", object{"sessionId": s.ID(), "configId": s.thinkID, "value": v}); err != nil {
+				s.fail(err.Error())
+			}
+			return
+		} else if v == "" && s.thinkID == "" {
+			s.emit(provider.Notice{Text: s.name + " offers no choice of how much it thinks, so it doesn't get the level " + s.think + " and thinks as much as it does by itself."})
+		} else if v == "" {
+			s.emit(provider.Notice{Text: s.name + " offers no level of thinking at or below " + s.think + ", so it keeps its own."})
+		}
+	}
 	if !s.ready {
 		s.ready = true
 		if s.name == "Antigravity" {
@@ -366,7 +385,7 @@ func (s *session) receive(raw json.RawMessage) {
 		if method == "session/prompt" {
 			s.finish(provider.TurnEnded{Err: why})
 		}
-		if method == "session/set_config_option" || method == "session/set_model" {
+		if (method == "session/set_config_option" && !s.thinking) || method == "session/set_model" {
 			s.emit(provider.ModelChanged{Answer: true, For: s.requested, Model: s.model, Refused: why})
 		}
 		if s.name == "Antigravity" {
@@ -400,6 +419,16 @@ func (s *session) receive(raw json.RawMessage) {
 		if why != "" && !s.ready {
 			s.fail(why)
 			return
+		}
+		s.accept()
+		return
+	}
+	if method == "session/set_config_option" && s.thinking {
+		s.thinking = false
+		if why == "" {
+			s.configure(result.ConfigOptions)
+		} else {
+			s.emit(provider.Notice{Text: s.name + " did not take the level of thinking " + s.think + ": " + why})
 		}
 		s.accept()
 		return
@@ -497,10 +526,24 @@ type configOption struct {
 }
 
 func (s *session) configure(options []configOption) {
+	model := false
 	for _, c := range options {
-		if c.Category != "model" && c.ID != "model" {
+		if c.Category == "thought_level" {
+			s.thinkID, s.thinkNow, s.thinks = c.ID, c.CurrentValue, nil
+			for _, v := range c.Options {
+				if v.Value != "" {
+					s.thinks = append(s.thinks, struct{ Value, Name string }{v.Value, v.Name})
+				}
+				for _, opt := range v.Options {
+					s.thinks = append(s.thinks, struct{ Value, Name string }{opt.Value, opt.Name})
+				}
+			}
 			continue
 		}
+		if model || c.Category != "model" && c.ID != "model" {
+			continue
+		}
+		model = true
 		s.model, s.configID = c.CurrentValue, c.ID
 		s.models = nil
 		for _, v := range c.Options {
@@ -511,8 +554,27 @@ func (s *session) configure(options []configOption) {
 				s.models = append(s.models, provider.Model{ID: opt.Value, Name: opt.Name})
 			}
 		}
-		return
 	}
+}
+
+// thinkValue is the tool's own value for the level of thinking that comes
+// closest to the one wanted without going above it, by its value or its name.
+// It is "" when the tool offers no such choice.
+func (s *session) thinkValue() string {
+	if s.thinkID == "" {
+		return ""
+	}
+	var names []string
+	for _, t := range s.thinks {
+		names = append(names, t.Value, t.Name)
+	}
+	near := provider.Nearest(s.think, names)
+	for _, t := range s.thinks {
+		if near != "" && (t.Value == near || t.Name == near) {
+			return t.Value
+		}
+	}
+	return ""
 }
 
 // Publish each transition in order. The window can stop reading while

@@ -50,8 +50,9 @@ type Session struct {
 	works    provider.Mode     // what the running turn goes by, auto when that is not sure
 	again    []any             // a prompt to send again when its turn has stopped
 	model    string
-	efforts  map[string]effort // what each model is asked to think
-	raised   bool              // Codex was told to think more than by default
+	efforts  map[string]effort   // what each model is asked to think
+	levels   map[string][]string // the levels that each model takes, for a helper
+	raised   bool                // Codex was told to think more than by default
 	pending  map[string]pending
 	halting  bool            // the turn that was told to stop still runs
 	steps    map[string]step // running steps by item, for the approvals about them
@@ -205,13 +206,14 @@ func (s *Session) account(r json.RawMessage, e string) {
 		}
 		_ = json.Unmarshal(r, &v)
 		var ms []provider.Model
-		efforts := map[string]effort{}
+		efforts, levels := map[string]effort{}, map[string][]string{}
 		for _, m := range v.Data {
 			e := effort{m.Effort, m.Effort}
 			for _, t := range m.Takes {
 				if m.Effort == "low" && t.Effort == "medium" {
 					e.ours = t.Effort
 				}
+				levels[m.Model] = append(levels[m.Model], t.Effort)
 			}
 			efforts[m.Model] = e
 			if !m.Hidden {
@@ -219,7 +221,7 @@ func (s *Session) account(r json.RawMessage, e string) {
 			}
 		}
 		s.mu.Lock()
-		s.efforts = efforts
+		s.efforts, s.levels = efforts, levels
 		s.mu.Unlock()
 		if s.o.Resume == "" && s.o.Latest {
 			s.newest(func(id string) { s.open(ms, id) })
@@ -398,6 +400,11 @@ func (s *Session) prompt(in []any) error {
 	}
 	if s.o.Effort != "" {
 		think = s.o.Effort
+		// A level that the model doesn't list would fail the turn. Then it
+		// gets the next lower one that it has, or its own default.
+		if takes, known := s.levels[model]; known {
+			think = provider.Nearest(s.o.Effort, takes)
+		}
 	}
 	s.mu.Unlock()
 	params := map[string]any{

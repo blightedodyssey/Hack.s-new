@@ -813,6 +813,15 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 - *Means:* On the box before threads start: which agent and model would do a thread, and which of another company is next. Or that the agent that leads wants another one than the pick, and why.
 
+**`Reasoning: …`**\
+**`…, if … offers that choice`**\
+**`. The agent that leads asked for ultracode, which only Claude Code has`**\
+**`Reasoning: … can't be told how much to think, so it goes by itself.`**\
+**`Reasoning: ultracode, at xhigh. Claude Code plans a workflow of many agents for it, which uses much more of your plan.`**
+
+- *Means:* On the box before threads start: how much the agent of a thread is to think, from the task's size and weight. Antigravity only takes it where it offers that choice. Ultracode is for a large, hard task, and only Claude Code has it.
+- *Do:* Say no to the box if a level doesn't fit, and tell the agent that leads why.
+
 **`Say why you want another agent than the pick: give a reason.`**\
 **`There is no agent … here.`**\
 **`… can't review, because it can't be kept from writing.`**\

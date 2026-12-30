@@ -34,6 +34,8 @@ It is now in the list on `Ctrl+]` `p`, a tile, a command (`borderline <key>`), a
 
 A tool that writes files without asking is `Locked`: its view only starts in a copy of its own, inside a lock, and has no auto mode. Antigravity is one.
 
+`Thinks` says whether a helper can be told how much to think: `Level` when the adapter passes on `provider.Options.Effort`, `Offered` when the tool only takes it where it offers a choice, as an ACP option of the category `thought_level`. Without it the helper goes by itself, and the box says so. A level that the tool's model lacks becomes the next lower one (`provider.Nearest`). `Ultracode` is only for a tool that takes Claude Code's `ultracode`.
+
 Read the provider's terms first. If driving the tool from another program is a risk for the account, stop here.
 
 Otherwise do the four steps above, with `Login` and `Status`. In `Modes`, name the options that say each mode to its own CLI. Then write an adapter in `internal/provider/<name>` with a type that is a `provider.Session`, set `Start`, and add the package to the list in `docs/architecture.md`.
