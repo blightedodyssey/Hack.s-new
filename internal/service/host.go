@@ -105,6 +105,12 @@ func (m hosted) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case statusMsg:
 		msg <- m.h.w.Status()
 		return m, nil
+	case tea.WindowSizeMsg:
+		// Bubble Tea sends the size of the terminal that it does not have here,
+		// whenever it gets to it, also after that of the one who looks.
+		if msg.Width == 0 || msg.Height == 0 {
+			return m, nil
+		}
 	}
 	_, cmd := m.h.w.Update(msg)
 	return m, cmd

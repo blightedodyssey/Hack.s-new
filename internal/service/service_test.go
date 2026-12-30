@@ -352,3 +352,15 @@ func TestStopAtOnce(t *testing.T) {
 		}
 	}
 }
+
+// The start of the program sends a size of nothing, at a time of its own. It
+// does not take the place of the size of the terminal that looks.
+func TestASizeOfNothingIsNotASize(t *testing.T) {
+	b := &board{}
+	m := hosted{&host{w: b}}
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m.Update(tea.WindowSizeMsg{})
+	if b.w != 80 || b.h != 24 {
+		t.Errorf("the size is %dx%d", b.w, b.h)
+	}
+}
