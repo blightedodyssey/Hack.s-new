@@ -123,12 +123,12 @@ func (c *Crew) No(n int) (live bool) {
 
 // Calm is the answer when agents have kept each other busy for long. After a no
 // they finish what they are at. What they write to each other then waits until the
-// person writes to them.
+// person writes to them, and none may start tasks without a question any more.
 func (c *Crew) Calm(goOn bool) {
 	c.Heard()
 	if !goOn {
 		for _, p := range c.everyone() {
-			p.awake = false
+			p.awake, p.always = false, false
 		}
 	}
 }
