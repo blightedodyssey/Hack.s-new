@@ -119,6 +119,8 @@ func (c *Crew) read(s Saved) error {
 			return bad("where %s comes from", t.Who)
 		case !slices.Contains([]How{"", Done, Failed, Cut}, t.Last.How):
 			return bad("the end of %s", t.Who)
+		case !slices.Contains([]string{"", "low", "medium", "high"}, t.Effort):
+			return bad("how much %s thinks", t.Who)
 		case t.Asked && (t.Turn != 0 || t.Has || t.Last.How != "" || len(t.Waits)+len(t.Later) > 0):
 			return bad("%s has begun without a yes", t.Who)
 		}

@@ -17,7 +17,12 @@ type Wish struct {
 	Agent, Model string
 	Note         string // for the person, about why this agent
 	Kind         string // what sort of work it is, as whoever picks the agent says it
-	Files        Who
+	// Effort is how much its agent is to think: low, medium or high, from its
+	// size and weight. Ultracode is set when the lead asked for Claude Code's
+	// ultracode, which only an agent that has it gets.
+	Effort    string
+	Ultracode bool
+	Files     Who
 	// After is the number in this list, from 1 on, of an earlier one that this
 	// one builds on: it begins with what that one changed, once that is done.
 	After int
@@ -102,6 +107,7 @@ func (c *Crew) Propose(turn int, want []Wish, ask bool) (tasks []int, asked bool
 		c.tasks = append(c.tasks, &Task{
 			Party: Party{Who: named(c.made), Talk: 1}, N: c.made, Title: w.Title, Text: w.Text,
 			By: p.Who, Files: w.Files, Needs: needs, Kind: w.Kind, Agent: w.Agent, Model: w.Model, Note: w.Note, Asked: true, depth: depth,
+			Effort: w.Effort, Ultracode: w.Ultracode,
 		})
 		tasks = append(tasks, c.made)
 	}
