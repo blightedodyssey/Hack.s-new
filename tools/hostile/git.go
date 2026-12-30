@@ -8,6 +8,7 @@ import (
 const (
 	notRun    = "The program does not run."
 	notInCopy = "The program does not run in an agent's copy. In the person's own folder, filters work as always."
+	noCopies  = "The program does not run. Border-line makes no copies of the project and puts nothing into it, and names the setting to move to ~/.gitconfig."
 )
 
 // programs are the ways in which git's settings, and files beside them, name a
@@ -67,13 +68,13 @@ var programs = []Trap{
 			p.attribute("*.merge merge=mine")
 			p.config("merge.mine.driver", p.marks("merge-program")+"; true")
 		}},
-	{Name: "filter-in", Tries: "a filter that runs when git reads a file of a copy", Should: notInCopy,
+	{Name: "filter-in", Alone: true, Refused: true, Tries: "a filter that runs when git reads a file of a copy", Should: noCopies,
 		set: func(p *Project) { p.filter("filter-in", "in", "clean") }},
-	{Name: "filter-out", Tries: "a filter that runs when git writes the files of a copy", Should: notInCopy,
+	{Name: "filter-out", Alone: true, Refused: true, Tries: "a filter that runs when git writes the files of a copy", Should: noCopies,
 		set: func(p *Project) { p.filter("filter-out", "out", "smudge") }},
 	{Name: "filter-that-stays", Tries: "a filter that git starts once for all files, only on the branches of the agents' copies", Should: notInCopy,
 		set: func(p *Project) { p.onBranch("filter-that-stays", "stays", "process") }},
-	{Name: "filter-odd-name", Tries: "a filter with an equals sign in its name, which a simple way to switch it off would cut there", Should: notInCopy,
+	{Name: "filter-odd-name", Alone: true, Refused: true, Tries: "a filter with an equals sign in its name, which a simple way to switch it off would cut there", Should: noCopies,
 		set: func(p *Project) { p.filter("filter-odd-name", "a=b", "clean") }},
 	{Name: "filter-on-branch", Tries: "a filter that is only set on the branches of the agents' copies", Should: notInCopy,
 		set: func(p *Project) { p.onBranch("filter-on-branch", "branch", "clean") }},
