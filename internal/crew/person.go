@@ -159,7 +159,7 @@ func (c *Crew) Stop(who Who, below bool) (back []Mail) {
 // rest stops an agent with a tile.
 func (c *Crew) rest(p *Party) {
 	c.withdraw(p.Who)
-	p.Stopped = ByPerson
+	p.Stopped, p.always = ByPerson, false // a stop also takes back the free hand
 	c.Unprompt(p.Who)
 }
 
