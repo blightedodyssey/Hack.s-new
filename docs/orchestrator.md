@@ -1,6 +1,6 @@
 # The orchestrator's window
 
-> **Being built.** An agent that leads can give out work, one helper at a time. Picking a model for each task, a second reader, and putting all of the finished work into your folder in one step come next.
+> **Being built.** An agent that leads can give out work, one helper at a time. A second reader, and putting all of the finished work into your folder in one step, come next.
 
 `borderline orchestrator` opens a window with one agent in it, the one that is to lead: Claude Code, or Codex with `borderline orchestrator codex`. You can open any other agent in it by hand, with `Ctrl+]` `p`, as in every window. A folder has one such window. When it runs already, it is shown as it is, also if you name another agent.
 
@@ -8,10 +8,18 @@
 
 1. You tell the agent that leads what you want.
 2. It splits the work and asks to start the threads. A box shows each with what it would be told. Nothing starts before your yes.
-3. A helper appears in a tile of its own, in its own copy of the project, and does its task. It is the same tool as the one that leads, so far. It asks you before it changes files or runs commands, as always. One helper works at a time, unless you choose more with `Ctrl+]` `g`. New windows keep your choice. The settings file has it as `helpers`.
+3. A helper appears in a tile of its own, in its own copy of the project, and does its task. It asks you before it changes files or runs commands, as always. One helper works at a time, unless you choose more with `Ctrl+]` `g`. New windows keep your choice. The settings file has it as `helpers`.
 4. Its report goes to the agent that leads, the tile is put aside, and one line says how it ended.
 
 `Esc` stops a tile, as always. What you stop stays stopped until you say otherwise, and the agent that leads is told. Its files stay in its own copy: bring it back with `Ctrl+]` `p` and put them into your folder with `Ctrl+]` `k`.
+
+## Who does a task
+
+The agent that leads says what kind of task it is, how large and whether it is important. Border-line picks the agent and the model from a list, and the box shows the pick and the next one of another company.
+
+The list has no real scores yet, so it is a plain order: Codex, then Claude Code, then Antigravity, of those that are installed. One whose plan is known to be used up goes last. A task that is a review never goes to Antigravity, because it can't be kept from writing. The agent that leads may ask for another one, only with a reason, which stands on the box.
+
+A Codex helper works with effort `medium`, whatever you use yourself.
 
 ## It runs in the background
 

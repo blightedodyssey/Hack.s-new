@@ -45,6 +45,7 @@ type Options struct {
 	Warning string              // to agree to before any agent starts
 	Agreed  func() error        // called then
 	Lead    string              // in the orchestrator's window, the key of the agent that leads
+	Helpers []agents.Agent      // that the lead's tasks can be given to
 	Host    Host                // for a window in the background service, or nil
 }
 
@@ -66,6 +67,7 @@ type App struct {
 	seats   int                // that the crew has had
 	told    map[int]crew.State // what each task was at when it was last looked at, see lines
 	cutOff  []crew.Who         // what was cut off when the session was closed, and not decided yet
+	used    usageMsg           // the plans as last read, for picking
 	aside   []*pane            // tiles that the person has put aside, which run nothing
 	closed  map[string]int     // see session.Session
 	left    map[string][]int   // the same
@@ -379,6 +381,9 @@ func (a *App) onOthers(p *pane) {
 // usage reads the limits Omarchy collected, now and once a minute.
 func (a *App) usage() tea.Cmd {
 	names := map[string]string{}
+	for _, ag := range a.opt.Helpers {
+		names[ag.Key] = ag.Usage
+	}
 	for _, p := range a.panes {
 		names[p.Key] = p.Usage
 	}
@@ -394,6 +399,7 @@ func (a *App) usage() tea.Cmd {
 }
 
 func (a *App) onUsage(m usageMsg) tea.Cmd {
+	a.used = m
 	for _, p := range a.panes {
 		if u, ok := m[p.Key]; ok && u.At.After(p.limitsAt) {
 			p.limits, p.limitsAt, p.limitsOld = u.Windows, u.At, u.Stale

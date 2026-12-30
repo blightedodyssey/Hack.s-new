@@ -96,6 +96,7 @@ type pane struct {
 	had      string
 	choosing time.Time // when that was, until the tool has answered
 	models   []provider.Model
+	effort   string // for a helper, see provider.Options
 	log      []*entry
 	logStart int // where the running session's entries begin
 	long     bool
@@ -254,7 +255,7 @@ func (a *App) startNow(p *pane) tea.Cmd {
 	p.loading()
 	p.wasReady = false
 	o := provider.Options{
-		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
+		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Effort: p.effort, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
 		Servers: shared, Limited: a.trust.Limited, Projects: a.cfg.Projects,
 	}
 	if a.isLead(p) {
@@ -898,6 +899,7 @@ type message struct {
 	turn        int    // that it went out with
 	others      string // what goes along that the person did not write
 	theirs      bool   // the person wrote none of it
+	model       string // that the tool is told to use before this
 	shown, text string
 	gift        *gift
 	undecided   bool   // the person has to say first what of that work goes along
@@ -995,6 +997,7 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 				return notGivenMsg{p, now, m, false, nil}
 			}
 			saved()
+			choose(s, m.model)
 			if err := s.Send(m.text, m.others); err != nil {
 				return notGivenMsg{p, now, m, false, err}
 			}
@@ -1035,6 +1038,7 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 			return notGivenMsg{p, now, m, placed, err}
 		}
 		saved()
+		choose(s, m.model)
 		if err := s.Send(m.text, strings.TrimSpace(m.others+"\n\n"+g.words(placed))); err != nil {
 			return notGivenMsg{p, now, m, placed, err}
 		}
@@ -1117,6 +1121,14 @@ func (a *App) onNotGiven(m notGivenMsg) tea.Cmd {
 		return tea.Batch(a.count(p), a.askTools(giftMsg{to: p, wait: m.m.gift, gift: *m.m.gift, tools: ask.setUp}))
 	}
 	return a.count(p)
+}
+
+// choose has a tool use the model that was picked for its task. A tool that
+// does not take it goes on with its own.
+func choose(s provider.Session, model string) {
+	if model != "" {
+		_ = s.SetModel(model)
+	}
 }
 
 // tookMsg says that a tool has accepted a prompt. The crew is told in the

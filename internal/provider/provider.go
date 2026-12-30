@@ -285,8 +285,11 @@ type Options struct {
 	Dir     string
 	Env     []string
 	Model   string
-	Mode    Mode
-	Resume  string
+	// Effort is how much the model thinks, for a tool that can be told. Empty
+	// leaves that to the tool and the person's settings.
+	Effort string
+	Mode   Mode
+	Resume string
 	// Latest asks for the newest conversation in Dir when Resume is empty.
 	// Adapters that can't look one up start a new one.
 	Latest bool

@@ -78,6 +78,7 @@ type Task struct {
 	Files Who    `json:"files,omitempty"` // whose files it begins with. "" is the person's
 	Agent string `json:"agent"`
 	Model string `json:"model,omitempty"`
+	Note  string `json:"note,omitempty"` // about the pick of the agent
 
 	Asked bool    `json:"asked,omitempty"` // it waits for the person's yes to begin at all
 	Has   bool    `json:"has,omitempty"`   // the files that it begins with

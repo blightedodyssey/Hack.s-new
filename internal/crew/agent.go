@@ -15,6 +15,7 @@ import (
 type Wish struct {
 	Title, Text  string
 	Agent, Model string
+	Note         string // for the person, about why this agent
 	Files        Who
 }
 
@@ -88,7 +89,7 @@ func (c *Crew) Propose(turn int, want []Wish, ask bool) (tasks []int, asked bool
 		c.made++
 		c.tasks = append(c.tasks, &Task{
 			Party: Party{Who: named(c.made), Talk: 1}, N: c.made, Title: w.Title, Text: w.Text,
-			By: p.Who, Files: w.Files, Agent: w.Agent, Model: w.Model, Asked: true, depth: depth,
+			By: p.Who, Files: w.Files, Agent: w.Agent, Model: w.Model, Note: w.Note, Asked: true, depth: depth,
 		})
 		tasks = append(tasks, c.made)
 	}

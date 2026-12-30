@@ -638,3 +638,14 @@ func TestEndsAtOnce(t *testing.T) {
 		})
 	}
 }
+
+// A helper is told how much to think, whatever Codex would do by itself.
+func TestEffortOfAHelper(t *testing.T) {
+	r := open(t, provider.Options{Effort: "medium"}, "FAKE_EFFORT=high")
+	faketest.Next[provider.Ready](t, r)
+	_ = r.Send("one", "")
+	r.end(t)
+	if got := strings.Join(r.told(t, "turn/start"), "\n"); !strings.Contains(got, `"effort":"medium"`) {
+		t.Error(got)
+	}
+}

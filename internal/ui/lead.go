@@ -32,9 +32,12 @@ const (
 var leadTools = []provider.Tool{
 	{
 		Name:  startThreads,
-		About: "Give out tasks to other agents. Each works by itself in a copy of the project and reports back to you. The person sees the tasks and says yes first.",
+		About: "Give out tasks to other agents. Each works by itself in a copy of the project and reports back to you. Describe each task by its kind, size and weight: Border-line picks the agent and the model for it. The person sees the tasks and says yes first.",
 		Schema: json.RawMessage(`{"type":"object","required":["threads"],"properties":{"threads":{"type":"array","items":{"type":"object","required":["title","task"],"properties":{` +
-			`"title":{"type":"string","description":"a few words"},"task":{"type":"string","description":"all that the agent needs to know; it knows nothing of this conversation"}}}}}}`),
+			`"title":{"type":"string","description":"a few words"},"task":{"type":"string","description":"all that the agent needs to know; it knows nothing of this conversation"},` +
+			`"kind":{"type":"string","enum":["plan","small change","large change","tests","review","code questions","web research","documents","pictures","text sorting"]},` +
+			`"size":{"type":"string","enum":["small","medium","large"]},"important":{"type":"boolean","description":"true if a mistake would cost much"},` +
+			`"agent":{"type":"string","description":"leave this out. Only if you disagree with the pick, such as claude or codex"},"reason":{"type":"string","description":"why you disagree with the pick. The person reads it"}}}}}}`),
 	},
 	{
 		Name:   messageThread,
@@ -192,8 +195,17 @@ func (a *App) hand(act crew.Act) tea.Cmd {
 		return nil
 	}
 	p.turn, p.stuck = turn, false
+	first := p.briefed != p.gen+1
 	m := a.compose(p, mails)
 	m.turn = turn
+	if t, ok := a.crew.Task(a.number(act.To)); ok && t.Model != "" {
+		switch {
+		case p.offers(t.Model):
+			p.want, m.model = t.Model, t.Model
+		case first:
+			p.say(p.Name + " does not offer the model " + t.Model + ", so it uses its own.")
+		}
+	}
 	return a.send(p, m)
 }
 
@@ -267,6 +279,7 @@ func (a *App) openTask(n int, p *pane) tea.Cmd {
 		}
 		p = a.makePane(ag, 0)
 		p.who, p.crew, p.mail = t.Who, a.crew, map[int]message{}
+		p.thinksAsAHelper()
 		p.cli = p.Start == nil
 	} else {
 		a.aside = slices.DeleteFunc(a.aside, func(x *pane) bool { return x == p })
@@ -318,7 +331,7 @@ func (a *App) perform(p *pane, c provider.Call) (said string, err error) {
 		return "", crew.Refusal("Only the agent that leads can do this.")
 	}
 	var in struct {
-		Threads []struct{ Title, Task string }
+		Threads []wished
 		Thread  string
 		Message string
 	}
@@ -329,7 +342,11 @@ func (a *App) perform(p *pane, c provider.Call) (said string, err error) {
 	case startThreads:
 		var want []crew.Wish
 		for _, t := range in.Threads {
-			want = append(want, crew.Wish{Title: textsafe.Line(t.Title), Text: t.Task, Agent: p.Key, Model: p.want})
+			w, err := a.wish(p, t)
+			if err != nil {
+				return "", err
+			}
+			want = append(want, w)
 		}
 		tasks, asked, err := a.crew.Propose(p.turn, want, false)
 		if err != nil {
@@ -446,6 +463,9 @@ func (a *App) cardFor(q crew.Ask) provider.Approval {
 		if ag, ok := a.knows(t.Agent); ok {
 			name = ag.Name
 		}
+		if t.Note != "" {
+			name = t.Note
+		}
 		about = append(about, string(t.Who)+"  "+t.Title+"  ("+name+")\n"+t.Text)
 	}
 	title := "Start this thread?"
@@ -557,6 +577,9 @@ func (a *App) place(p *pane, who crew.Who) {
 	}
 	p.who, p.crew, p.mail = who, a.crew, map[int]message{}
 	a.crew.Seat(who) // which does nothing for a task
+	if who != crew.Lead {
+		p.thinksAsAHelper()
+	}
 }
 
 // limits are those of the crew in this window. How many helpers work at once is
@@ -597,4 +620,12 @@ func (a *App) chooseHelpers() {
 			return a.forLater(func(c *config.Choices) { c.Helpers = to })
 		},
 	})
+}
+
+// thinksAsAHelper has Codex think as much as a helper needs, whatever the person
+// uses for themselves.
+func (p *pane) thinksAsAHelper() {
+	if p.Key == "codex" {
+		p.effort = "medium"
+	}
 }

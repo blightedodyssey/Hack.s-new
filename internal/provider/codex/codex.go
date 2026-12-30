@@ -396,6 +396,9 @@ func (s *Session) prompt(in []any) error {
 	if e := s.efforts[model]; e.ours != e.own || s.raised { // it stays until something else is said
 		think, s.raised = e.ours, true
 	}
+	if s.o.Effort != "" {
+		think = s.o.Effort
+	}
 	s.mu.Unlock()
 	params := map[string]any{
 		"threadId": thread, "input": in,

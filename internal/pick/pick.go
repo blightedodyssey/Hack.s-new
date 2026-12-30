@@ -118,7 +118,7 @@ func Choose(t Task, available map[string]Plan) (Result, bool) {
 	best, balanced := rank(t, available, writer)
 	why := "This model has the highest score for " + string(t.Kind) + "."
 	if table.Placeholders {
-		why = "This model leads the placeholder scores for " + string(t.Kind) + "."
+		why = "The scores are still placeholders, so this is the first one in a plain order."
 	}
 	if best.Agent == "" && writer != "" {
 		best, _ = rank(t, available)
@@ -140,7 +140,9 @@ func Choose(t Task, available map[string]Plan) (Result, bool) {
 	return Result{Best: best, Other: other, Why: why, Placeholders: table.Placeholders, Date: table.Date}, true
 }
 
-// Compare to a fixed leader so a chain of near ties cannot promote a poor fit.
+// While the scores are placeholders they say nothing, so the order of the list
+// counts, and only one whose plan is used up goes behind the others. Otherwise
+// compare to a fixed leader so a chain of near ties cannot promote a poor fit.
 // A missing balance leaves the leader in place. Equal scores use file order.
 func rank(t Task, a map[string]Plan, exclude ...string) (Choice, bool) {
 	excluded := func(company string) bool {
@@ -161,7 +163,11 @@ func rank(t Task, a map[string]Plan, exclude ...string) (Choice, bool) {
 			continue
 		}
 		eligible = append(eligible, r)
-		if r.Scores[t.Kind] > leader.Scores[t.Kind] {
+		if table.Placeholders {
+			if leader.Agent == "" || spent(a[leader.Agent]) && !spent(a[r.Agent]) {
+				leader = r
+			}
+		} else if r.Scores[t.Kind] > leader.Scores[t.Kind] {
 			leader = r
 		}
 	}
@@ -169,7 +175,7 @@ func rank(t Task, a map[string]Plan, exclude ...string) (Choice, bool) {
 		return Choice{}, false
 	}
 	best := leader
-	if a[leader.Agent].known() {
+	if !table.Placeholders && a[leader.Agent].known() {
 		for _, r := range eligible {
 			p := a[r.Agent]
 			if r.Scores[t.Kind] >= leader.Scores[t.Kind]-1 && p.known() && p.more(a[best.Agent]) {
@@ -180,3 +186,6 @@ func rank(t Task, a map[string]Plan, exclude ...string) (Choice, bool) {
 	effort := [...]string{"low", "medium", "high"}[max(t.Size, t.Risk)]
 	return Choice{best.Agent, best.Company, best.Model, effort}, best.Agent != leader.Agent
 }
+
+// spent reports whether a plan is known to have nothing left.
+func spent(p Plan) bool { return p.known() && p.Left == 0 }

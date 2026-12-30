@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -156,12 +157,28 @@ func window(o service.Open, t service.Terminal) (service.Window, error) {
 		return nil, err
 	}
 	opt.Direct, opt.Lead, opt.Host = false, lead, t
+	opt.Helpers = helpers(cfg)
 	app, err := ui.New(opt)
 	if err != nil {
 		held.Release()
 		return nil, err
 	}
 	return served{app}, nil
+}
+
+// helpers are the agents that a task can be given to: those that have a
+// built-in view and are installed.
+func helpers(cfg config.Config) []agents.Agent {
+	var out []agents.Agent
+	for _, ag := range agents.Every() {
+		if ag.Start == nil {
+			continue
+		}
+		if _, err := exec.LookPath(config.Expand(cfg.Tools[ag.Key].Command)); err == nil {
+			out = append(out, ag)
+		}
+	}
+	return out
 }
 
 // serviceCommand runs the service, or asks it what it does, or ends it.

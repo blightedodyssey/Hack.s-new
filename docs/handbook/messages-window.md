@@ -712,7 +712,7 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 **`Start these … threads?`**\
 **`further threads without a question, in this window`**
 
-- *Means:* The agent that leads wants to give out work. The box shows each thread: its number, its title, the agent that would do it and what it would be told.
+- *Means:* The agent that leads wants to give out work. The box shows each thread: its number, its title, the agent that would do it and what it would be told. [The page about it](../orchestrator.md#who-does-a-task) says how that agent is picked.
 - *Do:* `y` starts them, `n` starts none. `s` starts them and lets this agent start more without asking, until you close the window.
 
 **`Let thread … go on?`**
@@ -768,6 +768,23 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 **`Thread …, …, was stopped.`**
 
 - *Means:* One line for each thread when it is through. Its tile is put aside; `Ctrl+]` `p` brings it back.
+
+**`… with …`**\
+**`. Else: …`**\
+**`…, not the pick, …. The agent that leads says: …`**
+
+- *Means:* On the box before threads start: which agent and model would do a thread, and which of another company is next. Or that the agent that leads wants another one than the pick, and why.
+
+**`Say why you want another agent than the pick: give a reason.`**\
+**`There is no agent … here.`**\
+**`… can't review, because it can't be kept from writing.`**\
+**`There is no such kind or size of a task.`**
+
+- *Means:* What the agent that leads asked for was refused. It is told why, and nothing started.
+
+**`… does not offer the model …, so it uses its own.`**
+
+- *Means:* The list names a model that this tool does not have for you. The helper works with the model the tool starts with.
 
 **`Your task, from the agent that leads. It is thread …`**\
 **`The agent that leads writes to you: …`**\

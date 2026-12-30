@@ -642,10 +642,10 @@ Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read w
 - *Do:* Choose the kind of work closest to your task.
 
 **`This model has the highest score for ….`**\
-**`This model leads the placeholder scores for ….`**
+**`The scores are still placeholders, so this is the first one in a plain order.`**
 
-- *Means:* This model leads for that kind of work. Placeholder scores are rough starting values rather than measured benchmarks.
-- *Do:* Check that it has enough usage left.
+- *Means:* The list has no real scores yet. So it does not say that this model is the best for the work: it is the first in the list's order that is installed.
+- *Do:* Say yes, or tell the agent that leads to use another one and why.
 
 **`Only the writer’s company is available to review this work.`**\
 **`This reviewer comes from a different company than the writer.`**\

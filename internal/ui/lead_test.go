@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/crew"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
@@ -337,4 +338,73 @@ func TestThePersonChoosesHowManyHelpers(t *testing.T) {
 	if c, err := l.cfg.Chosen(); err != nil || c.Helpers != 2 {
 		t.Error(c.Helpers, err)
 	}
+}
+
+// picking is a window whose lead has these helpers to pick from.
+func picking(t *testing.T) *led {
+	t.Helper()
+	l := leader(t)
+	l.opt.Helpers = nil
+	for _, key := range []string{"claude", "codex", "antigravity"} {
+		ag, ok := agents.Find(key)
+		if !ok {
+			t.Fatal(key)
+		}
+		ag.Start = l.opt.Agents[0].Start
+		l.opt.Helpers = append(l.opt.Helpers, ag)
+		tool := l.cfg.Tools[key]
+		tool.Command = "/bin/true"
+		l.cfg.Tools[key] = tool
+	}
+	l.opt.Agents = append(l.opt.Agents, l.opt.Helpers[1:]...)
+	return l
+}
+
+// The card shows which agent the list picks, and one of another company.
+func TestTheCardShowsThePick(t *testing.T) {
+	l := picking(t)
+	l.says("write tests")
+	l.event(0, provider.Call{ID: "c1", Tool: startThreads, Args: json.RawMessage(`{"threads":[{"title":"tests","task":"test it","kind":"tests","size":"small"}]}`)})
+	l.event(0, provider.TurnEnded{})
+	l.shows("Codex with gpt-5.6-codex. Else: Claude Code with sonnet.", "plain order")
+	l.answers("y")
+	if len(l.panes) != 2 || l.panes[1].Key != "codex" || l.panes[1].effort != "medium" {
+		t.Fatalf("%d tiles, %s %q", len(l.panes), l.panes[len(l.panes)-1].Key, l.panes[len(l.panes)-1].effort)
+	}
+	l.event(1, provider.Ready{Models: []provider.Model{{ID: "gpt-5.6-codex"}}})
+	if got := l.helpers[0].told(); strings.Index(got, "model gpt-5.6-codex") > strings.Index(got, "Your task") || !strings.Contains(got, "model gpt-5.6-codex") {
+		t.Errorf("the model was not set before the task:\n%s", got)
+	}
+}
+
+// A helper is still one after the window was opened again.
+func TestAHelperStaysOne(t *testing.T) {
+	l := picking(t)
+	l.says("write tests")
+	l.asks("tests")
+	l.answers("y")
+	l.event(1, provider.Ready{})
+	if p := l.again().tileOf("t1"); p == nil || p.Key != "codex" || p.effort != "medium" {
+		t.Fatalf("%+v", p)
+	}
+}
+
+// Another than the pick needs a reason, which stands on the card.
+func TestTheLeadMayDisagreeWithAReason(t *testing.T) {
+	l := picking(t)
+	l.says("write tests")
+	call := func(id, more string) {
+		l.event(0, provider.Call{ID: id, Tool: startThreads, Args: json.RawMessage(`{"threads":[{"title":"tests","task":"test it","kind":"tests",` + more + `}]}`)})
+	}
+	call("c1", `"agent":"claude"`)
+	call("c2", `"agent":"antigravity","kind":"review","reason":"it is new here"`)
+	got := l.agent(0).told()
+	for _, want := range []string{"result c1 false Say why", "result c2 false Antigravity can't review"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in:\n%s", want, got)
+		}
+	}
+	call("c3", `"agent":"claude","reason":"it knows this code"`)
+	l.event(0, provider.TurnEnded{})
+	l.shows("Claude Code, not the pick, Codex with gpt-5.6-codex.", "it knows this code")
 }

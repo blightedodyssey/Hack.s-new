@@ -51,6 +51,9 @@ type Agent struct {
 	// Leads is set for an agent whose built-in view can be given Border-line's
 	// own tools (provider.Caller), so that it can lead the orchestrator's window.
 	Leads bool
+	// NoReview is set for an agent that can't be kept from writing, so it is
+	// never picked to review.
+	NoReview bool
 	// Locked is set for a tool whose built-in view writes files without asking.
 	// That view only starts in a copy of its own, inside a lock, has no auto
 	// mode, and keeps its conversations apart from those of the tool's own CLI.
@@ -220,6 +223,7 @@ var All = []Agent{
 			return acp.Antigravity(o, o.Copy, config.DataDir(), o.Agreed)
 		},
 		Locked:     true,
+		NoReview:   true,
 		SignInHelp: "Sign in in a terminal, with the sign-in kept in a file: AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy",
 		Args: func(c CLI) []string {
 			if c.Used {

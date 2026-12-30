@@ -7,7 +7,7 @@ cmd/borderline              commands, start and end of the window
 internal/ui                 the window: tiles, prompt, actions
 internal/service            keeps windows running in the background, and shows them in a terminal
 internal/agents             the list of agents: names, commands, rules, adapters
-internal/pick               suggests an available agent, model and effort from placeholder scores
+internal/pick               suggests an agent, model and effort for a task from a list
 internal/provider/claude    Claude Code: JSON lines on stdin and stdout
 internal/provider/codex     Codex: `codex app-server`, JSON-RPC
 internal/provider/acp       Antigravity, and OpenCode (not registered): Agent Client Protocol v1 over standard input and output
