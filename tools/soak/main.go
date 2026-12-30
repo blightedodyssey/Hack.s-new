@@ -23,6 +23,9 @@
 //	large     a project with many files (100000)
 //	typing    how long a key takes until it is on the screen (100 keys each time),
 //	          with nobody at work and with one, two and three agents that write
+//	orchestra the orchestrator's window and its service: how long it takes to
+//	          come up, a key in the lead's tile (100 keys each time), and what the
+//	          lead and two helpers take while the helpers work (2m)
 //
 // For each it writes CASE.csv with a row for every look at every program, a
 // few rows for each case into summary.csv, and CASE.log with what happened when.
@@ -58,7 +61,7 @@ var cases = []struct {
 	name string
 	run  func(*bench) error
 }{
-	{"idle", idle}, {"busy", busy}, {"messages", messages}, {"resize", resize}, {"large", large}, {"typing", typing},
+	{"idle", idle}, {"busy", busy}, {"messages", messages}, {"resize", resize}, {"large", large}, {"typing", typing}, {"orchestra", orchestra},
 }
 
 func main() {

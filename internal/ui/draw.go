@@ -68,7 +68,7 @@ func (a *App) render() tea.View {
 		cur = a.drawDialog(c)
 	}
 	a.last, a.spare = c, a.last
-	v := tea.NewView(c.Render())
+	v := tea.NewView(c.RenderAfter(a.spare)) // the one before, which nothing changes
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	v.ReportFocus = true

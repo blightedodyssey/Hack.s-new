@@ -176,7 +176,9 @@ func Attach(socket string, o Open, start func() error) (Result, error) {
 		break
 	}
 	defer l.c.Close()
-	p := tea.NewProgram(&show{l: l})
+	// As often as a window of its own draws, see fps in cmd/borderline. The
+	// service sends a picture at most every 8 ms.
+	p := tea.NewProgram(&show{l: l}, tea.WithFPS(120))
 	in := newInbox()
 	go in.fill(l)
 	quit := make(chan struct{})

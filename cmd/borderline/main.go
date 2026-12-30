@@ -215,7 +215,7 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 	signals := make(chan os.Signal, 8)
 	signal.Notify(signals, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(signals)
-	p := tea.NewProgram(app, tea.WithoutSignalHandler())
+	p := tea.NewProgram(app, tea.WithoutSignalHandler(), tea.WithFPS(fps))
 	closing := make(chan struct{})
 	go func() {
 		pressed := 0
@@ -273,6 +273,11 @@ func folderOf(dir string) (string, error) {
 	}
 	return dir, nil
 }
+
+// fps is how often the screen is drawn at most. While an agent writes, a key
+// waits for the next picture: at the usual 60 that was up to 17 ms, which a
+// person feels. Nothing is drawn more often while nothing changes.
+const fps = 120
 
 // options are what a window of these agents opens with.
 func options(cfg config.Config, dir string, keys []string, s *session.Session, held *session.Held, notices []string) (ui.Options, error) {
