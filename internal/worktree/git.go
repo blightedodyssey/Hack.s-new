@@ -179,6 +179,7 @@ type repo struct {
 	gitDir string // git's own folder for it
 	common string // the same for a project; a copy shares the project's
 	copy   bool   // an agent's copy, not a folder of the person
+	home   string // for a copy, the folder of the project
 	// filtered says that filters are off here which the agent's own git uses.
 	filtered bool
 	env      []string
@@ -346,7 +347,7 @@ func (r repo) copyAt(dir string) (repo, error) {
 			}
 		}
 		// Asked from the project, because the folder of the copy can be gone.
-		c, err := repo{dir: r.dir, gitDir: own, common: r.common, copy: true}.with("GIT_DIR=" + own).without(hooks + "|" + filters)
+		c, err := repo{dir: r.dir, gitDir: own, common: r.common, copy: true, home: r.dir}.with("GIT_DIR=" + own).without(hooks + "|" + filters)
 		c.dir = dir
 		// Projects from Windows have this off. Then git does not see it when
 		// an agent makes a file a program.

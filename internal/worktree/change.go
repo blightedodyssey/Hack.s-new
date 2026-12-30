@@ -495,7 +495,8 @@ func equal(root, copy, path string) bool {
 	case x.Mode().Type() == fs.ModeSymlink:
 		c, errA := os.Readlink(a)
 		d, errB := os.Readlink(b)
-		return errA == nil && errB == nil && c == d
+		in, ok := turned(c, root, copy)
+		return errA == nil && errB == nil && (c == d || ok && in == d)
 	case !x.Mode().IsRegular(), x.Size() != y.Size(), x.Mode()&run != y.Mode()&run:
 		return false
 	}

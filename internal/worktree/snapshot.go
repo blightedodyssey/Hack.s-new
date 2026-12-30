@@ -49,6 +49,11 @@ func (r repo) snapshot(like string) (snapshot, error) {
 	if _, err := r.do(what, "add", "-A", "--sparse", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
 		return s, err
 	}
+	if r.copy {
+		if err := r.turnBack(like); err != nil {
+			return s, err
+		}
+	}
 	out, err := r.do("", "write-tree")
 	if err != nil {
 		return s, err
@@ -125,6 +130,9 @@ func (r repo) changed(from, like string) ([]string, error) {
 	}
 	for _, p := range others {
 		ds = append(ds, delta{status: 'A', path: p})
+	}
+	if r.copy {
+		ds = r.onlyTurned(from, ds)
 	}
 	names := map[string]string{}
 	for _, d := range ds {

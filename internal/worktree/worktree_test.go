@@ -1205,3 +1205,142 @@ func TestNoCopyOfTheHomeFolderIsMade(t *testing.T) {
 		}
 	}
 }
+
+// A link of the project that leads into it by a full path leads into the copy there.
+// So the agent does not change the person's files through it, and in the person's
+// folder the link stays as they wrote it.
+func TestFullPathLinkLeadsIntoTheCopy(t *testing.T) {
+	t.Parallel()
+	root := project(t, "shared/conf.txt", "original\n")
+	// Also by another name of the project's folder, and to the whole of it.
+	other := filepath.Join(t.TempDir(), "other-name")
+	links := map[string]string{
+		"web":        filepath.Join(root, "shared"),
+		"deep/again": filepath.Join(other, "shared"),
+		"top":        root,
+		"out":        filepath.Dir(root),
+	}
+	if err := os.Symlink(root, other); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Mkdir(filepath.Join(root, "deep"), 0o755)
+	for name, to := range links {
+		if err := os.Symlink(to, filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commitAll(t, root)
+	as := func(dir string) {
+		t.Helper()
+		for name, to := range links {
+			if got, err := os.Readlink(filepath.Join(dir, name)); got != to {
+				t.Errorf("%s leads to %q, %v, want %q", name, got, err, to)
+			}
+		}
+	}
+	// write writes through all of them, and the person's files must not notice.
+	write := func(tr Tree) {
+		t.Helper()
+		for _, name := range []string{"web/conf.txt", "deep/again/conf.txt", "top/shared/conf.txt"} {
+			put(t, tr.Path, name, "from the agent, through "+name+"\n")
+			if got := get(t, root, "shared/conf.txt"); got != "original\n" {
+				t.Fatalf("writing %s in the copy made the person's file %q", name, got)
+			}
+		}
+	}
+	tr := create(t, root, "claude")
+	nothing := func(what string) {
+		t.Helper()
+		if c := changes(t, tr); !c.Empty() {
+			t.Errorf("%s has the changes %q", what, c.Files)
+		}
+		if out := run(t, tr.Path, "status", "--short"); out != "" {
+			t.Errorf("git says about %s: %s", what, out)
+		}
+		if l := tr.Loss(); l.Any() {
+			t.Errorf("%s would lose %v", what, l.Error())
+		}
+	}
+	nothing("a new copy")
+	if to, _ := os.Readlink(filepath.Join(tr.Path, "out")); to != filepath.Dir(root) {
+		t.Errorf("a link that leads out of the project leads to %q", to)
+	}
+	// What the agent's git does must not bring the person's paths back.
+	for _, args := range [][]string{{"checkout", "--", "."}, {"reset", "--hard", "-q"}, {"stash", "-q"}} {
+		run(t, tr.Path, args...)
+		write(tr)
+		run(t, tr.Path, "checkout", "--", ".")
+	}
+	write(tr)
+	if got := list(changes(t, tr).Files); got != "M shared/conf.txt" {
+		t.Errorf("the changes are %q", got)
+	}
+	tr = keep(t, tr)
+	if got := get(t, root, "shared/conf.txt"); got != "from the agent, through top/shared/conf.txt\n" {
+		t.Errorf("the person has %q", got)
+	}
+	as(root)
+
+	// Another agent gets the work, and its links lead into its own copy.
+	second := create(t, root, "codex")
+	w, err := tr.Work()
+	if err == nil {
+		err = second.Give(w, all)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, second.Path, "web/conf.txt", "from the second\n")
+	if got := get(t, second.Path, "shared/conf.txt"); got != "from the second\n" {
+		t.Errorf("the second copy has %q", got)
+	}
+
+	// A copy that is made again.
+	if err := os.RemoveAll(tr.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.Again(); err != nil {
+		t.Fatal(err)
+	}
+	put(t, tr.Path, "web/conf.txt", "again\n")
+	put(t, tr.Path, "deep/again/more.txt", "again\n")
+	if exists(root, "shared/more.txt") {
+		t.Error("the copy that was made again writes into the person's folder")
+	}
+}
+
+// A link that the agent makes by a full path into its own copy is one into the
+// project there, because the copy goes away.
+func TestFullPathLinkIntoTheCopy(t *testing.T) {
+	t.Parallel()
+	root := project(t, "src/a.txt", "alpha\n")
+	tr := create(t, root, "claude")
+	if err := os.Rename(filepath.Join(tr.Path, "src"), filepath.Join(tr.Path, "lib")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(tr.Path, "lib"), filepath.Join(tr.Path, "src")); err != nil {
+		t.Fatal(err)
+	}
+	second := create(t, root, "codex")
+	w, err := tr.Work()
+	if err == nil {
+		err = second.Give(w, all)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if to, _ := os.Readlink(filepath.Join(second.Path, "src")); to != filepath.Join(second.Path, "lib") {
+		t.Errorf("in the second copy src leads to %q", to)
+	}
+	tr = keep(t, tr)
+	if to, _ := os.Readlink(filepath.Join(root, "src")); to != filepath.Join(root, "lib") {
+		t.Errorf("src leads to %q", to)
+	}
+	if left := tr.Missing(changes(t, tr).Files); len(left) != 0 {
+		t.Errorf("after the keep %q are still missing", left)
+	}
+	undo(t, tr)
+	if got := get(t, root, "src/a.txt"); got != "alpha\n" || exists(root, "lib") {
+		t.Errorf("after the undo src/a.txt is %q", got)
+	}
+}

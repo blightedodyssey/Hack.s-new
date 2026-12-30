@@ -608,6 +608,11 @@ func (s *swap) prepare(r repo, tree string) error {
 			return err
 		}
 		if !fi.Mode().IsRegular() {
+			if r.copy && d.new == link {
+				if err := r.turnLink(filepath.Join(s.top.Name(), s.newFile(d.path))); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		if err := s.settle(d); err != nil {
