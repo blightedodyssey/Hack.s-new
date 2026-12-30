@@ -67,6 +67,9 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 
 - A question to write over a file no longer shows what is in it when the file is outside the agent's folder, or is named like a sign-in or a key.
 - `borderline status` says when Bubblewrap is missing for Antigravity's built-in view, and the docs say what a plain Arch needs and how to update.
+- A model chosen with `Ctrl+]` `m` is kept for each tool in the next windows, so a tool no longer goes back to the model in its own settings.
+- Antigravity's tile finds the sign-in that agy 1.6.6 keeps under its newer file names.
+- A file that Antigravity asks to write can be allowed, and the question shows what it replaces.
 - A link in your project that leads into it by a full path now leads into the copy there, in copies made from now on.
 - Around links, the box before a keep now names every file that goes away, and a link that would lead back to itself is not put into your folder.
 - The box before a keep or an undo says when your own edit goes into a renamed file.

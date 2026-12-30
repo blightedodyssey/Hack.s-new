@@ -233,7 +233,7 @@ With `XDG_CONFIG_HOME` or `XDG_DATA_HOME` set, Border-line's own files are there
 | Where | What |
 |---|---|
 | `~/.config/borderline/config.toml` | Settings |
-| `~/.local/share/borderline/choices.json` | What you chose inside the window: the colors, and the tools of the tiles. It counts before the settings. Delete it to go by the settings again |
+| `~/.local/share/borderline/choices.json` | What you chose inside the window: the colors, the tools of the tiles, and the model of each tool that the tool took. It counts before the settings. Delete it to go by the settings again |
 | `~/.config/borderline/mcp.json` | The MCP servers all agents share, and where they are on. `borderline mcp` changes it |
 | `~/.agents/skills` | The skills all agents share, with a link to each in `~/.claude/skills`, and in `~/.hermes/skills` (or where `HERMES_HOME` says) if Hermes is there |
 | `~/.local/share/borderline/skills.json` | Which of those skills Border-line added, and what they were |

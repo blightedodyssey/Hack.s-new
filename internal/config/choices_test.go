@@ -38,6 +38,16 @@ func TestChoices(t *testing.T) {
 		}
 	}
 
+	// A model chosen in a window wins over the tool's settings, for that tool only.
+	if err := Choose(func(c *Choices) { c.Models = map[string]string{"antigravity": "small", "new": "x", "claude": "two words"} }); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := set.Chosen(); err != nil || c.Tools["antigravity"].Model != "small" || c.Tools["claude"].Model != "" || set.Tools["antigravity"].Model != "" {
+		t.Errorf("models: %+v %+v %v", c.Tools["antigravity"], c.Tools["claude"], err)
+	} else if _, ok := c.Tools["new"]; ok {
+		t.Error("a tool that this version doesn't know is added")
+	}
+
 	// Nothing in the file keeps a window from opening.
 	for text, broken := range map[string]bool{`{"theme": "purple", "other": 5}`: false, `{"theme": 7}`: true, `{"th`: true} {
 		if err := os.WriteFile(ChoicesPath(), []byte(text), 0o600); err != nil {

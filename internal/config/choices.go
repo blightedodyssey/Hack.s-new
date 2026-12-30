@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -21,6 +22,9 @@ type Choices struct {
 	// Tiles are the tools of the window in which tiles were opened or closed
 	// last. The same one can be there twice.
 	Tiles []string `json:"tiles,omitempty"`
+	// Models are the models chosen with the key for it, by tool. A tool's own
+	// settings may name one that the person's account can't use.
+	Models map[string]string `json:"models,omitempty"`
 }
 
 // ChoicesPath is where they are kept.
@@ -81,5 +85,19 @@ func (c Config) Chosen() (Config, error) {
 	if len(known) > 0 {
 		c.Tiles = known
 	}
+	tools := maps.Clone(c.Tools)
+	for key, model := range was.Models {
+		if tool, ok := tools[key]; ok && aModel(model) {
+			tool.Model = model
+			tools[key] = tool
+		}
+	}
+	c.Tools = tools
 	return c, err
+}
+
+// aModel reports whether a chosen model can be the name of one. The file could
+// have been changed by hand.
+func aModel(name string) bool {
+	return name != "" && len(name) <= 200 && !strings.ContainsFunc(name, func(r rune) bool { return r <= ' ' || r == 0x7f || r > 0x7e })
 }

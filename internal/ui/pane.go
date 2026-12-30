@@ -16,6 +16,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
+	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/provider"
@@ -696,6 +697,16 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 		}
 	case provider.ModelChanged:
 		p.modelChanged(e)
+		// The tool took the person's choice, so it counts for the next windows too.
+		if e.Answer && e.Refused == "" && e.For != "" && e.For == p.want {
+			key, model := p.Key, p.want
+			return a.forLater(func(c *config.Choices) {
+				if c.Models == nil {
+					c.Models = map[string]string{}
+				}
+				c.Models[key] = model
+			})
+		}
 	case provider.Exited:
 		return a.exited(p, e.Err)
 	}
