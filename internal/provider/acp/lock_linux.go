@@ -46,15 +46,21 @@ var shown = []string{
 	"gai.conf", "services", "protocols", "passwd", "group", "localtime", "ld.so.cache", "ld.so.conf", "ld.so.conf.d",
 }
 
-// signIn is the only sign-in that it can use inside the lock, below ~/.gemini.
-const signIn = "antigravity-cli/antigravity-oauth-token"
+// signIn is the sign-in that it can use inside the lock, below ~/.gemini.
+// Newer versions keep it in signInNow, with signInSession beside it. Either
+// counts, and both are read-only like the rest.
+const (
+	signIn        = "antigravity-cli/antigravity-oauth-token"
+	signInNow     = "antigravity-cli/antigravity-oauth-token-unified"
+	signInSession = "antigravity-cli/antigravity-oauth-token-unified-session"
+)
 
 // mainSettings say among other things what it may do without asking.
 const mainSettings = "antigravity-cli/settings.json"
 
 // settings are its sign-in and settings, below ~/.gemini. All are read-only:
 // the next Antigravity without a lock would run what they name.
-var settings = []string{"GEMINI.md", "config", mainSettings, "antigravity-cli/installation_id", signIn}
+var settings = []string{"GEMINI.md", "config", mainSettings, "antigravity-cli/installation_id", signIn, signInNow, signInSession}
 
 // lock starts "<command> acp" in Bubblewrap. It sees the system folders, its
 // sign-in and settings, the programs of the shared MCP servers, and its copy,
@@ -167,14 +173,14 @@ func lock(o provider.Options, data string) (p *provider.Pipe, own string, err er
 				return nil, "", fmt.Errorf("%s is not a plain file", filepath.Join(state, rest))
 			}
 		}
-		signedIn = signedIn || name == signIn
+		signedIn = signedIn || name == signIn || name == signInNow
 		args = append(args, "--ro-bind", from, at)
 	}
 	// Without it, the tool could wait for a sign-in that can't happen in there.
 	// Only its name is looked at, never what is in it.
 	if !signedIn {
-		return nil, "", fmt.Errorf("Antigravity is %w inside its lock, so it is not started: there is no sign-in file %s, and the keyring of your desktop is out of its reach on purpose.",
-			provider.ErrSignedOut, filepath.Join(home, ".gemini", signIn))
+		return nil, "", fmt.Errorf("Antigravity is %w inside its lock, so it is not started: there is no sign-in file %s or %s, and the keyring of your desktop is out of its reach on purpose.",
+			provider.ErrSignedOut, filepath.Join(home, ".gemini", signInNow), filepath.Join(home, ".gemini", signIn))
 	}
 	args = append(args, "--bind", o.Dir, o.Dir, "--ro-bind", link, link, "--remount-ro", "/",
 		"--chdir", o.Dir, "--", command, "acp")

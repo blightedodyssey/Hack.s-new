@@ -119,7 +119,7 @@ Before it starts, you have to have said yes to every file in the copy that sets 
 - `git`, because the project's git folder is not there.
 - Programs installed in your home, such as those from `mise` or `npm`.
 - A shared MCP server that needs more than its program, such as a script with its libraries in your home, or a file from the folder of the servers, or one that writes into that folder.
-- A sign-in that Antigravity keeps in the keyring of your desktop. It is told to use a file instead (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE`), and only sees `antigravity-oauth-token` in `~/.gemini/antigravity-cli`. Without that file it is not started. Newer versions may name it `antigravity-oauth-token-unified`, which the lock does not show yet.
+- A sign-in that Antigravity keeps in the keyring of your desktop. It is told to use a file instead (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE`), and only sees its sign-in files in `~/.gemini/antigravity-cli`, read-only: `antigravity-oauth-token`, or `antigravity-oauth-token-unified` and `antigravity-oauth-token-unified-session` as newer versions name them. Without one of them it is not started.
 - Saving its settings, or a new sign-in over the old file.
 - Settings files that are links, which keep it from starting. Links inside `~/.gemini/config` that lead elsewhere find nothing.
 

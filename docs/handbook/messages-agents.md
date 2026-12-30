@@ -823,9 +823,9 @@ in the copy. If the file can't be read as JSON, correct it.
 
 Fix what the last part says, so that Border-line can see what would run.
 
-**`Antigravity is signed out inside its lock, so it is not started: there is no sign-in file …, and the keyring of your desktop is out of its reach on purpose.`**\
+**`Antigravity is signed out inside its lock, so it is not started: there is no sign-in file … or …, and the keyring of your desktop is out of its reach on purpose.`**\
 **`Antigravity did not answer. It may be waiting for a sign-in.`**\
-**`Inside its lock it can't reach the keyring of your desktop, and only has the sign-in file ~/.gemini/….`**
+**`Inside its lock it can't reach the keyring of your desktop, and only has the sign-in files ~/.gemini/… or ~/.gemini/….`**
 
 The helper can't use a sign-in that your desktop's keyring holds.
 [What does not work inside](../architecture.md#antigravity-as-a-helper)
