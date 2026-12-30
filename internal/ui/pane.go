@@ -327,7 +327,7 @@ func (a *App) ownServers(p *pane) []mcp.Server {
 	if err != nil {
 		p.sayOnce(p.Name + " starts without the shared MCP servers. " + err.Error())
 	}
-	return list.Everywhere()
+	return slices.DeleteFunc(list.Everywhere(), func(s mcp.Server) bool { return len(s.Pass) > 0 || s.Bearer != "" }) // those with a key it doesn't get
 }
 
 func (a *App) startCLI(p *pane, shared []mcp.Server) tea.Cmd {

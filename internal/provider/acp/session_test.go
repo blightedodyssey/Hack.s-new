@@ -737,6 +737,32 @@ func TestLongTurn(t *testing.T) {
 	exited(t, s)
 }
 
+// A stop that comes while the copy is looked at stops the turn that follows.
+func TestStopWhileLooking(t *testing.T) {
+	s := start(t, "flood").(*session)
+	next[provider.Ready](t, s)
+	looks, on := make(chan bool), make(chan bool)
+	s.look = func() error { close(looks); <-on; return nil }
+	sent, stopped := make(chan error, 1), make(chan error, 1)
+	go func() { sent <- s.Send("hello", "notes") }()
+	<-looks
+	go func() { stopped <- s.Interrupt() }()
+	select {
+	case <-stopped:
+		t.Error("the stop is gone before there is a turn")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(on)
+	if err := <-sent; err != nil {
+		t.Fatal(err)
+	}
+	if !t.Failed() {
+		if err := <-stopped; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestNoReply(t *testing.T) {
 	s := turn(t, "silent").(*session)
 	s.mu.Lock()

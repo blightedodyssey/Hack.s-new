@@ -152,11 +152,6 @@ func (s *session) heard() {
 }
 
 func (s *session) Send(text, others string) error {
-	if s.look != nil {
-		if err := s.look(); err != nil {
-			return err
-		}
-	}
 	s.mu.Lock()
 	defer s.post()
 	if len(s.batch) >= 256 {
@@ -167,6 +162,12 @@ func (s *session) Send(text, others string) error {
 	}
 	if !s.ready || s.pending != "" {
 		return errors.New("ACP session is not ready for a prompt")
+	}
+	// With the lock, so that a stop waits for the turn that it is meant for.
+	if s.look != nil {
+		if err := s.look(); err != nil {
+			return err
+		}
 	}
 	var blocks []object
 	if others != "" {

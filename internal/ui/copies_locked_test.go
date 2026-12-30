@@ -78,6 +78,7 @@ func TestALockKnowsTheServersInItsSettings(t *testing.T) {
 	b := window(t, 200, 50, 1)
 	if _, err := mcp.Change(func(l mcp.List) error {
 		l["notes"] = mcp.Server{Name: "notes", Command: "notes-server", Everywhere: true}
+		l["key"] = mcp.Server{Name: "key", Command: "key-server", Pass: []string{"KEY"}, Everywhere: true}
 		l["other"] = mcp.Server{Name: "other", Command: "other-server", Projects: []string{b.dir}}
 		return nil
 	}); err != nil {
