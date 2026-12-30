@@ -256,6 +256,11 @@ func TestStatusOnOmarchy(t *testing.T) {
 func TestSetupStepByStep(t *testing.T) {
 	w := newWorld(t, "FAKE_SIGNED_OUT=1").project().installed().withoutSettings()
 	settings := filepath.Join(w.home, ".config", "borderline", "config.toml")
+	ready := ready
+	if _, err := os.Stat(bubblewrap); err != nil {
+		// Then Antigravity's built-in view is still missing something.
+		ready = "Install Bubblewrap for Antigravity's built-in view"
+	}
 	out := w.commandIn("n\n\nn\n", "setup")
 	has(t, out, "Sign in to Claude Code now?", "Sign in to Codex now?", "Make a settings file", "What is left to do:\n  1. Sign in to Claude Code: borderline login claude\n  2. Sign in to Codex")
 	if _, err := os.Stat(settings); err == nil || strings.Contains(out, "Signing in") {

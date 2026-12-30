@@ -287,6 +287,10 @@ func repositories(f *finding) {
 
 // checkTool checks one agent. Of a tool that Border-line must not drive it only
 // looks whether it is there.
+// bubblewrap is the program that locks Antigravity's built-in view in. It is
+// the same path as in internal/provider/acp. A test names one that is not there.
+var bubblewrap = "/usr/bin/bwrap"
+
 func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 	set := cfg.Tools[ag.Key].Command
 	path, err := exec.LookPath(config.Expand(set))
@@ -313,6 +317,13 @@ func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 		login := brand.Name + " login " + ag.Key
 		f.does("signed out. Sign in with: "+login, "Sign in to "+ag.Name+": "+login)
 		f.out = true
+	}
+	// Antigravity's built-in view only starts inside Bubblewrap. A plain Arch
+	// has none, and the tile would only say so once it is opened.
+	if ag.Key == "antigravity" && cfg.Tools[ag.Key].View == "built-in" {
+		if _, err := os.Stat(bubblewrap); err != nil {
+			f.does("Its built-in view can't start: there is no "+bubblewrap+".", "Install Bubblewrap for Antigravity's built-in view. On Arch: sudo pacman -S bubblewrap")
+		}
 	}
 	if len(ag.Tested) == 0 {
 		f.does(where+", which "+brand.Title+" was never tested with", "")
