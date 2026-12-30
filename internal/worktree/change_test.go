@@ -326,10 +326,9 @@ func withoutIDs(patch []byte) []byte {
 // Line endings, filters and encodings are the project's, in both directions.
 // But filters are off in the copy, so it has x.up as git stores it.
 func TestAttributes(t *testing.T) {
-	t.Parallel()
 	root := project(t)
-	run(t, root, "config", "filter.up.clean", "tr a-z A-Z")
-	run(t, root, "config", "filter.up.smudge", "tr A-Z a-z")
+	personal(t, "filter.up.clean", "tr a-z A-Z")
+	personal(t, "filter.up.smudge", "tr A-Z a-z")
 	put(t, root, ".gitattributes", "*.up filter=up\n*.crlf text eol=crlf\n*.u16 text working-tree-encoding=UTF-16LE\n*.id ident\n")
 	put(t, root, "x.up", "hello\nworld\n")
 	put(t, root, "x.crlf", "a\r\nb\r\nc\r\n")
@@ -356,10 +355,9 @@ func TestAttributes(t *testing.T) {
 // Files are only read when they changed, so a big project is quick. The clean
 // filter sees every file that git reads.
 func TestUnchangedFilesAreNotRead(t *testing.T) {
-	t.Parallel()
 	root := project(t)
 	log := filepath.Join(t.TempDir(), "log")
-	run(t, root, "config", "filter.log.clean", "echo read >> '"+log+"'; cat")
+	personal(t, "filter.log.clean", "echo read >> '"+log+"'; cat")
 	put(t, root, ".gitattributes", "*.txt filter=log\n")
 	for _, n := range strings.Split("abcdefghijklmnopqrst", "") {
 		put(t, root, "many/"+n+".txt", n)
@@ -425,7 +423,7 @@ func TestEditWithTheOldTime(t *testing.T) {
 func TestVariablesDoNotMatter(t *testing.T) {
 	root := project(t, ".gitattributes", "a.txt filter=x\n")
 	mark := filepath.Join(t.TempDir(), "ran")
-	run(t, root, "config", "filter.x.clean", "touch '"+mark+"'; cat")
+	personal(t, "filter.x.clean", "touch '"+mark+"'; cat")
 	tr := create(t, root, "claude")
 	put(t, tr.Path, "a.txt", "one\ntwo\n3\n")
 	put(t, tr.Path, "web/.git", "a repository of its own\n")
@@ -463,10 +461,9 @@ func TestVariablesDoNotMatter(t *testing.T) {
 // something on the terminal, in the middle of the window. In a session of its
 // own, git has no terminal.
 func TestGitHasItsOwnSession(t *testing.T) {
-	t.Parallel()
 	root := project(t)
 	mark := filepath.Join(t.TempDir(), "session")
-	run(t, root, "config", "filter.x.clean", "cut -d' ' -f5,6 /proc/self/stat > "+mark+"; cat")
+	personal(t, "filter.x.clean", "cut -d' ' -f5,6 /proc/self/stat > "+mark+"; cat")
 	put(t, root, ".gitattributes", "*.txt filter=x\n")
 	put(t, root, "a.txt", "edited\n")
 	if _, err := Start(root); err != nil {

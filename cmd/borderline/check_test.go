@@ -274,3 +274,34 @@ func TestSetupLeavesAFileThatCameMeanwhile(t *testing.T) {
 		t.Errorf("%s", b)
 	}
 }
+
+// A plain Arch has no Bubblewrap. Without it Antigravity's built-in view, which
+// is the default, does not start, so status has to say what to install.
+func TestStatusNamesMissingBubblewrap(t *testing.T) {
+	person(t, "agy")
+	was := bubblewrap
+	t.Cleanup(func() { bubblewrap = was })
+	ag, _ := agents.Find("antigravity")
+	for _, c := range []struct {
+		lock, view string
+		want       bool
+	}{
+		{"/nowhere/bwrap", "built-in", true},
+		{"/nowhere/bwrap", "cli", false},
+		{os.Args[0], "built-in", false},
+	} {
+		bubblewrap = c.lock
+		cfg, err := readSettings()
+		if err != nil {
+			t.Fatal(err)
+		}
+		tool := cfg.Tools[ag.Key]
+		tool.View = c.view
+		cfg.Tools[ag.Key] = tool
+		f := finding{}
+		checkTool(&f, cfg, ag)
+		if got := strings.Contains(strings.Join(f.todo, " "), "bubblewrap"); got != c.want {
+			t.Errorf("%s, %s: %+v", c.lock, c.view, f)
+		}
+	}
+}

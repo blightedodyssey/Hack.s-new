@@ -40,7 +40,6 @@ func refused(t *testing.T, tr Tree, inTheWay string) {
 // the person keeps first, the last copy still has what would make the folder
 // the same.
 func TestGiveAndTakeBack(t *testing.T) {
-	t.Parallel()
 	const (
 		began  = "1\n2\n3\n4\n5\n6\n7\n8\n9\n"
 		first  = "1\nMISTAKE\n3\n4\n5\ngood\n7\n8\n9\n"
@@ -427,9 +426,8 @@ func TestGiveAndTakeBack(t *testing.T) {
 		}
 	})
 	t.Run("with a filter", func(t *testing.T) {
-		t.Parallel()
 		root := project(t, "x.nb", "cell\n", ".gitattributes", "*.nb filter=strip\n")
-		run(t, root, "config", "filter.strip.clean", "sed 's/ *$//'")
+		personal(t, "filter.strip.clean", "sed 's/ *$//'")
 		a, b := create(t, root, "a"), create(t, root, "b")
 		put(t, a.Path, "x.nb", "cell\nwrong  \n")
 		give(t, b, a)
@@ -447,7 +445,6 @@ func TestGiveAndTakeBack(t *testing.T) {
 
 // What the person and more than one agent do in the same files.
 func TestGiveAmongOthers(t *testing.T) {
-	t.Parallel()
 	text := func(two, six, ten string) string {
 		return "1\n" + two + "\n3\n4\n5\n" + six + "\n7\n8\n9\n" + ten + "\n"
 	}
@@ -863,9 +860,8 @@ func TestGiveAmongOthers(t *testing.T) {
 		}
 	})
 	t.Run("kept with a filter", func(t *testing.T) {
-		t.Parallel()
 		root := project(t, "x.nb", began, ".gitattributes", "*.nb filter=strip\n")
-		run(t, root, "config", "filter.strip.clean", "sed 's/ *$//'")
+		personal(t, "filter.strip.clean", "sed 's/ *$//'")
 		a, b := create(t, root, "a"), create(t, root, "b")
 		put(t, a.Path, "x.nb", text("A  ", "6", "10"))
 		give(t, b, a)
@@ -992,9 +988,8 @@ func TestGiveAmongOthers(t *testing.T) {
 	// git has another text for the file in the person's folder than for the
 	// same one in a copy. That is no version of the person.
 	t.Run("with a filter, after a keep", func(t *testing.T) {
-		t.Parallel()
 		root := project(t, "x.nb", "1\n2\n3\n", ".gitattributes", "*.nb filter=strip\n")
-		run(t, root, "config", "filter.strip.clean", "sed 's/ *$//'")
+		personal(t, "filter.strip.clean", "sed 's/ *$//'")
 		a, b := create(t, root, "a"), create(t, root, "b")
 		put(t, a.Path, "x.nb", "1\nboth  \n3\n")
 		give(t, b, a)

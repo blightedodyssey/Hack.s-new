@@ -627,6 +627,34 @@ func TestAntigravitySettingsKinds(t *testing.T) {
 	}
 }
 
+// Newer versions keep the sign-in under another name, with a second file beside
+// it. Either name is enough.
+func TestAntigravityNewSignInNames(t *testing.T) {
+	h := newHelper(t)
+	tree := h.copy("agy")
+	dir := filepath.Join(h.home, ".gemini", "antigravity-cli")
+	if err := os.Remove(filepath.Join(dir, "antigravity-oauth-token")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"antigravity-oauth-token-unified", "antigravity-oauth-token-unified-session"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("made up"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := h.start(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	// The second file alone is no sign-in.
+	if err := os.Remove(filepath.Join(dir, "antigravity-oauth-token-unified")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.start(h.copy("agy2")); !errors.Is(err, provider.ErrSignedOut) {
+		t.Fatal(err)
+	}
+}
+
 func TestAntigravitySignedOut(t *testing.T) {
 	h := newHelper(t)
 	tree := h.copy("agy")

@@ -33,8 +33,8 @@ func (c *Crew) Write(to Who, text string) (mail int) {
 // that it announced something and did not do it. It is no word of the person, and
 // what they write takes its place.
 func (c *Crew) Prompt(who Who, text string) {
-	if p := c.party(who); p == nil || p.Stopped != "" {
-		return
+	if p := c.party(who); p == nil || p.Stopped != "" || c.proposed(who) {
+		return // a task without a yes has nothing to go on with, and Load refuses its mail
 	}
 	c.Unprompt(who)
 	c.post(Mail{App: true, To: who, Kind: GoOn, Text: text})
@@ -123,12 +123,12 @@ func (c *Crew) No(n int) (live bool) {
 
 // Calm is the answer when agents have kept each other busy for long. After a no
 // they finish what they are at. What they write to each other then waits until the
-// person writes to them.
+// person writes to them, and none may start tasks without a question any more.
 func (c *Crew) Calm(goOn bool) {
 	c.Heard()
 	if !goOn {
 		for _, p := range c.everyone() {
-			p.awake = false
+			p.awake, p.always = false, false
 		}
 	}
 }
@@ -159,7 +159,7 @@ func (c *Crew) Stop(who Who, below bool) (back []Mail) {
 // rest stops an agent with a tile.
 func (c *Crew) rest(p *Party) {
 	c.withdraw(p.Who)
-	p.Stopped = ByPerson
+	p.Stopped, p.always = ByPerson, false // a stop also takes back the free hand
 	c.Unprompt(p.Who)
 }
 
@@ -241,10 +241,17 @@ func (c *Crew) Fresh(who Who) {
 // Lost says that the tool has no conversation any more. So it begins a new one like
 // after a swap, a task also, but nobody goes on because of that.
 func (c *Crew) Lost(who Who) {
-	if p := c.party(who); p != nil && !c.proposed(who) {
-		p.New = true
-		c.settle()
+	p := c.party(who)
+	if p == nil || c.proposed(who) {
+		return
 	}
+	// A task with nothing to do needs no new conversation yet. Otherwise it would
+	// begin its whole task again by itself. The next message finds out anew.
+	if c.task(who) != nil && p.Turn == 0 && c.next(who) == nil && !c.begun(who) && !c.unclear(who) {
+		return
+	}
+	p.New = true
+	c.settle()
 }
 
 // Hand gives a task to another agent, which begins it anew with the files as they

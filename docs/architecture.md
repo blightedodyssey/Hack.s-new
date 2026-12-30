@@ -119,7 +119,7 @@ Before it starts, you have to have said yes to every file in the copy that sets 
 - `git`, because the project's git folder is not there.
 - Programs installed in your home, such as those from `mise` or `npm`.
 - A shared MCP server that needs more than its program, such as a script with its libraries in your home, or a file from the folder of the servers, or one that writes into that folder.
-- A sign-in that Antigravity keeps in the keyring of your desktop. It is told to use a file instead (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE`), and only sees `antigravity-oauth-token` in `~/.gemini/antigravity-cli`. Without that file it is not started. Newer versions may name it `antigravity-oauth-token-unified`, which the lock does not show yet.
+- A sign-in that Antigravity keeps in the keyring of your desktop. It is told to use a file instead (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE`), and only sees its sign-in files in `~/.gemini/antigravity-cli`, read-only: `antigravity-oauth-token`, or `antigravity-oauth-token-unified` and `antigravity-oauth-token-unified-session` as newer versions name them. Without one of them it is not started.
 - Saving its settings, or a new sign-in over the old file.
 - Settings files that are links, which keep it from starting. Links inside `~/.gemini/config` that lead elsewhere find nothing.
 
@@ -172,7 +172,7 @@ policy separate from the wire protocol when testing another ACP peer.
 - git has no terminal. Otherwise ssh, or another program that it starts, could ask there, and the question would stand in the prompt for the agent. Without one it gives up, and what it says is the reason that the window shows. Stopping git also ends what it has started.
 - A git filter can run a script that is in the project, and in a copy that is the agent's version of it. So filters are off in everything Border-line does with a copy, and its files are as git stores them. Only git-lfs stays on, and only with the commands that it sets itself: a project can give the name `lfs` to any program, and git-lfs starts others that a project can name (`isLFS`). Before 3.8.1 a file in the project was enough for that, so those versions are off too. The agent's own git commands still use the filters.
 - A project that lacks files, as after `git clone --filter`, says itself how git fetches them, also with which program. So git can't fetch anything for Border-line (`offline`).
-- In the person's folder the filters are on. `Put` starts them in that folder, so they run the scripts that are there, and not the ones on their way in.
+- In the person's folder the filters are on, but only those of the person's own settings, such as `~/.gitconfig`. `Put` starts them in that folder, so they run the scripts that are there, and not the ones on their way in. A filter in the project's own git settings stops copies and keep there (`FilterError`), because Border-line's own git runs no program that a project names. git-lfs is not one of those.
 - What a saved session says is checked when it is loaded. A conversation id that looks like an option is dropped, and so is a copy that is not in Border-line's own folder or not on one of its branches. `Tile.Dropped` says so to the person.
 - A session with a field that this version of Border-line does not know is not opened, and `clean` leaves its file and its copies alone. Saving it would lose that field. So every field that is added needs a higher `version`, and an older version says what is wrong instead of losing it.
 - When Border-line's data folder has another place than before, the copies are looked for there, by the last parts of their names, and git's note of where each one is gets the new place. `Moved` does the rest when the project has moved too.
@@ -223,7 +223,8 @@ copies and files. Crew only says what should happen next.
   **Persist Save() before sending anything.** Send Mail and With together
   through the adapter. Never type into a tool's own CLI.
 - Keep the turn number for replies. Call `Took` on acceptance, then `Ended`
-  with the outcome. If counting changes, call `Counted` when done.
+  with the outcome. If counting changes, call `Counted` when done, once for
+  each turn that ended with counting.
   Use `Woke` for a turn the tool starts itself. Use `Unsent` for a retry,
   `Refused` for failure or `Recalled` for a stop only when delivery
   definitely did not happen. On a lost connection use `Gone`.

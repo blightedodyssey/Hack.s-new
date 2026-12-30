@@ -28,6 +28,7 @@ The command is `borderline`.
 - Linux, and a terminal with 24-bit color. Omarchy's Alacritty is what it is made for.
 - `git` 2.40 or newer, for the copies.
 - The official tools you want to use: Claude Code (`claude`), Codex (`codex`), Antigravity CLI (`agy`, 1.6 or newer), OpenCode (`opencode`), Pi (`pi`), Hermes (`hermes`). A missing one only shows how to install it.
+- For Antigravity's built-in view, which is one of the three tiles at the start: Bubblewrap at `/usr/bin/bwrap` (on Arch: `sudo pacman -S bubblewrap`) and Linux 6.12 or newer. Without them that tile does not start, and `borderline status` says so.
 - Go 1.27, to build it.
 
 ## Install
@@ -41,11 +42,24 @@ go build -o ~/.local/bin/borderline ./cmd/borderline
 borderline setup
 ```
 
+On a plain Arch, `~/.local/bin` is not in your `PATH`, so the last line says `command not found`. Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.bashrc`, open a new terminal, and run `borderline setup` again. Omarchy has it there already.
+
 On Arch and Omarchy you can build a package instead, which also brings a manual page and completions for bash, zsh and fish: run `makepkg -si` in `packaging/arch/borderline-git`, then `borderline setup`. It takes what is on GitHub now. Delete `~/.local/bin/borderline` if you have built that before, or your shell may go on starting it.
 
 `setup` first shows what is there and what is missing. Then it asks, one question after the other: to sign in to Claude Code and Codex, to add a menu entry and a shortcut to Omarchy, and to make a settings file. It shows each edit of your Omarchy files before it makes it, and keeps a backup. What is there already it skips, so you can run it again at any time. `borderline setup --undo` takes the menu entry and the shortcut out again.
 
+For Antigravity, `setup` asks nothing. Sign in once in a terminal with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy`, because its built-in view can only read a sign-in that is kept in a file.
+
 If something does not work, `borderline status` shows the same check, with what to do about it. It names none of your projects, so you can show it to someone who helps you.
+
+## Update
+
+Quit Border-line first. A window that is open goes on with the old version until you quit it.
+
+- Built by hand: `cd ~/.agentop/borderline && git pull && go build -o ~/.local/bin/borderline ./cmd/borderline`
+- The package: `cd ~/.agentop/borderline && git pull`, then `makepkg -si` in `packaging/arch/borderline-git` again.
+
+Then read what [CHANGELOG.md](../CHANGELOG.md) says first under the newest heading. Saved sessions open in the new version. An older version can't open those that a newer one saved.
 
 ## Use
 
@@ -76,7 +90,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 - An agent can work on with what another one handed to it. What your folder has of that already is not new, and keeping the second agent's work puts the rest there too, whoever wrote it.
 - If the second agent takes a part of it back, that is a change like any other: keeping it takes the part out of your folder. But if it was never in your folder, there is nothing to take out, and the first agent still offers it.
 - New files that git ignores stay in the copy. Border-line names them, and does not delete such a copy without a yes. Folders and files that tools make again, such as `node_modules`, `build` and `*.o`, are deleted with it without a question ([the whole list](settings.md#what-goes-with-a-copy)), unless the project has files of its own in them. A `.gitkeep` or `.gitignore` is no such file.
-- Git filters are off in the copies, except git-lfs. So an agent sees such files as git stores them: with git-crypt they are encrypted. In your folder everything is as usual. git-lfs is off too when it is older than 3.8.1, because a file in the project can make that start a program. And it is off when the project's own git settings name a program for it, such as a transfer agent, an ssh command or a password helper. In your global settings these are fine.
+- Git filters are off in the copies, except git-lfs. So an agent sees such files as git stores them: with git-crypt they are encrypted. In your folder such a filter works when it is set in your own `~/.gitconfig`. Set in the project's own git settings, it stops copies, and the tile says which setting to move. git-lfs is off too when it is older than 3.8.1, because a file in the project can make that start a program. And it is off when the project's own git settings name a program for it, such as a transfer agent, an ssh command or a password helper. In your global settings these are fine.
 - After `git clone --filter`, git fetches files as it needs them. Border-line doesn't let it do that by itself. If a copy needs a file that is missing, the tile says so and names the command that gets them all.
 - When Border-line uses git, git has no terminal on which it could ask you for a password or a passphrase. If git-lfs has to fetch files over ssh, add your key to the ssh agent first.
 - Some projects have a git filter that leaves a part of a file out, such as the results in a notebook. Border-line doesn't replace a file of yours that holds more than git sees.
@@ -101,7 +115,7 @@ Press `Ctrl+]`, let go, then `?` for all keys. They are also in [docs/settings.m
 - What is said there is remembered by the tool, but the built-in view does not show it.
 - Emoji made of several parts, and joined letters as in Hindi and Thai, often don't fit there and show as `…`. The built-in view shows them.
 - Copying with a tool's own shortcut inside a tile does not reach your clipboard. Drag over the text instead. If the tool uses the mouse itself, it gets the drag. Then Shift+drag should work: most terminals, Alacritty too, make their own selection with it. That one goes across all tiles, and nobody has tried it here yet.
-- Codex looks around without a question, inside a sandbox that can only read. It has to ask before it changes a file or uses the network, and before it looks at anything outside of your projects, the system and programming tools. It has no setting that asks before every command.
+- Codex looks around without a question, inside a sandbox that can only read. It has to ask before it changes a file or uses the network, and before it looks at anything outside of the project, the system and programming tools. It has no setting that asks before every command.
 - The built-in view can't ask for a password. So a command that needs one, such as `sudo`, fails right away, and the agent is told why.
 - When a tile closes, everything its tool started ends too, such as a development server in the background. Only a browser stays open, and what you opened from it. If Border-line itself is killed, the tools end with it. What they started ends when you open the session again, or with `borderline clean`.
 - A few programs can't be found, so they go on until you end them yourself: those that overwrite their environment, such as Redis and nginx, and those that can't be looked into, such as `ssh-agent`.

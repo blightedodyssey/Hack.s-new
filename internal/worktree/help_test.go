@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 )
@@ -231,3 +232,25 @@ func clean(t *testing.T, root string) {
 }
 
 func list(files []string) string { return strings.Join(files, "|") }
+
+// personal sets a git setting of the person's own, as in ~/.gitconfig, for the
+// rest of the test. A filter in the project's own settings stops copies, so the
+// tests of filters set them here. Each test gets its own file, with what was
+// set for it before. The test can't run in parallel then.
+func personal(t *testing.T, name, value string) {
+	t.Helper()
+	at, ok := personalFiles.Load(t)
+	if !ok {
+		at = filepath.Join(t.TempDir(), "gitconfig")
+		before, _ := os.ReadFile(os.Getenv("GIT_CONFIG_GLOBAL"))
+		if err := os.WriteFile(at.(string), before, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("GIT_CONFIG_GLOBAL", at.(string))
+		personalFiles.Store(t, at)
+		t.Cleanup(func() { personalFiles.Delete(t) })
+	}
+	run(t, "/", "config", "--file", at.(string), name, value)
+}
+
+var personalFiles sync.Map

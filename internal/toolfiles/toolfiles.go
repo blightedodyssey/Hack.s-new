@@ -213,7 +213,7 @@ func Runs(name string, content []byte, exec bool) bool {
 		".pid", ".lock", ".html", ".css", ".svg", ".png", ".jpg":
 		return false
 	case ".json", ".jsonc", ".toml", ".yaml", ".yml":
-		return base == "package.json" || strings.HasPrefix(base, "deno.") || len(read(name, content).commands) > 0 || top(name) >= 0
+		return base == "package.json" || strings.HasPrefix(base, "deno.") || stood(base) || len(read(name, content).commands) > 0 || top(name) >= 0
 	}
 	return true
 }
@@ -239,7 +239,10 @@ var (
 	// stands are the files that a program reads without being told their name.
 	stands = map[string][]string{
 		"make": makefiles, "gmake": makefiles, "just": {"justfile", "Justfile", ".justfile"},
-		"npm": {"package.json"}, "pnpm": {"package.json"}, "yarn": {"package.json"}, "bun": {"package.json"}, "deno": {"deno.json", "deno.jsonc"},
+		"npm": {"package.json", ".npmrc"}, "pnpm": {"package.json", ".npmrc"}, "yarn": {"package.json", ".npmrc", ".yarnrc.yml"},
+		"bun": {"package.json", "bunfig.toml"}, "deno": {"deno.json", "deno.jsonc"},
+		// It installs what these name and builds the project, which runs its setup.py.
+		"uv": {"pyproject.toml", "uv.toml", "setup.py"},
 	}
 	// runners take a folder, or a file without its end.
 	runners = map[string]bool{
@@ -249,6 +252,16 @@ var (
 	// inFolder are the files that stand for the folder they are in.
 	inFolder = append([]string{"__main__.py", "__init__.py", "package.json", "index.js", "index.mjs", "index.cjs", "index.ts"}, makefiles...)
 )
+
+// stood reports whether a program reads a file of this name without being told it.
+func stood(base string) bool {
+	for _, all := range stands {
+		if slices.ContainsFunc(all, func(n string) bool { return strings.EqualFold(n, base) }) {
+			return true
+		}
+	}
+	return false
+}
 
 // words are the parts of a command that can be a file. One in quotes counts as
 // a whole and in its parts, because it can be a command itself.

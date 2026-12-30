@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -307,6 +308,35 @@ func (r repo) without(pattern string) (repo, error) {
 
 // open finds the repository of a project.
 func open(root string) (repo, error) {
+	r, err := found(root)
+	if err == nil {
+		r, err = r.without(hooks)
+	}
+	if err != nil {
+		return r, err
+	}
+	// Border-line's own git runs no program that the project names. Filters
+	// can't be turned off here, because keep goes by them.
+	if name, where, err := r.ownFilter(); err != nil {
+		return r, err
+	} else if name != "" {
+		return r, &FilterError{Setting: name, In: where}
+	}
+	return r, nil
+}
+
+// listing is open for git commands that only list what git keeps, so no filter
+// runs and none is needed. It also takes an agent's copy.
+func listing(root string) (repo, error) {
+	r, err := found(root)
+	if err != nil {
+		return r, err
+	}
+	return r.without(hooks + "|" + filters)
+}
+
+// found is the repository of a folder, with nothing turned off yet.
+func found(root string) (repo, error) {
 	if !isProject(root) {
 		return repo{}, fmt.Errorf("there is no git project in %s any more", config.Short(root))
 	}
@@ -316,7 +346,54 @@ func open(root string) (repo, error) {
 	}
 	dir, common, _ := strings.Cut(strings.TrimSuffix(out, "\n"), "\n")
 	r := repo{dir: root, gitDir: dir, common: common}
-	return r.with("GIT_DIR="+dir, "GIT_WORK_TREE="+root).without(hooks)
+	return r.with("GIT_DIR="+dir, "GIT_WORK_TREE="+root), nil
+}
+
+// FilterError says that a project's own git settings name a filter program, so
+// Border-line makes no copies there and puts nothing into the folder.
+type FilterError struct {
+	Setting string // such as filter.x.clean
+	In      string // the file of the setting, as git says it
+}
+
+func (e *FilterError) Error() string {
+	return fmt.Sprintf("Border-line makes no copies of this project and puts nothing into it, because %s in the project's own git settings (%s) names a program that git would run. Move that setting to ~/.gitconfig, and it works.", e.Setting, e.In)
+}
+
+// ownFilter finds a filter with a program in the project's own git settings,
+// with the file that sets it. git-lfs is not one, and neither is what the
+// person set for all projects.
+func (r repo) ownFilter() (name, where string, err error) {
+	out, err := r.ask("config", "-z", "--show-scope", "--show-origin", "--get-regexp", filters)
+	if err != nil && code(err) != 1 {
+		return "", "", err
+	}
+	own := map[string]string{}
+	for list := strings.Split(out, "\x00"); len(list) > 2; list = list[3:] {
+		scope, origin := list[0], list[1]
+		setting, _, _ := strings.Cut(list[2], "\n")
+		if (scope == "local" || scope == "worktree") && !strings.HasSuffix(setting, ".required") {
+			own[setting] = strings.TrimPrefix(origin, "file:")
+		}
+	}
+	if len(own) == 0 {
+		return "", "", nil
+	}
+	all, err := r.settings(filters)
+	if err != nil {
+		return "", "", err
+	}
+	lfs, err := r.isLFS(all)
+	if err != nil {
+		return "", "", err
+	}
+	names := slices.Sorted(maps.Keys(own))
+	for _, n := range names {
+		if _, isLFS := gitLFS[n]; !isLFS || !lfs {
+			return n, config.Short(own[n]), nil
+		}
+	}
+	return "", "", nil
 }
 
 // isProject reports whether the top folder of a git project is there.

@@ -317,10 +317,11 @@ func TestReplaced(t *testing.T) {
 	os.MkdirAll(filepath.Join(dir, "out", "deep"), 0o755)
 	os.Symlink("../out/deep", filepath.Join(dir, "in", "deep"))
 	const there, hidden = "There is already a file with this name. It would be replaced.", " What is in it now can't be shown."
+	const outside = " It is outside this agent's folder, so what is in it is not shown."
 	for _, c := range []struct{ write, old, remark string }{
 		{"", "", ""},
-		{"out/x", "out/x", there},
-		{"in/x", "", there + hidden}, // now there are both
+		{"out/x", "", there + outside}, // the link leads out of the folder
+		{"in/x", "", there + hidden},   // now there are both
 	} {
 		if c.write != "" {
 			os.WriteFile(filepath.Join(dir, c.write), []byte(c.write), 0o600)

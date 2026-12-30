@@ -455,10 +455,9 @@ func TestPutKilledInTheMiddle(t *testing.T) {
 // The person saves a file while git reads the files, or while it writes the
 // new ones. A filter is a way to do something at just that moment.
 func TestPutWhileThePersonWorks(t *testing.T) {
-	t.Parallel()
 	for _, moment := range []string{"clean", "smudge"} {
 		root := project(t, "x.up", "a\nb\n")
-		run(t, root, "config", "filter.save.clean", "cat")
+		personal(t, "filter.save.clean", "cat")
 		put(t, root, ".gitattributes", "*.up filter=save\n")
 		commitAll(t, root)
 		tr := create(t, root, "claude")
@@ -467,7 +466,7 @@ func TestPutWhileThePersonWorks(t *testing.T) {
 		c := changes(t, tr)
 		put(t, root, "x.up", "mine\na\nb\n") // so git reads it again, after a.txt
 		once := filepath.Join(t.TempDir(), "once")
-		run(t, root, "config", "filter.save."+moment, "test -e "+once+" || echo saved just now > '"+filepath.Join(root, "a.txt")+"'; touch "+once+"; cat")
+		personal(t, "filter.save."+moment, "test -e "+once+" || echo saved just now > '"+filepath.Join(root, "a.txt")+"'; touch "+once+"; cat")
 		if err := Put(root, c); err == nil || err.Error() != "a.txt changed at this moment. Try again" {
 			t.Errorf("%s: %v", moment, err)
 		}
@@ -588,10 +587,10 @@ func TestPutWhatGitDoesNotSee(t *testing.T) {
 	const code, result = "code 1\ncode 2\n", "OUT an hour of work\n"
 	start := func(t *testing.T) (string, Tree) {
 		root := project(t)
-		run(t, root, "config", "filter.strip.clean", "grep -v ^OUT || true")
+		personal(t, "filter.strip.clean", "grep -v ^OUT || true")
 		// One that changes the file on both ways, and leaves nothing out.
-		run(t, root, "config", "filter.up.clean", "tr a-z A-Z")
-		run(t, root, "config", "filter.up.smudge", "tr A-Z a-z")
+		personal(t, "filter.up.clean", "tr a-z A-Z")
+		personal(t, "filter.up.smudge", "tr A-Z a-z")
 		put(t, root, ".gitattributes", "*.nb filter=strip\n*.crlf filter=strip eol=crlf\n*.big filter=lfs\n*.off -filter\n*.up filter=up\n")
 		for _, name := range []string{"a.nb", "b.nb", "c.crlf", "d.off", "e.up"} {
 			put(t, root, name, code)
@@ -605,7 +604,7 @@ func TestPutWhatGitDoesNotSee(t *testing.T) {
 	}
 	t.Run("with a filter called lfs", func(t *testing.T) {
 		root, tr := start(t)
-		run(t, root, "config", "filter.lfs.clean", "grep -v ^OUT || true")
+		personal(t, "filter.lfs.clean", "grep -v ^OUT || true")
 		put(t, root, ".gitattributes", "*.nb filter=lfs\n")
 		put(t, root, "a.nb", "code 1\n"+result+"code 2\n")
 		_, err := tr.Keep(changes(t, tr), all)

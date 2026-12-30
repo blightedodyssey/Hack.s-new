@@ -4,6 +4,7 @@
 package agents
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -12,11 +13,13 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/edit"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
+	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/provider/acp"
 	"github.com/blightedodyssey/hack.s/internal/provider/antigravity"
 	"github.com/blightedodyssey/hack.s/internal/provider/claude"
 	"github.com/blightedodyssey/hack.s/internal/provider/codex"
+	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
 // CLI says how the agent's own screen should start.
@@ -121,8 +124,11 @@ type Agent struct {
 	// Inside are the variables by which the tool knows that one of its own
 	// sessions started it. In a tile that is not true, so no tool gets them.
 	Inside []string
-	// Missing tells the person how to install the tool.
+	// Missing tells the person how to install the tool on Omarchy.
 	Missing string
+	// Elsewhere tells it without Omarchy: the tool's own install page. Empty
+	// when Missing is right everywhere.
+	Elsewhere string
 	// Tested are the versions Border-line was tested with, the oldest first. It
 	// is empty when that never happened with the real tool. A tool that has
 	// them is asked for its own version with --version.
@@ -172,10 +178,11 @@ var All = []Agent{
 		// It can move a conversation to a background service that all its
 		// windows share. That would go on unseen in a tile's copy, or stop the
 		// other windows when the tile closes.
-		Always:  []string{"CLAUDE_CODE_DISABLE_AGENT_VIEW=1"},
-		Inside:  []string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SSE_PORT"},
-		Missing: "Install Claude Code from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli claude",
-		Tested:  []string{"2.1.341", "2.1.358"},
+		Always:    []string{"CLAUDE_CODE_DISABLE_AGENT_VIEW=1"},
+		Inside:    []string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SSE_PORT"},
+		Missing:   "Install Claude Code from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli claude",
+		Elsewhere: "Install Claude Code as https://code.claude.com/docs/en/setup says",
+		Tested:    []string{"2.1.341", "2.1.358"},
 	},
 	{
 		Key: "codex", Name: "Codex", Command: "codex", Usage: "codex", Default: true,
@@ -204,8 +211,9 @@ var All = []Agent{
 		APIKeys: []string{"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN",
 			"OPENAI_FEDERATION_RULE_ID", "OPENAI_IDENTITY_TOKEN_FILE", "OPENAI_IDENTITY_TOKEN_SOURCE",
 			"OPENAI_SPIFFE_AUDIENCE", "OPENAI_SPIFFE_ID"},
-		Missing: "Install Codex from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli codex",
-		Tested:  []string{"0.175.0", "0.180.0"},
+		Missing:   "Install Codex from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli codex",
+		Elsewhere: "Install Codex as https://learn.chatgpt.com/docs/codex/cli says",
+		Tested:    []string{"0.175.0", "0.180.0"},
 	},
 	{
 		// People have reported accounts that Google suspended after Antigravity
@@ -248,7 +256,8 @@ var All = []Agent{
 		// The last two let it do more without a question.
 		Inside: []string{"ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_PROJECT_ID", "ANTIGRAVITY_LS_ADDRESS",
 			"ANTIGRAVITY_CSRF_TOKEN", "ANTIGRAVITY_PERM_GRANTS", "AGY_CLI_ALLOW_AUTO_AGENT_MODE_WITHOUT_SANDBOX"},
-		Missing: "Install the Antigravity CLI from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli agy",
+		Missing:   "Install the Antigravity CLI from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli agy",
+		Elsewhere: "Install the Antigravity CLI as https://antigravity.google/docs/getting-started says",
 	},
 }
 
@@ -293,6 +302,37 @@ func Env(keepKeys bool) (env, removed []string) {
 	return append(env, more...), removed
 }
 
+// signInFolders are the variables that move a tool's own folder, with the
+// sign-in and settings in it, and the folder that the tool takes without one.
+var signInFolders = []struct{ name, tool, usual string }{
+	{"CLAUDE_CONFIG_DIR", "Claude Code", "~/.claude"},
+	{"CODEX_HOME", "Codex", "~/.codex"},
+}
+
+// Folders checks the variables that move a tool's sign-in to another folder.
+// One that the person set in their shell is passed on, and said, because it
+// chooses the account. One that is no full path, or that lies in the project,
+// is left out: a project never chooses the sign-in. project is "" for a tool
+// that runs without one. said is for the screen, cleaned.
+func Folders(env []string, project string) (out, said []string) {
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		i := slices.IndexFunc(signInFolders, func(f struct{ name, tool, usual string }) bool { return f.name == k })
+		if i < 0 || v == "" {
+			out = append(out, kv)
+			continue
+		}
+		f := signInFolders[i]
+		if at, ok := config.ToolFolder(k, project); ok {
+			out = append(out, kv)
+			said = append(said, fmt.Sprintf("%s uses its sign-in and settings in %s, because %s in your shell names it.", f.tool, textsafe.Line(config.Short(at)), k))
+			continue
+		}
+		said = append(said, fmt.Sprintf("%s in your shell names %s, which is no full path outside the project, so %s doesn't get it and uses %s.", k, textsafe.Line(v), f.tool, f.usual))
+	}
+	return out, said
+}
+
 // looksLikeKey finds the variables that can hold a key or choose an account.
 // The tools with AnyKey know the names of hundreds, and new ones all the time.
 var looksLikeKey = regexp.MustCompile(`(?:^|_)(?:API_?KEYS?|KEY|KEY_ID|TOKEN|PAT|SECRET|CREDENTIALS(?:_FILE)?|BEARER_TOKEN_BEDROCK)(?:_JSON|_\d+)?$|^AWS_(?:(?:DEFAULT_)?PROFILE|CONFIG_FILE|ROLE_ARN|WEB_IDENTITY_TOKEN_FILE|CONTAINER_CREDENTIALS_(?:FULL|RELATIVE)_URI)$|^(?:GOOGLE_CLOUD|GCP|GCLOUD|VERTEXAI|CLOUDSDK_CORE)_PROJECT$|^(?:GOOGLE|ANTHROPIC)_VERTEX_|^OPENCODE_AUTH_CONTENT$`)
@@ -330,4 +370,13 @@ func Rules() []config.Rule {
 		out = append(out, r)
 	}
 	return out
+}
+
+// Install says how to install the tool: from the Omarchy menu where there is
+// Omarchy, and otherwise from the tool's own page.
+func (a Agent) Install() string {
+	if a.Elsewhere == "" || omarchy.Installed() {
+		return a.Missing
+	}
+	return a.Elsewhere
 }

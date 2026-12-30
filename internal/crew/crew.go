@@ -64,7 +64,7 @@ type Party struct {
 	always bool // it may give out tasks without a question
 	up     bool // the tool of a tile can take a message
 	asks   bool // it waits for the person's answer in the middle of its turn
-	counts bool // its turn is over, and not known yet is what it changed
+	counts int  // turns that are over, of which not known yet is what they changed
 }
 
 // Task is a piece of work that an agent gave out. Its files belong to it, whoever
@@ -386,7 +386,7 @@ func (c *Crew) State(n int) State {
 		return Ready
 	case c.asking(t.Who), c.unclear(t.Who):
 		return NeedsYou
-	case t.counts || c.awaits(t.Who):
+	case t.counts > 0 || c.awaits(t.Who):
 		return Finishing
 	}
 	return Finished
@@ -637,14 +637,17 @@ func (c *Crew) Asks(turn int, yes bool) {
 }
 
 // Ended says that a turn is over. With counting, what it changed is not known yet,
-// and Counted follows.
+// and Counted follows, once for this turn.
 func (c *Crew) Ended(turn int, out Outcome, counting bool) {
 	c.Took(turn) // or there would have been no turn
 	p := c.running(turn)
 	if p == nil {
 		return
 	}
-	p.Turn, p.counts = 0, counting
+	p.Turn = 0
+	if counting {
+		p.counts++ // an earlier turn may still be counted. Each is counted on its own
+	}
 	t := c.task(p.Who)
 	if t != nil {
 		t.Last = out
@@ -684,10 +687,11 @@ func (t *Task) stick() {
 	}
 }
 
-// Counted says that it is known what a task has changed.
+// Counted says that it is known what one turn of a task has changed. It comes once
+// for each turn that ended with counting.
 func (c *Crew) Counted(who Who) {
-	if p := c.party(who); p != nil {
-		p.counts = false
+	if p := c.party(who); p != nil && p.counts > 0 {
+		p.counts--
 		c.settle()
 	}
 }
@@ -748,7 +752,7 @@ func (c *Crew) lay(t *Task) {
 // nothing left to do for it.
 func (c *Crew) report(t *Task) {
 	switch {
-	case t.Turn != 0, t.counts:
+	case t.Turn != 0, t.counts > 0:
 		return
 	case t.Stuck == "" && (c.cut(&t.Party) || c.next(t.Who) != nil || c.awaits(t.Who) || c.asking(t.Who) || c.unclear(t.Who)):
 		return

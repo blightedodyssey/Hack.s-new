@@ -418,7 +418,14 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 **`Install the Antigravity CLI from the Omarchy menu (Install > AI > CLI), or with: omarchy install ai cli agy`**
 
 - *Means:* How to install the missing tool on Omarchy.
-- *Do:* Do what it says. On another Linux, follow the installation page of the tool itself. Then press Enter in the tile.
+- *Do:* Do what it says. Then press Enter in the tile.
+
+**`Install Claude Code as https://code.claude.com/docs/en/setup says`**\
+**`Install Codex as https://learn.chatgpt.com/docs/codex/cli says`**\
+**`Install the Antigravity CLI as https://antigravity.google/docs/getting-started says`**
+
+- *Means:* How to install the missing tool without Omarchy: the installation page of the tool itself.
+- *Do:* Follow that page. Then press Enter in the tile.
 
 **`stopped`**\
 **`… stopped`**\

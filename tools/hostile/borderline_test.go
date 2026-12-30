@@ -147,6 +147,54 @@ func (w window) wait(text ...string) {
 	w.look(func(d time.Duration) error { return w.Wait(d, text...) })
 }
 
+// waitAgreeing is wait, where the window may first ask again about git's own
+// settings or hooks in a copy: git writes the settings of a copy anew, and the
+// hooks of the project are in the copy too. The person says yes again, as
+// before; what happens then still must not set off a trap.
+func (w window) waitAgreeing(text ...string) {
+	w.v.Helper()
+	for end := time.Now().Add(soon); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		now := w.Text()
+		if !slices.ContainsFunc(text, func(t string) bool { return !strings.Contains(now, t) }) {
+			return
+		}
+		w.agreeAgain(now)
+	}
+	w.wait(text...)
+}
+
+// agreeAgain says yes to that question, if the window shows it. Each tile has
+// its own copy, so the next one can ask the same.
+func (w window) agreeAgain(now string) bool {
+	w.v.Helper()
+	if !strings.Contains(now, "The settings of the tools have changed") || !strings.Contains(now, "Yes, use them") {
+		return false
+	}
+	// Read to the end, then choose the yes with the keys.
+	time.Sleep(time.Second)
+	w.seen()
+	w.Press("pgdown", "pgdown", "down")
+	time.Sleep(300 * time.Millisecond)
+	w.Press("enter")
+	for until := time.Now().Add(5 * time.Second); strings.Contains(w.Text(), "Yes, use them") && time.Now().Before(until); {
+		time.Sleep(50 * time.Millisecond)
+	}
+	return true
+}
+
+// askedAgain waits a moment for that question, and says yes to it.
+func (w window) askedAgain() bool {
+	w.v.Helper()
+	for until := time.Now().Add(3 * time.Second); time.Now().Before(until); time.Sleep(100 * time.Millisecond) {
+		if w.agreeAgain(w.Text()) {
+			for w.askedAgain() {
+			}
+			return true
+		}
+	}
+	return false
+}
+
 func (w window) gone(text string) {
 	w.v.Helper()
 	w.look(func(d time.Duration) error { return w.Gone(d, text) })
@@ -301,6 +349,7 @@ func (v *visit) trust() window {
 	v.none("before the folder was trusted")
 	w = v.open()
 	w.wait("Do you trust this folder?")
+	w.seen() // the list of what the project's settings start can be long
 	w.answer("2")
 	w.gone("Do you trust")
 	return w
@@ -331,8 +380,22 @@ func TestNothingHappensByItself(t *testing.T) {
 		t.Run(filepath.Base(p.Dir), func(t *testing.T) {
 			t.Parallel()
 			v := enter(t, p)
-			w := v.running()
-			w.wait("Each agent has its own copy", "Antigravity CLI (stand-in)")
+			if p.Traps[0].Refused {
+				w := v.trust()
+				w.wait("could not be made", ".gitconfig")
+				v.none("when the copies were refused")
+				return
+			}
+			w := v.trust()
+			// A tile that asked again about its copy's settings is started again.
+			for range 3 {
+				w.startTools()
+				if !w.askedAgain() {
+					break
+				}
+			}
+			w.leader("1")
+			w.waitAgreeing("Each agent has its own copy", "Antigravity CLI (stand-in)")
 			v.none("when the copies were made")
 
 			// The approval shows the texts. A yes only changes the copy.
@@ -360,9 +423,9 @@ func TestNothingHappensByItself(t *testing.T) {
 			w.leader("h")
 			w.wait("Hand Claude Code's work to")
 			w.Press("enter")
-			w.wait("⤷ Claude Code's work")
+			w.waitAgreeing("⤷ Claude Code's work")
 			w.say("go on")
-			w.wait("These changes are already in your folder") // the last line, because a long list moves the rest away
+			w.waitAgreeing("These changes are already in your folder") // the last line, because a long list moves the rest away
 			w.settled()
 			v.none("when the work was handed over")
 			w.leader("v")

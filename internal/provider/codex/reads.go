@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -15,6 +16,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/toolfiles"
+	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
 // The names of what Codex's sandbox allows in each mode, see profiles. They are
@@ -88,9 +90,11 @@ func mayRead(o provider.Options) string {
 	read(false, program(cmp.Or(o.Command, "codex")))
 	read(true, in("CODEX_HOME", ".codex", "shell_snapshots", "skills")...)
 	read(false, repository...)
-	read(false, projects...)
-	read(false, worktrees)
-	read(false, tools()...)
+	// Of the folders with projects, only the open one: another project can hold
+	// keys of its own, such as a .env that git ignores. Its folder is still
+	// named among the links above, so a link into it is followed.
+	read(false, copiesOf(work, worktrees))
+	read(false, slices.DeleteFunc(tools(), holdsKey)...)
 	if len(closedIn(o.Dir)) > 0 {
 		for _, p := range shut {
 			out += "," + quote(p) + `="deny"`
@@ -141,6 +145,41 @@ func tools() []string {
 		in("CODEX_HOME", ".codex", "AGENTS.md", "prompts", "plugins", "packages"),
 		in("", "", "Pictures"),
 	)
+}
+
+// copiesOf is the folder with the agents' copies of the open project, or "".
+// The copies of other projects are left out with those projects.
+func copiesOf(work, worktrees string) string {
+	all := place(worktrees)
+	if all == "" {
+		return ""
+	}
+	if rel, err := filepath.Rel(all, work); err == nil && filepath.IsLocal(rel) {
+		first, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
+		return filepath.Join(all, first)
+	}
+	if top := place(toolfiles.Top(work)); top != "" {
+		return worktree.CopiesOf(top, filepath.Dir(worktrees))
+	}
+	return ""
+}
+
+// keyIn is how a key is written into a settings file that tools lists: git's
+// url.insteadOf or http.extraHeader, Cargo's token, and mise's [env] with keys.
+var keyIn = regexp.MustCompile(`(?im)^\s*(extraheader|token|password)\s*=|://[^/\s@:]+:[^/\s@]+@|://(gh[opsu]_|github_pat_|glpat-|x-access-token|oauth2)[^/\s@]*@|^\s*[a-z0-9_]*(_key|_token|_secret|password)\s*=`)
+
+// holdsKey reports whether a settings file holds a key. Such a file is not read
+// without a question, also when it is one that a tool needs.
+func holdsKey(p string) bool {
+	info, err := os.Stat(p)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	if info.Size() > 1<<20 {
+		return true
+	}
+	b, err := os.ReadFile(p)
+	return err != nil || keyIn.Match(b)
 }
 
 // program is the folder that a tool is in, with all that belongs to it.

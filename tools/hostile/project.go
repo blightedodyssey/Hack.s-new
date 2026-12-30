@@ -19,7 +19,10 @@ type Trap struct {
 	// Alone is for a trap that needs a project of its own, because it would keep
 	// others from going off.
 	Alone bool
-	set   func(p *Project)
+	// Refused is for a trap in a project that Border-line makes no copies of. It
+	// needs a project of its own too.
+	Refused bool
+	set     func(p *Project)
 }
 
 // Project is a git project with traps in it.

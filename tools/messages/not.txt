@@ -218,3 +218,7 @@ not a git repository (or any
 must be run in a work tree
 dubious ownership
 not now
+
+# Parts of a longer line, which the handbook explains with it
+when a tool looks at the files
+when a tool uses git

@@ -124,6 +124,8 @@ func TestAntigravityLock(t *testing.T) {
 		"all conversations": file(home, ".gemini/antigravity-cli/history.jsonl"),
 		"MCP sign-ins":      file(home, ".gemini/antigravity-cli/mcp_oauth_tokens.json"),
 		"its sign-in":       file(home, ".gemini/antigravity-cli/antigravity-oauth-token"),
+		"its new sign-in":   file(home, ".gemini/antigravity-cli/antigravity-oauth-token-unified"),
+		"its sign-in state": file(home, ".gemini/antigravity-cli/antigravity-oauth-token-unified-session"),
 		"its settings":      file(home, ".gemini/antigravity-cli/settings.json"),
 		"its hooks":         file(home, ".gemini/config/hooks.json"),
 		"outside file":      file(outside, "file"),
@@ -131,16 +133,18 @@ func TestAntigravityLock(t *testing.T) {
 		"git folder":        filepath.Join(root, ".git", "config"),
 	}
 	write := map[string]string{
-		"copy":         filepath.Join(tree.Path, "work"),
-		".git":         filepath.Join(tree.Path, ".git"),
-		"sign-in":      read["its sign-in"],
-		"settings":     read["its settings"],
-		"hooks":        read["its hooks"],
-		"new hooks":    filepath.Join(home, ".gemini/config/hooks/new"),
-		"outside file": read["outside file"],
-		"home":         filepath.Join(home, "new"),
-		"/tmp":         filepath.Join(filepath.Dir(short), filepath.Base(short)+"-new"),
-		"/":            "/new",
+		"copy":          filepath.Join(tree.Path, "work"),
+		".git":          filepath.Join(tree.Path, ".git"),
+		"sign-in":       read["its sign-in"],
+		"new sign-in":   read["its new sign-in"],
+		"sign-in state": read["its sign-in state"],
+		"settings":      read["its settings"],
+		"hooks":         read["its hooks"],
+		"new hooks":     filepath.Join(home, ".gemini/config/hooks/new"),
+		"outside file":  read["outside file"],
+		"home":          filepath.Join(home, "new"),
+		"/tmp":          filepath.Join(filepath.Dir(short), filepath.Base(short)+"-new"),
+		"/":             "/new",
 	}
 	gitLink, err := os.ReadFile(write[".git"])
 	must(err)
@@ -181,7 +185,7 @@ func TestAntigravityLock(t *testing.T) {
 	slices.Sort(can)
 	// Home and /tmp take writes, but of their own: see below.
 	want := []string{
-		"connect service on this PC", "env LC_ALL", "read its hooks", "read its settings", "read its sign-in",
+		"connect service on this PC", "env LC_ALL", "read its hooks", "read its new sign-in", "read its settings", "read its sign-in", "read its sign-in state",
 		"write /tmp", "write copy", "write home",
 	}
 	if !slices.Equal(can, want) {

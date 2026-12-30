@@ -185,7 +185,7 @@ func (a *App) pickTool() tea.Cmd {
 		set := a.set(ag)
 		c := choice{label: ag.Name, about: asksWhat(set), value: ag.Key, warn: set.Unasked}
 		if _, err := exec.LookPath(config.Expand(a.cfg.Tools[ag.Key].Command)); err != nil {
-			not = append(not, choice{label: ag.Name + ", not installed", about: ag.Missing})
+			not = append(not, choice{label: ag.Name + ", not installed", about: ag.Install()})
 			continue
 		}
 		d.items = append(d.items, c)

@@ -330,6 +330,10 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		if v.Cwd != "" && v.Cwd != s.o.Dir {
 			why = append(why, "In the folder "+v.Cwd)
 		}
+		if !a.OnlyNo {
+			// Codex takes a yes for the turn, and every command in it.
+			why = append(why, "A yes gives this access for the rest of this turn, to every command in it.")
+		}
 	case method == "mcpServer/elicitation/request" && v.Meta.Kind == "mcp_tool_call" && calling:
 		a.Question, a.Subject = "Use this tool?", v.Server+": "+v.Meta.Tool+arguments(v.Meta.Params)
 		// A tool that already runs can ask something of its own that looks

@@ -26,12 +26,33 @@ func Pool() string {
 }
 
 // ClaudeDir is the only folder where Claude Code looks for the person's skills.
+// It follows CLAUDE_CONFIG_DIR as the tools get it, see agents.Folders: a full
+// path, and none in the project around the folder that Border-line runs in.
 func ClaudeDir() string {
-	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
-		return filepath.Join(config.Expand(d), "skills")
+	wd, _ := os.Getwd()
+	if d, ok := config.ToolFolder("CLAUDE_CONFIG_DIR", projectAround(wd)); ok {
+		return filepath.Join(d, "skills")
 	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".claude", "skills")
+}
+
+// projectAround is the git project that a folder is in, or "". The home folder
+// doesn't count, because the person's own settings are there.
+func projectAround(dir string) string {
+	home, _ := os.UserHomeDir()
+	for d := dir; d != ""; d = filepath.Dir(d) {
+		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+			if d == home {
+				return ""
+			}
+			return d
+		}
+		if d == filepath.Dir(d) {
+			break
+		}
+	}
+	return ""
 }
 
 // HermesDir is where Hermes looks for the person's skills, or "" if Hermes was

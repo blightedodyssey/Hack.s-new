@@ -242,10 +242,10 @@ func TestApprovals(t *testing.T) {
 			provider.Approval{Question: "Make these edits?", Subject: "a.txt (new)", Diff: "+x", Reason: "A helper agent asks for this.", Session: "edits to these files"}},
 		{"more access", "", "item/permissions/requestApproval",
 			`{"threadId":"me","itemId":"c","reason":"To install","permissions":{"network":{"enabled":true},"fileSystem":{"write":["/etc"]},"new":null}}`,
-			provider.Approval{Warning: "Allows access outside the sandbox", Question: "Give extra access?", Subject: "Use the network\nfileSystem: {\"write\":[\"/etc\"]}", Reason: "To install", Session: "this access"}},
+			provider.Approval{Warning: "Allows access outside the sandbox", Question: "Give extra access?", Subject: "Use the network\nfileSystem: {\"write\":[\"/etc\"]}", Reason: "To install\nA yes gives this access for the rest of this turn, to every command in it.", Session: "this access"}},
 		{"more access in another folder", "", "item/permissions/requestApproval",
 			`{"threadId":"me","itemId":"c","cwd":"/srv","permissions":{"network":{"enabled":true}}}`,
-			provider.Approval{Warning: "Allows access outside the sandbox", Question: "Give extra access?", Subject: "Use the network", Reason: "In the folder /srv", Session: "this access"}},
+			provider.Approval{Warning: "Allows access outside the sandbox", Question: "Give extra access?", Subject: "Use the network", Reason: "In the folder /srv\nA yes gives this access for the rest of this turn, to every command in it.", Session: "this access"}},
 		{"access that is not named", "", "item/permissions/requestApproval",
 			`{"threadId":"me","itemId":"c","permissions":{"network":null}}`,
 			provider.Approval{Question: "Give extra access?", Subject: "(Codex did not say which access)", OnlyNo: true}},
@@ -537,7 +537,7 @@ func TestQuestionsOutliveTheTurn(t *testing.T) {
 		{"id":0,"method":"item/permissions/requestApproval","params":{"threadId":"helper","itemId":"c","permissions":{"network":{"enabled":true}}}}
 		{"method":"turn/completed","params":{"threadId":"me","turn":{"id":"1","status":"completed"}}}`)
 	w.expect(provider.TurnStarted{},
-		provider.Approval{ID: "0", Question: "Give extra access?", Warning: "Allows access outside the sandbox", Subject: "Use the network", Reason: "A helper agent asks for this.", Session: "this access"},
+		provider.Approval{ID: "0", Question: "Give extra access?", Warning: "Allows access outside the sandbox", Subject: "Use the network", Reason: "A yes gives this access for the rest of this turn, to every command in it.\nA helper agent asks for this.", Session: "this access"},
 		provider.TurnEnded{})
 	if err := w.Approve("0", provider.Deny); err != nil {
 		t.Error(err)

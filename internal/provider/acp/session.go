@@ -124,7 +124,7 @@ var answerIn = time.Minute
 var quietIn = 30 * time.Minute
 
 // agySignIn is what to know when Antigravity does not get on with its sign-in.
-const agySignIn = "Inside its lock it can't reach the keyring of your desktop, and only has the sign-in file ~/.gemini/" + signIn + "."
+const agySignIn = "Inside its lock it can't reach the keyring of your desktop, and only has the sign-in files ~/.gemini/" + signInNow + " or ~/.gemini/" + signIn + "."
 
 // Only one outbound request can be in flight. Cancellation is a
 // notification, and the peer's own requests have a separate id space.
