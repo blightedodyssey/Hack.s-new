@@ -80,7 +80,8 @@ var (
 	// The agent can fill these too: Claude Code's Skill tool takes arguments.
 	// Where one is in the name of a file to read, or begins a command to run,
 	// whoever uses the skill chooses which.
-	steered = regexp.MustCompile("(^|[^!-~])@\"?[^\\s\"]*(" + holes.String() + ")|(^|[^\\w`])!(" + holes.String() + ")")
+	// Between quotes the name can hold spaces too.
+	steered = regexp.MustCompile("(^|[^!-~])@(?:\"[^\"\\n]*|[^\\s\"]*)(" + holes.String() + ")|(^|[^\\w`])!(" + holes.String() + ")")
 )
 
 // Read takes in a skill from a folder. The files are read once: what is shown
