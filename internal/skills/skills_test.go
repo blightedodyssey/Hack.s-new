@@ -228,10 +228,12 @@ func TestWhatClaudeDoesByItself(t *testing.T) {
 }
 
 // As people write them, on any computer.
+// The holes may stand anywhere but in the name of a file behind an @, because the
+// agent can fill them too.
 func TestAnOrdinarySkill(t *testing.T) {
 	h := home(t)
 	dir := folder(t, map[string]string{
-		"SKILL.md": "\ufeff---\r\nname: x\r\ndescription: d\r\ndisable-model-invocation: false\r\n---\r\nRead @$ARGUMENTS and @docs/$1.\r\n",
+		"SKILL.md": "\ufeff---\r\nname: x\r\ndescription: d\r\ndisable-model-invocation: false\r\n---\r\nRead @docs/guide.md, then work on $ARGUMENTS and $1.\r\n",
 		"LICENSE":  "MIT", "bin/tool": "\x7fELF",
 	})
 	if err := os.Chmod(filepath.Join(dir, "bin/tool"), 0o755); err != nil {
@@ -239,7 +241,7 @@ func TestAnOrdinarySkill(t *testing.T) {
 	}
 	add(t, dir)
 	at := filepath.Join(h, ".agents/skills/x")
-	if b, _ := os.ReadFile(filepath.Join(at, "SKILL.md")); string(b) != "---\nname: x\ndescription: d\n---\nRead @$ARGUMENTS and @docs/$1.\n" {
+	if b, _ := os.ReadFile(filepath.Join(at, "SKILL.md")); string(b) != "---\nname: x\ndescription: d\n---\nRead @docs/guide.md, then work on $ARGUMENTS and $1.\n" {
 		t.Errorf("%q", b)
 	}
 	if fi, err := os.Stat(filepath.Join(at, "bin/tool")); err != nil || fi.Mode()&0o100 == 0 {
