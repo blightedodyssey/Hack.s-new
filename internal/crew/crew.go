@@ -83,6 +83,10 @@ type Task struct {
 	Agent string `json:"agent"`
 	Model string `json:"model,omitempty"`
 	Note  string `json:"note,omitempty"` // about the pick of the agent
+	// Effort and Ultracode are as in Wish. They stay when another agent gets
+	// the task. A task saved before they were has neither.
+	Effort    string `json:"effort,omitempty"`
+	Ultracode bool   `json:"ultracode,omitempty"`
 
 	Asked bool    `json:"asked,omitempty"` // it waits for the person's yes to begin at all
 	Has   bool    `json:"has,omitempty"`   // the files that it begins with

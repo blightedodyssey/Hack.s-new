@@ -96,6 +96,7 @@ func offered(tools []any, name string) bool {
 func refused(name string, args []string) string {
 	ok := map[string]string{
 		"claude --permission-mode": "default acceptEdits auto plan bypassPermissions manual dontAsk",
+		"claude --effort":          "low medium high xhigh max ultracode",
 		"codex --ask-for-approval": "on-request never",
 		"codex --sandbox":          "read-only workspace-write danger-full-access",
 	}

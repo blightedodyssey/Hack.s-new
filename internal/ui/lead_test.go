@@ -453,9 +453,9 @@ func TestTheCardShowsThePick(t *testing.T) {
 	l.says("write tests")
 	l.event(0, provider.Call{ID: "c1", Tool: startThreads, Args: json.RawMessage(`{"threads":[{"title":"tests","task":"test it","kind":"tests","size":"small"}]}`)})
 	l.event(0, provider.TurnEnded{})
-	l.shows("Codex with gpt-5.6-codex. Else: Claude Code with sonnet.", "plain order")
+	l.shows("Codex with gpt-5.6-codex. Else: Claude Code with sonnet.", "plain order", "Reasoning: low.")
 	l.answers("y")
-	if len(l.panes) != 2 || l.panes[1].Key != "codex" || l.panes[1].effort != "medium" {
+	if len(l.panes) != 2 || l.panes[1].Key != "codex" || l.panes[1].effort != "low" {
 		t.Fatalf("%d tiles, %s %q", len(l.panes), l.panes[len(l.panes)-1].Key, l.panes[len(l.panes)-1].effort)
 	}
 	l.event(1, provider.Ready{Models: []provider.Model{{ID: "gpt-5.6-codex"}}})

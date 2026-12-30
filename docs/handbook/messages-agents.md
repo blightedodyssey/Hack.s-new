@@ -634,6 +634,7 @@ Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read w
 **`the order of …`**\
 **`where … comes from`**\
 **`the end of …`**\
+**`how much … thinks`**\
 **`… has begun without a yes`**\
 **`who waits for …`**\
 **`the number of a message`**\
@@ -717,6 +718,13 @@ Wait for the current step to finish before sending a prompt or choosing a model.
 **`OpenCode did not confirm the requested model`**
 
 Check the current model before sending work. Choose an offered one if available.
+
+**`… offers no choice of how much it thinks, so it doesn't get the level … and thinks as much as it does by itself.`**\
+**`… offers no level of thinking at or below …, so it keeps its own.`**\
+**`… did not take the level of thinking …: …`**
+
+- *Means:* A helper was to think at its task's level, but the tool didn't take it. It works on, as much as it thinks by itself.
+- *Do:* Nothing is needed. If the work needs more thought, say so in what you tell it.
 
 **`OpenCode stopped before answering`**\
 **`OpenCode stopped: …`**\

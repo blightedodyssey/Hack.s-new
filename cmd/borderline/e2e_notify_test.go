@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -141,7 +142,12 @@ exec '`+filepath.Join(faketest.Tools(t), "codex")+`' "$@"`)
 	echo "$n" >> "$FAKE_LOG/rang"
 done
 until [ -e "$FAKE_LOG/end" ]; do sleep 0.05; done`)
-	w.config(allThree + "[tools.codex]\ncommand = \"~/codex\"\n[tools.antigravity]\ncommand = \"~/agy\"\n")
+	// The fourth tile is the stand-in of OpenCode. The window tells the tile
+	// that has the keyboard when the focus has gone, once it has taken in the
+	// terminal's word. Nothing else shows that, and a ring that came before
+	// would come while the person is still here.
+	w.config("tiles = [\"claude\", \"codex\", \"antigravity\", \"opencode\"]\n[tools.codex]\ncommand = \"~/codex\"\n[tools.antigravity]\ncommand = \"~/agy\"\n")
+	gone := filepath.Join(w.log, "focus gone")
 	do := func(name string) { w.put(filepath.Join(w.log, name), "") }
 	rang := func(n int) {
 		t.Helper()
@@ -152,19 +158,28 @@ until [ -e "$FAKE_LOG/end" ]; do sleep 0.05; done`)
 	}
 	s := w.open(200, 50)
 	s.wait("Enter opens Codex's own sign-in", "its own CLI")
-	s.leader("2")
-	// A bell in the tile that the person is in says nothing new. The screen
-	// can show the tiles before the window has taken the keys that lead here.
-	s.wait("Codex › ")
+	// Keys go out before the window has read them: open moves through the
+	// tiles, Antigravity's among them. A ring while Antigravity still has the
+	// keyboard is rightly no news. So it rings once the fourth tile's tool has
+	// begun, which it only does with the keyboard.
+	s.leader("4")
+	s.leader("r")
+	s.wait("OpenCode (stand-in)")
+	s.say("away write " + gone)
+	s.wait("You said: away write")
 	do("ring 1")
 	s.wait("Ring 1.", "Antigravity needs you")
 	s.T.Focus(false)
+	until(t, "the window to take in that the focus has gone", func() bool { _, err := os.Stat(gone); return err == nil })
 	do("ring 2")
 	rang(1)
 	do("ring 3")
 	s.wait("Ring 3.")
 	s.T.Focus(true)
 
+	// Keys come after the focus, in the same order.
+	s.leader("2")
+	s.wait("Codex › Enter signs in to Codex")
 	s.Press("enter")
 	s.wait("The browser is open.")
 	do("ring 4")
