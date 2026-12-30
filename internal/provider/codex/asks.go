@@ -23,6 +23,7 @@ const editAsk = "item/fileChange/requestApproval"
 type pending struct {
 	id     json.RawMessage
 	method string
+	step   string // of a use of Border-line's own tools
 	perms  json.RawMessage
 	items  []provider.QuestionItem // of an async question
 	noAll  bool                    // "for this session" is not a valid answer
@@ -218,6 +219,9 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 		s.refuse(id, -32600, why)
 		s.p.Emit(provider.Closed{ID: key})
 		s.notShown("two requests with one id")
+		return
+	}
+	if method == ownCall && s.use(id, raw) {
 		return
 	}
 	var v struct {

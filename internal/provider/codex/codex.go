@@ -4,7 +4,8 @@
 // this only shows its messages and passes answers on.
 //
 // codex.go starts it and tells it what the person wants, steps.go shows what
-// it does, and asks.go is about what it asks.
+// it does, asks.go is about what it asks, and own.go has the tools that
+// Border-line itself offers.
 package codex
 
 import (
@@ -261,6 +262,9 @@ func (s *Session) open(models []provider.Model, resume string) {
 		params["model"] = s.o.Model
 	}
 	method := "thread/start"
+	if len(s.o.Tools) > 0 && resume == "" { // Codex remembers them with the conversation
+		params["dynamicTools"] = []any{ownTools(s.o.Tools)}
+	}
 	if resume != "" {
 		method = "thread/resume"
 		params["threadId"], params["excludeTurns"] = resume, true

@@ -43,6 +43,9 @@ type item struct {
 			Text string `json:"text"`
 		} `json:"content"`
 	} `json:"result"`
+	Said []struct { // the same for Border-line's own tools
+		Text string `json:"text"`
+	} `json:"contentItems"`
 	Error struct {
 		Message string `json:"message"`
 	} `json:"error"`
@@ -330,6 +333,9 @@ func (s *Session) completed(it item, turn string, nested bool) {
 	s.mu.Lock()
 	delete(s.steps, it.ID)
 	s.mu.Unlock()
+	if it.Type == "dynamicToolCall" {
+		s.unused(it.ID)
+	}
 	switch it.Type {
 	case "agentMessage":
 		if nested {
@@ -375,6 +381,9 @@ func result(it item) string {
 	var out []string
 	for _, c := range it.Result.Content {
 		out = append(out, cmp.Or(c.Text, "("+c.Type+")"))
+	}
+	for _, c := range it.Said {
+		out = append(out, c.Text)
 	}
 	if it.Error.Message != "" {
 		out = append(out, readable(it.Error.Message))

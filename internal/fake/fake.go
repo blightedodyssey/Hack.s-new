@@ -21,6 +21,8 @@
 //	"form"         an MCP server wants a form filled in
 //	"signout"      reports that the account is signed out
 //	"fail"         ends with an error
+//	"call NAME {}" uses one of Border-line's own tools with these arguments, and
+//	               repeats what Border-line answered
 //
 // Only the stand-in for Claude Code:
 //
@@ -80,6 +82,14 @@ import (
 	"sync"
 	"time"
 )
+
+// offered reports whether one of these tools has this name.
+func offered(tools []any, name string) bool {
+	return slices.ContainsFunc(tools, func(t any) bool {
+		x, _ := t.(map[string]any)
+		return x["name"] == name
+	})
+}
 
 // refused checks option values the way the real tools do. A stand-in that
 // takes anything once hid that the real Codex no longer knew a value.

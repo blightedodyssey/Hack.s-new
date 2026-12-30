@@ -204,6 +204,14 @@ policy separate from the wire protocol when testing another ACP peer.
 - `mcp.Change`, `skills.Apply` and `session.Remember` hold a lock while they read, change and write a list, because several windows and commands can do so at once (`config.Locked`). They give up after 10 seconds, so one that hangs does not stop the others.
 - There is no service in between that all agents would use. It would save memory when several heavy servers are on, but no context, and one fault in it would stop all three. It would also show the agents, and the approvals, its own tools instead of the real ones.
 
+## Border-line's own tools
+
+A session that is a `provider.Caller` can offer its agent tools of Border-line's
+own (`Options.Tools`): Claude Code and Codex. To Claude Code they are an MCP
+server that lives in Border-line, to Codex they are dynamic tools. A use comes
+as the event `Call` and waits for `Result`. The tool itself is not asked for a
+permission then, because Border-line decides what needs the person.
+
 ## The crew
 
 The window owns one `internal/crew` Crew. Feed it one event at a time.
