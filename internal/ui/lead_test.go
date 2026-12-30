@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -679,5 +680,28 @@ func TestImportantWorkGetsASecondReader(t *testing.T) {
 	l.event(l.index(p), provider.Approval{ID: "r", Question: "Run this command?"})
 	if len(p.asks) != 1 {
 		t.Error("its command was not asked about")
+	}
+}
+
+// No way of closing, replacing or putting aside takes the lead's tile.
+func TestTheLeadsTileCantBeReplaced(t *testing.T) {
+	l := leader(t)
+	lead := l.panes[0]
+	other, ok := agents.Find("codex")
+	if !ok {
+		t.Fatal("codex")
+	}
+	other.Start = l.opt.Agents[0].Start
+	l.pickPlace(other, nil, lead, false)
+	if l.dialog == nil || len(l.dialog.items) != 1 {
+		t.Fatalf("%+v", l.dialog)
+	}
+	l.shows("In a new tile")
+	l.dialog = nil
+	l.closeTile(lead)
+	l.putAside(lead, nil)
+	l.show(l.newPane(other, 0), lead)
+	if !slices.Contains(l.panes, lead) || slices.Contains(l.aside, lead) || len(l.panes) != 2 {
+		t.Errorf("%d tiles, %d aside", len(l.panes), len(l.aside))
 	}
 }
