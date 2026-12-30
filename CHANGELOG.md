@@ -12,7 +12,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 
 - Claude Code, Codex and Antigravity in one terminal window: side by side, stacked, or one at a time, whatever fits.
 - Tiles open with their tools asleep and start each tool only when you first use it.
-- Each agent has its own color, and the header shows Aurora in the active agent's colors.
+- Each agent has its own color, and Aurora's hands and sparkles in the header take the active agent's color.
 - Two views for Claude Code and Codex: one drawn by Border-line, and the tool's own CLI. `Ctrl+]` `v` changes between them. Antigravity always runs in its own CLI.
 - OpenCode, Pi and Hermes in their own CLI: `Ctrl+]` `p` opens any of the six tools in a new tile or in place of one, also the same one twice. `Ctrl+]` `w` puts a tile aside or closes it for good.
 - One message to all agents with `Ctrl+]` `a`. A tool's own CLI doesn't get it. There it is copied for you to paste.

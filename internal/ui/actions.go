@@ -589,7 +589,7 @@ func ago(t, now time.Time) string {
 }
 
 func (p *pane) canPaste() bool {
-	return p.tile != nil && p.state != ended && !p.tile.Exited()
+	return p.tile != nil && p.state != ended && !p.tile.Exited() && (p.tile.Bracketed() || strings.TrimSpace(p.tile.Text()) != "")
 }
 
 func waitToPaste(name string) string {

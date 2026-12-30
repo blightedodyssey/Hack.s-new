@@ -220,7 +220,7 @@ git makes copies only of a project that has a commit. In a project without one, 
 
 **`Make an empty first commit`**\
 **`Then the agents get copies.`**\
-**`Then at most one agent starts by itself, directly in your folder.`**
+**`Then at most one agent works directly in your folder.`**
 
 - *Means:* The two choices. The second line under them belongs to `Not now`. A yes only counts when all of the box has been on your screen.
 - *Do:* Choose `Make an empty first commit` if the list is right. If the project is on GitHub already, choose `Not now` and get it with `git pull` first.

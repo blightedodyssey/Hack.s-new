@@ -342,16 +342,25 @@ func (a *App) paste(m tea.PasteMsg) tea.Cmd {
 		if m.Content == "" {
 			return nil
 		}
-		if p.canPaste() {
+		switch {
+		case p.state == asleep || p.state == starting || p.state == waiting:
+			a.flash("Starting " + p.Name + ". Paste again when it shows its prompt.")
+			return a.use(p)
+		case !p.canPaste():
+			if p.tile != nil && p.state != ended && !p.tile.Exited() {
+				a.flash("Wait for " + p.Name + " to show a prompt before pasting.")
+			} else {
+				a.flash("The tool is not running. Paste again when ready.")
+			}
+			return nil
+		case !p.tile.Bracketed() && strings.ContainsAny(m.Content, "\r\n"):
+			a.flash("Not pasted: " + p.Name + " would take line breaks as Enter right now.")
+			return nil
+		default:
 			p.bell = false
 			p.tile.Paste(m)
-		} else if p.state == asleep || p.state == starting || p.state == waiting {
-			p.pastes = append(p.pastes, m)
-			return a.use(p)
-		} else {
-			a.flash("The tool is not running. Paste again when ready.")
+			return nil
 		}
-		return nil
 	}
 	a.types()
 	if a.edit.Empty() {

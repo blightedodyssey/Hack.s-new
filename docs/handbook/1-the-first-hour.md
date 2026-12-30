@@ -20,7 +20,7 @@ If a tool is signed out, sign in with its own sign-in:
 borderline login
 ```
 
-This goes through Claude Code and Codex and leaves out what is signed in already. Antigravity has its sign-in in its own window. You find it there when its tile opens. You always sign in with the tool itself. Border-line does not read or keep your sign-in.
+This goes through Claude Code and Codex and leaves out what is signed in already. Antigravity has its sign-in in its own window. You find it there once you start its tile with Enter or a click. You always sign in with the tool itself. Border-line does not read or keep your sign-in.
 
 ## Make a practice project
 
