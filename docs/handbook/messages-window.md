@@ -769,7 +769,7 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 **`Thread …, …: …`**
 
 - *Means:* The window was closed for good, or the computer restarted, while this was at work. Nothing goes on by itself. There is one box for each.
-- *Do:* `y` has it go on where it was. `n` leaves a thread stopped, and the agent that leads is told.
+- *Do:* `y` has it go on where it was. The agent that leads gets the report of a thread that goes on. If it has a box of its own here, it waits for the `y` to that one. `n` leaves a thread stopped, and the agent that leads is told.
 
 **`The window closed while this was on its way to …. Send it again?`**\
 **`It may have arrived the first time.`**

@@ -102,12 +102,13 @@ func EndSession(id string) bool {
 	if id == "" || os.Getenv(session) == id {
 		return false // Border-line itself was started from what is left
 	}
-	t := &Tool{&exec.Cmd{}, []byte(session + "=" + id)}
-	if !t.signal(syscall.SIGTERM) {
+	t, told := &Tool{&exec.Cmd{}, []byte(session + "=" + id)}, handles{}
+	defer told.forget()
+	if !t.tell(syscall.SIGTERM, told) {
 		return false
 	}
-	if !t.wait(polite, 0) {
-		t.wait(giveUp, syscall.SIGKILL)
+	if !t.wait(polite, 0, told) {
+		t.wait(giveUp, syscall.SIGKILL, told)
 	}
 	return true
 }
@@ -115,7 +116,9 @@ func EndSession(id string) bool {
 // KillSession is EndSession without asking first.
 func KillSession(id string) {
 	if id != "" && os.Getenv(session) != id {
-		(&Tool{&exec.Cmd{}, []byte(session + "=" + id)}).wait(giveUp, syscall.SIGKILL)
+		told := handles{}
+		defer told.forget()
+		(&Tool{&exec.Cmd{}, []byte(session + "=" + id)}).wait(giveUp, syscall.SIGKILL, told)
 	}
 }
 
@@ -124,26 +127,28 @@ func KillSession(id string) {
 // ended. For a tool that is known to have ended it can be nil, with no grace:
 // then only what it left behind ends, and nothing else is touched.
 func (t *Tool) Stop(sig syscall.Signal, done <-chan struct{}, grace time.Duration) {
-	t.signal(sig)
+	told := handles{}
+	defer told.forget()
+	t.tell(sig, told)
 	select {
 	case <-done:
 	case <-time.After(grace):
 	}
 	// Helpers can ignore sig, as anything started with nohup does.
-	t.signal(syscall.SIGTERM)
-	if !t.wait(polite, 0) {
-		t.wait(giveUp, syscall.SIGKILL)
+	t.tell(syscall.SIGTERM, told)
+	if !t.wait(polite, 0, told) {
+		t.wait(giveUp, syscall.SIGKILL, told)
 	}
 }
 
-// wait returns true once nothing is left, or false after limit. Until then it
-// sends sig again and again, because a program can start another one at any
-// moment.
-func (t *Tool) wait(limit time.Duration, sig syscall.Signal) bool {
+// wait returns true once nothing is left and all that were told to end have
+// ended, or false after limit. Until then it sends sig again and again, because
+// a program can start another one at any moment.
+func (t *Tool) wait(limit time.Duration, sig syscall.Signal, told handles) bool {
 	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		// Look twice: one can start another and end while the list is read.
-		if !t.signal(sig) && !t.signal(sig) {
-			return true
+		if !t.tell(sig, told) && !t.tell(sig, told) {
+			return told.ended(end)
 		}
 	}
 	return false
@@ -154,10 +159,16 @@ func (t *Tool) wait(limit time.Duration, sig syscall.Signal) bool {
 //
 // os.Process is a handle on one process and not only its number, so this
 // can't hit another program that was given the same number later.
-func (t *Tool) signal(sig syscall.Signal) bool {
+func (t *Tool) signal(sig syscall.Signal) bool { return t.tell(sig, nil) }
+
+// tell is signal, and notes in told which helpers were there.
+func (t *Tool) tell(sig syscall.Signal, told handles) bool {
 	found := t.cmd.Process != nil && t.cmd.Process.Signal(sig) == nil
 	for p := range t.helpers() {
-		found = p.Signal(sig) == nil || found
+		if p.Signal(sig) == nil {
+			found = true
+			told.note(p)
+		}
 	}
 	return found
 }
