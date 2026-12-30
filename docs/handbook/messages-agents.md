@@ -156,7 +156,7 @@ In each message, `…` stands for a name, a number or a reason that changes.
 
 **`use_api_keys is off, so the tools don't get …. They could bill an API or cloud account.`**
 
-- *Means:* Your shell has variables with keys or cloud accounts for these tools,. Border-line starts the tools without the ones named here.
+- *Means:* Your shell has variables with keys or cloud accounts for these tools. Border-line starts the tools without the ones named here.
 - *Do:* Nothing, if you use a plan. If you want to pay by use, set `use_api_keys = true` in the settings and start Border-line again.
 
 **`it closed its input but went on running, so it was stopped`**\
