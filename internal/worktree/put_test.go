@@ -734,3 +734,32 @@ func TestMyEditGoesAlong(t *testing.T) {
 		t.Errorf("the undo moves %q to %q", l.Goes.MovedFrom, l.Goes.MovedTo)
 	}
 }
+
+// A link is where it leads, not what is there. So one that the person has changed
+// is theirs, also when the file behind it reads the same.
+func TestMyLinkIsNotReadThrough(t *testing.T) {
+	t.Parallel()
+	out := t.TempDir()
+	for _, n := range []string{"a", "b", "c"} {
+		put(t, out, n, "same\n")
+	}
+	root := project(t)
+	lead := func(dir, to string) {
+		t.Helper()
+		_ = os.Remove(filepath.Join(dir, "l"))
+		if err := os.Symlink(filepath.Join(out, to), filepath.Join(dir, "l")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lead(root, "a")
+	commitAll(t, root)
+	tr := create(t, root, "claude")
+	lead(tr.Path, "b")
+	lead(root, "c")
+	if _, err := tr.Keep(changes(t, tr), all); !isConflict(err) {
+		t.Error(err)
+	}
+	if to, _ := os.Readlink(filepath.Join(root, "l")); to != filepath.Join(out, "c") {
+		t.Errorf("the person's link leads to %q", to)
+	}
+}

@@ -252,7 +252,8 @@ func (r repo) asKept(files string, c Change) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	differ = slices.DeleteFunc(differ, func(d delta) bool { return !changed[d.path] || d.status != 'M' || d.old != d.new })
+	// No filter changes a link, and reading one reads the file that it leads to.
+	differ = slices.DeleteFunc(differ, func(d delta) bool { return !changed[d.path] || d.status != 'M' || d.old != d.new || d.new == link })
 	if len(differ) == 0 {
 		return files, nil
 	}
