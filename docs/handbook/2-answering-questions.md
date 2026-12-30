@@ -71,7 +71,7 @@ Border-line has questions of its own, for example before it writes into your fol
 
 The bottom of the tile then says `auto`. `Ctrl+]` `o` again goes back to asking. Codex takes on a new mode only with your next message, and the tile says so. Auto ends when you close the window. If your plan does not have it, Claude Code stays with asking and says why.
 
-Codex can look around without a question even when it asks first: in the project, in your other projects, and in the folders of the system and of programming tools. It asks before it changes a file, uses the network, or reads anything else in your home folder. [Settings and keys](../settings.md#modes) has the details.
+Codex can look around without a question even when it asks first: in the project, and in the folders of the system and of programming tools. It asks before it changes a file, uses the network, or reads anything else in your home folder, also your other projects. [Settings and keys](../settings.md#modes) has the details.
 
 **Rules in the tools' own settings still count.** If you once told Claude Code or Codex to always allow a command, it runs here without a question too.
 

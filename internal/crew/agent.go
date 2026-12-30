@@ -188,6 +188,9 @@ func (c *Crew) below(who Who) (list []*Task) {
 // stop ends what agents want from a task. Who waits for it hears that, except the
 // one who does it.
 func (c *Crew) stop(t *Task, from Who, by Stop) {
+	if by == ByPerson {
+		t.always = false // a stop of the person also takes back the free hand
+	}
 	c.withdraw(t.Who)
 	c.settle() // it may be done without what it asked
 	if c.State(t.N) == Finished && len(t.Waits) == 0 {

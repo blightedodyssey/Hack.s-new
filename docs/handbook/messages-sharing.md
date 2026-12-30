@@ -232,7 +232,9 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Do:* Take them out of the text.
 
 **`SKILL.md holds a command that Claude Code would run before you see anything of it: … Write it as a step for the agent instead`**\
-**`SKILL.md names a file outside the project in a way that makes Claude Code read it without asking: … To only mention it, leave out the @`**
+**`SKILL.md names a file outside the project in a way that makes Claude Code read it without asking: … To only mention it, leave out the @`**\
+**`SKILL.md lets whoever uses it name any file, also outside the project, that Claude Code reads without asking: … Write the file's place out, or leave out the @`**\
+**`SKILL.md lets whoever uses it choose a command that Claude Code would run before you see anything of it: … Write it as a step for the agent instead`**
 
 - *Means:* The skill would make Claude Code do something by itself, before you see a question about it.
 - *Do:* Read the line that is named. If you still want the skill, change that line as the message says.

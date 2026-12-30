@@ -1,6 +1,8 @@
 package agents
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -216,5 +218,25 @@ func TestNobodyIsBilledBySurprise(t *testing.T) {
 	}
 	if env, removed = Env(true); len(removed) > 0 || !slices.Contains(env, "OPENAI_API_KEY=secret-value") {
 		t.Errorf("use_api_keys left out %q", removed)
+	}
+}
+
+// Without Omarchy the way to install a tool is its own page, never the Omarchy
+// menu. With Omarchy it is that menu.
+func TestInstallWithoutOmarchy(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	for _, a := range Every() {
+		if got := a.Install(); strings.Contains(got, "Omarchy") || strings.Contains(got, "omarchy") {
+			t.Errorf("%s without Omarchy: %s", a.Name, got)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(bin, "omarchy-launch-or-focus-tui"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range Every() {
+		if got := a.Install(); got != a.Missing {
+			t.Errorf("%s on Omarchy: %s", a.Name, got)
+		}
 	}
 }

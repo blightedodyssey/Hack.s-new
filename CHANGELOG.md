@@ -64,9 +64,20 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 
 - **The program is called Border-line now, and the command is `borderline`.** Until 28 December 2026 it had other names. Nothing is moved: settings, sessions and copies from before stay where they were, and `borderline` doesn't see them.
 - It has a licence: Apache 2.0.
+- Codex reads by itself only the open project and its copies. It asks before it reads your other projects, or the settings of a programming tool that hold a key.
+- `CLAUDE_CONFIG_DIR` and `CODEX_HOME` from your shell are used, and the window names the folder at every start. A project never sets them.
+- Without Omarchy, `status`, `setup`, `login` and the tiles name each tool's own install page. `borderline login antigravity` says how to sign in.
 
 ### Fixed
 
+- A question to write over a file no longer shows what is in it when the file is outside the agent's folder, or is named like a sign-in or a key.
+- `borderline status` says when Bubblewrap is missing for Antigravity's built-in view, and the docs say what a plain Arch needs and how to update.
+- A model chosen with `Ctrl+]` `m` is kept for each tool in the next windows, so a tool no longer goes back to the model in its own settings.
+- Antigravity's tile finds the sign-in that agy 1.6.6 keeps under its newer file names.
+- The question whether you trust a folder also shows git's own settings and hooks there that name a program. With "Yes, but don't run its programs", a tool does not start while there is one.
+- Border-line makes no copies of a project whose own git settings name a filter program, git-lfs aside, and says which setting to move to `~/.gitconfig`.
+- A shared skill whose arguments would choose a file to read or a command to run is refused. A project's Codex settings that change how a shared server asks are named in the trust question, and a yes to Codex's extra access says that it lasts for the turn.
+- A file that Antigravity asks to write can be allowed, and the question shows what it replaces.
 - A link in your project that leads into it by a full path now leads into the copy there, in copies made from now on.
 - Around links, the box before a keep now names every file that goes away, and a link that would lead back to itself is not put into your folder.
 - The box before a keep or an undo says when your own edit goes into a renamed file.

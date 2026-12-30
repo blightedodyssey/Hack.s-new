@@ -215,7 +215,7 @@ func (c Change) Fitting(dir string) (Change, []string, error) {
 }
 
 func (c Change) hidden(dir string) ([]string, error) {
-	r, err := open(dir)
+	r, err := listing(dir)
 	if err != nil {
 		return nil, err
 	}

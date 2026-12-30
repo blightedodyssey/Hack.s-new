@@ -961,7 +961,7 @@ func TestNoYesIsSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range c.everyone() {
-		if p.agreed || p.awake || p.always || p.up || p.asks || p.counts {
+		if p.agreed || p.awake || p.always || p.up || p.asks || p.counts > 0 {
 			t.Errorf("%+v", p)
 		}
 	}

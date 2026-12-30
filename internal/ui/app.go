@@ -9,6 +9,7 @@ package ui
 import (
 	"context"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/crew"
+	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/session"
@@ -298,6 +300,18 @@ func (a *App) begin() tea.Cmd {
 		if a.held, err = session.Lock(a.sess.ID); err != nil {
 			a.opt.Notices = append(a.opt.Notices, "This window could not mark its session as open, so don't run "+brand.Name+" clean while it is. "+err.Error())
 		}
+	}
+	// The folder is known now. A sign-in in another folder is said at every
+	// start, and a project never chooses one.
+	project := mcp.Project(a.dir)
+	if home, _ := os.UserHomeDir(); project == home {
+		project = "" // the person's own settings are there
+	}
+	var folders []string
+	a.env, folders = agents.Folders(a.env, project)
+	for _, s := range folders {
+		a.opt.Notices = append(a.opt.Notices, s)
+		a.boxed[s] = true // the same at every start, so it gets no box
 	}
 	a.env = procs.InSession(a.env, a.sess.ID)
 	for _, n := range a.opt.Notices {

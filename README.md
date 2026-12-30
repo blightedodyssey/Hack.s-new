@@ -19,6 +19,8 @@ go build -o ~/.local/bin/borderline ./cmd/borderline
 borderline setup
 ```
 
+On a plain Arch, add `~/.local/bin` to your `PATH` first. Antigravity's tile also needs `bubblewrap`. [Everything else](docs/README.md#needs) says more, and how to update it.
+
 **It is early, and not safe for real work yet.** Try it on a project you could lose.
 
 [Handbook](docs/handbook/README.md) · [Everything else](docs/README.md) · [Apache 2.0](LICENSE)

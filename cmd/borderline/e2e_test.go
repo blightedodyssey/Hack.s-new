@@ -869,10 +869,10 @@ func TestSwitchView(t *testing.T) {
 	if a := w.sent("codex.args"); !strings.Contains(a, ` -c default_permissions="borderline-ask-`) || strings.Contains(a, "--sandbox") {
 		t.Errorf("it isn't told what it may do: %s", a)
 	}
-	// In the built-in view and in its own.
+	// In the built-in view and in its own, it reads only this project by itself.
 	for _, l := range strings.Split(strings.TrimSpace(w.sent("codex.args")), "\n") {
-		if strings.Contains(l, "permissions=") && !strings.Contains(l, `"`+filepath.Join(w.home, "more")+`"="read"`) {
-			t.Errorf("it isn't told that it may read the other projects: %s", l)
+		if strings.Contains(l, "permissions=") && strings.Contains(l, `"`+filepath.Join(w.home, "more")+`"="read"`) {
+			t.Errorf("it is told that it may read the other projects: %s", l)
 		}
 	}
 	s.leader("v")
@@ -978,7 +978,10 @@ func TestSignIn(t *testing.T) {
 	if out := w.command("logout", "claude"); !strings.Contains(out, "Signed out.") {
 		t.Errorf("%s", out)
 	}
-	if out := w.command("login", "antigravity"); !strings.Contains(out, "Border-line does not do this for agy. Open borderline antigravity and do it there.") {
+	if out := w.command("login", "antigravity"); !strings.Contains(out, "Antigravity: Sign in in a terminal, with the sign-in kept in a file: AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy") {
+		t.Errorf("%s", out)
+	}
+	if out := w.command("logout", "antigravity"); !strings.Contains(out, "Border-line does not do this for agy. Open borderline antigravity and do it there.") {
 		t.Errorf("%s", out)
 	}
 	if out := w.command("logout"); !strings.Contains(out, "say which agent") {

@@ -97,8 +97,9 @@ func TestMayRead(t *testing.T) {
 	t.Setenv("PATH", at("sdk")+":bin:"+at("bin")+":/usr/bin:/bin:"+at("sdk/x")+":"+at("nowhere")+":"+at("notes/*")+"::"+at("a[1]")+":"+at("node/bin")+":"+at("work/other/.venv/bin")+":"+at("work/app/evil/bin")+":"+at("now/bin"))
 	o := provider.Options{Command: at("tools/lib/node_modules/@openai/codex/bin/codex.js"), Dir: at("work/app"), Projects: []string{"~/work", "~/gone", at("more"), "~/.config", "~", "/"}}
 	open, shut := inHome(t, at, o)
-	same(t, "it may read", open, append(always, "work", "more", "bin", "sdk", "go", ".cargo/bin", ".cargo/registry", ".config/git/config", ".config/hypr", ".gitconfig",
-		".local/share/borderline/worktrees", ".local/share/mise", ".local/share/uv/tools", ".codex/AGENTS.md", ".claude/skills", ".agents/skills", ".deno/bin",
+	// The folders with projects are not among them: only the open project is.
+	same(t, "it may read", open, append(always, "bin", "sdk", "go", ".cargo/bin", ".cargo/registry", ".config/git/config", ".config/hypr", ".gitconfig",
+		".local/share/mise", ".local/share/uv/tools", ".codex/AGENTS.md", ".claude/skills", ".agents/skills", ".deno/bin",
 		"venvs/app", "venvs/other/bin", "src/two", "node/bin", "node/lib", "now/bin", "now/lib", ".config/mise/config.toml",
 		"tools/lib/node_modules", "Pictures")...)
 	same(t, "closed by name", shut)
@@ -146,12 +147,13 @@ func TestProfileNames(t *testing.T) {
 }
 
 // All of the home folder is too much, also before the first sign-in is there.
+// So is a folder with other projects.
 func TestMayNotReadTheHome(t *testing.T) {
 	t.Setenv("TMPDIR", "/dev/shm") // the usual one may be read, with all that is in it
 	at := aHome(t, nil, "code/app/x", ".git/HEAD", ".git/objects/")
 	t.Setenv("TMPDIR", "/tmp")
 	t.Setenv("PATH", at(""))
-	if list := mayRead(provider.Options{Dir: at("code/app"), Projects: []string{"~", at("code")}}); strings.Contains(list, `"`+at("")+`"`) || !strings.Contains(list, `"`+at("code")+`"`) || !strings.Contains(list, `,"/tmp"="read"`) {
+	if list := mayRead(provider.Options{Dir: at("code/app"), Projects: []string{"~", at("code")}}); strings.Contains(list, `"`+at("")+`"`) || strings.Contains(list, `"`+at("code")+`"`) || !strings.Contains(list, `,"/tmp"="read"`) {
 		t.Error(list)
 	}
 }

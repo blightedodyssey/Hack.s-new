@@ -51,11 +51,20 @@ func Look(dir string) ([]File, error) { return lookIn(dir, false) }
 // LookForPlugins is Look for a folder that is about to get a list of plugins.
 func LookForPlugins(dir string) ([]File, error) { return lookIn(dir, true) }
 
-func lookIn(dir string, list bool) ([]File, error) {
+// LookGit finds only git's own settings and hooks that make git run a program
+// in this folder, as Look does. They count even when a tool is told to leave
+// the project's settings alone, because the tool's git still goes by them.
+func LookGit(dir string) ([]File, error) {
+	l, top, _ := newLooker(dir, false)
+	l.gitSettings(top)
+	return l.done()
+}
+
+func newLooker(dir string, list bool) (l *looker, top, main string) {
 	dir = filepath.Clean(dir)
 	home, _ := os.UserHomeDir()
-	top, main := repository(dir)
-	l := looker{dir: dir, real: resolved(dir), home: home, list: list, seen: map[string]bool{}, kept: map[string]bool{}}
+	top, main = repository(dir)
+	l = &looker{dir: dir, real: resolved(dir), home: home, list: list, seen: map[string]bool{}, kept: map[string]bool{}}
 	l.tops = []string{cmp.Or(top, dir), resolved(cmp.Or(top, dir))}
 	if main != "" {
 		l.tops = append(l.tops, main, resolved(main))
@@ -63,6 +72,25 @@ func lookIn(dir string, list bool) ([]File, error) {
 	for _, at := range append(Repository(dir), dir) {
 		l.own = append(l.own, resolved(at))
 	}
+	return l, top, main
+}
+
+// done looks at the scripts that the files name, and gives all that was found.
+func (l *looker) done() ([]File, error) {
+	slices.Sort(l.named)
+	for _, s := range slices.Compact(l.named) {
+		l.script(s)
+	}
+	slices.SortFunc(l.files, func(a, b File) int { return strings.Compare(a.Name, b.Name) })
+	if len(l.unread) > 0 {
+		return l.files, l.unread
+	}
+	return l.files, nil
+}
+
+func lookIn(dir string, list bool) ([]File, error) {
+	l, top, main := newLooker(dir, list)
+	dir, home := l.dir, l.home
 	for at, up, inside := dir, "", true; ; at, up = filepath.Dir(at), up+"../" {
 		for _, n := range names {
 			switch {
@@ -90,6 +118,7 @@ func lookIn(dir string, list bool) ([]File, error) {
 		l.some(filepath.ToSlash(rel))
 		l.add(filepath.ToSlash(rel) + "/settings.local.json")
 	}
+	l.gitSettings(top)
 	// They come last: a script can also lie next to the settings, where nothing
 	// else shows that it is started.
 	if l.list {
@@ -99,15 +128,7 @@ func lookIn(dir string, list bool) ([]File, error) {
 		}
 		l.plugins()
 	}
-	slices.Sort(l.named)
-	for _, s := range slices.Compact(l.named) {
-		l.script(s)
-	}
-	slices.SortFunc(l.files, func(a, b File) int { return strings.Compare(a.Name, b.Name) })
-	if len(l.unread) > 0 {
-		return l.files, l.unread
-	}
-	return l.files, nil
+	return l.done()
 }
 
 // repository is the top folder of the repository that this one is in, and of the

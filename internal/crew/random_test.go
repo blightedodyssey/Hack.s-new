@@ -636,13 +636,13 @@ func (w *world) idle() {
 	due := w.Due()
 	if len(w.runs)+len(w.asks)+len(w.Open()) > 0 || slices.ContainsFunc(due, func(a Act) bool { return a.Give || a.Calm }) ||
 		slices.ContainsFunc(w.mail, func(m *Mail) bool { return m.Way == Unclear }) ||
-		slices.ContainsFunc(w.seats, func(p *Party) bool { return !p.up || p.counts }) {
+		slices.ContainsFunc(w.seats, func(p *Party) bool { return !p.up || p.counts > 0 }) {
 		return
 	}
 	for _, t := range w.tasks {
-		if s := w.State(t.N); !t.counts && s != Finished && s != Broken && s != Halted && s != Finishing {
+		if s := w.State(t.N); t.counts == 0 && s != Finished && s != Broken && s != Halted && s != Finishing {
 			w.fail("t%d is %s, and nothing goes on", t.N, s)
-		} else if s == Finishing && !slices.ContainsFunc(w.tasks, func(x *Task) bool { return x.counts }) {
+		} else if s == Finishing && !slices.ContainsFunc(w.tasks, func(x *Task) bool { return x.counts > 0 }) {
 			w.fail("t%d waits for nothing", t.N)
 		}
 	}
@@ -668,7 +668,7 @@ func (w *world) step() {
 	case n < 90:
 		p := pick(r, w.everyone())
 		w.Up(p.Who, true)
-		if p.counts {
+		if p.counts > 0 {
 			w.did("the changes of %s are counted", p.Who)
 			w.Counted(p.Who)
 		}

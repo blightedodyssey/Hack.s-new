@@ -38,6 +38,8 @@ An address such as `ANTHROPIC_BASE_URL` is always passed on to the tools, whatev
 
 Some settings in your terminal make a tool charge a company or API account instead of your plan. Unless `use_api_keys` is true, Border-line keeps those it knows from the tools and tells you which were set. It can't see what is in the tools' own files. Claude Code can find another account there too (`apiKeyHelper` or `env` in its settings, or a profile in `~/.config/anthropic`). To see which account it uses, type `/status` in Claude Code's own CLI.
 
+`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move the folder of Claude Code or Codex, and with it the sign-in that the tool uses. When you set one in your shell, the tools get it, and the window says at every start which folder each one uses. A project never chooses it: a value that is no full path, or that lies in the project, is left out, and the window says so. In a project's own settings it is listed first in the question whether you trust the folder.
+
 A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The leader needs Ctrl or Alt, or has to be a function key, because plain keys belong to the text you type. A name that no terminal can send, two actions on one key, or an action on the leader key stops Border-line with a message too.
 
 ## Modes
@@ -49,11 +51,11 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 
 - Border-line passes the mode every time it starts a tool, and to Codex with every message, so another default in the tool's own settings does not apply. Nor do the network access and the extra folders that `[sandbox_workspace_write]` in Codex's settings can give to every sandbox. If Claude Code changes to a mode that asks less by itself, Border-line puts it back and tells you.
 - **Rules you saved in a tool's own settings still count**, in both modes. A command that Claude Code or Codex was once told to always allow (for Codex in `~/.codex/rules`) runs without a question here too.
-- **Codex reads by itself only what work on a project needs**, in either mode: the project and its repository, the folders in `projects` above, the system (such as `/usr` and `/etc`), programming tools and what they have fetched, skills, how your desktop looks, and `Pictures`. The rest of your home folder isn't there for it, so also not `~/.ssh`, sign-in files, browsers and documents. It has to ask for that. The whole list is in `internal/provider/codex/reads.go`.
+- **Codex reads by itself only what work on a project needs**, in either mode: the project and its repository, the agents' copies of it, the system (such as `/usr` and `/etc`), programming tools and what they have fetched, skills, how your desktop looks, and `Pictures`. The rest of your home folder isn't there for it, so also not `~/.ssh`, sign-in files, browsers and documents. It has to ask for that. The whole list is in `internal/provider/codex/reads.go`.
   - A command that you say yes to runs outside of the sandbox. It can read everything, so it can push over SSH or use `gh`. In auto, its reviewer can say yes too.
-  - A folder in `projects` that holds keys or sign-ins, such as your whole home folder, does not count.
+  - Your other projects are not among them, also not those in the folders of `projects` above: they can hold keys of their own, such as a `.env` that git ignores. Codex asks before it reads one.
   - If you open such a folder as the project, Codex can read all of it but the keys and sign-ins that Border-line knows of. They stay closed after a yes as well, and such a command has no network and can't reach your desktop. So `git push` doesn't work there. The same goes for a folder that a link from there leads to, such as one for your dotfiles. A sign-in that you make after the tile was opened is not closed until the next start.
-  - What lies in a project, such as a `.env`, it can read. The same goes for `~/.gitconfig` and the `config.toml` of Cargo and mise, so keep no password in them. A command also sees the variables that you set in your shell. Shared servers run outside of its sandbox.
+  - What lies in a project, such as a `.env`, it can read. The same goes for `~/.gitconfig` and the `config.toml` of Cargo and mise, unless one of them holds a key or a password. Then Codex asks before it reads that file, also when git needs it for your name. A command also sees the variables that you set in your shell. Shared servers run outside of its sandbox.
   - Git works in there without a question, also in its worktrees and submodules. It doesn't where git's own folder lies elsewhere and doesn't name the project, as after `git init --separate-git-dir`, nor in a worktree of a project with `*`, `?`, `[` or `]` in its path.
   - If `.git`, `.codex` or `.agents` in the project is a link, Codex itself refuses to work in auto. In `ask` it works, but git doesn't if `.git` leads out of the project.
 - How much Codex thinks is set with `/model` in its own CLI. If nothing is set there and the model would think at `low`, its built-in view asks for `medium`. That uses more of your limit than `low`.
@@ -233,7 +235,7 @@ With `XDG_CONFIG_HOME` or `XDG_DATA_HOME` set, Border-line's own files are there
 | Where | What |
 |---|---|
 | `~/.config/borderline/config.toml` | Settings |
-| `~/.local/share/borderline/choices.json` | What you chose inside the window: the colors, and the tools of the tiles. It counts before the settings. Delete it to go by the settings again |
+| `~/.local/share/borderline/choices.json` | What you chose inside the window: the colors, the tools of the tiles, and the model of each tool that the tool took. It counts before the settings. Delete it to go by the settings again |
 | `~/.config/borderline/mcp.json` | The MCP servers all agents share, and where they are on. `borderline mcp` changes it |
 | `~/.agents/skills` | The skills all agents share, with a link to each in `~/.claude/skills`, and in `~/.hermes/skills` (or where `HERMES_HOME` says) if Hermes is there |
 | `~/.local/share/borderline/skills.json` | Which of those skills Border-line added, and what they were |

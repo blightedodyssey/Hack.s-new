@@ -242,3 +242,7 @@ Border-line has no such tool.
 {"type":"object","required":["thread","message"],"properties":{"thread":{"type":"string","description":"such as t1"},"message":{"type":"string"}}}
 {"type":"object","required":["thread"],"properties":{"thread":{"type":"string","description":"such as t1"}}}
 Read what was changed for the task below and say what is wrong or missing. Change nothing. The task was: …
+
+# Parts of a longer line, which the handbook explains with it
+when a tool looks at the files
+when a tool uses git

@@ -22,6 +22,7 @@ optdepends=(
   'openai-codex: the tile for Codex'
   'claude-code: the tile for Claude Code (AUR)'
   'antigravity-cli: the tile for Antigravity (AUR)'
+  'bubblewrap: the lock around Antigravity'\''s built-in view, without which that tile does not start'
   'libnotify: notifications on a desktop other than Omarchy'
   'git-lfs: projects that keep files in git-lfs'
 )

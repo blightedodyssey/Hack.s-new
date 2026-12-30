@@ -84,6 +84,30 @@ func dir(env, fallback string) string {
 	return filepath.Join(home, fallback, brand.Name)
 }
 
+// ToolFolder is the folder that a variable such as CLAUDE_CONFIG_DIR in the
+// person's shell gives a tool, with its sign-in. It counts only as a full path
+// that is not in the project, so that a project never chooses the sign-in. The
+// links on the way are followed. project is "" when there is none.
+func ToolFolder(name, project string) (string, bool) {
+	v := os.Getenv(name)
+	if !filepath.IsAbs(v) {
+		return "", false
+	}
+	at := filepath.Clean(v)
+	if real, err := filepath.EvalSymlinks(at); err == nil {
+		at = real
+	}
+	if project != "" {
+		if real, err := filepath.EvalSymlinks(project); err == nil {
+			project = real
+		}
+		if rel, err := filepath.Rel(project, at); err == nil && filepath.IsLocal(rel) || at == project {
+			return "", false
+		}
+	}
+	return at, true
+}
+
 // Path is where the settings file is.
 func Path() string { return filepath.Join(dir("XDG_CONFIG_HOME", ".config"), "config.toml") }
 

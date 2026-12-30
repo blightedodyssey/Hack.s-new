@@ -29,7 +29,6 @@ func touch(t *testing.T, dir string) {
 // In a copy that is the agent's version, and it must never run: not when
 // Border-line looks at the copy, and not on the way into the person's folder.
 func TestProgramsOfTheAgentDoNotRun(t *testing.T) {
-	t.Parallel()
 	root := project(t, "tools/run.sh", "cat\n", "z.up", "one\ntwo\n",
 		".gitattributes", "* filter=x diff=x merge=x\n*.eq filter=a=b\n", ".gitconfig", "[filter \"included\"]\n\tclean = sh tools/run.sh\n")
 	for _, kv := range [][2]string{
@@ -39,9 +38,15 @@ func TestProgramsOfTheAgentDoNotRun(t *testing.T) {
 		{"merge.x.driver", "sh tools/run.sh"}, {"core.fsmonitor", "sh tools/run.sh"}, {"core.hooksPath", "tools"},
 		{"hook.x.command", "sh tools/run.sh"}, {"hook.x.event", "post-index-change"},
 		{"core.pager", "sh tools/run.sh"}, {"core.sshCommand", "sh tools/run.sh"}, {"credential.helper", "!sh tools/run.sh"},
-		{"gpg.program", "tools/run.sh"}, {"log.showSignature", "true"}, {"include.path", "../.gitconfig"},
+		{"gpg.program", "tools/run.sh"}, {"log.showSignature", "true"},
+		// A file of the project with a filter in it, which the settings include,
+		// stops copies: TestAProjectsOwnFilterStopsCopies.
 	} {
-		run(t, root, "config", kv[0], kv[1])
+		if strings.HasPrefix(kv[0], "filter.") {
+			personal(t, kv[0], kv[1])
+		} else {
+			run(t, root, "config", kv[0], kv[1])
+		}
 	}
 	put(t, root, "a.eq", "one\n")
 	tr, other := create(t, root, "claude"), create(t, root, "codex")
@@ -121,12 +126,11 @@ func TestHooksInSettingsAreOff(t *testing.T) {
 // In a copy, a file is as git stores it. On the way back the filter does its
 // work again, also when its program is a script in the project.
 func TestFilesWithAFilter(t *testing.T) {
-	t.Parallel()
 	root := project(t, "tools/up.sh", "tr a-z A-Z\n", "tools/down.sh", "tr A-Z a-z\n", "x.up", "")
 	for _, k := range []string{"clean", "smudge"} {
-		run(t, root, "config", "filter.up."+k, "sh \"$(git rev-parse --show-toplevel)/tools/"+map[string]string{"clean": "up", "smudge": "down"}[k]+".sh\"")
+		personal(t, "filter.up."+k, "sh \"$(git rev-parse --show-toplevel)/tools/"+map[string]string{"clean": "up", "smudge": "down"}[k]+".sh\"")
 	}
-	run(t, root, "config", "filter.up.required", "true")
+	personal(t, "filter.up.required", "true")
 	put(t, root, ".gitattributes", "*.up filter=up\n")
 	put(t, root, "x.up", "one\ntwo\n")
 	commitAll(t, root)
@@ -155,9 +159,8 @@ func TestFilesWithAFilter(t *testing.T) {
 // notebook. In the copy they are off, so git has another text for the file
 // there than in the person's folder. That is not an edit of the person.
 func TestKeepAgainWithAFilter(t *testing.T) {
-	t.Parallel()
 	root := project(t, "a.nb", "1\n2\n3\n", ".gitattributes", "*.nb filter=strip\n")
-	run(t, root, "config", "filter.strip.clean", "sed /^out/d")
+	personal(t, "filter.strip.clean", "sed /^out/d")
 	tr := create(t, root, "claude")
 	put(t, tr.Path, "a.nb", "1\nout 1\n2\n3\n")
 	put(t, tr.Path, "b.nb", "1\nout 1\n2\n3\n")
@@ -181,9 +184,8 @@ func TestKeepAgainWithAFilter(t *testing.T) {
 // The agent's own git uses the filters. One can leave out a part of a file, and
 // after git add only the file itself has that.
 func TestWhatAFilterLeavesOutIsWork(t *testing.T) {
-	t.Parallel()
 	root := project(t, "a.nb", "code\n", ".gitattributes", "*.nb filter=strip\n")
-	run(t, root, "config", "filter.strip.clean", "sed /^OUTPUT/d")
+	personal(t, "filter.strip.clean", "sed /^OUTPUT/d")
 	tr := create(t, root, "claude")
 	put(t, tr.Path, "a.nb", "code\nOUTPUT hours of computing\n")
 	// git reads a file again that was only just written. And 0 is what a file
@@ -293,6 +295,8 @@ func TestAFilterCalledLFS(t *testing.T) {
 			for _, kv := range c.set {
 				if name, ok := strings.CutPrefix(kv[0], "--worktree "); ok {
 					run(t, tr.Path, "config", "--worktree", name, kv[1])
+				} else if strings.HasPrefix(kv[0], "filter.") {
+					personal(t, kv[0], kv[1])
 				} else {
 					run(t, root, "config", kv[0], kv[1])
 				}
@@ -326,7 +330,7 @@ func TestAFilterCalledLFS(t *testing.T) {
 			standIn(t, version, "cat")
 			root := project(t)
 			tr := create(t, root, "claude")
-			run(t, root, "config", "filter.lfs.clean", own)
+			personal(t, "filter.lfs.clean", own)
 			if r, err := tr.open(); err != nil || r.filtered == stays {
 				t.Errorf("filtered is %v, %v", r.filtered, err)
 			}
@@ -346,7 +350,7 @@ func TestAFilterCalledLFS(t *testing.T) {
 		}
 		t.Setenv("PATH", bin)
 		root := project(t)
-		run(t, root, "config", "filter.lfs.clean", "git-lfs clean -- %f")
+		personal(t, "filter.lfs.clean", "git-lfs clean -- %f")
 		run(t, root, "config", "alias.lfs", "!echo '"+newLFS+"'")
 		if says := run(t, root, "lfs", "version"); !strings.HasPrefix(says, newLFS) {
 			t.Fatalf("the project's own command says %q", says)
@@ -360,8 +364,8 @@ func TestAFilterCalledLFS(t *testing.T) {
 	t.Run("a program in the copy", func(t *testing.T) {
 		standIn(t, newLFS, "cat")
 		root := project(t, "a.big", "one\n", ".gitattributes", "*.big filter=lfs\n")
-		run(t, root, "config", "filter.lfs.clean", "git-lfs clean -- %f")
-		run(t, root, "config", "filter.lfs.smudge", "git-lfs smudge -- %f")
+		personal(t, "filter.lfs.clean", "git-lfs clean -- %f")
+		personal(t, "filter.lfs.smudge", "git-lfs smudge -- %f")
 		tr := create(t, root, "claude")
 		mark := filepath.Join(t.TempDir(), "ran")
 		put(t, tr.Path, "bin/git-lfs", "#!/bin/sh\necho ran >> '"+mark+"'; cat\n")
@@ -384,7 +388,7 @@ func TestAFilterCalledLFS(t *testing.T) {
 		t.Run("nothing runs with "+name, func(t *testing.T) {
 			root := project(t, "tools/run.sh", "cat\n", "a.big", "one\n", ".gitattributes", "*.big filter="+name+"\n")
 			for _, k := range []string{"clean", "smudge"} {
-				run(t, root, "config", "filter."+name+"."+k, "sh tools/run.sh")
+				personal(t, "filter."+name+"."+k, "sh tools/run.sh")
 			}
 			mark := filepath.Join(t.TempDir(), "ran")
 			tr := create(t, root, "claude")

@@ -144,6 +144,16 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Means:* Your Codex uses an API key. Then each request costs money, whatever plan you have.
 - *Do:* If you want to use your ChatGPT plan, run `borderline logout codex`, then `borderline login codex`.
 
+**`… uses its sign-in and settings in …, because … in your shell names it.`**
+
+- *Means:* `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is set where you started Border-line. The tool then uses that folder, and the sign-in in it, not its usual one. The window says so at every start, because the sign-in decides which account pays and who can read what you write.
+- *Do:* Nothing, if you set it. If you don't know the folder, close the window and look where the variable comes from.
+
+**`… in your shell names …, which is no full path outside the project, so … doesn't get it and uses ….`**
+
+- *Means:* The variable names a folder in the project, or a path that the tool would take from the project's folder. A project never chooses the sign-in, so the tool uses its usual folder.
+- *Do:* Set it to a full path outside your projects, if you meant to use another folder.
+
 **`use_api_keys is off, so the tools don't get …. They could bill an API or cloud account.`**
 
 - *Means:* Your shell has variables with keys or cloud accounts for these tools. Border-line starts the tools without the ones named here.
@@ -430,7 +440,7 @@ Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read w
 
 **`If you say yes, Codex may run this without its sandbox. It can then use the network, change any file and read your keys and sign-ins.`**
 
-- *Means:* This is about Codex's sandbox, which otherwise keeps a command from changing files elsewhere, from using the network, and from reading what is not a part of your projects.
+- *Means:* This is about Codex's sandbox, which otherwise keeps a command from changing files elsewhere, from using the network, and from reading what is not a part of the project.
 - *Do:* Look at the command with that in mind before you say yes.
 
 **`Send this to a running command?`**\
@@ -453,6 +463,11 @@ Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read w
 
 - *Means:* Codex wants to use the network, or files that its sandbox keeps closed.
 - *Do:* Say yes only for what the task needs.
+
+**`A yes gives this access for the rest of this turn, to every command in it.`**
+
+- *Means:* Codex keeps what you allow here until its turn ends, not only for the one command.
+- *Do:* Say yes only if every command of this turn may have it. Otherwise say no, and ask for less.
 
 **`This also allows changes anywhere in …`**
 
@@ -483,10 +498,12 @@ Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read w
 - *Do:* Read it. If there is a file with this name already, the box says so.
 
 **`There is already a file with this name. It would be replaced.`**\
-**`… What is in it now can't be shown.`**
+**`… What is in it now can't be shown.`**\
+**`… It is outside this agent's folder, so what is in it is not shown.`**\
+**`… It can hold a sign-in or a key, so what is in it is not shown.`**
 
-- *Means:* A yes would replace a file that is there. If the box can't show what is in it now, it says that too.
-- *Do:* Look at the red lines, or at the file itself, before you say yes.
+- *Means:* A yes would replace a file that is there. If the box doesn't show what is in it now, it says that too. It never shows a file outside the agent's folder, or one whose name is that of a sign-in or a key, because the box is on your screen before you answer.
+- *Do:* Look at the red lines, or at the file itself, before you say yes. An agent seldom has a reason to write over a file outside its folder: if you don't know why it wants to, say no.
 
 **`Change this notebook?`**\
 **`Delete a cell of this notebook?`**\
@@ -806,9 +823,9 @@ in the copy. If the file can't be read as JSON, correct it.
 
 Fix what the last part says, so that Border-line can see what would run.
 
-**`Antigravity is signed out inside its lock, so it is not started: there is no sign-in file …, and the keyring of your desktop is out of its reach on purpose.`**\
+**`Antigravity is signed out inside its lock, so it is not started: there is no sign-in file … or …, and the keyring of your desktop is out of its reach on purpose.`**\
 **`Antigravity did not answer. It may be waiting for a sign-in.`**\
-**`Inside its lock it can't reach the keyring of your desktop, and only has the sign-in file ~/.gemini/….`**
+**`Inside its lock it can't reach the keyring of your desktop, and only has the sign-in files ~/.gemini/… or ~/.gemini/….`**
 
 The helper can't use a sign-in that your desktop's keyring holds.
 [What does not work inside](../architecture.md#antigravity-as-a-helper)

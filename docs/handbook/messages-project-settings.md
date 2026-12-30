@@ -107,6 +107,13 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Means:* You chose `Yes, but don't run its programs`. This tool can't leave out the project's settings, so it does not start here.
 - *Do:* Work with the other agents. If you know the project after all, press `Ctrl+]` `t` and say yes to it.
 
+**`… does not start, because … You said that the project's programs must not run.`**\
+**`git's own settings or hooks in this project (…) name a program that git runs when the tool uses git.`**\
+**`git's own settings in this project can't all be looked at: ….`**
+
+- *Means:* You chose `Yes, but don't run its programs`. The tools leave out the project's own settings then, but git still goes by its own, so a tool that uses git there would run that program.
+- *Do:* Look at the file that is named. If you know the project after all, press `Ctrl+]` `t` and say yes to it.
+
 **`… · without the project's programs`**
 
 - *Means:* The line at the bottom of a tile reminds you that this agent works without the project's own settings.
@@ -132,7 +139,8 @@ These lines stand below the name of a file. Those that say where a tool sends wh
 - *Do:* Say yes only if you know the address or the server.
 
 **`can use another account than yours, whose owner may be able to read what you write (…)`**\
-**`adds to all that you send, and can put another account in the place of yours: … (…)`**
+**`adds to all that you send, and can put another account in the place of yours: … (…)`**\
+**`can make the tool use the sign-in and settings in …, and not yours (…)`**
 
 - *Means:* The project brings a key or a sign-in of its own, and Claude Code takes that one instead of yours.
 - *Do:* Say yes only if you know whose account it is.
@@ -156,6 +164,23 @@ These lines stand below the name of a file. Those that say where a tool sends wh
 
 - *Means:* The tool runs this command by itself: each time, at a certain moment such as before an edit, or when it needs a certain thing.
 - *Do:* Read the command. If it names a script of the project, look into that script too.
+
+**`git runs this … (…): …`**\
+**`git runs the hooks in … (core.hooksPath)`**\
+**`git also goes by the settings in … (…)`**
+
+- *Means:* git's own settings in the project name a program, and git runs it when a tool uses git there. The hooks in `.git/hooks` are shown the same way. A tool uses git by itself, for example to see what changed.
+- *Do:* Read the command and the script it names. Say yes only if you know why the project needs it.
+
+**`lets the tools of the server … run without a question (… = …)`**
+
+- *Means:* The project's Codex settings change how a shared server is asked about, so its tools would run without asking you.
+- *Do:* Say no unless you want that for this project.
+
+**`names whatever whoever uses it gives it, as a file to read or a command to run when it is used, also outside the project: …`**
+
+- *Means:* The skill fills in what it is given in the place of a file to read or a command to run, before the agent reads a word of it.
+- *Do:* Say yes only if you know what it will be given.
 
 **`loads the …: …`**\
 **`loads the plugins in …`**
@@ -238,6 +263,13 @@ These lines stand below the name of a file. Those that say where a tool sends wh
 
 - *Means:* The folder holds more such files than Border-line looks through, so the list is not complete.
 - *Do:* Look at what is in `.claude`, `.codex` and `.agents` there. Often a whole copy of something lies in one of them.
+
+**`…: git's settings include too many other files`**\
+**`…: git's settings are too big to be looked at`**\
+**`…: git can't read these settings: …`**
+
+- *Means:* Border-line could not look through all of git's own settings in the project, so it can't say what git would run there.
+- *Do:* Open `.git/config` and the files it includes yourself. Say yes only if you know what they do.
 
 **`it is a link that leads each program somewhere else`**
 

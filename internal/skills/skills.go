@@ -77,6 +77,10 @@ var (
 	// Claude Code first puts what the person typed in the place of these, which
 	// is nothing at all when they typed no more than the skill's name.
 	holes = regexp.MustCompile(`\$ARGUMENTS(\[\d+\])?|\$\{?CLAUDE_[A-Z_]+\}?|\$\d+`)
+	// The agent can fill these too: Claude Code's Skill tool takes arguments.
+	// Where one is in the name of a file to read, or begins a command to run,
+	// whoever uses the skill chooses which.
+	steered = regexp.MustCompile("(^|[^!-~])@\"?[^\\s\"]*(" + holes.String() + ")|(^|[^\\w`])!(" + holes.String() + ")")
 )
 
 // Read takes in a skill from a folder. The files are read once: what is shown
@@ -229,6 +233,12 @@ func (s *Skill) sanitize() error {
 		if m := reads.FindString(text); m != "" {
 			return fmt.Errorf("SKILL.md names a file outside the project in a way that makes Claude Code read it without asking: %s\nTo only mention it, leave out the @", textsafe.Reveal(strings.TrimSpace(m)))
 		}
+	}
+	if m := steered.FindStringSubmatch(whole); m != nil {
+		if m[2] != "" {
+			return fmt.Errorf("SKILL.md lets whoever uses it name any file, also outside the project, that Claude Code reads without asking: %s\nWrite the file's place out, or leave out the @", textsafe.Reveal(strings.TrimSpace(m[0])))
+		}
+		return fmt.Errorf("SKILL.md lets whoever uses it choose a command that Claude Code would run before you see anything of it: %s\nWrite it as a step for the agent instead", textsafe.Reveal(strings.TrimSpace(m[0])))
 	}
 	s.Name, s.Description = h.Name, h.Description
 	if m := filled.FindStringSubmatch(body); m != nil {

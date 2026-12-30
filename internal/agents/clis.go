@@ -61,6 +61,7 @@ var opencode = Agent{
 	Unlimited: []string{".opencode", "opencode.json", "opencode.jsonc", "tui.json", "tui.jsonc"},
 	Gone:      "Session not found",
 	Missing:   "Install OpenCode from the Omarchy menu (Install > AI > CLI), or see https://opencode.ai",
+	Elsewhere: "Install OpenCode as https://opencode.ai says",
 	Tested:    []string{"1.19.6"},
 }
 

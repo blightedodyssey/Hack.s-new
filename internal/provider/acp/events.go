@@ -219,7 +219,13 @@ func (s *session) request(m envelope) {
 		}
 		approval.Warning = warning
 		if edit.Content != nil {
-			edit.NewString = *edit.Content
+			// A whole file takes the place of the one that is there, so show
+			// that one as what goes.
+			old, remark := provider.Replaced(s.dir, file)
+			edit.OldString, edit.NewString = old, *edit.Content
+			if remark != "" {
+				approval.Reason = strings.TrimSpace(approval.Reason + "\n" + remark)
+			}
 		}
 		approval.Diff = name + "\n" + provider.Diff(edit.OldString, edit.NewString)
 	}
@@ -291,12 +297,12 @@ func completeInput(t tool, dir string) bool {
 		}
 		switch value := v.(type) {
 		case string:
-			if name == "replaceAll" || name == "background" || name == "timeout" {
+			if name == "replaceAll" || name == "background" || name == "timeout" || name == "Overwrite" {
 				return false
 			}
 			fields[name] = value
 		case bool:
-			if !(t.Kind == "execute" && name == "background" || t.Kind == "edit" && name == "replaceAll") {
+			if !(t.Kind == "execute" && name == "background" || t.Kind == "edit" && (name == "replaceAll" || name == "Overwrite")) {
 				return false
 			}
 			fields[name] = "bool"
@@ -328,6 +334,12 @@ func completeInput(t tool, dir string) bool {
 		}
 		return strings.TrimSpace(fields["command"]) != ""
 	case "edit":
+		// Antigravity writes a whole file with its names in capitals, and says
+		// whether one that is there may be replaced.
+		if _, over := fields["Overwrite"]; over {
+			_, content := fields["Content"]
+			return content && len(fields) == 3 && strings.TrimSpace(fields["Path"]) != ""
+		}
 		if strings.TrimSpace(cmp.Or(fields["path"], fields["filePath"])) == "" {
 			return false
 		}
