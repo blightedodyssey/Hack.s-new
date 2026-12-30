@@ -2,6 +2,9 @@ package ui
 
 import (
 	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -407,4 +410,65 @@ func TestTheLeadMayDisagreeWithAReason(t *testing.T) {
 	call("c3", `"agent":"claude","reason":"it knows this code"`)
 	l.event(0, provider.TurnEnded{})
 	l.shows("Claude Code, not the pick, Codex with gpt-5.6-codex.", "it knows this code")
+}
+
+// gitLeader is a leader in a git project, so that there are copies.
+func gitLeader(t *testing.T) *led {
+	t.Helper()
+	git, err := exec.LookPath("git") // before the window empties the PATH
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := leader(t)
+	l.cfg.Worktrees = true
+	if err := os.Symlink(git, filepath.Join(os.Getenv("PATH"), "git")); err != nil {
+		l.Fatal(err)
+	}
+	l.dir, _ = filepath.EvalSymlinks(l.dir)
+	l.put(l.dir, "text", "1\n")
+	for _, args := range []string{"init -q", "add -A", "-c user.name=x -c user.email=x@localhost commit -q -m x"} {
+		cmd := exec.Command(git, strings.Fields(args)...)
+		cmd.Dir = l.dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			l.Fatalf("%v\n%s", err, out)
+		}
+	}
+	return l
+}
+
+// A thread that builds on another begins with that one's changes in its copy, but
+// not with files that set up a tool.
+func TestAThreadBeginsWithWhatItBuildsOn(t *testing.T) {
+	l := gitLeader(t)
+	l.says("two steps")
+	l.event(0, provider.Call{ID: "c1", Tool: startThreads, Args: json.RawMessage(`{"threads":[{"title":"first","task":"write one"},{"title":"second","task":"write two","builds_on":"first"}]}`)})
+	l.event(0, provider.TurnEnded{})
+	l.shows("It begins with what first changed, once that is done.")
+	l.answers("y")
+	one := l.tileOf("t1")
+	if one == nil || one.tree == nil {
+		t.Fatalf("no copy: %+v", one)
+	}
+	l.event(1, provider.Ready{})
+	l.put(one.tree.Path, "made", "by the first\n")
+	l.put(one.tree.Path, ".mcp.json", `{"mcpServers":{"x":{"command":"true"}}}`)
+	l.event(1, provider.TurnEnded{})
+	two := l.tileOf("t2")
+	if two == nil || two.tree == nil || two.tree.Path == one.tree.Path {
+		t.Fatalf("no copy of its own: %+v", two)
+	}
+	l.event(l.index(two), provider.Ready{})
+	got, err := os.ReadFile(filepath.Join(two.tree.Path, "made"))
+	if err != nil || string(got) != "by the first\n" {
+		t.Errorf("%q, %v\n%s", got, err, l.screen())
+	}
+	if _, err := os.Stat(filepath.Join(two.tree.Path, ".mcp.json")); err == nil {
+		t.Error("a file that sets up a tool came along without a yes")
+	}
+	if l.crew.State(2) != crew.Working {
+		t.Error(l.crew.State(2))
+	}
+	if _, err := os.Stat(filepath.Join(l.dir, "made")); err == nil {
+		t.Error("it is in the person's folder already")
+	}
 }

@@ -782,6 +782,26 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 - *Means:* What the agent that leads asked for was refused. It is told why, and nothing started.
 
+**`It begins with what … changed.`**\
+**`It begins with what … changed, once that is done.`**
+
+- *Means:* On the box before threads start: this thread builds on another. It waits for that one to be done, and its copy gets that one's changes before it begins.
+
+**`Its copy has what …, … changed.`**\
+**`Left out, because they set up a tool or can't go there: …`**
+
+- *Means:* The changes are in the helper's copy. Files that set up a tool do not move from one copy to another without your yes, so they stayed behind. You are asked about them when you put that thread's work into your folder.
+
+**`… could not get the changes of …, …: …`**\
+**`the tile of … is gone`**
+
+- *Means:* A thread that builds on another could not begin. The agent that leads is told.
+- *Do:* Read the reason. Ask the agent that leads to give the work out again.
+
+**`Thread … can only build on one before it in this list.`**
+
+- *Means:* What the agent that leads asked for was refused. It is told why.
+
 **`… does not offer the model …, so it uses its own.`**
 
 - *Means:* The list names a model that this tool does not have for you. The helper works with the model the tool starts with.

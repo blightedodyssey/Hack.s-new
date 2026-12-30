@@ -37,6 +37,7 @@ var leadTools = []provider.Tool{
 			`"title":{"type":"string","description":"a few words"},"task":{"type":"string","description":"all that the agent needs to know; it knows nothing of this conversation"},` +
 			`"kind":{"type":"string","enum":["plan","small change","large change","tests","review","code questions","web research","documents","pictures","text sorting"]},` +
 			`"size":{"type":"string","enum":["small","medium","large"]},"important":{"type":"boolean","description":"true if a mistake would cost much"},` +
+			`"builds_on":{"type":"string","description":"if it needs the changes of another thread: that thread's number such as t1, or the title of one earlier in this list. It then waits for it and begins with its changes"},` +
 			`"agent":{"type":"string","description":"leave this out. Only if you disagree with the pick, such as claude or codex"},"reason":{"type":"string","description":"why you disagree with the pick. The person reads it"}}}}}}`),
 	},
 	{
@@ -190,6 +191,14 @@ func (a *App) hand(act crew.Act) tea.Cmd {
 	if p.stuck && !person {
 		return nil // until the person has written again
 	}
+	if t, ok := a.crew.Task(a.number(act.To)); ok {
+		if from, needs := a.buildsOn(p, t); needs {
+			if a.halfway() {
+				return nil // one move of files at a time
+			}
+			return a.base(p, from, t)
+		}
+	}
 	turn, err := a.crew.Begin(act.To, act.Mail.N, act.With...)
 	if err != nil {
 		return nil
@@ -341,10 +350,20 @@ func (a *App) perform(p *pane, c provider.Call) (said string, err error) {
 	switch c.Tool {
 	case startThreads:
 		var want []crew.Wish
-		for _, t := range in.Threads {
+		for i, t := range in.Threads {
 			w, err := a.wish(p, t)
 			if err != nil {
 				return "", err
+			}
+			if on := strings.TrimSpace(t.BuildsOn); on != "" {
+				j := slices.IndexFunc(in.Threads[:i], func(x wished) bool { return strings.EqualFold(strings.TrimSpace(x.Title), on) })
+				if j >= 0 {
+					w.After = j + 1
+					w.Note += "\nIt begins with what " + want[j].Title + " changed, once that is done."
+				} else {
+					w.Files = crew.Who(on)
+					w.Note += "\nIt begins with what " + textsafe.Line(on) + " changed."
+				}
 			}
 			want = append(want, w)
 		}

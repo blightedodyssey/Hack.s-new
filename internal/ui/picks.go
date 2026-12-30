@@ -16,6 +16,7 @@ type wished struct {
 	Title, Task, Kind, Size string
 	Important               bool
 	Agent, Reason           string // only if it disagrees with the pick
+	BuildsOn                string `json:"builds_on"`
 }
 
 var sizes = map[string]pick.Level{"small": pick.Low, "": pick.Medium, "medium": pick.Medium, "large": pick.High}

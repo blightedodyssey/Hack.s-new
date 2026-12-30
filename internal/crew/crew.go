@@ -76,6 +76,7 @@ type Task struct {
 	Text  string `json:"text"`
 	By    Who    `json:"by"`
 	Files Who    `json:"files,omitempty"` // whose files it begins with. "" is the person's
+	Needs bool   `json:"needs,omitempty"` // only what that one has finished will do
 	Agent string `json:"agent"`
 	Model string `json:"model,omitempty"`
 	Note  string `json:"note,omitempty"` // about the pick of the agent
@@ -398,15 +399,18 @@ func (c *Crew) State(n int) State {
 func (c *Crew) rests(p *Party) bool { return !p.agreed || !p.awake && !c.written(p.Who) }
 
 // ripe reports whether the files are there that a task begins with. Those of
-// another task are, once nobody works on them.
+// another task are, once nobody works on them. For one that was planned to build
+// on it, they are only once it is done.
 func (c *Crew) ripe(t *Task) bool {
 	from := c.task(t.Files)
 	if t.Has || from == nil || from.Who == t.By {
 		return true
 	}
 	switch c.State(from.N) {
-	case Finished, Broken, Halted:
+	case Finished:
 		return true
+	case Broken, Halted:
+		return !t.Needs
 	}
 	return false
 }

@@ -9,7 +9,8 @@
 1. You tell the agent that leads what you want.
 2. It splits the work and asks to start the threads. A box shows each with what it would be told. Nothing starts before your yes.
 3. A helper appears in a tile of its own, in its own copy of the project, and does its task. It asks you before it changes files or runs commands, as always. One helper works at a time, unless you choose more with `Ctrl+]` `g`. New windows keep your choice. The settings file has it as `helpers`.
-4. Its report goes to the agent that leads, the tile is put aside, and one line says how it ended.
+4. A thread can build on an earlier one. It waits until that one is done and then starts with its changes, but not with files that set up a tool.
+5. Its report goes to the agent that leads, the tile is put aside, and one line says how it ended.
 
 `Esc` stops a tile, as always. What you stop stays stopped until you say otherwise, and the agent that leads is told. Its files stay in its own copy: bring it back with `Ctrl+]` `p` and put them into your folder with `Ctrl+]` `k`.
 

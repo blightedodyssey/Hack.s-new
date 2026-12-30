@@ -97,6 +97,7 @@ type pane struct {
 	choosing time.Time // when that was, until the tool has answered
 	models   []provider.Model
 	effort   string // for a helper, see provider.Options
+	based    bool   // its copy has what its task builds on
 	log      []*entry
 	logStart int // where the running session's entries begin
 	long     bool

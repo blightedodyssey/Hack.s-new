@@ -1759,3 +1759,41 @@ func TestGoOnWaitsForUnclearMessage(t *testing.T) {
 	b.GoOn(Lead)
 	b.is()
 }
+
+// One yes covers a plan in which one thread builds on another. It waits until
+// that one is done, also over a restart, and a stop or a failure is not done.
+func TestAThreadThatBuildsOnAnother(t *testing.T) {
+	limits := Limits{Working: 2, Tasks: 7, Depth: 1, Alone: 20}
+	for _, bad := range []int{-1, 1, 2, 3} {
+		b := start(t, limits)
+		want := wishes("a", "b")
+		want[0].After = bad
+		if _, _, err := b.Propose(b.turn(Lead), want, false); err == nil {
+			t.Error(bad, "was taken")
+		}
+	}
+	for _, how := range []How{Done, Failed} {
+		b := start(t, limits)
+		want := wishes("a", "b")
+		want[1].After = 1
+		if _, _, err := b.Propose(b.turn(Lead), want, false); err != nil {
+			t.Fatal(err)
+		}
+		b.Yes(1, false)
+		b.ends(Lead, Done, "")
+		if got := b.tasks[1]; got.Files != "t1" || !got.Needs {
+			t.Fatalf("%+v", got)
+		}
+		b.is("give t1 task: a")
+		b.give("t1", "a")
+		b.is()
+		back, _, err := Load(b.Save(), limits)
+		if err != nil || !back.number(2).Needs || back.ripe(back.number(2)) {
+			t.Fatal(err)
+		}
+		b.ends("t1", how, "")
+		if got := b.ripe(b.number(2)); got != (how == Done) {
+			t.Errorf("after %s, b is ripe: %v", how, got)
+		}
+	}
+}
