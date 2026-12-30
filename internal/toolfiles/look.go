@@ -587,6 +587,9 @@ func (l *looker) through(at string) {
 	if all {
 		real = filepath.Join(real, AllGo)
 	}
+	if !in(l.tops[1], real) {
+		return // what lies elsewhere is not the project's
+	}
 	if rel, err := filepath.Rel(l.real, real); err == nil {
 		l.named = append(l.named, filepath.ToSlash(rel))
 	}
