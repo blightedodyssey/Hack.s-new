@@ -5,6 +5,7 @@ package canvas
 
 import (
 	"image/color"
+	"slices"
 	"strings"
 
 	uv "github.com/charmbracelet/ultraviolet"
@@ -91,7 +92,8 @@ func (l Line) Width() int {
 type Canvas struct {
 	W, H int
 	buf  uv.Buffer
-	all  uv.Line // the cells of all rows, one after the other
+	all  uv.Line  // the cells of all rows, one after the other
+	rows []string // each row as the last Render gave it, or nil
 }
 
 // New makes a canvas filled with bg.
@@ -108,6 +110,7 @@ func (c *Canvas) Again(w, h int, fg, bg color.Color) *Canvas {
 			c.buf.Lines = append(c.buf.Lines, c.all[y*w:(y+1)*w:(y+1)*w])
 		}
 	}
+	c.rows = nil // what is drawn next is something else
 	cell := space(fg, bg)
 	for i := range c.all {
 		c.all[i] = cell
@@ -217,7 +220,47 @@ func (c *Canvas) Border(r Rect, st Style) {
 }
 
 // Render returns the canvas as styled text for the terminal.
-func (c *Canvas) Render() string { return c.buf.Render() }
+func (c *Canvas) Render() string { return c.RenderAfter(nil) }
+
+// RenderAfter is Render, for a canvas that comes after before on the screen.
+// before has to be one that was rendered and not changed since, or nil. Its rows
+// that are the same here are not rendered again. A key or a turn of the spinner
+// changes few rows, and rendering all of them took most of the time of a picture.
+func (c *Canvas) RenderAfter(before *Canvas) string {
+	if before == c || before != nil && (before.W != c.W || before.H != c.H || before.rows == nil) {
+		before = nil
+	}
+	c.rows = slices.Grow(c.rows[:0], c.H)[:c.H]
+	size := c.H - 1 // the line breaks
+	for y, l := range c.buf.Lines {
+		if before != nil && same(l, before.buf.Lines[y]) {
+			c.rows[y] = before.rows[y]
+		} else {
+			c.rows[y] = l.Render() // each row on its own, as the Buffer does it
+		}
+		size += len(c.rows[y])
+	}
+	var b strings.Builder
+	b.Grow(size)
+	for y, r := range c.rows {
+		if y > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(r)
+	}
+	return b.String()
+}
+
+// same reports whether two rows have just the same cells. Colors of a kind that
+// can't be compared make it false, so that the row is rendered again.
+func same(a, b uv.Line) (yes bool) {
+	defer func() {
+		if recover() != nil {
+			yes = false
+		}
+	}()
+	return slices.Equal(a, b)
+}
 
 // Plain returns the characters in an area, row by row, with trailing spaces
 // removed.

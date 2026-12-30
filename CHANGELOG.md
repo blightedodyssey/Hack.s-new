@@ -68,6 +68,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 - Codex reads by itself only the open project and its copies. It asks before it reads your other projects, or the settings of a programming tool that hold a key.
 - `CLAUDE_CONFIG_DIR` and `CODEX_HOME` from your shell are used, and the window names the folder at every start. A project never sets them.
 - Without Omarchy, `status`, `setup`, `login` and the tiles name each tool's own install page. `borderline login antigravity` says how to sign in.
+- A key is on the screen sooner while an agent writes: half of them within 3 to 6 ms instead of 5 to 14 ms, and 95 of 100 within 13 ms instead of 22, measured with stand-ins. The window may draw 120 times a second instead of 60, and draws again only the rows that changed. While nothing changes, it draws nothing, as before.
 
 ### Fixed
 

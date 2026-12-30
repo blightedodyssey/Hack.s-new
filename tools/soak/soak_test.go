@@ -156,6 +156,9 @@ func TestCases(t *testing.T) {
 			if at("rss_mb_end") < 5 || at("files_end") < 5 || at("threads_end") < 2 || at("programs_end") != 1 {
 				t.Errorf("that can't be Border-line: %v", all[run])
 			}
+			if n == "orchestra" && !slices.ContainsFunc(all, func(r []string) bool { return r[1] == "run" && r[2] == "service" }) {
+				t.Errorf("nothing about the service: %v", all)
+			}
 			if at("left_behind") != 0 {
 				t.Errorf("%v programs were left behind", at("left_behind"))
 			}
