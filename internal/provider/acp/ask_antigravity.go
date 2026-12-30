@@ -267,14 +267,20 @@ func agyCommand(f fields, dir string) (agyQuestion, string) {
 		about = append(about, "Antigravity waits "+string(v)+" milliseconds for it to finish, then lets it go on in the background.")
 	}
 	if flag(f.by, "isdaemon") {
-		about = append(about, "It is meant to keep running in the background.")
+		q.warning = "Keeps running in the background"
+		about = append(about, "It keeps running in the background after your yes, until Antigravity ends.")
 	}
 	if v, ok := f.by["notificationtimeoutseconds"]; ok {
 		about = append(about, "If it still runs "+string(v)+" seconds after that, Antigravity is told so.")
 	}
+	// Antigravity runs inside Border-line's lock, and so does all it starts:
+	// the kernel keeps the lock on every process below it, and the lock ends
+	// them with Antigravity. Skipping agy's own sandbox inside it can't lift
+	// that, but it can reach what that sandbox keeps from it, such as the
+	// network, so the question says so plainly.
 	if flag(f.by, "bypasssandbox") {
 		q.warning = "Without Antigravity's own sandbox"
-		about = append(about, "It asks to run without Antigravity's own sandbox, as it does for the network, a sign-in or a port. Border-line's lock around Antigravity stays.")
+		about = append(about, "It asks to run without Antigravity's own sandbox, so it can reach what that sandbox keeps from it, such as the network, a sign-in or a port. Border-line's lock still holds: it reaches only the files that Antigravity can reach, and ends with Antigravity.")
 	}
 	q.reason = strings.Join(about, "\n")
 	return q, ""

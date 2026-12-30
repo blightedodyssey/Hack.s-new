@@ -866,13 +866,14 @@ one request. Deny it if the details are incomplete.
 
 **`It runs in …`**\
 **`Antigravity waits … milliseconds for it to finish, then lets it go on in the background.`**\
-**`It is meant to keep running in the background.`**\
+**`Keeps running in the background`**\
+**`It keeps running in the background after your yes, until Antigravity ends.`**\
 **`If it still runs … seconds after that, Antigravity is told so.`**\
 **`Without Antigravity's own sandbox`**\
-**`It asks to run without Antigravity's own sandbox, as it does for the network, a sign-in or a port. Border-line's lock around Antigravity stays.`**
+**`It asks to run without Antigravity's own sandbox, so it can reach what that sandbox keeps from it, such as the network, a sign-in or a port. Border-line's lock still holds: it reaches only the files that Antigravity can reach, and ends with Antigravity.`**
 
-- *Means:* More about a command that Antigravity asks to run: the folder in the copy where it runs, how long Antigravity waits for it, and whether it keeps running. Without its own sandbox, the command can reach more, but still only what Border-line's lock lets Antigravity reach.
-- *Do:* Say no if you don't know why the command needs that, or if it should not keep running.
+- *Means:* More about a command that Antigravity asks to run: the folder in the copy where it runs, how long Antigravity waits for it, and whether it keeps running, such as a server. Without its own sandbox, the command can use the network and more of what Antigravity itself can use. Border-line's lock still holds for it, as for everything Antigravity starts, and a command that keeps running ends when Antigravity does.
+- *Do:* Say no if you don't know why the command needs the network, or if it should not keep running.
 
 **`Some text to change is in the file more than once. Depending on how agy reads it, every place changes, as shown, or the change fails.`**
 

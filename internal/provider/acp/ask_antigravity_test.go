@@ -77,7 +77,7 @@ func TestAntigravityLiveCommand(t *testing.T) {
 
 	// The rest of what agy 1.6.6 can send with a command.
 	a, p = agyAsks(t, dir, "run_command", "execute", `{"CommandLine":"npm start","Cwd":`+quoted(filepath.Join(dir, "web"))+`,"WaitMsBeforeAsync":500,"IsDaemon":true,"NotificationTimeoutSeconds":60,"toolAction":"Start the server","explanation":"For the preview","waitForPreviousTools":true}`)
-	yes(t, a, p, "npm start", "It runs in web", "keep running in the background", "Start the server", "For the preview")
+	yes(t, a, p, "npm start", "It runs in web", "keeps running in the background after your yes", "Keeps running in the background", "Start the server", "For the preview")
 	a, p = agyAsks(t, dir, "run_command", "execute", `{"CommandLine":"pwd","Cwd":`+quoted(dir)+`}`)
 	yes(t, a, p, "pwd")
 }
@@ -136,7 +136,7 @@ func TestAntigravityCommand(t *testing.T) {
 	}
 
 	a, p = agyAsks(t, dir, "default_api:run_command", "execute", `{"CommandLine":"go test ./...","toolSummary":"Run the tests","NotificationTimeoutSeconds":30,"BypassSandbox":true}`)
-	yes(t, a, p, "go test ./...", "Run the tests", "30 seconds", "Without Antigravity's own sandbox")
+	yes(t, a, p, "go test ./...", "Run the tests", "30 seconds", "Without Antigravity's own sandbox", "such as the network", "Border-line's lock still holds")
 
 	// agy reads the names without regard to capitals, so this is the same.
 	a, p = agyAsks(t, dir, "run_command", "execute", `{"commandline":"pwd"}`)
