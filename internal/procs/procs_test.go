@@ -3,6 +3,7 @@ package procs
 import (
 	"bufio"
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -545,20 +546,35 @@ func TestNoLookIsNotNoEnvironment(t *testing.T) {
 // A part of an environment is not the environment: a mark could be in the rest.
 func TestOnlyAWholeEnvironmentCounts(t *testing.T) {
 	dir := t.TempDir()
-	put := func(name, text string) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+	put := func(name string, text []byte) {
+		if err := os.WriteFile(filepath.Join(dir, name), text, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	f := slices.Repeat([]string{"0"}, 50) // from the state on
-	f[0], f[24], f[47], f[48] = "S", "4096", "9000", "9008"
-	put("stat", "7 (a tool) "+strings.Join(f, " ")+"\n")
-	put("environ", "A=1\x00")
-	if got := wholeEnviron(dir); got != nil {
-		t.Errorf("a half was taken: %q", got)
+	// The environment begins at 9000, and the name of the file is at 9008.
+	var facts []byte
+	for _, n := range []uint64{6, 4096, 31, 9008, 0, 0} {
+		if strconv.IntSize == 32 {
+			facts = binary.NativeEndian.AppendUint32(facts, uint32(n))
+		} else {
+			facts = binary.NativeEndian.AppendUint64(facts, n)
+		}
 	}
-	put("environ", "A=1\x00B=2\x00")
-	if got := wholeEnviron(dir); string(got) != "A=1\x00B=2\x00" {
-		t.Errorf("%q", got)
+	put("auxv", facts)
+	for _, c := range []struct {
+		environ, ends string
+		whole         bool
+	}{
+		{"A=1\x00", "9008", false},       // half of it was read
+		{"A=1\x00", "9004", false},       // the end is not yet where it will be
+		{"A=1\x00B=2\x00", "9008", true}, // all of it
+	} {
+		f := slices.Repeat([]string{"0"}, 50) // from the state on
+		f[0], f[24], f[47], f[48] = "S", "4096", "9000", c.ends
+		put("stat", []byte("7 (a tool) "+strings.Join(f, " ")+"\n"))
+		put("environ", []byte(c.environ))
+		if got, whole := wholeEnviron(dir); string(got) != c.environ || whole != c.whole {
+			t.Errorf("%q, ending at %s: %q, %v", c.environ, c.ends, got, whole)
+		}
 	}
 }

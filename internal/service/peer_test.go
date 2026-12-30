@@ -114,7 +114,7 @@ func TestTheMarkOfATool(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got := byAgent(cmd.Process.Pid, kin); got != want {
-			env := procs.Environ(cmd.Process.Pid)
+			env, _ := procs.Environ(cmd.Process.Pid)
 			line, _ := os.ReadFile("/proc/" + strconv.Itoa(cmd.Process.Pid) + "/cmdline")
 			t.Errorf("%q, start %d: %v; then %d bytes, stat %v, %q", mark, i, got, len(env), stat(cmd.Process.Pid), line)
 		}

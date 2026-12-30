@@ -109,8 +109,8 @@ func byAgent(pid int, kin []int) bool {
 		case at == self:
 			return true
 		}
-		env := procs.Environ(at)
-		if len(env) == 0 && n == 0 {
+		env, whole := procs.Environ(at)
+		if (!whole || len(env) == 0) && n == 0 {
 			// What nobody may look into is not let in, nor what has no
 			// environment at all: that takes the mark away, and the
 			// person's terminal always has one.
