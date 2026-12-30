@@ -531,8 +531,13 @@ Each line that starts with a number under "What to do:" is a step for you. The o
 
 **`…: Border-line does not do this for …. Open borderline … and do it there.`**
 
-- *Means:* Antigravity signs in and out only in its own window.
+- *Means:* Antigravity signs out only in its own window.
 - *Do:* Run `borderline antigravity` and do it there.
+
+**`Antigravity: Sign in in a terminal, with the sign-in kept in a file: AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy`**
+
+- *Means:* After `borderline login antigravity`. Border-line doesn't sign you in to Antigravity, and its built-in view can only read a sign-in that is kept in a file.
+- *Do:* Run that command in a terminal and sign in there.
 
 **`…: already signed in.`**\
 **`…: opening its own ….`**

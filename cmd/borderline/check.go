@@ -299,7 +299,7 @@ func checkTool(f *finding, cfg config.Config, ag agents.Agent) {
 		f.does(config.Short(set)+", from your settings, can't be started", "Correct tools."+ag.Key+".command in the settings.")
 		return
 	case err != nil:
-		f.does("not installed", ag.Missing)
+		f.does("not installed", ag.Install())
 		return
 	}
 	where := config.Short(path)

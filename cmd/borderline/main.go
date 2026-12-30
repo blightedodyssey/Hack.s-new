@@ -484,7 +484,9 @@ func sign(cfg config.Config, what string, args []string) error {
 		}
 		var not error
 		if _, err := exec.LookPath(config.Expand(cfg.Tools[ag.Key].Command)); err != nil {
-			not = fmt.Errorf("%s: not installed. %s", ag.Name, ag.Missing)
+			not = fmt.Errorf("%s: not installed. %s", ag.Name, ag.Install())
+		} else if do == nil && ag.SignInHelp != "" && what == "login" {
+			not = fmt.Errorf("%s: %s", ag.Name, ag.SignInHelp)
 		} else if do == nil {
 			not = fmt.Errorf("%s: %s does not do this for %s. Open %s %s and do it there.", ag.Name, brand.Title, ag.Command, brand.Name, ag.Key)
 		}

@@ -36,6 +36,7 @@ In each message, `…` stands for a name, a number or a reason that changes.
 
 **`…, not installed`**\
 **`Install OpenCode from the Omarchy menu (Install > AI > CLI), or see https://opencode.ai`**\
+**`Install OpenCode as https://opencode.ai says`**\
 **`Install Pi with: npm install -g @earendil-works/pi-coding-agent`**\
 **`Install Hermes as https://hermes-agent.nousresearch.com/docs says`**
 

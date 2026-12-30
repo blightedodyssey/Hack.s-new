@@ -97,7 +97,7 @@ func TestStatus(t *testing.T) {
 		{"NO_COLOR=", []string{"24-bit color", fine}, nil},
 		{"FAKE_VERSION=1.2.3", []string{"1.2.3. That is older than anything Border-line was tested with", "1.2.3. Border-line was last tested with 0.180.0", "1. Update Claude Code."}, nil},
 		{"FAKE_VERSION=none", []string{"It does not say its version"}, nil},
-		{"PATH=" + system, []string{"Its folder is not in your PATH.", "1. Add ", "not installed", "Install Codex", "omarchy install ai cli agy"}, nil},
+		{"PATH=" + system, []string{"Its folder is not in your PATH.", "1. Add ", "not installed", "Install Codex as https://", "Install the Antigravity CLI as https://antigravity.google/docs/getting-started says"}, []string{"omarchy install", "Omarchy menu"}},
 		{"PATH=" + link + "/:" + system, []string{"not installed"}, []string{"PATH", "another one"}},
 		{bin("borderline", "exit 1"), []string{"The menu and the shell start another one: ~/"}, []string{"PATH"}},
 		{bin("git", "echo git version 2.39.5"), []string{"git          2.39.5, which is too old", "Update git to 2.40 or newer."}, nil},

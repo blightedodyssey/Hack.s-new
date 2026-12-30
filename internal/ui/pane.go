@@ -226,7 +226,7 @@ func (a *App) startNow(p *pane) tea.Cmd {
 	p.logStart = len(p.log)
 	p.mode, p.chosen = p.nextMode(), "" // a new process begins with it
 	if _, err := exec.LookPath(p.command); err != nil {
-		a.notStarted(p, p.Missing)
+		a.notStarted(p, p.Install())
 		p.state = missing
 		return nil
 	}

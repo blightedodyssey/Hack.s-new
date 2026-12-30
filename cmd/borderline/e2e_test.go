@@ -978,7 +978,10 @@ func TestSignIn(t *testing.T) {
 	if out := w.command("logout", "claude"); !strings.Contains(out, "Signed out.") {
 		t.Errorf("%s", out)
 	}
-	if out := w.command("login", "antigravity"); !strings.Contains(out, "Border-line does not do this for agy. Open borderline antigravity and do it there.") {
+	if out := w.command("login", "antigravity"); !strings.Contains(out, "Antigravity: Sign in in a terminal, with the sign-in kept in a file: AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy") {
+		t.Errorf("%s", out)
+	}
+	if out := w.command("logout", "antigravity"); !strings.Contains(out, "Border-line does not do this for agy. Open borderline antigravity and do it there.") {
 		t.Errorf("%s", out)
 	}
 	if out := w.command("logout"); !strings.Contains(out, "say which agent") {

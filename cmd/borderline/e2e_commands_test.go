@@ -112,7 +112,7 @@ func TestLoginGoesOn(t *testing.T) {
 // Asked for by name, an agent is not passed over: a script has to notice.
 func TestLoginOfOneThatCannot(t *testing.T) {
 	person(t, "agy")
-	for key, want := range map[string]string{"claude": "Claude Code: not installed. Install", "antigravity": "does not do this for agy"} {
+	for key, want := range map[string]string{"claude": "Claude Code: not installed. Install", "antigravity": "Antigravity: Sign in in a terminal, with the sign-in kept in a file: AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy"} {
 		err := sign(config.Default(agents.Rules()), "login", []string{key})
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", key, err)
