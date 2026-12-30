@@ -816,6 +816,7 @@ func TestUpFromALink(t *testing.T) {
 		"a full path":     {".agents/hooks.json", hook("bash DIR/web/../scripts/run.sh"), "scripts/run.sh"},
 		"a server's":      {".agents/mcp_config.json", `{"mcpServers":{"a":{"command":"bash","args":["../scripts/run.sh"],"cwd":"web"}}}`, "scripts/run.sh"},
 		"a folder":        {".agents/hooks.json", hook("cd web && node ../scripts"), "scripts/index.js"},
+		"a Go program":    {".agents/hooks.json", hook("cd web && go run ../scripts"), "scripts/main.go"},
 		"far up":          {".agents/hooks.json", hook("cd web && bash ../../scripts/run.sh"), ""},
 		"one by one":      {".agents/hooks.json", hook("cd web && cd .. && bash scripts/run.sh"), "scripts/run.sh"},
 		"another tool's":  {".claude/settings.json", hook("cd web && bash ../scripts/run.sh"), "scripts/run.sh"},
@@ -826,6 +827,7 @@ func TestUpFromALink(t *testing.T) {
 		for _, at := range []string{"", "x/y/"} {
 			put(t, filepath.Join(dir, at+"scripts/run.sh"), "echo "+at)
 			put(t, filepath.Join(dir, at+"scripts/index.js"), "// "+at)
+			put(t, filepath.Join(dir, at+"scripts/main.go"), "// "+at)
 			put(t, filepath.Join(dir, at+"web/sub/in.sh"), "echo in "+at)
 		}
 		put(t, filepath.Join(dir, "x/scripts/run.sh"), "echo x")

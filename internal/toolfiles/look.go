@@ -579,9 +579,13 @@ func (l *looker) through(at string) {
 	if !strings.Contains(at, "/../") {
 		return
 	}
+	at, all := strings.CutSuffix(at, "/"+AllGo) // that is no file
 	real := place(at)
 	if real == "" || real == place(filepath.Clean(at)) {
 		return
+	}
+	if all {
+		real = filepath.Join(real, AllGo)
 	}
 	if rel, err := filepath.Rel(l.real, real); err == nil {
 		l.named = append(l.named, filepath.ToSlash(rel))
