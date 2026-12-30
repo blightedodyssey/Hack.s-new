@@ -694,6 +694,11 @@ It is `~/.config/borderline/config.toml`. Most of these messages name the file f
 - *Means:* This setting knows only the words that the message names.
 - *Do:* Use one of them.
 
+**`…: tools.….command is "…", but it can only be a name to look up in PATH or a full path`**
+
+- *Means:* The command is a path that doesn't begin at `/` or `~/`. It would be looked for in the folder where the agent starts, which is your project or an agent's copy.
+- *Do:* Write the full path, such as `~/bin/claude`, or only the name, such as `claude`.
+
 **`…: tiles is empty`**
 
 - *Means:* The list of tiles has nothing in it.
