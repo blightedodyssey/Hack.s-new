@@ -120,7 +120,9 @@ func TestVersions(t *testing.T) {
 	three.Version, three.Closed = 3, map[string]int{"claude": 3}
 	three.Left = map[string][]int{"codex": {1, 3}}
 	three.Tiles = append(slices.Clone(two.Tiles), Tile{Provider: "codex", View: "cli", Number: 2, Aside: true, Direct: true})
-	all := []Session{want, two, three}
+	four := three
+	four.Version, four.Lead = 4, "claude"
+	all := []Session{want, two, three, four}
 	if len(all) != version {
 		t.Fatalf("version %d has no session here", version)
 	}

@@ -117,7 +117,7 @@ func (a *App) submitAll(text string) tea.Cmd {
 			}
 		}
 		if there := slices.Concat(targets, waitingFor); len(there) > 0 {
-			cmds = append(cmds, tea.SetClipboard(text))
+			cmds = append(cmds, a.copyText(text))
 			a.setFocus(a.focused, a.index(there[0]))
 		}
 		if len(targets) > 0 {
@@ -295,7 +295,7 @@ func (a *App) wakeUp(p *pane) tea.Cmd {
 		// if the person is in a browser. What other agents do meanwhile comes
 		// in at the end. A notification too many is better than none.
 		away := func() tea.Msg { return awayMsg{} }
-		return tea.Sequence(stop, away, tea.ExecProcess(cmd, func(err error) tea.Msg {
+		return tea.Sequence(stop, away, a.handOver(cmd, func(err error) tea.Msg {
 			// Whatever happened, starting it again shows the real state.
 			return restartMsg{p: p, gen: gen}
 		}))

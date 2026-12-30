@@ -184,13 +184,21 @@ func (a *App) quitDialog(open, undo, files []string) dialog {
 		quit.label = "Stop and quit"
 	}
 	quit.read = len(undo) > 0 // the warning can be further down than the box shows
+	items := []choice{{label: "Stay"}, quit}
+	if a.opt.Host != nil {
+		leave := choice{label: "Leave it running", about: "Closes this window. All goes on, and you can come back", value: "leave"}
+		items = []choice{{label: "Stay"}, leave, quit}
+	}
 	return dialog{
 		title: "Quit now?",
 		body:  a.para(body...),
-		items: []choice{{label: "Stay"}, quit},
+		items: items,
 		pick: func(c choice) tea.Cmd {
-			if c.value == "quit" {
+			switch c.value {
+			case "quit":
 				return tea.Quit
+			case "leave":
+				return a.opt.Host.Leave()
 			}
 			return nil
 		},
@@ -205,6 +213,10 @@ func (a *App) quitSmall() tea.Cmd {
 		return nil
 	}
 	if !a.ctrlC.IsZero() && a.clock().Sub(a.ctrlC) < 2*time.Second {
+		if a.canLeave() {
+			a.ctrlC = time.Time{}
+			return a.opt.Host.Leave()
+		}
 		return tea.Quit
 	}
 	open, maybe, needsGit := a.quitCandidates()
@@ -241,7 +253,11 @@ func (a *App) onQuitSmall(m quitSmallMsg) tea.Cmd {
 
 func (a *App) showQuitSmall(open []string, undo bool, files []string) {
 	a.ctrlC = a.clock()
-	say := append([]string{"Press Ctrl+C again to quit."}, open...)
+	first := "Press Ctrl+C again to quit."
+	if a.canLeave() {
+		first = "Press Ctrl+C again to close this window. All goes on."
+	}
+	say := append([]string{first}, open...)
 	say = append(say, files...)
 	if undo {
 		say = append(say, "What you kept stays in your folder, and "+a.leaderName()+" "+a.keyFor("undo")+" can't take it back out after you quit.")

@@ -442,7 +442,7 @@ func (a *App) onGift(m giftMsg) tea.Cmd {
 			s += " The files go along as text, because " + m.why + "."
 		}
 		a.flash(s)
-		return tea.Batch(wake, tea.SetClipboard(m.text), a.count(m.to))
+		return tea.Batch(wake, a.copyText(m.text), a.count(m.to))
 	}
 	m.to.gift = &m.gift
 	return a.use(m.to)

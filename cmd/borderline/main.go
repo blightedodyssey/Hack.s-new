@@ -39,6 +39,13 @@ const usage = `%[3]s shows Claude Code, Codex and Antigravity side by side.
   %[1]s claude [folder]       open one agent; also codex, antigravity,
                                    opencode, pi, hermes. It works directly
                                    in the folder, without a copy
+  %[1]s orchestrator [agent] [folder]
+                                   open the window of an agent that leads,
+                                   Claude Code unless you name another. It
+                                   runs in the background, so closing it
+                                   stops nothing
+  %[1]s service status        say what runs in the background
+  %[1]s service stop          end it, and all its windows
   %[1]s resume [id [folder]]  open the last session of this folder, or a
                                    given one, with the folder if you moved the
                                    project
@@ -144,6 +151,8 @@ func run(args []string) error {
 	case "status":
 		status(os.Stdout)
 		return nil
+	case "service":
+		return serviceCommand(args[1:], os.Stdin, os.Stdout)
 	}
 	cfg, err := config.Load(config.Path(), agents.Rules())
 	if err != nil {
@@ -154,6 +163,8 @@ func run(args []string) error {
 		return sign(cfg, first, args[1:])
 	case "resume":
 		return resume(cfg, args[1:])
+	case "orchestrator":
+		return orchestrator(args[1:])
 	case "mcp":
 		return server(cfg, args[1:], os.Stdin, os.Stdout)
 	}
@@ -185,52 +196,13 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 	if !term.IsTerminal(os.Stdout.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
 		return errors.New("this needs a terminal")
 	}
-	asked := dir != ""
-	if dir == "" {
-		dir = "."
-	}
-	dir, err := filepath.Abs(dir)
+	dir, err := folderOf(dir)
 	if err != nil {
 		return err
 	}
-	if dir, err = filepath.EvalSymlinks(dir); err != nil {
-		return err
-	}
-	home, _ := os.UserHomeDir()
-	if real, err := filepath.EvalSymlinks(home); err == nil {
-		home = real
-	}
-	if !asked && (dir == home || dir == "/") {
-		dir = ""
-	}
-	if cfg, err = cfg.Chosen(); err != nil {
-		notices = append(notices, err.Error())
-	}
-	named := keys != nil && s == nil
-	if keys == nil {
-		keys = cfg.Tiles
-	}
-	o := ui.Options{Dir: dir, Config: cfg, Theme: theme.Warm(), Session: s, Held: held, Direct: named, Notices: notices}
-	o.Desktop, o.Themes = theme.Follow(theme.OmarchyPath(), time.Tick(time.Second))
-	if s != nil && procs.EndSession(s.ID) {
-		o.Notices = append(o.Notices, "Something that an agent had started was still running from the last time, so it was ended.")
-	}
-	var warn []string
-	others, agreed, err := skills.Changed()
+	o, err := options(cfg, dir, keys, s, held, notices)
 	if err != nil {
-		warn = append(warn, "It can't be told whether someone changed the shared skills. "+err.Error())
-	}
-	for _, e := range others {
-		warn = append(warn, changed(e))
-	}
-	o.Warning, o.Agreed = strings.Join(warn, "\n\n"), agreed
-	for _, k := range keys {
-		if ag, ok := agents.Find(k); ok {
-			o.Agents = append(o.Agents, ag)
-		}
-	}
-	if len(o.Agents) == 0 {
-		return errors.New("this session has no agents that are known here")
+		return err
 	}
 	app, err := ui.New(o)
 	if err != nil {
@@ -278,6 +250,65 @@ func open(cfg config.Config, dir string, keys []string, s *session.Session, held
 	return err
 }
 
+// folderOf is the folder that a window opens: dir, or the current one when dir
+// is empty. It is "" when the window has to ask which one.
+func folderOf(dir string) (string, error) {
+	asked := dir != ""
+	if dir == "" {
+		dir = "."
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		return "", err
+	}
+	home, _ := os.UserHomeDir()
+	if real, err := filepath.EvalSymlinks(home); err == nil {
+		home = real
+	}
+	if !asked && (dir == home || dir == "/") {
+		return "", nil
+	}
+	return dir, nil
+}
+
+// options are what a window of these agents opens with.
+func options(cfg config.Config, dir string, keys []string, s *session.Session, held *session.Held, notices []string) (ui.Options, error) {
+	cfg, err := cfg.Chosen()
+	if err != nil {
+		notices = append(notices, err.Error())
+	}
+	named := keys != nil && s == nil
+	if keys == nil {
+		keys = cfg.Tiles
+	}
+	o := ui.Options{Dir: dir, Config: cfg, Theme: theme.Warm(), Session: s, Held: held, Direct: named, Notices: notices}
+	o.Desktop, o.Themes = theme.Follow(theme.OmarchyPath(), time.Tick(time.Second))
+	if s != nil && procs.EndSession(s.ID) {
+		o.Notices = append(o.Notices, "Something that an agent had started was still running from the last time, so it was ended.")
+	}
+	var warn []string
+	others, agreed, err := skills.Changed()
+	if err != nil {
+		warn = append(warn, "It can't be told whether someone changed the shared skills. "+err.Error())
+	}
+	for _, e := range others {
+		warn = append(warn, changed(e))
+	}
+	o.Warning, o.Agreed = strings.Join(warn, "\n\n"), agreed
+	for _, k := range keys {
+		if ag, ok := agents.Find(k); ok {
+			o.Agents = append(o.Agents, ag)
+		}
+	}
+	if len(o.Agents) == 0 {
+		return o, errors.New("this session has no agents that are known here")
+	}
+	return o, nil
+}
+
 // resume opens a saved session: the last one of this folder, or one by its
 // id. A second folder says where the project is now, if it was moved.
 func resume(cfg config.Config, args []string) error {
@@ -305,8 +336,14 @@ func resume(cfg config.Config, args []string) error {
 			return fmt.Errorf("there is no saved session for this folder; %s sessions lists the others", brand.Name)
 		}
 	}
-	if _, err := session.Load(id); err != nil {
+	first, err := session.Load(id)
+	if err != nil {
 		return fmt.Errorf("the session %s can't be opened: %w", id, err)
+	}
+	// The window of an orchestrator's session may be running in the service,
+	// which then holds it. So there it is shown, not opened a second time.
+	if first.Lead != "" && len(args) < 2 && inService(id) {
+		return orchestrate(first.Lead, first.Dir, id)
 	}
 	held, err := session.Lock(id)
 	if errors.Is(err, session.ErrOpen) {
@@ -334,11 +371,19 @@ func resume(cfg config.Config, args []string) error {
 		held.Release()
 		return err
 	}
-	var keys []string
+	if s.Lead != "" {
+		held.Release()
+		return orchestrate(s.Lead, s.Dir, s.ID)
+	}
+	return open(cfg, s.Dir, providers(s), s, held, notices...)
+}
+
+// providers are the agents of a session's tiles.
+func providers(s *session.Session) (keys []string) {
 	for _, t := range s.Tiles {
 		keys = append(keys, t.Provider)
 	}
-	return open(cfg, s.Dir, keys, s, held, notices...)
+	return keys
 }
 
 func isDir(p string) bool {

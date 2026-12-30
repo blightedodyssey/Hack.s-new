@@ -21,7 +21,8 @@ The command is `borderline`.
 
 **A warning about Antigravity.** People have reported suspended accounts after driving it from other programs. Its built-in view does that, through the tool's own `agy acp`. It has only been tried with a stand-in. If you don't want the risk, set `view = "cli"` under `[tools.antigravity]`, and only you type to it.
 - It never reads, copies or stores a sign-in token. Signing in happens in each official tool.
-- It has no switch to approve everything, no account switching, no telemetry and no background service.
+- It has no switch to approve everything, no account switching and no telemetry.
+- Nothing runs in the background after you quit, unless you use the [orchestrator's window](orchestrator.md). That one goes on when you close its terminal, and says so.
 
 ## Needs
 
@@ -53,6 +54,8 @@ If something does not work, `borderline status` shows the same check, with what 
 |---|---|
 | `borderline` | Open the tiles in this folder. In a git project each agent gets its own copy |
 | `borderline claude` | Open one agent, or `codex`, `antigravity`, `opencode`, `pi` or `hermes`. It works **directly in the folder**, without a copy, except Antigravity in its built-in view, which always gets one. One that can change files without asking, such as Pi, needs your yes to that first |
+| `borderline orchestrator` | Open the [window of an agent that leads](orchestrator.md), Claude Code unless you name another. It runs in the background, so closing it stops nothing |
+| `borderline service status`, `service stop` | See what runs in the background, or end it |
 | `borderline resume` | Open the last session of this folder again, also with what you had written and not sent when you quit |
 | `borderline resume ID FOLDER` | The same after you moved the project or renamed your home folder. It asks again if you trust the folder, and MCP servers that were on there are off until you turn them on again |
 | `borderline sessions` | List saved sessions, and which are open |

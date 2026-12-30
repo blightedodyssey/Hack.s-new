@@ -11,6 +11,15 @@ borderline \- Claude Code, Codex and Antigravity side by side in one terminal wi
 .RI [ folder ]
 .YS
 .SY borderline
+.B orchestrator
+.RI [ agent ]
+.RI [ folder ]
+.YS
+.SY borderline
+.B service
+.RB { status \||\| stop }
+.YS
+.SY borderline
 .B resume
 .RI [ id \~[ folder ]]
 .YS
@@ -64,6 +73,18 @@ In your home folder it first asks for a project.
 .BR claude ", " codex ", " antigravity " [\fIfolder\fR]"
 Open one agent.
 It works directly in the folder, without a copy.
+.TP
+.BR orchestrator " [\fIagent\fR] [\fIfolder\fR]"
+Open the window of an agent that leads, Claude Code unless you name another.
+It runs in a service in the background, so closing the terminal stops nothing.
+Open it again the same way.
+.TP
+.BR "service status"
+List the windows that run in the background.
+.TP
+.BR "service stop"
+End them all.
+It asks first when an agent is at work.
 .TP
 .BR resume " [\fIid\fR [\fIfolder\fR]]"
 Open the last session of this folder again, or the one with this

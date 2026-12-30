@@ -1,0 +1,32 @@
+# The orchestrator's window
+
+> **Being built.** So far this page is about where the window runs. Handing out work to other agents comes next.
+
+`borderline orchestrator` opens a window with one agent in it, the one that is to lead: Claude Code unless you name another, as in `borderline orchestrator codex`. You can open any other agent in it by hand, with `Ctrl+]` `p`, as in every window. A folder has one such window. When it runs already, it is shown as it is, also if you name another agent.
+
+## It runs in the background
+
+The window itself runs in a service in the background. The terminal only shows it, and takes your keys, pastes and clicks to it. So:
+
+- **Closing the terminal stops no job.** Agents go on working. `borderline orchestrator` in the same folder shows the window again, as it is by then.
+- **A question waits.** Nothing is answered for you. When you are back, a yes counts only after you have had all of it on your screen again.
+- **`Ctrl+]` `q`** ends the window when nothing is running and nothing would be lost. Otherwise it asks: "Leave it running" closes only the terminal's view, "Stop and quit" ends the window.
+- **One terminal at a time.** Opening the window somewhere else takes it there.
+- **Notifications** still tell you when an agent is done or needs you, also while no terminal shows the window.
+
+The service starts by itself when you open the window, and ends when its last window has. Nothing is installed for it.
+
+| Command | What it does |
+|---|---|
+| `borderline service status` | Lists the windows that run, with how many agents work and how many wait for you |
+| `borderline service stop` | Ends them all. It asks first when something is at work |
+
+After a restart of the computer or of the service, `borderline orchestrator` opens the last session of the folder again, as `borderline resume` does. What was running then has stopped, and goes on only when you say so.
+
+## Good to know
+
+- The service has the environment of the terminal that started it, such as `PATH`. A terminal that opens the window later does not change that. `borderline service stop` and opening it again does.
+- After an update, a window of the older version keeps running. The new one says so, and you end the old one with `borderline service stop`.
+- It keeps running when you sign out of the desktop, if your system lets programs do that. `borderline service stop` ends it.
+- What goes wrong with the service itself is written to `~/.local/share/borderline/service.log`.
+- It needs the folder that `XDG_RUNTIME_DIR` names, which a desktop session has.

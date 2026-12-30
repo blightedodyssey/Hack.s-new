@@ -218,3 +218,7 @@ not a git repository (or any
 must be run in a work tree
 dubious ownership
 not now
+
+# Between the parts of the background service, never on a screen
+the service is running already
+the service is ending

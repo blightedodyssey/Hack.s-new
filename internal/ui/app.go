@@ -43,6 +43,8 @@ type Options struct {
 	Notices []string            // to show at the start
 	Warning string              // to agree to before any agent starts
 	Agreed  func() error        // called then
+	Lead    string              // in the orchestrator's window, the key of the agent that leads
+	Host    Host                // for a window in the background service, or nil
 }
 
 // App is the window.
@@ -116,6 +118,7 @@ type App struct {
 	chooser chooser
 	ending  sync.WaitGroup // tools that were told to end
 	bar     bar            // what the desktop's bar can read, see offer
+	viewer  int            // the program that shows a window in the service, see Watched
 }
 
 type (
@@ -278,6 +281,7 @@ func (a *App) begin() tea.Cmd {
 	copies := a.cfg.Worktrees && (len(a.panes) > 1 || !one.direct && !one.belongsHere())
 	if a.sess == nil {
 		a.sess = session.New(a.dir)
+		a.sess.Lead = a.opt.Lead
 		var err error
 		if a.held, err = session.Lock(a.sess.ID); err != nil {
 			a.opt.Notices = append(a.opt.Notices, "This window could not mark its session as open, so don't run "+brand.Name+" clean while it is. "+err.Error())
@@ -558,6 +562,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.onUsage(m)
 	case themeMsg:
 		return a.onTheme(m)
+	case watchedMsg:
+		a.watched(int(m))
 	case awayMsg:
 		a.setFocus(false, a.focus)
 	case restartMsg:

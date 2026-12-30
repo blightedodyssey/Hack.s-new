@@ -29,7 +29,7 @@ func (a *App) tell(p *pane, needs bool, what, why string) {
 		return
 	}
 	p.newsAsks = false
-	p.news = &omarchy.Notice{Title: p.Name + " " + what, Text: why + " · " + textsafe.Line(baseName(a.dir)), Window: a.ownTitle()}
+	p.news = &omarchy.Notice{Title: p.Name + " " + what, Text: why + " · " + textsafe.Line(baseName(a.dir)), Window: a.ownTitle(), Viewer: a.viewer}
 }
 
 // sendNews shows what there is to tell. It runs once for everything that came
@@ -63,7 +63,7 @@ func (a *App) onTold(m toldMsg) tea.Cmd {
 		p.told = m.id
 	}
 	if m.err != nil && !a.focused {
-		return tea.Raw("\a") // the bell is all there is
+		return a.ring() // the bell is all there is
 	}
 	return nil
 }

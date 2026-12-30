@@ -66,7 +66,7 @@ func (t Tile) Empty() bool {
 // again, and with a higher number it does not open the file. testdata has a
 // session of each version. Files without a number are from before there was
 // one, and read the same.
-const version = 3
+const version = 4
 
 // Session is one window of tiles in one folder.
 type Session struct {
@@ -78,6 +78,8 @@ type Session struct {
 	Title   string    `json:"title,omitempty"`
 	Draft   string    `json:"draft,omitempty"` // what was in the prompt and not sent
 	Tiles   []Tile    `json:"tiles"`
+	// Lead marks the orchestrator's window, and names the agent that leads it.
+	Lead string `json:"lead,omitempty"`
 	// Closed has the highest number of a tile that was closed for good, for each
 	// tool. A new one with that number would find the old conversation.
 	Closed map[string]int `json:"closed,omitempty"`
@@ -357,8 +359,32 @@ func Others(mine string) []*Session {
 // brought back. It reads no more than it has to, because there can be hundreds of
 // long files. Unsure means that a newer file does not even say its folder.
 func Latest(dir string) (id string, unsure bool) {
+	ids, updated, lost := ofFolder(dir)
+	for _, id := range ids {
+		// What is in a file that this Border-line can't read may be worth it.
+		if s, err := Load(id); err == nil && s.Worth() || err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return id, lost.After(updated[id])
+		}
+	}
+	return "", !lost.IsZero()
+}
+
+// LatestLead returns the newest session of an orchestrator's window in this
+// folder that there is something to come back to in, and the agent that led it.
+func LatestLead(dir string) (id, lead string) {
+	ids, _, _ := ofFolder(dir)
+	for _, id := range ids {
+		if s, err := Load(id); err == nil && s.Lead != "" && s.Worth() {
+			return id, s.Lead
+		}
+	}
+	return "", ""
+}
+
+// ofFolder returns the sessions of a folder, the last saved first, and when
+// each was. lost is the time of the newest file that does not say its folder.
+func ofFolder(dir string) (ids []string, updated map[string]time.Time, lost time.Time) {
 	at, _ := saved()
-	var lost time.Time // the last one of these files
 	for id, wrote := range at {
 		of, updated := top(id)
 		if of == "" || updated.IsZero() { // damaged, or in the words of another program
@@ -376,13 +402,7 @@ func Latest(dir string) (id string, unsure bool) {
 			at[id] = updated
 		}
 	}
-	for _, id := range slices.SortedFunc(maps.Keys(at), func(a, b string) int { return at[b].Compare(at[a]) }) {
-		// What is in a file that this Border-line can't read may be worth it.
-		if s, err := Load(id); err == nil && s.Worth() || err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return id, lost.After(at[id])
-		}
-	}
-	return "", !lost.IsZero()
+	return slices.SortedFunc(maps.Keys(at), func(a, b string) int { return at[b].Compare(at[a]) }), at, lost
 }
 
 // Tidy removes what is left of windows that were killed: files that were only

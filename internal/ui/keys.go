@@ -473,7 +473,7 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 	case "copy":
 		if s := p.lastReply(); s != "" && !p.cli {
 			a.flash("Copied " + p.Name + "'s last reply.")
-			return tea.SetClipboard(textsafe.Clean(s)) // as it is on the screen
+			return a.copyText(textsafe.Clean(s)) // as it is on the screen
 		}
 		a.flash("There is no reply to copy here. Drag over text to copy it.")
 	case "expand":

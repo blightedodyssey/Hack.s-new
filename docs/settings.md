@@ -244,6 +244,7 @@ With `XDG_CONFIG_HOME` or `XDG_DATA_HOME` set, Border-line's own files are there
 | `~/.local/share/borderline/sessions` | Saved sessions, readable only by you. They hold the last 400 entries of each tile. To forget one, run `borderline clean` for its copies, and then delete its file. `borderline sessions` shows its name. If Border-line can't read a file, `borderline clean` leaves its copies alone until you delete the file. The official tools keep their own records of the same conversations |
 | `~/.local/share/borderline/worktrees` | The agents' copies of your projects |
 | `~/.local/share/borderline/sessions/ID.lock` | How Border-line notices that a window has the session open. The file stays when the window closes, so finding it says nothing. Don't delete it while Border-line runs. `borderline sessions` shows what is open |
+| `~/.local/share/borderline/service.log` | What goes wrong with the background service of the orchestrator's window |
 | `~/.local/share/borderline/trusted.json` | Folders you said you trust, and which files that set up the tools you agreed to there |
 | Branches `borderline/…` in your repository | One for each copy. If you have a branch called `borderline`, they are `borderline-copy/…` |
 | `refs/borderline/base/…` in your repository | Protects the starting point of each copy, and your files as they were before each time you put changes into your folder. `borderline clean` removes it with the copy |

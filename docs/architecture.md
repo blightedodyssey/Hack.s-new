@@ -5,6 +5,7 @@ Border-line starts the official tools and draws them. It does no agent work itse
 ```
 cmd/borderline              commands, start and end of the window
 internal/ui                 the window: tiles, prompt, actions
+internal/service       keeps windows running in the background, and shows them in a terminal
 internal/crew          tasks, turns and messages between agents
 internal/agents             the list of agents: names, commands, rules, adapters
 internal/pick               suggests an available agent, model and effort from placeholder scores
@@ -230,6 +231,15 @@ copies and files. Crew only says what should happen next.
 - Save changes as part of the session. On reopen use `Load` with current
   limits. Return back mail to the person even on error. Ask them to
   `Decide` each Unclear message before sending it again.
+
+## The background service
+
+The orchestrator's window runs in a service, so that closing its terminal stops nothing. `internal/service` runs the window as it is, in Bubble Tea without a terminal. `borderline orchestrator` is the program in the terminal: it draws the pictures it gets, and sends keys, pastes, clicks and the size back. The service knows nothing of what a window does.
+
+- Nothing is drawn while nobody looks, so nothing counts as seen then. `ui` is told when somebody looks anew (`Watched`), and forgets what was read before. So a yes counts only for who has had all of it in front of them.
+- What needs a terminal of its own goes through `ui.Host`: the clipboard, the bell, a sign-in and leaving.
+- The socket is in `$XDG_RUNTIME_DIR/borderline`, one for each data folder, and only takes programs of the same person.
+- Only one program shows a window. Why it is built like this is in [adr/0001](adr/0001-the-orchestrator-runs-in-a-service.md).
 
 ## Tests
 

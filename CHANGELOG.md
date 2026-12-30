@@ -8,6 +8,10 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 
 ### Added
 
+**The orchestrator's window**
+
+- `borderline orchestrator` opens a window with the agent that is to lead. It runs in a service in the background, so closing the terminal stops no job, and questions wait for you. `borderline service status` and `stop` see to it. An older Border-line can't open sessions that this one has saved.
+
 **The window**
 
 - Claude Code, Codex and Antigravity in one terminal window: side by side, stacked, or one at a time, whatever fits.

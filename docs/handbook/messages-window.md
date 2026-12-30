@@ -124,6 +124,11 @@ These stay for a few seconds. Then the keys are shown again.
 - *Means:* Border-line shows the models that the tool names, and it has not named any yet. Mostly it is still starting.
 - *Do:* Wait for "ready" and try again.
 
+**`Press Ctrl+C again to close this window. All goes on.`**
+
+- *Means:* In the orchestrator's window something is at work. A second Ctrl+C within two seconds closes only what shows the window. All in it goes on.
+- *Do:* Press it again to leave, or nothing to stay.
+
 **`Press Ctrl+C again to quit.`**\
 **`What you kept stays in your folder, and Ctrl+] x can't take it back out after you quit.`**
 
@@ -317,6 +322,12 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 - *Means:* You are about to turn on auto. The company's own reviewer, or a sandbox, then takes the place of your questions.
 - *Do:* Keep asking if you are not sure. You can switch back at any time with `Ctrl+]` `o`.
+
+**`Leave it running`**\
+**`Closes this window. All goes on, and you can come back`**
+
+- *Means:* The extra choice of "Quit now?" in the orchestrator's window. The window runs on in the background, and `borderline orchestrator` shows it again.
+- *Do:* Choose it to go away and let the agents work.
 
 **`Quit now?`**\
 **`Stay`**\

@@ -31,6 +31,7 @@ Border-line's files are in `~/.config/borderline` and `~/.local/share/borderline
 |---|---|
 | `~/.local/share/borderline/sessions` | One file for each session: the project's folder, what you wrote, what the agents answered, the commands with their output, the edits, and what you had not sent yet. At most the last 400 entries of each tile. Of what is said in a tool's own CLI, Border-line saves none of the words |
 | `~/.local/share/borderline/worktrees` | The agents' copies of your projects, with your changes that were not committed. Files that git ignores are not put there |
+| `~/.local/share/borderline/service.log` | What goes wrong with the background service of the orchestrator's window. It is begun anew when it has grown past a megabyte |
 | `~/.local/share/borderline/trusted.json` | The folders you said you trust and when, and which of their files that make a tool run something you agreed to |
 | `~/.config/borderline/mcp.json` | The shared MCP servers, and the folders of the projects where each is on. A key that you share with `--pass` or `--bearer` is only named. Everything else is stored as you typed it. Border-line refuses what looks like a key there, but can't recognize every one |
 | `~/.config/borderline/config.toml` | Your settings, if you made the file, such as the folders with your projects |
@@ -48,6 +49,7 @@ Border-line's files are in `~/.config/borderline` and `~/.local/share/borderline
 - While it works, Border-line makes folders whose names begin with `borderline-` in the folder for temporary files, and deletes them again. They can hold files of your project. If Border-line is killed, one can stay behind.
 - When you copy something, Border-line writes it to the clipboard. It does the same with a message or handed-over work for a tool's own CLI. A program that remembers the clipboard keeps that too.
 - The official tools keep records of the same conversations, in places of their own.
+- The orchestrator's window and the terminal that shows it talk through a socket in `$XDG_RUNTIME_DIR/borderline`. Only programs that run as you can reach it. All that the window shows goes over it, and your keys. The service keeps the environment of the terminal that started it in memory, to start the tools with.
 - While a window is open, a panel in the desktop's bar can ask it what each tile does. The panel is not a part of Border-line. It asks through a file in `$XDG_RUNTIME_DIR/borderline`. Only programs that run as you can reach it. It gets the name of the project, the agent, its state and the reason, and nothing that an agent wrote.
 
 **What other users of the computer can see:** In the list of running programs, which folders the tiles work in and which shared servers they have, with their commands, addresses and `--env` values. Of a key that you share with `--pass` or `--bearer` they only see the name.
@@ -60,7 +62,7 @@ Border-line's files are in `~/.config/borderline` and `~/.local/share/borderline
 
 - It has no account of its own and no server.
 - It has no telemetry, and sends no reports when it crashes.
-- It has no background service. When you quit, Border-line has ended.
+- It has no background service of its own accord. When you quit, Border-line has ended. Only the [orchestrator's window](orchestrator.md), which you have to ask for, runs in one, and that ends with its last window.
 - It does not sign you in. That is a command of each official tool, which Border-line starts and hands your terminal to.
 
 ## Deleting it

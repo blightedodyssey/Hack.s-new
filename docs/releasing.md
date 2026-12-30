@@ -20,7 +20,7 @@ That follows [Semantic Versioning](https://semver.org), where everything may sti
 
 ## The format of saved sessions
 
-A session holds people's conversations, and says where their work is. So a new version must never lose one. The format has a number of its own, `version` in `internal/session/session.go`. It has nothing to do with the version of the program. Today it is 3.
+A session holds people's conversations, and says where their work is. So a new version must never lose one. The format has a number of its own, `version` in `internal/session/session.go`. It has nothing to do with the version of the program. Today it is 4.
 
 **The rule: whoever changes what is saved raises that number by one, in the same change.** That holds for every field of `Session`, `Tile`, `Entry` and `worktree.Tree`: a new one, one that goes, one with a new name, and one that means something else.
 
@@ -62,7 +62,7 @@ A new setting belongs into the changelog.
 
 - [ ] In `CHANGELOG.md`, "Unreleased" has become the new version with its date, and a new, empty "Unreleased" stands above it. It says first what people have to do when they update.
 - [ ] `SECURITY.md` and the changelog no longer say that there is no release, and `SECURITY.md` says which version gets corrections.
-- [ ] [privacy.md](privacy.md) is still true. As long as Border-line can't use the network itself, the first line prints nothing, and the second only `internal/feed/feed.go`, which is for the panel on the same computer:
+- [ ] [privacy.md](privacy.md) is still true. As long as Border-line can't use the network itself, the first line prints nothing, and the second only files in `internal/feed`, which is for the panel on the same computer, and in `internal/service`, which carries the orchestrator's window to its terminal on the same computer:
 
 ```
 go list -deps ./cmd/borderline | grep -x net/http
