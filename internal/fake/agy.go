@@ -125,7 +125,7 @@ func agyACP() int {
 				end("end_turn")
 			case "run":
 				command = rest
-				ask("run_command", "execute", rest, obj{"CommandLine": rest})
+				ask("run_command", "execute", rest, obj{"CommandLine": rest, "WaitMsBeforeAsync": 5000, "toolSummary": "Run what you asked for"})
 			case "tool":
 				command = "the tool"
 				ask("call_mcp_tool", "execute", "MCP Tool find", obj{"ServerName": "notes", "ToolName": "find", "Arguments": obj{"word": "hello"}})

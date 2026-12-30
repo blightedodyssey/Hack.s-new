@@ -64,6 +64,67 @@ func quoted(s string) string {
 	return string(b)
 }
 
+// The exact request that the live agy sent on the laptop. WaitMsBeforeAsync
+// is a field that agy 1.6.6 has for its commands, and toolSummary is its own
+// words, so both are taken and shown.
+func TestAntigravityLiveCommand(t *testing.T) {
+	dir := t.TempDir()
+	a, p := agyAsks(t, dir, "run_command", "execute", `{"CommandLine":"ls -la","WaitMsBeforeAsync":5000,"toolSummary":"List repository files"}`)
+	yes(t, a, p, "ls -la", "Antigravity's own words: List repository files", "5000 milliseconds")
+	if a.Subject != "ls -la" {
+		t.Errorf("the command is not shown by itself: %q", a.Subject)
+	}
+
+	// The rest of what agy 1.6.6 can send with a command.
+	a, p = agyAsks(t, dir, "run_command", "execute", `{"CommandLine":"npm start","Cwd":`+quoted(filepath.Join(dir, "web"))+`,"WaitMsBeforeAsync":500,"IsDaemon":true,"NotificationTimeoutSeconds":60,"toolAction":"Start the server","explanation":"For the preview","waitForPreviousTools":true}`)
+	yes(t, a, p, "npm start", "It runs in web", "keep running in the background", "Start the server", "For the preview")
+	a, p = agyAsks(t, dir, "run_command", "execute", `{"CommandLine":"pwd","Cwd":`+quoted(dir)+`}`)
+	yes(t, a, p, "pwd")
+}
+
+// When a question can only be refused, it says which field stopped it.
+func TestAntigravitySaysWhatStoppedIt(t *testing.T) {
+	dir := t.TempDir()
+	for _, c := range []struct{ name, kind, raw, want string }{
+		{"run_command", "execute", `{"CommandLine":"ls","RunPersistent":true}`, "the field RunPersistent is not one that agy 1.6.6 has for this tool"},
+		{"run_command", "execute", `{"CommandLine":"ls","RequestedTerminalID":"t1"}`, "RequestedTerminalID"},
+		{"run_command", "execute", `{"CommandLine":"ls","Cwd":"/elsewhere"}`, "the field Cwd names a folder outside this agent's copy: /elsewhere"},
+		{"run_command", "execute", `{"CommandLine":"ls","WaitMsBeforeAsync":"soon"}`, "the field WaitMsBeforeAsync is not a whole number"},
+		{"run_command", "execute", `{"toolSummary":"List"}`, "the field CommandLine is missing"},
+		{"run_command", "execute", `{"CommandLine":" "}`, "the field CommandLine is empty"},
+		{"run_command", "execute", `{"CommandLine":"ls","commandline":"rm"}`, "a field is in it twice"},
+		{"run_command", "edit", `{"CommandLine":"ls"}`, "as execute, not as edit"},
+		{"write_file", "edit", `{"Path":"/a","Content":"x","Mode":"0755"}`, "the field Mode is not one"},
+		{"write_file", "edit", `{"Path":"/a","Content":"x","Overwrite":true,"Append":true}`, "both to replace the file and to add to its end"},
+		{"edit_file", "edit", `{"Path":"/a","Edits":[{"Target":"a"}]}`, "Target or Replacement is missing"},
+		{"read_file", "read", `{"Path":"/a","toolSummary":7}`, "the field toolSummary is not text"},
+		{"browser_navigate", "other", `{"Url":"https://example.com"}`, "can't tell what the tool browser_navigate does"},
+	} {
+		a, p := agyAsks(t, dir, c.name, c.kind, c.raw)
+		onlyNo(t, a, p)
+		if !strings.Contains(a.Reason, c.want) {
+			t.Errorf("%s %s does not say what stopped it: %q", c.name, c.raw, a.Reason)
+		}
+	}
+}
+
+// Every tool takes the words that agy 1.6.6 can add to any of them.
+func TestAntigravityOwnWordsOnEveryTool(t *testing.T) {
+	dir := t.TempDir()
+	file := quoted(filepath.Join(dir, "a.txt"))
+	words := `"toolSummary":"Why","toolAction":"Doing it","explanation":"Because","waitForPreviousTools":false`
+	for name, c := range map[string]struct{ kind, raw string }{
+		"run_command":   {"execute", `{"CommandLine":"ls",` + words + `}`},
+		"write_file":    {"edit", `{"Path":` + file + `,"Content":"x",` + words + `}`},
+		"edit_file":     {"edit", `{"Path":` + file + `,"Target":"x","Replacement":"y",` + words + `}`},
+		"read_file":     {"read", `{"Path":` + file + `,` + words + `}`},
+		"call_mcp_tool": {"execute", `{"ServerName":"s","ToolName":"t","Arguments":{},` + words + `}`},
+	} {
+		a, p := agyAsks(t, dir, name, c.kind, c.raw)
+		yes(t, a, p, "Antigravity's own words: Why", "Doing it", "Because")
+	}
+}
+
 // The command that agy asks to run, as seen on toto. It showed what agy sent,
 // and could only be refused.
 func TestAntigravityCommand(t *testing.T) {
@@ -165,6 +226,10 @@ func TestAntigravityEditFile(t *testing.T) {
 
 	a, p = agyAsks(t, dir, "edit_file", "edit", `{"Path":`+path+`,"Edits":[{"Target":"a := 1","Replacement":"a := 0"},{"Target":"c := 1","Replacement":"c := 9","AllowMultiple":false}]}`)
 	yes(t, a, p, "in 2 places", "+a := 0", "+c := 9")
+
+	// Without AllowMultiple, text that is there twice may change in both places.
+	a, p = agyAsks(t, dir, "edit_file", "edit", `{"Path":`+path+`,"Target":":= 1","Replacement":":= 4"}`)
+	yes(t, a, p, "+a := 4", "+c := 4", "more than once")
 
 	// Text that is not in the file now is shown change by change.
 	a, p = agyAsks(t, dir, "edit_file", "edit", `{"Path":`+path+`,"Target":"zzz","Replacement":"yyy"}`)

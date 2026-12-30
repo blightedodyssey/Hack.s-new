@@ -17,8 +17,8 @@ import (
 // that differ only in capitals are a repeat.
 //
 // Each question says in plain words what would happen. Yes is offered only
-// when every field is known and has the right type; anything else is shown
-// as it is, and can only be refused.
+// when every field is known and has the right type. Anything else is shown
+// field by field, says which field stopped it, and can only be refused.
 type agyQuestion struct {
 	subject, question, reason, warning, diff string
 	yes                                      bool
@@ -30,39 +30,44 @@ type field struct {
 	value json.RawMessage
 }
 
+// fields is what one request holds: in order, and by its name in small letters.
+type fields struct {
+	list []field
+	by   map[string]json.RawMessage
+}
+
 // agyFields reads the fields of a request. It refuses a repeated key at any
 // depth, because which of the two agy uses is not for this side to guess.
-func agyFields(raw json.RawMessage) ([]field, map[string]json.RawMessage, bool) {
+func agyFields(raw json.RawMessage) (fields, string) {
 	if !noRepeats(raw) {
-		return nil, nil, false
+		return fields{}, "a field is in it twice"
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
-		return nil, nil, false
+		return fields{}, "it is not a list of fields"
 	}
-	var list []field
-	by := map[string]json.RawMessage{}
+	f := fields{by: map[string]json.RawMessage{}}
 	for d.More() {
 		tok, err := d.Token()
 		name, ok := tok.(string)
 		if err != nil || !ok {
-			return nil, nil, false
+			return fields{}, "it is not a list of fields"
 		}
 		var v json.RawMessage
 		if d.Decode(&v) != nil {
-			return nil, nil, false
+			return fields{}, "it is not a list of fields"
 		}
 		low := strings.ToLower(name)
-		if _, seen := by[low]; seen {
-			return nil, nil, false
+		if _, seen := f.by[low]; seen {
+			return fields{}, "a field is in it twice"
 		}
-		by[low] = v
-		list = append(list, field{name, v})
+		f.by[low] = v
+		f.list = append(f.list, field{name, v})
 	}
 	if tok, err := d.Token(); err != nil || tok != json.Delim('}') {
-		return nil, nil, false
+		return fields{}, "it is not a list of fields"
 	}
-	return list, by, true
+	return f, ""
 }
 
 // The types a field can have.
@@ -76,48 +81,81 @@ const (
 	isOptions = "options"
 )
 
-// known checks that every field is one of these, with its type.
-func known(by map[string]json.RawMessage, types map[string]string) bool {
-	for name, v := range by {
-		t, ok := types[name]
-		if !ok || !typed(v, t) {
-			return false
+// own are the fields agy 1.6.6 can add to any tool: words for the person, and
+// whether to wait for the tools before. None changes what the tool does.
+var own = map[string]string{"toolsummary": isText, "toolaction": isText, "explanation": isText, "waitforprevioustools": isFlag}
+
+// check says why the fields of a request can't be taken, or nothing if every
+// one is known, with its type.
+func (f fields) check(types map[string]string) string {
+	for _, x := range f.list {
+		low := strings.ToLower(x.name)
+		t, ok := types[low]
+		if !ok {
+			t, ok = own[low]
+		}
+		if !ok {
+			return "the field " + x.name + " is not one that agy 1.6.6 has for this tool"
+		}
+		if why := typed(x.value, t); why != "" {
+			return "the field " + x.name + " " + why
 		}
 	}
-	return true
+	return ""
 }
 
-func typed(v json.RawMessage, t string) bool {
+var typeNames = map[string]string{isText: "text", isFlag: "true or false", isCount: "a whole number", isObject: "a list of fields", isOptions: "a list of fields", isEdits: "a list of changes", isAbout: "a note with only a summary"}
+
+func typed(v json.RawMessage, t string) string {
+	wrong := "is not " + typeNames[t]
 	switch t {
 	case isText:
 		var s string
-		return json.Unmarshal(v, &s) == nil && !isNull(v)
+		if json.Unmarshal(v, &s) != nil || isNull(v) {
+			return wrong
+		}
 	case isFlag:
 		var b bool
-		return json.Unmarshal(v, &b) == nil && !isNull(v)
+		if json.Unmarshal(v, &b) != nil || isNull(v) {
+			return wrong
+		}
 	case isCount:
 		var n float64
-		return json.Unmarshal(v, &n) == nil && !isNull(v) && n >= 0 && n == math.Trunc(n) && n < 1<<31
+		if json.Unmarshal(v, &n) != nil || isNull(v) || n < 0 || n != math.Trunc(n) || n >= 1<<31 {
+			return wrong
+		}
 	case isObject, isOptions:
 		var m map[string]any
-		return json.Unmarshal(v, &m) == nil && m != nil
+		if json.Unmarshal(v, &m) != nil || m == nil {
+			return wrong
+		}
 	case isEdits:
 		var list []json.RawMessage
 		if json.Unmarshal(v, &list) != nil || len(list) == 0 {
-			return false
+			return wrong
 		}
 		for _, e := range list {
-			_, by, ok := agyFields(e)
-			if !ok || !known(by, map[string]string{"target": isText, "replacement": isText, "allowmultiple": isFlag}) || by["target"] == nil || by["replacement"] == nil {
-				return false
+			in, why := agyFields(e)
+			if why == "" {
+				why = in.check(map[string]string{"target": isText, "replacement": isText, "allowmultiple": isFlag})
+			}
+			if why == "" && (in.by["target"] == nil || in.by["replacement"] == nil) {
+				why = "Target or Replacement is missing"
+			}
+			if why != "" {
+				return "has a change that can't be read: " + why
 			}
 		}
-		return true
 	case isAbout:
-		_, by, ok := agyFields(v)
-		return ok && known(by, map[string]string{"summary": isText, "userfacing": isFlag, "requestfeedback": isFlag})
+		in, why := agyFields(v)
+		if why == "" {
+			why = in.check(map[string]string{"summary": isText, "userfacing": isFlag, "requestfeedback": isFlag})
+		}
+		if why != "" {
+			return wrong
+		}
 	}
-	return false
+	return ""
 }
 
 func isNull(v json.RawMessage) bool { return string(bytes.TrimSpace(v)) == "null" }
@@ -134,57 +172,112 @@ func flag(by map[string]json.RawMessage, name string) bool {
 	return b
 }
 
+// needs says which of these fields is missing or empty.
+func (f fields) needs(names ...string) string {
+	for _, n := range names {
+		v, ok := f.by[strings.ToLower(n)]
+		if !ok {
+			return "the field " + n + " is missing"
+		}
+		var s string
+		if json.Unmarshal(v, &s) == nil && strings.TrimSpace(s) == "" {
+			return "the field " + n + " is empty"
+		}
+	}
+	return ""
+}
+
+// has says whether a field is there at all.
+func (f fields) has(name string) string {
+	if _, ok := f.by[strings.ToLower(name)]; !ok {
+		return "the field " + name + " is missing"
+	}
+	return ""
+}
+
+// The kind that agy 1.6.6 gives each tool that can be allowed.
+var agyKinds = map[string]string{"run_command": "execute", "write_file": "edit", "edit_file": "edit", "read_file": "read", "call_mcp_tool": "execute"}
+
 // antigravity reads one question of Antigravity's.
 func antigravity(t tool, dir string) agyQuestion {
 	name := strings.TrimPrefix(t.Name, "default_api:")
-	list, by, ok := agyFields(t.RawInput)
+	f, why := agyFields(t.RawInput)
 	var q agyQuestion
-	if ok {
-		switch {
-		case name == "run_command" && t.Kind == "execute":
-			q, ok = agyCommand(by)
-		case name == "write_file" && t.Kind == "edit":
-			q, ok = agyWrite(by, dir)
-		case name == "edit_file" && t.Kind == "edit":
-			q, ok = agyEdit(by, dir)
-		case name == "read_file" && t.Kind == "read":
-			q, ok = agyRead(list, by, dir)
-		case name == "call_mcp_tool" && t.Kind == "execute":
-			q, ok = agyTool(by)
-		default:
-			ok = false
+	if why == "" {
+		switch kind, ok := agyKinds[name]; {
+		case !ok:
+			why = "Border-line can't tell what the tool " + name + " does"
+		case kind != t.Kind:
+			why = "agy 1.6.6 asks for " + name + " as " + kind + ", not as " + cmpKind(t.Kind)
+		case name == "run_command":
+			q, why = agyCommand(f, dir)
+		case name == "write_file":
+			q, why = agyWrite(f, dir)
+		case name == "edit_file":
+			q, why = agyEdit(f, dir)
+		case name == "read_file":
+			q, why = agyRead(f, dir)
+		case name == "call_mcp_tool":
+			q, why = agyTool(f)
 		}
 	}
-	if !ok {
-		return agyUnknown(t, name, list)
+	if why != "" {
+		return agyUnknown(t, name, f, why)
 	}
+	// What agy says itself is shown as its words, and decides nothing.
+	var said []string
+	for _, n := range []string{"toolsummary", "toolaction", "explanation"} {
+		if s := strings.TrimSpace(text(f.by, n)); s != "" && !strings.Contains(strings.Join(said, "\n"), s) {
+			said = append(said, "Antigravity's own words: "+s)
+		}
+	}
+	q.reason = strings.TrimSpace(strings.Join(said, "\n") + "\n" + q.reason)
 	q.question += "Allow this Antigravity action?"
 	q.yes = true
 	return q
 }
 
-func agyCommand(by map[string]json.RawMessage) (agyQuestion, bool) {
-	if !known(by, map[string]string{"commandline": isText, "toolsummary": isText, "notificationtimeoutseconds": isCount, "bypasssandbox": isFlag}) {
-		return agyQuestion{}, false
+func cmpKind(kind string) string {
+	if kind == "" {
+		return "no kind"
 	}
-	line := text(by, "commandline")
-	if strings.TrimSpace(line) == "" {
-		return agyQuestion{}, false
+	return kind
+}
+
+func agyCommand(f fields, dir string) (agyQuestion, string) {
+	why := f.check(map[string]string{"commandline": isText, "cwd": isText, "waitmsbeforeasync": isCount, "isdaemon": isFlag, "notificationtimeoutseconds": isCount, "bypasssandbox": isFlag})
+	if why == "" {
+		why = f.needs("CommandLine")
 	}
-	q := agyQuestion{subject: line, question: "Commands can change files outside this folder. "}
+	if why != "" {
+		return agyQuestion{}, why
+	}
+	q := agyQuestion{subject: text(f.by, "commandline"), question: "Commands can change files outside this folder. "}
 	var about []string
-	if s := strings.TrimSpace(text(by, "toolsummary")); s != "" {
-		about = append(about, "Antigravity says what it is for: "+s)
+	if _, ok := f.by["cwd"]; ok {
+		// Where it runs changes what it does, so only the copy is taken.
+		at := text(f.by, "cwd")
+		name, note, warning := provider.CheckPath(dir, at)
+		if note != "" || warning != "" || strings.TrimSpace(at) == "" {
+			return agyQuestion{}, "the field Cwd names a folder outside this agent's copy: " + at
+		}
+		about = append(about, "It runs in "+name+".")
 	}
-	if v, ok := by["notificationtimeoutseconds"]; ok {
-		about = append(about, "Antigravity's notification timeout for it: "+string(v)+" seconds.")
+	if v, ok := f.by["waitmsbeforeasync"]; ok {
+		about = append(about, "Antigravity waits "+string(v)+" milliseconds for it to finish, then lets it go on in the background.")
 	}
-	if flag(by, "bypasssandbox") {
+	if flag(f.by, "isdaemon") {
+		about = append(about, "It is meant to keep running in the background.")
+	}
+	if v, ok := f.by["notificationtimeoutseconds"]; ok {
+		about = append(about, "If it still runs "+string(v)+" seconds after that, Antigravity is told so.")
+	}
+	if flag(f.by, "bypasssandbox") {
 		q.warning = "Without Antigravity's own sandbox"
 		about = append(about, "It asks to run without Antigravity's own sandbox, as it does for the network, a sign-in or a port. Border-line's lock around Antigravity stays.")
 	}
 	q.reason = strings.Join(about, "\n")
-	return q, true
+	return q, ""
 }
 
 // fileName names a file as the question shows it, and says what is odd about
@@ -198,29 +291,42 @@ func fileName(q *agyQuestion, dir, file string) string {
 	return name
 }
 
-func agyWrite(by map[string]json.RawMessage, dir string) (agyQuestion, bool) {
-	if !known(by, map[string]string{"path": isText, "content": isText, "overwrite": isFlag, "append": isFlag, "artifactmetadata": isAbout}) || by["content"] == nil {
-		return agyQuestion{}, false
+// note is the summary agy keeps with a file that it writes for itself.
+func note(v json.RawMessage) string {
+	f, _ := agyFields(v)
+	return strings.TrimSpace(text(f.by, "summary"))
+}
+
+// There is a file, and what is in it can be shown.
+const replaced = "There is already a file with this name. It would be replaced."
+
+func agyWrite(f fields, dir string) (agyQuestion, string) {
+	why := f.check(map[string]string{"path": isText, "content": isText, "overwrite": isFlag, "append": isFlag, "artifactmetadata": isAbout})
+	if why == "" {
+		why = f.needs("Path")
 	}
-	file := text(by, "path")
-	if strings.TrimSpace(file) == "" {
-		return agyQuestion{}, false
+	if why == "" {
+		why = f.has("Content") // an empty file is a file
 	}
+	if why == "" && flag(f.by, "overwrite") && flag(f.by, "append") {
+		why = "it asks both to replace the file and to add to its end"
+	}
+	if why != "" {
+		return agyQuestion{}, why
+	}
+	file := text(f.by, "path")
 	var q agyQuestion
 	name := fileName(&q, dir, file)
-	content := text(by, "content")
+	content := text(f.by, "content")
 	old, remark := provider.Replaced(dir, file)
 	var about []string
-	switch {
-	case flag(by, "append"):
+	if flag(f.by, "append") {
 		q.subject = "Add to the end of the file " + name
-		if remark != "" {
-			remark = strings.Replace(remark, "It would be replaced.", "This is added at its end.", 1)
-		}
+		remark = strings.Replace(remark, "It would be replaced.", "This is added at its end.", 1)
 		q.diff = name + "\n" + provider.Diff(old, old+content)
-	default:
+	} else {
 		q.subject = "Write the file " + name
-		if _, said := by["overwrite"]; said && !flag(by, "overwrite") && remark != "" {
+		if _, said := f.by["overwrite"]; said && !flag(f.by, "overwrite") {
 			remark = strings.Replace(remark, "It would be replaced.", "Antigravity was told not to replace it, so the write should fail.", 1)
 		}
 		q.diff = name + "\n" + provider.Diff(old, content)
@@ -228,79 +334,71 @@ func agyWrite(by map[string]json.RawMessage, dir string) (agyQuestion, bool) {
 	if remark != "" {
 		about = append(about, remark)
 	}
-	if s := note(by["artifactmetadata"]); s != "" {
+	if s := note(f.by["artifactmetadata"]); s != "" {
 		about = append(about, "Antigravity keeps this file as its own note: "+s)
 	}
 	q.reason = strings.Join(about, "\n")
-	return q, true
+	return q, ""
 }
 
-// note is the summary agy keeps with a file that it writes for itself.
-func note(v json.RawMessage) string {
-	_, by, _ := agyFields(v)
-	return strings.TrimSpace(text(by, "summary"))
-}
-
-// There is a file, and what is in it can be shown.
-const replaced = "There is already a file with this name. It would be replaced."
-
-func agyEdit(by map[string]json.RawMessage, dir string) (agyQuestion, bool) {
-	if !known(by, map[string]string{"path": isText, "target": isText, "replacement": isText, "allowmultiple": isFlag, "edits": isEdits, "artifactmetadata": isAbout}) {
-		return agyQuestion{}, false
+func agyEdit(f fields, dir string) (agyQuestion, string) {
+	why := f.check(map[string]string{"path": isText, "target": isText, "replacement": isText, "allowmultiple": isFlag, "edits": isEdits, "artifactmetadata": isAbout})
+	if why == "" {
+		why = f.needs("Path")
 	}
-	file := text(by, "path")
-	if strings.TrimSpace(file) == "" {
-		return agyQuestion{}, false
+	_, target := f.by["target"]
+	_, replacement := f.by["replacement"]
+	switch {
+	case why != "":
+	case target != replacement:
+		why = "it has only half of a change, Target or Replacement"
+	case !target && f.by["allowmultiple"] != nil:
+		why = "it says AllowMultiple without a change"
+	case !target && f.by["edits"] == nil:
+		why = "it names no change"
+	}
+	if why != "" {
+		return agyQuestion{}, why
 	}
 	type change struct {
 		target, replacement string
 		every               bool
 	}
 	var changes []change
-	_, target := by["target"]
-	_, replacement := by["replacement"]
-	if target != replacement {
-		return agyQuestion{}, false // half a change
-	}
 	if target {
-		changes = append(changes, change{text(by, "target"), text(by, "replacement"), flag(by, "allowmultiple")})
-	} else if _, every := by["allowmultiple"]; every {
-		return agyQuestion{}, false // it would say nothing
+		changes = append(changes, change{text(f.by, "target"), text(f.by, "replacement"), flag(f.by, "allowmultiple")})
 	}
-	if v, ok := by["edits"]; ok {
+	if v, ok := f.by["edits"]; ok {
 		var list []json.RawMessage
 		json.Unmarshal(v, &list)
 		for _, e := range list {
-			_, in, _ := agyFields(e)
-			changes = append(changes, change{text(in, "target"), text(in, "replacement"), flag(in, "allowmultiple")})
+			in, _ := agyFields(e)
+			changes = append(changes, change{text(in.by, "target"), text(in.by, "replacement"), flag(in.by, "allowmultiple")})
 		}
 	}
-	if len(changes) == 0 {
-		return agyQuestion{}, false
-	}
 	var q agyQuestion
-	name := fileName(&q, dir, file)
+	name := fileName(&q, dir, text(f.by, "path"))
 	q.subject = "Change the file " + name
 	if len(changes) > 1 {
 		q.subject += fmt.Sprintf(", in %d places", len(changes))
 	}
-	old, remark := provider.Replaced(dir, file)
+	old, remark := provider.Replaced(dir, text(f.by, "path"))
 	shown := remark == replaced
-	after, found := old, shown
+	after, found, unsure := old, shown, false
 	for _, c := range changes {
-		n := 1
-		if c.every {
-			n = -1
-		}
-		if c.target == "" || !strings.Contains(after, c.target) {
+		n := strings.Count(after, c.target)
+		if c.target == "" || n == 0 {
 			found = false
 			break
 		}
-		after = strings.Replace(after, c.target, c.replacement, n)
+		// agy 1.6.6 has three versions of this tool. When the text is there more
+		// than once, one changes every place and the others refuse, unless
+		// AllowMultiple says every place. The question shows every place.
+		unsure = unsure || n > 1 && !c.every
+		after = strings.ReplaceAll(after, c.target, c.replacement)
 	}
 	var about []string
 	if found {
-		// The whole change as it would be in the file now.
 		q.diff = name + "\n" + provider.Diff(old, after)
 	} else {
 		var d strings.Builder
@@ -318,36 +416,39 @@ func agyEdit(by map[string]json.RawMessage, dir string) (agyQuestion, bool) {
 			about = append(about, "Not all of the text to change is in the file now, so each change is shown by itself.")
 		}
 	}
+	if unsure && found {
+		about = append(about, "Some text to change is in the file more than once. Depending on how agy reads it, every place changes, as shown, or the change fails.")
+	}
 	for _, c := range changes {
 		if c.every {
 			about = append(about, "Some changes are made everywhere the text is found.")
 			break
 		}
 	}
-	if s := note(by["artifactmetadata"]); s != "" {
+	if s := note(f.by["artifactmetadata"]); s != "" {
 		about = append(about, "Antigravity keeps this file as its own note: "+s)
 	}
 	q.reason = strings.Join(about, "\n")
-	return q, true
+	return q, ""
 }
 
-func agyRead(list []field, by map[string]json.RawMessage, dir string) (agyQuestion, bool) {
+func agyRead(f fields, dir string) (agyQuestion, string) {
 	types := map[string]string{"path": isText, "startline": isCount, "endline": isCount, "byteoffset": isCount}
 	for _, o := range []string{"documentoptions", "spreadsheetoptions", "videooptions", "audiooptions", "imageoptions"} {
 		types[o] = isOptions
 	}
-	if !known(by, types) {
-		return agyQuestion{}, false
+	why := f.check(types)
+	if why == "" {
+		why = f.needs("Path")
 	}
-	file := text(by, "path")
-	if strings.TrimSpace(file) == "" {
-		return agyQuestion{}, false
+	if why != "" {
+		return agyQuestion{}, why
 	}
 	var q agyQuestion
-	name := fileName(&q, dir, file)
+	name := fileName(&q, dir, text(f.by, "path"))
 	q.subject = "Read the file " + name
-	start, from := by["startline"]
-	end, to := by["endline"]
+	start, from := f.by["startline"]
+	end, to := f.by["endline"]
 	switch {
 	case from && to:
 		q.subject += ", lines " + string(start) + " to " + string(end)
@@ -356,32 +457,32 @@ func agyRead(list []field, by map[string]json.RawMessage, dir string) (agyQuesti
 	case to:
 		q.subject += ", up to line " + string(end)
 	}
-	if v, ok := by["byteoffset"]; ok {
+	if v, ok := f.by["byteoffset"]; ok {
 		q.subject += ", from byte " + string(v)
 	}
 	// How a document, picture or recording is read changes nothing in it, but
 	// it is shown all the same.
 	var about []string
-	for _, f := range list {
-		if types[strings.ToLower(f.name)] == isOptions {
-			about = append(about, f.name+": "+compact(f.value))
+	for _, x := range f.list {
+		if types[strings.ToLower(x.name)] == isOptions {
+			about = append(about, x.name+": "+compact(x.value))
 		}
 	}
 	q.reason = strings.Join(about, "\n")
-	return q, true
+	return q, ""
 }
 
-func agyTool(by map[string]json.RawMessage) (agyQuestion, bool) {
-	if !known(by, map[string]string{"servername": isText, "toolname": isText, "arguments": isObject}) || by["arguments"] == nil {
-		return agyQuestion{}, false
+func agyTool(f fields) (agyQuestion, string) {
+	why := f.check(map[string]string{"servername": isText, "toolname": isText, "arguments": isObject})
+	if why == "" {
+		why = f.needs("ServerName", "ToolName", "Arguments")
 	}
-	server, name := text(by, "servername"), text(by, "toolname")
-	if strings.TrimSpace(server) == "" || strings.TrimSpace(name) == "" {
-		return agyQuestion{}, false
+	if why != "" {
+		return agyQuestion{}, why
 	}
-	q := agyQuestion{subject: "Use the tool " + name + " of the MCP server " + server}
+	q := agyQuestion{subject: "Use the tool " + text(f.by, "toolname") + " of the MCP server " + text(f.by, "servername")}
 	var args map[string]json.RawMessage
-	json.Unmarshal(by["arguments"], &args)
+	json.Unmarshal(f.by["arguments"], &args)
 	if len(args) == 0 {
 		q.subject += ", with nothing to go on"
 	} else {
@@ -395,12 +496,12 @@ func agyTool(by map[string]json.RawMessage) (agyQuestion, bool) {
 			q.subject += "\n" + k + ": " + plainly(args[k])
 		}
 	}
-	return q, true
+	return q, ""
 }
 
-// agyUnknown shows a question that can't be read as one of the above, field by
-// field, in the order agy sent them. It can only be refused.
-func agyUnknown(t tool, name string, list []field) agyQuestion {
+// agyUnknown shows a question that can't be taken, field by field, in the
+// order agy sent them, and says why. It can only be refused.
+func agyUnknown(t tool, name string, f fields, why string) agyQuestion {
 	var lines []string
 	if t.Title != "" {
 		lines = append(lines, t.Title)
@@ -411,11 +512,11 @@ func agyUnknown(t tool, name string, list []field) agyQuestion {
 	if t.Kind != "" {
 		lines = append(lines, "Kind: "+t.Kind)
 	}
-	if list == nil && len(bytes.TrimSpace(t.RawInput)) > 0 && !isNull(t.RawInput) {
+	if f.list == nil && len(bytes.TrimSpace(t.RawInput)) > 0 && !isNull(t.RawInput) {
 		lines = append(lines, "What it sent: "+compact(t.RawInput))
 	}
-	for _, f := range list {
-		lines = append(lines, f.name+": "+plainly(f.value))
+	for _, x := range f.list {
+		lines = append(lines, x.name+": "+plainly(x.value))
 	}
 	var diff strings.Builder
 	for _, c := range t.Content {
@@ -423,7 +524,12 @@ func agyUnknown(t tool, name string, list []field) agyQuestion {
 			diff.WriteString(c.Path + "\n" + provider.Diff(c.OldText, c.NewText))
 		}
 	}
-	return agyQuestion{subject: strings.Join(lines, "\n"), question: "Allow this Antigravity action?", diff: diff.String()}
+	return agyQuestion{
+		subject:  strings.Join(lines, "\n"),
+		question: "Allow this Antigravity action?",
+		reason:   "Only no, because " + why + ".",
+		diff:     diff.String(),
+	}
 }
 
 // plainly is a value as a person reads it: text as it is, anything else short.

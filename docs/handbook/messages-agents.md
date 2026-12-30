@@ -859,18 +859,52 @@ one request. Deny it if the details are incomplete.
 - *Means:* More about a file that Antigravity asks to write or change. When the text it wants to change is not in the file, each change is shown alone, and the file may not end up as you expect.
 - *Do:* Look at the file itself if the lines alone don't say enough.
 
-**`Antigravity says what it is for: …`**\
-**`Antigravity's notification timeout for it: … seconds.`**\
+**`Antigravity's own words: …`**
+
+- *Means:* What Antigravity says the action is for. Border-line shows it as Antigravity wrote it and goes by the action itself, not by these words.
+- *Do:* Check that the words fit the action above them.
+
+**`It runs in …`**\
+**`Antigravity waits … milliseconds for it to finish, then lets it go on in the background.`**\
+**`It is meant to keep running in the background.`**\
+**`If it still runs … seconds after that, Antigravity is told so.`**\
 **`Without Antigravity's own sandbox`**\
 **`It asks to run without Antigravity's own sandbox, as it does for the network, a sign-in or a port. Border-line's lock around Antigravity stays.`**
 
-- *Means:* More about a command that Antigravity asks to run. The first is Antigravity's own words. Without its own sandbox, the command can reach more, but still only what Border-line's lock lets Antigravity reach.
-- *Do:* Say no if you don't know why the command needs that.
+- *Means:* More about a command that Antigravity asks to run: the folder in the copy where it runs, how long Antigravity waits for it, and whether it keeps running. Without its own sandbox, the command can reach more, but still only what Border-line's lock lets Antigravity reach.
+- *Do:* Say no if you don't know why the command needs that, or if it should not keep running.
 
-**`What it sent: …`**
+**`Some text to change is in the file more than once. Depending on how agy reads it, every place changes, as shown, or the change fails.`**
 
-- *Means:* Antigravity asked something that Border-line can't read as one of the actions above, so each field is shown as it came. It can only be refused.
-- *Do:* Say no. If Antigravity needs it, tell it in a message to do it another way, or do it yourself.
+- *Means:* agy 1.6.6 has more than one version of its tool to change a file. The box shows the change in every place, which is the most it can do.
+- *Do:* Look at each red and green line.
+
+**`What it sent: …`**\
+**`Only no, because …`**\
+**`the field … is not one that agy 1.6.6 has for this tool`**\
+**`the field … is not text`**\
+**`… true or false`**\
+**`… a whole number`**\
+**`… a list of fields`**\
+**`… a list of changes`**\
+**`… a note with only a summary`**\
+**`the field … is missing`**\
+**`the field … is empty`**\
+**`the field Cwd names a folder outside this agent's copy: …`**\
+**`has a change that can't be read: …`**\
+**`Target or Replacement is missing`**\
+**`a field is in it twice`**\
+**`it is not a list of fields`**\
+**`it asks both to replace the file and to add to its end`**\
+**`it has only half of a change, Target or Replacement`**\
+**`it says AllowMultiple without a change`**\
+**`it names no change`**\
+**`Border-line can't tell what the tool … does`**\
+**`agy 1.6.6 asks for … as …, not as …`**\
+**`no kind`**
+
+- *Means:* Antigravity asked something that Border-line can't take as one of the actions above, so each field is shown as it came, and the last line says which field or part stopped it. It can only be refused. A field that agy 1.6.6 does not have, or one that would change where a command runs, is never guessed at.
+- *Do:* Say no. If Antigravity needs it, tell it in a message to do it another way, or do it yourself. If the real agy sent it, the field named is what Border-line has to learn: report it.
 
 **`Antigravity is not started, because it can't be locked into its copy: …`**\
 **`this needs Linux 6.12 or newer with Landlock`**\
