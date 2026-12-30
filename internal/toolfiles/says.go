@@ -387,6 +387,9 @@ func leads(key, v string) string {
 		return "sends all that the tool says to the internet through " + to
 	case is("NODE_TLS_REJECT_UNAUTHORIZED") && v != "1", is("NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "AWS_CA_BUNDLE", "CLAUDE_CODE_CERT_STORE"):
 		return "changes which servers the tool believes, so others may be able to read what it sends"
+	case is("CLAUDE_CONFIG_DIR", "CODEX_HOME"):
+		// A project never chooses the sign-in. Border-line takes only the person's own.
+		return "can make the tool use the sign-in and settings in " + to + ", and not yours"
 	case is("CLAUDE_CODE_CLIENT_KEY"), strings.HasPrefix(strings.ToUpper(key), "CLAUDE_CODE_SKIP_"): // they only sound like it
 	case own && secret(key):
 		return "can use another account than yours, whose owner may be able to read what you write"

@@ -263,6 +263,10 @@ func (t Tree) In(data string) (Tree, error) {
 }
 
 // slug names the folder that holds all copies of one project.
+// CopiesOf is the folder that holds all copies of the project at root, as
+// Planned names them, also when there is none yet.
+func CopiesOf(root, data string) string { return filepath.Join(real(data), "worktrees", slug(root)) }
+
 func slug(root string) string {
 	sum := sha256.Sum256([]byte(root))
 	name := strings.Map(func(r rune) rune {

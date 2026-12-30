@@ -132,7 +132,8 @@ These lines stand below the name of a file. Those that say where a tool sends wh
 - *Do:* Say yes only if you know the address or the server.
 
 **`can use another account than yours, whose owner may be able to read what you write (…)`**\
-**`adds to all that you send, and can put another account in the place of yours: … (…)`**
+**`adds to all that you send, and can put another account in the place of yours: … (…)`**\
+**`can make the tool use the sign-in and settings in …, and not yours (…)`**
 
 - *Means:* The project brings a key or a sign-in of its own, and Claude Code takes that one instead of yours.
 - *Do:* Say yes only if you know whose account it is.

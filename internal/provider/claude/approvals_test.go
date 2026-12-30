@@ -263,8 +263,10 @@ func TestApprovalShowsEverything(t *testing.T) {
 			want: provider.Approval{Question: "Write this file?", Subject: "b\ncontent: \"\""}},
 		{name: "a file in the place of an old one", tool: "Write", input: `{"file_path":"` + dir + `/old.txt","content":"new\nstays\n"}`,
 			want: provider.Approval{Question: "Write this file?", Subject: "old.txt", Diff: "-was here\n+new\n stays", Reason: old}},
+		// What is in a file elsewhere is never shown: it can be a sign-in.
 		{name: "emptying an old file elsewhere", tool: "Write", input: `{"file_path":"` + out + `/old.txt","content":""}`,
-			want: provider.Approval{Warning: "Outside this agent's folder", Question: "Write this file?", Subject: out + "/old.txt", Diff: "-was here\n-stays", Reason: elsewhere + "\n" + old}},
+			want: provider.Approval{Warning: "Outside this agent's folder", Question: "Write this file?", Subject: out + "/old.txt\ncontent: \"\"",
+				Reason: elsewhere + "\n" + old + " It is outside this agent's folder, so what is in it is not shown."}},
 
 		{name: "a cell", tool: "NotebookEdit", input: `{"notebook_path":"` + dir + `/x.ipynb","cell_id":"c7","cell_type":"code","edit_mode":"insert","new_source":"a = 1"}`,
 			want: provider.Approval{Question: "Change this notebook?", Subject: "x.ipynb\ncell_id: c7\ncell_type: code\nedit_mode: insert", Diff: "+a = 1"}},

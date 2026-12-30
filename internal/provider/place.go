@@ -3,8 +3,14 @@ package provider
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
+
+// signInName is how files are called that hold a sign-in or a key. Rule 2 says
+// that nothing opens them, so a question never shows what is in one, also
+// inside the agent's folder: the question is on screen before anybody said yes.
+var signInName = regexp.MustCompile(`(?i)(^|/)(\.env[^/]*|\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.pgpass|\.?credentials[^/]*|auth\.json|hosts\.yml|id_(rsa|ecdsa|ed25519|dsa)[^/]*|[^/]*oauth[^/]*token[^/]*)$|\.(pem|key|p12|pfx)$|(^|/)\.(ssh|aws|gnupg|password-store|gemini|kube|docker)/`)
 
 // Place writes a file's name the way a person can judge it in an approval:
 // short when the file is inside the agent's own folder, and in full, with a
@@ -79,7 +85,21 @@ func Replaced(dir, file string) (old, remark string) {
 	}
 	remark = "There is already a file with this name. It would be replaced."
 	two := err == nil && errToo == nil && !os.SameFile(fi, clean)
-	if !two && fi.Mode().IsRegular() && fi.Size() < 1<<20 {
+	if two {
+		return "", remark + " What is in it now can't be shown."
+	}
+	// What lies outside the agent's folder is the person's, such as the sign-ins
+	// of the tools, and an agent can ask to write anywhere. So it is never read.
+	root, _ := follow(dir)
+	if real, ok := follow(file); !ok {
+		return "", remark + " What is in it now can't be shown."
+	} else if _, outside := seen(root, file, real); outside != "" {
+		return "", remark + " It is outside this agent's folder, so what is in it is not shown."
+	}
+	if signInName.MatchString(filepath.ToSlash(file)) {
+		return "", remark + " It can hold a sign-in or a key, so what is in it is not shown."
+	}
+	if fi.Mode().IsRegular() && fi.Size() < 1<<20 {
 		if b, err := os.ReadFile(file); err == nil {
 			return string(b), remark
 		}

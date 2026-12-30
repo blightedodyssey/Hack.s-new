@@ -442,7 +442,8 @@ func command(cfg config.Config, ag agents.Agent, args []string) *exec.Cmd {
 	}
 	cmd := exec.Command(name, args...)
 	cmd.Env, _ = agents.Env(cfg.UseAPIKeys)
-	cmd.Dir, _ = os.UserHomeDir() // the settings of a project here have no say in it
+	cmd.Env, _ = agents.Folders(cmd.Env, "") // what the person set, as in a window
+	cmd.Dir, _ = os.UserHomeDir()            // the settings of a project here have no say in it
 	return cmd
 }
 
