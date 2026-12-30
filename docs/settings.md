@@ -15,7 +15,7 @@ use_api_keys = false    # true: tools see API keys such as ANTHROPIC_API_KEY, an
 projects = ["~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"]
 
 [tools.claude]
-command = "claude"      # a name or a path
+command = "claude"      # a name, or a full path
 view = "built-in"       # or "cli"
 model = ""              # empty: the tool's own default
 mode = "ask"            # or "auto"
