@@ -869,10 +869,10 @@ func TestSwitchView(t *testing.T) {
 	if a := w.sent("codex.args"); !strings.Contains(a, ` -c default_permissions="borderline-ask-`) || strings.Contains(a, "--sandbox") {
 		t.Errorf("it isn't told what it may do: %s", a)
 	}
-	// In the built-in view and in its own.
+	// In the built-in view and in its own, it reads only this project by itself.
 	for _, l := range strings.Split(strings.TrimSpace(w.sent("codex.args")), "\n") {
-		if strings.Contains(l, "permissions=") && !strings.Contains(l, `"`+filepath.Join(w.home, "more")+`"="read"`) {
-			t.Errorf("it isn't told that it may read the other projects: %s", l)
+		if strings.Contains(l, "permissions=") && strings.Contains(l, `"`+filepath.Join(w.home, "more")+`"="read"`) {
+			t.Errorf("it is told that it may read the other projects: %s", l)
 		}
 	}
 	s.leader("v")
