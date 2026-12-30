@@ -7,6 +7,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
@@ -187,6 +188,29 @@ func (f fields) needs(names ...string) string {
 	return ""
 }
 
+// oneLine says which of these fields of text has more than one line. A name
+// of a file or a folder that runs over lines can look like more than one name,
+// or like a line of the diff below it.
+func (f fields) oneLine(names ...string) string {
+	for _, n := range names {
+		if strings.Contains(text(f.by, strings.ToLower(n)), "\n") {
+			return "the field " + n + " has a line break in it"
+		}
+	}
+	return ""
+}
+
+// aName says whether a text is one name: no spaces, line breaks or characters
+// that can't be seen, so that it can't read as more words of the question.
+func aName(s string) bool {
+	for _, r := range s {
+		if unicode.IsSpace(r) || !unicode.IsGraphic(r) {
+			return false
+		}
+	}
+	return s != ""
+}
+
 // has says whether a field is there at all.
 func (f fields) has(name string) string {
 	if _, ok := f.by[strings.ToLower(name)]; !ok {
@@ -227,7 +251,8 @@ func antigravity(t tool, dir string) agyQuestion {
 	// What agy says itself is shown as its words, and decides nothing.
 	var said []string
 	for _, n := range []string{"toolsummary", "toolaction", "explanation"} {
-		if s := strings.TrimSpace(text(f.by, n)); s != "" && !strings.Contains(strings.Join(said, "\n"), s) {
+		// On one line, so that no line of them reads as Border-line's.
+		if s := strings.Join(strings.Fields(text(f.by, n)), " "); s != "" && !strings.Contains(strings.Join(said, "\n"), s) {
 			said = append(said, "Antigravity's own words: "+s)
 		}
 	}
@@ -248,6 +273,13 @@ func agyCommand(f fields, dir string) (agyQuestion, string) {
 	why := f.check(map[string]string{"commandline": isText, "cwd": isText, "waitmsbeforeasync": isCount, "isdaemon": isFlag, "notificationtimeoutseconds": isCount, "bypasssandbox": isFlag})
 	if why == "" {
 		why = f.needs("CommandLine")
+	}
+	if why == "" {
+		why = f.oneLine("Cwd")
+	}
+	if why == "" && flag(f.by, "bypasssandbox") {
+		// You chose that a command never runs without agy's own sandbox.
+		why = "the field BypassSandbox asks to run it without Antigravity's own sandbox"
 	}
 	if why != "" {
 		return agyQuestion{}, why
@@ -272,15 +304,6 @@ func agyCommand(f fields, dir string) (agyQuestion, string) {
 	}
 	if v, ok := f.by["notificationtimeoutseconds"]; ok {
 		about = append(about, "If it still runs "+string(v)+" seconds after that, Antigravity is told so.")
-	}
-	// Antigravity runs inside Border-line's lock, and so does all it starts:
-	// the kernel keeps the lock on every process below it, and the lock ends
-	// them with Antigravity. Skipping agy's own sandbox inside it can't lift
-	// that, but it can reach what that sandbox keeps from it, such as the
-	// network, so the question says so plainly.
-	if flag(f.by, "bypasssandbox") {
-		q.warning = "Without Antigravity's own sandbox"
-		about = append(about, "It asks to run without Antigravity's own sandbox, so it can reach what that sandbox keeps from it, such as the network, a sign-in or a port. Border-line's lock still holds: it reaches only the files that Antigravity can reach, and ends with Antigravity.")
 	}
 	q.reason = strings.Join(about, "\n")
 	return q, ""
@@ -310,6 +333,9 @@ func agyWrite(f fields, dir string) (agyQuestion, string) {
 	why := f.check(map[string]string{"path": isText, "content": isText, "overwrite": isFlag, "append": isFlag, "artifactmetadata": isAbout})
 	if why == "" {
 		why = f.needs("Path")
+	}
+	if why == "" {
+		why = f.oneLine("Path")
 	}
 	if why == "" {
 		why = f.has("Content") // an empty file is a file
@@ -352,6 +378,9 @@ func agyEdit(f fields, dir string) (agyQuestion, string) {
 	if why == "" {
 		why = f.needs("Path")
 	}
+	if why == "" {
+		why = f.oneLine("Path")
+	}
 	_, target := f.by["target"]
 	_, replacement := f.by["replacement"]
 	switch {
@@ -362,6 +391,9 @@ func agyEdit(f fields, dir string) (agyQuestion, string) {
 		why = "it says AllowMultiple without a change"
 	case !target && f.by["edits"] == nil:
 		why = "it names no change"
+	case target && f.by["edits"] != nil:
+		// Which of the two agy makes first is not for this side to guess.
+		why = "it has a change in Target and more in Edits"
 	}
 	if why != "" {
 		return agyQuestion{}, why
@@ -391,6 +423,17 @@ func agyEdit(f fields, dir string) (agyQuestion, string) {
 	old, remark := provider.Replaced(dir, text(f.by, "path"))
 	shown := remark == replaced
 	after, found, unsure := old, shown, false
+	// When changes meet, what the file becomes depends on the order in which
+	// agy makes them, and on whether each looks at the file as it was. Then no
+	// one diff of the whole file can be shown.
+	meet := false
+	for i, c := range changes {
+		for j, d := range changes {
+			if i != j && c.target != "" && (strings.Contains(d.replacement, c.target) || strings.Contains(d.target, c.target)) {
+				meet = true
+			}
+		}
+	}
 	for _, c := range changes {
 		n := strings.Count(after, c.target)
 		if c.target == "" || n == 0 {
@@ -403,6 +446,18 @@ func agyEdit(f fields, dir string) (agyQuestion, string) {
 		unsure = unsure || n > 1 && !c.every
 		after = strings.ReplaceAll(after, c.target, c.replacement)
 	}
+	if found && !meet && len(changes) > 1 {
+		back := old
+		for i := len(changes) - 1; i >= 0; i-- {
+			if !strings.Contains(back, changes[i].target) {
+				meet = true
+				break
+			}
+			back = strings.ReplaceAll(back, changes[i].target, changes[i].replacement)
+		}
+		meet = meet || back != after
+	}
+	found = found && !meet
 	var about []string
 	if found {
 		q.diff = name + "\n" + provider.Diff(old, after)
@@ -414,6 +469,8 @@ func agyEdit(f fields, dir string) (agyQuestion, string) {
 		}
 		q.diff = d.String()
 		switch {
+		case meet:
+			about = append(about, "Some changes meet, so what the file becomes depends on the order in which Antigravity makes them. So each change is shown by itself.")
 		case remark == "":
 			about = append(about, "There is no file with this name yet.")
 		case !shown:
@@ -446,6 +503,9 @@ func agyRead(f fields, dir string) (agyQuestion, string) {
 	why := f.check(types)
 	if why == "" {
 		why = f.needs("Path")
+	}
+	if why == "" {
+		why = f.oneLine("Path")
 	}
 	if why != "" {
 		return agyQuestion{}, why
@@ -483,12 +543,24 @@ func agyTool(f fields) (agyQuestion, string) {
 	if why == "" {
 		why = f.needs("ServerName", "ToolName", "Arguments")
 	}
+	switch {
+	case why != "":
+	case !aName(text(f.by, "servername")):
+		why = "the field ServerName is not a single name"
+	case !aName(text(f.by, "toolname")):
+		why = "the field ToolName is not a single name"
+	}
 	if why != "" {
 		return agyQuestion{}, why
 	}
 	q := agyQuestion{subject: "Use the tool " + text(f.by, "toolname") + " of the MCP server " + text(f.by, "servername")}
 	var args map[string]json.RawMessage
 	json.Unmarshal(f.by["arguments"], &args)
+	for k := range args {
+		if strings.Contains(k, "\n") {
+			return agyQuestion{}, "a name in the field Arguments has a line break in it"
+		}
+	}
 	if len(args) == 0 {
 		q.subject += ", with nothing to go on"
 	} else {

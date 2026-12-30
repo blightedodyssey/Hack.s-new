@@ -68,6 +68,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 - Codex reads by itself only the open project and its copies. It asks before it reads your other projects, or the settings of a programming tool that hold a key.
 - `CLAUDE_CONFIG_DIR` and `CODEX_HOME` from your shell are used, and the window names the folder at every start. A project never sets them.
 - Without Omarchy, `status`, `setup`, `login` and the tiles name each tool's own install page. `borderline login antigravity` says how to sign in.
+- A key is on the screen sooner while an agent writes: half of them within 3 to 6 ms instead of 5 to 14 ms, and 95 of 100 within 13 ms instead of 22, measured with stand-ins. The window may draw 120 times a second instead of 60, and draws again only the rows that changed. While nothing changes, it draws nothing, as before.
 - A tool's `command` in the settings is a name to look up in `PATH` or a full path, also one that begins with `~/`. Any other path is refused with a message.
 
 ### Fixed
@@ -82,6 +83,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 - A shared skill whose arguments would choose a file to read or a command to run is refused. A project's Codex settings that change how a shared server asks are named in the trust question, and a yes to Codex's extra access says that it lasts for the turn.
 - A file that Antigravity asks to write can be allowed, and the question shows what it replaces.
 - Every question of agy 1.6.6 is read by the name of its tool: a command, writing, adding to or changing a file, reading a file outside the copy, and a tool of an MCP server can be allowed, and each is shown in plain words with what would change. The fields that agy adds to any tool, such as its own summary, are taken and shown as its words. What can't be read is still shown field by field, says which field stopped it, and can only be refused.
+- Antigravity's questions read more plainly: its own words stay on one line, a file, folder, server or tool is named on one line, and when changes to a file build on each other, each is shown by itself. A command that would run without Antigravity's own sandbox, or a change that is given in both ways at once, can only be refused.
 - A link in your project that leads into it by a full path now leads into the copy there, in copies made from now on.
 - Around links, the box before a keep now names every file that goes away, and a link that would lead back to itself is not put into your folder.
 - The box before a keep or an undo says when your own edit goes into a renamed file.

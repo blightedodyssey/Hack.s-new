@@ -338,15 +338,24 @@ func (b *bench) picture(what string) {
 	n := b.profiles
 	b.say("profile %d: %s", n, what)
 	_ = b.cmd.Process.Signal(syscall.SIGUSR1)
-	b.photos.Go(func() {
-		done := filepath.Join(b.out, fmt.Sprintf("%s-%d.done", b.name, n))
-		for end := time.Now().Add(2 * time.Minute); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
-			if os.Remove(done) == nil {
-				return
-			}
+	names := []string{b.name}
+	for _, p := range marked(b.meter.mark) {
+		if p.name == "borderline" && strings.HasSuffix(p.line, " service") {
+			_ = syscall.Kill(p.pid, syscall.SIGUSR1)
+			names = append(names, b.name+"-service")
 		}
-		b.say("profile %d did not come", n)
-	})
+	}
+	for _, name := range names {
+		b.photos.Go(func() {
+			done := filepath.Join(b.out, fmt.Sprintf("%s-%d.done", name, n))
+			for end := time.Now().Add(2 * time.Minute); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+				if os.Remove(done) == nil {
+					return
+				}
+			}
+			b.say("profile %d of %s did not come", n, name)
+		})
+	}
 }
 
 func took(from time.Time) time.Duration { return time.Since(from).Round(time.Millisecond) }
