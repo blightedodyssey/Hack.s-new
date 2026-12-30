@@ -1,6 +1,6 @@
 # Making a release
 
-For whoever publishes a version of Border-line. There has been none so far.
+For whoever publishes a version of Border-line. The first is `v0.1.0-alpha.1`.
 
 ## Version numbers
 
@@ -61,7 +61,7 @@ A new setting belongs into the changelog.
 **Is it written down?**
 
 - [ ] In `CHANGELOG.md`, "Unreleased" has become the new version with its date, and a new, empty "Unreleased" stands above it. It says first what people have to do when they update.
-- [ ] `SECURITY.md` and the changelog no longer say that there is no release, and `SECURITY.md` says which version gets corrections.
+- [ ] `SECURITY.md` still says rightly which version gets corrections.
 - [ ] [privacy.md](privacy.md) is still true. As long as Border-line can't use the network itself, the first line prints nothing, and the second only files in `internal/feed`, which is for the panel on the same computer, and in `internal/service`, which carries the orchestrator's window to its terminal on the same computer:
 
 ```
@@ -100,11 +100,12 @@ sha256sum borderline.tar.gz > borderline.sha256
 **Afterwards**
 
 - [ ] Download it from GitHub, check the checksum and start it.
+- [ ] Put the version and the checksum of GitHub's archive into `packaging/arch/borderline/PKGBUILD` on `main`. That checksum is only there once the tag is, so the file inside a release never has its own.
 - [ ] If the release corrects a fault that was reported in private, publish the report on GitHub now.
 
 ## For people who make packages
 
-- `packaging/arch` has what Arch needs: a package of the newest state, and one of a release, whose version and checksum are still examples.
+- `packaging/arch` has what Arch needs: a package of the newest state, and one of a release. The checksum in that one is made of zeros until the first release is out.
 - GitHub's own archive of the source has no git data, so Go can't know the version, and `borderline version` says `dev`. Give it by hand:
 
 ```

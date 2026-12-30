@@ -72,7 +72,7 @@ You need it for things that the built-in view does not have, such as the tool's 
 - Back in the built-in view, the agent remembers what was said there, but the tile does not show it.
 - Antigravity's built-in view can't see what was said in its own CLI, and the other way round.
 
-The switch was tried with the stand-ins, not with real accounts.
+Opening Claude Code's own CLI was tried with a real account. The way back, and the other tools, were only tried with the stand-ins.
 
 ## Another tool in a tile
 

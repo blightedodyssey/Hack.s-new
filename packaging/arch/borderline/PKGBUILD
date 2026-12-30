@@ -1,9 +1,9 @@
 # Maintainer: <whoever uploads this puts a name here>
 #
-# A release of Border-line. There is none yet, so version and checksum are
-# examples: set _tag to the tag without its v, pkgrel to 1, and replace the
-# checksum with what "makepkg -g" prints. With this one the build stops, as it
-# should.
+# A release of Border-line. For a new one, set _tag to the tag without its v,
+# pkgrel to 1, and replace the checksum with what "makepkg -g" prints. GitHub
+# only has the archive once the tag is there, so the checksum comes after it.
+# Zeros mean that it is still missing. The build stops then, as it should.
 
 pkgname=borderline
 _repo=Hack.s-new

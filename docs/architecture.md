@@ -87,7 +87,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 
 ## Antigravity as a helper
 
-This is Antigravity's built-in view, the default for it. Antigravity can write before asking, so it only starts in its own Border-line copy and inside a lock: `/usr/bin/bwrap` with Landlock and a system call filter, on Linux 6.12 or newer. If any part of the lock can't be made, Antigravity does not start, and the tile says why. It has only been tried with a stand-in, never with the real `agy`.
+This is Antigravity's built-in view, the default for it. Antigravity can write before asking, so it only starts in its own Border-line copy and inside a lock: `/usr/bin/bwrap` with Landlock and a system call filter, on Linux 6.12 or newer. If any part of the lock can't be made, Antigravity does not start, and the tile says why. With the real `agy`, only a helper that ran a command after a yes has been tried so far. The rest has only been tried with a stand-in.
 
 The window treats it as an agent that is `Locked`. Its tile gets a copy even with copies switched off, and starts at the top of that copy. It has no auto mode, and Border-line opens no sign-in for it. Before a start, the project's `.agents/mcp_config.json` goes to the adapter only as far as you have said yes to it. A change to the file during a session is asked about before your next message, but the running program may have seen it already. On a resume it sends all old messages again and forgets the model: the adapter shows none of them and sets the model once more.
 

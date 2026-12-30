@@ -19,11 +19,11 @@ The command is `borderline`.
 ## What it never does
 
 - It never types into a tool's own CLI. Only your keys, your pastes and your mouse get there.
-
-**A warning about Antigravity.** People have reported suspended accounts after driving it from other programs. Its built-in view does that, through the tool's own `agy acp`. It has only been tried with a stand-in. If you don't want the risk, set `view = "cli"` under `[tools.antigravity]`, and only you type to it.
 - It never reads, copies or stores a sign-in token. Signing in happens in each official tool.
 - It has no switch to approve everything, no account switching and no telemetry.
 - Nothing runs in the background after you quit, unless you use the [orchestrator's window](orchestrator.md). That one goes on when you close its terminal, and says so.
+
+**A warning about Antigravity.** People have reported suspended accounts after driving it from other programs. Its built-in view does that, through the tool's own `agy acp`. With the real one, only a helper that ran a command has been tried so far. If you don't want the risk, set `view = "cli"` under `[tools.antigravity]`, and only you type to it.
 
 ## Needs
 

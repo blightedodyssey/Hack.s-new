@@ -6,12 +6,20 @@ It starts with what is known to be missing or weak. Then come installing, a test
 
 ## Known problems
 
+**Tried with real accounts so far**
+
+This was done by hand, on one laptop with Omarchy. The tests that run by themselves use stand-ins, or the real Claude Code and Codex with a small model inside the test.
+
+- Claude Code in a tile: writing, stopping, approving a command, auto, sending to all, handing over, keep, undo, opening its own CLI, and quitting.
+- The orchestrator's window: Claude Code as the one that leads, with one and with two helpers from Claude Code, until their work was in the folder. Also stopping a helper, and quitting in the middle and going on later.
+- Antigravity as a helper: it asked for a command, and ran it after a yes.
+
 **Never tried so far**
 
-- Any real account. Every test uses stand-ins, or the real Claude Code and Codex with a small model inside the test.
-- The real Antigravity CLI. Its built-in view and its own CLI have only been tried with stand-ins and with other programs that fill the screen.
-- Your laptop, Omarchy and Alacritty: the size of the text, the menu entry, the shortcut and the drag to copy.
-- Codex's own CLI with a conversation from the built-in view. It needs a signed-in account.
+- Codex with a signed-in account: in a tile, in its own CLI, as the one that leads, or as a helper.
+- The real Antigravity in any other way: writing a file, a tile that you write to yourself, and its own CLI.
+- Coming back from Claude Code's own CLI to the built-in view, with a signed-in account.
+- The menu entry and the shortcut in Omarchy, and the drag to copy.
 - A power cut while Border-line writes. A program that is killed at that moment was tried.
 
 **Work that can get lost or stay behind**
@@ -29,7 +37,6 @@ It starts with what is known to be missing or weak. Then come installing, a test
 - Another Claude Code session on your computer can write to the one in a tile, and so begin a turn there. That is a feature of Claude Code, and Border-line leaves it on.
 - When you paste another agent's work into Claude Code's own CLI, it takes a name after an `@` in that text as a file to read. Codex's own CLI takes a name after a `$` as a skill to load. The built-in views do neither.
 - Codex can't end a command that it left running. To end one, Border-line starts Codex again with the same conversation.
-- There is one tile for each agent. Two Claude Code tiles in one window are not possible.
 - Border-line depends on the way the official tools talk to it. An update of one of them can break its tile. `BORDERLINE_REAL_TOOLS`, below, shows that without an account.
 
 ## Install
@@ -96,7 +103,7 @@ Use a small project you could lose, with git and something not committed in it. 
 | `borderline mcp add` with a server you know, then ask Claude Code and Codex to use it | Both ask before each use. In another project the server is off |
 | `borderline mcp on NAME --everywhere` | It shows the change to Antigravity's settings and asks. Afterwards Antigravity has the server. This was never tried with the real tool |
 | Go to another window while an agent works | A notification says that it is done, needs you or has stopped. A click on it goes back to Border-line |
-| Give Antigravity some work in its tile | It answers bit by bit. It asks before a command and writes files without asking, only in its copy. `Esc` stops it, `Ctrl+]` `m` lists its models, and the bottom of the tile says how full the context is. This has never been tried with the real Antigravity |
+| Give Antigravity some work in its tile | It answers bit by bit. It asks before a command and writes files without asking, only in its copy. `Esc` stops it, `Ctrl+]` `m` lists its models, and the bottom of the tile says how full the context is. With the real Antigravity, only a command has been tried, as a helper |
 | Quit, `borderline resume`, and send another message to Antigravity | No old answer is there twice, it remembers what was said, and the model is the one you chose |
 | Limits at the bottom of each tile | How much of your plan you have used, the same numbers as in Omarchy's panel |
 | `context` at the bottom of a tile after an answer, then `Ctrl+]` `v`, one more answer, and `/context` for Claude Code or `/status` for Codex | About the same number in its own CLI. Codex says how much is left instead |
