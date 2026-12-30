@@ -34,6 +34,9 @@ type world struct {
 	mailed   map[string]int             // how often a message of an agent reached a conversation
 	killed   bool                       // or a tool ended in the middle, so that things can come twice
 	may      map[Who]bool               // the person let it work in this window
+	cutShort map[Who]bool               // it was at work when the last window closed
+	asked    map[Who]bool               // the person was asked about it when this window opened
+	unheard  bool                       // reports may rest here, for a reason that no question tells
 	freely   map[string]bool            // conversations that may give out tasks without a question
 	stopped  map[Who]bool
 	quiet    bool         // the person has stopped all
@@ -61,6 +64,7 @@ func newWorld(t *testing.T, seed uint64) *world {
 func (w *world) opens() {
 	w.runs, w.took, w.halt = map[Who]int{}, map[int]bool{}, map[int]bool{}
 	w.may, w.freely, w.quiet, w.anew = map[Who]bool{}, map[string]bool{}, false, map[Who]bool{}
+	w.cutShort, w.asked, w.unheard = map[Who]bool{}, map[Who]bool{}, false
 }
 
 func (w *world) fail(format string, v ...any) {
@@ -220,7 +224,7 @@ func (w *world) personActs() {
 		}
 		w.stops(Lead, false, true)
 		w.back(w.StopAll())
-		w.freely, w.quiet, w.anew = map[string]bool{}, true, map[Who]bool{}
+		w.freely, w.quiet, w.anew, w.unheard = map[string]bool{}, true, map[Who]bool{}, true
 		if len(w.asks) > 0 {
 			w.fail("a question is left")
 		}
@@ -236,6 +240,7 @@ func (w *world) personActs() {
 		w.did("person swaps %s", who)
 		w.anew[who] = w.anew[who] || w.begun(who)
 		w.Swap(who)
+		delete(w.cutShort, who)
 		delete(w.freely, w.talk(who))
 	case n < 87:
 		if who := pick(r, []Who{Lead, "tile"}); w.party(who).Turn == 0 {
@@ -246,6 +251,7 @@ func (w *world) personActs() {
 				}
 			}
 			w.Fresh(who)
+			delete(w.cutShort, who)
 			for _, m := range w.mail {
 				if m.To == who && m.Way == Unclear {
 					delete(w.settled, m.Text) // the person still decides about it
@@ -398,6 +404,7 @@ func (w *world) ends(who Who, turn int, how How) {
 	w.did("turn %d of %s ends: %s, counting %v", turn, who, how, count)
 	delete(w.runs, who)
 	if how == Done {
+		delete(w.cutShort, who)
 		for text, in := range w.heardOf {
 			if in[w.talk(who)] && w.settled[text] == "" {
 				w.settled[text] = "it is done"
@@ -430,7 +437,7 @@ func (w *world) window(sure bool) {
 			w.did("person says %v to more messages", yes)
 			w.person()
 			if w.Calm(yes); !yes {
-				w.quiet, w.anew = true, map[Who]bool{}
+				w.quiet, w.anew, w.unheard = true, map[Who]bool{}, true
 			}
 		}
 	case a.Halt:
@@ -460,7 +467,16 @@ func (w *world) gives(a Act, sure bool) {
 		w.fail("%s is at work already", a.To)
 	}
 	if !w.may[a.To] {
-		w.fail("the person did not let %s work", a.To)
+		// A yes to a task is also one for its report, and for nothing else.
+		for _, m := range append(slices.Clone(a.With), a.Mail) {
+			if m.Kind != Note && (m.Kind != Report || !w.may[m.From]) {
+				w.fail("the person did not let %s work", a.To)
+			}
+		}
+		if w.cutShort[a.To] {
+			w.fail("%s was cut off, and nobody was asked if it goes on", a.To)
+		}
+		w.may[a.To] = true
 	}
 	if w.stopped[a.To] {
 		w.fail("the person has stopped %s", a.To)
@@ -573,6 +589,15 @@ func (w *world) kill() {
 	w.back(back)
 	w.opens()
 	w.did("the window opens again")
+	for _, p := range w.disk.Seats {
+		w.cutShort[p.Who] = p.Turn != 0
+	}
+	for _, t := range w.disk.Tasks {
+		w.cutShort[t.Who] = t.Turn != 0
+	}
+	for _, who := range w.Open() {
+		w.asked[who] = true
+	}
 	for _, t := range w.tasks {
 		was, is := before[t.N], w.State(t.N)
 		switch was {
@@ -605,6 +630,16 @@ func (w *world) check() {
 		s := w.State(t.N)
 		if (s == CutOff || s == Paused) != slices.Contains(open, t.Who) {
 			w.fail("t%d is %s, and open are %v", t.N, s, open)
+		}
+	}
+	// The person is asked about those who were open when the window opened. Later, the
+	// report of a task that they let work must not wait for a yes that nobody asks for.
+	for _, who := range open {
+		if w.unheard || w.asked[who] || w.may[who] {
+			continue
+		}
+		if w.Rests(who) && w.has(who, func(m *Mail) bool { return m.Kind == Report && m.Way == Waiting && w.may[m.From] }) {
+			w.fail("%s does not get a report, and nobody is asked about it", who)
 		}
 	}
 	before := fmt.Sprintf("%+v", w.Save())
@@ -676,6 +711,7 @@ func (w *world) step() {
 		who := pick(r, w.all())
 		if turn := w.Woke(who); turn != 0 {
 			w.did("the tool of %s begins turn %d by itself", who, turn)
+			w.unheard = w.unheard || !w.may[who]
 			w.runs[who] = turn
 		}
 	case n < 94: // what an old turn says counts for nothing

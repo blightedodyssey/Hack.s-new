@@ -784,10 +784,21 @@ func (c *Crew) report(t *Task) {
 		return
 	}
 	for _, w := range t.Waits {
+		c.listen(w, t)
 		c.post(Mail{From: t.Who, To: w, Kind: Report, How: t.Last.How, Text: t.Last.Text})
 	}
 	if len(t.Waits) > 0 {
 		t.Waits, t.Later = nil, t.Waits
+	}
+}
+
+// listen lets one hear of a task that the person let go on after the window was
+// opened again. Their yes to the task is also one for its report. Whoever was cut off
+// or has something else that waits goes on only with a yes of its own.
+func (c *Crew) listen(who Who, t *Task) {
+	p := c.party(who)
+	if t.awake && !p.agreed && p.Stopped == "" && !c.cut(p) && c.next(who) == nil {
+		c.wake(who)
 	}
 }
 

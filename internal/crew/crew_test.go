@@ -1827,3 +1827,145 @@ func TestRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// After closing, the yes to a task is also one for its report. Whoever waits for it
+// gets that, and nothing else that was cut off goes on because of it.
+func TestAYesToATaskIsAlsoForItsReport(t *testing.T) {
+	// closed has two tasks at work and a lead that is through, when the window closes.
+	closed := func() *bench {
+		b := start(t, usual)
+		b.hands(Lead, "a", "b")
+		b.give("t1", "a")
+		b.give("t2", "b")
+		b.ends(Lead, Done, "handed out")
+		return b
+	}
+	goesOn := func(b *bench, who Who) {
+		t.Helper()
+		b.GoOn(who)
+		b.give(who, "Go on where you were stopped.")
+	}
+
+	b := closed()
+	b.again()
+	goesOn(b, "t1")
+	b.is()
+	b.ends("t1", Done, "a is done")
+	b.states(Finished, CutOff)
+	b.is("give lead report: a is done") // and t2 still waits for its own yes
+	b.give(Lead, "a is done")
+	if asked, _ := b.Tell(b.turn(Lead), "t2", "go"); !asked {
+		t.Error("the lead lets t2 go on without the person")
+	}
+	if _, asked, _ := b.Propose(b.turn(Lead), wishes("c"), false); !asked {
+		t.Error("the lead gives out work without the person")
+	}
+
+	// So is what the person writes to the task instead.
+	b = closed()
+	b.again()
+	b.Write("t1", "go on")
+	b.give("t1", "go on")
+	b.ends("t1", Failed, "no more tokens")
+	b.is("give lead report: no more tokens")
+
+	// A no to one keeps nobody else from hearing.
+	b = closed()
+	b.again()
+	b.Stop("t2", false)
+	goesOn(b, "t1")
+	b.ends("t1", Done, "a is done")
+	b.is("give lead report: a is done + note: The person stopped t2. Ask them before you go on with that.")
+
+	// A lead with something of its own to go on with has a yes of its own: when a report
+	// from before did not reach it, when its turn was cut off, or when that failed.
+	for name, leaves := range map[string]func(b *bench){
+		"a report": func(b *bench) { b.ends("t2", Done, "b is done") },
+		"a turn": func(b *bench) {
+			b.Write(Lead, "and?")
+			b.give(Lead, "and?")
+		},
+		"a failure": func(b *bench) {
+			b.Write(Lead, "and?")
+			b.give(Lead, "and?")
+			b.ends(Lead, Failed, "no more tokens")
+		},
+	} {
+		b := closed()
+		leaves(b)
+		b.again()
+		if !slices.Contains(b.Open(), Lead) {
+			t.Fatalf("%s: the person is not asked about the lead", name)
+		}
+		goesOn(b, "t1")
+		b.ends("t1", Done, "a is done")
+		if got := b.due(); got != "" {
+			t.Errorf("%s: without a yes to the lead, due is\n%s", name, got)
+		}
+		b.GoOn(Lead)
+		if got := b.due(); !strings.HasPrefix(got, "give lead ") || !strings.Contains(got, "report: a is done") {
+			t.Errorf("%s: after the yes, due is\n%s", name, got)
+		}
+	}
+
+	// One that the person had stopped waits for their word.
+	b = closed()
+	b.Stop(Lead, false)
+	b.again()
+	goesOn(b, "t1")
+	b.ends("t1", Done, "a is done")
+	b.is()
+	if !b.Rests(Lead) {
+		t.Error("the lead may go on, although the person stopped it")
+	}
+	b.Write(Lead, "and?")
+	b.is("give lead message: and? + report: a is done")
+}
+
+// The same for one that a task gave out. Each on the way up has a yes of its own,
+// because each was in the middle of its work.
+func TestAYesToATaskOfATask(t *testing.T) {
+	b := start(t, usual)
+	b.hands(Lead, "a")
+	b.give("t1", "a")
+	b.hands("t1", "a1")
+	b.ends("t1", Done, "wait for a1")
+	b.give("t2", "a1")
+	b.ends(Lead, Done, "")
+	b.again()
+	b.GoOn("t2")
+	b.give("t2", "Go on where you were stopped.")
+	b.ends("t2", Done, "a1 is done")
+	b.states(CutOff, Finished)
+	b.is()
+	b.GoOn("t1")
+	b.give("t1", "a1 is done")
+	b.ends("t1", Done, "a is done")
+	b.is("give lead report: a is done")
+}
+
+// After a no to more messages, a report wakes nobody. That is so in a window that was
+// opened again, and also when the person writes to the task and not to who waits for it.
+func TestAReportAfterANoToMoreMessages(t *testing.T) {
+	for _, again := range []bool{false, true} {
+		b := start(t, usual)
+		b.hands(Lead, "a")
+		b.give("t1", "a")
+		b.ends(Lead, Done, "")
+		if again {
+			b.again()
+			b.GoOn("t1")
+			b.give("t1", "Go on where you were stopped.")
+		}
+		b.Calm(false)
+		if !again {
+			b.Write("t1", "faster")
+			b.ends("t1", Done, "")
+			b.give("t1", "faster")
+		}
+		b.ends("t1", Done, "a is done")
+		b.is()
+		b.Write(Lead, "and?")
+		b.is("give lead message: and? + report: a is done")
+	}
+}
