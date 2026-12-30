@@ -1958,11 +1958,9 @@ func TestAReportAfterANoToMoreMessages(t *testing.T) {
 			b.give("t1", "Go on where you were stopped.")
 		}
 		b.Calm(false)
-		if !again {
-			b.Write("t1", "faster")
-			b.ends("t1", Done, "")
-			b.give("t1", "faster")
-		}
+		b.Write("t1", "faster")
+		b.ends("t1", Done, "")
+		b.give("t1", "faster")
 		b.ends("t1", Done, "a is done")
 		b.is()
 		b.Write(Lead, "and?")
