@@ -2,6 +2,8 @@
 
 > **Being built.** An agent that leads can give out work, one helper at a time. `borderline orchestrator` opens a window with one agent in it, the one that is to lead: Claude Code, or Codex with `borderline orchestrator codex`. You can open any other agent in it by hand, with `Ctrl+]` `p`, as in every window. A folder has one such window. When it runs already, it is shown as it is, also if you name another agent.
 
+[Chapter 9 of the handbook](handbook/9-giving-out-work.md) goes through it step by step, with pictures.
+
 ## Giving out work
 
 1. You tell the agent that leads what you want.

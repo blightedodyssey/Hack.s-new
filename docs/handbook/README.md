@@ -14,6 +14,7 @@ For people who want to use Border-line. You don't need to know how it is built.
 6. [Skills and MCP servers](6-skills-and-mcp-servers.md): share them between the agents
 7. [Limits and costs](7-limits-and-costs.md): what the numbers in a tile mean
 8. [When something goes wrong](8-when-something-goes-wrong.md)
+9. [Giving out work](9-giving-out-work.md): the orchestrator's window, where one agent leads and others help
 
 All settings and all keys are in [settings and keys](../settings.md).
 
@@ -31,6 +32,7 @@ The errors, warnings and notes that Border-line writes are explained in two line
 | In a box about the files that set up the tools, such as `.claude/settings.json` | [What a project's own settings do](messages-project-settings.md) |
 | After a command such as `borderline status`, or because of the settings file | [The commands and the settings](messages-commands.md) |
 | After `borderline skills` or `borderline mcp` | [Skills and MCP servers](messages-sharing.md) |
+| In the orchestrator's window, about threads and helpers | [The window](messages-window.md#in-the-window-of-an-agent-that-leads) |
 
 To find one, search these pages for a few words from the middle of the message. Names, numbers and reasons that change are written as `…`.
 
@@ -38,4 +40,4 @@ A tool can also send an error of its own. Border-line passes on its words, and o
 
 ## How this was tried
 
-The steps were tried with stand-ins: small programs that behave like the three tools, but answer with fixed sentences. The pictures were made that way too. Real agents answer in their own words, and their questions can look a little different. Where something was never tried with the real tool, the handbook says so.
+The steps were tried with stand-ins: small programs that behave like the three tools, but answer with fixed sentences. The pictures were made that way too, with `tools/shot/handbook.sh`. In the orchestrator's window, the stand-in for the agent that leads is told which threads to give out. Real agents answer in their own words, and their questions can look a little different. Where something was never tried with the real tool, the handbook says so.

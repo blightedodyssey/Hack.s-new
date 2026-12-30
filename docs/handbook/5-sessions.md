@@ -84,7 +84,7 @@ OpenCode, Pi and Hermes run in their own CLI. **Pi never asks before it changes 
 
 ## Choose a model
 
-`Ctrl+]` `m` lists the models that your account offers for this agent. Choose with a number and Enter. The top of the tile then names it.
+`Ctrl+]` `m` lists the models that your account offers for this agent. Choose with a number and Enter. The top of the tile then names it. New windows start that tool with the model you chose, also when its own settings name another one. A model that the agent that leads picks for a helper ([chapter 9](9-giving-out-work.md)) is not kept.
 
 ## Notifications
 

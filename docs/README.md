@@ -11,6 +11,7 @@ The command is `borderline`.
 - **Any of your tools in any tile.** `Ctrl+]` `p` also opens OpenCode, Pi or Hermes in its own CLI, or a second tile with the same tool. A tile can be put aside and brought back.
 - **A copy of the project for each agent** (a git worktree), so they can't overwrite each other. You choose what goes into your folder.
 - **Send one message to all, hand work over, resume later.**
+- **Or one agent leads.** In the [orchestrator's window](orchestrator.md) it splits your work into threads for the others, after your yes, and you look at all of it once before it goes into your folder. It is being built.
 - **One set of skills for all three, and one list of MCP servers**, each on only in the projects that need it. [docs/sharing.md](sharing.md) says how, and what each costs.
 - **You can look away.** A notification says when an agent is done or needs you.
 - **You approve.** Claude Code, Codex and OpenCode ask before they change files or run commands that do more than read, unless you turn on auto for one of them. Antigravity asks before commands and tools, but **it writes files without asking**, so it only works in its own copy, inside a lock. Pi never asks and Hermes only sometimes, and their tiles say so. An answer is typed and sent with Enter, and a yes only counts when you have had all of the command or change on your screen.
