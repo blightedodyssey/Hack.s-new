@@ -131,6 +131,9 @@ func ask(socket string, m message) (list []Status, lines []string, running bool,
 		list = *r.Windows
 	}
 	if r.Gone != nil {
+		if r.Gone.Why != "" {
+			return nil, nil, true, errors.New(r.Gone.Why)
+		}
 		lines = r.Gone.Lines
 	}
 	return list, lines, true, nil

@@ -12,6 +12,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/blightedodyssey/hack.s/internal/procs"
 )
 
 // board is a window that shows what was typed into it, and who watches.
@@ -99,6 +101,7 @@ func serve(t *testing.T) *boards {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Setenv(procs.Variable, "") // the tests can be run by an agent
 	ctx, stop := context.WithCancel(context.Background())
 	s := &boards{t: t, socket: filepath.Join(dir, "s.sock"), ended: make(chan error, 1), stop: stop}
 	go func() {

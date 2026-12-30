@@ -16,6 +16,8 @@ It starts when it is first asked for and ends with its last window. Nothing is i
 
 The idea of a server that owns the terminals, with a client that attaches, is that of [herdr](https://github.com/herdrdev/herdr) (Apache-2.0). No code is taken from it. That the socket belongs to the person alone, and that they are checked with `SO_PEERCRED`, is as in `internal/feed`.
 
+What comes over the socket counts as the person's keys, and an agent runs as the same user. So the service turns away what an agent started: it knows that by the mark every tool gets (`internal/procs`), and by its own parentage, for which it adopts what loses its parent. This does not reach a program that an agent has someone else start, such as through `systemd-run`.
+
 ## Other way
 
 The service could own only the agents and their work, and the window could stay a program of its own that draws from what the service tells it. That would mean writing the window anew, with all its rules about what counts as an answer. It was not worth that for one view.

@@ -104,6 +104,12 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Means:* What listens where the service should is not yours. Border-line does not talk to it.
 - *Do:* Find out who else uses your account's runtime folder before you go on.
 
+**`An agent started this. Only you may use the service.`**\
+**`the service could not be set up: …`**
+
+- *Means:* What you press in the window counts as your yes. So nothing that an agent started may show the window or stop the service, and it can't start one.
+- *Do:* Use it from a terminal of your own. If you see this there, the terminal was opened from inside an agent's tool; open a new one from your desktop.
+
 **`the service is gone. Open the window again to see what was cut off`**
 
 - *Means:* The service ended while the terminal showed the window, for example because it was stopped or it crashed. What the agents did is saved.

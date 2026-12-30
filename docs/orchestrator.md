@@ -23,6 +23,10 @@ The service starts by itself when you open the window, and ends when its last wi
 
 After a restart of the computer or of the service, `borderline orchestrator` opens the last session of the folder again, as `borderline resume` does. What was running then has stopped, and goes on only when you say so.
 
+## Only you can use it
+
+What you press counts as your answer, also as your yes. An agent runs under your name, so the service turns away every program that an agent started: the window can't be shown to it, and it can't stop the service. What it can't tell apart is a program that an agent had another one start for it, as with `systemd-run`. An agent that can do that can also type into your terminal.
+
 ## Good to know
 
 - The service has the environment of the terminal that started it, such as `PATH`. A terminal that opens the window later does not change that. `borderline service stop` and opening it again does.

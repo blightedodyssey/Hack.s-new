@@ -211,6 +211,10 @@ Start with `New(Limits{...})`, then `Seat` the lead and each ordinary tile.
 Use stable names. Tasks get their own names. The window owns the tools,
 copies and files. Crew only says what should happen next.
 
+So far the window uses it for what waits for each tile (`ui/crew.go`). A turn
+can end in many ways, so the window reads that off the tile (`stands`) when it
+matters. It does not yet give out tasks.
+
 - Use `Write` for the person's words. Keep the mail number. `TakeBackOne`
   returns the waiting message and true once. Put its text back in the editor.
   `TakeBack` does that for a whole recipient. Show `Tasks`, `State`, `Mail`
@@ -238,7 +242,7 @@ The orchestrator's window runs in a service, so that closing its terminal stops 
 
 - Nothing is drawn while nobody looks, so nothing counts as seen then. `ui` is told when somebody looks anew (`Watched`), and forgets what was read before. So a yes counts only for who has had all of it in front of them.
 - What needs a terminal of its own goes through `ui.Host`: the clipboard, the bell, a sign-in and leaving.
-- The socket is in `$XDG_RUNTIME_DIR/borderline`, one for each data folder, and only takes programs of the same person.
+- The socket is in `$XDG_RUNTIME_DIR/borderline`, one for each data folder, and only takes programs of the same person that no agent started (`service/peer.go`).
 - Only one program shows a window. Why it is built like this is in [adr/0001](adr/0001-the-orchestrator-runs-in-a-service.md).
 
 ## Tests

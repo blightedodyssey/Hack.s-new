@@ -23,6 +23,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/blightedodyssey/hack.s/internal/feed"
+	"github.com/blightedodyssey/hack.s/internal/procs"
 )
 
 // Window is what the service keeps running. All its methods are called one
@@ -78,11 +79,21 @@ type server struct {
 	hosts []*host
 	over  bool
 	done  chan struct{} // closed when there is nothing left to keep running
+	kin   []int         // the programs that started it, see byAgent
 }
 
 // Serve keeps windows running until the last one has ended, or until ctx ends,
 // which ends them all. version is that of the program.
 func Serve(ctx context.Context, socket, version string, open Opener) error {
+	// A service that an agent started would take that agent for the person.
+	if os.Getenv(procs.Variable) != "" {
+		return errors.New(notForAgents)
+	}
+	living, over := context.WithCancel(ctx)
+	defer over()
+	if err := adopt(living); err != nil {
+		return fmt.Errorf("the service could not be set up: %w", err)
+	}
 	lock, err := os.OpenFile(socket+".lock", os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return err
@@ -99,7 +110,7 @@ func Serve(ctx context.Context, socket, version string, open Opener) error {
 	if err := os.Remove(socket); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	s := &server{version: version, open: open, socket: socket, done: make(chan struct{})}
+	s := &server{version: version, open: open, socket: socket, done: make(chan struct{}), kin: lineage()}
 	if s.ln, err = net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"}); err != nil {
 		return err
 	}
@@ -175,11 +186,12 @@ func (s *server) accept() {
 			_ = c.Close()
 			continue
 		}
-		go s.serve(newLine(c))
+		pid := pidOf(c)
+		go s.serve(newLine(c), pid == 0 || byAgent(pid, s.kin))
 	}
 }
 
-func (s *server) serve(l *line) {
+func (s *server) serve(l *line, agent bool) {
 	defer l.c.Close()
 	_ = l.c.SetReadDeadline(time.Now().Add(patience))
 	m, err := l.read()
@@ -187,6 +199,10 @@ func (s *server) serve(l *line) {
 		return
 	}
 	_ = l.c.SetReadDeadline(time.Time{})
+	if agent {
+		_ = l.send(message{Gone: &gone{Why: notForAgents}})
+		return
+	}
 	switch {
 	case m.Status:
 		s.answers.Add(1)
