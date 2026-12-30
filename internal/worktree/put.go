@@ -696,6 +696,15 @@ func (s *swap) run() error {
 			}
 		}
 	}
+	// A link that took the place of something can lead back to itself, also by way of
+	// other links. Then what was there is not anywhere any more.
+	for _, d := range s.ds {
+		if d.new == link && d.old != link {
+			if _, err := os.Stat(filepath.Join(s.top.Name(), s.at(d.path))); errors.Is(err, syscall.ELOOP) {
+				return fmt.Errorf("%s would be a link that leads back to itself, so what is there now would be lost", d.path)
+			}
+		}
+	}
 	// A program that has an old file open can have written to it until now.
 	for p, was := range s.was {
 		if was != nil {

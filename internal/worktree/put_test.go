@@ -641,3 +641,58 @@ func TestPutWhatGitDoesNotSee(t *testing.T) {
 		}
 	})
 }
+
+// What is below a link is not a file of that folder. So the files of a folder that
+// the agent has made a link are gone from its copy, wherever the link leads.
+func TestFolderBecameLink(t *testing.T) {
+	t.Parallel()
+	mine := func(t *testing.T) (string, Tree) {
+		root := project(t, "src/a.txt", "alpha\n", "src/b.txt", "beta\n")
+		put(t, root, "src/a.txt", "alpha\nnot committed\n")
+		return root, create(t, root, "claude")
+	}
+	link := func(t *testing.T, tr Tree, to string) Change {
+		t.Helper()
+		if err := os.RemoveAll(filepath.Join(tr.Path, "src")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(to, filepath.Join(tr.Path, "src")); err != nil {
+			t.Fatal(err)
+		}
+		c := changes(t, tr)
+		if got := tr.Missing(c.Files); list(got) != list(c.Files) {
+			t.Errorf("of %q only %q are said to be missing", c.Files, got)
+		}
+		return c
+	}
+	for _, to := range []string{"src", "src/further", "alias"} {
+		t.Run("to "+to+" in the project", func(t *testing.T) {
+			root, tr := mine(t)
+			// One more way to the same place.
+			if err := os.Symlink("src", filepath.Join(root, "alias")); err != nil {
+				t.Fatal(err)
+			}
+			c := link(t, tr, filepath.Join(root, to))
+			before := files(t, root)
+			if _, err := tr.Keep(c, all); err == nil {
+				t.Error("kept a link that leads back to itself")
+			}
+			same(t, "after the refused keep", before, files(t, root))
+			clean(t, root)
+		})
+	}
+	t.Run("to where the files went", func(t *testing.T) {
+		root, tr := mine(t)
+		if err := os.Rename(filepath.Join(tr.Path, "src"), filepath.Join(tr.Path, "lib")); err != nil {
+			t.Fatal(err)
+		}
+		keepThis(t, tr, link(t, tr, "lib"))
+		if got := get(t, root, "src/a.txt"); got != "alpha\nnot committed\n" {
+			t.Errorf("src/a.txt is %q", got)
+		}
+		if to, err := os.Readlink(filepath.Join(root, "src")); to != "lib" {
+			t.Errorf("src leads to %q, %v", to, err)
+		}
+		clean(t, root)
+	})
+}
