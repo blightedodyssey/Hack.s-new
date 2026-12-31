@@ -45,7 +45,9 @@ type detective struct {
 	open   *ask      // what the person is asked now, if it has to come back
 	busy   bool      // something is being looked at, so nothing else begins
 	later  []tea.Cmd // what quiet has put up, for the next chance to return it
-	handed bool      // the fix is in the lead's copy, or on its way
+	handed bool      // the fix is on its way into the lead's copy, or was
+	inLead bool      // it is there
+	gen    int       // goes up when the mode is paused or over: what was begun before is void
 }
 
 // The names of the tools that the lead has in a case.
@@ -142,7 +144,7 @@ func (m *detective) startBox(d *dialog, o opening, err error) {
 	if o.byLead {
 		said = "The agent that leads wrote this for you:"
 	}
-	body := []string{said, "  " + o.text, ""}
+	body := []string{said, indent(o.text), ""}
 	if o.reason != "" {
 		body = append(body, "It says why: "+o.reason, "")
 	}
@@ -186,7 +188,7 @@ func (m *detective) wish(w wished) (crew.Wish, error) {
 func detectiveWords(bug string) string {
 	return "There is a bug. The person says:\n\n" + bug + "\n\n" +
 		"You are the detective. Find what causes it. Do not fix anything, not even something small that you see on the way.\n\n" +
-		"First write the smallest test that shows the bug, in your copy of the project. It has to fail because of this bug and for no other reason. Change nothing else.\n\n" +
+		"First write the smallest test that shows the bug, in your copy of the project. It has to fail because of this bug and for no other reason. Put it into a new file, and change no file that is there already.\n\n" +
 		"Then end your turn and report: the exact command that runs only this test, a piece of a line that it prints only because of the bug, what could cause it, the most likely first, and the command that runs the project's other tests. " +
 		"If you can't show the bug, say what you tried, and the one thing that you would need to know."
 }
@@ -220,8 +222,8 @@ func (m *detective) load(b json.RawMessage) error {
 		return err
 	}
 	m.c, m.stuck = s.Case, s.Stuck
-	if s.Open == eyes {
-		m.a.crew.Note(crew.Lead, "The window closed before the person had looked at what you asked them to look at. Ask for that proof again.")
+	if s.Open == eyes || s.Open == "second" {
+		m.a.crew.Note(crew.Lead, "The window closed before the person had answered what you asked them. Ask again.")
 	}
 	return nil
 }
@@ -230,16 +232,53 @@ func (m *detective) load(b json.RawMessage) error {
 func threadIs(p *pane, who string) bool { return p != nil && who != "" && string(p.who) == who }
 
 func (m *detective) refuses(p *pane, action string) string {
-	if action != "keep" {
+	fixer := threadIs(p, m.c.Fixer)
+	if action == "send" && fixer {
+		switch {
+		case m.c.Step == casefile.Held:
+			return "This fix was tested as it is now, so nothing changes it any more. Look at it, or end the case first."
+		case m.tested && m.checking():
+			return "Border-line looks at this fix. Wait for what comes of it."
+		}
+	}
+	if action != "keep" && action != "handoff" {
 		return ""
 	}
+	if m.a.isLead(p) {
+		if !m.inLead {
+			return "A case is open, so nothing goes from here into your folder before a fix holds. To do it all the same, end the case first."
+		}
+		return ""
+	}
+	t, ok := m.a.crew.Task(m.a.number(p.who))
 	switch {
-	case threadIs(p, m.c.Detective):
+	case !ok || t.Mode != detectiveKey:
+		return ""
+	case !fixer:
 		return "This copy is for the detective's experiments, so nothing goes from here into your folder. The fix comes from another one."
-	case threadIs(p, m.c.Fixer) && m.c.Step != casefile.Held:
+	case !m.handed: // Border-line has looked right before that whether it is still the tested one
 		return "Nobody knows yet whether this fix holds. Border-line checks it first."
 	}
 	return ""
+}
+
+// checking reports whether something is being looked at, or the person is asked.
+func (m *detective) checking() bool {
+	return m.busy || m.open != nil || len(m.a.checks.list) > 0
+}
+
+// pauses takes back all that waits for an answer or runs. With the mode, step asks
+// anew for what is still due.
+func (m *detective) pauses() {
+	m.gen++
+	if lead := m.a.tileOf(crew.Lead); lead != nil && m.open != nil {
+		lead.answered(m.open)
+	}
+	if m.open != nil || len(m.a.checks.list) > 0 {
+		m.a.crew.Note(crew.Lead, "The mode Detective was paused or ended, so what you had asked Border-line for in the case is off.")
+	}
+	m.open, m.tested = nil, false
+	m.a.checks.drop(m.a)
 }
 
 func (m *detective) stops(tool string, who crew.Who) string {
@@ -255,6 +294,8 @@ func (m *detective) stops(tool string, who crew.Who) string {
 			return "The detective is done. The fix builds on its test, so its copy stays as it is."
 		case string(who) == m.c.Fixer && m.c.Step == casefile.Held:
 			return "The fix holds, and waits for the person to look at it."
+		case string(who) == m.c.Fixer && m.tested && !m.stuck && m.checking():
+			return "Border-line looks at the fix now. End your turn. The result comes to you by itself."
 		case string(who) == m.c.Fixer && m.stuck:
 			return "Two fixes did not hold. The person is asked how it goes on. End your turn."
 		}
@@ -271,7 +312,7 @@ func (m *detective) says(p *pane) string {
 	}
 	if p != nil && lead(p) && m.open != nil {
 		switch {
-		case m.open.id == eyes:
+		case m.open.id == eyes, m.open.id == "others", m.open.id == "second":
 			return "The case needs your eyes. Go to it and answer there."
 		case m.stuck:
 			return "Two fixes did not hold. Go to it and answer there."
@@ -382,7 +423,7 @@ func (m *detective) call(c provider.Call) (string, error) {
 		}
 		return "The suspect is ruled out.", nil
 	case proveIt:
-		if m.busy || m.open != nil || len(m.a.checks.list) > 0 {
+		if m.checking() {
 			return "", crew.Refusal("Something else is being checked, or the person is asked something. Wait for that first.")
 		}
 		return m.prove(in.Proof, casefile.Test{Line: strings.TrimSpace(in.Command), Shows: in.Failure, Look: strings.TrimSpace(in.Look), Minutes: in.Minutes}, in.Why, strings.TrimSpace(in.Others))
@@ -441,7 +482,7 @@ func (m *detective) second(why string) (string, error) {
 	switch {
 	case m.c.MayFix():
 		return "", crew.Refusal("The cause is found. No second detective is needed.")
-	case m.busy || m.open != nil || len(m.a.checks.list) > 0:
+	case m.checking():
 		return "", crew.Refusal("Something else is being checked, or the person is asked something. Wait for that first.")
 	case why == "":
 		return "", crew.Refusal("Say what the first one is stuck on.")
@@ -488,9 +529,11 @@ func (m *detective) ask(k *ask, then func(provider.Decision, map[string][]string
 // put shows the open question, if it is not there.
 func (m *detective) put() {
 	lead := m.a.tileOf(crew.Lead)
-	if k := m.open; k != nil && lead != nil && !slices.Contains(lead.asks, k) {
-		m.a.asked(lead, k)
-		k.stopped = false // it is Border-line's question, and not the tool's
+	if k := m.open; k != nil && lead != nil {
+		if !slices.Contains(lead.asks, k) {
+			m.a.asked(lead, k)
+		}
+		k.stopped = false // it is Border-line's question, and a stop of the tool is none of it
 	}
 }
 

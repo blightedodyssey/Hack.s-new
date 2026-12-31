@@ -62,6 +62,9 @@ type play interface {
 	creature(p *pane) (modes.Drawing, string)
 	// kept runs when the changes of a tile are in the person's folder.
 	kept(p *pane) tea.Cmd
+	// pauses runs when the mode is paused or ends. What it has asked the person, and
+	// what it has running, must not go on without it.
+	pauses()
 }
 
 // opening is what a mode begins with.
@@ -96,6 +99,7 @@ func (plainMode) says(*pane) string                      { return "" }
 func (plainMode) hides(*pane) string                     { return "" }
 func (plainMode) creature(*pane) (modes.Drawing, string) { return nil, "" }
 func (plainMode) kept(*pane) tea.Cmd                     { return nil }
+func (plainMode) pauses()                                {}
 
 // modesOf is what a window knows of its modes.
 type modesOf struct {
@@ -166,6 +170,7 @@ func (a *App) pauseMode() tea.Cmd {
 	if key == "" {
 		return nil
 	}
+	a.play().pauses()
 	var cmds []tea.Cmd
 	for _, t := range a.crew.Tasks() {
 		if t.Mode != key {

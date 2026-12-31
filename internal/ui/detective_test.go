@@ -412,10 +412,102 @@ func TestOtherTestsThatFailedBefore(t *testing.T) {
 	s.undoes(map[string]string{"calc.sh": "sum=4\n"})
 	s.answers("y")
 	s.fixes(map[string]string{"calc.sh": "sum=4\n"})
-	if c := s.det().c; c.Step != casefile.Held {
+	c := s.det().c
+	if c.Step != casefile.Fixing {
+		t.Fatalf("nobody was asked: %+v\n%s", c, s.told())
+	}
+	if b, _ := os.ReadFile(filepath.Join(s.copyOf("t2"), "calc.sh")); string(b) != "sum=4\n" || c.Away != "" {
+		t.Fatalf("the fix is not back: %q", b)
+	}
+	s.shows("The project's other tests failed before the fix too.", "no name")
+	s.reads()
+	s.answers("y")
+	if c.Step != casefile.Held {
 		t.Fatalf("%+v\n%s", c, s.told())
 	}
-	s.has("The project's other tests fail, but they did so before the fix too")
+}
+
+// Only new files are the test. A change to the project itself would go over the older
+// versions, and into the fix.
+func TestTheTestIsInNewFiles(t *testing.T) {
+	s := inCase(t, good, bad)
+	s.ends("t1", map[string]string{"test.sh": testFile, "calc.sh": bad + "# debug\n"})
+	s.uses(proveIt, map[string]any{"proof": "fails", "command": testLine, "failure": "want 4, got"})
+	s.has("Files of the project itself are changed in the detective's copy, so no proof can begin there: calc.sh.")
+	if s.det().c.Fails.Done || len(s.checks.list) > 0 {
+		t.Error("it went on")
+	}
+}
+
+// What goes into the folder is what was tested. A copy that changes after that, or
+// while the person looks at it, is looked at again.
+func TestTheFixIsTheOneThatWasTested(t *testing.T) {
+	s := inCase(t, good, bad)
+	s.ends("t1", nil)
+	s.uses(proveIt, map[string]any{"proof": "fails", "look": "the button is green"})
+	s.answers("y")
+	s.uses(proveIt, map[string]any{"proof": "began"})
+	s.undoes(map[string]string{"calc.sh": good})
+	s.answers("n")
+	s.answers("y")
+	s.idle()
+	s.reads()
+	s.answers("1")
+	s.event(s.index(s.tileOf("t2")), provider.Ready{})
+	s.ends("t2", map[string]string{"calc.sh": good})
+	s.idle()
+	s.shows("With the fix, is it still wrong?")
+	s.put(s.copyOf("t2"), "calc.sh", "sum=666\n")
+	s.answers("n")
+	c := s.det().c
+	if c.Step != casefile.Fixing {
+		t.Fatalf("it holds, and nobody has looked at it: %+v", c)
+	}
+	s.has("The fix changed while the person looked at it")
+	for who, act := range map[crew.Who]string{"t2": "keep", crew.Lead: "keep", "t1": "handoff"} {
+		if s.det().refuses(s.tileOf(who), act) == "" {
+			t.Errorf("%s of %s is allowed", act, who)
+		}
+	}
+}
+
+// The end of the mode takes its questions along, so no fix begins without it.
+func TestNothingGoesOnWithoutTheMode(t *testing.T) {
+	s := inCase(t, good, bad)
+	s.proven()
+	s.idle()
+	s.shows("Fix it now?")
+	s.do(ranMsg(func() tea.Cmd { return s.pauseMode() }))
+	if n := len(s.panes[0].asks); n > 0 || s.modes.on != "" {
+		t.Fatalf("%d questions are left", n)
+	}
+	s.do(ranMsg(func() tea.Cmd { return s.modeOn(detectiveKey, nil) }))
+	s.idle()
+	s.shows("Fix it now?")
+	s.do(ranMsg(func() tea.Cmd { return s.endMode(detectiveKey) }))
+	if n := len(s.panes[0].asks); n > 0 || len(s.crew.Tasks()) != 1 {
+		t.Errorf("%d questions are left", n)
+	}
+}
+
+// Without the thread that fixes it, the person is asked again.
+func TestTheFixIsLost(t *testing.T) {
+	s := inCase(t, good, bad)
+	s.proven()
+	s.idle()
+	s.reads()
+	s.answers("1")
+	s.event(s.index(s.tileOf("t2")), provider.Ready{})
+	s.ends("t2", map[string]string{"calc.sh": good})
+	s.answers("n") // the tests don't run
+	s.tileOf("t2").tree = nil
+	s.idle()
+	s.deal()
+	if c := s.det().c; c.Step != casefile.Asking || c.Fixer != "" {
+		t.Fatalf("%+v\n%s", c, s.told())
+	}
+	s.idle()
+	s.shows("Fix it now?")
 }
 
 // The case comes back with the window, and the question about the fix is asked again:

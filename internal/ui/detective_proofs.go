@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -34,6 +35,7 @@ import (
 const moreRuns = 20
 
 const (
+	mostLook   = 600    // characters of what the person is to look at
 	eyes       = "eyes" // the id of the question that asks the person to look
 	askedFirst = "The person is asked first. End your turn. The result comes to you by itself."
 	noThread   = "The tile of the detective is gone, and its copy with it. Use second_detective."
@@ -70,6 +72,9 @@ func (m *detective) prove(proof string, t casefile.Test, why, others string) (st
 		if t.Minutes = cmp.Or(t.Minutes, usualLimit); t.Minutes < 1 || t.Minutes > mostLimit {
 			return "", crew.Refusal(fmt.Sprintf("A run can take 1 to %d minutes.", mostLimit))
 		}
+		if utf8.RuneCountInString(t.Look) > mostLook {
+			return "", crew.Refusal(fmt.Sprintf("Say in %d characters or fewer what the person should look at.", mostLook))
+		}
 		if t.Look != "" {
 			t.Line, t.Shows = "", ""
 			return askedFirst, m.lookAt(p, "Is it wrong?", t.Look, func(wrong bool, version string) tea.Cmd {
@@ -82,7 +87,20 @@ func (m *detective) prove(proof string, t casefile.Test, why, others string) (st
 				return m.shown(p, t, "The person has looked, and it is wrong.", casefile.Seen{What: "Seen by you", Line: t.Look})
 			})
 		}
-		m.fails(p, t, m.a.cfg.ProofRuns)
+		tree := *p.tree
+		var others []string
+		m.quiet(func() error {
+			now, err := tree.Version()
+			if err == nil {
+				_, others, err = madeFor(tree, now)
+			}
+			return err
+		}, func(err error) tea.Cmd {
+			if m.testFits(others, err) {
+				m.fails(p, t, m.a.cfg.ProofRuns)
+			}
+			return nil
+		})
 		return askedFirst, nil
 	case "began":
 		if !m.c.Fails.Done {
@@ -102,7 +120,7 @@ func (m *detective) prove(proof string, t casefile.Test, why, others string) (st
 		}
 		return "Border-line looks at what is switched off, and asks the person. End your turn. The result comes to you by itself.", m.undone(p, why, others)
 	case "fix":
-		m.tested = false
+		m.tested, m.c.Tested = false, ""
 		return "Border-line looks at the fix again. End your turn. The result comes to you by itself.", nil
 	}
 	return "", crew.Refusal("There is no such proof.")
@@ -110,11 +128,25 @@ func (m *detective) prove(proof string, t casefile.Test, why, others string) (st
 
 // quiet does something with git outside of the window's goroutine. then runs back
 // on it.
-func (m *detective) quiet(work func() error, then func(error) tea.Cmd) {
+// The copy of a tile in moves changes meanwhile, so nobody works there.
+func (m *detective) quiet(work func() error, then func(error) tea.Cmd, moves ...*pane) {
 	m.busy = true
+	gen := m.gen
+	for _, p := range moves {
+		p.moving = true
+	}
 	m.later = append(m.later, m.a.errands.do(func() tea.Msg {
 		err := work()
-		return ranMsg(func() tea.Cmd { m.busy = false; return then(err) })
+		return ranMsg(func() tea.Cmd {
+			m.busy = false
+			for _, p := range moves {
+				p.moving = false
+			}
+			if gen != m.gen {
+				return nil // the mode was paused or is over
+			}
+			return then(err)
+		})
 	}))
 }
 
@@ -165,22 +197,47 @@ func (m *detective) fails(p *pane, t casefile.Test, times int) {
 
 // shown ticks the first proof, and notes which files the detective made for it.
 func (m *detective) shown(p *pane, t casefile.Test, says string, seen casefile.Seen) tea.Cmd {
-	var c worktree.Change
+	var others []string
 	tree := *p.tree
 	m.quiet(func() (err error) {
-		c, err = tree.Step(cmp.Or(tree.First, tree.Base), t.Version)
+		t.Files, others, err = madeFor(tree, t.Version)
 		return err
 	}, func(err error) tea.Cmd {
-		if err != nil {
-			m.tell("Border-line could not look at the test's files: " + err.Error())
+		if !m.testFits(others, err) {
 			return nil
 		}
-		t.Files = c.Paths()
 		m.c.Shown(t, says, seen)
 		m.tell("Proof 1 is there. " + says + " Now name suspects, rule them out one by one, and pin what you find.")
 		return nil
 	})
 	return m.flush()
+}
+
+// madeFor are the files that the detective has made, and those of the project that it
+// has changed.
+func madeFor(tree worktree.Tree, version string) (made, others []string, err error) {
+	c, err := tree.Step(cmp.Or(tree.First, tree.Base), version)
+	if err != nil {
+		return nil, nil, err
+	}
+	made, others = c.Added()
+	return made, others, nil
+}
+
+// testFits reports whether the detective's copy is the project with new files and
+// nothing else, and tells the lead if not. What is in it goes over the older versions,
+// and the fix begins with it. So a change to the project itself would spoil both.
+func (m *detective) testFits(others []string, err error) bool {
+	switch {
+	case err != nil:
+		m.tell("Border-line could not look at the test's files: " + err.Error())
+	case len(others) > 0:
+		m.tell("Files of the project itself are changed in the detective's copy, so no proof can begin there: " + strings.Join(others, ", ") +
+			". Have the detective put these back as they were, keep the test in a new file, and end its turn. Then prove again that it fails.")
+	default:
+		return true
+	}
+	return false
 }
 
 // lookAt asks the person to look at something that no command can test. then gets
@@ -202,7 +259,7 @@ func (m *detective) lookAt(p *pane, title, what string, then func(wrong bool, ve
 func (m *detective) eyes(tree worktree.Tree, title, what string, then func(wrong bool) tea.Cmd) {
 	m.ask(&ask{id: eyes, approval: &provider.Approval{
 		Question: title,
-		Subject:  "No command can test this, so you are the test. Look at this:\n    " + what + "\n\nIt has to be the version in this folder:\n    " + tree.Path,
+		Subject:  "No command can test this, so you are the test. Look at this:\n" + indent(what) + "\n\nIt has to be the version in this folder:\n    " + tree.Path,
 		Reason:   "Yes means that it is wrong. No means that it looks right.",
 	}}, func(d provider.Decision, _ map[string][]string) tea.Cmd { return then(d != provider.Deny) })
 }
@@ -396,6 +453,11 @@ func (m *detective) hunted(k *checking, why string, cannot func(string)) {
 		m.c.Began.Seen = append(seen, h.out[0])
 		return
 	}
+	if how == casefile.Unknown {
+		cannot("the test does not run in too many of the older versions.")
+		m.c.Began.Seen = seen
+		return
+	}
 	seen = append(seen, h.out[at])
 	day := func(v worktree.Older) string { return v.At.Format("2 January 2006") }
 	bad := h.list[at]
@@ -512,14 +574,12 @@ func indent(s string) string {
 func (m *detective) back(p *pane, now string, then func(checkLook) tea.Cmd, k *checking) tea.Cmd {
 	tree, to := *p.tree, m.c.Test.Version
 	var look checkLook
-	p.moving = true
 	m.quiet(func() (err error) {
 		if err = tree.GoBack(now, to); err == nil && k != nil {
 			look, err = lookFor(tree, k.folder(), k.lines()...)
 		}
 		return err
 	}, func(err error) tea.Cmd {
-		p.moving = false
 		if err != nil {
 			if k != nil {
 				k.step = through
@@ -528,7 +588,7 @@ func (m *detective) back(p *pane, now string, then func(checkLook) tea.Cmd, k *c
 			return nil
 		}
 		return then(look)
-	})
+	}, p)
 	return m.flush()
 }
 
@@ -565,6 +625,9 @@ func (m *detective) step() tea.Cmd {
 		return m.flush()
 	}
 	switch {
+	case m.c.Away != "":
+		m.comeBack()
+	case m.c.MayFix() && m.lost():
 	case m.c.Step == casefile.Asking:
 		m.askFix()
 	case m.stuck:
@@ -595,8 +658,12 @@ const (
 // chosen is the option that the person has picked, or "" for words of their own.
 func chosen(answers map[string][]string) (option, words string) {
 	for _, list := range answers {
-		if len(list) == 1 && slices.Contains([]string{yesFix, noFix, goLook, oneMore, toBoard}, list[0]) {
-			return list[0], ""
+		if len(list) == 1 {
+			for _, x := range []string{yesFix, noFix, goLook, oneMore, toBoard} {
+				if strings.EqualFold(x, strings.TrimSpace(list[0])) {
+					return x, ""
+				}
+			}
 		}
 		words = strings.Join(list, ", ")
 	}
@@ -619,7 +686,7 @@ func (m *detective) askFix() {
 	k := &ask{id: "fix", question: &provider.Question{ID: "fix", Items: []provider.QuestionItem{{
 		ID: "fix", Text: text,
 		Options: []provider.Option{
-			{Label: yesFix, About: "in a new copy with your files and the test, without the experiments", Preview: missing + "Why, says the agent that leads: " + x.Says + "\nWho fixes it: " + w.Note + "\nIt is told:\n" + w.Text},
+			{Label: yesFix, About: "in a new copy with your files and the test, without the experiments", Preview: missing + "Why, says the agent that leads:\n" + indent(x.Says) + "\nWho fixes it: " + w.Note + "\nIt is told:\n" + w.Text},
 			{Label: noFix, About: "this closes the case, and nothing changes"},
 			{Label: goLook, About: "back to the clue board"},
 		},
@@ -666,7 +733,6 @@ func (m *detective) startFix(w crew.Wish) tea.Cmd {
 		return nil
 	}
 	tree, to := *p.tree, m.c.Test.Version
-	p.moving = true
 	m.quiet(func() error {
 		now, err := tree.Version()
 		if err == nil {
@@ -674,19 +740,18 @@ func (m *detective) startFix(w crew.Wish) tea.Cmd {
 		}
 		return err
 	}, func(err error) tea.Cmd {
-		p.moving = false
 		if err != nil {
 			m.c.KeepLooking()
 			m.tell("The fix could not start, because the detective's copy could not be put back as it was: " + err.Error())
 			return nil
 		}
 		if n := m.a.crew.Give([]crew.Wish{w}); len(n) > 0 {
-			m.tested = false
+			m.tested, m.handed, m.inLead = false, false, false
 			m.c.Fix("t" + strconv.Itoa(n[0]))
 			m.a.save()
 		}
 		return nil
-	})
+	}, p)
 	return m.flush()
 }
 
@@ -721,37 +786,52 @@ func (m *detective) testFix() {
 		case err != nil:
 			m.tell("The fix can't be read: " + err.Error())
 			return nil
+		case now == m.c.Tested:
+			return nil // the result is there already, from before the window closed
 		case len(touched) > 0:
-			m.holds(false, casefile.Seen{What: "It has changed the test itself: " + strings.Join(touched, ", ")})
+			m.holds(false, now, casefile.Seen{What: "It has changed the test itself: " + strings.Join(touched, ", ")})
 			return nil
 		}
+		none := " No command for the project's other tests is known, so only this says whether the fix holds."
 		rest := func(k *checking, r check.Receipt) tea.Cmd {
 			seen := casefile.Took(r)
 			switch {
 			case !r.Counts():
 				m.tell(notCounts + "Ask for the proof fix once more.\n\n" + r.Text())
 			case r.AllPass():
-				m.holds(true, seen)
+				m.holds(true, k.last.version, seen)
 			default:
-				return m.before(k, tree, seen)
+				return m.before(k, p, seen)
 			}
 			return nil
 		}
 		others := &trial{
 			title: "Run the project's other tests on the fix?",
-			about: "Nothing that worked before may fail now. If they fail, Border-line also runs them once on your files as they were before the fix, in a throwaway folder.",
+			about: "Nothing that worked before may fail now. If they fail, Border-line also runs them once on your files as they were before the fix, in the same copy, and puts the fix back.",
 			want:  now,
 		}
 		if t.Look != "" {
-			m.eyes(tree, "With the fix, is it still wrong?", t.Look, func(wrong bool) tea.Cmd {
+			what := t.Look
+			if x.Others == "" {
+				what += "\n\n" + strings.TrimSpace(none)
+			}
+			m.eyes(tree, "With the fix, is it still wrong?", what, func(wrong bool) tea.Cmd {
 				seen := casefile.Seen{What: "Seen by you", Line: t.Look}
-				if wrong || x.Others == "" {
-					m.holds(!wrong, seen)
+				var then string
+				m.quiet(func() (err error) { then, err = tree.Version(); return err }, func(err error) tea.Cmd {
+					switch {
+					case err != nil || then != now:
+						m.tested = false // it was not this one that they looked at
+						m.tell("The fix changed while the person looked at it, so their answer doesn't count. They are asked again.")
+					case wrong || x.Others == "":
+						m.holds(!wrong, now, seen)
+					default:
+						k := m.trial(p, casefile.Test{Line: x.Others}, 1, others)
+						others.done = func(r check.Receipt) tea.Cmd { return rest(k, r) }
+					}
 					return nil
-				}
-				k := m.trial(p, casefile.Test{Line: x.Others}, 1, others)
-				others.done = func(r check.Receipt) tea.Cmd { return rest(k, r) }
-				return nil
+				})
+				return m.flush()
 			})
 			return nil
 		}
@@ -760,6 +840,8 @@ func (m *detective) testFix() {
 			about: fmt.Sprintf("Does the fix hold? The first command is the test that showed the bug. It has to pass %d times.", need)}
 		if x.Others != "" {
 			proof.about += " Then the second one runs the project's other tests. " + others.about
+		} else {
+			proof.about += none
 		}
 		k := m.trial(p, t, need, proof)
 		proof.done = func(r check.Receipt) tea.Cmd {
@@ -769,9 +851,9 @@ func (m *detective) testFix() {
 			case !r.Counts():
 				m.tell(notCounts + "Ask for the proof fix once more.\n\n" + r.Text())
 			case !r.AllPass():
-				m.holds(false, casefile.Took(r))
+				m.holds(false, k.last.version, casefile.Took(r))
 			case x.Others == "":
-				m.holds(true, casefile.Took(r))
+				m.holds(true, k.last.version, casefile.Took(r))
 			default:
 				k.next(x.Others, "", 1, nil)
 			}
@@ -781,20 +863,34 @@ func (m *detective) testFix() {
 	})
 }
 
-// before runs the project's other tests on the files from before the fix. When they
-// fail there too, the fix has not broken them.
-func (m *detective) before(k *checking, tree worktree.Tree, seen casefile.Seen) tea.Cmd {
+// before runs the project's other tests on the files from before the fix, to see
+// whether the fix has broken them. It does so in the same copy, because what git
+// ignores there, such as installed packages, can matter for them.
+func (m *detective) before(k *checking, p *pane, seen casefile.Seen) tea.Cmd {
 	k.step = between
 	ctx, stop := context.WithCancel(m.a.life)
 	k.stop = stop
-	first := cmp.Or(tree.First, tree.Base)
-	c := m.a.checkCommand(k, k.line, "")
+	tree, tested := *p.tree, k.last.version
+	c := m.a.checkCommand(k, k.line, k.folder())
 	var r check.Run
+	m.c.Away = tested // so that the fix comes back even if the window closes now
+	m.a.save()
 	m.quiet(func() error {
 		defer stop()
-		return thrown(tree, first, first, first, k.sub, func(dir string) { c.Dir = dir; r = c.Run(ctx) })
+		if err := tree.GoBack(tested, cmp.Or(tree.First, tree.Base)); err != nil {
+			return err
+		}
+		if isDir(c.Dir) {
+			r = c.Run(ctx)
+		} else {
+			r.Cut = errNoFolder.Error() + "."
+		}
+		return comesBack(tree, tested)
 	}, func(err error) tea.Cmd {
 		k.step = through
+		if err == nil {
+			m.c.Away = ""
+		}
 		switch {
 		case err != nil || r.Cut != "" || k.stopped:
 			why := cmp.Or(r.Cut, "It was stopped.")
@@ -804,20 +900,79 @@ func (m *detective) before(k *checking, tree worktree.Tree, seen casefile.Seen) 
 			m.tell("The project's other tests fail with the fix. Whether they failed before could not be seen: " + why + " Ask for the proof fix once more.\n\n" + seen.Output)
 		case r.Passed():
 			seen.What = "The project's other tests passed before the fix, and fail with it"
-			m.holds(false, seen)
+			m.holds(false, tested, seen)
 		default:
-			seen.What = "The project's other tests fail, but they did so before the fix too"
-			m.holds(true, seen)
+			m.bothFail(tested, seen, casefile.Trim(r.Output))
 		}
 		m.a.save()
 		return nil
-	})
+	}, p)
 	return m.flush()
 }
 
-// holds notes how the fix did.
-func (m *detective) holds(ok bool, seen casefile.Seen) {
-	m.c.Holds(ok, seen)
+// comesBack makes the files of a copy those of a version, whatever they are now.
+func comesBack(tree worktree.Tree, to string) error {
+	now, err := tree.Version()
+	if err == nil {
+		err = tree.GoBack(now, to)
+	}
+	return err
+}
+
+// comeBack does so for a fix that was away when the window closed or the mode paused.
+func (m *detective) comeBack() {
+	p := m.a.tileOf(crew.Who(m.c.Fixer))
+	if p == nil || p.tree == nil {
+		m.lost()
+		return
+	}
+	if p.atWork() || p.moving {
+		return
+	}
+	tree, to := *p.tree, m.c.Away
+	m.quiet(func() error { return comesBack(tree, to) }, func(err error) tea.Cmd {
+		if m.c.Away = ""; err != nil {
+			m.tell("The files of the fix could not be put back into its copy: " + err.Error())
+		}
+		m.a.save()
+		return nil
+	}, p)
+}
+
+// bothFail asks the person, because the exit codes don't say whether the fix has broken
+// something that worked.
+func (m *detective) bothFail(tested string, seen casefile.Seen, before string) {
+	m.ask(&ask{id: "others", approval: &provider.Approval{
+		Question: "The project's other tests failed before the fix too. Does it count all the same?",
+		Subject:  "With the fix:\n" + indent(seen.Output) + "\n\nBefore the fix:\n" + indent(before),
+		Reason:   "Yes when the same tests fail in both. No when something fails only with the fix.",
+	}}, func(d provider.Decision, _ map[string][]string) tea.Cmd {
+		seen.What = "The project's other tests fail with the fix. They did before too, and you said that it counts all the same"
+		if d == provider.Deny {
+			seen.What = "The project's other tests fail with the fix, and you said that this comes from the fix"
+		}
+		m.holds(d != provider.Deny, tested, seen)
+		return nil
+	})
+}
+
+// lost notices when the thread that fixes, or its copy, is gone for good. The person
+// is asked about the fix again then.
+func (m *detective) lost() bool {
+	p := m.a.tileOf(crew.Who(m.c.Fixer))
+	state := m.a.crew.State(m.a.number(crew.Who(m.c.Fixer)))
+	if m.inLead || state != crew.Broken && (state != crew.Finished || p != nil && p.tree != nil) {
+		return false
+	}
+	m.stuck, m.handed = false, false
+	m.c.Lost()
+	m.tell("The fix is gone, because its thread could not go on or its tile was closed. The person is asked again whether to fix the bug.")
+	return true
+}
+
+// holds notes how this version of the fix did.
+func (m *detective) holds(ok bool, version string, seen casefile.Seen) {
+	m.c.Holds(ok, version, seen)
 	switch {
 	case ok:
 		m.tell("The fix holds. " + seen.What + ". The person looks at it next, and puts it into their folder. Tell them in plain words what was changed.")
@@ -858,19 +1013,65 @@ func (m *detective) askStuck() {
 }
 
 // gatherFix puts the fix into the lead's copy, for the usual look at all of the work.
+// Right before that it looks whether it is still the one that was tested.
 func (m *detective) gatherFix() tea.Cmd {
-	t, ok := m.a.crew.Task(m.a.number(crew.Who(m.c.Fixer)))
-	lead := m.a.tileOf(crew.Lead)
-	if m.handed || !ok || !m.a.canGather(lead) {
+	if m.handed {
 		return nil
 	}
-	m.handed = true
-	return m.a.gatherThese(lead, []crew.Task{t}, "The fix holds. Look at it, to put it into your folder?")
+	t, ok := m.a.crew.Task(m.a.number(crew.Who(m.c.Fixer)))
+	p, lead := m.a.tileOf(crew.Who(m.c.Fixer)), m.a.tileOf(crew.Lead)
+	again := func() {
+		m.c.Step, m.tested = casefile.Fixing, false
+		m.tell("The fix has changed since it was tested, so Border-line tests it again.")
+	}
+	if !ok || p == nil || p.tree == nil {
+		return nil // lost sees to it
+	}
+	if m.a.crew.State(t.N) != crew.Finished {
+		again()
+		return nil
+	}
+	if p.atWork() || p.moving || !m.a.canGather(lead) {
+		return nil
+	}
+	tree, leads := *p.tree, *lead.tree
+	var now string
+	var mixed []string
+	m.quiet(func() (err error) {
+		if now, err = tree.Version(); err != nil {
+			return err
+		}
+		c, err := leads.Changes()
+		mixed = c.Paths()
+		return err
+	}, func(err error) tea.Cmd {
+		switch {
+		case err != nil:
+			m.c.Step = casefile.Fixing
+			m.tell("The fix can't be read: " + err.Error())
+			return nil
+		case now != m.c.Tested:
+			again()
+			return nil
+		case !m.a.canGather(lead):
+			return nil // step comes again
+		}
+		if len(mixed) > 0 {
+			lead.say("The copy of the agent that leads had changes of its own before the fix came. They were not tested with it: " + textsafe.Line(strings.Join(mixed, ", ")) + ".")
+		}
+		m.handed = true
+		title := "The fix holds. Look at it, to put it into your folder?"
+		if m.c.Cause.Others == "" {
+			title = "The fix holds in the test for this bug. No other tests ran. Look at it, to put it into your folder?"
+		}
+		return m.a.gatherThese(lead, []crew.Task{t}, title, func(ok bool) { m.inLead = ok })
+	})
+	return m.flush()
 }
 
 // kept closes the case when the fix is in the person's folder.
 func (m *detective) kept(p *pane) tea.Cmd {
-	if m.c.Step == casefile.Held && (m.a.isLead(p) || threadIs(p, m.c.Fixer)) {
+	if m.c.Step == casefile.Held && (m.a.isLead(p) && m.inLead || threadIs(p, m.c.Fixer)) {
 		m.close("The fix is in your folder.")
 	}
 	return nil

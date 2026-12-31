@@ -283,8 +283,11 @@ A mode is a way of working with a look of its own, in the window of an agent tha
 - Nothing that an agent says is a proof or a clue. `casefile.Pin` needs what was seen, and only the play fills that in, from a receipt or from a step in a tile. `PROVEN` is worked out from the proofs and never stored.
 - A proof is a `trial` handed to the checks: the same box, the same gate and the same receipts. A trial has more than one phase, such as without the lines and with them. The person says yes to all of it once, and the box shows all of it.
 - For older versions, `Tree.Export` writes the files of a commit with the test on top into an empty folder under the data folder. Neither the person's folder nor the detective's copy changes its version. The search goes back in steps that double, then halves.
+- The test is only files that the detective has added. When a file of the project is changed too, no proof begins, because the test goes over older versions and into the fix.
+- The case remembers which version of the fix was tested (`Case.Tested`). Right before the fix goes into the lead's copy, that is compared. While the files from before the fix are in its copy, `Case.Away` is the version to go back to.
+- `play.pauses` takes back questions and checks, so none is answered when the mode is off. What `quiet` was doing by then comes to nothing (`gen`).
 - Only one thread works on the case, and `start_threads` is refused during it. The fix is a thread of its own that starts from the person's files and the test.
-- The detective's copy never goes into the person's folder. The fix can only go there after Border-line has run the tests on just these files (`stops`).
+- The detective's copy never goes into the person's folder. The fix can only go there after Border-line has run the tests on just these files (`refuses`).
 
 ## The background service
 

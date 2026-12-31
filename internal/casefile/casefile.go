@@ -7,6 +7,8 @@ package casefile
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -46,6 +48,11 @@ type Case struct {
 	Clues    []Clue    `json:"clues,omitempty"`
 	Tried    []string  `json:"tried,omitempty"`  // tests that did not show it
 	Failed   int       `json:"failed,omitempty"` // fixes that did not hold
+
+	Tested string `json:"tested,omitempty"` // the version of the fix that the last result is about
+	// Away is the version that the fix's copy goes back to, while the files from before
+	// the fix are in it.
+	Away string `json:"away,omitempty"`
 }
 
 // Test is what shows the bug. Without a command, the person looks at it.
@@ -333,10 +340,17 @@ func (c *Case) Stamp() string {
 
 // KeepLooking goes back to the board. What was proven about the test stays, but the
 // cause has to be proven again.
-func (c *Case) KeepLooking() { c.Step, c.Undone, c.Cause, c.Fixer = Looking, Proof{}, nil, "" }
+func (c *Case) KeepLooking() {
+	c.Step, c.Undone, c.Cause, c.Fixer, c.Tested, c.Away = Looking, Proof{}, nil, "", "", ""
+}
 
 // Fix begins the fix that the person has said yes to.
-func (c *Case) Fix(who string) { c.Step, c.Fixer, c.Failed = Fixing, who, 0 }
+func (c *Case) Fix(who string) {
+	c.Step, c.Fixer, c.Failed, c.Tested, c.Away = Fixing, who, 0, "", ""
+}
+
+// Lost goes back to the question about the fix, because its thread or its copy is gone.
+func (c *Case) Lost() { c.Step, c.Fixer, c.Tested, c.Away = Asking, "", "", "" }
 
 // Again gives the case to another detective. The board stays, the proofs were made in
 // the copy of the one before.
@@ -345,8 +359,9 @@ func (c *Case) Again(who string) {
 	c.Detective, c.Test, c.Fails, c.Began = who, nil, Proof{}, Proof{}
 }
 
-// Holds notes how the fix did.
-func (c *Case) Holds(ok bool, seen Seen) {
+// Holds notes how this version of the fix did.
+func (c *Case) Holds(ok bool, version string, seen Seen) {
+	c.Tested = version
 	if ok {
 		c.Step = Held
 		return
@@ -362,6 +377,25 @@ func (c *Case) Close(how string) { c.Step, c.End = Closed, how }
 func (c *Case) Number(title string) int {
 	title = strings.Join(strings.Fields(title), " ")
 	return 1 + slices.IndexFunc(c.Suspects, func(s Suspect) bool { return strings.EqualFold(s.Title, title) })
+}
+
+var (
+	isVersion = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+	isThread  = regexp.MustCompile(`^t[1-9][0-9]{0,5}$`)
+)
+
+// fits reports whether a test from a file could have been made here. Its words become
+// commands, versions for git and folders.
+func (t *Test) fits() bool {
+	switch {
+	case !isVersion.MatchString(t.Version), t.Sub != "" && !filepath.IsLocal(t.Sub),
+		t.Minutes < 1 || t.Minutes > 120, t.Runs < 1 || t.Runs > 100, t.Failed < 1 || t.Failed > t.Runs,
+		t.Sometimes() && t.Failed < 2:
+		return false
+	case t.Look != "":
+		return t.Line == ""
+	}
+	return check.Bad(t.Line, t.Shows) == "" && t.Shows != ""
 }
 
 // Check says what is wrong with one from a file, which anybody could have changed.
@@ -381,6 +415,13 @@ func (c *Case) Check() error {
 		return bad
 	}
 	if c.Detective == "" || c.Fails.Done && c.Test == nil || c.Undone.Done && c.Cause == nil || len(c.Clues) > mostCards || len(c.Suspects) > mostCards {
+		return bad
+	}
+	version := func(s string) bool { return s == "" || isVersion.MatchString(s) }
+	switch {
+	case !isThread.MatchString(c.Detective), c.Fixer != "" && !isThread.MatchString(c.Fixer), c.Fixer == c.Detective,
+		c.Test != nil && !c.Test.fits(), !version(c.Tested), !version(c.Away), c.Step == Held && c.Tested == "", c.Failed < 0,
+		c.Cause != nil && (!version(c.Cause.Version) || c.Cause.Others != "" && check.Bad(c.Cause.Others, "") != ""):
 		return bad
 	}
 	for _, x := range c.Clues {

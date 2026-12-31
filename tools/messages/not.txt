@@ -317,9 +317,8 @@ Have Border-line try to prove something about the bug. It runs the test itself a
 {"type":"object","required":["proof"],"properties":{"proof":{"type":"string","enum":["fails","began","undone","fix"]},"command":{"type":"string","description":"for fails: one line for sh that runs only the test. It passes when its exit code is 0"},"failure":{"type":"string","description":"for fails: a piece of a line that the test prints because of this bug and at no other time, word for word"},"minutes":{"type":"integer","description":"for fails: when to stop a run that does not end. 10 if left out"},"look":{"type":"string","description":"for fails, only if no command can show the bug, such as a wrong color: what the person should look at, and how to open it. They then say themselves whether it is wrong"},"why":{"type":"string","description":"for undone: why these lines cause the bug, in words that a beginner understands"},"others":{"type":"string","description":"for undone: the command that runs the project's other tests. Leave it out if there are none"}}}
 Ask the person whether another agent shall look at the case with fresh eyes, when the detective is stuck. The clues stay, and the proofs begin anew.
 {"type":"object","required":["why"],"properties":{"why":{"type":"string","description":"what the first one is stuck on"}}}
-There is a bug. The person says: … You are the detective. Find what causes it. Do not fix anything, not even something small that you see on the way. First write the smallest test that shows the bug, in your copy of the project. It has to fail because of this bug and for no other reason. Change nothing else. Then end your turn and report: the exact command that runs only this test, a piece of a line that it prints only because of the bug, what could cause it, the most likely first, and the command that runs the project's other tests. If you can't show the bug, say what you tried, and the one thing that you would need to know.
+There is a bug. The person says: … You are the detective. Find what causes it. Do not fix anything, not even something small that you see on the way. First write the smallest test that shows the bug, in your copy of the project. It has to fail because of this bug and for no other reason. Put it into a new file, and change no file that is there already. Then end your turn and report: the exact command that runs only this test, a piece of a line that it prints only because of the bug, what could cause it, the most likely first, and the command that runs the project's other tests. If you can't show the bug, say what you tried, and the one thing that you would need to know.
 there is no case in it
-The window closed before the person had looked at what you asked them to look at. Ask for that proof again.
 The fix is with … already. Other work waits until the case is closed.
 The cause is not proven yet, so no other thread can start, and nobody fixes anything. Border-line starts the fix itself when all proofs are there and the person has said yes.
 The detective is done. The fix builds on its test, so its copy stays as it is.
@@ -393,3 +392,12 @@ The fix does not hold. …. Write to … what went wrong. Border-line looks at t
 The person wants you to go back to the board. The cause has to be proven anew.
 The person lets … try once more. Write to it what went wrong.…
 A version of a copy
+The window closed before the person had answered what you asked them. Ask again.
+The mode Detective was paused or ended, so what you had asked Border-line for in the case is off.
+Border-line looks at the fix now. End your turn. The result comes to you by itself.
+Say in … characters or fewer what the person should look at.
+Files of the project itself are changed in the detective's copy, so no proof can begin there: …. Have the detective put these back as they were, keep the test in a new file, and end its turn. Then prove again that it fails.
+The fix changed while the person looked at it, so their answer doesn't count. They are asked again.
+The files of the fix could not be put back into its copy: …
+The fix is gone, because its thread could not go on or its tile was closed. The person is asked again whether to fix the bug.
+The fix has changed since it was tested, so Border-line tests it again.

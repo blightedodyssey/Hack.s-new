@@ -26,7 +26,8 @@ type gatheredMsg struct {
 	failed []string // each with its reason
 	left   []string // files that stayed behind, see carry
 	title  string   // of the question that comes then
-	change bool     // the lead's copy differs from the person's folder
+	then   func(ok bool)
+	change bool // the lead's copy differs from the person's folder
 }
 
 // toGather are the finished tasks whose work is not yet with the lead's. It is
@@ -77,12 +78,12 @@ func (a *App) gather() tea.Cmd {
 	if len(list) == 0 {
 		return nil
 	}
-	return a.gatherThese(lead, list, "All threads are through. Look at their work, to put it into your folder?")
+	return a.gatherThese(lead, list, "All threads are through. Look at their work, to put it into your folder?", nil)
 }
 
 // gatherThese puts the work of these tasks into the lead's copy. title is what the
-// person is asked then.
-func (a *App) gatherThese(lead *pane, list []crew.Task, title string) tea.Cmd {
+// person is asked then. then hears whether all of it is there, and may be nil.
+func (a *App) gatherThese(lead *pane, list []crew.Task, title string, then func(ok bool)) tea.Cmd {
 	type source struct {
 		tree *worktree.Tree
 		sub  string
@@ -101,7 +102,7 @@ func (a *App) gatherThese(lead *pane, list []crew.Task, title string) tea.Cmd {
 		a.crew.Gathered(t.N) // once: what goes wrong is said, not tried over and over
 	}
 	dst, put := *lead.tree, a.putIn
-	m := gatheredMsg{lead: lead, gen: lead.gen, tasks: list, title: title}
+	m := gatheredMsg{lead: lead, gen: lead.gen, tasks: list, title: title, then: then}
 	a.save()
 	return a.bring(lead, &dst, func() tea.Msg {
 		for i, t := range list {
@@ -126,6 +127,9 @@ func (a *App) gatherThese(lead *pane, list []crew.Task, title string) tea.Cmd {
 // onGathered asks the person to look at all of it.
 func (a *App) onGathered(m gatheredMsg) tea.Cmd {
 	p := m.lead
+	if m.then != nil {
+		m.then(len(m.failed) == 0 && p.gen == m.gen)
+	}
 	if p.gen != m.gen {
 		return nil
 	}

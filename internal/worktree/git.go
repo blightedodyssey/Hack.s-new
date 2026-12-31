@@ -534,7 +534,7 @@ func raw(out string, err error) ([]delta, error) {
 // diff lists the files that differ. Links to repositories of their own are
 // left out.
 func (r repo) diff(from, to string) ([]delta, error) {
-	return raw(r.ask("diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=all", from, to))
+	return raw(r.ask("diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=all", "--end-of-options", from, to))
 }
 
 func isDir(p string) bool {

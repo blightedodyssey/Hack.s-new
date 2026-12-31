@@ -67,21 +67,40 @@ func (t Tree) Step(from, to string) (Change, error) {
 	return c, err
 }
 
-// GoBack makes the files of the copy those of an earlier version. now is the one that
+// Added are the files that were not there before the change, and Others the ones that
+// it has changed or taken away.
+func (c Change) Added() (added, others []string) {
+	for _, d := range c.deltas {
+		if d.old == absent {
+			added = append(added, d.path)
+		} else {
+			others = append(others, d.path)
+		}
+	}
+	return added, others
+}
+
+// GoBack makes the files of the copy those of an earlier version, or of a commit. now is the one that
 // they have to be until then. What git ignores stays as it is.
 func (t Tree) GoBack(now, to string) error {
 	is, err := t.Version()
-	switch {
-	case err != nil:
+	if err != nil {
 		return err
-	case is == to:
-		return nil
-	case is != now:
-		return errors.New("the files of the copy have changed meanwhile")
 	}
 	r, err := open(t.Root)
 	if err != nil {
 		return err
+	}
+	out, err := r.ask("rev-parse", "--verify", to+"^{tree}") // to can be a commit
+	if err != nil {
+		return err
+	}
+	switch to = strings.TrimSpace(out); is {
+	case to:
+		return nil
+	case now:
+	default:
+		return errors.New("the files of the copy have changed meanwhile")
 	}
 	counts, err := t.counts(r)
 	if err != nil {

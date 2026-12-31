@@ -7,10 +7,9 @@ import "math/bits"
 // ones are the most likely to run at all, and then halves what is between.
 type Search struct {
 	Of   int
-	bad  int // the oldest one that is known to have it, -1 before the first
-	good int // the newest one known without it, or -1
-	wall int // the newest one that did not run, while there is no good one, or -1
-	skip map[int]bool
+	bad  int          // the oldest one that is known to have it, -1 before the first
+	good int          // the newest one known without it, or -1
+	skip map[int]bool // those that did not run
 	runs int
 }
 
@@ -25,7 +24,7 @@ const (
 
 // NewSearch is one through this many versions.
 func NewSearch(of int) *Search {
-	return &Search{Of: of, bad: -1, good: -1, wall: -1, skip: map[int]bool{}}
+	return &Search{Of: of, bad: -1, good: -1, skip: map[int]bool{}}
 }
 
 // Most is about how many versions it looks at.
@@ -41,11 +40,17 @@ func (s *Search) Next() (n int, ok bool) {
 	}
 	far := s.good
 	if far < 0 {
-		far = s.wall
-	}
-	if far < 0 {
-		n = min(max(1, 2*s.bad), s.Of-1)
-		return n, n > s.bad
+		// One that doesn't run says nothing about those behind it.
+		back := s.bad
+		for n := range s.skip {
+			back = max(back, n)
+		}
+		if back < s.Of-1 {
+			return min(max(1, 2*back), s.Of-1), true
+		}
+		if far = s.wall(); far < 0 {
+			return 0, false
+		}
 	}
 	mid := (s.bad + far) / 2
 	for d := 0; mid-d > s.bad || mid+d < far; d++ {
@@ -67,10 +72,19 @@ func (s *Search) Saw(n int, f Found) {
 	case Good:
 		s.good = n
 	default:
-		if s.skip[n] = true; s.good < 0 {
-			s.wall = n
+		s.skip[n] = true
+	}
+}
+
+// wall is the newest one behind the bad ones that did not run, or -1.
+func (s *Search) wall() int {
+	wall := -1
+	for n := range s.skip {
+		if n > s.bad && (wall < 0 || n < wall) {
+			wall = n
 		}
 	}
+	return wall
 }
 
 // Ended is what a search came to.
@@ -81,6 +95,7 @@ const (
 	First                 // At is the first with the bug, After the one before it
 	Between               // the same, but those between the two don't run
 	Always                // At is the oldest one that runs, and it has the bug
+	Unknown               // too few of them run to say
 )
 
 // End says what came of it.
@@ -88,10 +103,25 @@ func (s *Search) End() (how Ended, at, after int) {
 	switch {
 	case s.bad < 0:
 		return NoSearch, 0, 0
-	case s.good < 0:
-		return Always, s.bad, -1
 	case s.good == s.bad+1:
 		return First, s.bad, s.good
+	case s.good < 0 && s.bad == s.Of-1:
+		return Always, s.bad, -1
 	}
-	return Between, s.bad, s.good
+	end := s.good
+	if end < 0 {
+		end = s.Of
+	}
+	for n := s.bad + 1; n < end; n++ {
+		if !s.skip[n] {
+			return Unknown, s.bad, s.good
+		}
+	}
+	switch {
+	case s.good >= 0:
+		return Between, s.bad, s.good
+	case s.bad == 0: // nothing older was tested at all
+		return Unknown, 0, -1
+	}
+	return Always, s.bad, -1
 }

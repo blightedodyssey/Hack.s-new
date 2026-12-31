@@ -280,7 +280,7 @@ func (k *checking) lines() []string {
 // running is how many run now.
 func (c *checks) running() (n int) {
 	for _, k := range c.list {
-		if k.step == runs {
+		if k.step == runs || k.step == between {
 			n++
 		}
 	}
@@ -296,14 +296,50 @@ func (c *checks) runsIn(p *pane) bool {
 func (c *checks) stop() (any bool) {
 	for _, k := range c.list {
 		switch {
-		case k.step == runs:
+		case k.step == runs, k.step == between:
 			k.stopped, any = true, true
-			k.stop()
-		case k.step == wanted, k.step == looking, k.step == agreed, k.step == between:
+			if k.stop != nil {
+				k.stop()
+			}
+		case k.step == wanted, k.step == looking, k.step == agreed:
 			k.stopped, any = true, true
 		}
 	}
 	return any
+}
+
+// drop ends those that a mode has asked for, when it is paused or over. Nobody hears
+// what came of them.
+func (c *checks) drop(a *App) {
+	lead := a.tileOf(crew.Lead)
+	for _, k := range c.list {
+		if k.proof == nil || k.step == through {
+			continue
+		}
+		k.proof.done = func(check.Receipt) tea.Cmd { return nil }
+		if k.proof.hunt != nil {
+			k.proof.hunt.ended = func(*checking, string) {}
+		}
+		k.stopped = true
+		switch k.step {
+		case runs, between:
+			if k.stop != nil {
+				k.stop()
+			}
+			if k.step == between { // the mode was to go on with it
+				k.step = through
+			}
+			continue // what runs comes back by itself
+		}
+		k.step = through
+		if lead != nil {
+			for _, x := range slices.Clone(lead.asks) {
+				if x.check == k {
+					lead.answered(x)
+				}
+			}
+		}
+	}
 }
 
 // open are the commands of those that are not through.
@@ -330,6 +366,9 @@ func (c *checks) recall(a *App) {
 
 func (a *App) onLooked(m lookedMsg) tea.Cmd {
 	k, lead := m.k, a.tileOf(crew.Lead)
+	if k.step == through {
+		return nil // its mode is over
+	}
 	if k.stopped {
 		k.step = wanted // goOn ends it
 		return nil

@@ -24,7 +24,7 @@ Write what goes wrong in the prompt, press `Ctrl+]` `j` and choose Detective. Af
 
 You say yes before each of these, and the box shows the exact command. `Ctrl+]` `j` shows the clue board: the proofs, the clues and the suspects. Each clue has something behind it that Border-line saw, and you can open it. A suspect that is ruled out stays there with the reason.
 
-When all three are there, the board says PROVEN and you are asked whether to fix it. Another agent then makes the fix in a new copy. Border-line tests it, also with the project's other tests, and only then can you put it into your folder. The new test goes with it. If two fixes don't hold, you are asked how to go on.
+When all three are there, the board says PROVEN and you are asked whether to fix it. Another agent then makes the fix in a new copy. Border-line tests it, also with the project's other tests, and only then can you put it into your folder. If those tests failed before the fix too, you see both and decide. The new test goes with it. As long as the case is open, nothing else goes into your folder. If two fixes don't hold, you are asked how to go on.
 
 **When a proof can't be had**, the board says STRONG SUSPICION, and what is missing. You can still have the bug fixed. That happens in a project without older versions, when the tests need packages that are not in git, or when only your eyes can see the bug, such as a wrong color. Border-line then asks you to look instead of running a test.
 

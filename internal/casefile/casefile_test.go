@@ -149,8 +149,14 @@ func TestSearch(t *testing.T) {
 				t.Fatalf("of %d: between %d and %d", of, at, after)
 			}
 		case Always:
-			if len(broken) == 0 && first != of-1 {
-				t.Fatalf("of %d: always, but first is %d", of, first)
+			for i := at + 1; i < of; i++ {
+				if saw[i] != Skipped {
+					t.Fatalf("of %d: always, but %d was not tried or runs", of, i)
+				}
+			}
+		case Unknown:
+			if len(broken) == 0 {
+				t.Fatalf("of %d, first %d: it can't say", of, first)
 			}
 		default:
 			t.Fatal("no search")
@@ -167,5 +173,59 @@ func TestSearch(t *testing.T) {
 	}
 	if how, _, _ := s.End(); how != NoSearch {
 		t.Error(how)
+	}
+}
+
+// One old version in which the test does not run hides no good one behind it.
+func TestSearchGoesOnBehindASkippedOne(t *testing.T) {
+	s := NewSearch(40)
+	for n, ok := s.Next(); ok; n, ok = s.Next() {
+		f := Good
+		if n < 2 {
+			f = Bad
+		} else if n == 2 {
+			f = Skipped
+		}
+		s.Saw(n, f)
+	}
+	if how, at, after := s.End(); how != Between || at != 1 || after != 3 {
+		t.Errorf("%d, %d, %d", how, at, after)
+	}
+	s = NewSearch(3)
+	for n, ok := s.Next(); ok; n, ok = s.Next() {
+		s.Saw(n, map[bool]Found{true: Bad, false: Skipped}[n == 0])
+	}
+	if how, _, _ := s.End(); how != Unknown {
+		t.Errorf("nothing older ran, and it says %d", how)
+	}
+}
+
+// Anybody can change the file of a session. Its words become commands and folders.
+func TestACaseFromAFile(t *testing.T) {
+	version := strings.Repeat("a", 40)
+	ok := func() *Case {
+		return &Case{Words: "x", Detective: "t1", Fixer: "t2", Step: Held, Tested: version,
+			Test:  &Test{Line: "go test ./x", Shows: "want 4, got", Version: version, Minutes: 10, Failed: 7, Runs: 7},
+			Fails: Proof{Done: true}, Began: Proof{Done: true}, Undone: Proof{Done: true}, Cause: &Cause{Version: version, Others: "go test ./..."}}
+	}
+	if err := ok().Check(); err != nil {
+		t.Fatal(err)
+	}
+	for name, spoil := range map[string]func(*Case){
+		"version":  func(c *Case) { c.Test.Version = "--output=/tmp/x" },
+		"folder":   func(c *Case) { c.Test.Sub = "../.." },
+		"line":     func(c *Case) { c.Test.Line = "a\nb" },
+		"others":   func(c *Case) { c.Cause.Others = "a\nb" },
+		"runs":     func(c *Case) { c.Test.Failed, c.Test.Runs = 1, 100 },
+		"minutes":  func(c *Case) { c.Test.Minutes = -1 },
+		"tested":   func(c *Case) { c.Tested = "" },
+		"away":     func(c *Case) { c.Away = "HEAD" },
+		"the same": func(c *Case) { c.Fixer = c.Detective },
+		"lead":     func(c *Case) { c.Detective = "lead" },
+	} {
+		c := ok()
+		if spoil(c); c.Check() == nil {
+			t.Errorf("%s: it took it", name)
+		}
 	}
 }

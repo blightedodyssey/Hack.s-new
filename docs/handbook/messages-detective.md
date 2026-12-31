@@ -149,10 +149,18 @@ What you can see while the mode Detective is on. How a case goes: [chapter 10](1
 **`Does the fix hold? The first command is the test that showed the bug. It has to pass … times.`**\
 **`Then the second one runs the project's other tests. …`**\
 **`Run the project's other tests on the fix?`**\
-**`Nothing that worked before may fail now. If they fail, Border-line also runs them once on your files as they were before the fix, in a throwaway folder.`**
+**`Nothing that worked before may fail now. If they fail, Border-line also runs them once on your files as they were before the fix, in the same copy, and puts the fix back.`**\
+**`No command for the project's other tests is known, so only this says whether the fix holds.`**
 
 - *Means:* The fix is made, and Border-line wants to test it: first with the test that showed the bug, then with the project's other tests. If those fail, they run once more without the fix, to see whether they failed before too.
 - *Do:* Read the commands, then say yes or no.
+
+**`The project's other tests failed before the fix too. Does it count all the same?`**\
+**`With the fix: … Before the fix: …`**\
+**`Yes when the same tests fail in both. No when something fails only with the fix.`**
+
+- *Means:* Those tests fail with the fix, and they failed before it too. Border-line can't tell from that whether the fix has broken something more.
+- *Do:* Compare the two outputs. Yes when the same tests fail in both, no when something fails only with the fix.
 
 **`… fixes did not hold. How shall it go on?`**\
 **`Let it try again`**\
@@ -162,9 +170,10 @@ What you can see while the mode Detective is on. How a case goes: [chapter 10](1
 - *Means:* Two fixes failed, so perhaps the cause is another one.
 - *Do:* Go back to the board, let the same agent try again, or stop.
 
-**`The fix holds. Look at it, to put it into your folder?`**
+**`The fix holds. Look at it, to put it into your folder?`**\
+**`The fix holds in the test for this bug. No other tests ran. Look at it, to put it into your folder?`**
 
-- *Means:* The fix passed all tests.
+- *Means:* The fix passed all tests that there are. If no other tests ran, nobody knows whether it broke something else.
 - *Do:* Look at the changes, then put them into your folder or don't.
 
 **`The case needs your eyes. Go to it and answer there.`**\
@@ -208,6 +217,7 @@ What you can see while the mode Detective is on. How a case goes: [chapter 10](1
 
 **`It can't be checked here: …`**\
 **`nobody but you can see the bug, and older versions have no picture to compare.`**\
+**`the test does not run in too many of the older versions.`**\
 **`the project has no older version.`**\
 **`the test does not show the bug in a folder that has only the files that git knows.`**\
 **`that version has no such folder`**\
@@ -227,7 +237,8 @@ What you can see while the mode Detective is on. How a case goes: [chapter 10](1
 - *Do:* Nothing.
 
 **`The project's other tests passed before the fix, and fail with it`**\
-**`The project's other tests fail, but they did so before the fix too`**\
+**`The project's other tests fail with the fix. They did before too, and you said that it counts all the same`**\
+**`The project's other tests fail with the fix, and you said that this comes from the fix`**\
 **`It has changed the test itself: …`**
 
 - *Means:* What the project's other tests say about the fix. Only what worked before counts against it.
@@ -240,6 +251,22 @@ What you can see while the mode Detective is on. How a case goes: [chapter 10](1
 
 - *Means:* The detective's copy holds experiments, and a fix that Border-line has not tested yet could be wrong. So neither can go into your folder.
 - *Do:* Wait for the fix. Border-line then asks you.
+
+**`A case is open, so nothing goes from here into your folder before a fix holds. To do it all the same, end the case first.`**
+
+- *Means:* While a case is open, only a fix that Border-line has tested goes into your folder.
+- *Do:* Wait for the fix, or end the case with `Ctrl+]` `j` first.
+
+**`This fix was tested as it is now, so nothing changes it any more. Look at it, or end the case first.`**\
+**`Border-line looks at this fix. Wait for what comes of it.`**
+
+- *Means:* The fix that you are asked about has to be the one that was tested. So nobody changes it now.
+- *Do:* Answer the question about the fix first.
+
+**`The copy of the agent that leads had changes of its own before the fix came. They were not tested with it: …`**
+
+- *Means:* The agent that leads had changed files itself. They are in the box together with the fix.
+- *Do:* Look at these files, or leave them out when you put the fix into your folder.
 
 **`the files of the copy have changed meanwhile`**\
 **`the files of the copy are not as they were before`**\
