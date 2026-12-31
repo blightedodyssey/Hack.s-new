@@ -44,6 +44,13 @@ type ask struct {
 	laidW, laidH, of int
 }
 
+// ours reports whether Border-line asks this itself, about its threads, and
+// not a tool about a command. What it shows is text to read, so it breaks
+// between words.
+func (k *ask) ours() bool {
+	return k.crew != 0 || k.cut != "" || k.unsure != 0 || k.stuck != 0 || k.look
+}
+
 func (a *App) asked(p *pane, k *ask) tea.Cmd {
 	k.stopped = p.halting
 	k.answers = map[string][]string{}
@@ -369,7 +376,11 @@ func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line, asks i
 		if q.Warning != "" {
 			title = append(title, wrap(canvas.Line{{Text: line(q.Warning), Style: head}}, w, 0)...)
 		}
-		add(hard(textsafe.Reveal(q.Subject), w, text)...)
+		if k.ours() {
+			add(prose(textsafe.Reveal(q.Subject), w, text)...)
+		} else {
+			add(hard(textsafe.Reveal(q.Subject), w, text)...) // a tool's command: every character counts
+		}
 		if q.Diff != "" {
 			add(diffRows(q.Diff, w, 0, pal, textsafe.Reveal)...)
 		}
