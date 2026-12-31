@@ -4,6 +4,11 @@ What you can see while the mode Detective is on. How a case goes: [chapter 10](1
 
 ## Open a case
 
+**`Say what goes wrong. The cause is proven first, with tests that Border-line runs itself, and you say yes before anybody fixes it.`**
+
+- *Means:* What the mode does, in the list of modes.
+- *Do:* Choose it to open a case.
+
 **`Open a case?`**\
 **`What goes wrong?`**\
 **`Say it in your own words: what you do, what happens, and what should happen.`**\
@@ -89,6 +94,22 @@ What you can see while the mode Detective is on. How a case goes: [chapter 10](1
 
 - *Means:* What the session file says about the case can't be right, for example because it was edited. The case is left out.
 - *Do:* Start a new one. The threads and their tiles are still there.
+
+**`Rain again. Good.`**\
+**`Another night, another bug.`**\
+**`Cold coffee. Warm trail.`**\
+**`I only listen.`**\
+**`The rain has time.`**\
+**`Who touched it last?`**\
+**`Somebody always talks.`**\
+**`Hats on.`**\
+**`Typing it up.`**\
+**`Quack. Over here.`**\
+**`Quack closed.`**\
+**`The trail went cold.`**
+
+- *Means:* What the creatures at the top of the tiles say. Which one depends on whether an agent works, waits or asks something. It is only for fun, and says nothing about your case.
+- *Do:* Nothing.
 
 ## What you are asked
 

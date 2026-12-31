@@ -191,7 +191,18 @@ func (a *App) Close() []string {
 	// First of all, in case the rest is interrupted.
 	a.save()
 	a.bar.close()
-	a.undressDesktop()
+	undressed := make(chan struct{})
+	go func() {
+		a.undressDesktop()
+		close(undressed)
+	}()
+	defer func() {
+		// It had all the time that the tools took to end. It must not hold up more.
+		select {
+		case <-undressed:
+		case <-time.After(time.Second):
+		}
+	}()
 	for _, p := range a.panes {
 		a.stop(p)
 	}
@@ -215,6 +226,11 @@ func (a *App) Close() []string {
 	for i, p := range all {
 		if p.tree == nil && p.old != nil && p.old.Left() {
 			p.tree = p.old // it was not used, but may hold work
+		}
+		if _, fights := a.sideOf(p); fights && p.tree != nil {
+			// Both began from the same state of the folder. A new copy would not.
+			said = append(said, "The Showdown is not over, so the copy for "+p.Name+" was kept: "+p.tree.Where())
+			continue
 		}
 		if p.tree != nil {
 			wg.Go(func() {
@@ -303,6 +319,12 @@ func (a *App) settle(m tea.Msg) []string {
 		}
 		m.p.tree = &m.kept.Tree
 		m.p.say(a.kept(m))
+		if _, won := a.won(m.p); won {
+			delete(a.modes.begun, "showdown")
+			if a.modes.on == "showdown" {
+				a.modes.on = ""
+			}
+		}
 		return a.agreedLate(a.dir, m.agreed)
 	case undoneMsg:
 		set(m.spots, m.done.Trees, false)

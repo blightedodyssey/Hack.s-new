@@ -172,7 +172,7 @@ func TestACaseFromTheBugToTheFix(t *testing.T) {
 	if c := s.det().c; !c.Fails.Done || len(c.Test.Files) != 1 || c.Test.Files[0] != "test.sh" {
 		t.Fatalf("%+v\n%s", c, s.told())
 	}
-	s.has("Proof 1 is there. The test showed the bug in 3 of 3 runs, each time in the same way.")
+	s.heard("Proof 1 is there. The test showed the bug in 3 of 3 runs, each time in the same way.")
 
 	if got := s.uses(pinClue, map[string]any{"text": "I know that it is the cache", "suspect": "the cache"}); !strings.Contains(got, "false Nothing was done: a card needs a receipt") {
 		t.Error(got)
@@ -287,7 +287,7 @@ func TestABugThatNeverShows(t *testing.T) {
 	if c := s.det().c; c.Fails.Done || c.Stamp() != "NOT SEEN YET" || len(c.Tried) != 1 {
 		t.Fatalf("%+v", c)
 	}
-	s.has("The test did not show the bug, so it is not seen yet.")
+	s.heard("The test did not show the bug, so it is not seen yet.")
 	for _, proof := range []string{"began", "undone"} {
 		if got := s.uses(proveIt, map[string]any{"proof": proof, "why": "x"}); !strings.Contains(got, "false First a test has to show the bug.") {
 			t.Error(got)
@@ -312,7 +312,7 @@ func TestABugThatComesSometimes(t *testing.T) {
 	if !c.Fails.Done || c.Test.Failed != 6 || c.Test.Need(3) != 13 {
 		t.Fatalf("%+v\n%s", c.Test, s.told())
 	}
-	s.has("in 6 of 20 runs, so it comes only sometimes. It counts as gone after 13 runs in a row that pass.")
+	s.heard("in 6 of 20 runs, so it comes only sometimes. It counts as gone after 13 runs in a row that pass.")
 	s.undoes(map[string]string{"calc.sh": good})
 	s.shows("Border-line runs the test 13 times without them")
 	s.answers("y")
@@ -361,7 +361,7 @@ func TestTheWrongSuspect(t *testing.T) {
 	s := inCase(t, bad)
 	s.fails()
 	s.uses(proveIt, map[string]any{"proof": "undone", "why": "x"})
-	s.has("Nothing is switched off in the detective's copy")
+	s.heard("Nothing is switched off in the detective's copy")
 	s.undoes(map[string]string{"others.sh": "exit 0\n"})
 	s.answers("y")
 	c := s.det().c
@@ -369,7 +369,7 @@ func TestTheWrongSuspect(t *testing.T) {
 		t.Fatalf("%+v\n%s", c, s.told())
 	}
 	s.undoes(map[string]string{"test.sh": "exit 0\n"})
-	s.has("The files of the test were changed too, so this proves nothing: test.sh.")
+	s.heard("The files of the test were changed too, so this proves nothing: test.sh.")
 	if c.Undone.Done || s.det().open != nil || len(s.checks.list) != 0 {
 		t.Error("it went on")
 	}
@@ -385,7 +385,7 @@ func TestAFixThatDoesNotHold(t *testing.T) {
 	if c.Step != casefile.Fixing || c.Failed != 1 || c.Clues[len(c.Clues)-1].Text != "Fix 1 did not hold" {
 		t.Fatalf("%+v\n%s", c, s.told())
 	}
-	s.has("The project's other tests passed before the fix, and fail with it")
+	s.heard("The project's other tests passed before the fix, and fail with it")
 	s.uses(messageThread, map[string]any{"thread": "t2", "message": "the name is gone"})
 	s.event(s.index(s.tileOf("t2")), provider.Ready{})
 	s.ends("t2", map[string]string{"test.sh": "exit 0\n"})
@@ -433,7 +433,7 @@ func TestTheTestIsInNewFiles(t *testing.T) {
 	s := inCase(t, good, bad)
 	s.ends("t1", map[string]string{"test.sh": testFile, "calc.sh": bad + "# debug\n"})
 	s.uses(proveIt, map[string]any{"proof": "fails", "command": testLine, "failure": "want 4, got"})
-	s.has("Files of the project itself are changed in the detective's copy, so no proof can begin there: calc.sh.")
+	s.heard("Files of the project itself are changed in the detective's copy, so no proof can begin there: calc.sh.")
 	if s.det().c.Fails.Done || len(s.checks.list) > 0 {
 		t.Error("it went on")
 	}
@@ -463,7 +463,7 @@ func TestTheFixIsTheOneThatWasTested(t *testing.T) {
 	if c.Step != casefile.Fixing {
 		t.Fatalf("it holds, and nobody has looked at it: %+v", c)
 	}
-	s.has("The fix changed while the person looked at it")
+	s.heard("The fix changed while the person looked at it")
 	for who, act := range map[crew.Who]string{"t2": "keep", crew.Lead: "keep", "t1": "handoff"} {
 		if s.det().refuses(s.tileOf(who), act) == "" {
 			t.Errorf("%s of %s is allowed", act, who)

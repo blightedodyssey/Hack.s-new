@@ -34,6 +34,13 @@ func (a *App) submit() tea.Cmd {
 			return cmd
 		}
 	}
+	if a.duel != nil && a.duel.typing != "" {
+		return a.typed(text)
+	}
+	if !a.all && (text != "" || p.gift != nil) && a.holdsWords(p) {
+		a.flash(p.Name + onlyItsWords)
+		return nil
+	}
 	if !a.all && !p.usable() {
 		return a.wakeUp(p) // and what is in the prompt stays there
 	}
@@ -131,6 +138,9 @@ func (a *App) submitAll(text string) tea.Cmd {
 			say = append(say, waitToPaste(and(paneNames(waitingFor))))
 		}
 	}
+	if len(to.fight) > 0 {
+		say = append(say, and(paneNames(to.fight))+" did not get this, because a fighter in the Showdown gets only the same words as the other one.")
+	}
 	if len(to.not) > 0 {
 		it := ", because it is not running."
 		if len(to.not) > 1 {
@@ -150,9 +160,11 @@ func (a *App) submitAll(text string) tea.Cmd {
 
 // reach says whom a message to all gets to: the built-in views, the tools'
 // own screens where the person has to paste it, and those that don't run.
-func (a *App) reach() (to struct{ sent, paste, not []*pane }) {
+func (a *App) reach() (to struct{ sent, paste, not, fight []*pane }) {
 	for _, p := range a.panes {
 		switch {
+		case a.holdsWords(p):
+			to.fight = append(to.fight, p)
 		case p.cli && (p.state == asleep || p.state == starting || p.state == waiting || p.runsCLI()):
 			to.paste = append(to.paste, p)
 		case !p.cli && p.usable():

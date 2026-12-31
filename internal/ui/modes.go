@@ -20,8 +20,8 @@ import (
 // A mode is a way of working with a look of its own. Its pack (internal/modes)
 // has the look and the words, and its play has what it does. This file is what
 // all modes share: one is on at a time, a change pauses the one before, and that
-// one goes on later where it was. Modes are only in the window of an agent that
-// leads, and while none is on nothing in the window is different.
+// one goes on later where it was. Most modes are only in the window of an agent
+// that leads (needsLead). While none is on, nothing in the window is different.
 
 // play is what a mode does in the window. All of it runs on the goroutine of the
 // window. Each has plainMode in it, and only writes what it needs.
@@ -31,6 +31,15 @@ type play interface {
 	begin(from opening) tea.Cmd
 	// step does what is due. It runs after every message while the mode is on.
 	step() tea.Cmd
+	// rests and wakes run when the mode is paused, and when the person comes back to
+	// it. Its threads of the crew are seen to already. What it has asked the person, and
+	// what it has running, must not go on without it. ends runs before it is
+	// forgotten.
+	rests() tea.Cmd
+	wakes() tea.Cmd
+	ends()
+	// needsLead reports whether it is only for the window of an agent that leads.
+	needsLead() bool
 	// over reports whether there is nothing to go on with. The mode is then
 	// turned off, and forgotten.
 	over() bool
@@ -62,9 +71,6 @@ type play interface {
 	creature(p *pane) (modes.Drawing, string)
 	// kept runs when the changes of a tile are in the person's folder.
 	kept(p *pane) tea.Cmd
-	// pauses runs when the mode is paused or ends. What it has asked the person, and
-	// what it has running, must not go on without it.
-	pauses()
 }
 
 // opening is what a mode begins with.
@@ -84,6 +90,10 @@ type plainMode struct{}
 
 func (plainMode) begin(opening) tea.Cmd      { return nil }
 func (plainMode) step() tea.Cmd              { return nil }
+func (plainMode) rests() tea.Cmd             { return nil }
+func (plainMode) wakes() tea.Cmd             { return nil }
+func (plainMode) ends()                      {}
+func (plainMode) needsLead() bool            { return true }
 func (plainMode) over() bool                 { return false }
 func (plainMode) items() []choice            { return nil }
 func (plainMode) picked(string) tea.Cmd      { return nil }
@@ -99,7 +109,6 @@ func (plainMode) says(*pane) string                      { return "" }
 func (plainMode) hides(*pane) string                     { return "" }
 func (plainMode) creature(*pane) (modes.Drawing, string) { return nil, "" }
 func (plainMode) kept(*pane) tea.Cmd                     { return nil }
-func (plainMode) pauses()                                {}
 
 // modesOf is what a window knows of its modes.
 type modesOf struct {
@@ -116,8 +125,8 @@ type modesOf struct {
 // ranMsg has something done by the window, for an errand that is through.
 type ranMsg func() tea.Cmd
 
-// hasModes reports whether this window has modes at all.
-func (a *App) hasModes() bool { return a.leads() && a.cfg.Modes != "off" }
+// hasModes reports whether modes are switched on.
+func (a *App) hasModes() bool { return a.cfg.Modes != "off" }
 
 // play is the mode that is on, or nil.
 func (a *App) play() play { return a.modes.begun[a.modes.on] }
@@ -130,9 +139,11 @@ func (a *App) pack() *modes.Pack {
 	return modes.Find(a.modes.on)
 }
 
-// playable are the packs that there is a play for.
-func playable() []*modes.Pack {
-	return slices.DeleteFunc(modes.All(), func(p *modes.Pack) bool { return plays[p.Key] == nil })
+// playable are the packs that there is a play for, and that this window can have.
+func (a *App) playable() []*modes.Pack {
+	return slices.DeleteFunc(modes.All(), func(p *modes.Pack) bool {
+		return plays[p.Key] == nil || !a.leads() && plays[p.Key](a).needsLead()
+	})
 }
 
 // beginMode lets a mode ask for what it needs. One that is paused goes on.
@@ -160,7 +171,11 @@ func (a *App) modeOn(key string, now play) tea.Cmd {
 		a.modes.begun[key] = now
 	}
 	a.modes.on = key
-	return tea.Batch(stops, a.dressed())
+	var goes tea.Cmd
+	if now == nil {
+		goes = a.play().wakes()
+	}
+	return tea.Batch(stops, a.dressed(), goes)
 }
 
 // pauseMode turns the mode off that is on, if one is. Its threads stop, and go on
@@ -170,8 +185,7 @@ func (a *App) pauseMode() tea.Cmd {
 	if key == "" {
 		return nil
 	}
-	a.play().pauses()
-	var cmds []tea.Cmd
+	cmds := []tea.Cmd{a.play().rests()}
 	for _, t := range a.crew.Tasks() {
 		if t.Mode != key {
 			continue
@@ -202,6 +216,9 @@ func (a *App) endMode(key string) tea.Cmd {
 	if a.modes.on == key {
 		cmd = a.pauseMode()
 	}
+	if m := a.modes.begun[key]; m != nil {
+		m.ends()
+	}
 	delete(a.modes.begun, key)
 	delete(a.modes.held, key)
 	a.save()
@@ -218,7 +235,7 @@ func (a *App) dressed() tea.Cmd {
 // stepMode has the mode that is on do what is due.
 func (a *App) stepMode() tea.Cmd {
 	m := a.play()
-	if m == nil {
+	if m == nil || a.sess == nil {
 		return nil
 	}
 	key := a.modes.on
@@ -325,11 +342,10 @@ func (a *App) modeBrief(p *pane) string {
 // notNow reports whether the mode that is on keeps an action from this tile, and
 // then says why.
 func (a *App) notNow(p *pane, action string) bool {
-	m := a.play()
-	if m == nil {
-		return false
+	why := a.duelRefuses(p, action) // also while it is paused
+	if m := a.play(); m != nil && why == "" {
+		why = m.refuses(p, action)
 	}
-	why := m.refuses(p, action)
 	if why != "" {
 		a.flash(why)
 	}
@@ -365,7 +381,7 @@ const startMode = "start_mode"
 
 // toolsOfLead are the ones that the lead gets.
 func (a *App) toolsOfLead() []provider.Tool {
-	list := playable()
+	list := a.playable()
 	if !a.hasModes() || len(list) == 0 {
 		return leadTools
 	}
@@ -397,7 +413,7 @@ func (a *App) modeCall(c provider.Call) (said string, cmd tea.Cmd, err error) {
 		return "", nil, crew.Refusal("Border-line has no such tool.")
 	}
 	if c.Tool != startMode {
-		for _, p := range playable() {
+		for _, p := range a.playable() {
 			m := a.modes.begun[p.Key]
 			if m == nil {
 				m = plays[p.Key](a)
@@ -423,7 +439,7 @@ func (a *App) modeCall(c provider.Call) (said string, cmd tea.Cmd, err error) {
 	key := a.leaderName() + " " + a.keyFor("modes")
 	pack := modes.Find(in.Mode)
 	switch {
-	case pack == nil || plays[in.Mode] == nil:
+	case pack == nil || !slices.Contains(a.playable(), pack):
 		return "", nil, crew.Refusal("There is no such mode.")
 	case a.modes.on == in.Mode:
 		return "", nil, crew.Refusal(pack.Title + " is on already.")
@@ -431,28 +447,32 @@ func (a *App) modeCall(c provider.Call) (said string, cmd tea.Cmd, err error) {
 		return "", nil, crew.Refusal(pack.Title + " is paused. Tell the person that " + key + " goes on with it.")
 	case strings.TrimSpace(in.Job) == "":
 		return "", nil, crew.Refusal("Say what the job is.")
-	case a.dialog != nil || a.leader || a.all || !a.edit.Empty() || a.asking() != nil:
+	case a.dialog != nil || a.duel != nil && a.duel.typing != "" || a.leader || a.all || !a.edit.Empty() || a.asking() != nil || a.inCLI():
 		// A box that opens now would take what the person types.
 		return "", nil, crew.Refusal("The person is in the middle of something. Tell them that " + key + " starts " + pack.Title + ".")
 	}
-	cmd = a.beginMode(in.Mode, opening{text: strings.TrimSpace(in.Job), byLead: true, reason: textsafe.Line(in.Reason), agents: in.Agents})
+	cmd = a.beginMode(in.Mode, opening{text: strings.TrimSpace(textsafe.Clean(in.Job)), byLead: true, reason: textsafe.Line(in.Reason), agents: in.Agents})
 	return "The person sees the start box of " + pack.Title + " and decides there. End your turn.", cmd, nil
 }
 
 // pickMode is the box with the modes.
 func (a *App) pickMode() tea.Cmd {
 	switch {
-	case !a.leads():
-		a.flash("Modes are in the window that " + brand.Name + " orchestrator opens.")
-		return nil
 	case !a.hasModes():
 		a.flash("Modes are off in your settings file.")
 		return nil
 	case a.sess == nil:
 		return nil
 	}
+	if len(a.playable()) == 0 {
+		a.flash("All modes are in the window that " + brand.Name + " orchestrator opens.")
+		return nil
+	}
 	items := []choice{{label: "Leave it as it is"}}
 	say := "A mode is a way of working, with its own look. One is on at a time."
+	if !a.leads() {
+		say += " There are more in the window that " + brand.Name + " orchestrator opens."
+	}
 	text := strings.TrimSpace(a.edit.String())
 	if a.edit.secret || a.asking() != nil || a.all {
 		text = ""
@@ -467,7 +487,7 @@ func (a *App) pickMode() tea.Cmd {
 	} else if text != "" {
 		say += " It begins with what is in the prompt."
 	}
-	for _, p := range playable() {
+	for _, p := range a.playable() {
 		switch {
 		case p.Key == a.modes.on:
 		case a.modes.begun[p.Key] != nil:

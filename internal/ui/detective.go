@@ -267,9 +267,9 @@ func (m *detective) checking() bool {
 	return m.busy || m.open != nil || len(m.a.checks.list) > 0
 }
 
-// pauses takes back all that waits for an answer or runs. With the mode, step asks
+// rests takes back all that waits for an answer or runs. With the mode, step asks
 // anew for what is still due.
-func (m *detective) pauses() {
+func (m *detective) rests() tea.Cmd {
 	m.gen++
 	if lead := m.a.tileOf(crew.Lead); lead != nil && m.open != nil {
 		lead.answered(m.open)
@@ -279,6 +279,7 @@ func (m *detective) pauses() {
 	}
 	m.open, m.tested = nil, false
 	m.a.checks.drop(m.a)
+	return nil
 }
 
 func (m *detective) stops(tool string, who crew.Who) string {

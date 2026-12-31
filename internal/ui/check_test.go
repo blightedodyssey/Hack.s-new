@@ -29,7 +29,7 @@ func (l *led) wants(command string, more map[string]any) {
 
 func (l *led) told() string { return l.agent(0).told() }
 
-func (l *led) has(want ...string) {
+func (l *led) heard(want ...string) {
 	l.Helper()
 	got := l.told()
 	for _, w := range want {
@@ -49,7 +49,7 @@ func TestACheckRunsAfterAYes(t *testing.T) {
 	t.Setenv("OUT", out)
 
 	l.wants("/bin/sh ./run.sh", map[string]any{"times": 3})
-	l.has("result k true The person is asked whether this may run.")
+	l.heard("result k true The person is asked whether this may run.")
 	l.shows("Run this check 3 times?", "with your rights and outside of every lock", "/bin/sh ./run.sh", "It names run.sh, which holds:", "echo all is well", "A run")
 	if _, err := os.Stat(out); err == nil {
 		t.Fatal("it ran before the yes")
@@ -58,7 +58,7 @@ func TestACheckRunsAfterAYes(t *testing.T) {
 	if b, _ := os.ReadFile(out); string(b) != "ran\nran\nran\n" {
 		t.Fatalf("it ran like this: %q", b)
 	}
-	l.has("Receipt from Border-line, which ran this itself:", "Check 1 passed 3 of 3: /bin/sh ./run.sh", "In the copy of lead, on version", "all is well")
+	l.heard("Receipt from Border-line, which ran this itself:", "Check 1 passed 3 of 3: /bin/sh ./run.sh", "In the copy of lead, on version", "all is well")
 	l.shows("Check 1 passed 3 of 3: /bin/sh ./run.sh")
 	if n := len(l.checks.receipts); n != 1 || !l.checks.receipts[0].AllPass() {
 		t.Errorf("%+v", l.checks.receipts)
@@ -78,7 +78,7 @@ func TestANoRunsNoCheck(t *testing.T) {
 			t.Fatalf("%s: it ran", word)
 		}
 	}
-	l.has("did not run, because the person said no")
+	l.heard("did not run, because the person said no")
 }
 
 // A failure counts as the bug only with its text, and the receipt says so.
@@ -89,7 +89,7 @@ func TestAReceiptTellsFailuresApart(t *testing.T) {
 	l.answers("y")
 	l.wants("echo no compiler; exit 1", map[string]any{"failure": "want 4, got 5"})
 	l.answers("y")
-	l.has("Check 1 failed 2 of 2: ", "Check 2 failed 1 of 1, 1 of these in another way: ")
+	l.heard("Check 1 failed 2 of 2: ", "Check 2 failed 1 of 1, 1 of these in another way: ")
 	if r := l.checks.receipts; !r[0].AllFail() || r[1].AllFail() {
 		t.Errorf("%+v", r)
 	}
@@ -149,11 +149,11 @@ func TestChecksThatAreRefused(t *testing.T) {
 		"or more. Take one that": {"command": "true", "failure": "x"},
 	} {
 		l.wants("", args)
-		l.has(want)
+		l.heard(want)
 	}
 	l.panes[0].tree = nil
 	l.wants("true", nil)
-	l.has("Checks only run in a copy of the project")
+	l.heard("Checks only run in a copy of the project")
 	if len(l.checks.list) != 0 || len(l.panes[0].asks) != 0 {
 		t.Error("one of them is there all the same")
 	}
@@ -169,7 +169,7 @@ func TestACheckInAHelpersCopy(t *testing.T) {
 	l.event(1, provider.Ready{})
 	one := l.tileOf("t1")
 	l.wants("test -f made", map[string]any{"thread": "t1"})
-	l.has("t1 is not done yet")
+	l.heard("t1 is not done yet")
 	l.put(one.tree.Path, "made", "x\n")
 	l.event(1, provider.TurnEnded{})
 	l.event(0, provider.TurnEnded{}) // the lead has read the report
@@ -177,7 +177,7 @@ func TestACheckInAHelpersCopy(t *testing.T) {
 	l.wants("test -f made", map[string]any{"thread": "t1"})
 	l.shows("It runs in the copy of t1, docs.", "    A made")
 	l.answers("y")
-	l.has("Check 1 passed 1 of 1: test -f made", "In the copy of t1")
+	l.heard("Check 1 passed 1 of 1: test -f made", "In the copy of t1")
 
 	k := &checking{in: one, step: runs}
 	l.checks.list = append(l.checks.list, k)
@@ -205,7 +205,7 @@ func TestChecksAfterARestart(t *testing.T) {
 		t.Fatalf("%+v", n.checks)
 	}
 	n.says("go on")
-	n.has("The window closed before this check was through", "echo two")
+	n.heard("The window closed before this check was through", "echo two")
 }
 
 // The question stands also when the tool of the lead has started again.
@@ -256,7 +256,7 @@ func TestNoCheckWithHiddenFiles(t *testing.T) {
 	l.put(copy, "sub/x", "1")
 	l.put(copy, "sub/.git/HEAD", "ref: refs/heads/main\n")
 	l.wants("true", nil)
-	l.has("could not run", "git can't tell what is in sub")
+	l.heard("could not run", "git can't tell what is in sub")
 	if len(l.panes[0].asks) != 0 {
 		t.Error("it asks all the same")
 	}
