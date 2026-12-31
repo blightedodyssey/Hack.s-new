@@ -71,7 +71,7 @@ in_new k bash -c "$git_project$lead" _ "${open[@]:0:4}" wait:asleep sleep:1s "$(
 	'wait:Start this thread?' sleep:1500ms type:y press:enter 'wait:Click here to answer' sleep:1s "shot:$out/lead-helper.svg" \
 	"$key" press:g 'wait:Keep 1' sleep:500ms "shot:$out/lead-helpers.svg" press:esc sleep:500ms "$key" press:q 'wait:Leave it running' sleep:500ms "shot:$out/lead-quit.svg" press:esc &
 # A Showdown of Codex and Claude Code, up to the winner.
-in_new m bash -c "$git_project$lead" _ "${open[@]:0:4}" wait:asleep sleep:1s "$key" press:j 'wait:Leave it as' sleep:1s "shot:$out/modes.svg" press:3 press:enter \
+in_new m bash -c "$git_project$lead" _ "${open[@]:0:4}" wait:asleep sleep:1s "$key" press:j 'wait:Leave it as' sleep:1s "shot:$out/modes.svg" press:5 press:enter \
 	'wait:The job for both' "${edit[0]}" press:enter 'wait:fights on the left' sleep:1s press:enter 'wait:fights on the right' sleep:1s press:enter \
 	'wait:Start both' sleep:1500ms "shot:$out/showdown-start.svg" press:2 press:enter 'wait:Let them work' sleep:1s "shot:$out/showdown-vs.svg" press:enter \
 	"$key" press:2 'wait:Make these edits?' sleep:1500ms type:y press:enter "$key" press:3 'wait:Make this edit?' sleep:1500ms type:y press:enter \

@@ -223,7 +223,7 @@ func TestGrillAPlan(t *testing.T) {
 	s.Type(`call change_holes {"add":[{"hole":"no wifi","about":"goes wrong"},{"hole":"the price","about":"needs"}]}`)
 	s.leader("j")
 	s.wait("One agent asks you hard questions about your plan")
-	s.answer("2")
+	s.answer("4")
 	s.wait("Grill this plan?", "Nothing is built and no file changes", "Light the grill")
 	s.answer("2")
 	s.wait("2 holes left", "The agent stopped, and it is not done")
