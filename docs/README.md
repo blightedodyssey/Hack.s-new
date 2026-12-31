@@ -14,7 +14,7 @@ The command is `borderline`.
 - **Or one agent leads.** In the [orchestrator's window](orchestrator.md) it splits your work into threads for the others, after your yes, and you look at all of it once before it goes into your folder. It is being built.
 - **One set of skills for all three, and one list of MCP servers**, each on only in the projects that need it. [docs/sharing.md](sharing.md) says how, and what each costs.
 - **You can look away.** A notification says when an agent is done or needs you.
-- **You approve.** Claude Code, Codex and OpenCode ask before they change files or run commands that do more than read, unless you turn on auto for one of them. Antigravity asks before commands and tools, but **it writes files without asking**, so it only works in its own copy, inside a lock. Pi never asks and Hermes only sometimes, and their tiles say so. An answer is typed and sent with Enter, and a yes only counts when you have had all of the command or change on your screen.
+- **You approve.** Claude Code, Codex and OpenCode ask before they change files or run commands that do more than read, unless you turn on auto for one of them. Antigravity asks too, but Border-line can't make it ask, so it only works in its own copy, inside a lock. Pi never asks and Hermes only sometimes, and their tiles say so. An answer is typed and sent with Enter, and a yes only counts when you have had all of the command or change on your screen.
 
 ## What it never does
 
@@ -23,7 +23,7 @@ The command is `borderline`.
 - It has no switch to approve everything, no account switching and no telemetry.
 - Nothing runs in the background after you quit, unless you use the [orchestrator's window](orchestrator.md). That one goes on when you close its terminal, and says so.
 
-**A warning about Antigravity.** People have reported suspended accounts after driving it from other programs. Its built-in view does that, through the tool's own `agy acp`. With the real one, only a helper that ran a command has been tried so far. If you don't want the risk, set `view = "cli"` under `[tools.antigravity]`, and only you type to it.
+**A warning about Antigravity.** People have reported suspended accounts after driving it from other programs. Its built-in view does that, through the tool's own `agy acp`. With the real one, only writing a file and running commands have been tried so far. If you don't want the risk, set `view = "cli"` under `[tools.antigravity]`, and only you type to it.
 
 ## Needs
 

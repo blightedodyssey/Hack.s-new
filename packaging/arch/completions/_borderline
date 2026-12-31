@@ -82,7 +82,7 @@ _borderline() {
   local -a does=(
     'claude:open Claude Code alone, directly in the folder'
     'codex:open Codex alone, directly in the folder'
-    'antigravity:open Antigravity alone, directly in the folder'
+    'antigravity:open Antigravity alone, in its own copy'
     'orchestrator:open the window of an agent that leads, which runs in the background'
     'service:what runs in the background'
     'resume:open the last session of this folder again, or another one'

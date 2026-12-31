@@ -161,7 +161,7 @@ func (a *App) knows(key string) (agents.Agent, bool) {
 func asksWhat(ag agents.Agent) string {
 	switch {
 	case ag.Locked:
-		return "Writes files without asking, so in its own copy. Commands and tools need your yes"
+		return "Asks first. Always in its own copy, because Border-line can't make it ask"
 	case ag.Start != nil:
 		return "Asks first. In the built-in view or in its own CLI"
 	case ag.Asks == "":

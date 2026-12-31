@@ -75,9 +75,10 @@ type Agent struct {
 	// provider.Ultracode.
 	Thinks    Thinking
 	Ultracode bool
-	// Locked is set for a tool whose built-in view writes files without asking.
-	// That view only starts in a copy of its own, inside a lock, has no auto
-	// mode, and keeps its conversations apart from those of the tool's own CLI.
+	// Locked is set for a tool that Border-line can't make ask before it writes
+	// files from its built-in view, also if it asks by itself. That view only
+	// starts in a copy of its own, inside a lock, has no auto mode, and keeps
+	// its conversations apart from those of the tool's own CLI.
 	Locked bool
 	// SignInHelp says how to sign in, for a built-in view whose sign-in
 	// Border-line can't open.

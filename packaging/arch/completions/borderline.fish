@@ -37,7 +37,7 @@ complete -c borderline -f
 
 complete -c borderline -n '__borderline_after' -a claude -d 'Open Claude Code alone, directly in the folder'
 complete -c borderline -n '__borderline_after' -a codex -d 'Open Codex alone, directly in the folder'
-complete -c borderline -n '__borderline_after' -a antigravity -d 'Open Antigravity alone, directly in the folder'
+complete -c borderline -n '__borderline_after' -a antigravity -d 'Open Antigravity alone, in its own copy'
 complete -c borderline -n '__borderline_after' -a orchestrator -d 'Open the window of an agent that leads, which runs in the background'
 complete -c borderline -n '__borderline_after' -a service -d 'What runs in the background'
 complete -c borderline -n '__borderline_after' -a resume -d 'Open the last session of this folder again, or another one'

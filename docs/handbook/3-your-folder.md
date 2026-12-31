@@ -75,7 +75,7 @@ There are no copies when the folder is not a git project, when you answer that q
 There are two more ways to work without copies:
 
 - `borderline claude` (or `codex`) opens one agent alone, directly in your folder.
-- `worktrees = false` in the [settings](../settings.md) lets agents work in your folder. Antigravity's built-in view still gets a copy, because it writes without asking. In a folder without git it does not start.
+- `worktrees = false` in the [settings](../settings.md) lets agents work in your folder. Antigravity's built-in view still gets a copy, because Border-line can't make it ask before it writes. In a folder without git it does not start.
 
 When an agent works directly in your folder, its changes are there at once. `Ctrl+]` `k`, `x` and `u` don't apply, and Border-line says so. Use git to look at the changes and to take them back.
 

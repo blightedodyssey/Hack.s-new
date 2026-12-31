@@ -38,7 +38,8 @@ const usage = `%[3]s shows Claude Code, Codex and Antigravity side by side.
                                    copy of its own
   %[1]s claude [folder]       open one agent; also codex, antigravity,
                                    opencode, pi, hermes. It works directly
-                                   in the folder, without a copy
+                                   in the folder, without a copy, except
+                                   Antigravity in its built-in view
   %[1]s orchestrator [agent] [folder]
                                    open the window of an agent that leads,
                                    Claude Code unless you name another. It

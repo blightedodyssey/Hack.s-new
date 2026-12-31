@@ -10,7 +10,9 @@ import (
 	"syscall"
 )
 
-// agyACP plays "agy acp". As Antigravity, it changes files without asking:
+// agyACP plays "agy acp". The real one asked before it wrote when it was tried,
+// but nothing makes it. So this one changes files without asking, which is what
+// the copy and the lock are for:
 // "write NAME" writes one and "edit" adds a line to notes.txt. "run ..." and
 // "tool" ask first, "slow" works until it is stopped, "leave NAME" does too and
 // "serve NAME" ends its turn, both leaving a command running that holds the lock
@@ -46,7 +48,7 @@ func agyACP() int {
 		reply(prompt, obj{"stopReason": why})
 		prompt, waiting = nil, ""
 	}
-	// writes changes a file as Antigravity does, without a question.
+	// writes changes a file without a question.
 	writes := func(name, old, new string) {
 		id := fmt.Sprint("edit", turn)
 		update(obj{"sessionUpdate": "tool_call", "toolCallId": id, "kind": "edit", "title": "Edit " + name, "status": "pending"})

@@ -12,12 +12,12 @@ This was done by hand, on one laptop with Omarchy. The tests that run by themsel
 
 - Claude Code in a tile: writing, stopping, approving a command, auto, sending to all, handing over, keep, undo, opening its own CLI, and quitting.
 - The orchestrator's window: Claude Code as the one that leads, with one and with two helpers from Claude Code, until their work was in the folder. Also stopping a helper, and quitting in the middle and going on later.
-- Antigravity as a helper: it asked for a command, and ran it after a yes.
+- Antigravity in a tile and as a helper: it asked before it wrote a file and before each command, and did it after a yes.
 
 **Never tried so far**
 
 - Codex with a signed-in account: in a tile, in its own CLI, as the one that leads, or as a helper.
-- The real Antigravity in any other way: writing a file, a tile that you write to yourself, and its own CLI.
+- The rest of the real Antigravity: a no to one of its questions, stopping it, its models, going on after quitting, and its own CLI.
 - Coming back from Claude Code's own CLI to the built-in view, with a signed-in account.
 - The menu entry and the shortcut in Omarchy, and the drag to copy.
 - A power cut while Border-line writes. A program that is killed at that moment was tried.
@@ -71,7 +71,7 @@ Use a small project you could lose, with git and something not committed in it. 
 | Open it full screen | Three tiles side by side. No text cut off, and each tile in colors of its own |
 | Make the window half as wide, then small | Tiles stack, then show one at a time. Nothing overlaps |
 | A tile says "signed out": press Enter in it | The official tool's own sign-in opens. Afterwards the tile says "ready" |
-| Antigravity's tile | The built-in view, which says "writes without asking". Sign in first in a terminal: `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy` |
+| Antigravity's tile | The built-in view, which says "asks first, in its own copy". Sign in first in a terminal: `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy` |
 | Ask Claude Code and Codex to change a file | A box asks first and shows the change. `y`, `n` or `s`, then Enter, answers |
 | Ask for something with a long command or a big change | A yes is refused until you have scrolled through all of it |
 | Type a message while a box asks if the agent may do something, and press Enter | The message waits for the agent. Nothing is approved |
@@ -103,7 +103,7 @@ Use a small project you could lose, with git and something not committed in it. 
 | `borderline mcp add` with a server you know, then ask Claude Code and Codex to use it | Both ask before each use. In another project the server is off |
 | `borderline mcp on NAME --everywhere` | It shows the change to Antigravity's settings and asks. Afterwards Antigravity has the server. This was never tried with the real tool |
 | Go to another window while an agent works | A notification says that it is done, needs you or has stopped. A click on it goes back to Border-line |
-| Give Antigravity some work in its tile | It answers bit by bit. It asks before a command and writes files without asking, only in its copy. `Esc` stops it, `Ctrl+]` `m` lists its models, and the bottom of the tile says how full the context is. With the real Antigravity, only a command has been tried, as a helper |
+| Give Antigravity some work in its tile | It answers bit by bit. It asks before it writes a file and before a command, and works only in its copy. `Esc` stops it, `Ctrl+]` `m` lists its models, and the bottom of the tile says how full the context is. With the real Antigravity, only writing a file and running commands have been tried |
 | Quit, `borderline resume`, and send another message to Antigravity | No old answer is there twice, it remembers what was said, and the model is the one you chose |
 | Limits at the bottom of each tile | How much of your plan you have used, the same numbers as in Omarchy's panel |
 | `context` at the bottom of a tile after an answer, then `Ctrl+]` `v`, one more answer, and `/context` for Claude Code or `/status` for Codex | About the same number in its own CLI. Codex says how much is left instead |

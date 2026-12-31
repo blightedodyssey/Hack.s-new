@@ -10,11 +10,12 @@ import (
 )
 
 // These tests are about Antigravity's built-in view. Its stand-in runs inside
-// the real lock, and like the real tool it writes files without asking.
+// the real lock. It writes files without asking, because nothing can make the
+// real tool ask, and the copy and the lock have to hold then too.
 
 const agyOnly = "tiles = [\"antigravity\"]\n"
 
-const unasked = "writes without asking"
+const itsCopy = "asks first, in its own copy"
 
 // signedInAgy puts a made-up sign-in there, without which the lock does not
 // start it.
@@ -39,7 +40,7 @@ func TestAntigravityTile(t *testing.T) {
 	s.wait("Do you trust this folder?")
 	s.answer("2")
 	// Also opened alone by its name, it gets a copy.
-	s.wait("asleep", unasked)
+	s.wait("asleep", itsCopy)
 	s.say("hello")
 	s.wait("You said: hello (model gemini-default)", "context 10%")
 
@@ -172,11 +173,11 @@ func TestAntigravitysOwnCLIIsInTheList(t *testing.T) {
 	w := newWorld(t).project().signedInAgy()
 	w.put(filepath.Join(w.home, ".config", "borderline", "config.toml"), agyOnly)
 	s := w.trust(200, 50)
-	s.wait("asleep", unasked)
+	s.wait("asleep", itsCopy)
 	s.pick("Antigravity, its own CLI", "In this tile, instead of Antigravity")
 	s.wait("Antigravity CLI (stand-in)", "is told to ask first")
 	s.leader("v")
-	s.wait("built-in view", unasked)
+	s.wait("built-in view", itsCopy)
 	s.say("hello")
 	s.wait("You said: hello")
 	s.settled()
@@ -284,7 +285,7 @@ func TestAntigravityPickedInTheListIsLocked(t *testing.T) {
 	s := w.trust(200, 50)
 	s.wait("asleep")
 	s.pick("Antigravity  ", "In a new tile")
-	s.wait(unasked)
+	s.wait(itsCopy)
 	s.never("Antigravity CLI (stand-in)")
 	s.quit()
 }
