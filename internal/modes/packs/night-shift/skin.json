@@ -1,5 +1,5 @@
 {
   "format": 1,
   "name": "Night shift",
-  "letters": { "k": "ink", "w": "paper", "f": "skinF", "p": "skinB", "d": "wood2", "e": "wood", "y": "accent", "r": "alert", "b": "skinE", "a": "skinA" }
+  "letters": { "k": "ink", "w": "paper", "f": "skinF", "p": "skinB", "d": "wood2", "e": "wood", "y": "skinE", "r": "alert", "b": "skinE", "a": "skinA" }
 }
