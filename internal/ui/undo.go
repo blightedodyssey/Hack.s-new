@@ -188,7 +188,11 @@ func (a *App) onUndone(m undoneMsg) tea.Cmd {
 	set(m.spots, m.done.Trees, false)
 	m.p.undoing = false
 	if m.err == nil {
-		return a.moved(m.p, m.said(), m.done.Trees[0].Root)
+		said := a.moved(m.p, m.said(), m.done.Trees[0].Root)
+		if u, ok := a.play().(undoer); ok {
+			said = tea.Batch(said, u.undone(m.p))
+		}
+		return said
 	}
 	next := onlyCopy(m.p, m.cut)
 	_, clash := errors.AsType[*worktree.Conflict](m.err)

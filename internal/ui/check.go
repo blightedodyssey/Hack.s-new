@@ -74,6 +74,9 @@ type trial struct {
 	diff  string // what is different in the copy, to see in the box
 	want  string // the version that the copy has to be, or "" for any
 	hunt  *hunt  // it runs in older versions, and not in the copy
+	// here has it run on the person's own files as they are now, in a throwaway folder
+	// that is made from them. The copy is only there to read git with.
+	here bool
 	// done gets the receipt of each series. It can have the next one run, with next.
 	done func(r check.Receipt) tea.Cmd
 }
@@ -196,13 +199,14 @@ func (c *checks) goOn(a *App) tea.Cmd {
 				continue
 			}
 			k.step, k.tree, k.sub = looking, *k.in.tree, subOf(k.in.tree.Root, a.dir)
-			tree, dir, lines := k.tree, k.folder(), k.lines()
+			tree, look := k.tree, k.looker(a.dir)
+			here := k.here()
 			cmds = append(cmds, a.errands.do(func() tea.Msg {
-				look, err := lookFor(tree, dir, lines...)
-				if err == nil {
-					look.unseen, err = tree.Waiting()
+				seen, err := look()
+				if err == nil && !here {
+					seen.unseen, err = tree.Waiting()
 				}
-				return lookedMsg{k, look, err}
+				return lookedMsg{k, seen, err}
 			}))
 		case asking:
 			// The question goes when the lead's tool starts again. It still stands.
@@ -247,14 +251,36 @@ func subOf(root, dir string) string {
 	return sub
 }
 
+// here reports whether it runs on the person's own files.
+func (k *checking) here() bool { return k.proof != nil && k.proof.here }
+
+// looker returns what looks at the files that it would run on. dir is the person's.
+func (k *checking) looker(dir string) func() (checkLook, error) {
+	tree, in, lines := k.tree, k.folder(), k.lines()
+	if !k.here() {
+		return func() (checkLook, error) { return lookFor(tree, in, lines...) }
+	}
+	return func() (l checkLook, err error) {
+		if l.version, err = worktree.Now(tree.Root); err == nil {
+			err = l.name(tree.Root, dir, lines...)
+		}
+		return l, err
+	}
+}
+
 func lookFor(t worktree.Tree, dir string, lines ...string) (l checkLook, err error) {
 	if l.version, err = t.Version(); err != nil {
 		return l, err
 	}
+	return l, l.name(t.Path, dir, lines...)
+}
+
+// name takes in the files that the commands name. top is the folder of the project.
+func (l *checkLook) name(top, dir string, lines ...string) error {
 	for _, line := range lines {
-		files, err := check.Look(line, t.Path, dir)
+		files, err := check.Look(line, top, dir)
 		if err != nil {
-			return l, err
+			return err
 		}
 		for _, f := range files {
 			if !slices.ContainsFunc(l.files, func(x check.File) bool { return x.Name == f.Name }) {
@@ -262,7 +288,7 @@ func lookFor(t worktree.Tree, dir string, lines ...string) (l checkLook, err err
 			}
 		}
 	}
-	return l, nil
+	return nil
 }
 
 // lines are all the commands that the yes is for. They stay the same through all
@@ -418,7 +444,10 @@ func (a *App) checkCard(k *checking) provider.Approval {
 	if k.sub != "" {
 		where += ", in the folder " + textsafe.RevealLine(k.sub)
 	}
-	if k.proof == nil || k.proof.hunt == nil {
+	switch {
+	case k.here():
+		b.WriteString("It runs on the files of your folder as they are now, in a throwaway folder.\n")
+	case k.proof == nil || k.proof.hunt == nil:
 		fmt.Fprintf(&b, "It runs in %s.\n", where)
 	}
 	if k.times > 1 && k.proof == nil {
@@ -495,6 +524,9 @@ func (k *checking) begin(a *App) {
 		N: a.checks.last, Line: k.line, Shows: k.shows, Where: string(k.who), Sub: k.sub,
 		Version: k.seen.version, At: a.clock(), Asked: k.times,
 	}
+	if k.here() {
+		k.receipt.Where = "your folder"
+	}
 	k.last = k.seen
 	k.entry = "check " + strconv.Itoa(k.receipt.N)
 	a.showCheck(k)
@@ -509,12 +541,13 @@ func (a *App) runOnce(k *checking) tea.Cmd {
 	if k.stopped {
 		stop()
 	}
-	tree, dir, last, lines := k.tree, k.folder(), k.last, k.lines()
-	c := a.checkCommand(k, k.line, dir)
+	tree, last, look, here := k.tree, k.last, k.looker(a.dir), k.here()
+	c := a.checkCommand(k, k.line, k.folder())
+	sub := k.sub
 	return a.errands.do(func() tea.Msg {
 		defer stop()
 		m := checkRanMsg{k: k}
-		now, err := lookFor(tree, dir, lines...)
+		now, err := look()
 		if err != nil {
 			m.err = err
 			return m
@@ -526,8 +559,16 @@ func (a *App) runOnce(k *checking) tea.Cmd {
 		if ctx.Err() != nil {
 			return m // stopped while it looked
 		}
+		if here {
+			m.after = last
+			m.err = thrown(tree, last.version, last.version, last.version, sub, func(dir string) {
+				c.Dir = dir
+				m.run, m.ran = c.Run(ctx), true
+			})
+			return m
+		}
 		m.run, m.ran = c.Run(ctx), true
-		if m.after, m.err = lookFor(tree, dir, lines...); m.err != nil {
+		if m.after, m.err = look(); m.err != nil {
 			return m
 		}
 		m.added, m.changed, m.err = tree.Between(last.version, m.after.version)

@@ -21,6 +21,7 @@ type dialog struct {
 	body  func(w int) []canvas.Line // laid out once for each width: a change can be long
 	laid  []canvas.Line
 	laidW int
+	width int // that it was last drawn in
 	items []choice
 	sel   int // the marked one, which Enter chooses
 	was   int // the one before a number marked another
@@ -51,6 +52,17 @@ type dialog struct {
 	// hint, if set, stands where nothing is typed yet, and the text is one to write
 	// and not one to search with: it may be long, and has as many rows as it needs.
 	hint string
+
+	// inBody is how many of the items, from the first on, are drawn in the body and
+	// not in the list, as the boxes of a map. step moves between items by a key, and
+	// reports whether it did. seen are the rows of the body with the marked one. wide
+	// takes all the width there is, and moves says whether the body looks different
+	// each time now.
+	inBody int
+	step   func(key string) bool
+	seen   [2]int
+	wide   bool
+	moves  func() bool
 
 	gate        answer.Gate // for choices that have to be read first
 	scroll, top int
@@ -94,7 +106,7 @@ func (a *App) found(d *dialog, say dialog) {
 // comes too early for a choice belongs to a sentence the person was typing.
 func (d *dialog) write(s string, now time.Time) {
 	n := len(chars(s))
-	if i := answer.Pick(s, len(d.items), false); i != nil && d.typed == 0 && !now.Before(d.from) {
+	if i := answer.Pick(s, len(d.items), false); i != nil && d.inBody == 0 && d.typed == 0 && !now.Before(d.from) {
 		d.typed, d.was, d.sel = n, d.sel, i[0]
 		return
 	}
@@ -184,6 +196,15 @@ func (a *App) dialogKey(k tea.KeyPressMsg) tea.Cmd {
 		a.flash(tooSoon)
 		return nil
 	}
+	if d.step != nil && d.step(key) {
+		d.typed, d.sentence, d.laidW = 0, false, 0
+		if d.sel < d.inBody && d.laid != nil { // keep it in view
+			d.laid, d.laidW = d.body(d.width), d.width
+			d.scroll = min(d.scroll, d.seen[0])
+			d.scroll = max(d.scroll, d.seen[1]-d.bodyH)
+		}
+		return nil
+	}
 	switch key {
 	case "esc", "ctrl+c":
 		a.dialog = nil
@@ -236,7 +257,14 @@ func (a *App) dialogKey(k tea.KeyPressMsg) tea.Cmd {
 func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 	d, t := a.dialog, a.theme
 	w := min(c.W-4, 92)
+	if d.wide {
+		w = c.W - 4
+	}
 	inner := w - 6
+	d.width = inner
+	if d.moves != nil && d.moves() {
+		d.laidW = 0
+	}
 	base := canvas.Style{Fg: t.Text, Bg: t.BgHi}
 	muted := canvas.Style{Fg: t.Muted, Bg: t.BgHi}
 	if d.body != nil && d.laidW != inner {
@@ -259,7 +287,7 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 		fixed += len(typed) - 1
 	}
 	number := func(i int) string {
-		if d.find == nil && i < 9 && len(d.items) > 1 {
+		if d.find == nil && i < 9 && len(d.items) > 1 && d.inBody == 0 {
 			return fmt.Sprintf("%d ", i+1)
 		}
 		return ""
@@ -282,7 +310,7 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 	}
 	itemH := func(i int) int { return 1 + len(about(i)) }
 	all := 0
-	for i := range d.items {
+	for i := d.inBody; i < len(d.items); i++ {
 		all += itemH(i)
 	}
 	room := c.H - 2 - fixed
@@ -351,7 +379,7 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 	}
 	// Keep the selected item in view.
 	d.sel = max(0, min(d.sel, len(d.items)-1))
-	d.top = min(d.top, d.sel)
+	d.top = max(min(d.top, d.sel), d.inBody)
 	for d.top < d.sel {
 		used := 0
 		for i := d.top; i <= d.sel; i++ {

@@ -13,6 +13,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/modes"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
+	"github.com/blightedodyssey/hack.s/internal/sheet"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/theme"
 )
@@ -75,10 +76,11 @@ type play interface {
 
 // opening is what a mode begins with.
 type opening struct {
-	text   string   // the person's words from the prompt, or those that the lead suggests
-	byLead bool     // the lead wrote it, so the person has to see that and read it
-	reason string   // why the lead suggests this
-	agents []string // that the lead suggests, by their keys
+	text   string       // the person's words from the prompt, or those that the lead suggests
+	byLead bool         // the lead wrote it, so the person has to see that and read it
+	reason string       // why the lead suggests this
+	agents []string     // that the lead suggests, by their keys
+	sheet  *sheet.Sheet // the answer sheet that it begins from, or nil
 }
 
 // resumer is a play that has something to look at before it goes on. It calls
@@ -87,6 +89,17 @@ type resumer interface{ resume(from opening) tea.Cmd }
 
 // warner is a play that says itself what is gone when it ends.
 type warner interface{ gone() string }
+
+// undoer is a play that wants to know when changes of a tile were taken out of the
+// person's folder again.
+type undoer interface{ undone(p *pane) tea.Cmd }
+
+// keeper is a play whose threads go into the person's folder one by one, and not
+// together with those of the others (see gather).
+type keeper interface{ keepsOwn() bool }
+
+// closer is a play that has something to let go of when the window closes.
+type closer interface{ close() }
 
 // plays are the modes that there is code for, by the name of their packs. Each
 // adds itself in its own file, in init.

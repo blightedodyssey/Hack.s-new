@@ -108,7 +108,7 @@ func (s *scene) copyOf(who crew.Who) string { return s.tileOf(who).tree.Path }
 func (s *scene) ends(who crew.Who, files map[string]string) {
 	s.Helper()
 	for name, text := range files {
-		s.put(s.copyOf(who), name, text)
+		s.adds(s.copyOf(who), name, text)
 	}
 	i := s.index(s.tileOf(who))
 	s.event(i, provider.TextDone{ID: "x", Text: "I did it."})

@@ -190,6 +190,11 @@ func (a *App) Close() []string {
 	a.hush()
 	// First of all, in case the rest is interrupted.
 	a.save()
+	for _, m := range a.modes.begun {
+		if m, ok := m.(closer); ok {
+			m.close()
+		}
+	}
 	a.bar.close()
 	undressed := make(chan struct{})
 	go func() {

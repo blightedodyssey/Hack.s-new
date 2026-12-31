@@ -259,6 +259,7 @@ func (a *App) compose(p *pane, mails []crew.Mail) message {
 			others = append(others, s)
 		}
 		others = append(others, a.fromGrill()...)
+		others = append(others, a.fromMap(p)...)
 	}
 	for _, x := range mails {
 		if x.Human() {

@@ -118,6 +118,10 @@ func (a *App) explain(p *pane, short, why, next string, whyLast bool) {
 // keep shows what an agent changed in its copy and offers to put it into the
 // person's folder.
 func (a *App) keep(p *pane) tea.Cmd {
+	if a.drawsMap(p) {
+		a.flash(onlyParts)
+		return nil
+	}
 	if a.mustAsk(p) {
 		a.flash("Nothing goes into your folder from here as long as the plan is grilled.")
 		return nil
@@ -131,7 +135,7 @@ func (a *App) keep(p *pane) tea.Cmd {
 	}
 	t := *p.tree
 	sub := p.startsIn()
-	d := a.look(p, "Put "+p.Name+"'s changes into "+textsafe.Line(config.Short(t.Root))+"?")
+	d := a.look(p, "Put "+p.Name+"'s changes"+a.forPart(p)+" into "+textsafe.Line(config.Short(t.Root))+"?")
 	return a.errands.do(func() tea.Msg {
 		m := changesMsg{d: d, p: p, tree: t, sub: sub, cut: cutOffs(t.Root, t.Root, t.Path)}
 		if m.change, m.err = t.Changes(); m.err == nil {

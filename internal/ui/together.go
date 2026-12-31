@@ -36,7 +36,7 @@ func (a *App) toGather(lead *pane) (list []crew.Task) {
 		return nil
 	}
 	for _, t := range a.crew.Tasks() {
-		if t.Apart {
+		if k, ok := a.modes.begun[t.Mode].(keeper); t.Apart || ok && k.keepsOwn() {
 			continue // its mode sees to it
 		}
 		switch a.crew.State(t.N) {
@@ -74,7 +74,7 @@ func (a *App) canGather(lead *pane) bool {
 func (a *App) gather() tea.Cmd {
 	lead := a.tileOf(crew.Lead)
 	list := a.toGather(lead)
-	if len(list) == 0 || a.grilling(lead) {
+	if len(list) == 0 || a.mustAsk(lead) {
 		return nil
 	}
 	return a.gatherThese(lead, list, "All threads are through. Look at their work, to put it into your folder?", nil)

@@ -1,0 +1,19 @@
+{
+  "ink": "#0b2547",
+  "paper": "#eef4ff",
+  "wall": "#1d4f91",
+  "wall2": "#113465",
+  "wood": "#8fa3bd",
+  "wood2": "#3a6db0",
+  "screen": "#113465",
+  "text": "#eef4ff",
+  "accent": "#8fd0ff",
+  "good": "#eef4ff",
+  "alert": "#ff9f1c",
+  "skinA": "#9cc8f5",
+  "skinB": "#b9d8f8",
+  "skinC": "#7fb4ea",
+  "skinD": "#a8d5e8",
+  "skinE": "#c9dcf2",
+  "skinF": "#d6e6fa"
+}

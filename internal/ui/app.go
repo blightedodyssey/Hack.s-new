@@ -502,7 +502,7 @@ const tick = 120 * time.Millisecond
 func (a *App) tickIfNeeded() tea.Cmd {
 	starts := slices.ContainsFunc(a.panes, func(p *pane) bool { return p.state == starting }) // to say when it takes too long
 	// While a question is open, it shows whether the window keeps up.
-	asks := a.asking() != nil || a.dialog != nil && !a.dialog.from.IsZero()
+	asks := a.asking() != nil || a.dialog != nil && (!a.dialog.from.IsZero() || a.dialog.moves != nil && a.dialog.moves())
 	if a.ticking || a.flashText == "" && !a.anyWorking() && !starts && !asks {
 		return nil
 	}
