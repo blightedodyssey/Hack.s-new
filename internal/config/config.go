@@ -42,6 +42,8 @@ type Config struct {
 	Keys       map[string]string `toml:"keys"`
 	Tools      map[string]Tool   `toml:"tools"`
 	Showdown   Showdown          `toml:"showdown"`
+	// Broke is the small model of each agent for that mode.
+	Broke map[string]string `toml:"broke"`
 }
 
 // Showdown is the settings of that mode.
@@ -75,7 +77,7 @@ func Default(rules []Rule) Config {
 	c := Config{
 		Leader: "ctrl+]", Theme: "omarchy", Worktrees: true, Notify: "all", Helpers: 1, Modes: "desktop", ProofRuns: 7,
 		Projects: []string{"~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"},
-		Keys:     map[string]string{}, Tools: map[string]Tool{},
+		Keys:     map[string]string{}, Tools: map[string]Tool{}, Broke: map[string]string{},
 	}
 	for _, r := range rules {
 		if r.Open {
@@ -159,7 +161,7 @@ func Load(path string, rules []Rule) (Config, error) {
 		}
 		return Default(rules), fmt.Errorf("%s: %w", path, err)
 	}
-	for _, name := range []string{"keys", "tools", "showdown"} {
+	for _, name := range []string{"keys", "tools", "showdown", "broke"} {
 		// The decoder passes over a plain value here, without an error.
 		if k := md.Type(name); k != "" && k != "Hash" {
 			return wrong(name)
@@ -207,7 +209,7 @@ func kind(name string) string {
 		return "a number"
 	case name == "tiles" || name == "projects":
 		return `a list of texts in quotes, such as ["a", "b"]`
-	case name == "keys" || name == "tools" || name == "showdown" || inTools && !strings.Contains(tool, "."):
+	case name == "keys" || name == "tools" || name == "showdown" || name == "broke" || inTools && !strings.Contains(tool, "."):
 		return "a part of its own that starts with the line [" + name + "]"
 	}
 	return "text in quotes"
@@ -242,6 +244,11 @@ func (c *Config) check(path string, rules []Rule) error {
 			return bad("tiles", t, "each of "+strings.Join(names, ", ")+", once")
 		}
 		seen[t] = true
+	}
+	for name := range c.Broke {
+		if !slices.ContainsFunc(rules, func(r Rule) bool { return r.Key == name && !r.CLIOnly }) {
+			return fmt.Errorf("%s: broke has a small model for %q, but Border-line drives no agent with that name", path, name)
+		}
 	}
 	if len(c.Tiles) == 0 {
 		return fmt.Errorf("%s: tiles is empty", path)

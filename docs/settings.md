@@ -35,6 +35,9 @@ mode = "ask"            # no auto mode. "own": its own CLI goes by its own setti
 [showdown]
 together = false        # true: both fighters work at once. false: one after the other
 
+[broke]
+claude = "haiku"        # the small model that the mode Broke uses, for each agent. Without one it asks you once
+
 [keys]
 zoom = "f"              # any name from the table in docs/settings.md
 ```

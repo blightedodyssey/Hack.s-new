@@ -372,7 +372,7 @@ func (m *detective) items() []choice {
 
 func (m *detective) picked(value string) tea.Cmd {
 	if value == "board" {
-		m.board(0)
+		m.showBoard(0)
 	}
 	return nil
 }

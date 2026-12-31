@@ -269,3 +269,32 @@ func TestModes(t *testing.T) {
 		}
 	}
 }
+
+// The small models for the mode Broke are only for agents that Border-line drives.
+// One that was chosen in a window wins.
+func TestBroke(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	path := filepath.Join(t.TempDir(), "config.toml")
+	rules := []Rule{{Key: "claude", Open: true, Default: Tool{Command: "claude", View: "built-in", Mode: "ask"}}}
+	for text, want := range map[string]string{
+		"[broke]\nclaude = \"little\"\n": "",
+		"[broke]\nnobody = \"little\"\n": `a small model for "nobody"`,
+		"[broke]\nclaude = 1\n":          "broke.claude has to be text in quotes",
+		"broke = true\n":                 "broke has to be a part of its own",
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load(path, rules)
+		if want == "" && (err != nil || c.Broke["claude"] != "little") || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%q: %v %v, want %q", text, c.Broke, err, want)
+		}
+	}
+	if err := Choose(func(c *Choices) { c.Broke = map[string]string{"claude": "less"} }); err != nil {
+		t.Fatal(err)
+	}
+	was := map[string]string{"claude": "little", "codex": "tiny"}
+	if c, err := (Config{Broke: was}).Chosen(); err != nil || c.Broke["claude"] != "less" || c.Broke["codex"] != "tiny" || was["claude"] != "little" {
+		t.Errorf("%v %v %v", c.Broke, was, err)
+	}
+}

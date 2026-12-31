@@ -1,0 +1,1 @@
+From Border-line, not from the person: almost nothing is left, and this may be the last message that you can answer. Do the most useful part first, leave the files in a state that works, and say in one line what is still open. Before a big job, ask first and offer a smaller version.

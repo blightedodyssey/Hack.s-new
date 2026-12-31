@@ -66,11 +66,11 @@ func (l *led) back() {
 func (l *led) calls(tool, args string) string {
 	l.Helper()
 	l.event(0, provider.Call{ID: "c", Tool: tool, Args: json.RawMessage(args)})
-	return l.heard()
+	return l.last()
 }
 
-// heard is what the lead was told last.
-func (l *led) heard() string {
+// last is what the lead was told last.
+func (l *led) last() string {
 	did := l.lead().did
 	return did[len(did)-1]
 }
@@ -109,7 +109,7 @@ func TestGrillAllTheWay(t *testing.T) {
 	l.shows("4 holes left", "Hole 1: And if the wifi dies?", "The agent would take this one: Too much water kills.", "You pick", "Not in this version", "Explain", "You should know this", "Stop here", "○ 2 empty tank", "· Who it's for", "Border-line · Grill", "Still raw in the middle.")
 
 	l.answers("1")
-	if got := l.heard(); !strings.Contains(got, "1. no wifi (goes wrong): the person decided: Water anyway.") || !strings.HasSuffix(got, "Hole 1: I take choice 1.") {
+	if got := l.last(); !strings.Contains(got, "1. no wifi (goes wrong): the person decided: Water anyway.") || !strings.HasSuffix(got, "Hole 1: I take choice 1.") {
 		t.Fatal(got)
 	}
 	l.shows("3 holes left")
@@ -121,7 +121,7 @@ func TestGrillAllTheWay(t *testing.T) {
 		l.calls(grill.AskPerson, hole(x.hole))
 		l.ends()
 		l.answers(x.answer)
-		if got := l.heard(); !strings.HasSuffix(got, x.says) {
+		if got := l.last(); !strings.HasSuffix(got, x.says) {
 			t.Fatal(got)
 		}
 		l.shows(x.count)
@@ -134,7 +134,7 @@ func TestGrillAllTheWay(t *testing.T) {
 	l.calls(grill.AskPerson, hole("4"))
 	l.ends()
 	l.answers("at most ten euros")
-	if got := l.heard(); !strings.HasSuffix(got, "Hole 4: at most ten euros") {
+	if got := l.last(); !strings.HasSuffix(got, "Hole 4: at most ten euros") {
 		t.Fatal(got)
 	}
 	if got := l.calls(grill.DoneAsking, `{}`); !strings.Contains(got, "false It is not whole yet: 7 of the seven things not settled") {
@@ -160,7 +160,7 @@ func TestGrillAllTheWay(t *testing.T) {
 	}
 	l.event(1, provider.Call{ID: "r", Tool: grill.ReportHoles, Args: json.RawMessage(`{"holes":[{"hole":"a leak","about":"loss"}]}`)})
 	l.event(1, provider.TurnEnded{})
-	if got := l.heard(); !strings.Contains(got, "5. a leak (loss): OPEN. The second agent found it") {
+	if got := l.last(); !strings.Contains(got, "5. a leak (loss): OPEN. The second agent found it") {
 		t.Fatal(got)
 	}
 	l.shows("1 hole left")
@@ -179,7 +179,7 @@ func TestGrillAllTheWay(t *testing.T) {
 		}
 	}
 	l.keys("2", "enter")
-	if got := l.heard(); !strings.Contains(got, "you can give out work again") || !strings.Contains(got, page) || !strings.HasSuffix(got, "I say yes to the answer sheet. Split it into work.") {
+	if got := l.last(); !strings.Contains(got, "you can give out work again") || !strings.Contains(got, page) || !strings.HasSuffix(got, "I say yes to the answer sheet. Split it into work.") {
 		t.Fatal(got)
 	}
 	if l.theGrill() != nil || l.modes.on != "" {
@@ -207,11 +207,11 @@ func TestGrillBuildsNothing(t *testing.T) {
 		t.Error(got)
 	}
 	l.event(0, provider.Approval{ID: "w", Question: "Write?", Files: []string{"a.txt"}})
-	if got := l.heard(); got != "approve w 0" || len(l.asking0()) != 0 {
+	if got := l.last(); got != "approve w 0" || len(l.asking0()) != 0 {
 		t.Error(got)
 	}
 	l.event(0, provider.Approval{ID: "x", Question: "Write?", Subject: ".git/config", Writes: true})
-	if got := l.heard(); got != "approve x 0" || len(l.asking0()) != 0 {
+	if got := l.last(); got != "approve x 0" || len(l.asking0()) != 0 {
 		t.Error("a change to a file that is more than that:", got)
 	}
 	// A command asks as always.
@@ -240,7 +240,7 @@ func TestGrillClash(t *testing.T) {
 	l.ends()
 	l.shows("Two of your answers clash: One waters, one waits. Which one holds?", "1 Water anyway", "2 Wait")
 	l.answers("2")
-	if got := l.heard(); !strings.HasSuffix(got, "My answer to hole 2 holds. Hole 1 is open again.") || !strings.Contains(got, "1. no wifi (goes wrong): OPEN.") {
+	if got := l.last(); !strings.HasSuffix(got, "My answer to hole 2 holds. Hole 1 is open again.") || !strings.Contains(got, "1. no wifi (goes wrong): OPEN.") {
 		t.Error(got)
 	}
 	l.shows("1 hole left")
@@ -261,7 +261,7 @@ func TestGrillStopsEarly(t *testing.T) {
 	l.keys("esc")
 	l.shows("The answer sheet is ready. It is not finished: 3 holes still open", "Keep grilling")
 	l.answers("2")
-	if got := l.heard(); !strings.Contains(got, "send") || !strings.HasSuffix(got, "Keep grilling. Look for holes that are still in it.") {
+	if got := l.last(); !strings.Contains(got, "send") || !strings.HasSuffix(got, "Keep grilling. Look for holes that are still in it.") {
 		t.Error(got)
 	}
 }
@@ -272,7 +272,7 @@ func TestGrillGoesOn(t *testing.T) {
 	l.ends()
 	l.shows("The agent stopped, and it is not done", "Go on?", "Stop here")
 	l.answers("1")
-	if got := l.heard(); !strings.HasSuffix(got, "Go on.") {
+	if got := l.last(); !strings.HasSuffix(got, "Go on.") {
 		t.Error(got)
 	}
 	l.hides("Go on?")
@@ -281,7 +281,7 @@ func TestGrillGoesOn(t *testing.T) {
 	// A stop does not take away Border-line's own question.
 	l.keys("esc")
 	l.answers("look at the README first")
-	if got := l.heard(); !strings.HasSuffix(got, "look at the README first") {
+	if got := l.last(); !strings.HasSuffix(got, "look at the README first") {
 		t.Error(got)
 	}
 }
@@ -302,7 +302,7 @@ func TestGrillWithoutASecondReader(t *testing.T) {
 		t.Error(page)
 	}
 	if l.lead().told() != before {
-		t.Error("the agent went on:", l.heard())
+		t.Error("the agent went on:", l.last())
 	}
 	l.keys("esc")
 	l.hides("is stuck")
@@ -377,7 +377,7 @@ func TestGrillInAuto(t *testing.T) {
 		t.Fatal("it got the plan in auto")
 	}
 	l.back()
-	if got := l.heard(); p.mode != provider.Ask || !strings.HasSuffix(got, plan) {
+	if got := l.last(); p.mode != provider.Ask || !strings.HasSuffix(got, plan) {
 		t.Fatal(p.mode, got)
 	}
 	l.asksAbout("no wifi")
@@ -439,7 +439,7 @@ func TestGrillAsksForThePlan(t *testing.T) {
 	l.startsAgain()
 	l.pick("Light the grill")
 	l.back()
-	if got := l.heard(); !strings.HasSuffix(got, plan) {
+	if got := l.last(); !strings.HasSuffix(got, plan) {
 		t.Error(got)
 	}
 
@@ -451,7 +451,7 @@ func TestGrillAsksForThePlan(t *testing.T) {
 	l.startsAgain()
 	l.pick("Light the grill")
 	l.back()
-	if got := l.heard(); l.theGrill() == nil || !strings.HasSuffix(got, "Grill the plan that you wrote down for me.") || !strings.Contains(got, "as the agent that asks wrote it down") {
+	if got := l.last(); l.theGrill() == nil || !strings.HasSuffix(got, "Grill the plan that you wrote down for me.") || !strings.Contains(got, "as the agent that asks wrote it down") {
 		t.Error(got)
 	}
 }
@@ -524,7 +524,7 @@ func TestGrillAnswersAgain(t *testing.T) {
 	l.keys("ctrl+]", "j")
 	l.pick("Answer a hole again")
 	l.pick("Hole 1, no wifi")
-	if got := l.heard(); !strings.HasSuffix(got, "I want to answer hole 1 again. Ask me about it now.") || !strings.Contains(got, "1. no wifi (goes wrong): OPEN.") || !strings.Contains(got, plan) {
+	if got := l.last(); !strings.HasSuffix(got, "I want to answer hole 1 again. Ask me about it now.") || !strings.Contains(got, "1. no wifi (goes wrong): OPEN.") || !strings.Contains(got, plan) {
 		t.Fatal(got)
 	}
 	l.shows("2 holes left")

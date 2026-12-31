@@ -18,8 +18,8 @@ import (
 // and a string from each clue to the suspect that it is about. Every card can be
 // opened, and shows what stands behind it.
 
-// board shows it, with the card marked that was open before.
-func (m *detective) board(sel int) {
+// showBoard shows it, with the card marked that was open before.
+func (m *detective) showBoard(sel int) {
 	a := m.a
 	items := []choice{{label: "Close the board"}}
 	for i, x := range []casefile.Proof{m.c.Fails, m.c.Began, m.c.Undone} {
@@ -74,7 +74,7 @@ func (m *detective) card(title, says, out string, sel int, seen ...casefile.Seen
 		}
 		return rows
 	}
-	back := func() tea.Cmd { m.board(sel); return nil }
+	back := func() tea.Cmd { m.showBoard(sel); return nil }
 	m.a.open(&dialog{title: title, body: body, items: []choice{{label: "Back to the board"}}, pick: func(choice) tea.Cmd { return back() }, cancel: back})
 }
 

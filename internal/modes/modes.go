@@ -9,6 +9,7 @@
 //	lines/en.json    what the creatures say, by what happens
 //	skill/lead.md    what the agent that leads is told while the mode is on
 //	skill/helper.md  what an agent is told that works for the mode
+//	skill/*.md       if there are more, what an agent is told later on
 //
 // The desktop's part of a mode (the project Eggentic) reads the same files, and
 // so may another system. So nothing in a pack is about one desktop or system: no
@@ -63,7 +64,14 @@ type Pack struct {
 	letters  map[rune]string
 	drawings map[string]Drawing
 	lines    map[string][]string
+	skills   map[string]string
 }
+
+// Skill is what the file skill/NAME.md tells an agent, or "".
+func (p *Pack) Skill(name string) string { return p.skills[name] }
+
+// Lines is how many lines there are for an event.
+func (p *Pack) Lines(event string) int { return len(p.lines[event]) }
 
 // Drawing returns the one of a creature in a pose, or nil.
 func (p *Pack) Drawing(name, pose string) Drawing { return p.drawings[name+"-"+pose] }
@@ -143,7 +151,7 @@ const (
 // Read reads a pack. It is strict: with anything that doesn't fit, there is an
 // error in one sentence, and no pack.
 func Read(from fs.FS, key string) (*Pack, error) {
-	p := &Pack{Key: key, Colors: map[string]color.RGBA{}, letters: map[rune]string{}, drawings: map[string]Drawing{}, lines: map[string][]string{}}
+	p := &Pack{Key: key, Colors: map[string]color.RGBA{}, letters: map[rune]string{}, drawings: map[string]Drawing{}, lines: map[string][]string{}, skills: map[string]string{}}
 	bad := func(file, why string, v ...any) error {
 		return fmt.Errorf("the pack %s can't be used: %s %s", key, file, fmt.Sprintf(why, v...))
 	}
@@ -262,6 +270,14 @@ func Read(from fs.FS, key string) (*Pack, error) {
 		return nil, err
 	}
 	p.Lead, p.Helper = strings.TrimSpace(p.Lead), strings.TrimSpace(p.Helper)
+	files, _ = fs.Glob(from, "skill/*.md")
+	for _, file := range files {
+		text, err := read(file)
+		if err != nil {
+			return nil, err
+		}
+		p.skills[strings.TrimSuffix(path.Base(file), ".md")] = strings.TrimSpace(text)
+	}
 	return p, nil
 }
 

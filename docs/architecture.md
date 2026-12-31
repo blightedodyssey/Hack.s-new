@@ -269,8 +269,8 @@ cards with the same rules as a tool's, and the crew is saved with the session.
 
 A mode is a way of working with a look of its own. Most are only in the window of an agent that leads (`needsLead`). One is on at a time. It has two halves:
 
-- **A pack**, a folder in `internal/modes/packs`: `mode.json` (title, one line about it), `colors.json` (a color for each role), `skin.json` (the letter of each role in a drawing), `drawings/NAME-POSE.txt` (a letter for each pixel, `o` for the creature's own color, `.` for none; the pose `small` is 12 by 10 for the top of a tile), `lines/en.json` (what creatures say, by event) and `skill/lead.md` and `skill/helper.md` (what agents are told). All of it is plain, and nothing in it is about one desktop or system, because others read the same files. `modes.Read` is strict.
-- **A play**, one file in `internal/ui` that fills in the interface `play` and adds itself to `plays` in its `init`. `plainMode` has an answer for everything that a mode doesn't need. A pack without a play is not offered.
+- **A pack**, a folder in `internal/modes/packs`: `mode.json` (title, one line about it), `colors.json` (a color for each role), `skin.json` (the letter of each role in a drawing), `drawings/NAME-POSE.txt` (a letter for each pixel, `o` for the creature's own color, `.` for none; the pose `small` is 12 by 10 for the top of a tile), `lines/en.json` (what creatures say, by event) and `skill/lead.md`, `skill/helper.md` and others that the play asks for (what agents are told). All of it is plain, and nothing in it is about one desktop or system, because others read the same files. `modes.Read` is strict.
+- **A play**, one file in `internal/ui` that fills in the interface `play` and adds itself to `plays` in its `init`. `plainMode` has an answer for everything that a mode doesn't need. A play can hold back what goes to an agent (`mute`), put words in front of the person's message (`sends`), take the place of the conversation in a tile (`board`), and add to the title of the window and the last line (`title`, `bar`). A pack without a play is not offered.
 
 `ui/modes.go` has what all modes share. `beginMode` calls the play's `begin`, which asks the person and calls `modeOn` after their yes. `modeOn` pauses the mode before: threads with its name in `crew.Task.Mode` stop, and go on when the person comes back. `step` runs after every message, and once `over` is true the mode is off. What a play returns from `state` is saved in `session.Modes`; no new mode needs another version of the session. The lead can open the start box with its tool `start_mode`, and never starts a mode itself.
 
@@ -304,6 +304,8 @@ Showdown is the first. `internal/showdown` is its referee, and knows nothing of 
 - An answer is taken back by the person (`Reopen`), or by the agent as long as it is the newest one and was typed, because that can be a question back.
 - Once the lead has the sheet, the mode is paused and not over. So the sheet stays in the session until a new plan takes its place or the person ends it.
 - `internal/sheet` is the page. Other modes can make and read the same one.
+
+Broke is one agent, a small model and four stages (`ui/broke.go`), and NOBOT is the last of them (`ui/nobot.go`). The stage comes only from `pane.limits`, which the tool has reported. An old number moves nothing, and a limit whose time is over counts as started again, not as empty. What the agent has to know goes in front of the person's next message (`sends`), so it costs no message of its own. In NOBOT, `mute` is the one gate for all that goes out: the person's messages, the queue, what the lead hands out and what waits between agents. Everything new that sends to an agent has to ask it. What the person did by hand comes from `worktree.Edits`: git counts the lines in the person's folder since the strike began, without what a keep or an undo has put there.
 
 ## The background service
 

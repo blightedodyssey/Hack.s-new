@@ -101,8 +101,10 @@ func (a *App) windowTitle() string {
 func (a *App) titled() string {
 	if p := a.pack(); p != nil {
 		s := brand.Title + " · " + p.Title
-		if at := a.says(nil); at != "" {
-			s += " · " + at
+		for _, at := range []string{a.says(nil), a.play().title()} {
+			if at != "" {
+				s += " · " + at
+			}
 		}
 		return s
 	}
@@ -402,8 +404,11 @@ func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 		}
 		below = append(below, l)
 	}
-	hidden := a.hides(p)
-	if hidden != "" {
+	var board []canvas.Line // in place of the log
+	if hidden := a.hides(p); hidden != "" {
+		board = wrap(canvas.Line{{Text: hidden, Style: muted}}, r.W, 0)
+	}
+	if board != nil {
 		below = nil
 	}
 	if n := len(below); n > 0 && len(p.log) > 0 {
@@ -415,8 +420,11 @@ func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 		box = a.layoutAsk(p, k, r)
 	}
 	h := r.H - box.h
-	if hidden != "" {
-		for i, l := range wrap(canvas.Line{{Text: hidden, Style: muted}}, r.W, 0) {
+	if m := a.play(); m != nil && board == nil {
+		board = m.board(p, r.W, h)
+	}
+	if board != nil {
+		for i, l := range board {
 			if i < h {
 				c.Line(r.X, r.Y+i, r.W, l)
 			}
@@ -462,6 +470,8 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 		head = "Type a message to start " + p.Name
 		if p.cli {
 			head = "Press Enter or click to start " + p.Name
+		} else if a.onStrike() {
+			return nil // the creature says it
 		}
 	case waiting:
 		head, text = "Making a copy of the project", "Each agent gets its own, so they can't overwrite each other."
@@ -758,6 +768,8 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 		hint = "PgDn to read the rest, or n and Enter to say no"
 	case k != nil:
 		hint = "y or n and Enter, or a message for later"
+	case a.onStrike():
+		hint = "A note for the agents. Nobody gets it before the strike is over"
 	case !p.usable() && p.state != idle:
 		hint = p.enterDoes()
 	}

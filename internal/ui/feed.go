@@ -49,6 +49,9 @@ func (a *App) offer() {
 		c.State, c.Summary, c.Approval = a.doing(p)
 		if c.State != "" && !c.Approval {
 			c.State, c.Summary = a.duelFeed(p, c.State, c.Summary)
+			if m := a.play(); m != nil {
+				c.State, c.Summary = m.bar(p, c.State, c.Summary)
+			}
 		}
 		if c.State != "" {
 			if at := a.says(p); at != "" && (c.State != feed.Blocked || len(p.asks) > 0 && p.asks[0].ours != nil) {

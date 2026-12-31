@@ -170,6 +170,9 @@ func (a *App) hand(act crew.Act) tea.Cmd {
 	if p != nil && !a.isLead(p) && a.checks.runsIn(p) {
 		return nil // what it changes now would spoil the check
 	}
+	if m := a.play(); m != nil && m.mute(p) {
+		return nil
+	}
 	if n := a.number(act.To); n > 0 && (p == nil || !slices.Contains(a.panes, p)) {
 		return a.openTask(n, p)
 	}
@@ -349,9 +352,15 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 	}
 	var begins tea.Cmd
 	said, err := "", error(nil)
+	why := ""
+	if m := a.play(); m != nil {
+		why = m.refuses(p, c.Tool)
+	}
 	switch c.Tool {
 	case startThreads, messageThread, stopThread, runCheck:
-		said, err = a.perform(p, c)
+		if err = crew.Refusal(why); why == "" {
+			said, err = a.perform(p, c)
+		}
 	default:
 		switch {
 		case a.isLead(p):

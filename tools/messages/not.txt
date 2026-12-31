@@ -278,6 +278,14 @@ There is no such mode.
 … is on already.
 … is paused. Tell the person that … goes on with it.
 Say what the job is.
+From Border-line, not from the person: the mode Broke is off. Work as you did before it.
+The mode Broke is on: one agent does the work, so do it yourself. The person can end the mode.
+Broke works with one agent, so there is nobody else to write to.
+
+# Names of values that nobody reads, and the title of the window, made of words that the handbook explains
+stage 0
+Border-line · … · …
+this is no commit
 The person is in the middle of something. Tell them that … starts ….
 The person sees the start box of … and decides there. End your turn.
 
