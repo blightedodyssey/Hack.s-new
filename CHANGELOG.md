@@ -6,7 +6,7 @@ Border-line is unfinished and not safe for real work yet. The note at the top of
 
 ## Unreleased
 
-## v0.1.0-alpha.1 (2026-12-31)
+## v0.1.0-alpha.1 (2026-12-30)
 
 The first release, and a pre-release: only try it on a project you could lose.
 
