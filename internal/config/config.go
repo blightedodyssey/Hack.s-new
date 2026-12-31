@@ -17,6 +17,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
+	"github.com/blightedodyssey/hack.s/internal/modes"
 )
 
 // Tool is the settings of one agent.
@@ -39,7 +40,21 @@ type Config struct {
 	Projects   []string          `toml:"projects"`
 	Keys       map[string]string `toml:"keys"`
 	Tools      map[string]Tool   `toml:"tools"`
+	// Modes are the mode packs that are on, such as "showdown". Without one,
+	// Border-line works as if there were none.
+	Modes    []string `toml:"modes"`
+	Showdown Showdown `toml:"showdown"`
 }
+
+// Showdown is the settings of that mode.
+type Showdown struct {
+	// Together has both fighters work at once. Without it they take turns,
+	// which is easier on a small computer.
+	Together bool `toml:"together"`
+}
+
+// On reports whether a mode is on.
+func (c Config) On(mode string) bool { return slices.Contains(c.Modes, mode) }
 
 // Rule is what the settings of one agent may be. The registry of agents
 // passes these in, so this package does not need to know any agent by name.
@@ -65,7 +80,7 @@ func Default(rules []Rule) Config {
 	c := Config{
 		Leader: "ctrl+]", Theme: "omarchy", Worktrees: true, Notify: "all", Helpers: 1,
 		Projects: []string{"~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"},
-		Keys:     map[string]string{}, Tools: map[string]Tool{},
+		Keys:     map[string]string{}, Tools: map[string]Tool{}, Modes: []string{"showdown"},
 	}
 	for _, r := range rules {
 		if r.Open {
@@ -147,7 +162,7 @@ func Load(path string, rules []Rule) (Config, error) {
 		}
 		return Default(rules), fmt.Errorf("%s: %w", path, err)
 	}
-	for _, name := range []string{"keys", "tools"} {
+	for _, name := range []string{"keys", "tools", "showdown"} {
 		// The decoder passes over a plain value here, without an error.
 		if k := md.Type(name); k != "" && k != "Hash" {
 			return wrong(name)
@@ -189,13 +204,13 @@ var wrongKind = regexp.MustCompile(`\(last key "(.+)"\): (?:incompatible types|t
 func kind(name string) string {
 	tool, inTools := strings.CutPrefix(name, "tools.")
 	switch {
-	case name == "use_api_keys" || name == "worktrees":
+	case name == "use_api_keys" || name == "worktrees" || name == "showdown.together":
 		return "true or false"
 	case name == "helpers":
 		return "a number"
-	case name == "tiles" || name == "projects":
+	case name == "tiles" || name == "projects" || name == "modes":
 		return `a list of texts in quotes, such as ["a", "b"]`
-	case name == "keys" || name == "tools" || inTools && !strings.Contains(tool, "."):
+	case name == "keys" || name == "tools" || name == "showdown" || inTools && !strings.Contains(tool, "."):
 		return "a part of its own that starts with the line [" + name + "]"
 	}
 	return "text in quotes"
@@ -227,6 +242,13 @@ func (c *Config) check(path string, rules []Rule) error {
 	}
 	if len(c.Tiles) == 0 {
 		return fmt.Errorf("%s: tiles is empty", path)
+	}
+	known, on := modes.Names(), map[string]bool{}
+	for _, m := range c.Modes {
+		if !slices.Contains(known, m) || on[m] {
+			return bad("modes", m, "each of "+strings.Join(known, ", ")+", once")
+		}
+		on[m] = true
 	}
 	for _, r := range rules {
 		t := c.Tools[r.Key]

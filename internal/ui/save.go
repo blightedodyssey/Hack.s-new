@@ -140,6 +140,7 @@ func (a *App) snapshot() *session.Session {
 		x.Crew = &kept
 	}
 	x.Closed, x.Left = maps.Clone(a.closed), maps.Clone(a.left)
+	x.Showdown = a.savedFight()
 	x.Draft = ""
 	if !a.edit.secret {
 		x.Draft = a.edit.String()

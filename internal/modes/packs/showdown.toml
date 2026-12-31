@@ -1,0 +1,65 @@
+# Showdown: two agents get the same job, and the person picks the winner.
+# Everything that makes the mode look and sound like itself is here, so that
+# another mode can be made the same way. Colors are names of the theme's own
+# colors, never a value, so a mode always looks like the person's theme.
+
+name = "showdown"
+title = "Showdown"
+key = "d"
+about = "Start a Showdown: two agents do the same job, you pick the winner"
+
+# The rules that never bend. The start box shows them.
+rules = [
+  "Both get the same job, in the same words, from the same start.",
+  "Each works in its own copy of your folder. Neither sees the other's work.",
+  "Nothing is hidden or made prettier in the result.",
+  "Only you pick the winner. Only the winner's work can go into your folder.",
+]
+
+[colors]
+vs = "warn"       # the VS between the two fighters
+winner = "good"   # the name of the winner
+out = "bad"       # a fighter that failed or was stopped
+hidden = "muted"  # the card over a result that waits for the other
+
+# A creature is 12 pixels wide and 10 high. A letter is a color from paint,
+# a dot is empty. "fighter" is the agent's own color, "shade" a darker one of
+# it, and "eye" the color of text. Any other name is one of the theme's colors.
+[creatures.fighter]
+paint = { B = "fighter", S = "shade", E = "eye", G = "warn" }
+rows = [
+  "............",
+  "....BBBB....",
+  "...BBBBBB.GG",
+  "..BBBEBBEBGG",
+  "..BBBBBBBBB.",
+  "GGBBBBBBBB..",
+  "GGSBBBBBBS..",
+  "..SSBBBBSS..",
+  "...SSSSSS...",
+  "...S....S...",
+]
+
+[creatures.winner]
+paint = { B = "fighter", S = "shade", E = "eye", G = "warn", C = "good" }
+rows = [
+  "...C.CC.C...",
+  "...CCCCCC...",
+  "...BBBBBB...",
+  "..BBBEBBEB..",
+  "GGBBBBBBBBGG",
+  "GGBBBBBBBBGG",
+  "..SBBBBBBS..",
+  "..SSBBBBSS..",
+  "...SSSSSS...",
+  "...S....S...",
+]
+
+# What the mode says at each moment. When there are several, the round picks one.
+[lines]
+vs = ["Same job. Same start. You decide."]
+waiting = ["Waits for its turn. It gets the same job, word for word."]
+hidden = ["Done. Its result stays hidden until the other one is done too, so it's fair."]
+judge = ["Both are done. Look at the two, then pick."]
+winner = ["wins this Showdown."]
+neither = ["Neither won. Both copies stay as they are."]

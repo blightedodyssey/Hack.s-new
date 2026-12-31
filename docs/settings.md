@@ -10,6 +10,7 @@ worktrees = true        # false: all agents work in your folder itself
 notify = "all"          # "needs-you": not when an agent is just done. "off": never
 helpers = 1             # with "borderline orchestrator": how many helpers work at once
 use_api_keys = false    # true: tools see API keys such as ANTHROPIC_API_KEY, and may bill them
+modes = ["showdown"]    # the modes that are on. []: none, and Border-line works as without them
 
 # Which projects to offer when you start in your home folder.
 projects = ["~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"]
@@ -29,6 +30,9 @@ mode = "ask"
 command = "agy"
 view = "built-in"       # or "cli", its own CLI
 mode = "ask"            # no auto mode. "own": its own CLI goes by its own settings
+
+[showdown]
+together = false        # true: both fighters work at once. false: one after the other
 
 [keys]
 zoom = "f"              # any name from the table in docs/settings.md

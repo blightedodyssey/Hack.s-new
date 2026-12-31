@@ -24,9 +24,11 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/crew"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
+	"github.com/blightedodyssey/hack.s/internal/modes"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/session"
+	"github.com/blightedodyssey/hack.s/internal/showdown"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/theme"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
@@ -129,6 +131,12 @@ type App struct {
 	ending  sync.WaitGroup // tools that were told to end
 	bar     bar            // what the desktop's bar can read, see offer
 	viewer  int            // the program that shows a window in the service, see Watched
+
+	// pack is the Showdown's mode pack, or nil when that mode is off. See
+	// showdown.go.
+	pack     *modes.Pack
+	duel     *duel
+	offFight *showdown.Fight // a fight the session has while the mode is off
 }
 
 type (
@@ -165,6 +173,11 @@ func New(o Options) (*App, error) {
 	}
 	if a.keys, err = bindings(a.cfg); err != nil {
 		return nil, err
+	}
+	if a.cfg.On("showdown") {
+		if p, err := modes.Load("showdown"); err == nil {
+			a.pack = &p
+		}
 	}
 	a.sess = o.Session
 	if a.sess != nil {
@@ -240,6 +253,7 @@ func (a *App) restore() {
 		a.unqueue(p)
 	}
 	a.oldText = !a.edit.Empty()
+	a.restoreDuel()
 }
 
 // dropped says what of a tile could not be put back.
@@ -509,7 +523,7 @@ func (a *App) tickIfNeeded() tea.Cmd {
 func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := a.update(m)
 	a.showCovered()
-	cmd = tea.Batch(cmd, a.sendLate(), a.planLate(), a.deal())
+	cmd = tea.Batch(cmd, a.sendLate(), a.planLate(), a.deal(), a.referee())
 	news := a.sendNews()
 	if err := a.saver.failed(); err != nil {
 		a.flash("This session could not be saved: " + err.Error())
@@ -645,6 +659,10 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.onChanges(m)
 	case keptMsg:
 		return a.onKept(m)
+	case duelReadyMsg:
+		a.onDuelReady(m)
+	case countedMsg:
+		a.onCounted(m)
 	case lastMsg:
 		a.onLast(m)
 	case undoneMsg:

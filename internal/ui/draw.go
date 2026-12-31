@@ -216,12 +216,18 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 	if intro.H > 0 {
 		k.Mascot.Draw(c, intro.X, intro.Y+1, k.Bg, p.state == working && a.frame%30 == 0)
 		x, w := intro.X+theme.MascotW+2, intro.W-theme.MascotW-2
-		c.Text(x, intro.Y+2, w, canvas.Truncate(p.hello(), w), canvas.Style{Fg: k.Accent, Bold: true})
+		hello := p.hello()
+		if s := a.corner(p); s != "" {
+			hello = s
+		}
+		c.Text(x, intro.Y+2, w, canvas.Truncate(hello, w), canvas.Style{Fg: k.Accent, Bold: true})
 		c.Text(x, intro.Y+3, w, canvas.Truncate(p.about(), w), muted)
 		c.Text(intro.X, intro.Y+intro.H-1, intro.W, strings.Repeat("─", intro.W), canvas.Style{Fg: k.Edge})
 	}
 	var cur *tea.Cursor
-	if p.cli && p.tile != nil {
+	if a.hides(p) && body.W > 0 && body.H > 0 {
+		a.drawHidden(c, p, body)
+	} else if p.cli && p.tile != nil {
 		cur = a.drawTile(c, p)
 	} else if body.W > 0 && body.H > 0 {
 		a.drawLog(c, p, body)
@@ -678,9 +684,13 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 	r, p, t := a.lay.prompt, a.pane(), a.theme
 	muted := canvas.Style{Fg: t.Muted}
 	accent, label, hint := p.look.Accent, p.Name, p.hello()
-	inTile := p.cli && !a.all
+	inTile := p.cli && !a.forAll()
 	k := a.asking()
 	switch {
+	case a.duel != nil && a.duel.typing == duelJob:
+		accent, label, hint = t.Accent, a.pack.Title, "The job for both fighters, then Enter. Esc takes it back"
+	case a.duel != nil && a.duel.typing == duelSentence:
+		accent, label, hint = t.Accent, a.pack.Title, "One more sentence for both, then Enter. Esc takes it back"
 	case a.all:
 		accent, label, hint = t.Accent, "All", a.reachHint()
 	case inTile && p.state == asleep:
@@ -765,6 +775,9 @@ func (a *App) drawHint(c *canvas.Canvas) {
 		l = canvas.Line{{Text: a.leaderName(), Style: canvas.Style{Fg: t.Accent, Bold: true}}}
 	default:
 		l = canvas.Line{{Text: a.leaderName(), Style: key}, {Text: " then", Style: say}}
+		if s := a.duelLine(); s != "" {
+			l = append(canvas.Line{{Text: s, Style: canvas.Style{Fg: t.Accent, Bold: true}}, {Text: "   "}}, l...)
+		}
 	}
 	for _, it := range items {
 		if len(l) > 0 {
@@ -797,6 +810,7 @@ func (a *App) leaderKeys() (items [][2]string) {
 		add(p.Start != nil && p.cli, a.keyFor("view"), "built-in view")
 		add(many, a.keyFor("handoff"), "hand over")
 		add(true, a.keyFor("tool"), "open a tool")
+		add(a.pack != nil && !a.leads(), a.keyFor("showdown"), "showdown")
 		add(p.tree != nil, a.keyFor("keep"), "keep changes")
 		add(!p.cli, a.keyFor("model"), "model")
 		add(!p.cli, a.keyFor("mode"), "ask or auto")
@@ -824,6 +838,9 @@ func (a *App) reachHint() string {
 	}
 	if len(to.not) > 0 {
 		out = append(out, "Not to "+and(paneNames(to.not)))
+	}
+	if len(to.fight) > 0 {
+		out = append(out, "Not to "+and(paneNames(to.fight))+", in the Showdown")
 	}
 	return strings.Join(out, ". ")
 }

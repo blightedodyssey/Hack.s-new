@@ -16,6 +16,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/crew"
+	"github.com/blightedodyssey/hack.s/internal/showdown"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
@@ -131,7 +132,16 @@ func TestVersions(t *testing.T) {
 		Asks:  []crew.Ask{{N: 1, From: crew.Lead, Talk: 1, Tasks: []int{1}}},
 		Made:  1, Asked: 1,
 	}
-	all := []Session{want, two, three, four}
+	five := four
+	five.Version = 5
+	five.Showdown = &showdown.Fight{
+		Job: "Add a greeting", Extra: []string{"Keep it short."}, Stage: showdown.Judging,
+		Fighters: [2]showdown.Fighter{
+			{Agent: "claude", Number: 2, Model: "opus", State: showdown.Done, Said: "I added it.", Tests: "go test ./...", Passed: true, Began: at(5), Ended: at(7)},
+			{Agent: "codex", Number: 2, State: showdown.Stopped, Why: "You stopped it."},
+		},
+	}
+	all := []Session{want, two, three, four, five}
 	if len(all) != version {
 		t.Fatalf("version %d has no session here", version)
 	}
