@@ -9,6 +9,7 @@ tiles = ["claude", "codex", "antigravity"]  # also "opencode", "pi", "hermes". S
 worktrees = true        # false: all agents work in your folder itself
 notify = "all"          # "needs-you": not when an agent is just done. "off": never
 helpers = 1             # with "borderline orchestrator": how many helpers work at once
+modes = "desktop"       # with "borderline orchestrator": a mode changes the look of the whole desktop. "window": only of Border-line. "off": no modes
 use_api_keys = false    # true: tools see API keys such as ANTHROPIC_API_KEY, and may bill them
 
 # Which projects to offer when you start in your home folder.
@@ -29,6 +30,9 @@ mode = "ask"
 command = "agy"
 view = "built-in"       # or "cli", its own CLI
 mode = "ask"            # no auto mode. "own": its own CLI goes by its own settings
+
+[showdown]
+together = false        # true: both fighters work at once. false: one after the other
 
 [keys]
 zoom = "f"              # any name from the table in docs/settings.md
@@ -137,6 +141,7 @@ While you are in another window, a notification says that an agent is done, need
 | `even` | `=` | Make all tiles the same size |
 | `colors` | `c` | Follow your Omarchy theme, or go back to Border-line's own colors. It stays that way for new windows |
 | `helpers` | `g` | With `borderline orchestrator`: choose how many helpers work at once. New windows keep your choice |
+| `modes` | `j` | With `borderline orchestrator`: start a mode, go on with one, pause it or end it. Here you also choose if a mode changes the whole desktop or only this window, and new windows keep that choice |
 | `help` | `?` | Show all keys |
 | `quit` | `q` | Quit |
 | | `pgup`, `pgdown` | Scroll a tool's own CLI |
@@ -235,6 +240,7 @@ With `XDG_CONFIG_HOME` or `XDG_DATA_HOME` set, Border-line's own files are there
 | Where | What |
 |---|---|
 | `~/.config/borderline/config.toml` | Settings |
+| `~/.local/share/borderline/desktop.json` | Which open windows have a mode on, so that the desktop gets its own look back after the last one |
 | `~/.local/share/borderline/choices.json` | What you chose inside the window: the colors, the tools of the tiles, and the model of each tool that the tool took. It counts before the settings. Delete it to go by the settings again |
 | `~/.config/borderline/mcp.json` | The MCP servers all agents share, and where they are on. `borderline mcp` changes it |
 | `~/.agents/skills` | The skills all agents share, with a link to each in `~/.claude/skills`, and in `~/.hermes/skills` (or where `HERMES_HOME` says) if Hermes is there |

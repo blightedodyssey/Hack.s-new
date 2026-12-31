@@ -1,0 +1,11 @@
+# left, small: looks to the right
+...hhhhhh...
+...bbbbbb...
+.hhhhhhhhhh.
+..oooooooo..
+..oookooko..
+..oowooowo..
+..oooooooo..
+.ooowwwwooo.
+..oooooooo..
+..kk....kk..

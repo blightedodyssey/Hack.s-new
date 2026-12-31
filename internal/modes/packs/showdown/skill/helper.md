@@ -1,0 +1,1 @@
+From Border-line, not from the person: do the job that follows and nothing else. Nobody can answer questions about it, so choose what fits best and say what you chose. When you are done, say in a few lines what you did. That is your report, and the person reads it.

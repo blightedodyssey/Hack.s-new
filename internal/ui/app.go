@@ -128,7 +128,9 @@ type App struct {
 	chooser chooser
 	ending  sync.WaitGroup // tools that were told to end
 	bar     bar            // what the desktop's bar can read, see offer
-	viewer  int            // the program that shows a window in the service, see Watched
+	modes   modesOf
+	duel    *duel // the Showdown, or nil
+	viewer  int   // the program that shows a window in the service, see Watched
 }
 
 type (
@@ -235,6 +237,7 @@ func (a *App) restore() {
 		a.insert(a.aside[0], 0, 1)
 		a.aside = a.aside[1:]
 	}
+	a.loadModes()
 	a.edit.Set(a.sess.Draft)
 	for _, p := range a.everyone() {
 		a.unqueue(p)
@@ -253,7 +256,7 @@ func (a *App) pane() *pane { return a.panes[a.focus] }
 
 // Init starts the window.
 func (a *App) Init() tea.Cmd {
-	cmds := []tea.Cmd{a.usage(), a.nextTheme()}
+	cmds := []tea.Cmd{a.usage(), a.nextTheme(), a.dressDesktop()}
 	switch {
 	case a.dir == "":
 		cmds = append(cmds, a.pickFolder())
@@ -509,7 +512,7 @@ func (a *App) tickIfNeeded() tea.Cmd {
 func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := a.update(m)
 	a.showCovered()
-	cmd = tea.Batch(cmd, a.sendLate(), a.planLate(), a.deal())
+	cmd = tea.Batch(cmd, a.sendLate(), a.planLate(), a.deal(), a.stepMode())
 	news := a.sendNews()
 	if err := a.saver.failed(); err != nil {
 		a.flash("This session could not be saved: " + err.Error())
@@ -626,6 +629,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.onGathered(m)
 	case coveredMsg:
 		return a.onCovered(m)
+	case ranMsg:
+		return m()
 	case redealMsg:
 		// Update deals after every message.
 	case placedMsg:
@@ -645,6 +650,10 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.onChanges(m)
 	case keptMsg:
 		return a.onKept(m)
+	case duelReadyMsg:
+		a.onDuelReady(m)
+	case countedMsg:
+		a.onCounted(m)
 	case lastMsg:
 		a.onLast(m)
 	case undoneMsg:

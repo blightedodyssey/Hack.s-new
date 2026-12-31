@@ -1,0 +1,8 @@
+{
+  "start": ["Same job. Same start. You decide."],
+  "waiting": ["Waits for its turn. It gets the same job, word for word."],
+  "hidden": ["Done. Its result stays hidden until the other one is done too, so it's fair."],
+  "judge": ["Both are done. Look at the two, then pick."],
+  "win": ["wins this Showdown."],
+  "neither": ["Neither won. Both copies stay as they are."]
+}

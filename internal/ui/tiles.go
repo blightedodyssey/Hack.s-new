@@ -390,7 +390,12 @@ func (a *App) sameNext() tea.Cmd {
 	}
 	var keys []string
 	for _, p := range a.panes {
-		keys = append(keys, p.Key)
+		if !p.fighter { // it is there for one job
+			keys = append(keys, p.Key)
+		}
+	}
+	if len(keys) == 0 {
+		return nil
 	}
 	return a.forLater(func(c *config.Choices) { c.Tiles = keys })
 }

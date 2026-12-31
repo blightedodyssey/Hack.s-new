@@ -164,6 +164,20 @@ func (c *Crew) rest(p *Party) {
 	c.Unprompt(p.Who)
 }
 
+// Give begins tasks that the person said yes to in the box of a mode. They come
+// from the lead, as all tasks do, so that has to have a tile. Each needs a title,
+// a text and an agent. The limit for how many tasks a window has is one for
+// agents, and does not hold here.
+func (c *Crew) Give(want []Wish) (tasks []int) {
+	if c.party(Lead) == nil {
+		return nil
+	}
+	c.Heard()
+	tasks = c.make(Lead, 1, want)
+	c.start(tasks)
+	return tasks
+}
+
 // StopAll stops the lead and every task. The other agents with a tile go on with
 // what the person gave them, but they wake nobody.
 func (c *Crew) StopAll() (back []Mail) {
@@ -266,7 +280,9 @@ func (c *Crew) Hand(n int, agent, model string) {
 	c.wake(t.Who)
 	c.resume(&t.Party)
 	t.Agent, t.Model, t.New, t.In = agent, model, true, false
-	t.wait(t.By)
+	if !t.Apart {
+		t.wait(t.By)
+	}
 	c.settle()
 }
 
@@ -282,7 +298,9 @@ func (c *Crew) Retry(n int, agent, model string) bool {
 	t.wait(t.Later...)
 	c.resume(&t.Party)
 	t.Agent, t.Model, t.New, t.In, t.Has, t.Tried = agent, model, true, false, false, true
-	t.wait(t.By)
+	if !t.Apart {
+		t.wait(t.By)
+	}
 	c.settle()
 	return true
 }

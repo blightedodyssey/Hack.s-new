@@ -46,7 +46,11 @@ func (a *App) offer() {
 	var cards []feed.Card
 	for _, p := range a.panes {
 		c := feed.Card{ID: a.tileID(p), Project: textsafe.Line(baseName(a.dir)), Agent: p.Name}
-		if c.State, c.Summary, c.Approval = a.doing(p); c.State != "" {
+		c.State, c.Summary, c.Approval = a.doing(p)
+		if c.State != "" && !c.Approval {
+			c.State, c.Summary = a.duelFeed(p, c.State, c.Summary)
+		}
+		if c.State != "" {
 			cards = append(cards, c)
 		}
 	}

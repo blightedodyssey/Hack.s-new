@@ -47,6 +47,7 @@ var actions = []action{
 	{"even", "=", "Make all tiles the same size"},
 	{"colors", "c", "Follow your Omarchy theme, or not"},
 	{"helpers", "g", "Choose how many helpers work at once"},
+	{"modes", "j", "Start a mode, pause it or end it"},
 	{"help", "?", "Show all keys"},
 	{"quit", "q", "Quit"},
 }
@@ -72,8 +73,18 @@ func bindings(c config.Config) (map[string]string, error) {
 			return nil, fmt.Errorf("the settings file has a key for %q, but there are only: %s", name, strings.Join(all, ", "))
 		}
 	}
+	// The key for the modes is newer than many settings files. One of the person's own
+	// that is on it goes before it.
+	taken := map[string]bool{}
+	for _, name := range c.Keys {
+		k, _ := keyNamed(name)
+		taken[k] = true
+	}
 	for _, x := range actions {
 		k := x.key
+		if x.name == "modes" && taken[k] {
+			k = "alt+" + k
+		}
 		if c.Keys[x.name] != "" {
 			var ok bool
 			if k, ok = keyNamed(c.Keys[x.name]); !ok {
@@ -173,7 +184,7 @@ func (a *App) key(k tea.KeyPressMsg) tea.Cmd {
 	if a.leader {
 		a.leader = false
 		if name == a.cfg.Leader {
-			if p.cli && p.tile != nil && !a.all {
+			if p.cli && p.tile != nil && !a.forAll() {
 				p.tile.Key(k)
 			}
 			return nil
@@ -184,7 +195,7 @@ func (a *App) key(k tea.KeyPressMsg) tea.Cmd {
 		a.leader = true
 		return nil
 	}
-	if p.cli && !a.all {
+	if p.cli && !a.forAll() {
 		if p.tile != nil && !p.tile.Exited() {
 			p.lastKey = time.Now()
 			p.bell = false
@@ -215,6 +226,8 @@ func (a *App) promptKey(p *pane, name string, k tea.KeyPressMsg) tea.Cmd {
 		return a.submit()
 	case "esc":
 		switch {
+		case a.duel != nil && a.duel.typing != "":
+			a.dropTyping()
 		case a.all:
 			a.setAll(false)
 		case p.state == working, len(p.waits()) > 0:
@@ -267,7 +280,7 @@ func (a *App) promptKey(p *pane, name string, k tea.KeyPressMsg) tea.Cmd {
 	if before == "" && !a.edit.Empty() {
 		a.begins(a.asking())
 	}
-	if changed && !a.edit.Empty() && !a.all {
+	if changed && !a.edit.Empty() && !a.forAll() {
 		return a.use(p)
 	}
 	return nil
@@ -339,7 +352,7 @@ func (a *App) paste(m tea.PasteMsg) tea.Cmd {
 	}
 	a.leader = false
 	p := a.pane()
-	if p.cli && !a.all {
+	if p.cli && !a.forAll() {
 		if m.Content == "" {
 			return nil
 		}
@@ -379,16 +392,20 @@ func (a *App) paste(m tea.PasteMsg) tea.Cmd {
 	}
 	a.edit.Insert(m.Content)
 	a.syncSecret()
-	if !a.all && m.Content != "" {
+	if !a.forAll() && m.Content != "" {
 		return a.use(p)
 	}
 	return nil
 }
 
+// forAll reports whether the prompt belongs to no single tile: it writes to
+// all, or it takes what a Showdown needs.
+func (a *App) forAll() bool { return a.all || a.duel != nil && a.duel.typing != "" }
+
 func (a *App) setAll(on bool) {
 	a.all = on
 	if t := a.pane().tile; t != nil {
-		t.Focus(!on && a.focused)
+		t.Focus(!a.forAll() && a.focused)
 	}
 	a.syncSecret()
 }
@@ -429,6 +446,9 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 	}
 	if len(a.panes) == 1 && (act == "zoom" || act == "all") {
 		a.flash("There is only one agent.")
+		return nil
+	}
+	if a.notNow(p, act) {
 		return nil
 	}
 	switch act {
@@ -498,6 +518,8 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 		}
 	case "helpers":
 		a.chooseHelpers()
+	case "modes":
+		return a.pickMode()
 	case "colors":
 		return a.otherColors()
 	case "help":
