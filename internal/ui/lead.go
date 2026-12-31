@@ -130,7 +130,7 @@ func (a *App) deal() tea.Cmd {
 			cmds = append(cmds, a.hand(act))
 		}
 	}
-	cmds = append(cmds, a.lines(), a.gather(), a.stepMode())
+	cmds = append(cmds, a.lines(), a.gather())
 	return tea.Batch(cmds...)
 }
 

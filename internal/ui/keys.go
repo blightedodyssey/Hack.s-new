@@ -174,7 +174,7 @@ func (a *App) key(k tea.KeyPressMsg) tea.Cmd {
 	if a.leader {
 		a.leader = false
 		if name == a.cfg.Leader {
-			if p.cli && p.tile != nil && !a.all {
+			if p.cli && p.tile != nil && !a.forAll() {
 				p.tile.Key(k)
 			}
 			return nil
@@ -185,7 +185,7 @@ func (a *App) key(k tea.KeyPressMsg) tea.Cmd {
 		a.leader = true
 		return nil
 	}
-	if p.cli && !a.all {
+	if p.cli && !a.forAll() {
 		if p.tile != nil && !p.tile.Exited() {
 			p.lastKey = time.Now()
 			p.bell = false
@@ -216,6 +216,8 @@ func (a *App) promptKey(p *pane, name string, k tea.KeyPressMsg) tea.Cmd {
 		return a.submit()
 	case "esc":
 		switch {
+		case a.duel != nil && a.duel.typing != "":
+			a.dropTyping()
 		case a.all:
 			a.setAll(false)
 		case p.state == working, len(p.waits()) > 0:
@@ -268,7 +270,7 @@ func (a *App) promptKey(p *pane, name string, k tea.KeyPressMsg) tea.Cmd {
 	if before == "" && !a.edit.Empty() {
 		a.begins(a.asking())
 	}
-	if changed && !a.edit.Empty() && !a.all {
+	if changed && !a.edit.Empty() && !a.forAll() {
 		return a.use(p)
 	}
 	return nil
@@ -340,7 +342,7 @@ func (a *App) paste(m tea.PasteMsg) tea.Cmd {
 	}
 	a.leader = false
 	p := a.pane()
-	if p.cli && !a.all {
+	if p.cli && !a.forAll() {
 		if m.Content == "" {
 			return nil
 		}
@@ -380,16 +382,20 @@ func (a *App) paste(m tea.PasteMsg) tea.Cmd {
 	}
 	a.edit.Insert(m.Content)
 	a.syncSecret()
-	if !a.all && m.Content != "" {
+	if !a.forAll() && m.Content != "" {
 		return a.use(p)
 	}
 	return nil
 }
 
+// forAll reports whether the prompt belongs to no single tile: it writes to
+// all, or it takes what a Showdown needs.
+func (a *App) forAll() bool { return a.all || a.duel != nil && a.duel.typing != "" }
+
 func (a *App) setAll(on bool) {
 	a.all = on
 	if t := a.pane().tile; t != nil {
-		t.Focus(!on && a.focused)
+		t.Focus(!a.forAll() && a.focused)
 	}
 	a.syncSecret()
 }
