@@ -1,0 +1,11 @@
+{
+  "start": ["This town has room for one.", "High noon.", "Same job. Same start."],
+  "waits": ["I can wait.", "My turn comes."],
+  "works": ["Hands on the keys.", "Draw!", "Steady now."],
+  "asks": ["A word with you."],
+  "done": ["Beat that.", "Done. My lips are sealed."],
+  "failed": ["My horse ran off.", "Dust in the eyes."],
+  "judge": ["You pick. I only hold the hat."],
+  "win": ["The sun sets on a fine job.", "Drinks are on me."],
+  "neither": ["Nobody wins today."]
+}

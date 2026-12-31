@@ -34,9 +34,13 @@ type ask struct {
 	cut    crew.Who // whether this one, which was cut off, goes on
 	unsure int      // the message of which nobody knows if it arrived
 	look   bool     // whether to look at all the work of the threads now
-	stuck  int      // whether the thread with this number is to be tried once more
-	// own is set for a question of Border-line itself. It gets the number of the
-	// choice, from 1 on, or 0 and the person's words. No tool hears of either.
+	// ours, if set, gets the answer of a question that Border-line itself asks for
+	// a mode: what was decided, or the answers.
+	ours  func(d provider.Decision, answers map[string][]string) tea.Cmd
+	stuck int // whether the thread with this number is to be tried once more
+	// own is for one with choices of an agent and of Border-line's own in it, which
+	// can have the same words. It gets the number of the choice, from 1 on, or 0 and
+	// what the person typed. No tool hears of either.
 	own     func(choice int, words string) tea.Cmd
 	apart   int // the option with an empty row above it, or 0
 	item    int
@@ -210,6 +214,10 @@ func (a *App) strayAnswer(text string) bool {
 }
 
 func (a *App) decide(p *pane, k *ask, d provider.Decision) tea.Cmd {
+	if k.ours != nil {
+		p.answered(k)
+		return k.ours(d, nil)
+	}
 	if k.stuck != 0 {
 		return a.tryAgain(p, k, d)
 	}
@@ -259,6 +267,9 @@ func (a *App) reply(p *pane, k *ask, with []string) tea.Cmd {
 
 // sendAnswers gives the tool the answers to a question.
 func (p *pane) sendAnswers(k *ask) tea.Cmd {
+	if k.ours != nil {
+		return k.ours(provider.Allow, k.answers)
+	}
 	s := p.sess
 	if s == nil {
 		return nil

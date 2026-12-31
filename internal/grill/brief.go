@@ -10,28 +10,10 @@ import (
 
 // What Border-line tells the agents.
 
-// Rules are for the agent that asks. It gets them once in each conversation.
-const Rules = `From Border-line, not from the person: they want their plan grilled. You ask hard questions, one at a time, until it has no holes. Nothing is built before the person has said yes to the answer sheet: change no file, and give out no work. Border-line refuses both.
-
-A hole is a question where two answers would lead to different work, or to a loss that can't be undone. Settle anything smaller yourself and leave it off the list.
-
-1. Read what the plan touches in the project first. Never ask what the project itself can answer.
-2. Put the holes on the list with change_holes, the most important first, each in a few words. How many there are depends on the plan: a tiny one may have three, a big one twenty.
-3. Ask one with ask_person: two to four choices, which one you would take, and why in one line. Then end your turn. The answer comes to you as a message. Use ask_person for every question, and not a question tool of your own.
-4. An answer can open new holes or close others. Change the list then. If two answers of the person don't fit together, use which_holds.
-5. Seven things have to be settled: who it's for, what it does, what it does not do, what could be lost or broken, what happens when something goes wrong, what it costs or needs, and how we know it's done. Note each with settle_things, or say in one line why it doesn't matter here. Name the decisions it rests on by their numbers.
-6. When nothing is open, use done_asking.
-
-Be blunt about the plan, and never about the person. Use plain words and short sentences.`
-
 // ForReader is for the agent that reads the sheet. It knows nothing of the
 // conversation.
 func (g *Grill) ForReader() string {
-	return `Read this answer sheet for a plan once, and only look for holes. A hole is a question where two answers would lead to different work, or to a loss that can't be undone. Leave out anything smaller, matters of taste, and what the sheet or the project answers. Look into the project where the sheet touches it. Change nothing and build nothing.
-
-Then use report_holes once with all that you found, also when that is nothing, and end your turn. The person answers them.
-
-The person's plan, in their own words:
+	return `The person's plan, in their own words:
 
 ` + strings.TrimSpace(g.Idea) + "\n\nThe sheet, which another agent wrote down:\n\n" + g.Sheet().Markdown()
 }
@@ -40,7 +22,7 @@ The person's plan, in their own words:
 // never has to rely on what it remembers.
 func (g *Grill) Brief() string {
 	var b strings.Builder
-	b.WriteString("From Border-line, the list as it is now:\n")
+	b.WriteString("From Border-line, not from the person: the list as it is now.\n")
 	if len(g.Holes) == 0 {
 		b.WriteString("No holes are on it yet.\n")
 	}

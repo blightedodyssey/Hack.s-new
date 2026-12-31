@@ -39,6 +39,9 @@ func (a *App) toGather(lead *pane) (list []crew.Task) {
 		return nil
 	}
 	for _, t := range a.crew.Tasks() {
+		if t.Apart {
+			continue // its mode sees to it
+		}
 		switch a.crew.State(t.N) {
 		case crew.Finished:
 			if !t.In && !onlyReads(t.Kind) { // a reader's copy is not work
@@ -61,7 +64,7 @@ func (a *App) toGather(lead *pane) (list []crew.Task) {
 func (a *App) gather() tea.Cmd {
 	lead := a.tileOf(crew.Lead)
 	list := a.toGather(lead)
-	if len(list) == 0 {
+	if len(list) == 0 || a.grilling(lead) {
 		return nil
 	}
 	type source struct {

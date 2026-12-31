@@ -33,7 +33,7 @@ func (a *App) onTheme(t *theme.Theme) tea.Cmd {
 	case t != nil:
 		a.opt.Desktop = t
 		if a.follows() {
-			a.paint(*t)
+			a.paint(a.wantedTheme())
 		}
 	}
 	return a.nextTheme()
@@ -43,7 +43,10 @@ func (a *App) onTheme(t *theme.Theme) tea.Cmd {
 func (a *App) follows() bool { return a.cfg.Theme != "own" }
 
 // wantedTheme is the one that the window should have now.
-func (a *App) wantedTheme() theme.Theme {
+func (a *App) wantedTheme() theme.Theme { return a.modeTheme(a.ownTheme()) }
+
+// ownTheme is the one that it has while no mode is on.
+func (a *App) ownTheme() theme.Theme {
 	if a.follows() && a.opt.Desktop != nil {
 		return *a.opt.Desktop
 	}

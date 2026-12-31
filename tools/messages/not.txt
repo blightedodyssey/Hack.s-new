@@ -247,3 +247,97 @@ Read what was changed for the task below and say what is wrong or missing. Chang
 when a tool looks at the files
 when a tool uses git
 when a tool fetches or pushes
+
+# What Border-line tells agents about modes, and answers to them
+Your job: …
+From Border-line, not from the person: the mode … is off. Work as you did before it.
+what the person wants done in it, in their own words
+why you suggest what you suggest, in one sentence. The person reads it
+only if the mode needs agents: which you suggest, such as claude or codex
+Open the start box of a mode, when the person asks for that mode. The person decides in the box, and nothing starts without them.
+The mode … is not on.
+There is no such mode.
+… is on already.
+… is paused. Tell the person that … goes on with it.
+Say what the job is.
+The person is in the middle of something. Tell them that … starts ….
+The person sees the start box of … and decides there. End your turn.
+
+# What is wrong with a pack. Tests read all that come with Border-line
+the pack … can't be used: … …
+… can't be the name of a pack
+has the format …, and only … is known
+names the skill …
+needs a short title and a short line about it
+has … as the color of …
+has no color for …
+has … as the letter for …
+has a line for … that is empty, too long or has hidden characters
+has to be 1 to … pixels wide and high
+has another length in row …
+has the letter …, which stands for nothing
+
+# Grill: what the agents hear, and their tools
+The second agent is reading now. End your turn. You hear what comes of it.
+The person has the answer sheet now. End your turn.
+The person has a question open already, and gets one at a time. End your turn. The answer comes to you.
+That is more than … holes. Only add those where two answers lead to different work.
+what the hole is, in a few words
+Say which of the seven things … is about.
+… is on the list already.
+There is no hole ….
+Hole … is closed already. If two answers of the person don't fit together, use which_holds.
+The person is asked about hole … right now. End your turn.
+The second agent found hole …, so the person answers it. Ask them.
+Say how the hole is closed: found, follows or dropped.
+why, in one line
+It doesn't matter any more.
+There is no hole …. Add it to the list first.
+Hole … is closed already. Don't ask the same twice.
+The person said that you should know hole …. Look it up in the project and close it, or drop it.
+Give two to four choices.
+Say which choice you would take: its number, from 1 on.
+why you would take it, in one line
+each choice
+what a choice means
+Name two holes that the person has answered.
+why they don't fit together
+… is none of the seven things.
+the answer about …
+It is not whole yet: ….
+The sheet is not being read any more. End your turn.
+The person's plan, in their own words: … The sheet, which another agent wrote down: …
+From Border-line, not from the person: the list as it is now.
+No holes are on it yet.
+Not said yet: what it is, in one sentence.
+Not settled yet: ….
+You asked: …
+the person decided: ….…
+the person left it to you, so your choice counts: ….…
+you settled it: …
+you dropped it.
+OPEN. The person said that you should know this. Look it up and close it, or drop it.
+OPEN. Ask it again in simpler words, with an example.…
+OPEN. The second agent found it, so the person has to answer it.
+{"type":"array","items":{"type":"object","required":["hole","about"],"properties":{"hole":{"type":"string","description":"a few words, such as: what happens without a network"},"about":{"type":"string","enum":…,"description":"which of the seven things it is about"}}}}
+Change the list of holes that the person sees. It adds new ones, closes those that the person need not answer, and puts them in order.
+{"type":"object","properties":{"add":…,"first":{"type":"boolean","description":"put the new ones in front of the others"},"close":{"type":"array","items":{"type":"object","required":["hole","how","why"],"properties":{"hole":{"type":"integer"},"how":{"type":"string","enum":["found","follows","dropped"],"description":"found: the project answers it. follows: it follows from an earlier answer. dropped: it doesn't matter any more"},"answer":{"type":"string","description":"not needed for dropped"},"why":{"type":"string","description":"where you found it, which decision it follows from, or why it doesn't matter"}}}},"order":{"type":"array","items":{"type":"integer"},"description":"the holes that come first, the most important one first"}}}
+Ask the person about one hole of the list. They see one question at a time. End your turn after it.
+{"type":"object","required":["hole","question","choices","pick","why"],"properties":{"hole":{"type":"integer"},"question":{"type":"string"},"choices":{"type":"array","minItems":2,"maxItems":4,"items":{"type":"object","required":["label"],"properties":{"label":{"type":"string"},"about":{"type":"string","description":"what it leads to, if that is not clear"}}}},"pick":{"type":"integer","description":"the number of the choice that you would take, from 1 on"},"why":{"type":"string","description":"one line"}}}
+Show the person two of their answers that don't fit together, and ask which one holds. End your turn after it.
+{"type":"object","required":["one","other","why"],"properties":{"one":{"type":"integer","description":"the number of a hole"},"other":{"type":"integer"},"why":{"type":"string","description":"why both can't hold, in one line"}}}
+Note what the plan is, and what was settled about the seven things. It stands on the answer sheet.
+{"type":"object","properties":{"what":{"type":"string","description":"what it is, in one sentence"},"things":{"type":"array","items":{"type":"object","required":["about","answer"],"properties":{"about":{"type":"string","enum":…},"answer":{"type":"string","description":"short, with the numbers of the decisions it rests on"},"does_not_matter":{"type":"boolean","description":"true if it doesn't matter here. The answer then says why"}}}}}}
+Say that no hole is open and the seven things are settled. Border-line checks it. End your turn after it.
+Report the holes that you found in the answer sheet. Use it once, also when you found none.
+Make … shorter: it has … characters, and … is the most.
+From Border-line, not from the person: they said yes to this answer sheet, which came out of many questions. The questions are over, so you can give out work again. Go by the sheet. A decision has a number: name it in a task that follows from it. What is not in this version is not to be built. …
+End your turn. The answer comes to you.
+The new ones have the numbers … to ….
+The person is asked. …
+The person sees both. …
+Good. End your turn.
+No plan is being grilled any more. End your turn.
+Only the agent that reads the answer sheet can do this.
+Noted. End your turn.
+Not before the person has said yes to the answer sheet. Until then you only ask.

@@ -23,15 +23,20 @@ func grilled(t *testing.T) *led {
 	l := leader(t)
 	l.startsAgain()
 	l.write(plan)
-	l.run(l.openGrill())
-	l.shows("Grill this plan?", plan, "Nothing will be built")
-	l.later(time.Second)
-	l.keys("2", "enter")
-	if l.grill == nil || l.dialog != nil {
+	l.lights()
+	if l.theGrill() == nil || l.dialog != nil || !l.edit.Empty() {
 		t.Fatal("it did not begin")
 	}
-	l.back()
 	return l
+}
+
+// lights goes from the box with the modes to the yes.
+func (l *led) lights() {
+	l.Helper()
+	l.keys("ctrl+]", "j")
+	l.pick("Grill")
+	l.shows("Grill this plan?", plan, "Nothing is built and no file changes before you say yes")
+	l.pick("Light the grill")
 }
 
 // startsAgain lets the lead's tool be started again, as another puppet.
@@ -96,11 +101,11 @@ func (l *led) asksAbout(names ...string) {
 // From a messy idea to a sheet that is handed on, with answers of every kind.
 func TestGrillAllTheWay(t *testing.T) {
 	l := grilled(t)
-	if got := l.lead().told(); !strings.Contains(got, "they want their plan grilled") || strings.Contains(got, "you lead in this window") || !strings.HasSuffix(got, plan) {
+	if got := l.lead().told(); !strings.Contains(got, "wants their plan grilled") || !strings.HasSuffix(got, plan) {
 		t.Fatal(got)
 	}
 	l.asksAbout("no wifi", "empty tank", "too much sun", "the price")
-	l.shows("4 holes left", "Hole 1: And if the wifi dies?", "The agent would take this one: Too much water kills.", "You pick", "Not in this version", "Explain", "You should know this", "Stop here", "○ 2 empty tank", "· Who it's for")
+	l.shows("4 holes left", "Hole 1: And if the wifi dies?", "The agent would take this one: Too much water kills.", "You pick", "Not in this version", "Explain", "You should know this", "Stop here", "○ 2 empty tank", "· Who it's for", "Border-line · Grill", "Still raw in the middle.")
 
 	l.answers("1")
 	if got := l.heard(); !strings.Contains(got, "1. no wifi (goes wrong): the person decided: Water anyway.") || !strings.HasSuffix(got, "Hole 1: I take choice 1.") {
@@ -166,22 +171,24 @@ func TestGrillAllTheWay(t *testing.T) {
 	l.shows("The answer sheet", "What it is", "Yes, give it to Claude Code to split into work")
 	l.later(time.Second)
 	l.reads()
-	page := l.grill.Sheet().Markdown()
+	page := l.theGrill().Sheet().Markdown()
 	for _, want := range []string{"## My decisions\n\n- Decision 1. And if the wifi dies?\n  Water anyway\n- Decision 4.", "Decision 2. And if the wifi dies?\n  Wait\n  Why: Too much water kills.", "## Not in this version\n\n- Decision 5.", "in a fresh conversation. It found 1 hole."} {
 		if !strings.Contains(page, want) {
 			t.Errorf("no %q in\n%s", want, page)
 		}
 	}
 	l.keys("2", "enter")
-	l.back()
-	if got := l.heard(); !strings.Contains(got, "you lead in this window") || !strings.Contains(got, page) || !strings.HasSuffix(got, "I say yes to the answer sheet. Split it into work.") {
+	if got := l.heard(); !strings.Contains(got, "you can give out work again") || !strings.Contains(got, page) || !strings.HasSuffix(got, "I say yes to the answer sheet. Split it into work.") {
 		t.Fatal(got)
 	}
-	if l.grill != nil {
+	if l.theGrill() != nil || l.modes.on != "" {
 		t.Error("it is still being grilled")
 	}
 	l.asks("pump")
 	l.shows("Start this thread?")
+	if got := l.calls(grill.ChangeHoles, `{}`); !strings.Contains(got, "false The mode Grill is not on.") {
+		t.Error(got)
+	}
 }
 
 // Nothing is built and no file changes before the yes to the sheet.
@@ -198,14 +205,14 @@ func TestGrillBuildsNothing(t *testing.T) {
 	l.event(0, approval("run", "ls"))
 	l.shows("Run this command?")
 	l.answers("n")
-	if l.toolsFor(l.panes[0])[0].Name != grill.ChangeHoles {
-		t.Error("it has the tools to give out work")
-	}
 	l.keep(l.panes[0])
 	l.shows("Nothing goes into your folder from here")
-	l.switchMode(l.panes[0])
-	if l.dialog != nil {
-		t.Error("it can work without asking")
+	for _, key := range []string{"o", "v"} {
+		l.keys("ctrl+]", key)
+		l.shows("Claude Code asks first and stays in the built-in view")
+		if l.dialog != nil || l.panes[0].cli {
+			t.Error("it can work without asking")
+		}
 	}
 }
 
@@ -278,7 +285,7 @@ func TestGrillWithoutASecondReader(t *testing.T) {
 	before := l.lead().told()
 	l.event(1, provider.TurnEnded{Err: "the limit is used up"})
 	l.shows("The answer sheet", "Yes, give it to")
-	if page := l.grill.Sheet().Markdown(); !strings.Contains(page, "Not read by a second agent.") {
+	if page := l.theGrill().Sheet().Markdown(); !strings.Contains(page, "Not read by a second agent.") {
 		t.Error(page)
 	}
 	if l.lead().told() != before {
@@ -303,16 +310,9 @@ func TestGrillComesBack(t *testing.T) {
 	}
 	n.answers("1")
 	got := n.lead().told()
-	if !strings.Contains(got, "they want their plan grilled") || !strings.Contains(got, "the person decided: at most ten euros.") || !strings.HasSuffix(got, "Hole 2: I take choice 1.") {
+	if !strings.Contains(got, "wants their plan grilled") || !strings.Contains(got, "the person decided: at most ten euros.") || !strings.HasSuffix(got, "Hole 2: I take choice 1.") {
 		t.Fatal(got)
 	}
-	// The yes to a second read was for the window from before.
-	n.calls(grill.SettleThings, settled)
-	n.calls(grill.DoneAsking, `{}`)
-	n.ends()
-	n.shows("Start this thread?", "second read of the answer sheet")
-	n.answers("n")
-	n.shows("The answer sheet", "Yes, give it to")
 }
 
 func TestGrillSavesTheSheet(t *testing.T) {
@@ -340,7 +340,7 @@ func TestGrillSavesTheSheet(t *testing.T) {
 	save()
 	l.keys("2", "enter")
 	got, _ := os.ReadFile(filepath.Join(l.dir, "answer-sheet-2.md"))
-	if string(got) != l.grill.Sheet().Markdown() {
+	if string(got) != l.theGrill().Sheet().Markdown() {
 		t.Errorf("%s", got)
 	}
 	if got, _ := os.ReadFile(filepath.Join(l.dir, "answer-sheet.md")); string(got) != "mine" {
@@ -348,44 +348,93 @@ func TestGrillSavesTheSheet(t *testing.T) {
 	}
 }
 
-// Leaving it brings back what was before.
-func TestLeavingGrill(t *testing.T) {
+// In auto a file would change without a question. So the lead asks first as long as
+// it is grilled, and goes back to auto after that.
+func TestGrillInAuto(t *testing.T) {
 	l := leader(t)
 	l.startsAgain()
-	l.panes[0].mode = provider.Auto
+	p := l.panes[0]
+	p.mode = provider.Auto
+	first := l.lead()
 	l.write(plan)
-	l.run(l.openGrill())
-	l.shows("Light the grill")
-	l.later(time.Second)
-	l.keys("2", "enter")
+	l.lights()
+	if p.state != starting || strings.Contains(first.told(), plan) {
+		t.Fatal("it got the plan in auto")
+	}
 	l.back()
-	if l.panes[0].mode != provider.Ask {
-		t.Error("it can change files without a question")
+	if got := l.heard(); p.mode != provider.Ask || !strings.HasSuffix(got, plan) {
+		t.Fatal(p.mode, got)
 	}
 	l.asksAbout("no wifi")
-	l.run(l.leaveGrill())
+
+	// While it is paused the lead works as before, and nothing asks.
+	l.keys("ctrl+]", "j")
+	l.pick("Pause Grill")
 	l.back()
-	if l.grill != nil || l.panes[0].mode != provider.Auto || len(l.asking0()) != 0 || l.toolsFor(l.panes[0])[0].Name != startThreads {
-		t.Errorf("%v %s %d", l.grill, l.panes[0].mode, len(l.asking0()))
+	if p.mode != provider.Auto || len(l.asking0()) != 0 {
+		t.Error(p.mode, len(l.asking0()))
 	}
-	l.hides("hole")
+	l.hides("1 hole left")
+	l.keys("ctrl+]", "j")
+	l.pick("Go on with Grill")
+	l.back()
+	if p.mode != provider.Ask {
+		t.Error("it went on in auto")
+	}
+	l.shows("1 hole left", "Hole 1: And if the wifi dies?")
+
+	l.keys("ctrl+]", "j")
+	l.pick("End Grill")
+	l.back()
+	if l.theGrill() != nil || p.mode != provider.Auto || len(l.asking0()) != 0 {
+		t.Error(p.mode, len(l.asking0()))
+	}
+}
+
+// The box with the modes can end the questions too.
+func TestGrillStopsFromTheBox(t *testing.T) {
+	l := grilled(t)
+	l.asksAbout("no wifi")
+	l.keys("ctrl+]", "j")
+	l.pick("Stop the questions")
+	l.shows("The answer sheet: 1 hole still open")
 }
 
 func TestGrillDoesNotBegin(t *testing.T) {
 	l := leader(t)
-	l.run(l.openGrill())
-	l.shows("Write your plan into the prompt first")
 	l.write(plan)
-	l.run(l.openGrill())
-	l.later(time.Second)
-	l.keys("enter")
-	if l.grill != nil || l.edit.String() != plan {
+	l.keys("ctrl+]", "j")
+	l.pick("Grill")
+	l.pick("Not now")
+	if l.theGrill() != nil || l.edit.String() != plan {
 		t.Error("it began, or the plan is gone")
 	}
-	b := window(t, 200, 60, 1)
-	b.write(plan)
-	b.run(b.openGrill())
-	b.shows("Grill needs the window of an agent that leads.")
+}
+
+// Without a plan in the prompt there is a box to write it in. What the lead
+// suggests is shown as the lead's words.
+func TestGrillAsksForThePlan(t *testing.T) {
+	l := leader(t)
+	l.keys("ctrl+]", "j")
+	l.pick("Grill")
+	l.shows("Which plan?", "What do you want to build?")
+	l.do(tea.PasteMsg{Content: plan})
+	l.keys("enter")
+	l.shows("Grill this plan?", plan)
+	l.pick("Light the grill")
+	if got := l.heard(); !strings.HasSuffix(got, plan) {
+		t.Error(got)
+	}
+
+	l = leader(t)
+	l.says("grill me")
+	l.calls(startMode, `{"mode":"grill","job":"`+plan+`","reason":"It has holes."}`)
+	l.ends()
+	l.shows("Claude Code wrote this down as your plan:", plan, "It has holes.")
+	l.pick("Light the grill")
+	if l.theGrill() == nil {
+		t.Error("it did not begin")
+	}
 }
 
 // In a small window the list is one row, and the question can still be answered.

@@ -212,31 +212,32 @@ func (h Hole) about() string {
 	return h.Name
 }
 
-var errSaved = errors.New("what was saved of it doesn't fit together")
+// ErrSaved is what is wrong with a saved one that can't be gone on with.
+var ErrSaved = errors.New("what was saved of it doesn't fit together")
 
 // Check says whether a saved one can be gone on with. A file can have been
 // changed by somebody.
 func (g *Grill) Check() error {
 	if !slices.Contains([]Phase{Asking, Reading, Ready, Given}, g.Phase) || g.Reader < 0 || g.Read.Holes < 0 {
-		return errSaved
+		return ErrSaved
 	}
 	seen := map[int]bool{}
 	for _, h := range g.Holes {
 		if h.N < 1 || h.N > g.Made || seen[h.N] || h.Name == "" || !h.Thing.Known() || !slices.Contains(states, h.State) ||
 			h.Pick < 0 || h.Pick > len(h.Choices) || len(h.Choices) > 4 {
-			return errSaved
+			return ErrSaved
 		}
 		seen[h.N] = true
 	}
 	if h := g.Hole(g.Asked); g.Asked != 0 && (h == nil || h.State != Open || len(h.Choices) < 2 || h.Pick == 0 || g.Phase != Asking || g.Clash != nil) {
-		return errSaved
+		return ErrSaved
 	}
 	if c := g.Clash; c != nil && (g.Phase != Asking || c.One == c.Other || !g.decided(c.One) || !g.decided(c.Other)) {
-		return errSaved
+		return ErrSaved
 	}
 	for t := range g.Points {
 		if !t.Known() {
-			return errSaved
+			return ErrSaved
 		}
 	}
 	return nil

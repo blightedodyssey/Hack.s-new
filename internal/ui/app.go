@@ -23,11 +23,9 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/crew"
-	"github.com/blightedodyssey/hack.s/internal/grill"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/procs"
-	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/theme"
@@ -70,10 +68,6 @@ type App struct {
 	crew    *crew.Crew         // what waits for each tile, and whose turn runs
 	seats   int                // that the crew has had
 	told    map[int]crew.State // what each task was at when it was last looked at, see lines
-	grill   *grill.Grill       // the plan that is being grilled, or nil. See grill.go
-	before  provider.Mode      // of the lead, before that began
-	covers  bool               // the yes to it was given in this window, and covers the second read
-	given   int                // the turn that the answer sheet went out with
 	cutOff  []crew.Who         // what was cut off when the session was closed, and not decided yet
 	stuckOn map[int]string     // for each task the failure that the person was asked about
 	used    usageMsg           // the plans as last read, for picking
@@ -134,7 +128,9 @@ type App struct {
 	chooser chooser
 	ending  sync.WaitGroup // tools that were told to end
 	bar     bar            // what the desktop's bar can read, see offer
-	viewer  int            // the program that shows a window in the service, see Watched
+	modes   modesOf
+	wasAuto bool // the lead was in auto before its plan was grilled
+	viewer  int  // the program that shows a window in the service, see Watched
 }
 
 type (
@@ -241,6 +237,7 @@ func (a *App) restore() {
 		a.insert(a.aside[0], 0, 1)
 		a.aside = a.aside[1:]
 	}
+	a.loadModes()
 	a.edit.Set(a.sess.Draft)
 	for _, p := range a.everyone() {
 		a.unqueue(p)
@@ -259,7 +256,7 @@ func (a *App) pane() *pane { return a.panes[a.focus] }
 
 // Init starts the window.
 func (a *App) Init() tea.Cmd {
-	cmds := []tea.Cmd{a.usage(), a.nextTheme()}
+	cmds := []tea.Cmd{a.usage(), a.nextTheme(), a.dressDesktop()}
 	switch {
 	case a.dir == "":
 		cmds = append(cmds, a.pickFolder())
@@ -605,8 +602,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	case tookMsg:
 		if m.turn != 0 && m.p.turn == m.turn {
 			a.crew.Took(m.turn)
-			if m.turn == a.given && a.grill != nil && a.grill.Phase == grill.Given {
-				a.grill = nil // the agent that leads has it
+			if g := a.griller(); g != nil && g.given != 0 && m.turn == g.given {
+				g.g = nil // the agent that leads has the answer sheet, so this is over
 			}
 			a.save()
 		}
@@ -635,6 +632,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.onGathered(m)
 	case coveredMsg:
 		return a.onCovered(m)
+	case ranMsg:
+		return m()
 	case redealMsg:
 		// Update deals after every message.
 	case placedMsg:

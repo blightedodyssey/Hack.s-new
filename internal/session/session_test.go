@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -16,8 +17,6 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/crew"
-	"github.com/blightedodyssey/hack.s/internal/grill"
-	"github.com/blightedodyssey/hack.s/internal/sheet"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
 )
 
@@ -134,15 +133,9 @@ func TestVersions(t *testing.T) {
 		Made:  1, Asked: 1,
 	}
 	five := four
-	five.Version = 5
-	five.Grill = &grill.Grill{
-		Idea: "water my plants", Phase: grill.Asking, Made: 1, Asked: 1, What: "An app that waters plants.",
-		Holes: []grill.Hole{{
-			N: 1, Name: "no wifi", Thing: "goes wrong", State: grill.Open, Question: "And if the wifi dies?",
-			Choices: []grill.Choice{{Label: "Water anyway"}, {Label: "Wait", About: "until it is back"}}, Pick: 2, Why: "Too much water kills.",
-		}},
-		Points: map[sheet.Thing]sheet.Point{"who": {Text: "me"}},
-	}
+	five.Version, five.Modes = 5, &Modes{On: "showdown", Kept: []Mode{
+		{Key: "showdown", Held: []crew.Who{"t1"}, State: json.RawMessage(`{"job":"Add a greeting"}`)}, {Key: "from-later", State: json.RawMessage("7")},
+	}}
 	all := []Session{want, two, three, four, five}
 	if len(all) != version {
 		t.Fatalf("version %d has no session here", version)
@@ -163,7 +156,7 @@ func TestVersions(t *testing.T) {
 		}
 		used := map[string]bool{}
 		fields(reflect.ValueOf(want), used)
-		for _, kind := range []any{Session{}, Tile{}, Entry{}, worktree.Tree{}} {
+		for _, kind := range []any{Session{}, Tile{}, Entry{}, Modes{}, Mode{}, worktree.Tree{}} {
 			for _, f := range reflect.VisibleFields(reflect.TypeOf(kind)) {
 				if name := fmt.Sprintf("%T.%s", kind, f.Name); f.Tag.Get("json") != "-" && !used[name] {
 					t.Errorf("%s is new. It needs another version, and a session of that here", name)

@@ -54,7 +54,7 @@ func (a *App) submit() tea.Cmd {
 	if a.all {
 		return a.submitAll(text)
 	}
-	if text == "" && p.gift == nil {
+	if text == "" && p.gift == nil || a.notNow(p, "send") {
 		return nil
 	}
 	if p.gift != nil && p.gift.coming {
@@ -97,6 +97,9 @@ func (a *App) submitAll(text string) tea.Cmd {
 	var got *pane
 	to := a.reach()
 	for _, p := range to.sent {
+		if a.notNow(p, "send") {
+			continue
+		}
 		cmds = append(cmds, a.give(p, message{shown: text, text: text}))
 		got = p
 	}
@@ -460,10 +463,6 @@ func (a *App) switchMode(p *pane) tea.Cmd {
 	}
 	if p.Locked {
 		a.flash(p.Name + " has no auto mode here. It asks first, and works in its own copy.")
-		return nil
-	}
-	if a.mustAsk(p) {
-		a.flash("It asks first as long as the plan is grilled.")
 		return nil
 	}
 	if p.sess == nil {

@@ -24,6 +24,9 @@ type Choices struct {
 	Tiles []string `json:"tiles,omitempty"`
 	// Helpers is how many of them work at once for an agent that leads.
 	Helpers int `json:"helpers,omitempty"`
+	// Modes is whether a mode changes the whole desktop or only the window. "off"
+	// is only for the settings file, and stays off.
+	Modes string `json:"modes,omitempty"`
 	// Models are the models chosen with the key for it, by tool. A tool's own
 	// settings may name one that the person's account can't use.
 	Models map[string]string `json:"models,omitempty"`
@@ -82,6 +85,9 @@ func (c Config) Chosen() (Config, error) {
 	was, err := choices()
 	if themes[was.Theme] {
 		c.Theme = was.Theme
+	}
+	if c.Modes != "off" && modes[was.Modes] && was.Modes != "off" {
+		c.Modes = was.Modes
 	}
 	if was.Helpers > 0 {
 		c.Helpers = was.Helpers

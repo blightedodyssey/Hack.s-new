@@ -18,6 +18,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/crew"
+	"github.com/blightedodyssey/hack.s/internal/grill"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/provider"
@@ -265,7 +266,12 @@ func (a *App) startNow(p *pane) tea.Cmd {
 		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Effort: p.effort, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
 		Servers: shared, Limited: a.trust.Limited, Projects: a.cfg.Projects,
 	}
-	o.Tools = a.toolsFor(p)
+	switch {
+	case a.isLead(p):
+		o.Tools = a.toolsOfLead()
+	case a.readsSheet(p):
+		o.Tools = toolsOf(grill.ReaderTools())
+	}
 	if p.Locked {
 		// The lock is around the whole copy, also when a folder inside the
 		// project was opened.

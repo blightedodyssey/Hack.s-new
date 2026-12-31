@@ -20,9 +20,12 @@ internal/skills             the folder of shared skills
 internal/edit               writes a change to one of the person's files, and keeps the old one
 internal/term               a tool's own CLI: a pseudo-terminal and an emulator
 internal/theme              colors and mascots, also from the Omarchy theme
+internal/modes              the packs of the modes: colors, drawings, words
 internal/canvas             drawing on a grid of cells
 internal/session            saved sessions and trusted folders
 internal/crew               tasks, turns and messages between agents
+internal/grill              the list of holes in a plan, and what each side may do with it
+internal/sheet              the answer sheet, and the seven things that a plan has to settle
 internal/worktree           a git copy of the project for each agent
 internal/answer             what counts as an answer, and when a yes counts
 internal/toolfiles          which files of a project set up the tools, and what they say
@@ -247,6 +250,29 @@ cards with the same rules as a tool's, and the crew is saved with the session.
 - Save changes as part of the session. On reopen use `Load` with current
   limits. Return back mail to the person even on error. Ask them to
   `Decide` each Unclear message before sending it again.
+
+## Modes
+
+A mode is a way of working with a look of its own, in the window of an agent that leads. One is on at a time. It has two halves:
+
+- **A pack**, a folder in `internal/modes/packs`: `mode.json` (title, one line about it), `colors.json` (a color for each role), `skin.json` (the letter of each role in a drawing), `drawings/NAME-POSE.txt` (a letter for each pixel, `o` for the creature's own color, `.` for none; the pose `small` is 12 by 10 for the top of a tile), `lines/en.json` (what creatures say, by event) and `skill/lead.md` and `skill/helper.md` (what agents are told). All of it is plain, and nothing in it is about one desktop or system, because others read the same files. `modes.Read` is strict.
+- **A play**, one file in `internal/ui` that fills in the interface `play` and adds itself to `plays` in its `init`. `plainMode` has an answer for everything that a mode doesn't need. A pack without a play is not offered.
+
+`ui/modes.go` has what all modes share. `beginMode` calls the play's `begin`, which asks the person and calls `modeOn` after their yes. `modeOn` pauses the mode before: threads with its name in `crew.Task.Mode` stop, and go on when the person comes back. `step` runs after every message, and once `over` is true the mode is off. What a play returns from `state` is saved in `session.Modes`; no new mode needs another version of the session. The lead can open the start box with its tool `start_mode`, and never starts a mode itself.
+
+- `crew.Give` starts threads that the person said yes to in a mode's box. With `Apart` nobody gets a report, the lead can't reach them, and nothing gathers their work: the mode sees to it.
+- A question that Border-line itself asks for a mode is an `ask` with `ours` set. It has the same gate as one of a tool.
+- The look goes through the same check as an Omarchy theme (`theme.Of`). The colors of warnings and errors stay those of the person's theme.
+- The desktop is told with one command, `eggentic-theme skin mode NAME` or `skin mode off` (`ui/desktop.go`). Without that program nothing happens. Nothing is ever asked of it.
+
+### Grill
+
+`internal/grill` keeps the list of holes and knows nothing of the window. The agent changes it only with the tools that Border-line gives it, and Border-line refuses what breaks a rule: a second question while one is open, a hole that is closed twice, an end with a hole left. `grillGoesOn` in `ui/grill.go` runs before anything else is dealt, and works out the box to show from the saved list alone, so the question is back after a quit or a pause.
+
+- Each answer goes to the agent as an ordinary message of the person's. The whole list goes along with it from Border-line, so a shortened conversation loses nothing. What an agent wrote is never put into the person's words.
+- While it goes on the lead is in ask, and a request to change a file gets a no (`mustAsk`). If it was in auto, its tool is started again before it hears of the plan, and once more afterwards.
+- The second reader is a thread of the kind `sheetRead`, which only reads and has one tool of its own, `report_holes`. If it fails, the tool that asked gets one try in a fresh conversation. If that fails too, the sheet says that nobody read it.
+- `internal/sheet` is the page. Other modes can make and read the same one.
 
 ## The background service
 
