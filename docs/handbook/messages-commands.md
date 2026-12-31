@@ -678,6 +678,12 @@ It is `~/.config/borderline/config.toml`. Most of these messages name the file f
 - *Means:* The settings file asks for no helper at all.
 - *Do:* Write `helpers = 1` or a larger number, or take the line out.
 
+**`…: night.end is …, but it has to be a time such as 07:00`**\
+**`…: night.… is …, but it has to be from … to …`**
+
+- *Means:* A setting of the Night shift can't be that.
+- *Do:* Write a value as the message says, or take the line out.
+
 **`…: there is no setting called …`**
 
 - *Means:* There is no such setting. Mostly it is misspelled, or stands under the wrong heading.

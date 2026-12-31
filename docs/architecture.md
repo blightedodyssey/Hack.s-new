@@ -14,6 +14,7 @@ internal/provider/acp       Antigravity, and OpenCode (not registered): Agent Cl
 internal/provider/antigravity  one settings file of Antigravity, and nothing else
 internal/omarchy            usage records, menu entry, shortcut, notifications
 internal/feed               what the tiles do, for the panel in the desktop's bar
+internal/night              the list of a Night shift: what may begin, when it is over, what came of each job
 internal/provider           events and requests every adapter shares
 internal/mcp                the list of shared MCP servers
 internal/skills             the folder of shared skills
@@ -25,6 +26,7 @@ internal/canvas             drawing on a grid of cells
 internal/session            saved sessions and trusted folders
 internal/crew               tasks, turns and messages between agents
 internal/showdown           the referee of a Showdown: two agents, the same job, the person picks
+internal/laptop             the charger, the heat, the room on the disk, and staying awake
 internal/worktree           a git copy of the project for each agent
 internal/answer             what counts as an answer, and when a yes counts
 internal/toolfiles          which files of a project set up the tools, and what they say
@@ -75,7 +77,7 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - When a tile closes or its tool ends, everything with that id ends too. So a server that an agent started does not outlive its tile, if it can be found.
 - A browser is the exception. When none was running, a sign-in makes the tool start one, and from then on it is the person's. So is what they open from it, such as a document. `procs` knows that by the variables that GLib, Chromium and most desktops give to a program they open. A browser that a program drives, such as a headless one, ends like the rest. A sign-in that Border-line starts itself gets no id at all.
 - When Border-line is killed, Linux tells each tool to end (`Pdeathsig`). That goes by the thread that started the tool, so one thread starts all of them and never ends. A tool that may do less than Border-line has a thread of its own, which stays until the tool has ended. What the tools had started hears nothing. It carries the id of the session too, and `procs.EndSession` ends it when that session is opened again, or with `borderline clean`. A tool that only answers a question, as for `borderline status`, has no session, so what that one had started stays.
-- What only Linux has is in `procs_linux.go`. Three small things are elsewhere: when a file was last changed (`internal/worktree/loss.go`), dropping keys that were typed too early (`cmd/borderline/house.go`), and a look at `/proc` in `internal/omarchy/notify.go`. There is no version for other systems, so Border-line does not build there. A port that skipped this part would leave behind what the agents started, and tell nobody.
+- What only Linux has is in `procs_linux.go`, and in `laptop_linux.go` for the charger and the heat. Three small things are elsewhere: when a file was last changed (`internal/worktree/loss.go`), dropping keys that were typed too early (`cmd/borderline/house.go`), and a look at `/proc` in `internal/omarchy/notify.go`. There is no version for other systems, so Border-line does not build there. A port that skipped this part would leave behind what the agents started, and tell nobody.
 - Nothing is ended by its number alone, because the number of an ended program can go to a new one.
 - What was told to end has ended when Linux says so, not when its id is gone. The id goes first. For a moment after that, its files and locks are still open, and what it was writing can still arrive.
 - A program that was started with an empty environment has no id. Codex starts its MCP servers like that. They end when Codex closes their input. One that ignores this is only left running if Codex itself was killed.
@@ -265,6 +267,18 @@ A mode is a way of working with a look of its own. Most are only in the window o
 - The desktop is told with one command, `eggentic-theme skin mode NAME` or `skin mode off` (`ui/desktop.go`). Without that program nothing happens. Nothing is ever asked of it.
 
 Showdown is the first. `internal/showdown` is its referee, and knows nothing of the window, like the crew. `ui/showdown.go` asks it what is due after every message (`referee`). The fighters are ordinary tiles, not threads of the crew, so the lead hears nothing of them. Each has a copy of its own, also with copies switched off, and both copies are planned together, so they begin from the same state of the folder. They get only the job, and after a rematch one more sentence, the same words for both. A message of the person's own does not go to a fighter while the fight is on, but answers to its questions do. One after the other (the default), the right one gets its words when the left one is done. A result is covered until both are done. The result box counts what each one changed in its copy, and names the last test command that its tool reported. Border-line runs no tests itself. The winner's work goes through the usual keep, and then the usual box offers to close the other tile with its copy. After a pause or a quit, one that was working goes on with what it had begun once the person says so.
+
+Night shift is the first that needs a lead. `internal/night` keeps the list and knows no window, no tool and no disk. `ui/night.go` tells it what happens after every message (`follow`), asks it what is due (`goesOn`), and has a clock of its own that looks at `internal/laptop` every 30 seconds (`beat`). `ui/night_box.go` has the boxes and the report, `ui/night_draw.go` the picture.
+
+- The lead hands in the list with its tool `plan_night`, which starts nothing. The one yes is in the start box, and the list is fixed after it. Jobs are threads with `Apart`, so the lead hears nothing and uses nothing at night.
+- A job begins only in a copy of its own (`nightly`), also with copies switched off. Nothing goes into the person's folder: there is no gather step, and the report leads to the usual keep.
+- A question is never answered. The job is parked (`crew.Park`), which frees its place at work although its turn goes on. When its tile has to make room, the question is gone, and the report never offers it again.
+- "Done" needs a test command whose good end the tool reported, after the last step that can have changed a file (`night.Tests`). A few tests that pass don't make up for all that failed. In doubt a job is "not tested". What the agent says is shown as its own words.
+- A limit is a pause and no failed try, and so is a lost connection. Agents with unknown limits are used until they say that one is reached.
+- The yes covers a bound of turns that comes from the length of the list. The limits for what agents do by themselves in the evening don't apply to it, and stay as they are for the lead.
+- Its times are those on the wall (`Round(0)`), because Go's own clock stands still while the computer sleeps.
+- After a restart, or when the window closed, the night is over. Nothing goes on without the person.
+- While nobody touches the window, it is drawn at most once a minute, and not at all when no terminal shows it (`atRest`).
 
 ## The background service
 

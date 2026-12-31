@@ -19,7 +19,7 @@ import (
 
 // View draws the window. It only does the work when something changed.
 func (a *App) View() tea.View {
-	if a.dirty || a.view.Content == "" {
+	if a.dirty && !a.atRest() || a.view.Content == "" {
 		a.dirty = false
 		a.view = a.render()
 	}
@@ -241,6 +241,8 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 	var cur *tea.Cursor
 	if moment := a.covering(p); moment != "" && body.W > 0 && body.H > 0 {
 		a.drawCovering(c, p, body, moment)
+	} else if a.showsNight(p) && body.W > 0 && body.H > 0 {
+		a.drawNight(c, p, body)
 	} else if p.cli && p.tile != nil {
 		cur = a.drawTile(c, p)
 	} else if body.W > 0 && body.H > 0 {
@@ -804,7 +806,7 @@ func (a *App) drawHint(c *canvas.Canvas) {
 		l = canvas.Line{{Text: a.leaderName(), Style: canvas.Style{Fg: t.Accent, Bold: true}}}
 	default:
 		l = canvas.Line{{Text: a.leaderName(), Style: key}, {Text: " then", Style: say}}
-		if s := a.duelLine(); s != "" {
+		if s := cmp.Or(a.duelLine(), a.nightLine()); s != "" {
 			l = append(canvas.Line{{Text: s, Style: canvas.Style{Fg: t.Accent, Bold: true}}, {Text: "   "}}, l...)
 		}
 	}

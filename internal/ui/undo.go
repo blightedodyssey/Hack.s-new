@@ -188,6 +188,7 @@ func (a *App) onUndone(m undoneMsg) tea.Cmd {
 	set(m.spots, m.done.Trees, false)
 	m.p.undoing = false
 	if m.err == nil {
+		a.nightUndone(m.p)
 		return a.moved(m.p, m.said(), m.done.Trees[0].Root)
 	}
 	next := onlyCopy(m.p, m.cut)

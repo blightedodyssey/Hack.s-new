@@ -71,11 +71,22 @@ in_new k bash -c "$git_project$lead" _ "${open[@]:0:4}" wait:asleep sleep:1s "$(
 	'wait:Start this thread?' sleep:1500ms type:y press:enter 'wait:Click here to answer' sleep:1s "shot:$out/lead-helper.svg" \
 	"$key" press:g 'wait:Keep 1' sleep:500ms "shot:$out/lead-helpers.svg" press:esc sleep:500ms "$key" press:q 'wait:Leave it running' sleep:500ms "shot:$out/lead-quit.svg" press:esc &
 # A Showdown of Codex and Claude Code, up to the winner.
-in_new m bash -c "$git_project$lead" _ "${open[@]:0:4}" wait:asleep sleep:1s "$key" press:j 'wait:Leave it as' sleep:1s "shot:$out/modes.svg" press:2 press:enter \
+in_new m bash -c "$git_project$lead" _ "${open[@]:0:4}" wait:asleep sleep:1s "$key" press:j 'wait:Leave it as' sleep:1s "shot:$out/modes.svg" press:3 press:enter \
 	'wait:The job for both' "${edit[0]}" press:enter 'wait:fights on the left' sleep:1s press:enter 'wait:fights on the right' sleep:1s press:enter \
 	'wait:Start both' sleep:1500ms "shot:$out/showdown-start.svg" press:2 press:enter 'wait:Let them work' sleep:1s "shot:$out/showdown-vs.svg" press:enter \
 	"$key" press:2 'wait:Make these edits?' sleep:1500ms type:y press:enter "$key" press:3 'wait:Make this edit?' sleep:1500ms type:y press:enter \
 	'wait:Both are done' sleep:2s "shot:$out/showdown-result.svg" press:2 press:enter 'wait:Look at what' sleep:1s "shot:$out/showdown-winner.svg" &
+# A Night shift. Where nobody knows the heat it rests two minutes between jobs, so
+# this takes about five. The stand-in for systemd-inhibit keeps nothing awake.
+printf '#!/bin/sh\nexec cat\n' >"$t/bin/systemd-inhibit"
+chmod +x "$t/bin/systemd-inhibit"
+job() { echo "{\"title\":\"$1\",\"task\":\"$2\",\"done\":\"$3\"}"; }
+jobs_tonight="type:call plan_night {\"jobs\":[$(job 'Pick a color for the button' 'question about the color' 'The button has it, and go test ./... passes'),$(job 'Fix the parser' 'run go test ./...' 'go test ./... passes'),$(job 'Tidy the notes' 'slow and careful' 'The notes are sorted'),$(job 'Write the changelog' 'edit notes.txt: add a line' 'It names every change')]}"
+in_new n bash -c 'mkdir -p ~/.config/borderline; printf "[tools.claude]\nmode = \"auto\"\n[tools.codex]\nmode = \"auto\"\n" > ~/.config/borderline/config.toml
+'"$git_project$lead" _ "${open[@]:0:4}" wait:asleep sleep:1s "$key" press:j 'wait:Leave it as' sleep:1s press:2 press:enter 'wait:Turn on Night shift' sleep:1500ms press:2 press:enter \
+	'wait:Border-line · Night shift' sleep:1s "$jobs_tonight" press:enter 'wait:Start this night?' 'wait:Start the night' sleep:1500ms "shot:$out/night-start.svg" press:pgdown press:pgdown sleep:500ms press:down press:enter \
+	'wait:0 of 4 finished' 'wait:needs you' sleep:50s sleep:80s 'wait:1 of 4 finished' sleep:125s 'wait:● running' sleep:2s "shot:$out/night-on.svg" \
+	"$key" press:j 'wait:End the night' sleep:1s press:3 press:enter 'wait:Morning report' sleep:2s "shot:$out/night-report.svg" press:enter &
 # The front page: one agent wrote something, another checks it, the third asks.
 if command -v rsvg-convert >/dev/null && fc-list | grep -q 'JetBrains Mono'; then
 	in_new l bash -c "$git_project"'"$t/shot" -w 132 -h 38 "$@" -- borderline && rsvg-convert -z 1.6 "$t/front.svg" -o "$front"' _ "${open[@]}" "${edit[@]}" type:y press:enter 'wait:Ctrl+] k' sleep:500ms \

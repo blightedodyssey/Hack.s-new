@@ -300,7 +300,7 @@ func (a *App) openTask(n int, p *pane) tea.Cmd {
 		p = a.makePane(ag, 0)
 		p.who, p.crew, p.mail = t.Who, a.crew, map[int]message{}
 		a.thinksAsAHelper(p)
-		p.cli = p.Start == nil
+		p.cli, p.nightly = p.Start == nil, t.Mode == nightShift
 	} else {
 		a.aside = slices.DeleteFunc(a.aside, func(x *pane) bool { return x == p })
 	}
@@ -473,6 +473,9 @@ func (a *App) afterRestart() {
 		}
 	}
 	for _, who := range a.cutOff {
+		if t, ok := a.crew.Task(a.number(who)); ok && t.Mode == nightShift {
+			continue // the report of the night asks about it
+		}
 		q := provider.Approval{Question: "This was cut off when the window closed. Let it go on?", Subject: "What you asked the agent that leads for."}
 		if t, ok := a.crew.Task(a.number(who)); ok {
 			q.Subject = "Thread " + string(who) + ", " + t.Title + ":\n" + t.Text
@@ -633,6 +636,8 @@ func (a *App) place(p *pane, who crew.Who) {
 	p.who, p.crew, p.mail = who, a.crew, map[int]message{}
 	a.crew.Seat(who) // which does nothing for a task
 	if who != crew.Lead {
+		t, _ := a.crew.Task(a.number(who))
+		p.nightly = t.Mode == nightShift
 		a.thinksAsAHelper(p)
 	}
 }

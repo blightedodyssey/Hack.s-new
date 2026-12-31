@@ -1,0 +1,6 @@
+{
+  "work": ["Shh. Compiling.", "Coffee number two.", "Typing quietly.", "Coffee number four.", "All quiet here."],
+  "parked": ["This one needs you. Parked it.", "Another one for the shelf. Sleep on."],
+  "rest": ["A short rest. The laptop needs one too."],
+  "morning": ["Good morning. The report is on the table."]
+}

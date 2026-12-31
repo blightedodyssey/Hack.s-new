@@ -129,8 +129,10 @@ type App struct {
 	ending  sync.WaitGroup // tools that were told to end
 	bar     bar            // what the desktop's bar can read, see offer
 	modes   modesOf
-	duel    *duel // the Showdown, or nil
-	viewer  int   // the program that shows a window in the service, see Watched
+	looks   time.Time // when the person last did something here, for a Night shift
+	drew    time.Time // when the window was last drawn, for the same
+	duel    *duel     // the Showdown, or nil
+	viewer  int       // the program that shows a window in the service, see Watched
 }
 
 type (
@@ -501,6 +503,9 @@ func (a *App) tickIfNeeded() tea.Cmd {
 	starts := slices.ContainsFunc(a.panes, func(p *pane) bool { return p.state == starting }) // to say when it takes too long
 	// While a question is open, it shows whether the window keeps up.
 	asks := a.asking() != nil || a.dialog != nil && !a.dialog.from.IsZero()
+	if a.nobodyLooks() {
+		return nil
+	}
 	if a.ticking || a.flashText == "" && !a.anyWorking() && !starts && !asks {
 		return nil
 	}
@@ -534,6 +539,7 @@ func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 
 func (a *App) update(m tea.Msg) tea.Cmd {
 	a.arrives()
+	a.looksAt(m)
 	switch m.(type) {
 	case tea.FocusMsg, tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg:
 		if !a.focused {

@@ -56,3 +56,38 @@ func TestOnlyAModeSetsApart(t *testing.T) {
 		t.Error("it is apart")
 	}
 }
+
+// A task that is parked with its question gives its place to the next one, and
+// needs none to go on.
+func TestAParkedTaskGivesItsPlace(t *testing.T) {
+	b := start(t, Limits{Working: 1, Tasks: 1, Depth: 1, Alone: 30})
+	b.ends("tile", Done, "")
+	b.Give([]Wish{{Title: "a", Text: "a", Agent: "claude", Mode: "night-shift", Apart: true}, {Title: "b", Text: "b", Agent: "claude", Mode: "night-shift", Apart: true}})
+	b.give("t1", "a")
+	b.is()
+	b.Park("t1", true)
+	b.is("give t2 task: b")
+	b.give("t2", "b")
+	b.Park("t1", false)
+	b.ends("t2", Failed, "no")
+	b.is()
+	b.ends("t1", Done, "well")
+	b.states(Finished, Broken)
+
+	// Its tests failed, although its turn ended well. So it can be tried again.
+	if !b.Retry(1, "codex", "") {
+		t.Error("no second try")
+	}
+}
+
+// What a mode began takes nothing from the threads that the lead can have.
+func TestTasksOfAModeDontCount(t *testing.T) {
+	b := start(t, Limits{Working: 1, Tasks: 1, Depth: 1, Alone: 30})
+	b.Give([]Wish{{Title: "a", Text: "a", Agent: "claude", Mode: "night-shift", Apart: true}, {Title: "b", Text: "b", Agent: "claude", Mode: "night-shift", Apart: true}})
+	if _, _, err := b.Propose(b.turn(Lead), []Wish{{Title: "c", Text: "c", Agent: "claude"}}, true); err != nil {
+		t.Error(err)
+	}
+	if _, _, err := b.Propose(b.turn(Lead), []Wish{{Title: "d", Text: "d", Agent: "claude"}}, true); err == nil {
+		t.Error("it can have more than its own limit")
+	}
+}

@@ -242,11 +242,18 @@ func TestModes(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "config.toml")
 	for text, want := range map[string]string{
-		"modes = \"off\"\n":             "",
-		"[showdown]\ntogether = true\n": "",
-		"modes = \"fights\"\n":          `modes is "fights", but it can only be desktop or window or off`,
-		"[showdown]\ntogether = 1\n":    "showdown.together has to be true or false",
-		"showdown = true\n":             "showdown has to be a part of its own",
+		"modes = \"off\"\n":                        "",
+		"[showdown]\ntogether = true\n":            "",
+		"modes = \"fights\"\n":                     `modes is "fights", but it can only be desktop or window or off`,
+		"[night]\nend = \"06:30\"\nstop_5h = 80\n": "",
+		"[night]\nend = \"6:3x\"\n":                `night.end is "6:3x", but it has to be a time such as 07:00`,
+		"[night]\nend = 7\n":                       "night.end has to be text in quotes",
+		"[night]\nstop_5h = 0\n":                   "night.stop_5h is 0, but it has to be from 1 to 100",
+		"[night]\nhot = 60\n":                      "night.cool is 75, but it has to be from 30 to 59",
+		"[night]\njob_hours = \"2\"\n":             "night.job_hours has to be a number",
+		"night = true\n":                           "night has to be a part of its own",
+		"[showdown]\ntogether = 1\n":               "showdown.together has to be true or false",
+		"showdown = true\n":                        "showdown has to be a part of its own",
 	} {
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
