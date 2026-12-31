@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
+	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/crew"
 	"github.com/blightedodyssey/hack.s/internal/modes"
@@ -62,6 +63,18 @@ type play interface {
 	// creature is the drawing and the line at the top of a tile, or nil for the
 	// tile's own.
 	creature(p *pane) (modes.Drawing, string)
+	// mute reports whether nothing may go out to this tile now. What was meant for
+	// it waits, whoever wrote it, and its tool is not started for that.
+	mute(p *pane) bool
+	// sends runs when a message goes out to a tile, and returns what goes along with
+	// it that the person did not write, or "".
+	sends(p *pane) string
+	// board is what the mode draws in a tile in place of its log, or nil. title
+	// stands behind the name of the mode at the top of the window, and bar is what
+	// the panel in the desktop's bar shows of a tile, given what it would show.
+	board(p *pane, w, h int) []canvas.Line
+	title() string
+	bar(p *pane, state, why string) (string, string)
 	// kept runs when the changes of a tile are in the person's folder.
 	kept(p *pane) tea.Cmd
 }
@@ -99,7 +112,14 @@ func (plainMode) call(provider.Call) (string, error) {
 func (plainMode) refuses(*pane, string) string           { return "" }
 func (plainMode) hides(*pane) string                     { return "" }
 func (plainMode) creature(*pane) (modes.Drawing, string) { return nil, "" }
-func (plainMode) kept(*pane) tea.Cmd                     { return nil }
+func (plainMode) mute(*pane) bool                        { return false }
+func (plainMode) sends(*pane) string                     { return "" }
+func (plainMode) board(*pane, int, int) []canvas.Line    { return nil }
+func (plainMode) title() string                          { return "" }
+func (plainMode) bar(_ *pane, state, why string) (string, string) {
+	return state, why
+}
+func (plainMode) kept(*pane) tea.Cmd { return nil }
 
 // modesOf is what a window knows of its modes.
 type modesOf struct {
@@ -111,6 +131,7 @@ type modesOf struct {
 	told    string
 	toldGen int
 	desktop desktop
+	offered map[string]bool // see offerBroke
 }
 
 // ranMsg has something done by the window, for an errand that is through.
@@ -225,7 +246,26 @@ func (a *App) dressed() tea.Cmd {
 
 // stepMode has the mode that is on do what is due.
 func (a *App) stepMode() tea.Cmd {
+	changed := a.changeBack()
+	return tea.Batch(changed, a.stepPlay())
+}
+
+// changeBack starts the tools again that wait for their model from before.
+func (a *App) changeBack() tea.Cmd {
+	var cmds []tea.Cmd
+	for _, p := range a.everyone() {
+		if p.changing && p.unfinished() == "" {
+			cmds = append(cmds, a.again(p))
+		}
+	}
+	return tea.Batch(cmds...)
+}
+
+func (a *App) stepPlay() tea.Cmd {
 	m := a.play()
+	if m == nil {
+		a.offerBroke()
+	}
 	if m == nil || a.sess == nil {
 		return nil
 	}
@@ -349,6 +389,15 @@ func (a *App) hides(p *pane) string {
 		return m.hides(p)
 	}
 	return ""
+}
+
+// mute reports whether the mode lets nothing go out to this tile.
+func (a *App) mute(p *pane) bool {
+	if p != nil && p.changing && p.state == ready && len(p.behind) == 0 {
+		return true // its new start is due, and what waits goes out after that
+	}
+	m := a.play()
+	return m != nil && m.mute(p)
 }
 
 // creature is what the mode has at the top of a tile, or nil.

@@ -71,11 +71,19 @@ in_new k bash -c "$git_project$lead" _ "${open[@]:0:4}" wait:asleep sleep:1s "$(
 	'wait:Start this thread?' sleep:1500ms type:y press:enter 'wait:Click here to answer' sleep:1s "shot:$out/lead-helper.svg" \
 	"$key" press:g 'wait:Keep 1' sleep:500ms "shot:$out/lead-helpers.svg" press:esc sleep:500ms "$key" press:q 'wait:Leave it running' sleep:500ms "shot:$out/lead-quit.svg" press:esc &
 # A Showdown of Codex and Claude Code, up to the winner.
-in_new m bash -c "$git_project$lead" _ "${open[@]:0:4}" wait:asleep sleep:1s "$key" press:j 'wait:Leave it as' sleep:1s "shot:$out/modes.svg" press:2 press:enter \
+in_new m bash -c "$git_project$lead" _ "${open[@]:0:4}" wait:asleep sleep:1s "$key" press:j 'wait:Leave it as' sleep:1s "shot:$out/modes.svg" press:3 press:enter \
 	'wait:The job for both' "${edit[0]}" press:enter 'wait:fights on the left' sleep:1s press:enter 'wait:fights on the right' sleep:1s press:enter \
 	'wait:Start both' sleep:1500ms "shot:$out/showdown-start.svg" press:2 press:enter 'wait:Let them work' sleep:1s "shot:$out/showdown-vs.svg" press:enter \
 	"$key" press:2 'wait:Make these edits?' sleep:1500ms type:y press:enter "$key" press:3 'wait:Make this edit?' sleep:1500ms type:y press:enter \
 	'wait:Both are done' sleep:2s "shot:$out/showdown-result.svg" press:2 press:enter 'wait:Look at what' sleep:1s "shot:$out/showdown-winner.svg" &
+# The four stages of Broke, each in a home of its own, where the stand-in says how
+# much is used. In the last one a file changes in the project meanwhile.
+broke=("${open[@]}" "${edit[@]}" "${kept[@]}" "$key" press:j 'wait:Leave it as' press:2 press:enter 'wait:Turn on Broke' sleep:1s)
+small='mkdir -p ~/.config/borderline; printf "[broke]\nclaude = \"haiku\"\n" >~/.config/borderline/config.toml; '
+in_new n env FAKE_USED=6 bash -c "$small$git_project$window" _ "${broke[@]}" "shot:$out/broke-start.svg" press:3 press:enter 'wait:6% used' sleep:2s "shot:$out/broke-pocket.svg" &
+in_new o env FAKE_USED=78 bash -c "$small$git_project$window" _ "${broke[@]}" press:3 press:enter 'wait:78% used' sleep:2s "shot:$out/broke-counting.svg" &
+in_new p env FAKE_USED=93 bash -c "$small$git_project$window" _ "${broke[@]}" press:3 press:enter 'wait:93% used' sleep:2s 'type:finish the notes' press:enter 'wait:Press Enter again' sleep:500ms "shot:$out/broke-last.svg" &
+in_new q env FAKE_USED=100 bash -c "$small$git_project(sleep 20; printf 'three\nfour\nfive\n' >>notes.txt) & $window" _ "${broke[@]}" press:3 press:enter 'wait:FIRST ONE BACK' 'wait:+3' sleep:1s "shot:$out/broke-nobot.svg" &
 # The front page: one agent wrote something, another checks it, the third asks.
 if command -v rsvg-convert >/dev/null && fc-list | grep -q 'JetBrains Mono'; then
 	in_new l bash -c "$git_project"'"$t/shot" -w 132 -h 38 "$@" -- borderline && rsvg-convert -z 1.6 "$t/front.svg" -o "$front"' _ "${open[@]}" "${edit[@]}" type:y press:enter 'wait:Ctrl+] k' sleep:500ms \

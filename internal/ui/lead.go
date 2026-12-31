@@ -153,6 +153,9 @@ func (a *App) halt(act crew.Act) tea.Cmd {
 // hand brings a message to one, or gets its tile ready for that.
 func (a *App) hand(act crew.Act) tea.Cmd {
 	p := a.tileOf(act.To)
+	if m := a.play(); m != nil && m.mute(p) {
+		return nil
+	}
 	if n := a.number(act.To); n > 0 && (p == nil || !slices.Contains(a.panes, p)) {
 		return a.openTask(n, p)
 	}
@@ -328,9 +331,15 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 	}
 	var begins tea.Cmd
 	said, err := "", error(nil)
+	why := ""
+	if m := a.play(); m != nil {
+		why = m.refuses(p, c.Tool)
+	}
 	switch c.Tool {
 	case startThreads, messageThread, stopThread:
-		said, err = a.perform(p, c)
+		if err = crew.Refusal(why); why == "" {
+			said, err = a.perform(p, c)
+		}
 	default:
 		if a.isLead(p) {
 			said, begins, err = a.modeCall(c)

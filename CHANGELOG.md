@@ -6,6 +6,10 @@ Border-line is unfinished and not safe for real work yet. The note at the top of
 
 ## Unreleased
 
+### Added
+
+- The mode Broke gets the most out of little usage: one agent, a small model, short answers, and stages that follow the numbers that the tool reports. When nothing is left, the agents go on strike (NOBOT): nothing goes to them, and you see what is left and what you did by hand. [Chapter 10](docs/handbook/10-modes.md#broke) of the handbook has it.
+
 ## v0.1.0-alpha.1 (2026-12-30)
 
 The first release, and a pre-release: only try it on a project you could lose.

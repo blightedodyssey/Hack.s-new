@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -231,8 +232,12 @@ func (c *claude) control(id string, r obj) {
 		}
 		ok(hello)
 	case "get_usage":
+		used := 6
+		if n, err := strconv.Atoi(os.Getenv("FAKE_USED")); err == nil { // for the pictures of the mode Broke
+			used = n
+		}
 		ok(obj{"rate_limits": obj{
-			"five_hour":    obj{"utilization": 6, "resets_at": time.Now().Add(3 * time.Hour).Format(time.RFC3339)},
+			"five_hour":    obj{"utilization": used, "resets_at": time.Now().Add(3 * time.Hour).Format(time.RFC3339)},
 			"seven_day":    obj{"utilization": 5, "resets_at": time.Now().Add(80 * time.Hour).Format(time.RFC3339)},
 			"model_scoped": []any{},
 		}})

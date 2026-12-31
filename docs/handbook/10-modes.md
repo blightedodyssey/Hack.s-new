@@ -1,6 +1,6 @@
 # Modes
 
-A mode is a way of working with a look of its own. Most modes are only in the orchestrator's window, which `borderline orchestrator` opens ([chapter 9](9-giving-out-work.md)). Showdown is in every window. As long as no mode is on, Border-line works as it always does.
+A mode is a way of working with a look of its own. Most modes are only in the orchestrator's window, which `borderline orchestrator` opens ([chapter 9](9-giving-out-work.md)). Showdown and Broke are in every window. As long as no mode is on, Border-line works as it always does.
 
 ## Start one
 
@@ -35,3 +35,40 @@ A Showdown gives two agents the same job. Each works in its own copy of your fol
 ![The winner](pictures/showdown-winner.svg)
 
 While the fight is on, a fighter gets nothing else from you, so that both get the same words. Your answers to its questions still go to it. A fighter that fails or is stopped can't win, and the other one still can. After you quit in the middle, the Showdown comes back with the session, and nothing goes on before you say so. `Ctrl+]` `j` always shows where the Showdown is.
+
+## Broke
+
+Broke gets the most out of little usage. One agent does the work, with a small model and short answers, and gets no helpers. It goes by the numbers that the tool itself reports: the fullest limit counts. A tool that says nothing shows "usage unknown", and then you choose the stages. Border-line never guesses, and never looks for the number in a tool's files.
+
+![The start box of Broke](pictures/broke-start.svg)
+
+1. Go to the tile of the agent, then `Ctrl+]` `j` and Broke. The first time you pick the small model from the list of the tool. It is kept, and you can write it under `[broke]` in the [settings file](../settings.md).
+2. The start box shows the agent, the model and what is used. A new conversation is the first choice, because a long one goes along with every message.
+3. The stage stands at the top of the window. It moves with the numbers:
+
+| Stage | From | What changes |
+|---|---|---|
+| Pocket money | the start | Small model, short answers, one job at a time. |
+| Counting coins | 75% | The agent asks before a big job, and offers a smaller version of it. |
+| Last coin | 90% | Each message needs a second Enter. |
+| NOBOT | 100%, or when you choose it | No agent gets anything. You do the work. |
+
+Cheap never means careless. Tests that matter still run, permission questions still come, and you still look at the changes before they go into your folder. After two errors in a row you are asked before a bigger model is used.
+
+![Pocket money](pictures/broke-pocket.svg)
+
+![Counting coins](pictures/broke-counting.svg)
+
+![Last coin](pictures/broke-last.svg)
+
+### NOBOT
+
+When a limit is used up, the agents go on strike and watch you type. The screen shows when the first one is back, what is left to do, and what you have changed by hand since the strike began. The bubbles are fixed lines, so they use nothing.
+
+![NOBOT](pictures/broke-nobot.svg)
+
+Nothing that you send goes to an agent now. Border-line keeps it as a note, and gives it back to you after the strike. When the limit starts again, a box asks whether to go back to work. Nothing starts by itself, also not after you close the window and open it again. If another agent still has usage left, a box offers it first.
+
+What you type into a tool's own CLI goes to that tool, also in NOBOT. Border-line has no hand in it.
+
+When you pause or end Broke, the agent gets its model from before.
