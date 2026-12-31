@@ -25,6 +25,7 @@ internal/canvas             drawing on a grid of cells
 internal/session            saved sessions and trusted folders
 internal/crew               tasks, turns and messages between agents
 internal/worktree           a git copy of the project for each agent
+internal/casefile           the case of the mode Detective: proofs, clues and suspects
 internal/check              runs a command that the person agreed to, and writes a receipt
 internal/answer             what counts as an answer, and when a yes counts
 internal/toolfiles          which files of a project set up the tools, and what they say
@@ -274,6 +275,16 @@ A mode is a way of working with a look of its own, in the window of an agent tha
 - A question that Border-line itself asks for a mode is an `ask` with `ours` set. It has the same gate as one of a tool.
 - The look goes through the same check as an Omarchy theme (`theme.Of`). The colors of warnings and errors stay those of the person's theme.
 - The desktop is told with one command, `eggentic-theme skin mode NAME` or `skin mode off` (`ui/desktop.go`). Without that program nothing happens. Nothing is ever asked of it.
+
+### Detective
+
+`internal/casefile` is the case without a window: proofs, clues, suspects, and what the board may say. `ui/detective.go` is the play with the tools for the lead, `ui/detective_proofs.go` gets the proofs, `ui/detective_board.go` draws.
+
+- Nothing that an agent says is a proof or a clue. `casefile.Pin` needs what was seen, and only the play fills that in, from a receipt or from a step in a tile. `PROVEN` is worked out from the proofs and never stored.
+- A proof is a `trial` handed to the checks: the same box, the same gate and the same receipts. A trial has more than one phase, such as without the lines and with them. The person says yes to all of it once, and the box shows all of it.
+- For older versions, `Tree.Export` writes the files of a commit with the test on top into an empty folder under the data folder. Neither the person's folder nor the detective's copy changes its version. The search goes back in steps that double, then halves.
+- Only one thread works on the case, and `start_threads` is refused during it. The fix is a thread of its own that starts from the person's files and the test.
+- The detective's copy never goes into the person's folder. The fix can only go there after Border-line has run the tests on just these files (`stops`).
 
 ## The background service
 

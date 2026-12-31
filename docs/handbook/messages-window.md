@@ -950,6 +950,7 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 - *Do:* Nothing.
 
 **`Something else changed the files between two runs, so the rest did not run.`**\
+**`did not run, because the files of that copy are not as they were when the test showed the bug. Have them put back first`**\
 **`The files of the project changed while it ran, so the runs don't count together: …`**\
 **`The files of the copy could not be read: …`**\
 **`The person stopped it.`**\

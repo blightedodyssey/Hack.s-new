@@ -35,6 +35,7 @@ The errors, warnings and notes that Border-line writes are explained in two line
 | After `borderline skills` or `borderline mcp` | [Skills and MCP servers](messages-sharing.md) |
 | In the orchestrator's window, about threads and helpers | [The window](messages-window.md#in-the-window-of-an-agent-that-leads) |
 | After `Ctrl+]` `j`, or while a mode is on | [Modes](messages-modes.md) |
+| While the mode Detective is on | [Detective](messages-detective.md) |
 
 To find one, search these pages for a few words from the middle of the message. Names, numbers and reasons that change are written as `…`.
 
