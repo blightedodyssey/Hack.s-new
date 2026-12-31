@@ -7,11 +7,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/blightedodyssey/hack.s/internal/crew"
 	"github.com/blightedodyssey/hack.s/internal/modes"
+	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
 )
@@ -273,6 +275,88 @@ func TestTheDesktopFollowsTheMode(t *testing.T) {
 	said("skin mode one, skin mode off, skin mode one")
 	l.undressDesktop()
 	said("skin mode one, skin mode off, skin mode one, skin mode off")
+}
+
+// Closing the window takes the look off, though that ends all else of its
+// session. The look of another window's mode stays or comes back, and what a
+// crashed window left on goes with the next start.
+func TestTheDesktopAfterAWindow(t *testing.T) {
+	toys(t)
+	log := filepath.Join(t.TempDir(), "log")
+	first := leader(t)
+	path := os.Getenv("PATH")
+	// It takes a while, as the real one does.
+	script := "#!/bin/sh\n/bin/sleep 0.3\necho \"$3\" >> " + log + "\n"
+	if err := os.WriteFile(filepath.Join(path, eggentic), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	said := func(want string) {
+		t.Helper()
+		b, _ := os.ReadFile(log)
+		if got := strings.Join(strings.Fields(string(b)), " "); got != want {
+			t.Errorf("%q and not %q", got, want)
+		}
+	}
+	first.startsMode("Toy one")
+	said("one")
+
+	// Another window with a mode, open in another process.
+	other := session.New(t.TempDir())
+	held, err := session.Lock(other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d desktop
+	d.wish("two")
+	if err := d.tell(os.Environ(), other.ID); err != nil {
+		t.Fatal(err)
+	}
+	said("one two")
+	first.Close()
+	said("one two") // that one is still there
+
+	// It crashes. The next window has no mode, and puts it right, once.
+	held.Release()
+	for range 2 {
+		var next desktop
+		if !next.wish("") {
+			t.Error("a new window does not look")
+		}
+		if err := next.tell(os.Environ(), "next"); err != nil {
+			t.Fatal(err)
+		}
+		said("one two off")
+	}
+}
+
+// Closing ends all that the session's tools left running. That must not cut off
+// the command that takes the look away.
+func TestClosingUndressesTheDesktop(t *testing.T) {
+	toys(t)
+	l := leader(t)
+	log := filepath.Join(t.TempDir(), "log")
+	script := "#!/bin/sh\n: > " + log + ".$3\n/bin/sleep 0.5\necho \"$3\" >> " + log + "\n"
+	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), eggentic), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	l.env = procs.InSession(l.env, l.sess.ID)
+	l.startsMode("Toy one")
+	done := make(chan struct{})
+	go func() {
+		l.undressDesktop()
+		close(done)
+	}()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(log + ".off"); err == nil {
+			break
+		}
+	}
+	procs.EndSession(l.sess.ID)
+	<-done
+	b, _ := os.ReadFile(log)
+	if got := strings.Join(strings.Fields(string(b)), " "); got != "one off" {
+		t.Errorf("the desktop heard %q", got)
+	}
 }
 
 // Without a mode, nothing is different. A window without a lead has only those
