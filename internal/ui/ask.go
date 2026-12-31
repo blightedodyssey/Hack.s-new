@@ -42,7 +42,8 @@ type ask struct {
 	// can have the same words. It gets the number of the choice, from 1 on, or 0 and
 	// what the person typed. No tool hears of either.
 	own     func(choice int, words string) tea.Cmd
-	apart   int // the option with an empty row above it, or 0
+	apart   int       // the option with an empty row above it, or 0
+	check   *checking // whether this may run
 	item    int
 	answers map[string][]string
 
@@ -220,6 +221,9 @@ func (a *App) decide(p *pane, k *ask, d provider.Decision) tea.Cmd {
 	}
 	if k.stuck != 0 {
 		return a.tryAgain(p, k, d)
+	}
+	if k.check != nil {
+		return a.decideCheck(p, k, d)
 	}
 	if k.look {
 		return a.lookAtAll(p, k, d)

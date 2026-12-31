@@ -32,7 +32,8 @@ type play interface {
 	// step does what is due. It runs after every message while the mode is on.
 	step() tea.Cmd
 	// rests and wakes run when the mode is paused, and when the person comes back to
-	// it. Its threads of the crew are seen to already. ends runs before it is
+	// it. Its threads of the crew are seen to already. What it has asked the person, and
+	// what it has running, must not go on without it. ends runs before it is
 	// forgotten.
 	rests() tea.Cmd
 	wakes() tea.Cmd
@@ -57,6 +58,12 @@ type play interface {
 	// refuses says why an action (see actions) or a message, "send", is not for this
 	// tile now, or "".
 	refuses(p *pane, action string) string
+	// stops says why the lead can't have one of Border-line's own tools now, such as
+	// start_threads, or "". who is the thread that it is about.
+	stops(tool string, who crew.Who) string
+	// says is where the mode is, in a few words of Border-line's own, for a tile that
+	// has a part in it, and with nil for the top of the window.
+	says(p *pane) string
 	// hides says what stands in a tile in place of its log, or "".
 	hides(p *pane) string
 	// creature is the drawing and the line at the top of a tile, or nil for the
@@ -104,6 +111,8 @@ func (plainMode) call(provider.Call) (string, error) {
 	return "", crew.Refusal("Border-line has no such tool.")
 }
 func (plainMode) refuses(*pane, string) string           { return "" }
+func (plainMode) stops(string, crew.Who) string          { return "" }
+func (plainMode) says(*pane) string                      { return "" }
 func (plainMode) hides(*pane) string                     { return "" }
 func (plainMode) creature(*pane) (modes.Drawing, string) { return nil, "" }
 func (plainMode) kept(*pane) tea.Cmd                     { return nil }
@@ -357,6 +366,14 @@ func (a *App) notNow(p *pane, action string) bool {
 func (a *App) hides(p *pane) string {
 	if m := a.play(); m != nil {
 		return m.hides(p)
+	}
+	return ""
+}
+
+// says is where the mode is that is on, or "".
+func (a *App) says(p *pane) string {
+	if m := a.play(); m != nil {
+		return m.says(p)
 	}
 	return ""
 }

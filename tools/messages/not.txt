@@ -248,6 +248,24 @@ when a tool looks at the files
 when a tool uses git
 when a tool fetches or pushes
 
+# About checks, for the agent that leads
+Name a command.
+The command is longer than … characters. Put it into a script in the copy, and run that.
+The command has to be one line without hidden characters. Put anything longer into a script in the copy, and run that.
+The text of the failure has to be a part of one line, without hidden characters.
+The text of the failure needs … characters or more. Take one that only this bug prints.
+The person stopped this. Nothing was run. End your turn.
+A check can have 1 to … runs.
+A run can take 1 to … minutes.
+Checks only run in a copy of the project, and there is none here.
+Other checks are not through yet. Wait for their receipts first.
+The window closed before this check was through, so there is no receipt. Ask for it again if you still need it: …
+This check …: …
+Receipt from Border-line, which ran this itself: …
+The person is asked whether this may run. End your turn. The receipt comes to you by itself.
+Have Border-line itself run a command that tests something, in the copy of one of your threads or in yours, and write down how each run ended. That receipt is proof. What an agent says about its own tests is not. The person sees the command and says yes first. The receipt comes to you by itself.
+{"type":"object","required":["command"],"properties":{"command":{"type":"string","description":"one line for sh, such as go test ./calc -run TestSum. It passes when its exit code is 0. It gets no input"},"thread":{"type":"string","description":"in whose copy, such as t1. It has to be done with its turn. Leave it out for your own copy"},"times":{"type":"integer","description":"how many runs, one after the other. 1 if left out"},"failure":{"type":"string","description":"if this is about one bug: a piece of a line that the command prints when it fails because of that bug and at no other time, word for word. Other failures then don't count as the bug"},"minutes":{"type":"integer","description":"when to stop a run that does not end. 10 if left out"}}}
+
 # What Border-line tells agents about modes, and answers to them
 Your job: …
 From Border-line, not from the person: the mode … is off. Work as you did before it.
@@ -343,3 +361,110 @@ No plan is being grilled any more. End your turn.
 Only the agent that reads the answer sheet can do this.
 Noted. End your turn.
 Not before the person has said yes to the answer sheet. Until then you only ask.
+
+# What Border-line tells agents about a case, and answers to them
+say … in a few words
+a card has room for … characters
+the person has not opened the case yet
+the case is closed
+whom or what you suspect
+the board is full
+what the clue is
+there is no receipt behind this
+there is no such suspect
+there is no such clue
+it is crossed out already
+it is ruled out already
+no clue on the board speaks against it. Pin one first
+Pin a card to the clue board of the case. It needs something that Border-line has seen itself: the number of a check that it ran, or a command or a file that a thread has run or read. Without that there is no card.
+{"type":"object","required":["text"],"properties":{"text":{"type":"string","description":"the clue, in a few plain words"},"check":{"type":"integer","description":"the number of the check whose receipt is behind it"},"step":{"type":"string","description":"or a piece of the command or the file name, word for word, as a thread ran or read it"},"suspect":{"type":"string","description":"what could cause the bug, in a few words. The same words mean the same suspect"},"against":{"type":"boolean","description":"true if the clue speaks against this one being the cause"}}}
+Rule out a suspect, or cross out a clue that turned out wrong. It stays on the board, with the reason. A suspect needs a clue that speaks against it.
+{"type":"object","required":["why"],"properties":{"suspect":{"type":"string","description":"the words of the suspect"},"clue":{"type":"integer","description":"or the number of the clue"},"why":{"type":"string","description":"the reason, in a few plain words"}}}
+Have Border-line try to prove something about the bug. It runs the test itself and ticks the proof itself. What an agent says never counts. The person says yes to the runs first, and the result comes to you by itself. fails: the test shows the bug every time. began: since which version it does. undone: with only the suspect lines switched off in the detective's copy it passes, and with them back it fails again. fix: look at the fix once more.
+{"type":"object","required":["proof"],"properties":{"proof":{"type":"string","enum":["fails","began","undone","fix"]},"command":{"type":"string","description":"for fails: one line for sh that runs only the test. It passes when its exit code is 0"},"failure":{"type":"string","description":"for fails: a piece of a line that the test prints because of this bug and at no other time, word for word"},"minutes":{"type":"integer","description":"for fails: when to stop a run that does not end. 10 if left out"},"look":{"type":"string","description":"for fails, only if no command can show the bug, such as a wrong color: what the person should look at, and how to open it. They then say themselves whether it is wrong"},"why":{"type":"string","description":"for undone: why these lines cause the bug, in words that a beginner understands"},"others":{"type":"string","description":"for undone: the command that runs the project's other tests. Leave it out if there are none"}}}
+Ask the person whether another agent shall look at the case with fresh eyes, when the detective is stuck. The clues stay, and the proofs begin anew.
+{"type":"object","required":["why"],"properties":{"why":{"type":"string","description":"what the first one is stuck on"}}}
+There is a bug. The person says: … You are the detective. Find what causes it. Do not fix anything, not even something small that you see on the way. First write the smallest test that shows the bug, in your copy of the project. It has to fail because of this bug and for no other reason. Put it into a new file, and change no file that is there already. Then end your turn and report: the exact command that runs only this test, a piece of a line that it prints only because of the bug, what could cause it, the most likely first, and the command that runs the project's other tests. If you can't show the bug, say what you tried, and the one thing that you would need to know.
+there is no case in it
+The fix is with … already. Other work waits until the case is closed.
+The cause is not proven yet, so no other thread can start, and nobody fixes anything. Border-line starts the fix itself when all proofs are there and the person has said yes.
+The detective is done. The fix builds on its test, so its copy stays as it is.
+The fix holds, and waits for the person to look at it.
+Two fixes did not hold. The person is asked how it goes on. End your turn.
+From Border-line, about the case: …
+Nothing was done: ….
+Clue … is on the board. Behind it: ….
+The clue is crossed out.
+The suspect is ruled out.
+Something else is being checked, or the person is asked something. Wait for that first.
+there is no receipt of a check …
+a card needs a receipt: the number of a check, or a step that a thread took. What an agent says is not enough
+Border-line has seen no thread do that
+. The last steps that it saw: …
+The cause is found. No second detective is needed.
+Say what the first one is stuck on.
+… Another one has looked already, and got stuck. What is known: …
+The person does not want a second detective.
+The person is asked. End your turn.
+The case: … …
+(ruled out: …)
+(crossed out: …)
+The person is asked first. End your turn. The result comes to you by itself.
+The tile of the detective is gone, and its copy with it. Use second_detective.
+The runs don't count, so nothing is proven.
+There is no fix to look at.
+The cause is found, and the fix is under way.
+Say which text shows that it is this bug: a piece of a line that the test prints because of it.
+The person looked, and it is not wrong there. So the bug is not seen yet. Ask them for the one thing that would help most.
+First a test has to show the bug. Prove that it fails.
+Say why these lines cause the bug.
+Border-line looks at what is switched off, and asks the person. End your turn. The result comes to you by itself.
+Border-line looks at the fix again. End your turn. The result comes to you by itself.
+There is no such proof.
+The bug came in only … of … runs. That is too rare to prove anything with. Have the detective write a test that shows it more often. …
+The test did not show the bug, so it is not seen yet. Tell the person what was tried, and ask them for the one thing that would help most. …
+…It has to fail in the same way every time, with the text of the bug. …
+Border-line could not look at the test's files: …
+Proof 1 is there. … Now name suspects, rule them out one by one, and pin what you find.
+The files of the copy can't be read: …
+Proof 2 can't be had here: … Without it, the board can only say STRONG SUSPICION.
+Noted. End your turn.
+The older versions can't be read: …
+Border-line did not look through all of the older versions, because …. So proof 2 is still open.
+2 January 2006
+Proof 2 is there. … …
+Nothing is switched off in the detective's copy, so there is nothing to prove. Have the detective switch off only the suspect lines, and end its turn.
+The files of the test were changed too, so this proves nothing: …. Have the detective put these back, and switch off only the suspect lines.
+With the lines back it is not wrong again, says the person. So nothing is proven.
+With the lines back, the test does not show the bug again as before. So nothing is proven. …
+The lines could not be put back: …
+Without … the bug is still there, so this alone is not the cause. …. If two causes work together, have the detective switch off both. Or have it put these lines back.
+Proof 3 is there. …
+All that can be proven is there, and the person is asked about the fix. Explain the cause to them in words that a beginner understands.
+Now find out since when it is there: prove began.
+They write: …
+The person wants you to keep looking.…
+A bug has to be fixed. The person says: … The cause is in …. … When this was changed, the bug was gone. It is only what proved the cause, and not the fix: …
+This test shows the bug, and passes when it is gone: …
+The person sees the bug here: …
+These files are for the test. Don't change them: …
+… Fix the cause, and nothing else. Border-line runs the test itself when you are done.
+The fix could not start, because the detective's copy could not be put back as it was: …
+The fix can't be read: …
+…Ask for the proof fix once more. …
+The project's other tests fail with the fix. Whether they failed before could not be seen: … Ask for the proof fix once more. …
+The fix holds. …. The person looks at it next, and puts it into their folder. Tell them in plain words what was changed.
+The fix does not hold. …. That was the second one, so the person is asked how it goes on. End your turn. …
+The fix does not hold. …. Write to … what went wrong. Border-line looks at the fix again when it is done. …
+The person wants you to go back to the board. The cause has to be proven anew.
+The person lets … try once more. Write to it what went wrong.…
+A version of a copy
+The window closed before the person had answered what you asked them. Ask again.
+The mode Detective was paused or ended, so what you had asked Border-line for in the case is off.
+Border-line looks at the fix now. End your turn. The result comes to you by itself.
+Say in … characters or fewer what the person should look at.
+Files of the project itself are changed in the detective's copy, so no proof can begin there: …. Have the detective put these back as they were, keep the test in a new file, and end its turn. Then prove again that it fails.
+The fix changed while the person looked at it, so their answer doesn't count. They are asked again.
+The files of the fix could not be put back into its copy: …
+The fix is gone, because its thread could not go on or its tile was closed. The person is asked again whether to fix the bug.
+The fix has changed since it was tested, so Border-line tests it again.

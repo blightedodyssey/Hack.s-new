@@ -12,6 +12,15 @@
     "asks": [{"n": 1, "from": "lead", "talk": 1, "tasks": [1]}],
     "turns": 0, "mails": 0, "made": 1, "asked": 1, "alone": 0
   },
+  "checks": [
+    {
+      "n": 1, "line": "go test ./x", "shows": "want 4, got 5", "where": "t1", "sub": "x",
+      "version": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "at": "2026-12-27T12:05:00Z", "asked": 2,
+      "runs": [{"exit": 1, "found": true, "took": 1000000000, "output": "want 4, got 5"}, {"exit": 0, "cut": "It was stopped.", "took": 0}],
+      "cut": "It was stopped.", "new": ["x/out"]
+    }
+  ],
+  "unchecked": ["make test"],
   "modes": {
     "on": "showdown",
     "kept": [{"key": "showdown", "held": ["t1"], "state": {"job":"Add a greeting"}}, {"key": "from-later", "state": 7}]

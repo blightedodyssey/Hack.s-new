@@ -69,6 +69,7 @@ type App struct {
 	seats   int                // that the crew has had
 	told    map[int]crew.State // what each task was at when it was last looked at, see lines
 	cutOff  []crew.Who         // what was cut off when the session was closed, and not decided yet
+	checks  checks             // what Border-line itself runs
 	stuckOn map[int]string     // for each task the failure that the person was asked about
 	used    usageMsg           // the plans as last read, for picking
 	aside   []*pane            // tiles that the person has put aside, which run nothing
@@ -629,6 +630,12 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.inform(m.p, m.text, m.bad)
 	case flashMsg:
 		a.flash(string(m))
+	case lookedMsg:
+		return a.onLooked(m)
+	case checkRanMsg:
+		return a.onRan(m)
+	case huntedMsg:
+		return a.onHunted(m)
 	case basedMsg:
 		return a.onBased(m)
 	case gatheredMsg:

@@ -51,6 +51,9 @@ func (a *App) offer() {
 			c.State, c.Summary = a.duelFeed(p, c.State, c.Summary)
 		}
 		if c.State != "" {
+			if at := a.says(p); at != "" && (c.State != feed.Blocked || len(p.asks) > 0 && p.asks[0].ours != nil) {
+				c.Summary = at // it is the app's own words too
+			}
 			cards = append(cards, c)
 		}
 	}
