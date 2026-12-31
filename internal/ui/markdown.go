@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
@@ -16,14 +17,25 @@ type palette struct {
 }
 
 // wrap breaks styled spans into rows of at most w cells, at spaces where it
-// can. Rows after the first start with indent spaces.
+// can. Rows after the first start with indent spaces. Only a character wider
+// than the whole row, such as a wide letter in a tile one cell wide, makes a
+// row wider than w.
 func wrap(spans canvas.Line, w, indent int) []canvas.Line {
-	w = max(4, w)
+	return wrapping(spans, w, indent, false)
+}
+
+// wrapping is wrap, but with all set the first row starts with the indent too.
+func wrapping(spans canvas.Line, w, indent int, all bool) []canvas.Line {
+	w = max(1, w)
 	indent = min(indent, w/2)
 	pad := strings.Repeat(" ", indent)
 	var rows []canvas.Line
 	row := canvas.Line{}
 	used := 0
+	if all && indent > 0 {
+		row = append(row, canvas.Span{Text: pad})
+		used = indent
+	}
 	flush := func() {
 		rows = append(rows, row)
 		row = canvas.Line{}
@@ -41,7 +53,8 @@ func wrap(spans canvas.Line, w, indent int) []canvas.Line {
 		}
 		used += canvas.Width(s)
 	}
-	fresh := func() bool { return used == 0 || (len(rows) > 0 && used == indent) }
+	// A row is fresh when nothing but its indent is on it yet.
+	fresh := func() bool { return used == 0 || ((len(rows) > 0 || all) && used == indent) }
 	// Words can span styles, so gather pieces up to the next space.
 	type piece struct {
 		s  string
@@ -60,11 +73,12 @@ func wrap(spans canvas.Line, w, indent int) []canvas.Line {
 			s, left := p.s, canvas.Width(p.s)
 			for left > w-used { // longer than a whole row
 				k := cut(s, w-used)
-				if k == 0 {
+				if k == 0 && !fresh() {
 					flush()
-					if k = cut(s, w-used); k == 0 {
-						k = len(s)
-					}
+					k = cut(s, w-used)
+				}
+				if k == 0 { // one character is wider than the row
+					k = widest(s)
 				}
 				put(s[:k], p.st)
 				left -= canvas.Width(s[:k])
@@ -88,7 +102,7 @@ func wrap(spans canvas.Line, w, indent int) []canvas.Line {
 			}
 			if len(body) != len(part) {
 				emit()
-				if used < w && !(fresh() && len(rows) > 0) {
+				if used < w && !(fresh() && (len(rows) > 0 || all)) {
 					put(" ", sp.Style)
 				}
 			}
@@ -112,13 +126,30 @@ func cut(s string, w int) int {
 	return n
 }
 
+// widest returns how many bytes the first character of s takes, with the marks
+// that go on it. It is for a row too narrow for that character.
+func widest(s string) int {
+	if k := cut(s, 2); k > 0 { // no character is wider than two cells
+		return k
+	}
+	_, k := utf8.DecodeRuneInString(s)
+	return k
+}
+
 // prose breaks text that people read, such as what a thread is to do, into rows
 // between words, line by line. Only spaces at a break can go. A word longer
-// than a row still breaks.
+// than a row still breaks. A line that starts with spaces, as code does, keeps
+// them on all of its rows, so that code still looks like code. In a narrow
+// tile they are cut to half the row.
 func prose(s string, w int, st canvas.Style) []canvas.Line {
 	var out []canvas.Line
 	for _, l := range strings.Split(s, "\n") {
-		out = append(out, wrap(canvas.Line{{Text: l, Style: st}}, w, 0)...)
+		rest := strings.TrimLeft(l, " ")
+		if rest == "" || rest == l {
+			out = append(out, wrap(canvas.Line{{Text: l, Style: st}}, w, 0)...)
+			continue
+		}
+		out = append(out, wrapping(canvas.Line{{Text: rest, Style: st}}, w, len(l)-len(rest), true)...)
 	}
 	return out
 }
@@ -126,13 +157,13 @@ func prose(s string, w int, st canvas.Style) []canvas.Line {
 // hard breaks text into rows without changing or dropping a character. It is
 // used for commands, where spaces matter.
 func hard(s string, w int, st canvas.Style) []canvas.Line {
-	w = max(2, w)
+	w = max(1, w)
 	var out []canvas.Line
 	for _, l := range strings.Split(s, "\n") {
 		for {
 			k := cut(l, w)
-			if k == 0 {
-				k = len(l)
+			if k == 0 && l != "" { // one character is wider than the row
+				k = widest(l)
 			}
 			out = append(out, canvas.Line{{Text: l[:k], Style: st}})
 			l = l[k:]
