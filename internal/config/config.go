@@ -34,11 +34,21 @@ type Config struct {
 	Tiles      []string          `toml:"tiles"`
 	UseAPIKeys bool              `toml:"use_api_keys"`
 	Worktrees  bool              `toml:"worktrees"`
-	Notify     string            `toml:"notify"`  // "all", "needs-you" or "off"
-	Helpers    int               `toml:"helpers"` // of an agent that leads: how many work at once
+	Notify     string            `toml:"notify"`     // "all", "needs-you" or "off"
+	Helpers    int               `toml:"helpers"`    // of an agent that leads: how many work at once
+	Modes      string            `toml:"modes"`      // "desktop", "window" or "off": what a mode changes
+	ProofRuns  int               `toml:"proof_runs"` // of Detective: how many runs in a row count as every time
 	Projects   []string          `toml:"projects"`
 	Keys       map[string]string `toml:"keys"`
 	Tools      map[string]Tool   `toml:"tools"`
+	Showdown   Showdown          `toml:"showdown"`
+}
+
+// Showdown is the settings of that mode.
+type Showdown struct {
+	// Together has both fighters work at once. Without it they take turns,
+	// which is easier on a small computer.
+	Together bool `toml:"together"`
 }
 
 // Rule is what the settings of one agent may be. The registry of agents
@@ -63,7 +73,7 @@ var Sample string
 // Default is what applies without a settings file.
 func Default(rules []Rule) Config {
 	c := Config{
-		Leader: "ctrl+]", Theme: "omarchy", Worktrees: true, Notify: "all", Helpers: 1,
+		Leader: "ctrl+]", Theme: "omarchy", Worktrees: true, Notify: "all", Helpers: 1, Modes: "desktop", ProofRuns: 7,
 		Projects: []string{"~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"},
 		Keys:     map[string]string{}, Tools: map[string]Tool{},
 	}
@@ -123,6 +133,8 @@ func Home() error {
 	return nil
 }
 
+var modes = map[string]bool{"desktop": true, "window": true, "off": true}
+
 var themes = map[string]bool{"omarchy": true, "own": true}
 
 // Load reads the settings file. A missing file is fine. A wrong one is an
@@ -147,7 +159,7 @@ func Load(path string, rules []Rule) (Config, error) {
 		}
 		return Default(rules), fmt.Errorf("%s: %w", path, err)
 	}
-	for _, name := range []string{"keys", "tools"} {
+	for _, name := range []string{"keys", "tools", "showdown"} {
 		// The decoder passes over a plain value here, without an error.
 		if k := md.Type(name); k != "" && k != "Hash" {
 			return wrong(name)
@@ -189,13 +201,13 @@ var wrongKind = regexp.MustCompile(`\(last key "(.+)"\): (?:incompatible types|t
 func kind(name string) string {
 	tool, inTools := strings.CutPrefix(name, "tools.")
 	switch {
-	case name == "use_api_keys" || name == "worktrees":
+	case name == "use_api_keys" || name == "worktrees" || name == "showdown.together":
 		return "true or false"
-	case name == "helpers":
+	case name == "helpers" || name == "proof_runs":
 		return "a number"
 	case name == "tiles" || name == "projects":
 		return `a list of texts in quotes, such as ["a", "b"]`
-	case name == "keys" || name == "tools" || inTools && !strings.Contains(tool, "."):
+	case name == "keys" || name == "tools" || name == "showdown" || inTools && !strings.Contains(tool, "."):
 		return "a part of its own that starts with the line [" + name + "]"
 	}
 	return "text in quotes"
@@ -207,6 +219,12 @@ func (c *Config) check(path string, rules []Rule) error {
 	}
 	if !themes[c.Theme] {
 		return bad("theme", c.Theme, "omarchy", "own")
+	}
+	if !modes[c.Modes] {
+		return bad("modes", c.Modes, "desktop", "window", "off")
+	}
+	if c.ProofRuns < 2 || c.ProofRuns > 100 {
+		return fmt.Errorf("%s: proof_runs is %d, but it has to be 2 to 100", path, c.ProofRuns)
 	}
 	if c.Helpers < 1 {
 		return fmt.Errorf("%s: helpers is %d, but it has to be 1 or more", path, c.Helpers)

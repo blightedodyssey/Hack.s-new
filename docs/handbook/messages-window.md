@@ -783,6 +783,7 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 **`How many helpers may work at once?`**\
 **`Choose how many helpers work at once`**\
+**`Start a mode, pause it or end it`**\
 **`Each one uses memory and your plan while it works. Those at work now go on.`**\
 **`Keep …`**\
 **`One more: …`**\
@@ -893,6 +894,89 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 - *Means:* What the session file says about the threads does not fit together, for example because it was edited.
 - *Do:* The conversations are still there. Ask the agent that leads to give out the work again.
+
+### Checks that Border-line runs itself
+
+**`Run this check?`**\
+**`Run this check … times?`**\
+**`It runs in the copy of …, in the folder …`**\
+**`… runs, one after the other.`**\
+**`A run that does not end is stopped after …`**\
+**`Border-line runs this itself, with your rights and outside of every lock.`**\
+**`A yes covers just this. If the command or a file of the copy changes, you are asked again.`**
+
+- *Means:* The agent that leads wants proof, such as that the tests pass. Border-line runs the command itself, so no agent has to be believed. The command is at the top of the box, as it would run.
+- *Do:* Read the command and the files below it. `y` runs it, `n` doesn't.
+
+**`It names …, which holds:`**\
+**`It names …, which is no text, so what it does can't be shown`**\
+**`It names …, which is too long to be shown here (… KB)`**\
+**`It names …, which is outside of the copy, so it is not shown`**\
+**`Files in this copy that are not like this in your folder. The check can run them:`**
+
+- *Means:* What the command would run, as far as its words tell. What these files start in turn is not shown. An agent may have written any of the files in the list.
+- *Do:* Say no when you don't know what a file does, or look at it in the copy first.
+
+**`A failure counts as the bug when this is in what it prints: …`**
+
+- *Means:* The check is about one bug. When the command fails without that text, it failed for another reason, and that doesn't count.
+- *Do:* Look whether the text belongs to your bug.
+
+**`The files have changed since your yes, so nothing was run.`**
+
+- *Means:* Your yes was for other files than there are now. The box shows them as they are.
+- *Do:* Read it again.
+
+**`Check …, run … of …: …`**\
+**`Check … passed … of …: …`**\
+**`Check … failed … of …: …`**\
+**`Check … did not run: …`**\
+**`…, … of these in another way`**\
+**`…, … more did not run`**\
+**`…, which doesn't count`**
+
+- *Means:* How far a check is, or how it ended. "In another way" are runs that failed without the text of the bug, or that did not end by themselves. One that doesn't count was stopped, or its files changed meanwhile.
+- *Do:* `Ctrl+]` `e` shows all of the receipt. Esc in this tile stops a check that runs.
+
+**`In the copy of …, in …, on version … of its files.`**\
+**`A failure counts as the bug when it prints: …`**\
+**`It left new files in the copy: …`**\
+**`Run …: failed with exit code …, without the text of the bug`**\
+**`It could not be started: …`**\
+**`It was stopped after ….`**\
+**`It ended without an exit code: …`**
+
+- *Means:* The receipt: where it ran, on which files, how each run ended, and the end of what it printed. Runs that went alike show that only once.
+- *Do:* Nothing.
+
+**`Something else changed the files between two runs, so the rest did not run.`**\
+**`did not run, because the files of that copy are not as they were when the test showed the bug. Have them put back first`**\
+**`The files of the project changed while it ran, so the runs don't count together: …`**\
+**`The files of the copy could not be read: …`**\
+**`The person stopped it.`**\
+**`The window closed.`**
+
+- *Means:* The receipt proves nothing, because the runs were not all on the same files, or some are missing.
+- *Do:* Nothing. The agent that leads can ask again. A test that changes files of the project has to put them back.
+
+**`The check … could not run: …`**\
+**`The check … did not run, because the person said no. Don't ask for the same one again unless they want it`**\
+**`The check … did not run, because the person stopped it.`**\
+**`The check … could not run: the copy is gone`**\
+**`… git can't tell what is in …, because each is a repository of its own or can't be read`**\
+**`… the command names more than … files, which nobody would read`**\
+**`… it is no plain file`**\
+**`… it is too large`**
+
+- *Means:* There is no receipt. The agent that leads hears the same.
+- *Do:* Nothing, or tell the agent what to run instead.
+
+**`Told the check to stop.`**\
+**`A check runs in its copy. Esc in the tile of the agent that leads stops that.`**\
+**`Border-line runs ….`**
+
+- *Means:* A check still runs. The last one stands in the box that asks whether to quit, and quitting stops the check.
+- *Do:* Wait, or stop it.
 
 ## Notifications
 

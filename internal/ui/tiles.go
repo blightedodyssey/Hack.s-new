@@ -390,7 +390,12 @@ func (a *App) sameNext() tea.Cmd {
 	}
 	var keys []string
 	for _, p := range a.panes {
-		keys = append(keys, p.Key)
+		if !p.fighter { // it is there for one job
+			keys = append(keys, p.Key)
+		}
+	}
+	if len(keys) == 0 {
+		return nil
 	}
 	return a.forLater(func(c *config.Choices) { c.Tiles = keys })
 }
@@ -432,6 +437,10 @@ func (a *App) closeTile(p *pane) tea.Cmd {
 		return nil
 	}
 	if a.tooEarly(p) || a.moving() {
+		return nil
+	}
+	if a.checks.runsIn(p) {
+		a.flash("A check runs in its copy. Esc in the tile of the agent that leads stops that.")
 		return nil
 	}
 	d := a.look(p, "Close "+p.Name+"'s tile?")
@@ -485,6 +494,10 @@ func (a *App) onClosing(m closingMsg) tea.Cmd {
 		},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "" || a.moving() {
+				return nil
+			}
+			if a.checks.runsIn(p) {
+				a.flash(meanwhile)
 				return nil
 			}
 			at := cmp.Or(p.tree, p.old)

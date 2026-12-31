@@ -48,6 +48,9 @@ type dialog struct {
 	find  func(text string) []choice
 	known []choice // what find looks through
 	text  editor
+	// hint, if set, stands where nothing is typed yet, and the text is one to write
+	// and not one to search with: it may be long, and has as many rows as it needs.
+	hint string
 
 	gate        answer.Gate // for choices that have to be read first
 	scroll, top int
@@ -244,6 +247,17 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 	if d.find != nil {
 		fixed += 2
 	}
+	var typed []string
+	var typedX, typedY int
+	if d.hint != "" {
+		typed, typedX, typedY = d.text.Rows(inner - 2)
+		// The rows around the cursor, when there are too many.
+		if most := max(1, min(8, c.H/3)); len(typed) > most {
+			from := max(0, min(typedY-most/2, len(typed)-most))
+			typed, typedY = typed[from:from+most], typedY-from
+		}
+		fixed += len(typed) - 1
+	}
 	number := func(i int) string {
 		if d.find == nil && i < 9 && len(d.items) > 1 {
 			return fmt.Sprintf("%d ", i+1)
@@ -299,12 +313,23 @@ func (a *App) drawDialog(c *canvas.Canvas) *tea.Cursor {
 	if d.find != nil {
 		c.Text(x, y, 2, "› ", canvas.Style{Fg: t.Accent, Bg: t.BgHi, Bold: true})
 		txt := textsafe.Typed(d.text.String())
-		if txt == "" {
+		if d.hint != "" {
+			for i, row := range typed {
+				c.Text(x+2, y+i, inner-2, row, base)
+			}
+			if d.text.Empty() {
+				c.Text(x+2, y, inner-2, canvas.Truncate(d.hint, inner-2), muted)
+			}
+		} else if txt == "" {
 			c.Text(x+2, y, inner-2, "Type to search, or type a path", muted)
 		} else {
 			c.Text(x+2, y, inner-2, txt, base)
 		}
 		cur = tea.NewCursor(min(x+2+canvas.Width(txt), x+inner-1), y)
+		if d.hint != "" {
+			cur = tea.NewCursor(min(x+2+typedX, x+inner-1), y+typedY)
+			y += len(typed) - 1
+		}
 		cur.Color = t.Accent
 		y += 2
 	}
@@ -379,4 +404,23 @@ func (a *App) para(text ...string) func(w int) []canvas.Line {
 		}
 		return out
 	}
+}
+
+// writing is a box to write a text in. then gets it, once it says something.
+func (a *App) writing(title, say, hint, yes, text string, then func(text string) tea.Cmd) *dialog {
+	d := &dialog{title: title, body: a.para(say), hint: hint}
+	d.text.Set(text)
+	d.find = func(string) []choice {
+		if strings.TrimSpace(d.text.String()) == "" {
+			return []choice{{label: "Not now"}}
+		}
+		return []choice{{label: yes, value: "yes"}, {label: "Not now"}}
+	}
+	d.pick = func(c choice) tea.Cmd {
+		if c.value == "" {
+			return nil
+		}
+		return then(strings.TrimSpace(d.text.String()))
+	}
+	return d
 }

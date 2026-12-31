@@ -9,6 +9,8 @@ tiles = ["claude", "codex", "antigravity"]  # also "opencode", "pi", "hermes". S
 worktrees = true        # false: all agents work in your folder itself
 notify = "all"          # "needs-you": not when an agent is just done. "off": never
 helpers = 1             # with "borderline orchestrator": how many helpers work at once
+modes = "desktop"       # with "borderline orchestrator": a mode changes the look of the whole desktop. "window": only of Border-line. "off": no modes
+proof_runs = 7          # in the mode Detective: how many runs in a row count as "every time"
 use_api_keys = false    # true: tools see API keys such as ANTHROPIC_API_KEY, and may bill them
 
 # Which projects to offer when you start in your home folder.
@@ -29,6 +31,9 @@ mode = "ask"
 command = "agy"
 view = "built-in"       # or "cli", its own CLI
 mode = "ask"            # no auto mode. "own": its own CLI goes by its own settings
+
+[showdown]
+together = false        # true: both fighters work at once. false: one after the other
 
 [keys]
 zoom = "f"              # any name from the table in docs/settings.md
@@ -137,6 +142,7 @@ While you are in another window, a notification says that an agent is done, need
 | `even` | `=` | Make all tiles the same size |
 | `colors` | `c` | Follow your Omarchy theme, or go back to Border-line's own colors. It stays that way for new windows |
 | `helpers` | `g` | With `borderline orchestrator`: choose how many helpers work at once. New windows keep your choice |
+| `modes` | `j` | With `borderline orchestrator`: start a mode, go on with one, pause it or end it. Here you also choose if a mode changes the whole desktop or only this window, and new windows keep that choice |
 | `help` | `?` | Show all keys |
 | `quit` | `q` | Quit |
 | | `pgup`, `pgdown` | Scroll a tool's own CLI |

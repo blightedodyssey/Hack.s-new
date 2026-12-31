@@ -29,6 +29,7 @@ const (
 	startThreads  = "start_threads"
 	messageThread = "message_thread"
 	stopThread    = "stop_thread"
+	runCheck      = "run_check"
 )
 
 var leadTools = []provider.Tool{
@@ -52,6 +53,17 @@ var leadTools = []provider.Tool{
 		Name:   stopThread,
 		About:  "Stop one of your threads.",
 		Schema: json.RawMessage(`{"type":"object","required":["thread"],"properties":{"thread":{"type":"string","description":"such as t1"}}}`),
+	},
+	{
+		Name: runCheck,
+		About: "Have Border-line itself run a command that tests something, in the copy of one of your threads or in yours, and write down how each run ended. That receipt is proof. What an agent says about its own tests is not. " +
+			"The person sees the command and says yes first. The receipt comes to you by itself.",
+		Schema: json.RawMessage(`{"type":"object","required":["command"],"properties":{` +
+			`"command":{"type":"string","description":"one line for sh, such as go test ./calc -run TestSum. It passes when its exit code is 0. It gets no input"},` +
+			`"thread":{"type":"string","description":"in whose copy, such as t1. It has to be done with its turn. Leave it out for your own copy"},` +
+			`"times":{"type":"integer","description":"how many runs, one after the other. 1 if left out"},` +
+			`"failure":{"type":"string","description":"if this is about one bug: a piece of a line that the command prints when it fails because of that bug and at no other time, word for word. Other failures then don't count as the bug"},` +
+			`"minutes":{"type":"integer","description":"when to stop a run that does not end. 10 if left out"}}}`),
 	},
 }
 
@@ -130,7 +142,7 @@ func (a *App) deal() tea.Cmd {
 			cmds = append(cmds, a.hand(act))
 		}
 	}
-	cmds = append(cmds, a.lines(), a.gather())
+	cmds = append(cmds, a.checks.goOn(a), a.lines(), a.gather())
 	return tea.Batch(cmds...)
 }
 
@@ -153,6 +165,9 @@ func (a *App) halt(act crew.Act) tea.Cmd {
 // hand brings a message to one, or gets its tile ready for that.
 func (a *App) hand(act crew.Act) tea.Cmd {
 	p := a.tileOf(act.To)
+	if p != nil && !a.isLead(p) && a.checks.runsIn(p) {
+		return nil // what it changes now would spoil the check
+	}
 	if n := a.number(act.To); n > 0 && (p == nil || !slices.Contains(a.panes, p)) {
 		return a.openTask(n, p)
 	}
@@ -228,11 +243,16 @@ func (a *App) compose(p *pane, mails []crew.Mail) message {
 	var text, shown, others []string
 	if p.briefed != p.gen+1 {
 		p.briefed = p.gen + 1
-		brief := taskBrief
+		brief := cmp.Or(a.modeBrief(p), taskBrief)
 		if a.isLead(p) {
 			brief = leadBrief
 		}
 		others = append(others, brief)
+	}
+	if a.isLead(p) {
+		if s := a.briefing(p); s != "" {
+			others = append(others, s)
+		}
 	}
 	for _, x := range mails {
 		if x.Human() {
@@ -263,6 +283,9 @@ func (a *App) words(m crew.Mail) string {
 	switch m.Kind {
 	case crew.Assignment:
 		t, _ := a.crew.Task(a.number(m.To))
+		if t.Apart { // two that must not know of each other get the same words
+			return "Your job:\n\n" + m.Text
+		}
 		return "Your task, from the agent that leads. It is thread " + string(m.To) + ", " + t.Title + ":\n\n" + m.Text
 	case crew.Report:
 		t, _ := a.crew.Task(a.number(m.From))
@@ -318,10 +341,21 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 	if !ok {
 		return nil
 	}
-	said, err := a.perform(p, c)
+	var begins tea.Cmd
+	said, err := "", error(nil)
+	switch c.Tool {
+	case startThreads, messageThread, stopThread, runCheck:
+		said, err = a.perform(p, c)
+	default:
+		if a.isLead(p) {
+			said, begins, err = a.modeCall(c)
+		} else {
+			err = crew.Refusal("Only the agent that leads can do this.")
+		}
+	}
 	a.save()
 	gen := p.gen
-	return func() tea.Msg {
+	return tea.Batch(begins, func() tea.Msg {
 		// What the agent hears of has to be on disk, or it could believe in
 		// something that is gone when the window opens again.
 		if failed := a.saver.wait(); failed != nil && err == nil {
@@ -335,7 +369,7 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 			return refusedMsg{p, gen, "Its tool got no answer: ", err}
 		}
 		return nil
-	}
+	})
 }
 
 func (a *App) perform(p *pane, c provider.Call) (said string, err error) {
@@ -346,9 +380,15 @@ func (a *App) perform(p *pane, c provider.Call) (said string, err error) {
 		Threads []wished
 		Thread  string
 		Message string
+		wantedCheck
 	}
 	if json.Unmarshal(c.Args, &in) != nil {
 		return "", crew.Refusal("Border-line could not read this.")
+	}
+	if m := a.play(); m != nil {
+		if why := m.stops(c.Tool, crew.Who(in.Thread)); why != "" {
+			return "", crew.Refusal(why)
+		}
 	}
 	switch c.Tool {
 	case startThreads:
@@ -405,6 +445,11 @@ func (a *App) perform(p *pane, c provider.Call) (said string, err error) {
 			return "", err
 		}
 		return "Stopped.", nil
+	case runCheck:
+		if err := a.wantCheck(p, crew.Who(in.Thread), in.wantedCheck); err != nil {
+			return "", err
+		}
+		return "The person is asked whether this may run. End your turn. The receipt comes to you by itself.", nil
 	}
 	return "", crew.Refusal("Border-line has no such tool.")
 }
@@ -544,7 +589,7 @@ func (a *App) lines() (cmd tea.Cmd) {
 	var cmds []tea.Cmd
 	for _, t := range a.crew.Tasks() {
 		s := a.crew.State(t.N)
-		if a.told[t.N] == s {
+		if t.Apart || a.told[t.N] == s {
 			continue
 		}
 		a.told[t.N] = s
@@ -599,6 +644,7 @@ func (a *App) recall() {
 		a.opt.Notices = append(a.opt.Notices, "The threads of this session are gone: "+textsafe.Line(err.Error()))
 	}
 	a.crew = c
+	a.checks.recall(a)
 	for _, t := range c.Tasks() {
 		a.told[t.N] = c.State(t.N) // that was said before
 	}

@@ -20,10 +20,14 @@ internal/skills             the folder of shared skills
 internal/edit               writes a change to one of the person's files, and keeps the old one
 internal/term               a tool's own CLI: a pseudo-terminal and an emulator
 internal/theme              colors and mascots, also from the Omarchy theme
+internal/modes              the packs of the modes: colors, drawings, words
 internal/canvas             drawing on a grid of cells
 internal/session            saved sessions and trusted folders
 internal/crew               tasks, turns and messages between agents
+internal/showdown           the referee of a Showdown: two agents, the same job, the person picks
 internal/worktree           a git copy of the project for each agent
+internal/casefile           the case of the mode Detective: proofs, clues and suspects
+internal/check              runs a command that the person agreed to, and writes a receipt
 internal/answer             what counts as an answer, and when a yes counts
 internal/toolfiles          which files of a project set up the tools, and what they say
 internal/config             settings, folders, safe writing of files
@@ -247,6 +251,46 @@ cards with the same rules as a tool's, and the crew is saved with the session.
 - Save changes as part of the session. On reopen use `Load` with current
   limits. Return back mail to the person even on error. Ask them to
   `Decide` each Unclear message before sending it again.
+
+## Checks
+
+`internal/check` runs one command and says how it ended. `ui/check.go` has the box, the yes and the receipts. More than one kind of work needs this, so there is only this one.
+
+- The three tools report a failed command in different ways, and otherwise only an agent says that a test passes. A receipt goes by the exit code. Only `onRan` writes one.
+- The yes is for a version: git's id of all files in the copy (`Tree.Version`), and the hashes of the files that the command names, because git can ignore one of those. Both are looked at again right before each run. If they differ from what the box showed, nothing runs and the box comes again.
+- New files after a run are fine, because builds make them. The next run has to begin with just the files that the last one left. When a run changes a file that was there, the runs don't count together.
+- A check gets the environment of the tools without their keys, whatever `use_api_keys` says, no input and no terminal. It carries a mark like a tool (`procs`), so what it starts ends with it.
+- No tool works in a helper's copy while a check runs there, and the threads' work is only put together when no check is open.
+- Receipts are in the session. Checks that were not through are only there as their command, so that the lead can be told. No yes is saved.
+
+## Modes
+
+A mode is a way of working with a look of its own. Most are only in the window of an agent that leads (`needsLead`). One is on at a time. It has two halves:
+
+- **A pack**, a folder in `internal/modes/packs`: `mode.json` (title, one line about it), `colors.json` (a color for each role), `skin.json` (the letter of each role in a drawing), `drawings/NAME-POSE.txt` (a letter for each pixel, `o` for the creature's own color, `.` for none; the pose `small` is 12 by 10 for the top of a tile), `lines/en.json` (what creatures say, by event) and `skill/lead.md` and `skill/helper.md` (what agents are told). All of it is plain, and nothing in it is about one desktop or system, because others read the same files. `modes.Read` is strict.
+- **A play**, one file in `internal/ui` that fills in the interface `play` and adds itself to `plays` in its `init`. `plainMode` has an answer for everything that a mode doesn't need. A pack without a play is not offered.
+
+`ui/modes.go` has what all modes share. `beginMode` calls the play's `begin`, which asks the person and calls `modeOn` after their yes. `modeOn` pauses the mode before: threads with its name in `crew.Task.Mode` stop, and go on when the person comes back. `step` runs after every message, and once `over` is true the mode is off. What a play returns from `state` is saved in `session.Modes`; no new mode needs another version of the session. The lead can open the start box with its tool `start_mode`, and never starts a mode itself.
+
+- `crew.Give` starts threads that the person said yes to in a mode's box. With `Apart` nobody gets a report, the lead can't reach them, and nothing gathers their work: the mode sees to it.
+- A question that Border-line itself asks for a mode is an `ask` with `ours` set. It has the same gate as one of a tool.
+- The look goes through the same check as an Omarchy theme (`theme.Of`). The colors of warnings and errors stay those of the person's theme.
+- The desktop is told with one command, `eggentic-theme skin mode NAME` or `skin mode off` (`ui/desktop.go`). Without that program nothing happens. Nothing is ever asked of it.
+
+Showdown is the first. `internal/showdown` is its referee, and knows nothing of the window, like the crew. `ui/showdown.go` asks it what is due after every message (`referee`). The fighters are ordinary tiles, not threads of the crew, so the lead hears nothing of them. Each has a copy of its own, also with copies switched off, and both copies are planned together, so they begin from the same state of the folder. They get only the job, and after a rematch one more sentence, the same words for both. A message of the person's own does not go to a fighter while the fight is on, but answers to its questions do. One after the other (the default), the right one gets its words when the left one is done. A result is covered until both are done. The result box counts what each one changed in its copy, and names the last test command that its tool reported. Border-line runs no tests itself. The winner's work goes through the usual keep, and then the usual box offers to close the other tile with its copy. After a pause or a quit, one that was working goes on with what it had begun once the person says so.
+
+### Detective
+
+`internal/casefile` is the case without a window: proofs, clues, suspects, and what the board may say. `ui/detective.go` is the play with the tools for the lead, `ui/detective_proofs.go` gets the proofs, `ui/detective_board.go` draws.
+
+- Nothing that an agent says is a proof or a clue. `casefile.Pin` needs what was seen, and only the play fills that in, from a receipt or from a step in a tile. `PROVEN` is worked out from the proofs and never stored.
+- A proof is a `trial` handed to the checks: the same box, the same gate and the same receipts. A trial has more than one phase, such as without the lines and with them. The person says yes to all of it once, and the box shows all of it.
+- For older versions, `Tree.Export` writes the files of a commit with the test on top into an empty folder under the data folder. Neither the person's folder nor the detective's copy changes its version. The search goes back in steps that double, then halves.
+- The test is only files that the detective has added. When a file of the project is changed too, no proof begins, because the test goes over older versions and into the fix.
+- The case remembers which version of the fix was tested (`Case.Tested`). Right before the fix goes into the lead's copy, that is compared. While the files from before the fix are in its copy, `Case.Away` is the version to go back to.
+- `rests` takes back questions and checks, so none is answered when the mode is off. What `quiet` was doing by then comes to nothing (`gen`).
+- Only one thread works on the case, and `start_threads` is refused during it. The fix is a thread of its own that starts from the person's files and the test.
+- The detective's copy never goes into the person's folder. The fix can only go there after Border-line has run the tests on just these files (`refuses`).
 
 ## The background service
 

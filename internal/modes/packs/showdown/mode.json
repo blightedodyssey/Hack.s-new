@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "skill": "showdown",
+  "title": "Showdown",
+  "from": "cozy",
+  "about": "Two agents get the same job and don't see each other's work. You pick the winner, and only that goes into your folder.",
+  "rules": [
+    "Both get the same job, in the same words, from the same start.",
+    "Each works in its own copy of your folder. Neither sees the other's work.",
+    "Nothing is hidden or made prettier in the result.",
+    "Only you pick the winner. Only the winner's work can go into your folder."
+  ]
+}

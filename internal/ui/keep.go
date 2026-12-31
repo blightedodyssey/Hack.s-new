@@ -11,6 +11,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
+	"github.com/blightedodyssey/hack.s/internal/showdown"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/toolfiles"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
@@ -203,7 +204,11 @@ func (a *App) onChanges(m changesMsg) {
 		if len(stays) > 0 {
 			stays = append(stays, "The copy is "+textsafe.Line(config.Short(t.Path)))
 		}
-		a.found(m.d, dialog{body: a.para(append([]string{said}, stays...)...)})
+		say := dialog{body: a.para(append([]string{said}, stays...)...)}
+		if s, ok := a.sideOf(p); ok && a.duel.fight.Stage == showdown.Keeping && s == a.duel.fight.Winner {
+			say.items, say.pick = a.nothingWon(p)
+		}
+		a.found(m.d, say)
 		return
 	}
 	stays = append(moved(m.goes), stays...)
@@ -379,6 +384,9 @@ func (a *App) onKept(m keptMsg) tea.Cmd {
 	if m.err == nil {
 		p.tree = &m.kept.Tree
 		said := a.moved(p, a.kept(m), m.kept.Tree.Root)
+		if m := a.play(); m != nil {
+			said = tea.Batch(said, m.kept(p))
+		}
 		if len(m.agreed) > 0 {
 			return tea.Batch(a.alsoAgree(a.dir, m.agreed, nil), said)
 		}
