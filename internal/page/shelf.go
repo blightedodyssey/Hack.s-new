@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/blightedodyssey/hack.s/internal/config"
@@ -30,6 +31,8 @@ type Page struct {
 	Name string `json:"name,omitempty"`
 	Text string `json:"text,omitempty"`
 	Wish string `json:"wish,omitempty"`
+	// ByLead says that the wish and the text are words of the agent that leads.
+	ByLead bool `json:"by_lead,omitempty"`
 
 	Versions []Version `json:"versions"`
 	Now      int       `json:"now"` // the number of the version that counts
@@ -147,11 +150,33 @@ func List() (all []*Page) {
 	return all
 }
 
-// Drop throws a page away, with all its versions.
-func (p *Page) Drop() error {
+// ErrInUse is for a page that somebody is working on.
+var ErrInUse = errors.New("the page is being worked on in another window")
+
+// Hold keeps other windows from throwing the page away until let is called, or
+// Border-line ends.
+func (p *Page) Hold() (let func(), err error) {
 	if !okID.MatchString(p.ID) {
-		return ErrGone
+		return nil, ErrGone
 	}
+	d, err := os.Open(p.folder())
+	if err != nil {
+		return nil, ErrGone
+	}
+	if err := syscall.Flock(int(d.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		d.Close()
+		return nil, ErrInUse
+	}
+	return func() { d.Close() }, nil
+}
+
+// Drop throws a page away, with all its versions, unless somebody holds it.
+func (p *Page) Drop() error {
+	let, err := p.Hold()
+	if err != nil {
+		return err
+	}
+	defer let()
 	return os.RemoveAll(p.folder())
 }
 

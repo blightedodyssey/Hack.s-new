@@ -2,6 +2,7 @@ package page
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -193,5 +194,59 @@ func TestReader(t *testing.T) {
 	}
 	if b, err := read("./"); err != nil || string(b) != "a\nlink" {
 		t.Errorf("%q %v", b, err)
+	}
+}
+
+// No page holds up the window for long, or fills the memory with one file.
+func TestCheckHasAnEnd(t *testing.T) {
+	big, reads := []byte(strings.Repeat("x\n", 1<<20)), 0
+	src := Source{Read: func(string) ([]byte, error) { reads++; return big, nil }, Text: string(big)}
+	for name, part := range map[string]string{
+		"one file under many names": `<i data-from="%[2]sbig">x</i>`,
+		"many quotes":               `<pre data-quote="big">y%[1]d</pre>`,
+		"quotes that nearly fit":    `<pre data-quote="notes">` + strings.Repeat("x\n", 2000) + `%[1]d</pre>`,
+	} {
+		reads = 0
+		var all strings.Builder
+		for i := range 500 {
+			fmt.Fprintf(&all, part, i, strings.Repeat("./", i))
+		}
+		begun := time.Now()
+		r := Check([]byte("<!DOCTYPE html><title>t</title><body>"+all.String()), src)
+		if took := time.Since(begun); took > 20*time.Second || reads > 1 {
+			t.Errorf("%s: it took %v, and read the file %d times", name, took, reads)
+		}
+		if many := name != "one file under many names"; many != strings.Contains(strings.Join(r.Wrong, " "), "more than Border-line can check") {
+			t.Errorf("%s: %q", name, r.Wrong)
+		}
+	}
+	// Many large files are too much as well.
+	var all strings.Builder
+	for i := range 50 {
+		fmt.Fprintf(&all, `<i data-from="big%d">x</i>`, i)
+	}
+	reads = 0
+	if r := Check([]byte("<!DOCTYPE html><title>t</title><body>"+all.String()), src); reads > 9 || !strings.Contains(r.Wrong[0], "more than Border-line can check") {
+		t.Errorf("%d files were read: %q", reads, r.Wrong)
+	}
+}
+
+// Another window can't throw away a page that somebody is working on.
+func TestAPageThatIsHeld(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	p := New(time.Now())
+	if err := p.Add([]byte("x"), []byte("y"), Version{}); err != nil {
+		t.Fatal(err)
+	}
+	let, err := p.Hold()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Drop(); err != ErrInUse || len(List()) != 1 {
+		t.Error("it is gone", err)
+	}
+	let()
+	if err := p.Drop(); err != nil || len(List()) != 0 {
+		t.Error("it is still there", err)
 	}
 }

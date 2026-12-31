@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -39,6 +40,13 @@ type Report struct {
 // most is how many things of one sort a report names.
 const most = 12
 
+// What a check may take, so that no page can hold up the window or fill the memory:
+// how much of the project it reads, and how much text it compares, in bytes.
+const (
+	mostRead     = 16 << 20
+	mostCompared = 64 << 20
+)
+
 // notes and guess are what a part can come from besides a file.
 const (
 	fromNotes = "notes"
@@ -66,7 +74,7 @@ func Check(raw []byte, src Source) Report {
 		r.Broken = append(r.Broken, "The file is no HTML page.")
 		return r
 	}
-	c := &checking{src: src, report: &r, files: map[string][]string{}, ids: map[string]bool{}}
+	c := &checking{src: src, report: &r, files: map[string][]string{}, ids: map[string]bool{}, toRead: mostRead, toCompare: mostCompared, said: map[string]bool{}}
 	each(doc, func(n *html.Node) {
 		if id, ok := attr(n, "id"); ok {
 			c.ids[id] = true
@@ -117,14 +125,37 @@ type checking struct {
 	files  map[string][]string // the lines of those that were read
 	ids    map[string]bool
 	cited  int
+	said   map[string]bool // what is in the report already
+
+	toRead, toCompare int  // what is left of mostRead and mostCompared
+	over              bool // nothing is, so the sources are not looked at any more
 }
 
-func (c *checking) wrong(s string, v ...any) {
-	c.report.Wrong = append(c.report.Wrong, fmt.Sprintf(s, v...))
+func (c *checking) wrong(s string, v ...any)  { c.add(&c.report.Wrong, fmt.Sprintf(s, v...)) }
+func (c *checking) broken(s string, v ...any) { c.add(&c.report.Broken, fmt.Sprintf(s, v...)) }
+
+func (c *checking) add(list *[]string, s string) {
+	if len(c.said) < 1000 && !c.said[s] {
+		c.said[s] = true
+		*list = append(*list, s)
+	}
 }
 
-func (c *checking) broken(s string, v ...any) {
-	c.report.Broken = append(c.report.Broken, fmt.Sprintf(s, v...))
+// spend takes n bytes off what a check may compare, and reports whether it may go on.
+func (c *checking) spend(n int) bool {
+	c.toCompare -= n
+	return c.toCompare >= 0 || c.stop()
+}
+
+// stop ends the look at the sources. It says so on the page.
+func (c *checking) stop() bool {
+	if !c.over {
+		c.over = true
+		c.report.Wrong = append(c.report.Wrong, "")
+		copy(c.report.Wrong[1:], c.report.Wrong)
+		c.report.Wrong[0] = "The page names more than Border-line can check, so the rest of it is not checked."
+	}
+	return false
 }
 
 var (
@@ -184,6 +215,9 @@ func (c *checking) styles(css string) {
 
 // source looks at what a part says about where it comes from.
 func (c *checking) source(n *html.Node) {
+	if c.over {
+		return
+	}
 	from, has := attr(n, "data-from")
 	quote, quotes := attr(n, "data-quote")
 	if has {
@@ -200,6 +234,7 @@ func (c *checking) source(n *html.Node) {
 	if n.Data == "section" && n.Namespace == "" && !has && !quotes {
 		found := false
 		each(n, func(x *html.Node) {
+			c.spend(16)
 			_, a := attr(x, "data-from")
 			_, b := attr(x, "data-quote")
 			found = found || a || b
@@ -216,6 +251,9 @@ var place = regexp.MustCompile(`^(.+?)(?::(\d+)(?:-(\d+))?)?$`)
 // nil when it is a guess.
 func (c *checking) place(name string) (lines []string, ok bool) {
 	name = strings.TrimSpace(name)
+	if c.over || !c.spend(200) {
+		return nil, false
+	}
 	switch name {
 	case "":
 		c.wrong("A part has an empty source.")
@@ -236,14 +274,18 @@ func (c *checking) place(name string) (lines []string, ok bool) {
 		c.wrong("%s is no file and no line of one.", cut(name))
 		return nil, false
 	}
-	all, there := c.files[m[1]]
+	file := path.Clean(m[1])
+	all, there := c.files[file]
 	if !there {
-		text, err := c.src.Read(m[1])
+		text, err := c.src.Read(file)
+		if c.toRead -= len(text); c.toRead < 0 {
+			return nil, c.stop()
+		}
 		if err == nil {
 			all = strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(text), "\r\n", "\n"), "\n"), "\n")
-			c.report.Files[m[1]] = sum(text)
+			c.report.Files[file] = sum(text)
 		}
-		c.files[m[1]] = all
+		c.files[file] = all
 	}
 	if all == nil {
 		c.wrong("There is no file %s.", cut(m[1]))
@@ -269,16 +311,23 @@ func (c *checking) place(name string) (lines []string, ok bool) {
 // be a part. How far everything is moved in doesn't count, and neither do empty
 // rows.
 func (c *checking) same(name, quote string, lines []string) {
+	n := len(quote)
+	for _, l := range lines {
+		n += len(l) + 1
+	}
+	if !c.spend(3 * n) {
+		return
+	}
 	want := rows(strings.Split(quote, "\n"), "")
 	switch {
 	case len(want) == 0:
 		c.wrong("The quote from %s is empty.", cut(name))
 	case strings.TrimSpace(name) == fromNotes:
 		// Of a change it can also be what was there before, or what is there after.
-		if !within(want, rows(lines, "")) && !within(want, rows(lines, "+")) && !within(want, rows(lines, "-")) {
+		if !c.within(want, rows(lines, "")) && !c.within(want, rows(lines, "+")) && !c.within(want, rows(lines, "-")) {
 			c.wrong("A quote from the notes isn't in them: %q.", cut(want[0]))
 		}
-	case !within(want, rows(lines, "")), strings.Contains(name, ":") && len(want) != len(rows(lines, "")):
+	case !c.within(want, rows(lines, "")), strings.Contains(name, ":") && len(want) != len(rows(lines, "")):
 		c.wrong("The quote from %s is not what is there.", cut(name))
 	}
 }
@@ -301,10 +350,17 @@ func rows(lines []string, not string) (out []string) {
 }
 
 // within reports whether all rows stand together somewhere.
-func within(want, all []string) bool {
+func (c *checking) within(want, all []string) bool {
 	for i := 0; i+len(want) <= len(all); i++ {
-		if slices.Equal(want, all[i:i+len(want)]) {
+		n := 0
+		for n < len(want) && want[n] == all[i+n] {
+			n++
+		}
+		if n == len(want) {
 			return true
+		}
+		if n > 0 && !c.spend(16*n) {
+			return true // it isn't known
 		}
 	}
 	return false

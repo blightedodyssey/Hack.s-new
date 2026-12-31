@@ -60,6 +60,7 @@ In each message, `…` stands for a name, a number or a reason that changes.
 **`Make a page?`**\
 **`Made by: …`**\
 **`What was said about it: …`**\
+**`The agent that leads said about it: …`**\
 **`The agent that leads wrote this for the page:`**\
 **`One file. It loads nothing, and nothing on it can be sent anywhere.`**\
 **`Each part says where it comes from. What was guessed says so.`**\
@@ -150,7 +151,7 @@ In each message, `…` stands for a name, a number or a reason that changes.
 **`The page could not be put into the agent's copy: …`**
 
 - *Means:* What you want changed can't get to the agent, because its tile or its copy is not there any more.
-- *Do:* `Ctrl+]` `j`, End HTML anything, then make it again from My pages.
+- *Do:* The page is in your pages. `Ctrl+]` `j`, End HTML anything, then make it again from My pages.
 
 ## The page is ready
 
@@ -232,6 +233,11 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Means:* The page could not be deleted.
 - *Do:* The reason says what is in the way.
 
+**`the page is being worked on in another window`**
+
+- *Means:* Another window has the mode on with this page, so it can't be thrown away here.
+- *Do:* Keep it or throw it away in that window.
+
 ## What doesn't fit the source
 
 **`This doesn't fit the source. It is marked on the page too:`**\
@@ -268,6 +274,11 @@ In each message, `…` stands for a name, a number or a reason that changes.
 
 - *Means:* A button on the page does nothing.
 - *Do:* Ask the agent to put it right.
+
+**`The page names more than Border-line can check, so the rest of it is not checked.`**
+
+- *Means:* The page has very many sources, or very large ones. Checking all would take too long.
+- *Do:* Trust none of its sources without a look, or ask for a smaller page.
 
 ## What the page needs from outside
 

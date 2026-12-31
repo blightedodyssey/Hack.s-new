@@ -2,6 +2,7 @@ package ui
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -245,6 +246,7 @@ func TestAPageOutOfDate(t *testing.T) {
 	l, opened := workshop(t)
 	p := l.asksFor("./text")
 	l.makes(p, good)
+	l.maker().free() // as when its window is gone
 	n := l.again()
 	if m := n.maker(); n.modes.on != pagesKey || m.st.Page.Title != "Three rows" || m.st.Stage != pageReady {
 		t.Fatalf("%q %+v", n.modes.on, m.st)
@@ -370,5 +372,88 @@ func TestAPageThatWasSavedWrong(t *testing.T) {
 		if err := m.load([]byte(x)); err == nil {
 			t.Errorf("%s was taken", x)
 		}
+	}
+}
+
+// The opened folder can be below the top of the git project. The agent writes its
+// file in that folder, and that is where names begin.
+func TestAPageOfAFolderBelow(t *testing.T) {
+	for _, locked := range []bool{false, true} {
+		l, _ := workshop(t)
+		top := l.dir
+		if err := os.Mkdir(filepath.Join(top, "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		l.put(top, "sub/text", "1\n2\n3\n")
+		for _, args := range []string{"add -A", "-c user.name=x -c user.email=x@localhost commit -qm sub"} {
+			cmd := exec.Command("git", strings.Fields(args)...)
+			cmd.Dir = top
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+		}
+		l.dir = filepath.Join(top, "sub")
+		l.opt.Agents[0].Locked = locked
+		p := l.asksFor("./text")
+		if want := filepath.Join(p.tree.Path, "sub"); p.dir != want {
+			t.Fatal(p.dir, want)
+		}
+		if got := l.helpers[0].told(); strings.Contains(got, "Your folder for this is sub.") != locked {
+			t.Error(locked, got)
+		}
+		l.put(p.dir, page.File, good)
+		l.makes(p, "")
+		l.shows("Open it? Three rows")
+		if m := l.maker(); len(m.st.Page.Current().Wrong) != 0 {
+			t.Error(m.st.Page.Current().Wrong)
+		}
+	}
+}
+
+// What the agent wrote has no wall, so it never gets into the project as it is.
+func TestTheRawPageStaysOut(t *testing.T) {
+	l, _ := workshop(t)
+	p := l.asksFor("./text")
+	l.makes(p, good)
+	l.keys("esc")
+	l.pauseMode()
+	l.setFocus(true, l.index(p))
+	for _, key := range []string{"k", "h"} {
+		l.keys("ctrl+]", key)
+		l.shows("The page goes into your folder from its own box")
+	}
+	l.endMode(pagesKey)
+	if _, err := os.Stat(filepath.Join(p.dir, page.File)); err == nil {
+		t.Error("it is still in the copy")
+	}
+	l.makes(p, good) // written after the end
+	l.keys("ctrl+]", "k")
+	if _, err := os.Stat(filepath.Join(p.dir, page.File)); err == nil {
+		t.Error("it can be put into the project")
+	}
+}
+
+// Without its agent a page can't be changed, and nothing that was typed is lost.
+func TestAPageWithoutItsAgent(t *testing.T) {
+	l, _ := workshop(t)
+	p := l.asksFor("./text")
+	l.makes(p, good)
+	l.keys("esc")
+	p.tree = nil
+	l.maker().box()
+	l.pickLabel("Say what should be different")
+	l.shows("Its agent is gone. End the mode and make a new page.")
+}
+
+// The agent is told whose words it gets.
+func TestAPageOfTheLead(t *testing.T) {
+	l, _ := workshop(t)
+	l.says("make a page")
+	l.event(0, provider.Call{ID: "c1", Tool: startMode, Args: []byte(`{"mode":"html-anything","job":"a map of ./text and more"}`)})
+	l.shows("The agent that leads said about it: a map of ./text and more")
+	l.pickLabel("Make the page")
+	l.event(l.index(l.tileOf("t1")), provider.Ready{})
+	if got := l.helpers[0].told(); !strings.Contains(got, "The agent that leads said about it:\na map") || strings.Contains(got, "The person said") {
+		t.Error(got)
 	}
 }

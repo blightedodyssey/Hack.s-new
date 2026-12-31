@@ -169,6 +169,7 @@ func (b browser) shows(t *testing.T, at, file string, most time.Duration, until 
 // of the page. Then a browser may call an address without a word, which is why
 // Wrap takes out what could name one. But nothing may be asked or said.
 func TestTheWallHolds(t *testing.T) {
+	turns := make(chan bool, 4) // so many browsers at once
 	for _, b := range browsers {
 		t.Run(b.name, func(t *testing.T) {
 			at := b.find()
@@ -182,6 +183,9 @@ func TestTheWallHolds(t *testing.T) {
 			for _, ways := range pages {
 				t.Run(ways[0].name, func(t *testing.T) {
 					t.Parallel()
+					turns <- true
+					defer func() { <-turns }()
+					var took time.Duration
 					// try opens it, and says who came.
 					said := map[string]string{}
 					try := func(wall string) map[string]bool {
@@ -205,21 +209,26 @@ func TestTheWallHolds(t *testing.T) {
 						if err := os.WriteFile(file, page, 0o600); err != nil {
 							t.Fatal(err)
 						}
-						most, all := 20*time.Second, func() bool {
+						// Without the wall it says how long this browser takes here until a
+						// page is open. Behind the wall it gets twice that, and more.
+						most, begun := 2*took+4*time.Second, time.Now()
+						if wall == "" {
+							most = time.Minute
+						}
+						b.shows(t, at, file, most, func() bool {
 							if wall != "" {
 								return false
 							}
+							all := true
 							for _, e := range ears {
 								if !e.heard() {
-									return false
+									all = false
+								} else if took == 0 {
+									took = time.Since(begun)
 								}
 							}
-							return true
-						}
-						if wall != "" || len(ways) > 1 {
-							most = 8 * time.Second
-						}
-						b.shows(t, at, file, most, all)
+							return all || took > 0 && time.Since(begun) > took+6*time.Second
+						})
 						time.Sleep(200 * time.Millisecond)
 						came := map[string]bool{}
 						for name, e := range ears {

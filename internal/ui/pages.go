@@ -65,9 +65,11 @@ type maker struct {
 	from  opening
 	other string // the form that would fit too
 	who   fighter
-	busy  bool // files are being looked at or written
-	due   bool // the box about the page waits for its turn
-	news  bool // and the page in it is new, so the light goes on
+	below string // where in the git project the opened folder is, or ""
+	let   func() // ends the hold on the page
+	busy  bool   // files are being looked at or written
+	due   bool   // the box about the page waits for its turn
+	news  bool   // and the page in it is new, so the light goes on
 }
 
 func (m *maker) pack() *modes.Pack { return modes.Find(pagesKey) }
@@ -159,7 +161,7 @@ func talk(p *pane) string {
 func (m *maker) about(text string) tea.Cmd {
 	text = textsafe.Clean(text)
 	p := &m.st.Page
-	*p = page.Page{}
+	*p = page.Page{ByLead: m.from.byLead}
 	root, err := os.OpenRoot(m.a.dir)
 	if err == nil {
 		defer root.Close()
@@ -260,8 +262,15 @@ func (m *maker) startBox(form, other string) tea.Cmd {
 	a.open(d)
 	dir := a.dir
 	return a.errands.do(func() tea.Msg {
-		_, err := worktree.Root(dir)
+		top, err := worktree.Root(dir)
+		below := ""
+		if at, wrong := filepath.EvalSymlinks(dir); err == nil && wrong == nil {
+			if at, wrong = filepath.Rel(top, at); wrong == nil && at != "." && filepath.IsLocal(at) {
+				below = filepath.ToSlash(at)
+			}
+		}
 		return ranMsg(func() tea.Cmd {
+			m.below = below
 			if a.dialog != d {
 				return nil
 			}
@@ -307,9 +316,13 @@ func (m *maker) fillStartBox(d *dialog) {
 	other, _ := page.FormOf(m.other)
 	say := []string{"From: " + p.From, "Form: " + form.Name + ". " + form.For, "Made by: " + m.who.label}
 	if p.Wish != "" {
-		say = append(say, "What was said about it: "+p.Wish)
+		by := "What was said about it: "
+		if p.ByLead {
+			by = "The agent that leads said about it: "
+		}
+		say = append(say, by+p.Wish)
 	}
-	if m.from.byLead {
+	if p.ByLead {
 		if p.Text != "" {
 			say = append(say, "", "The agent that leads wrote this for the page:", p.Text)
 		}
@@ -396,9 +409,14 @@ func (m *maker) start() tea.Cmd {
 		return nil
 	}
 	p := page.New(a.clock())
-	p.Dir, p.Form, p.From, p.Name, p.Text, p.Wish = a.dir, m.st.Page.Form, m.st.Page.From, m.st.Page.Name, m.st.Page.Text, m.st.Page.Wish
+	was := m.st.Page
+	p.Dir, p.Form, p.From, p.Name, p.Text, p.Wish, p.ByLead = a.dir, was.Form, was.From, was.Name, was.Text, was.Wish, was.ByLead
+	below := ""
+	if m.who.agent.Locked {
+		below = m.below // it starts at the top of its copy, the others in this folder
+	}
 	tasks := a.crew.Give([]crew.Wish{{
-		Title: "page", Text: job(p), Agent: m.who.agent.Key, Model: m.who.model, Kind: string(pick.Documents),
+		Title: "page", Text: job(p, below), Agent: m.who.agent.Key, Model: m.who.model, Kind: string(pick.Documents),
 		Effort: pick.Task{Kind: pick.Documents, Size: pick.Medium}.Effort(), Mode: pagesKey, Apart: true,
 	}})
 	if len(tasks) == 0 {
@@ -413,17 +431,29 @@ func (m *maker) start() tea.Cmd {
 }
 
 // job is what the agent gets. How a page is made is in helper.md of the pack.
-func job(p *page.Page) string {
+// below is where the project is in the agent's folder, or "" when it is all of it.
+func job(p *page.Page, below string) string {
 	form, _ := page.FormOf(p.Form)
 	out := []string{"Make a page, in the file " + page.File + " at the top of your folder. Make " + form.Tell}
+	if below != "" {
+		out = append(out, "Your folder for this is "+below+". Go there first. Write the file there, and begin all paths there.")
+	}
 	if p.Name != "" {
 		out = append(out, "It is about "+p.Name+" in this project. Read what you need. If it is too much for one page, make an overview, and say on the page what you left out.")
 	}
 	if p.Wish != "" {
-		out = append(out, "The person said about it:\n"+p.Wish)
+		by := "The person said about it:\n"
+		if p.ByLead {
+			by = "The agent that leads said about it:\n"
+		}
+		out = append(out, by+p.Wish)
 	}
 	if p.Text != "" {
-		out = append(out, "It is about these notes:\n\n"+p.Text)
+		by := "It is about these notes:\n\n"
+		if p.ByLead {
+			by = "It is about these notes of the agent that leads:\n\n"
+		}
+		out = append(out, by+p.Text)
 	}
 	return strings.Join(out, "\n\n")
 }
@@ -504,7 +534,7 @@ func (m *maker) look() tea.Cmd {
 		m.settle("Its copy is gone.")
 		return nil
 	}
-	in, dir, pg, look, now := p.tree.Path, a.dir, m.st.Page, a.pageLook(), a.clock()
+	in, dir, pg, look, now := a.inCopy(p), a.dir, m.st.Page, a.pageLook(), a.clock()
 	pg.Versions = slices.Clone(pg.Versions)
 	last := m.st.Returned
 	return m.do(func() func() tea.Cmd {
@@ -544,6 +574,7 @@ func (m *maker) looked(r page.Report, pg *page.Page, err error) tea.Cmd {
 		m.settle(sentence(err))
 	case pg != nil:
 		m.st.Page, m.st.Stage, m.st.Trouble, m.st.Returned = *pg, pageReady, nil, false
+		m.hold()
 		m.due, m.news = true, true
 		m.tell("The page is ready")
 	case len(wrong) == 0:
@@ -692,6 +723,11 @@ func (m *maker) does(what string) tea.Cmd {
 	a := m.a
 	pg := m.st.Page
 	t, _ := a.crew.Task(m.st.Task)
+	if p := m.tileOfPage(); (what == pageChange || what == pageForm) && (p == nil || p.tree == nil) {
+		// A new agent would begin without the page, and without what was said.
+		a.flash("Its agent is gone. End the mode and make a new page.")
+		return nil
+	}
 	switch what {
 	case pageOpen:
 		return a.showPage(&pg)
@@ -736,7 +772,14 @@ func (m *maker) does(what string) tea.Cmd {
 			if c.value == "" || a.modes.begun[pagesKey] != m {
 				return nil
 			}
-			return m.leave("The page is gone.", pg.Drop)
+			let := m.let
+			m.let = nil
+			return m.leave("The page is gone.", func() error {
+				if let != nil {
+					let()
+				}
+				return pg.Drop()
+			})
 		}})
 	case pageGoOn:
 		m.st.Stage, m.st.Trouble, m.st.Returned = pageMaking, nil, false
@@ -779,7 +822,7 @@ func (m *maker) restored(then func() tea.Cmd) tea.Cmd {
 	if p == nil || p.tree == nil || len(pg.Versions) == 0 {
 		return then()
 	}
-	dir := p.tree.Path
+	dir := m.a.inCopy(p)
 	return m.do(func() func() tea.Cmd {
 		err := putPage(dir, pg, into)
 		return func() tea.Cmd {
@@ -872,7 +915,7 @@ func (m *maker) into() tea.Cmd {
 // hand is the part of into after the name.
 func (m *maker) hand(p *pane, name string) tea.Cmd {
 	a := m.a
-	pg, before, dir, project := m.st.Page, m.st.Into, p.tree.Path, p.tree.Root
+	pg, before, dir, project := m.st.Page, m.st.Into, a.inCopy(p), a.dir
 	return m.do(func() func() tea.Cmd {
 		err := func() error {
 			theirs, err := os.OpenRoot(project)
@@ -941,7 +984,7 @@ func (m *maker) leave(say string, first func() error) tea.Cmd {
 	a, p, into := m.a, m.tileOfPage(), m.st.Into
 	dir := ""
 	if p != nil && p.tree != nil {
-		dir = p.tree.Path
+		dir = a.inCopy(p)
 	}
 	return m.do(func() func() tea.Cmd {
 		if first != nil {
@@ -952,13 +995,8 @@ func (m *maker) leave(say string, first func() error) tea.Cmd {
 				}
 			}
 		}
-		if root, err := os.OpenRoot(dir); dir != "" && err == nil {
-			for _, name := range []string{page.File, into} {
-				if name != "" {
-					_ = root.Remove(name)
-				}
-			}
-			root.Close()
+		if dir != "" {
+			takeOut(dir, page.File, into)
 		}
 		return func() tea.Cmd {
 			m.st.Stage = pageDone
@@ -1001,14 +1039,72 @@ func (m *maker) items() []choice {
 
 func (m *maker) picked(string) tea.Cmd { return m.box() }
 
-func (m *maker) refuses(p *pane, action string) string {
-	if p != m.tileOfPage() || action != "keep" && action != "view" {
+// pageRefuses says why an action is not for the tile that makes a page, or "", also
+// while the mode is paused. What the agent wrote has no wall around it, so it goes
+// into the project only from the page's own box. When the mode is over, its file is
+// taken out before the rest of the copy is looked at.
+func (a *App) pageRefuses(p *pane, action string) string {
+	work := action == "keep" || action == "handoff"
+	if !p.page || !work && action != "view" {
 		return ""
 	}
-	if action == "view" {
+	m, _ := a.modes.begun[pagesKey].(*maker)
+	switch {
+	case m == nil || p != m.tileOfPage():
+		if work && p.tree != nil {
+			takeOut(a.inCopy(p), page.File)
+		}
+		return ""
+	case action == "view":
 		return p.Name + " makes the page, and that only works in its built-in view."
 	}
-	return "The page goes into your folder from its own box: " + m.a.leaderName() + " " + m.a.keyFor("modes") + "."
+	return "The page goes into your folder from its own box: " + a.leaderName() + " " + a.keyFor("modes") + "."
+}
+
+// inCopy is the folder in the copy of a tile that stands for the one that is opened
+// here. The folder of the tile itself is the person's own one until its tool starts.
+func (a *App) inCopy(p *pane) string {
+	if at, err := filepath.EvalSymlinks(a.dir); err == nil {
+		if sub, err := filepath.Rel(p.tree.Root, at); err == nil && filepath.IsLocal(sub) {
+			return filepath.Join(p.tree.Path, sub)
+		}
+	}
+	return p.tree.Path
+}
+
+// takeOut removes files of a page from a copy, if they are there.
+func takeOut(dir string, names ...string) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	for _, name := range names {
+		if name != "" {
+			_ = root.Remove(name)
+		}
+	}
+}
+
+// hold keeps other windows from throwing the page away while it is worked on here.
+func (m *maker) hold() {
+	if m.let == nil {
+		m.let, _ = m.st.Page.Hold()
+	}
+}
+
+func (m *maker) free() {
+	if m.let != nil {
+		m.let()
+		m.let = nil
+	}
+}
+
+func (m *maker) ends() {
+	m.free()
+	if p := m.tileOfPage(); p != nil && p.tree != nil && m.st.Stage != pageDone {
+		takeOut(m.a.inCopy(p), page.File, m.st.Into)
+	}
 }
 
 func (m *maker) creature(p *pane) (modes.Drawing, string) {
@@ -1052,6 +1148,9 @@ func (m *maker) load(b json.RawMessage) error {
 		st.Page.ID, st.Page.Now, st.Page.Dir = fresh.ID, 0, m.a.dir
 	}
 	m.st = st
+	if len(st.Page.Versions) > 0 {
+		m.hold()
+	}
 	m.due = st.Stage != pageMaking
 	return nil
 }
@@ -1182,7 +1281,7 @@ func (m *maker) onShelf(p *page.Page, old []string) tea.Cmd {
 		case pageOpen:
 			return a.showPage(p)
 		case "again":
-			m.st.Page = page.Page{From: p.From, Name: p.Name, Text: p.Text, Wish: p.Wish}
+			m.st.Page = page.Page{From: p.From, Name: p.Name, Text: p.Text, Wish: p.Wish, ByLead: p.ByLead}
 			other := "walk"
 			if p.Form == other {
 				other = "map"
