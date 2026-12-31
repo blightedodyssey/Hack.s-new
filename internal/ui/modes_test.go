@@ -275,16 +275,34 @@ func TestTheDesktopFollowsTheMode(t *testing.T) {
 	said("skin mode one, skin mode off, skin mode one, skin mode off")
 }
 
-// Without a mode, or in a window without a lead, nothing is different.
+// Without a mode, nothing is different. A window without a lead has only those
+// that need none.
 func TestNoModes(t *testing.T) {
 	b := window(t, 120, 40, 1)
-	b.keys("ctrl+]", "j")
-	b.shows("Modes are in the window that borderline orchestrator opens.")
-	l := leader(t)
-	if x := l.snapshot(); x.Modes != nil {
+	if x := b.snapshot(); x.Modes != nil {
 		t.Errorf("%+v", x.Modes)
 	}
-	if len(l.toolsOfLead()) != len(leadTools) && len(playable()) == 0 {
-		t.Error("the lead has other tools")
+	b.keys("ctrl+]", "j")
+	b.shows("There are more in", "the window that borderline orchestrator opens.", "Showdown")
+	toys(t)
+	b = window(t, 120, 40, 1)
+	b.keys("ctrl+]", "j")
+	b.shows("All modes are in the window that borderline orchestrator opens.")
+	b.cfg.Modes = "off"
+	b.keys("ctrl+]", "j")
+	b.shows("Modes are off in your settings file.")
+	l := leader(t)
+	l.cfg.Modes = "off"
+	if x := l.snapshot(); x.Modes != nil || len(l.toolsOfLead()) != len(leadTools) {
+		t.Errorf("%+v", x.Modes)
+	}
+}
+
+// Each pack that comes with Border-line has something that plays it.
+func TestEachPackHasAPlay(t *testing.T) {
+	for _, p := range modes.All() {
+		if plays[p.Key] == nil {
+			t.Errorf("nothing plays %s", p.Key)
+		}
 	}
 }

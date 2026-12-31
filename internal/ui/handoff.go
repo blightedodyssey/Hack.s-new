@@ -66,13 +66,17 @@ func (a *App) handOff(p *pane) tea.Cmd {
 		return nil
 	}}
 	for _, to := range a.panes {
-		if to != p {
+		if _, fights := a.sideOf(to); to != p && !fights {
 			about := "It goes with your next message"
 			if to.cli {
 				about = "It is copied, for you to paste into its CLI"
 			}
 			d.items = append(d.items, choice{label: to.Name, about: about, value: to.tag()})
 		}
+	}
+	if len(d.items) == 0 {
+		a.flash("There is no other agent to hand this to.")
+		return nil
 	}
 	a.open(d)
 	return nil
@@ -81,7 +85,8 @@ func (a *App) handOff(p *pane) tea.Cmd {
 // wrapUp collects an agent's work for another one. The person goes there right
 // away, because what they type next is for that one.
 func (a *App) wrapUp(from, to *pane) tea.Cmd {
-	if a.moving() {
+	// The Showdown can have begun while the box was open.
+	if _, fights := a.sideOf(to); fights || a.moving() || a.notNow(from, "handoff") {
 		return nil
 	}
 	g := gift{from: from, name: from.Name, sub: from.startsIn()}

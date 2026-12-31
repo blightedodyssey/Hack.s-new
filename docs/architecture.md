@@ -26,6 +26,7 @@ internal/session            saved sessions and trusted folders
 internal/crew               tasks, turns and messages between agents
 internal/grill              the list of holes in a plan, and what each side may do with it
 internal/sheet              the answer sheet, and the seven things that a plan has to settle
+internal/showdown           the referee of a Showdown: two agents, the same job, the person picks
 internal/worktree           a git copy of the project for each agent
 internal/answer             what counts as an answer, and when a yes counts
 internal/toolfiles          which files of a project set up the tools, and what they say
@@ -253,7 +254,7 @@ cards with the same rules as a tool's, and the crew is saved with the session.
 
 ## Modes
 
-A mode is a way of working with a look of its own, in the window of an agent that leads. One is on at a time. It has two halves:
+A mode is a way of working with a look of its own. Most are only in the window of an agent that leads (`needsLead`). One is on at a time. It has two halves:
 
 - **A pack**, a folder in `internal/modes/packs`: `mode.json` (title, one line about it), `colors.json` (a color for each role), `skin.json` (the letter of each role in a drawing), `drawings/NAME-POSE.txt` (a letter for each pixel, `o` for the creature's own color, `.` for none; the pose `small` is 12 by 10 for the top of a tile), `lines/en.json` (what creatures say, by event) and `skill/lead.md` and `skill/helper.md` (what agents are told). All of it is plain, and nothing in it is about one desktop or system, because others read the same files. `modes.Read` is strict.
 - **A play**, one file in `internal/ui` that fills in the interface `play` and adds itself to `plays` in its `init`. `plainMode` has an answer for everything that a mode doesn't need. A pack without a play is not offered.
@@ -265,13 +266,17 @@ A mode is a way of working with a look of its own, in the window of an agent tha
 - The look goes through the same check as an Omarchy theme (`theme.Of`). The colors of warnings and errors stay those of the person's theme.
 - The desktop is told with one command, `eggentic-theme skin mode NAME` or `skin mode off` (`ui/desktop.go`). Without that program nothing happens. Nothing is ever asked of it.
 
+Showdown is the first. `internal/showdown` is its referee, and knows nothing of the window, like the crew. `ui/showdown.go` asks it what is due after every message (`referee`). The fighters are ordinary tiles, not threads of the crew, so the lead hears nothing of them. Each has a copy of its own, also with copies switched off, and both copies are planned together, so they begin from the same state of the folder. They get only the job, and after a rematch one more sentence, the same words for both. A message of the person's own does not go to a fighter while the fight is on, but answers to its questions do. One after the other (the default), the right one gets its words when the left one is done. A result is covered until both are done. The result box counts what each one changed in its copy, and names the last test command that its tool reported. Border-line runs no tests itself. The winner's work goes through the usual keep, and then the usual box offers to close the other tile with its copy. After a pause or a quit, one that was working goes on with what it had begun once the person says so.
+
 ### Grill
 
 `internal/grill` keeps the list of holes and knows nothing of the window. The agent changes it only with the tools that Border-line gives it, and Border-line refuses what breaks a rule: a second question while one is open, a hole that is closed twice, an end with a hole left. `grillGoesOn` in `ui/grill.go` runs before anything else is dealt, and works out the box to show from the saved list alone, so the question is back after a quit or a pause.
 
-- Each answer goes to the agent as an ordinary message of the person's. The whole list goes along with it from Border-line, so a shortened conversation loses nothing. What an agent wrote is never put into the person's words.
-- While it goes on the lead is in ask, and a request to change a file gets a no (`mustAsk`). If it was in auto, its tool is started again before it hears of the plan, and once more afterwards.
+- Each answer goes to the agent as an ordinary message of the person's. The whole list goes along with it from Border-line, with the plan, so a shortened or new conversation loses nothing. What an agent wrote is never put into the person's words, also not a plan that the lead wrote down.
+- While it goes on the lead is in ask, and a request to change a file gets a no (`mustAsk`). Its tool is started again before it hears of the plan, also after a pause (`asksFirst`): only then does no auto and no yes "for this session" from before hold.
 - The second reader is a thread of the kind `sheetRead`, which only reads and has one tool of its own, `report_holes`. If it fails, the tool that asked gets one try in a fresh conversation. If that fails too, the sheet says that nobody read it.
+- An answer is taken back by the person (`Reopen`), or by the agent as long as it is the newest one and was typed, because that can be a question back.
+- Once the lead has the sheet, the mode is paused and not over. So the sheet stays in the session until a new plan takes its place or the person ends it.
 - `internal/sheet` is the page. Other modes can make and read the same one.
 
 ## The background service

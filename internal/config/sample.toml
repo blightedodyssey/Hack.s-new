@@ -29,5 +29,8 @@
 #view = "built-in"       # or "cli", its own CLI
 #mode = "ask"            # no auto mode. "own": its own CLI goes by its own settings
 
+[showdown]
+#together = false        # true: both fighters work at once. false: one after the other
+
 [keys]
 #zoom = "f"              # any name from the table in docs/settings.md

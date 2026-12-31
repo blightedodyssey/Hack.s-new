@@ -53,6 +53,8 @@ type Pack struct {
 	Key   string // the name of its folder
 	Title string
 	About string // what it does, in one line
+	// Rules are what never bends in it. The start box shows them.
+	Rules []string
 	// Colors are those of the roles that the pack has a color for.
 	Colors map[string]color.RGBA
 	// Lead and Helper are what agents are told.
@@ -134,7 +136,7 @@ var (
 const (
 	maxFile  = 1 << 20
 	maxSide  = 32  // pixels of a drawing
-	maxWords = 60  // characters of a line that a creature says
+	maxWords = 100 // characters of a line that a creature says
 	maxAbout = 160 // and of what the pack says about itself
 )
 
@@ -178,18 +180,19 @@ func Read(from fs.FS, key string) (*Pack, error) {
 	var mode struct {
 		Format              int
 		Skill, Title, About string
+		Rules               []string
 	}
 	if err := parse("mode.json", &mode); err != nil {
 		return nil, err
 	}
-	p.Title, p.About = mode.Title, mode.About
+	p.Title, p.About, p.Rules = mode.Title, mode.About, mode.Rules
 	switch {
 	case mode.Format != format:
 		return nil, bad("mode.json", "has the format %d, and only %d is known", mode.Format, format)
 	case mode.Skill != key:
 		return nil, bad("mode.json", "names the skill %q", mode.Skill)
-	case !short(p.Title, 24) || !short(p.About, maxAbout):
-		return nil, bad("mode.json", "needs a short title and a short line about it")
+	case !short(p.Title, 24) || !short(p.About, maxAbout) || slices.ContainsFunc(p.Rules, func(r string) bool { return !short(r, maxAbout) }):
+		return nil, bad("mode.json", "needs a short title, a short line about it and short rules")
 	}
 
 	var colors map[string]string

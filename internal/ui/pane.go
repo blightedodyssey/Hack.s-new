@@ -73,6 +73,7 @@ type pane struct {
 	old     *worktree.Tree // a copy the session remembers but that can't be used now
 	lost    bool           // the session has a copy or a conversation of it that can't be read
 	direct  bool           // the person wants it to work in their folder itself
+	fighter bool           // it fights in a Showdown, so it works only in a copy of its own
 
 	files                int  // in the copy that are not in the person's folder yet
 	counting, countAgain bool // see count
@@ -551,6 +552,7 @@ func (a *App) startFailed(p *pane) {
 func (a *App) notStarted(p *pane, why string) {
 	p.state, p.why, p.over = ended, why, ending{why: notUp}
 	a.startFailed(p)
+	a.fallen(p, notUp+". "+why)
 	a.tell(p, true, "has stopped", notUp)
 }
 
@@ -822,6 +824,7 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 	// Open questions stay: a helper that works in the background may wait for
 	// an answer. The adapter says when one is no longer needed.
 	p.endSteps(e.Interrupted)
+	a.turnOver(p, e.Interrupted, e.Err)
 	p.halting = false
 	p.dropStopped()
 	if p.state == working {
@@ -1238,6 +1241,7 @@ func (a *App) exited(p *pane, why string) tea.Cmd {
 	}
 	p.state, p.why = ended, why
 	a.startFailed(p)
+	a.fallen(p, "Its tool ended. "+why)
 	a.save()
 	a.tell(p, true, "has stopped", "Its tool has ended")
 	return a.count(p)

@@ -2,9 +2,10 @@
 
 What the box after `Ctrl+]` `j` says, and what you can see while a mode is on. How modes work: [chapter 10](10-modes.md).
 
-**`Modes are in the window that borderline orchestrator opens.`**
+**`All modes are in the window that borderline orchestrator opens.`**\
+**`There are more in the window that borderline orchestrator opens.`**
 
-- *Means:* This window has no agent that leads, so it has no modes.
+- *Means:* This window has no agent that leads, and most modes need one.
 - *Do:* Run `borderline orchestrator` in your project.
 
 **`Modes are off in your settings file.`**

@@ -3,6 +3,7 @@
 package messages
 
 import (
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -185,6 +186,41 @@ func texts(t *testing.T) (all []text) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	return append(all, packTexts(t)...)
+}
+
+// packTexts are what the packs of the modes say on the screen.
+func packTexts(t *testing.T) (all []text) {
+	add := func(file string, list ...string) {
+		for _, s := range list {
+			if s = plain(s); word.MatchString(s) {
+				all = append(all, text{file, s})
+			}
+		}
+	}
+	read := func(file string, into any) {
+		b, err := os.ReadFile(file)
+		if err == nil {
+			err = json.Unmarshal(b, into)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	dirs, _ := filepath.Glob(root + "/internal/modes/packs/*")
+	for _, dir := range dirs {
+		var mode struct {
+			About string
+			Rules []string
+		}
+		var lines map[string][]string
+		read(dir+"/mode.json", &mode)
+		read(dir+"/lines/en.json", &lines)
+		add(dir+"/mode.json", append(mode.Rules, mode.About)...)
+		for _, list := range lines {
+			add(dir+"/lines/en.json", list...)
+		}
 	}
 	return all
 }

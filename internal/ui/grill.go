@@ -40,7 +40,7 @@ type grillMode struct {
 
 func init() { plays["grill"] = func(a *App) play { return &grillMode{a: a} } }
 
-func (m *grillMode) ends() string {
+func (m *grillMode) gone() string {
 	return "The list of holes, your answers and the answer sheet are gone then. The conversation stays."
 }
 func (m *grillMode) begin(o opening) tea.Cmd { return m.a.openGrill(o) }
@@ -309,9 +309,8 @@ func (a *App) askGrill(p *pane, o opening) {
 			say = append(say, "Why it suggests Grill: "+o.reason, "")
 		}
 	}
-	say = append(say, p.Name+" asks you hard questions about it, one at a time, until it has no holes left. "+second+" What comes out is one answer sheet.", "",
-		"Nothing is built and no file changes before you say yes to the answer sheet.",
-		"Your own answers stay as you said them, and no hole goes off the list without a trace.")
+	say = append(say, p.Name+" asks you hard questions about it, one at a time, until it has no holes left. "+second+" What comes out is one answer sheet.", "")
+	say = append(say, modes.Find("grill").Rules...)
 	a.open(&dialog{
 		title: "Grill this plan?",
 		body:  a.para(say...),

@@ -79,7 +79,7 @@ func TestAPackThatDoesNotFit(t *testing.T) {
 		"an unknown letter":    {"drawings/left-stand.txt", "kZ", `'Z'`},
 		"no drawing":           {"drawings/left-stand.txt", "# nothing", "pixels"},
 		"a hidden character":   {"lines/en.json", `{"start":["a\u202eb"]}`, "hidden"},
-		"a line without end":   {"lines/en.json", `{"start":["` + strings.Repeat("a", 61) + `"]}`, "too long"},
+		"a line without end":   {"lines/en.json", `{"start":["` + strings.Repeat("a", 101) + `"]}`, "too long"},
 	} {
 		files := copied(t)
 		files[x.file] = &fstest.MapFile{Data: []byte(x.text)}

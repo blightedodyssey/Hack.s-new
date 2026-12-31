@@ -40,6 +40,14 @@ type Config struct {
 	Projects   []string          `toml:"projects"`
 	Keys       map[string]string `toml:"keys"`
 	Tools      map[string]Tool   `toml:"tools"`
+	Showdown   Showdown          `toml:"showdown"`
+}
+
+// Showdown is the settings of that mode.
+type Showdown struct {
+	// Together has both fighters work at once. Without it they take turns,
+	// which is easier on a small computer.
+	Together bool `toml:"together"`
 }
 
 // Rule is what the settings of one agent may be. The registry of agents
@@ -150,7 +158,7 @@ func Load(path string, rules []Rule) (Config, error) {
 		}
 		return Default(rules), fmt.Errorf("%s: %w", path, err)
 	}
-	for _, name := range []string{"keys", "tools"} {
+	for _, name := range []string{"keys", "tools", "showdown"} {
 		// The decoder passes over a plain value here, without an error.
 		if k := md.Type(name); k != "" && k != "Hash" {
 			return wrong(name)
@@ -192,13 +200,13 @@ var wrongKind = regexp.MustCompile(`\(last key "(.+)"\): (?:incompatible types|t
 func kind(name string) string {
 	tool, inTools := strings.CutPrefix(name, "tools.")
 	switch {
-	case name == "use_api_keys" || name == "worktrees":
+	case name == "use_api_keys" || name == "worktrees" || name == "showdown.together":
 		return "true or false"
 	case name == "helpers":
 		return "a number"
 	case name == "tiles" || name == "projects":
 		return `a list of texts in quotes, such as ["a", "b"]`
-	case name == "keys" || name == "tools" || inTools && !strings.Contains(tool, "."):
+	case name == "keys" || name == "tools" || name == "showdown" || inTools && !strings.Contains(tool, "."):
 		return "a part of its own that starts with the line [" + name + "]"
 	}
 	return "text in quotes"
