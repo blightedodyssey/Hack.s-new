@@ -136,7 +136,7 @@ Start with [architecture.md](architecture.md). The parts where a mistake would h
 5. Delete what is left of Border-line, and nothing else. Another program with this name can keep its own things in the same folders, also its sign-ins. [settings.md](settings.md) says what each of these is:
    - `~/.local/bin/borderline`, or the package, with `sudo pacman -R borderline-git`
    - in `~/.config/borderline`: `config.toml` and `mcp.json`
-   - in `~/.local/share/borderline`: `sessions`, `servers`, `removed-skills`, `to-read`, `skills.json`, `other-skills`, `choices.json`, `antigravity-servers.json`, `antigravity-helper`, `service.log` and `trusted.json`
+   - in `~/.local/share/borderline`: `sessions`, `servers`, `removed-skills`, `to-read`, `skills.json`, `other-skills`, `choices.json`, `desktop.json`, `antigravity-servers.json`, `antigravity-helper`, `service.log` and `trusted.json`
    - these two folders, if they are empty then
    - the folder with the source, such as `~/.local/src/borderline`
    - if you built it by hand and need Go for nothing else: `go clean -cache -modcache` before you remove Go. `rm -rf ~/go` can't delete what Go downloaded, because Go makes those files read-only

@@ -10,7 +10,7 @@ One mode is on at a time. When you start another one, the first is paused: its t
 
 ## The look
 
-A mode changes the colors of the window. Warnings keep the color that they have in your own theme. If the desktop Eggentic is installed, the rest of your desktop changes too, and changes back when the mode is paused, ends or you close the window. To keep the desktop as it is, choose "Let modes change only this window" in the box. `modes = "off"` in the [settings file](../settings.md) switches all modes off.
+A mode changes the colors of the window. Warnings keep the color that they have in your own theme. If the desktop Eggentic is installed, the rest of your desktop changes too, and changes back when the mode is paused, ends or you quit the window. When you open that session again, the look comes back too. If you only close the terminal and the window goes on in the background, the look stays, because the mode is still on. To keep the desktop as it is, choose "Let modes change only this window" in the box. `modes = "off"` in the [settings file](../settings.md) switches all modes off.
 
 ![The list of modes](pictures/modes.svg)
 
