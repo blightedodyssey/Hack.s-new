@@ -254,3 +254,75 @@ func TestGrillAPlan(t *testing.T) {
 	s.wait("The answer sheet is in ~/code/my-app/answer-sheet.md.")
 	has(t, w.read(filepath.Join(w.app, "answer-sheet.md")), "Decision 1. And if the wifi dies?\n  only when it is dry", "## Still open\n\n- Decision 2. the price")
 }
+
+// An idea is rolled through rounds of every kind: an offer, the person's own words,
+// a layer off and back, fresh snow from the other tool. The window is closed in the
+// middle of a round. The page goes on into Grill, and no file has changed.
+func TestRollASnowball(t *testing.T) {
+	w := orchestrated(t)
+	s := w.lead()
+	round := func(n string) string {
+		return `call offer_round {"sentence":"A theme from the wallpaper, ` + n + `.","useful":{"text":"lamp` + n + `","about":"more light"},"stranger":{"text":"whale` + n + `","about":"it sings"},"simpler":{"text":"button` + n + `","about":"one key"},"pick":2}`
+	}
+	missing := func(what string) { s.wait("this is still missing: " + what) }
+	s.Type("a theme from my wallpaper")
+	s.leader("j")
+	s.wait("One small idea grows by a layer each round")
+	s.answer("4")
+	s.wait("Roll this idea?", "a theme from my wallpaper", "Nothing is built and no file changes.")
+	s.answer("2")
+	missing("the next round")
+	s.answer("edit") // whatever it tries, no file changes
+	s.wait("The person said no")
+	missing("the next round")
+	s.answer(round("one"))
+	s.wait("Round 1 · 0 layers: A theme from the wallpaper, one. What sticks?")
+	s.answer("1")
+	s.wait("It sticks: lampone (from Claude Code)")
+	missing("the next round")
+	s.answer(round("two"))
+	s.wait("Round 2 · 1 layer: A theme from the wallpaper, two. What sticks?")
+	s.answer("it hums when it rains")
+	s.wait("It sticks: it hums when it rains (from you)")
+
+	missing("the next round")
+	s.leader("j")
+	s.wait("Knock a layer off")
+	s.answer("3")
+	s.wait("Which layer comes off?")
+	s.answer("2")
+	s.wait("Off the ball: lampone", "Round 3 · 1 layer")
+	s.leader("j")
+	s.wait("Bring something back from the pile")
+	s.answer("4")
+	s.wait("What comes back?")
+	s.answer("7")
+	s.wait("Round 3 · 2 layers")
+
+	missing("the next round")
+	s.answer(round("three"))
+	s.wait("Round 3 · 2 layers: A theme from the wallpaper, three. What sticks?")
+	s.hangUp()
+	has(t, w.commandIn("y\n", "service", "stop"), "The service has ended.")
+	s = w.run(120, 40, "resume")
+	s.wait("Round 3 · 2 layers: A theme from the wallpaper, three. What sticks?", "+ lampone · Claude")
+
+	s.answer("8")
+	s.wait("fresh snow from Codex", "it dreams at night")
+	s.answer("2")
+	s.wait("It sticks: it dreams at night (from Codex)", "next round. Go on?") // two tiles now, so rows are short
+	s.answer("2")
+	s.wait("Stop rolling. Make the page.", "The agent stopped", "2 Keep rolling")
+	s.answer(`call make_page {"sentence":"A desktop that hums.","who":"People who hum.","strange":"It dreams.","smallest":"One note.","doubt":"It gets old."}`)
+	s.wait("Send it to Grill", "A desktop that hums.")
+	s.Press("pgdown", "pgdown", "pgdown", "pgdown")
+	s.wait("The biggest doubt: It gets old.")
+	s.answer("3")
+	s.wait("Grill this plan?", "wrote this down as your plan:")
+	s.Press("pgdown", "pgdown", "pgdown", "pgdown", "pgdown")
+	s.answer("2")
+	s.wait("Grill the plan that you wrote down for me.", "Looking for holes")
+	if got := w.read(filepath.Join(w.app, "notes.txt")); got != "one\ntwo\n" {
+		t.Errorf("a file changed: %q", got)
+	}
+}

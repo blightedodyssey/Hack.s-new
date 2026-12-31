@@ -49,8 +49,13 @@ func (a *App) reads(p *pane) bool {
 // sheetRead is the kind of a thread that reads an answer sheet, see grill.go.
 const sheetRead = "sheet"
 
+// snowVisit is the kind of one that brings one round of a Snowball, see snowball.go.
+const snowVisit = "snow"
+
 // onlyReads reports whether a thread of this kind changes nothing.
-func onlyReads(kind string) bool { return kind == string(pick.Review) || kind == sheetRead }
+func onlyReads(kind string) bool {
+	return kind == string(pick.Review) || kind == sheetRead || kind == snowVisit
+}
 
 // otherReaders gives the readers of a thread that another agent has now to one
 // of another company than that.

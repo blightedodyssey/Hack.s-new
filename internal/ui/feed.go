@@ -96,8 +96,8 @@ func (a *App) doing(p *pane) (state, why string, approval bool) {
 	switch {
 	case len(p.asks) > 0:
 		why = "It has a question"
-		if a.grilling(p) {
-			why += ". " + a.griller().g.Count()
+		if a.onlyTalks(p) {
+			why += ". " + a.talkCount()
 		}
 		return feed.Blocked, why, false
 	case p.report.State == term.Blocked:

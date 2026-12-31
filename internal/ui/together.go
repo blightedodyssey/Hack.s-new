@@ -64,7 +64,7 @@ func (a *App) toGather(lead *pane) (list []crew.Task) {
 func (a *App) gather() tea.Cmd {
 	lead := a.tileOf(crew.Lead)
 	list := a.toGather(lead)
-	if len(list) == 0 || a.grilling(lead) {
+	if len(list) == 0 || a.onlyTalks(lead) {
 		return nil
 	}
 	type source struct {
