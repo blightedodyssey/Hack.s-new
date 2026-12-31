@@ -701,6 +701,9 @@ func (c *claude) turn(p prompt) int {
 		_ = os.WriteFile(rest, []byte("made by Claude Code\n"), 0o644)
 		c.done(id, "Written", false)
 		c.say("I wrote " + rest + ".")
+	case "Make":
+		makePage(rest)
+		c.say("The page shows the two lines of the notes. I left nothing out.")
 	case "question":
 		a := c.ask(c.turnOn, "AskUserQuestion", obj{"questions": []obj{
 			{"question": "Which color should it be?", "header": "Color", "options": []obj{

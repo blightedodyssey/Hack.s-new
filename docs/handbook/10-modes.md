@@ -35,3 +35,29 @@ A Showdown gives two agents the same job. Each works in its own copy of your fol
 ![The winner](pictures/showdown-winner.svg)
 
 While the fight is on, a fighter gets nothing else from you, so that both get the same words. Your answers to its questions still go to it. A fighter that fails or is stopped can't win, and the other one still can. After you quit in the middle, the Showdown comes back with the session, and nothing goes on before you say so. `Ctrl+]` `j` always shows where the Showdown is.
+
+## HTML anything
+
+An agent turns something into one page, and you look at it in your browser. Good for what is long to read: how a program is built, what happens when, a plan with thirty points, a change.
+
+![The start box of a page](pictures/page-start.svg)
+
+1. Write what it is about, such as `a map of docs/plan.md`, then `Ctrl+]` `j` and HTML anything. With an empty prompt, a box asks: a file or a folder, a text, the conversation in a tile, or what an agent has changed.
+2. The start box shows the source, a form and the agent. There are five forms: a map, a walk step by step, a board, before and after, and something to play with. Two that fit are suggested, and a form that you name goes first.
+3. The agent makes the page in a tile and a copy of its own. Your project isn't changed.
+4. Border-line checks the page. What is wrong goes back to the agent once.
+5. A box says that the page is ready. Choose Open it in your browser. Nothing opens by itself.
+6. Say in one sentence what should be different, take another form, or go back to an earlier version. The last five stay.
+7. Keep it in your pages, put it into the project, or throw it away. Into the project it goes through the usual box of `Ctrl+]` `k`, with undo.
+
+![The page is ready](pictures/page-ready.svg)
+
+**Where things come from.** Each part of a page names its source, such as `docs/plan.md:12-30`. Border-line looks whether these files and lines exist, and whether each quote is what stands there. What still doesn't fit after the second try is marked at the top of the page. What the agent concluded itself is marked as a guess. Border-line can't check whether a sentence is true. So read the source before you decide something that matters.
+
+**Nothing gets out.** A page is one file that works offline. It loads nothing, and nothing on it can be sent anywhere. No script that an agent wrote runs. Steps, filters, ticks and sliders are Border-line's own. Ticks are gone when you close the page, but a board has a button that copies its points. Links are shown as text. If something on the page looks like a key or a password, the box says so before you open it.
+
+**My pages.** `Ctrl+]` `j`, HTML anything, My pages shows all pages from all projects. A page is out of date when a file that it is made from has changed. Then you can make it again. The files are in `~/.local/share/borderline/pages`, and only you can read them.
+
+![My pages](pictures/page-shelf.svg)
+
+A page says what the agent read. Its words go to the company of that agent, as with every other message.

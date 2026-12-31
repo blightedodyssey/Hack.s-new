@@ -38,6 +38,8 @@ func TestCheck(t *testing.T) {
 		"lines backwards":       {`<section data-from="a/b.go:4-2">x</section>`, "", "there is no 4-2"},
 		"notes":                 {`<pre data-quote="notes">one</pre>`, "", ""},
 		"a change":              {`<pre data-quote="notes">new row` + "\n" + `three</pre>`, "", ""},
+		"what was there":        {`<pre data-quote="notes">old row` + "\n" + `three</pre>`, "", ""},
+		"both at once":          {`<pre data-quote="notes">old row` + "\n" + `new row</pre>`, "", "isn't in them"},
 		"not in the notes":      {`<pre data-quote="notes">four</pre>`, "", `A quote from the notes isn't in them: "four".`},
 		"no source":             {`<p>x</p>`, "", "No part of the page says where it comes from."},
 		"a part without one":    {ok + `<section>Made up</section>`, "", `The part "Made up" doesn't say where it comes from.`},

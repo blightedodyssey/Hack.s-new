@@ -24,6 +24,7 @@ internal/modes              the packs of the modes: colors, drawings, words
 internal/canvas             drawing on a grid of cells
 internal/session            saved sessions and trusted folders
 internal/crew               tasks, turns and messages between agents
+internal/page               checks a page that an agent made, puts it behind a wall, keeps it
 internal/showdown           the referee of a Showdown: two agents, the same job, the person picks
 internal/worktree           a git copy of the project for each agent
 internal/answer             what counts as an answer, and when a yes counts
@@ -266,6 +267,14 @@ A mode is a way of working with a look of its own. Most are only in the window o
 
 Showdown is the first. `internal/showdown` is its referee, and knows nothing of the window, like the crew. `ui/showdown.go` asks it what is due after every message (`referee`). The fighters are ordinary tiles, not threads of the crew, so the lead hears nothing of them. Each has a copy of its own, also with copies switched off, and both copies are planned together, so they begin from the same state of the folder. They get only the job, and after a rematch one more sentence, the same words for both. A message of the person's own does not go to a fighter while the fight is on, but answers to its questions do. One after the other (the default), the right one gets its words when the left one is done. A result is covered until both are done. The result box counts what each one changed in its copy, and names the last test command that its tool reported. Border-line runs no tests itself. The winner's work goes through the usual keep, and then the usual box offers to close the other tile with its copy. After a pause or a quit, one that was working goes on with what it had begun once the person says so.
 
+HTML anything makes a page for the browser. Its agent is a thread of the crew with `Apart`, in a copy of its own, and only ever writes one file there, `borderline-page.html`. `ui/pages.go` has the boxes and the steps. `internal/page` does the rest, and knows nothing of the window:
+
+- **The wall** (`wrap.go`). What a browser opens is a page of Border-line's own. The agent's page is in it, in a frame with `sandbox="allow-scripts"` and no origin. The policy of the outer page counts for the frame too: it names no address at all, and allows one script by its hash, which is `page.js`. So no script of the agent's runs, on purpose. A policy alone is not enough: Chromium looks up and connects to the address of a link or of a scripted `location` before it looks at the policy, and a name that is looked up can carry data. So `clean` also takes out every address, form, frame and `on…` attribute, and links become text. What moves on a page is done by `page.js`, which reads `data-` attributes. Its formulas are read by a small parser of its own, never by `eval`. `helper.md` of the pack lists them for the agent, so change both together.
+- **The check** (`check.go`). `data-from` and `data-quote` name files and lines. The check reads them in the person's folder through `os.Root`, so never through a link that leads out of it. What is wrong goes back once.
+- **The shelf** (`shelf.go`). Pages are in the data folder, not in the session. `page.json` has the hash of each source file, which is how a page is out of date.
+
+`Largest` is for the page of the agent. Raise it with care: the person reads the file before it goes into the project.
+
 ## The background service
 
 The orchestrator's window runs in a service, so that closing its terminal stops nothing. `internal/service` runs the window as it is, in Bubble Tea without a terminal. `borderline orchestrator` is the program in the terminal: it draws the pictures it gets, and sends keys, pastes, clicks and the size back. The service knows nothing of what a window does.
@@ -279,6 +288,7 @@ The orchestrator's window runs in a service, so that closing its terminal stops 
 
 | What | Where |
 |---|---|
+| That a hostile page reaches nothing, in Chromium and in Firefox, with a server that listens. It leaves out a browser that isn't installed | `internal/page` (`TestTheWallHolds`) |
 | What the window relies on, in every adapter | `internal/provider/contracttest`, run by `internal/agents` |
 | The messages of both connections that Border-line acts on, and broken ones | `internal/provider/...` |
 | The finished program, used through a terminal | `cmd/borderline` |

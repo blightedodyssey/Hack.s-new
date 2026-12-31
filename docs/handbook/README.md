@@ -34,6 +34,7 @@ The errors, warnings and notes that Border-line writes are explained in two line
 | After a command such as `borderline status`, or because of the settings file | [The commands and the settings](messages-commands.md) |
 | After `borderline skills` or `borderline mcp` | [Skills and MCP servers](messages-sharing.md) |
 | In a Showdown, after `Ctrl+]` `j` | [The Showdown](messages-showdown.md) |
+| About a page that an agent makes, after `Ctrl+]` `j` | [HTML anything](messages-pages.md) |
 | In the orchestrator's window, about threads and helpers | [The window](messages-window.md#in-the-window-of-an-agent-that-leads) |
 | After `Ctrl+]` `j` | [Modes](messages-modes.md) |
 

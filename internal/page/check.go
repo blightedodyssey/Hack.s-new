@@ -269,24 +269,29 @@ func (c *checking) place(name string) (lines []string, ok bool) {
 // be a part. How far everything is moved in doesn't count, and neither do empty
 // rows.
 func (c *checking) same(name, quote string, lines []string) {
-	want := rows(strings.Split(quote, "\n"), false)
+	want := rows(strings.Split(quote, "\n"), "")
 	switch {
 	case len(want) == 0:
 		c.wrong("The quote from %s is empty.", cut(name))
 	case strings.TrimSpace(name) == fromNotes:
-		// A change has a sign before each row. The page may leave that out.
-		if !within(want, rows(lines, false)) && !within(want, rows(lines, true)) {
+		// Of a change it can also be what was there before, or what is there after.
+		if !within(want, rows(lines, "")) && !within(want, rows(lines, "+")) && !within(want, rows(lines, "-")) {
 			c.wrong("A quote from the notes isn't in them: %q.", cut(want[0]))
 		}
-	case !within(want, rows(lines, false)), strings.Contains(name, ":") && len(want) != len(rows(lines, false)):
+	case !within(want, rows(lines, "")), strings.Contains(name, ":") && len(want) != len(rows(lines, "")):
 		c.wrong("The quote from %s is not what is there.", cut(name))
 	}
 }
 
-func rows(lines []string, change bool) (out []string) {
+// rows are those that say something. Of a change it takes one side, without the
+// sign before each row, and leaves out those that begin with not.
+func rows(lines []string, not string) (out []string) {
 	for _, l := range lines {
-		if change && l != "" && strings.ContainsAny(l[:1], "+- ") {
-			l = l[1:]
+		if not != "" {
+			if strings.HasPrefix(l, not) {
+				continue
+			}
+			l = strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(l, "+"), "-"), " ")
 		}
 		if l = strings.TrimSpace(l); l != "" {
 			out = append(out, l)
