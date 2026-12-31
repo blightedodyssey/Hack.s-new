@@ -315,7 +315,7 @@ type Options struct {
 	Projects []string
 	// Copy is the copy of the project that Dir is, and Agreed the files in it
 	// that set up a tool and that the person said yes to, as toolfiles.Look(Dir)
-	// names them. Only a tool that writes without asking reads them.
+	// names them. Only a tool that Border-line can't make ask reads them.
 	Copy   worktree.Tree
 	Agreed []toolfiles.File
 }

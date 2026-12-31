@@ -2,16 +2,25 @@
 
 What is new for people who use Border-line, the newest first. [docs/releasing.md](docs/releasing.md) says how the versions are counted.
 
-There is no release yet, so everything stands under "Unreleased". Until there is one, read the note at the top of the [documentation](docs/README.md) first: Border-line is unfinished and not safe for real work yet.
+Border-line is unfinished and not safe for real work yet. The note at the top of the [documentation](docs/README.md) says more.
 
 ## Unreleased
+
+## v0.1.0-alpha.1 (2026-12-30)
+
+The first release, and a pre-release: only try it on a project you could lose.
+
+If you have built Border-line from its source before:
+
+- An older one can't open the sessions that this one has saved.
+- Under "Changed" stands what became of its earlier names, and that the source has a new place.
 
 ### Added
 
 **The orchestrator's window**
 
 - `borderline orchestrator` opens a window with the agent that is to lead. It runs in a service in the background, so closing the terminal stops no job, and questions wait for you. `borderline service status` and `stop` see to it. An older Border-line can't open sessions that this one has saved.
-- The agent that leads can give out work. You see each task and say yes once. That yes also lets a helper change files in its own copy; commands still ask. A helper does it in a tile and a copy of its own, one at a time unless you choose more with `Ctrl+]` `g`, and reports back. A thread can build on an earlier one. Important work gets a second reader of another company. A stuck helper gets one more try by another agent, then you are asked. When all are through, you look at their work once and put it into your folder. Claude Code and Codex can lead. Border-line picks the agent and model for each task and shows them before your yes; the list has no real scores yet, so it is a plain order. It has only been tried with stand-ins.
+- The agent that leads can give out work. You see each task and say yes once. That yes also lets a helper change files in its own copy; commands still ask. A helper does it in a tile and a copy of its own, one at a time unless you choose more with `Ctrl+]` `g`, and reports back. A thread can build on an earlier one. Important work gets a second reader of another company. A stuck helper gets one more try by another agent, then you are asked. When all are through, you look at their work once and put it into your folder. Claude Code and Codex can lead. Border-line picks the agent and model for each task and shows them before your yes; the list has no real scores yet, so it is a plain order. With real accounts, only Claude Code has led so far, with helpers from Claude Code and one from Antigravity. Codex has only been tried with stand-ins there.
 - Each helper gets a reasoning level, `low`, `medium` or `high`, from its task's size and weight, and the box shows it before your yes. Claude Code and Codex are told it, Antigravity only where it offers that choice. The lead may ask for Claude Code's ultracode for a large task; the box says that it uses much more of your plan. Your own tiles keep their settings.
 
 **The window**
@@ -20,7 +29,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 - Tiles open with their tools asleep and start each tool only when you first use it.
 - Each agent has its own color, and Aurora's hands and sparkles in the header take the active agent's color.
 - Two views for Claude Code, Codex and Antigravity: one drawn by Border-line, and the tool's own CLI. `Ctrl+]` `v` changes between them.
-- Antigravity has a tile like the other two, and it is now the default: the same prompt and keys, streamed answers, stop, its models, how full the conversation is, and allow once or deny for commands and tools. It writes files without asking, so it only works in its own copy, inside a lock, and the tile says so. If the lock can't be made, it does not start. Its own CLI is still in the list under `Ctrl+]` `p`. It has only been tried with a stand-in, and people have reported suspended accounts after driving Antigravity from other programs.
+- Antigravity has a tile like the other two, and it is now the default: the same prompt and keys, streamed answers, stop, its models, how full the conversation is, and allow once or deny for files, commands and tools. It asks before it writes a file or runs a command, but Border-line can't make it ask. So it only works in its own copy, inside a lock. If the lock can't be made, it does not start. Its own CLI is still in the list under `Ctrl+]` `p`. With the real one, only writing a file and running commands have been tried so far. People have reported suspended accounts after driving Antigravity from other programs.
 - OpenCode, Pi and Hermes in their own CLI: `Ctrl+]` `p` opens any of the six tools in a new tile or in place of one, also the same one twice. `Ctrl+]` `w` puts a tile aside or closes it for good.
 - One message to all agents with `Ctrl+]` `a`. A tool's own CLI doesn't get it. There it is copied for you to paste.
 - Under a tile: how full the conversation is, how much of your plan's limits you have used, and when a limit starts again.
@@ -74,6 +83,7 @@ There is no release yet, so everything stands under "Unreleased". Until there is
 
 ### Fixed
 
+- `borderline service stop` and `status` no longer report an error when the service ends by itself at that moment.
 - A question to write over a file no longer shows what is in it when the file is outside the agent's folder, or is named like a sign-in or a key.
 - `borderline status` says when Bubblewrap is missing for Antigravity's built-in view, and the docs say what a plain Arch needs and how to update.
 - On a plain Arch the install works as written: the README names git and the PATH step before its lines, the package route names `base-devel`, and the way to remove it says how to delete what Go downloaded.

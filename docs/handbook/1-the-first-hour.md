@@ -73,7 +73,7 @@ In a tool's own CLI, press Enter or click in the tile to start the tool. That fi
 - **The prompt** is below the tiles. The name in it says who gets your message.
 - **The last line** shows the keys you can press now. Messages from Border-line appear there for a few seconds.
 
-Antigravity has the same prompt and keys. **It writes files without asking**, so it only works in its own copy, inside a lock, and its tile says so all the time. It asks before commands and tools. It has no auto mode. Its own CLI is a choice of its own in the list under `Ctrl+]` `p`. There you type straight to Google's program. People have reported suspended accounts after driving Antigravity from other programs, so read [the warning](../README.md#what-it-never-does) first.
+Antigravity has the same prompt and keys. It asks before it writes a file, and before commands and tools. But Border-line can't make it ask, so it only works in its own copy, inside a lock. It has no auto mode. Its own CLI is a choice of its own in the list under `Ctrl+]` `p`. There you type straight to Google's program. People have reported suspended accounts after driving Antigravity from other programs, so read [the warning](../README.md#what-it-never-does) first.
 
 ## The key before all others
 

@@ -33,7 +33,7 @@ func Antigravity(o provider.Options, tree worktree.Tree, data string, agreed []t
 	copy, err := tree.In(data)
 	dir, resolve := filepath.EvalSymlinks(o.Dir)
 	if err != nil || resolve != nil || !filepath.IsAbs(dir) || dir != tree.Path || dir != copy.Path || dir == tree.Root || !tree.Exists() || tree.Known() != nil {
-		return nil, errors.New("Antigravity writes without asking. It needs its own copy of the project.")
+		return nil, errors.New("Border-line can't make Antigravity ask before it writes. It needs its own copy of the project.")
 	}
 	if err := approved(dir, agreed); err != nil {
 		return nil, err

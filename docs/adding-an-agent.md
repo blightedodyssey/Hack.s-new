@@ -32,7 +32,7 @@ It is now in the list on `Ctrl+]` `p`, a tile, a command (`borderline <key>`), a
 
 ## With a built-in view
 
-A tool that writes files without asking is `Locked`: its view only starts in a copy of its own, inside a lock, and has no auto mode. Antigravity is one.
+A tool that Border-line can't make ask before it writes files is `Locked`, also if it asks by itself: its view only starts in a copy of its own, inside a lock, and has no auto mode. Antigravity is one.
 
 `Thinks` says whether a helper can be told how much to think: `Level` when the adapter passes on `provider.Options.Effort`, `Offered` when the tool only takes it where it offers a choice, as an ACP option of the category `thought_level`. Without it the helper goes by itself, and the box says so. A level that the tool's model lacks becomes the next lower one (`provider.Nearest`). `Ultracode` is only for a tool that takes Claude Code's `ultracode`.
 

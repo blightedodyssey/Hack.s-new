@@ -459,7 +459,7 @@ func (a *App) switchMode(p *pane) tea.Cmd {
 		return nil
 	}
 	if p.Locked {
-		a.flash(p.Name + " has no auto mode here. It writes files without asking, in its own copy.")
+		a.flash(p.Name + " has no auto mode here. It asks first, and works in its own copy.")
 		return nil
 	}
 	if p.sess == nil {

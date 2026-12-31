@@ -483,11 +483,10 @@ func (a *App) drawFoot(c *canvas.Canvas, p *pane, r canvas.Rect) {
 	var views []canvas.Line // the longest that fits is shown
 	switch {
 	case !p.cli && p.Locked:
-		short := canvas.Line{{Text: "writes without asking", Style: auto}}
 		views = []canvas.Line{
-			slices.Concat(canvas.Line{{Text: "built-in view · ", Style: muted}}, short, canvas.Line{{Text: ", in its own copy", Style: muted}}),
-			slices.Concat(short, canvas.Line{{Text: ", in its own copy", Style: muted}}),
-			short,
+			{{Text: "built-in view · asks first, in its own copy", Style: muted}},
+			{{Text: "asks first, in its own copy", Style: muted}},
+			{{Text: "asks first", Style: muted}},
 		}
 	case !p.cli && p.mode == provider.Auto:
 		views = []canvas.Line{{{Text: "built-in view · ", Style: muted}, {Text: "auto", Style: auto}}, {{Text: "auto", Style: auto}}}

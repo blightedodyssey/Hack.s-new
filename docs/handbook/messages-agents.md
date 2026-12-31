@@ -761,21 +761,20 @@ Read the whole command before deciding. Say no if unsure.
 
 ## Antigravity
 
-**`… writes files without asking, so it only starts in a copy of its own.`**\
-**`writes without asking`**\
-**`built-in view · `**\
-**`, in its own copy`**
+**`Border-line can't make … ask before it writes, so it only starts in a copy of its own.`**\
+**`built-in view · asks first, in its own copy`**\
+**`asks first, in its own copy`**
 
-- *Means:* Antigravity asks before commands and tools, but not before it writes a file. So it works in a copy, also with copies switched off, and inside a lock.
+- *Means:* Antigravity asks before it writes a file and before commands and tools. But Border-line can't make it ask. So it works in a copy, also with copies switched off, and inside a lock.
 - *Do:* Look at what it changed with `Ctrl+]` `k` before you keep it. In a folder without git it can't start.
 
-**`Writes files without asking, so in its own copy. Commands and tools need your yes`**\
+**`Asks first. Always in its own copy, because Border-line can't make it ask`**\
 **`…, its own CLI`**
 
 - *Means:* The two choices for Antigravity in the list of tools.
 - *Do:* Choose the second to type to Google's program yourself.
 
-**`… has no auto mode here. It writes files without asking, in its own copy.`**
+**`… has no auto mode here. It asks first, and works in its own copy.`**
 
 - *Means:* There is nothing to switch.
 - *Do:* Nothing.
@@ -792,7 +791,7 @@ Read the whole command before deciding. Say no if unsure.
 
 **`Antigravity cannot enforce read-only work, even in plan mode.`**\
 **`Antigravity needs a trusted project`**\
-**`Antigravity writes without asking. It needs its own copy of the project.`**
+**`Border-line can't make Antigravity ask before it writes. It needs its own copy of the project.`**
 
 Use a separate copy of a project you trust. Choose another reviewer if
 you need a guarantee that it cannot edit files.

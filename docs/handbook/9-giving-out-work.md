@@ -1,6 +1,6 @@
 # 9. Giving out work
 
-> **Being built.** The pictures were made with stand-ins. With real accounts, the agent and model that Border-line picks fit, and notifications come through. Whether a real Claude Code or Codex gives out work like this as the lead has not been tried yet. [The orchestrator's window](../orchestrator.md) has all the details.
+> **Being built.** The pictures were made with stand-ins. With real accounts, the agent and model that Border-line picks fit, and notifications come through. A real Claude Code has given out work like this as the lead, to helpers from Claude Code and Antigravity. Codex has not been tried with a real account yet, neither as the lead nor as a helper. [The orchestrator's window](../orchestrator.md) has all the details.
 
 In the orchestrator's window one agent leads. You tell it what you want, and it splits the work into threads. Each thread goes to a helper: another agent, in a tile and a copy of its own. At the end you look at all their work once, and put it into your folder.
 

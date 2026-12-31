@@ -374,7 +374,7 @@ func (p *pane) needsCopy() bool { return p.Locked && !p.cli }
 
 // onlyCopy says why.
 func (p *pane) onlyCopy() string {
-	return p.Name + " writes files without asking, so it only starts in a copy of its own."
+	return "Border-line can't make " + p.Name + " ask before it writes, so it only starts in a copy of its own."
 }
 
 // hadCopy reports whether an agent has a copy, or had one that is not used now.

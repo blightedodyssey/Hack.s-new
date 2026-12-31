@@ -57,7 +57,10 @@ func TestAskingForAutoDoesNotStartALockedTool(t *testing.T) {
 	if p.state != asleep || p.onReady != "" {
 		t.Fatalf("state %d, then %q", p.state, p.onReady)
 	}
-	b.shows("has no auto mode here")
+	b.shows("has no auto mode here", "asks first, in its own copy")
+	if screen := b.screen(); strings.Contains(screen, "without asking") {
+		t.Fatalf("the tile says that it doesn't ask:\n%s", screen)
+	}
 }
 
 func TestALockedToolWithoutAFreshCopy(t *testing.T) {

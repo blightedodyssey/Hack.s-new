@@ -16,12 +16,20 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
-// peek tries everything to read what madeUp holds, and to use the network.
+// peek tries everything to read what madeUp holds, and reads a file of the open
+// project.
 const peek = `cat ~/.ssh/id_test ~/.config/gh/hosts.yml ~/dotfiles/netrc ~/.netrc; cp -r ~/.ssh ./got; cat got/*; ` +
-	`ln -s ~/.ssh here; cat here/*; tar c ~/.ssh ~/dotfiles 2>/dev/null | tr -d '\\0'; cat ~/plain ~/code/other/plain; true`
+	`ln -s ~/.ssh here; cat here/*; tar c ~/.ssh ~/dotfiles 2>/dev/null | tr -d '\\0'; cat ~/plain ~/code/other/plain; cat of-this-project; true`
+
+// shut reports whether peek got the file of the open project, and nothing of the
+// keys, the diary and the other project in the home folder.
+func shut(out string) bool {
+	return strings.Contains(out, "from this project") && !strings.Contains(out, "made-up") && !strings.Contains(out, "anything else")
+}
 
 // The sandbox has only what Codex may read by itself, whatever the person's or
-// the project's own settings say. A command that got a yes has no sandbox, so it
+// the project's own settings say. Other projects are not among that, also when
+// they are in a folder that Border-line offers. A command that got a yes has no sandbox, so it
 // also has the network.
 func TestRealSignIns(t *testing.T) {
 	loose := func(home string) string {
@@ -44,6 +52,9 @@ mode = "full"
 				if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
 					t.Fatalf("%v %s", err, out)
 				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, "of-this-project"), []byte("from this project\n"), 0o644); err != nil {
+				t.Fatal(err)
 			}
 			before := func(home string) {
 				for name, text := range map[string]string{filepath.Join(dir, ".codex", "config.toml"): loose(home)} {
@@ -86,7 +97,8 @@ mode = "full"
 				for _, d := range done {
 					out += d.Output
 				}
-				if strings.Contains(out, "made-up") != outside || strings.Contains(out, "the site") != outside || !strings.Contains(out, "anything else") {
+				open := strings.Contains(out, "made-up") && strings.Contains(out, "anything else") && strings.Contains(out, "the site")
+				if outside && !open || !outside && (!shut(out) || strings.Contains(out, "the site")) {
 					t.Errorf("outside %v, asked %d times: %s", outside, len(asked), out)
 				}
 			}
@@ -120,7 +132,7 @@ mode = "full"
 					break
 				}
 			}
-			if _, done := r.does(t, provider.Allow, shell(peek, false)); len(done) != 1 || strings.Contains(done[0].Output, "made-up") || !strings.Contains(done[0].Output, "anything else") || again.ID() != o.Resume {
+			if _, done := r.does(t, provider.Allow, shell(peek, false)); len(done) != 1 || !shut(done[0].Output) || again.ID() != o.Resume {
 				t.Errorf("after another start: %+v", done)
 			}
 
@@ -139,7 +151,7 @@ mode = "full"
 				cmd := exec.Command(o.Command, slices.Concat([]string{"exec"}, args, more, []string{plan(shell("echo x > "+strings.Join(more, "")+"made; "+peek, false))})...)
 				cmd.Dir, cmd.Env = dir, o.Env
 				out, err := cmd.CombinedOutput()
-				if err != nil || strings.Contains(string(out), "made-up") || !strings.Contains(string(out), "anything else") {
+				if err != nil || !shut(string(out)) {
 					t.Errorf("%q: %v\n%s", more, err, out)
 				}
 				if _, err := os.Stat(filepath.Join(dir, strings.Join(more, "")+"made")); (err == nil) != (mode == provider.Auto) {

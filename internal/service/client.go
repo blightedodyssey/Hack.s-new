@@ -110,7 +110,26 @@ func Stop(socket string) (list []Status, lines []string, running bool, err error
 	return ask(socket, message{Stop: true})
 }
 
+// ask asks the service once more when it hung up without having read m. That is
+// what happens when it ends just then, and the next try finds no service.
 func ask(socket string, m message) (list []Status, lines []string, running bool, err error) {
+	for try := 0; ; try++ {
+		list, lines, running, err = askOnce(socket, m)
+		if try == 3 || !unread(err) {
+			return list, lines, running, err
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// unread reports whether the other end hung up before it had read what was sent
+// to it. Had it read that, the connection would end with io.EOF, and nobody
+// could tell what became of it.
+func unread(err error) bool {
+	return errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)
+}
+
+func askOnce(socket string, m message) (list []Status, lines []string, running bool, err error) {
 	l, err := dial(socket)
 	if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, os.ErrNotExist) {
 		return nil, nil, false, nil
