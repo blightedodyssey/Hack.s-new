@@ -137,9 +137,22 @@ func work(prompt string) string {
 			task, _, _ = strings.Cut(task, "\n\n")
 			return task
 		}
+		if _, task, ok := strings.Cut(prompt, "\nYour job:\n\n"); ok { // of a mode
+			task, _, _ = strings.Cut(task, "\n\n")
+			return task
+		}
 	}
 	own, _, _ := strings.Cut(prompt, "\n\nFrom Border-line, not from the person: ")
 	return own
+}
+
+// makePage does the job "Make a page, in the file NAME at the top of your folder."
+// The page is about notes.txt.
+func makePage(job string) {
+	name, _, _ := strings.Cut(strings.TrimPrefix(job, "a page, in the file "), " ")
+	_ = os.WriteFile(name, []byte(`<!DOCTYPE html><html lang="en"><head><title>What is in the notes</title></head><body><main>
+<h1>What is in the notes</h1><section data-from="notes.txt"><p>Two lines, one after the other.</p></section></main></body></html>
+`), 0o644)
 }
 
 // Main runs the stand-in and returns its exit code.

@@ -334,6 +334,9 @@ func (a *App) modeBrief(p *pane) string {
 // then says why.
 func (a *App) notNow(p *pane, action string) bool {
 	why := a.duelRefuses(p, action) // also while it is paused
+	if why == "" {
+		why = a.pageRefuses(p, action)
+	}
 	if m := a.play(); m != nil && why == "" {
 		why = m.refuses(p, action)
 	}

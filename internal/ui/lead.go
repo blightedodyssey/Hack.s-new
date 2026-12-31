@@ -682,7 +682,7 @@ func (a *App) chooseHelpers() {
 // tiles keep their settings.
 func (a *App) thinksAsAHelper(p *pane) {
 	t, _ := a.crew.Task(a.number(p.who))
-	p.effort = effortOf(p.Agent, t)
+	p.effort, p.page = effortOf(p.Agent, t), t.Mode == pagesKey
 }
 
 // effortOf is how much the agent is to think for the task. Ultracode only goes

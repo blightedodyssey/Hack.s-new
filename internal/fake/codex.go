@@ -413,6 +413,9 @@ func (t *codexTurn) play(p string) (status string, e any) {
 		i["status"], i["aggregatedOutput"], i["exitCode"] = "completed", "ran: "+rest+"\nok\n", 0
 		t.item("completed", i)
 		t.say("Done. The command ran.")
+	case "Make":
+		makePage(rest)
+		t.say("The page shows the two lines of the notes. I left nothing out.")
 	case "shell":
 		i, ask := t.command("bash")
 		t.item("started", i)

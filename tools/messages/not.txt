@@ -276,3 +276,40 @@ has a line for … that is empty, too long or has hidden characters
 has to be 1 to … pixels wide and high
 has another length in row …
 has the letter …, which stands for nothing
+
+# What Border-line tells the agent that makes a page
+a map: the parts as boxes, with lines for what connects them, drawn with inline SVG. Each part has data-open, and its panel says what is inside it, what it does and what it needs.
+a walk: one step after the other through what happens, with data-steps. Each step has one short sentence, the lines it is about, and what is different after it.
+a board: the points sorted into a few columns, with data-board, ticks and tags.
+before and after: what was there and what is there now in the same place, with data-flip, and one short sentence about why for each part.
+something to play with: a few sliders, and numbers and a drawing that change with them, with data-play. It starts with the values that the source has.
+The person: …
+(The beginning is left out.) …
+… (The rest is left out.)
+… (The rest is left out. All files: …)
+Make a page, in the file … at the top of your folder. Make …
+It is about … in this project. Read what you need. If it is too much for one page, make an overview, and say on the page what you left out.
+The person said about it:
+It is about these notes:
+It is about these notes of the agent that leads:
+Your folder for this is …. Go there first. Write the file there, and begin all paths there.
+Border-line has looked at the page. Put this right in …, and change nothing else: - …
+Make the page again in another form. Make …
+Make the page once more, in the file ….
+
+# Words that name a form, looked for in what the person wrote
+step by step
+before and after
+play with
+
+# HTML around a page
+<!doctype html
+<!DOCTYPE html> <html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="…">
+<meta http-equiv="x-dns-prefetch-control" content="off"><meta name="referrer" content="no-referrer"> <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>…</title> <style>……</style></head> <body><header>
+<b>…</b> <span>…, made from …, …</span>
+2 January 2006, 15:04
+<details class="wrong"><summary>Border-line checked it: … that … its source</summary><ul>
+</header> <iframe title="…" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="…"></iframe> </body></html>
+default-src 'none'; script-src 'sha256-…'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; frame-src 'none'; connect-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'

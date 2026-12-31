@@ -1,0 +1,31 @@
+*,*::before,*::after{box-sizing:border-box;border-radius:0!important}
+html{background:var(--bg);color:var(--text);font:18px/1.5 system-ui,sans-serif}
+body{margin:0 auto;padding:24px;max-width:1200px}
+h1,h2,h3{line-height:1.2;margin:0 0 .5em}
+h1{font-size:2.1rem}h2{font-size:1.4rem}h3{font-size:1.1rem}
+a{color:var(--accent)}
+section,figure{margin:0 0 24px;padding:16px;background:var(--raised);border:3px solid var(--edge)}
+pre,code{font-family:ui-monospace,monospace;font-size:.88rem}
+pre{overflow:auto;margin:12px 0;padding:12px;background:var(--bg);border:2px solid var(--edge);tab-size:4}
+button,select,input{font:inherit;color:var(--text);background:var(--bg);border:3px solid var(--edge);padding:8px 14px}
+button{cursor:pointer}
+button:hover,button[aria-pressed=true],button[aria-current=true],button[aria-expanded=true]{border-color:var(--accent)}
+input[type=checkbox],input[type=radio]{width:1.2em;height:1.2em;accent-color:var(--accent);vertical-align:middle}
+input[type=range]{accent-color:var(--accent);padding:0;border:0}
+:focus-visible{outline:4px solid var(--accent);outline-offset:2px}
+summary{cursor:pointer;padding:6px 0}
+table{border-collapse:collapse}td,th{border:2px solid var(--edge);padding:6px 10px;text-align:left}
+svg{max-width:100%}svg text{fill:var(--text)}
+img{max-width:100%}
+:where(section,article,div,figure,p,li,details,blockquote,aside)[data-from]::after{content:"from " attr(data-from);display:block;margin-top:8px;color:var(--muted);font:.78rem ui-monospace,monospace;overflow-wrap:anywhere}
+pre[data-quote]::after{content:attr(data-quote);display:block;margin-top:8px;padding-top:6px;border-top:1px solid var(--edge);color:var(--muted);font-size:.78rem}
+:where(section,article,div,figure,p,li,details,blockquote,aside)[data-from=guess]{border-left:6px dashed var(--muted);padding-left:12px}
+[data-from=guess]::after{content:"a guess of the agent"!important}
+[hidden]{display:none!important}
+@media(max-width:600px){body{padding:12px}section,figure{padding:10px}h1{font-size:1.6rem}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.steps{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+button:disabled{opacity:.45;cursor:default}
+[data-open]{cursor:pointer}
+g[data-open]:focus-visible,g[data-open][aria-expanded=true]{outline:4px solid var(--accent)}
+.copied{display:block;width:100%;height:8em}

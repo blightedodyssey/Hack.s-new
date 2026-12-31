@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "skill": "html-anything",
+  "title": "HTML anything",
+  "from": "cozy",
+  "about": "Turns code, a plan, notes or a change into one page to look at and click through in your browser. It works offline.",
+  "rules": [
+    "One file. It loads nothing, and nothing on it can be sent anywhere.",
+    "Each part says where it comes from. What was guessed says so.",
+    "Your project isn't changed. The page goes into it only if you put it there."
+  ]
+}

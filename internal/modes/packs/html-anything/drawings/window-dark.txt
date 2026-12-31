@@ -1,0 +1,17 @@
+# window, dark: a frame without a page
+................
+kkkkkkkkkkkkkkkk
+kbbbbbbbbbbbbbbk
+kbpbybgbbbbbbbbk
+kbbbbbbbbbbbbbbk
+kkkkkkkkkkkkkkkk
+kllllllllllllllk
+kllllllllllllllk
+kllllllllllllllk
+kllllllllllllllk
+kllllllllllllllk
+kllllllllllllllk
+kllllllllllllllk
+kllllllllllllllk
+kkkkkkkkkkkkkkkk
+................
