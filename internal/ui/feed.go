@@ -98,7 +98,11 @@ func (a *App) doing(p *pane) (state, why string, approval bool) {
 	}
 	switch {
 	case len(p.asks) > 0:
-		return feed.Blocked, "It has a question", false
+		why = "It has a question"
+		if a.grilling(p) {
+			why += ". " + a.griller().g.Count()
+		}
+		return feed.Blocked, why, false
 	case p.report.State == term.Blocked:
 		// Text that a command prints in the tile can say this too, so it
 		// never counts as the agent asking for permission.

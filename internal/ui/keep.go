@@ -118,6 +118,10 @@ func (a *App) explain(p *pane, short, why, next string, whyLast bool) {
 // keep shows what an agent changed in its copy and offers to put it into the
 // person's folder.
 func (a *App) keep(p *pane) tea.Cmd {
+	if a.mustAsk(p) {
+		a.flash("Nothing goes into your folder from here as long as the plan is grilled.")
+		return nil
+	}
 	if a.tooEarly(p) || a.moving() || a.noCopy(p, "so its changes are already there.") {
 		return nil
 	}

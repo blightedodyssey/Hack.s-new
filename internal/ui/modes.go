@@ -81,6 +81,13 @@ type opening struct {
 	agents []string // that the lead suggests, by their keys
 }
 
+// resumer is a play that has something to look at before it goes on. It calls
+// modeOn itself.
+type resumer interface{ resume(from opening) tea.Cmd }
+
+// warner is a play that says itself what is gone when it ends.
+type warner interface{ gone() string }
+
 // plays are the modes that there is code for, by the name of their packs. Each
 // adds itself in its own file, in init.
 var plays = map[string]func(a *App) play{}
@@ -151,7 +158,10 @@ func (a *App) beginMode(key string, from opening) tea.Cmd {
 	if !a.hasModes() || plays[key] == nil || modes.Find(key) == nil {
 		return nil
 	}
-	if a.modes.begun[key] != nil {
+	if m := a.modes.begun[key]; m != nil {
+		if m, ok := m.(resumer); ok {
+			return m.resume(from)
+		}
 		return a.modeOn(key, nil)
 	}
 	return plays[key](a).begin(from)
@@ -481,9 +491,13 @@ func (a *App) pickMode() tea.Cmd {
 		title := a.pack().Title
 		say = title + " is on."
 		items = append(items, m.items()...)
+		gone := "Its threads stop. What they did stays in their tiles. Your folder stays as it is."
+		if m, ok := m.(warner); ok {
+			gone = m.gone()
+		}
 		items = append(items,
 			choice{label: "Pause " + title, about: "Its threads stop. It goes on later where it was.", value: "pause"},
-			choice{label: "End " + title, about: "Its threads stop. What they did stays in their tiles. Your folder stays as it is.", value: "end"})
+			choice{label: "End " + title, about: gone, value: "end"})
 	} else if text != "" {
 		say += " It begins with what is in the prompt."
 	}

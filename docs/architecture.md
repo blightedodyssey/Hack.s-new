@@ -24,6 +24,8 @@ internal/modes              the packs of the modes: colors, drawings, words
 internal/canvas             drawing on a grid of cells
 internal/session            saved sessions and trusted folders
 internal/crew               tasks, turns and messages between agents
+internal/grill              the list of holes in a plan, and what each side may do with it
+internal/sheet              the answer sheet, and the seven things that a plan has to settle
 internal/showdown           the referee of a Showdown: two agents, the same job, the person picks
 internal/worktree           a git copy of the project for each agent
 internal/casefile           the case of the mode Detective: proofs, clues and suspects
@@ -291,6 +293,17 @@ Showdown is the first. `internal/showdown` is its referee, and knows nothing of 
 - `rests` takes back questions and checks, so none is answered when the mode is off. What `quiet` was doing by then comes to nothing (`gen`).
 - Only one thread works on the case, and `start_threads` is refused during it. The fix is a thread of its own that starts from the person's files and the test.
 - The detective's copy never goes into the person's folder. The fix can only go there after Border-line has run the tests on just these files (`refuses`).
+
+### Grill
+
+`internal/grill` keeps the list of holes and knows nothing of the window. The agent changes it only with the tools that Border-line gives it, and Border-line refuses what breaks a rule: a second question while one is open, a hole that is closed twice, an end with a hole left. `grillGoesOn` in `ui/grill.go` runs before anything else is dealt, and works out the box to show from the saved list alone, so the question is back after a quit or a pause.
+
+- Each answer goes to the agent as an ordinary message of the person's. The whole list goes along with it from Border-line, with the plan, so a shortened or new conversation loses nothing. What an agent wrote is never put into the person's words, also not a plan that the lead wrote down.
+- While it goes on the lead is in ask, and a request to change a file gets a no (`mustAsk`). Its tool is started again before it hears of the plan, also after a pause (`asksFirst`): only then does no auto and no yes "for this session" from before hold.
+- The second reader is a thread of the kind `sheetRead`, which only reads and has one tool of its own, `report_holes`. If it fails, the tool that asked gets one try in a fresh conversation. If that fails too, the sheet says that nobody read it.
+- An answer is taken back by the person (`Reopen`), or by the agent as long as it is the newest one and was typed, because that can be a question back.
+- Once the lead has the sheet, the mode is paused and not over. So the sheet stays in the session until a new plan takes its place or the person ends it.
+- `internal/sheet` is the page. Other modes can make and read the same one.
 
 ## The background service
 

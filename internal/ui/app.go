@@ -130,6 +130,7 @@ type App struct {
 	ending  sync.WaitGroup // tools that were told to end
 	bar     bar            // what the desktop's bar can read, see offer
 	modes   modesOf
+	wasAuto bool  // the lead was in auto before its plan was grilled
 	duel    *duel // the Showdown, or nil
 	viewer  int   // the program that shows a window in the service, see Watched
 }
@@ -603,6 +604,11 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	case tookMsg:
 		if m.turn != 0 && m.p.turn == m.turn {
 			a.crew.Took(m.turn)
+			if g := a.griller(); g != nil && g.given != 0 && m.turn == g.given {
+				g.given = 0
+				a.save()
+				return a.pauseMode() // the agent that leads has the answer sheet, and it is kept
+			}
 			a.save()
 		}
 	case restartMsg:

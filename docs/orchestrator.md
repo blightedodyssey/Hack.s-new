@@ -44,6 +44,10 @@ For a large and hard task the lead may ask for Claude Code's ultracode: Claude t
 
 Work that is important gets a second reader of another company. It is one more thread on the same box, it starts when the work is done, and it reports what is wrong. It only reads: a change to a file gets a no, and nothing from its copy goes into your folder.
 
+## Grill the plan first
+
+Before anything is built, the agent that leads can ask you about the plan, one hard question at a time, until it has no holes left. What comes out is one answer sheet, and with your yes the agent splits it into work. That is the mode [Grill](handbook/10-modes.md#grill).
+
 ## It runs in the background
 
 The window itself runs in a service in the background. The terminal only shows it, and takes your keys, pastes and clicks to it. So:
