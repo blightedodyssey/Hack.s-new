@@ -11,6 +11,7 @@ Border-line is unfinished and not safe for real work yet. The note at the top of
 - The agent that leads can have Border-line itself run a command, such as your tests, one or many times. You see the command and the files that it names, and say yes to just that. What comes of it is a receipt that no agent can write. An older Border-line can't open sessions that this one has saved.
 - Modes: ways of working with a look of their own, in the window of `borderline orchestrator`. `Ctrl+]` `j` lists them.
 - The mode Detective: the cause of a bug is proven before anybody fixes it. Border-line runs the test itself, finds the version where the bug began, and shows that the bug goes away without the lines that cause it. A clue board shows how far the case is.
+- The mode Bottleneck: say a goal, and only the one thing that holds it up is worked on. Border-line measures before and after, and work that didn't help isn't kept. All else waits on a list that stays with the project.
 
 ## v0.1.0-alpha.1 (2026-12-30)
 

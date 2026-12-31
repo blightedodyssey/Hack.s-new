@@ -33,21 +33,17 @@ import (
 
 const detectiveKey = "detective"
 
-func init() { plays[detectiveKey] = func(a *App) play { return &detective{a: a} } }
+func init() { plays[detectiveKey] = func(a *App) play { return &detective{clerk: clerk{a: a}} } }
 
 type detective struct {
 	plainMode
-	a *App
+	clerk
 	c *casefile.Case
 
-	stuck  bool      // two fixes did not hold, and the person has to say how it goes on
-	tested bool      // the fix was looked at since its thread last worked
-	open   *ask      // what the person is asked now, if it has to come back
-	busy   bool      // something is being looked at, so nothing else begins
-	later  []tea.Cmd // what quiet has put up, for the next chance to return it
-	handed bool      // the fix is on its way into the lead's copy, or was
-	inLead bool      // it is there
-	gen    int       // goes up when the mode is paused or over: what was begun before is void
+	stuck  bool // two fixes did not hold, and the person has to say how it goes on
+	tested bool // the fix was looked at since its thread last worked
+	handed bool // the fix is on its way into the lead's copy, or was
+	inLead bool // it is there
 }
 
 // The names of the tools that the lead has in a case.
@@ -262,23 +258,13 @@ func (m *detective) refuses(p *pane, action string) string {
 	return ""
 }
 
-// checking reports whether something is being looked at, or the person is asked.
-func (m *detective) checking() bool {
-	return m.busy || m.open != nil || len(m.a.checks.list) > 0
-}
-
 // rests takes back all that waits for an answer or runs. With the mode, step asks
 // anew for what is still due.
 func (m *detective) rests() tea.Cmd {
-	m.gen++
-	if lead := m.a.tileOf(crew.Lead); lead != nil && m.open != nil {
-		lead.answered(m.open)
-	}
-	if m.open != nil || len(m.a.checks.list) > 0 {
+	if m.clear() {
 		m.a.crew.Note(crew.Lead, "The mode Detective was paused or ended, so what you had asked Border-line for in the case is off.")
 	}
-	m.open, m.tested = nil, false
-	m.a.checks.drop(m.a)
+	m.tested = false
 	return nil
 }
 
@@ -436,7 +422,7 @@ func (m *detective) call(c provider.Call) (string, error) {
 
 // seen finds what stands behind a card: a receipt, or a step of a thread that is in
 // its tile.
-func (m *detective) seen(check int, step string) (casefile.Seen, error) {
+func (m *clerk) seen(check int, step string) (casefile.Seen, error) {
 	if check > 0 {
 		for _, r := range m.a.checks.receipts {
 			if r.N == check {
@@ -508,34 +494,6 @@ func (m *detective) second(why string) (string, error) {
 		return nil
 	})
 	return "The person is asked. End your turn.", nil
-}
-
-// ask puts a question of the case before the person, in the tile of the lead. It
-// comes back when that tile starts again.
-func (m *detective) ask(k *ask, then func(provider.Decision, map[string][]string) tea.Cmd) {
-	k.ours = func(d provider.Decision, answers map[string][]string) tea.Cmd {
-		m.open = nil
-		if lead := m.a.tileOf(crew.Lead); lead != nil && k.approval != nil {
-			said := map[provider.Decision]string{provider.Deny: "You said no: "}[d]
-			lead.say(cmp.Or(said, "You said yes: ") + textsafe.RevealLine(k.approval.Question))
-		}
-		cmd := then(d, answers)
-		m.a.save()
-		return cmd
-	}
-	m.open = k
-	m.put()
-}
-
-// put shows the open question, if it is not there.
-func (m *detective) put() {
-	lead := m.a.tileOf(crew.Lead)
-	if k := m.open; k != nil && lead != nil {
-		if !slices.Contains(lead.asks, k) {
-			m.a.asked(lead, k)
-		}
-		k.stopped = false // it is Border-line's question, and a stop of the tool is none of it
-	}
 }
 
 // summary is the case in plain lines, for an agent and for the log.

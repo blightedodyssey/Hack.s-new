@@ -11,6 +11,7 @@ notify = "all"          # "needs-you": not when an agent is just done. "off": ne
 helpers = 1             # with "borderline orchestrator": how many helpers work at once
 modes = "desktop"       # with "borderline orchestrator": a mode changes the look of the whole desktop. "window": only of Border-line. "off": no modes
 proof_runs = 7          # in the mode Detective: how many runs in a row count as "every time"
+measure_runs = 5        # in the mode Bottleneck: a time or a number is the middle one of this many runs
 use_api_keys = false    # true: tools see API keys such as ANTHROPIC_API_KEY, and may bill them
 
 # Which projects to offer when you start in your home folder.

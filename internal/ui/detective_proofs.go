@@ -35,8 +35,7 @@ import (
 const moreRuns = 20
 
 const (
-	mostLook   = 600    // characters of what the person is to look at
-	eyes       = "eyes" // the id of the question that asks the person to look
+	mostLook   = 600 // characters of what the person is to look at
 	askedFirst = "The person is asked first. End your turn. The result comes to you by itself."
 	noThread   = "The tile of the detective is gone, and its copy with it. Use second_detective."
 	notCounts  = "The runs don't count, so nothing is proven. "
@@ -124,30 +123,6 @@ func (m *detective) prove(proof string, t casefile.Test, why, others string) (st
 		return "Border-line looks at the fix again. End your turn. The result comes to you by itself.", nil
 	}
 	return "", crew.Refusal("There is no such proof.")
-}
-
-// quiet does something with git outside of the window's goroutine. then runs back
-// on it.
-// The copy of a tile in moves changes meanwhile, so nobody works there.
-func (m *detective) quiet(work func() error, then func(error) tea.Cmd, moves ...*pane) {
-	m.busy = true
-	gen := m.gen
-	for _, p := range moves {
-		p.moving = true
-	}
-	m.later = append(m.later, m.a.errands.do(func() tea.Msg {
-		err := work()
-		return ranMsg(func() tea.Cmd {
-			m.busy = false
-			for _, p := range moves {
-				p.moving = false
-			}
-			if gen != m.gen {
-				return nil // the mode was paused or is over
-			}
-			return then(err)
-		})
-	}))
 }
 
 // trial is a check for the case, in the copy of p, with a yes of its own.
@@ -254,14 +229,6 @@ func (m *detective) lookAt(p *pane, title, what string, then func(wrong bool, ve
 		return nil
 	})
 	return nil
-}
-
-func (m *detective) eyes(tree worktree.Tree, title, what string, then func(wrong bool) tea.Cmd) {
-	m.ask(&ask{id: eyes, approval: &provider.Approval{
-		Question: title,
-		Subject:  "No command can test this, so you are the test. Look at this:\n" + indent(what) + "\n\nIt has to be the version in this folder:\n    " + tree.Path,
-		Reason:   "Yes means that it is wrong. No means that it looks right.",
-	}}, func(d provider.Decision, _ map[string][]string) tea.Cmd { return then(d != provider.Deny) })
 }
 
 // began is for the second proof.
@@ -638,13 +605,6 @@ func (m *detective) step() tea.Cmd {
 		return tea.Batch(m.flush(), m.gatherFix())
 	}
 	return m.flush()
-}
-
-// flush starts what quiet has put up.
-func (m *detective) flush() tea.Cmd {
-	cmds := m.later
-	m.later = nil
-	return tea.Batch(cmds...)
 }
 
 const (

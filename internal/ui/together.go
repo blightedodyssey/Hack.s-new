@@ -36,6 +36,9 @@ func (a *App) toGather(lead *pane) (list []crew.Task) {
 	if !a.canGather(lead) {
 		return nil
 	}
+	if m := a.play(); m != nil && m.refuses(lead, "gather") != "" {
+		return nil // this copy is measured, so nothing else comes into it
+	}
 	for _, t := range a.crew.Tasks() {
 		if t.Apart {
 			continue // its mode sees to it
@@ -82,7 +85,8 @@ func (a *App) gather() tea.Cmd {
 }
 
 // gatherThese puts the work of these tasks into the lead's copy. title is what the
-// person is asked then. then hears whether all of it is there, and may be nil.
+// person is asked then, or "" for a mode that asks itself. then hears whether all of it
+// is there, and may be nil.
 func (a *App) gatherThese(lead *pane, list []crew.Task, title string, then func(ok bool)) tea.Cmd {
 	type source struct {
 		tree *worktree.Tree
@@ -141,7 +145,7 @@ func (a *App) onGathered(m gatheredMsg) tea.Cmd {
 		p.say("Left in the threads' own copies, because they set up a tool or can't go there: " + textsafe.Line(strings.Join(slices.Compact(m.left), ", ")) + ".")
 	}
 	a.save()
-	if !m.change {
+	if !m.change || m.title == "" {
 		return a.count(p)
 	}
 	var about []string
@@ -168,6 +172,9 @@ func (a *App) onGathered(m gatheredMsg) tea.Cmd {
 // lookAtAll shows the box in which the person sees all of the work and can put it
 // into their folder.
 func (a *App) lookAtAll(p *pane, k *ask, d provider.Decision) tea.Cmd {
+	if d != provider.Deny && a.notNow(p, "keep") {
+		return nil // the question stays, for when it can be
+	}
 	p.answered(k)
 	if d == provider.Deny {
 		p.say("You can look at it later with " + a.leaderName() + " k in this tile.")
