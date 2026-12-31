@@ -40,6 +40,9 @@ func (a *App) toGather(lead *pane) (list []crew.Task) {
 		return nil
 	}
 	for _, t := range a.crew.Tasks() {
+		if t.Apart {
+			continue // its mode sees to it
+		}
 		switch a.crew.State(t.N) {
 		case crew.Finished:
 			if !t.In && t.Kind != string(pick.Review) { // a reader's copy is not work

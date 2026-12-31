@@ -263,7 +263,7 @@ func (a *App) startNow(p *pane) tea.Cmd {
 		Servers: shared, Limited: a.trust.Limited, Projects: a.cfg.Projects,
 	}
 	if a.isLead(p) {
-		o.Tools = leadTools
+		o.Tools = a.toolsOfLead()
 	}
 	if p.Locked {
 		// The lock is around the whole copy, also when a folder inside the

@@ -15,6 +15,7 @@ For people who want to use Border-line. You don't need to know how it is built.
 7. [Limits and costs](7-limits-and-costs.md): what the numbers in a tile mean
 8. [When something goes wrong](8-when-something-goes-wrong.md)
 9. [Giving out work](9-giving-out-work.md): the orchestrator's window, where one agent leads and others help
+10. [Modes](10-modes.md): ways of working with a look of their own
 
 All settings and all keys are in [settings and keys](../settings.md).
 
@@ -33,6 +34,7 @@ The errors, warnings and notes that Border-line writes are explained in two line
 | After a command such as `borderline status`, or because of the settings file | [The commands and the settings](messages-commands.md) |
 | After `borderline skills` or `borderline mcp` | [Skills and MCP servers](messages-sharing.md) |
 | In the orchestrator's window, about threads and helpers | [The window](messages-window.md#in-the-window-of-an-agent-that-leads) |
+| After `Ctrl+]` `j`, or while a mode is on | [Modes](messages-modes.md) |
 
 To find one, search these pages for a few words from the middle of the message. Names, numbers and reasons that change are written as `…`.
 

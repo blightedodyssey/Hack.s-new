@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -131,7 +132,11 @@ func TestVersions(t *testing.T) {
 		Asks:  []crew.Ask{{N: 1, From: crew.Lead, Talk: 1, Tasks: []int{1}}},
 		Made:  1, Asked: 1,
 	}
-	all := []Session{want, two, three, four}
+	five := four
+	five.Version, five.Modes = 5, &Modes{On: "showdown", Kept: []Mode{
+		{Key: "showdown", Held: []crew.Who{"t1"}, State: json.RawMessage(`{"job":"Add a greeting"}`)}, {Key: "from-later", State: json.RawMessage("7")},
+	}}
+	all := []Session{want, two, three, four, five}
 	if len(all) != version {
 		t.Fatalf("version %d has no session here", version)
 	}
@@ -151,7 +156,7 @@ func TestVersions(t *testing.T) {
 		}
 		used := map[string]bool{}
 		fields(reflect.ValueOf(want), used)
-		for _, kind := range []any{Session{}, Tile{}, Entry{}, worktree.Tree{}} {
+		for _, kind := range []any{Session{}, Tile{}, Entry{}, Modes{}, Mode{}, worktree.Tree{}} {
 			for _, f := range reflect.VisibleFields(reflect.TypeOf(kind)) {
 				if name := fmt.Sprintf("%T.%s", kind, f.Name); f.Tag.Get("json") != "-" && !used[name] {
 					t.Errorf("%s is new. It needs another version, and a session of that here", name)

@@ -68,7 +68,7 @@ func (t Tile) Empty() bool {
 // again, and with a higher number it does not open the file. testdata has a
 // session of each version. Files without a number are from before there was
 // one, and read the same.
-const version = 4
+const version = 5
 
 // Session is one window of tiles in one folder.
 type Session struct {
@@ -85,6 +85,8 @@ type Session struct {
 	// Crew is what the orchestrator's window has given out: the tasks, what
 	// waits for whom, and what the person was asked.
 	Crew *crew.Saved `json:"crew,omitempty"`
+	// Modes is which mode is on, and what each one has to remember.
+	Modes *Modes `json:"modes,omitempty"`
 	// Closed has the highest number of a tile that was closed for good, for each
 	// tool. A new one with that number would find the old conversation.
 	Closed map[string]int `json:"closed,omitempty"`
@@ -92,6 +94,23 @@ type Session struct {
 	// itself and don't have it any more, for each tool. Many tools only find the
 	// newest one of a folder, and that can be one of these.
 	Left map[string][]int `json:"left,omitempty"`
+}
+
+// Modes are those of a window. A new mode needs no other version of the format,
+// because what it remembers is its own: this package never looks into State, and
+// a Border-line that doesn't know a mode keeps it as it is.
+type Modes struct {
+	On   string `json:"on,omitempty"` // or "" when none is
+	Kept []Mode `json:"kept,omitempty"`
+}
+
+// Mode is what is remembered of one that is on or paused.
+type Mode struct {
+	Key string `json:"key"`
+	// Held are the threads that the pause has stopped. They go on when the person
+	// comes back to it.
+	Held  []crew.Who      `json:"held,omitempty"`
+	State json.RawMessage `json:"state,omitempty"`
 }
 
 // maxNumber is more tiles with the same tool than anybody opens in a session.

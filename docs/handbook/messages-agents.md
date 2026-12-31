@@ -633,6 +633,7 @@ Each of these waits for `y`, `n` or, where it is offered, `s`, and Enter. Read w
 **`the number of …`**\
 **`the order of …`**\
 **`where … comes from`**\
+**`… is no task of a mode`**\
 **`the end of …`**\
 **`how much … thinks`**\
 **`… has begun without a yes`**\

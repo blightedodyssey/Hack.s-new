@@ -87,6 +87,11 @@ type Task struct {
 	// the task. A task saved before they were has neither.
 	Effort    string `json:"effort,omitempty"`
 	Ultracode bool   `json:"ultracode,omitempty"`
+	// Mode names the mode that it belongs to, or "" for one that the lead gave out
+	// by itself. Apart is for one that only that mode has to do with: nobody
+	// waits for its report, and the lead can't write to it or stop it.
+	Mode  string `json:"mode,omitempty"`
+	Apart bool   `json:"apart,omitempty"`
 
 	Asked bool    `json:"asked,omitempty"` // it waits for the person's yes to begin at all
 	Has   bool    `json:"has,omitempty"`   // the files that it begins with

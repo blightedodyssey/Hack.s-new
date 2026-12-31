@@ -247,3 +247,32 @@ Read what was changed for the task below and say what is wrong or missing. Chang
 when a tool looks at the files
 when a tool uses git
 when a tool fetches or pushes
+
+# What Border-line tells agents about modes, and answers to them
+Your job: …
+From Border-line, not from the person: the mode … is off. Work as you did before it.
+what the person wants done in it, in their own words
+why you suggest what you suggest, in one sentence. The person reads it
+only if the mode needs agents: which you suggest, such as claude or codex
+Open the start box of a mode, when the person asks for that mode. The person decides in the box, and nothing starts without them.
+The mode … is not on.
+There is no such mode.
+… is on already.
+… is paused. Tell the person that … goes on with it.
+Say what the job is.
+The person is in the middle of something. Tell them that … starts ….
+The person sees the start box of … and decides there. End your turn.
+
+# What is wrong with a pack. Tests read all that come with Border-line
+the pack … can't be used: … …
+… can't be the name of a pack
+has the format …, and only … is known
+names the skill …
+needs a short title and a short line about it
+has … as the color of …
+has no color for …
+has … as the letter for …
+has a line for … that is empty, too long or has hidden characters
+has to be 1 to … pixels wide and high
+has another length in row …
+has the letter …, which stands for nothing
