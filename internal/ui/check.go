@@ -86,6 +86,9 @@ type trial struct {
 	// alone is for a measurement of time: it waits until no agent works, and none
 	// begins meanwhile.
 	alone bool
+	// makes is for a command that can build what it measures: git ignores that, so the
+	// person's project doesn't change.
+	makes bool
 }
 
 type checkStep int
@@ -541,6 +544,7 @@ func (a *App) runOnce(k *checking) tea.Cmd {
 	}
 	tree, dir, last, lines := k.tree, k.folder(), k.last, k.lines()
 	c := a.checkCommand(k, k.line, dir)
+	makes := k.proof != nil && k.proof.makes
 	return a.errands.do(func() tea.Msg {
 		defer stop()
 		m := checkRanMsg{k: k}
@@ -562,6 +566,9 @@ func (a *App) runOnce(k *checking) tea.Cmd {
 		}
 		m.added, m.changed, m.err = tree.Between(last.version, m.after.version)
 		for _, f := range last.files { // git can ignore one of these
+			if makes && !slices.Contains(m.changed, f.Name) {
+				continue
+			}
 			if !slices.Contains(m.after.files, f) && !slices.Contains(m.changed, f.Name) {
 				m.changed = append(m.changed, f.Name)
 			}
@@ -603,6 +610,8 @@ func (a *App) onRan(m checkRanMsg) tea.Cmd {
 		r.Cut = "The files of the project changed while it ran, so the runs don't count together: " + textsafe.RevealLine(strings.Join(m.changed, ", "))
 	case !m.ran:
 		r.Cut = "The window closed."
+	case k.proof != nil && k.proof.alone && a.anyAtWork():
+		r.Cut = "An agent worked meanwhile, and that takes time from it."
 	}
 	if r.Cut == "" && len(r.Runs) < r.Asked {
 		a.showCheck(k)

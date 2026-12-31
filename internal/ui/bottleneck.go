@@ -42,6 +42,7 @@ type narrow struct {
 	clerk
 	f *bottleneck.Flow
 
+	fresh bool   // the lead's copy has what is in the person's folder, for this round
 	idle  bool   // the work was measured, and no thread has worked since
 	kept0 string // what was last written to the file of the project
 }
@@ -265,6 +266,9 @@ func (m *narrow) refuses(p *pane, action string) string {
 	if action == "send" && m.works(p) && m.f.Stage != bottleneck.Working {
 		return "This work is being measured. Wait for what comes of it."
 	}
+	if action == "gather" && m.a.isLead(p) {
+		return "Other work waits until Bottleneck is over."
+	}
 	if action != "keep" && action != "handoff" {
 		return ""
 	}
@@ -311,7 +315,7 @@ func (m *narrow) says(p *pane) string {
 		bottleneck.Setting: "how to measure the goal", bottleneck.Before: "measuring", bottleneck.Looking: "looking for the bottleneck",
 		bottleneck.Picking: "looking for the bottleneck", bottleneck.Yours: "it's you", bottleneck.Working: "only the bottleneck is worked on",
 		bottleneck.Joining: "measuring again", bottleneck.After: "measuring again", bottleneck.Result: "before and after are there",
-		bottleneck.Keeping: "before and after are there", bottleneck.Next: "it moved", bottleneck.Stuck: "two were not it", bottleneck.Reached: "the goal is reached",
+		bottleneck.Keeping: "before and after are there", bottleneck.Next: "looking for the next one", bottleneck.Stuck: "two were not it", bottleneck.Reached: "the goal is reached",
 	}[m.f.Stage]
 	if g := m.f.Gauge; g != nil && g.Kind != bottleneck.Number && m.f.Now() != nil { // a unit is a word of an agent
 		s += ", " + g.Says(m.f.Now())
@@ -490,6 +494,8 @@ func (m *narrow) where() string {
 	switch m.f.Stage {
 	case bottleneck.Setting:
 		return "Say first how to measure the goal, with measure_goal."
+	case bottleneck.Looking:
+		return "Find out what holds it up, with the report of the thread that looks or with run_check. Then name it with name_bottleneck."
 	case bottleneck.Yours:
 		return "The person is the bottleneck: " + m.f.The().You
 	case bottleneck.Working:

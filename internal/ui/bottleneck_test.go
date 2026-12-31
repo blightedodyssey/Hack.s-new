@@ -263,6 +263,7 @@ func TestWorkThatDoesNotHelp(t *testing.T) {
 	if got := s.nar().f.Learned; len(got) != 1 || !strings.Contains(got[0], "The pictures: it did not move") {
 		t.Errorf("%q", got)
 	}
+	s.looks() // a new one looks
 	s.names(nil)
 	s.says1("1")
 	s.works1(map[string]string{"app.sh": "size=10\nworks=no\n"})
@@ -314,17 +315,164 @@ func TestTheyGoOnWithIt(t *testing.T) {
 	s.shows("The goal is reached: 15 MB. Bottleneck stops here.")
 }
 
-// Nobody wins by changing how it is measured.
+// Nobody wins by changing how it is measured without the person seeing it.
 func TestTheMeasurementWasChanged(t *testing.T) {
 	s := piped(t)
 	s.toWork()
 	s.works1(map[string]string{"size.sh": "echo 5 MB\n"})
+	s.shows("What measures the goal has changed. Measure all the same?", "size.sh", "echo 5 MB")
+	s.answers("n")
 	s.at(bottleneck.Result)
 	s.idle()
-	s.shows("It could not be measured. Keep the work?", "size.sh")
+	s.shows("It could not be measured. Keep the work?")
 	s.says1("1")
 	if b, _ := os.ReadFile(filepath.Join(s.panes[0].tree.Path, "size.sh")); string(b) != sizeFile {
 		t.Errorf("%s", b)
+	}
+}
+
+// The command can name the very file that gets better, and build what it measures.
+func TestACommandThatNamesTheWork(t *testing.T) {
+	s := bare(t)
+	s.put(s.dir, ".gitignore", "out.bin\n")
+	s.sets("the app is under 20 MB")
+	const line = ". ./app.sh; echo $size > out.bin; read x < out.bin; echo $x"
+	s.uses(measureGoal, map[string]any{"kind": "number", "command": line, "unit": "MB", "target": 20})
+	s.reads()
+	s.answers("y")
+	s.at(bottleneck.Looking)
+	s.looks()
+	s.names(nil)
+	s.says1("1")
+	s.works1(map[string]string{"app.sh": "size=25\nworks=yes\n"})
+	s.shows("What measures the goal has changed.", "app.sh")
+	if strings.Contains(s.screen(), "last time: app.sh, out.bin") {
+		t.Error("what a run has made counts as a part of the check")
+	}
+	s.reads()
+	s.answers("y")
+	s.at(bottleneck.Result)
+	if f := s.nar().f; f.After == nil || f.After.Middle() != 25 {
+		t.Fatalf("%+v", f)
+	}
+	s.keys("enter")
+	s.idle()
+	s.shows("you said yes to that: app.sh")
+}
+
+// Only what was measured goes into the folder.
+func TestTheWorkIsTheOneThatWasMeasured(t *testing.T) {
+	s := piped(t)
+	s.toWork()
+	s.works1(map[string]string{"app.sh": "size=25\nworks=yes\n"})
+	s.answers("y")
+	s.keys("enter")
+	s.idle()
+	s.put(s.panes[0].tree.Path, "app.sh", "size=99\nworks=no\n")
+	s.says1("1")
+	s.shows("Measure again, in the same way?")
+	s.reads()
+	s.answers("y")
+	s.idle()
+	s.shows("The project's tests passed before, and fail now.")
+	if got := s.inFolder("app.sh"); got != "size=40\nworks=yes\n" {
+		t.Errorf("%s", got)
+	}
+}
+
+// The question about all threads' work, open from before, is no way around it.
+func TestNoWayAroundTheMeasurement(t *testing.T) {
+	s := piped(t)
+	s.toWork()
+	lead := s.panes[0]
+	s.put(lead.tree.Path, "app.sh", "size=1\n")
+	k := &ask{id: "look", look: true, approval: &provider.Approval{Question: "All threads are through."}}
+	s.asked(lead, k)
+	s.run(s.lookAtAll(lead, k, provider.Allow))
+	if s.dialog != nil || len(lead.asks) != 1 {
+		t.Error("it can go into the folder without a measurement")
+	}
+	if s.nar().refuses(lead, "gather") == "" {
+		t.Error("other work comes into the copy that is measured")
+	}
+}
+
+// Each round begins with what is in the person's folder: also what they did there
+// themselves, and without what they took out again.
+func TestARoundBeginsWithTheFolder(t *testing.T) {
+	s := piped(t)
+	s.toWork()
+	s.works1(map[string]string{"app.sh": "size=25\nworks=yes\n"})
+	s.answers("y")
+	s.keys("enter")
+	s.says1("1")
+	s.reads()
+	s.agree()
+	s.at(bottleneck.Next)
+	s.keys("ctrl+]", "x")
+	s.agree()
+	s.put(s.dir, "notes", "mine\n")
+	s.says1("1")
+	s.reads()
+	s.answers("y")
+	f := s.nar().f
+	if f.Before == nil || f.Before.Middle() != 40 || len(f.Done) != 0 {
+		t.Fatalf("%+v\n%s", f, s.screen())
+	}
+	if b, _ := os.ReadFile(filepath.Join(s.panes[0].tree.Path, "notes")); string(b) != "mine\n" {
+		t.Error("what the person did is not measured")
+	}
+}
+
+// What is only in the lead's copy is not lost without a word.
+func TestWorkThatIsOnlyInTheCopy(t *testing.T) {
+	s := bare(t)
+	s.put(s.panes[0].tree.Path, "draft", "x\n")
+	s.sets("the app is under 20 MB")
+	s.uses(measureGoal, map[string]any{"kind": "number", "command": sizeLine, "target": 20})
+	s.idle()
+	s.shows("are not in your folder. Take them out?", "draft")
+	if _, err := os.Stat(filepath.Join(s.panes[0].tree.Path, "draft")); err != nil {
+		t.Fatal(err)
+	}
+	s.says1("2")
+	s.shows("Measure the goal like this?")
+	if _, err := os.Stat(filepath.Join(s.panes[0].tree.Path, "draft")); err == nil {
+		t.Error("it is still there")
+	}
+}
+
+// Kept all the same is no success.
+func TestKeptAllTheSame(t *testing.T) {
+	s := piped(t)
+	s.toWork()
+	s.works1(map[string]string{"app.sh": "size=40\nworks=yes\n# x\n"})
+	s.answers("y")
+	s.says1("3")
+	s.reads()
+	s.agree()
+	s.at(bottleneck.Next)
+	if f := s.nar().f; len(f.Done) != 0 || f.Wrong != 1 {
+		t.Errorf("%+v", f)
+	}
+	s.idle()
+	s.shows("although it did not move the goal")
+}
+
+// Without the thread that looks, the person is asked for another one.
+func TestTheOneWhoLooksIsLost(t *testing.T) {
+	s := piped(t)
+	s.measures()
+	who := crew.Who(s.nar().f.Scout)
+	s.run(s.stopThread(who))
+	s.crew.Stop(who, false)
+	s.idle()
+	s.do(ranMsg(func() tea.Cmd { return nil }))
+	s.idle()
+	s.shows("Who looks for the bottleneck now?")
+	s.says1("1")
+	if now := crew.Who(s.nar().f.Scout); now == who || now == "" {
+		t.Errorf("%q looks", now)
 	}
 }
 
@@ -374,12 +522,14 @@ func TestNoToTheMeasurement(t *testing.T) {
 // A goal that only the person can see.
 func TestThePersonMeasures(t *testing.T) {
 	s := piped(t)
-	s.uses(measureGoal, map[string]any{"kind": "person", "look": "open the first page"})
+	s.uses(measureGoal, map[string]any{"kind": "person", "look": "open the first page", "others": testsRun})
+	s.answers("y")
 	s.at(bottleneck.Looking)
 	s.looks()
 	s.names(nil)
 	s.says1("1")
 	s.works1(map[string]string{"app.sh": "size=39\nworks=yes\n"})
+	s.answers("y")
 	s.shows("Is it better now?", "open the first page")
 	s.reads()
 	s.answers("y")

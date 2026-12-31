@@ -401,3 +401,76 @@ The fix changed while the person looked at it, so their answer doesn't count. Th
 The files of the fix could not be put back into its copy: …
 The fix is gone, because its thread could not go on or its tile was closed. The person is asked again whether to fix the bug.
 The fix has changed since it was tested, so Border-line tests it again.
+
+# What Border-line tells agents about a bottleneck, and answers to them
+say … in … characters or fewer
+The target has to be a number.
+Say how many seconds are the goal. Fewer are better.
+The unit has to be a short word, such as MB.
+Name 2 to … steps, each with a title and a command.
+what each step is
+what the person looks at
+Say in a few words what the person should look at.
+Say how to measure it: seconds, number, yes_no, steps or person.
+name 1 to … things
+why it is that
+what the person has to do
+each one needs a check or a step behind it, and not a feeling
+two of them have the same name
+how to get more out of what is there
+it doesn't fit together
+Say how to measure the goal of the mode Bottleneck. Border-line runs the commands itself, in your copy, and the person says yes first. After that yes the way to measure stays as it is.
+{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["seconds","number","yes_no","steps","person"],"description":"seconds: how long the command takes. number: the one number in the last line that it prints. yes_no: whether it passes. steps: a short list, each with its own command. person: they look, and say whether it is better"},"command":{"type":"string","description":"for seconds, number and yes_no: one line for sh. It passes when its exit code is 0"},"target":{"type":"number","description":"for seconds and number: the goal"},"unit":{"type":"string","description":"for number: a short word, such as MB"},"higher":{"type":"boolean","description":"for number: true if more is better"},"steps":{"type":"array","items":{"type":"object","required":["title","line"],"properties":{"title":{"type":"string"},"line":{"type":"string","description":"one line for sh"}}}},"look":{"type":"string","description":"for person: what to look at, and how to open it"},"others":{"type":"string","description":"the command for the project's tests. It runs each time, and new failures mean no. Leave it out if there are none"}}}
+Name what holds up the goal, the one that holds up the most first. The person says which one it is. Each needs something that Border-line has seen itself: a check that it ran, or a command or a file that a thread has run or read. When it is the person, such as a decision or a sign-in, say in you the one thing that they have to do.
+{"type":"object","required":["list"],"properties":{"list":{"type":"array","items":{"type":"object","required":["title","why"],"properties":{"title":{"type":"string","description":"in a few plain words"},"why":{"type":"string","description":"why this holds up the rest, in one sentence for the person"},"check":{"type":"integer","description":"the number of the check whose receipt is behind it"},"step":{"type":"string","description":"or a piece of the command or the file name, word for word, as a thread ran or read it"},"you":{"type":"string","description":"only if it is the person: what they have to do"}}}},"equal":{"type":"boolean","description":"true if the first two look equally bad"},"squeeze":{"type":"string","description":"how to get more out of what is there, without building something new: turn off, reorder, remove, reuse"}}}
+Give out work on the bottleneck of now, instead of start_threads. Each thread says how it helps, and the person reads that sentence. When all are done, Border-line measures again by itself.
+{"type":"object","required":["bottleneck","threads"],"properties":{"bottleneck":{"type":"string","description":"its name, word for word"},"threads":{"type":"array","items":{"type":"object","required":["title","task","helps"],"properties":{"title":{"type":"string"},"task":{"type":"string","description":"all that it needs to know"},"helps":{"type":"string","description":"how this helps the bottleneck, in one sentence"},"kind":{"type":"string","description":"as in start_threads"},"size":{"type":"string","enum":["small","medium","large"]},"agent":{"type":"string","description":"only if you disagree with the pick"},"reason":{"type":"string","description":"why"}}}}}}
+Put something on the list of what is not now, because it is not the bottleneck. Nothing on it is started, and nothing is lost.
+{"type":"object","required":["text"],"properties":{"text":{"type":"string","description":"one line"}}}
+The goal, in the person's words: … Say with measure_goal how to measure it. If it can't be measured, ask the person, and offer two or three things near it that can be, or take the kind person.
+The goal of the person is: …
+It is at …, and the goal is ….
+Border-line measures it with: …
+Go through the whole way to that goal, from its start to its end, and find what holds it up. Only read and measure. Change nothing and fix nothing, not even something small. Report a short list, the worst first. For each one: what it is in a few plain words, the exact command that you ran or the file that you read, and what that showed. A feeling is not enough. Then the parts that are fine, in one line. Say also if it waits for the person, such as for a decision, a sign-in or a test that only they can do. And say how one could get more out of the worst one without building something new.
+It was not this: - …
+These came up before and were not it. That can be different now: - …
+Other work waits until Bottleneck is over.
+Only the bottleneck is worked on now: …. Use give_work, and say for each thread how it helps that. Put anything else on the list with not_now.
+The person is the bottleneck now, so no work starts that only looks busy. Help them with what they have to do: …
+Nothing is worked on before the person has said what the bottleneck is.
+The work is being measured now. End your turn. The result comes to you by itself.
+The person has started this from the list themselves, although it is not the bottleneck: …
+From Border-line, about the bottleneck: …
+How to measure the goal is fixed already, so that before and after fit together.
+Now is not the time to name one. …
+Nothing was done, because of …: ….
+The person is asked which one it is. End your turn. The answer comes to you by itself.
+It is on the list.
+Say first how to measure the goal, with measure_goal.
+Find out what holds it up, with the report of the thread that looks or with run_check. Then name it with name_bottleneck.
+The person is the bottleneck: …
+Something is being measured, or the person is asked. End your turn.
+No work starts now. …
+The bottleneck is …, and nothing else is worked on now. Put this on the list with not_now.
+how it helps
+Each thread has to say in one sentence how it helps this bottleneck: …. If it doesn't, put it on the list with not_now.
+This is for one thing only, which holds up the goal: …. … The goal: … Leave alone what else you notice, and say it in one line of your report.…
+The person is asked whether … may start. End your turn. When all are done, Border-line measures again.
+… started. End your turn. When all are done, Border-line measures again.
+The goal is measured with these commands. Don't change them, nor the files that they name:…
+The person writes: …
+The goal is not measured: … Say with measure_goal how to do it instead, and ask the person if you don't know what they want.
+The goal is at … now, and has to be …. A thread looks for what holds it up. When its report is there, name it with name_bottleneck.
+The goal of the person is reached, so the mode Bottleneck is over. Don't start more work for it.
+None of these is the bottleneck, says the person.… A thread looks again. When its report is there, name another one.
+The person is the bottleneck: …. They have to do this: … Start no work. Help them if they ask.
+The bottleneck is: …. Everything else is not now.
+First try this, without building something new: …
+…Give out the work with give_work. Only build something if that isn't enough.
+It is not the person, they say. A thread looks again.
+The person is asked to do this: … They write: …
+The work is not good enough yet: ….
+The person wants more of it before they keep it.
+… Write to the threads what is missing, or give out other work on the same bottleneck. When they are done, Border-line measures again.
+The work is not kept: …. That is noted. …
+The person lets you look once more.…

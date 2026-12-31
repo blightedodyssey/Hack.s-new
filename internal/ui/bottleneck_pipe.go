@@ -24,7 +24,7 @@ func (m *narrow) pipe() {
 
 // wide is how far the narrow spot is open, 0 to pipeOpen.
 func (m *narrow) wide() int {
-	if s := m.f.Stage; s == bottleneck.Next || s == bottleneck.Reached {
+	if s := m.f.Stage; s == bottleneck.Reached || s == bottleneck.Next && m.f.Moved() {
 		return pipeOpen
 	}
 	return 0

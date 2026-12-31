@@ -1,6 +1,7 @@
 package bottleneck
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -106,6 +107,35 @@ func TestOneBottleneckAtATime(t *testing.T) {
 	f.Cards = []Card{{Title: "the fonts", Why: "x", Seen: "x"}}
 	if f.Dropped("it did not move"); f.Stage != Stuck {
 		t.Errorf("after two wrong ones: %s", f.Stage)
+	}
+}
+
+// Kept is not the same as moved, and what was taken out again is not gone.
+func TestOnlyWhatMovedIsGone(t *testing.T) {
+	same := func(v float64) *Measure {
+		return &Measure{Values: []float64{v}, Others: "ok", Version: strings.Repeat("b", 40)}
+	}
+	f := working()
+	f.After = same(4)
+	if f.Kept(); f.Stage != Next || len(f.Done) != 0 || f.Wrong != 1 {
+		t.Errorf("%+v", f)
+	}
+	if err := f.Check(); err != nil {
+		t.Error(err)
+	}
+	f = working()
+	f.After = same(2)
+	f.Kept()
+	f.Begin()
+	f.Measured(*same(4))
+	if len(f.Done) != 0 || !slices.Contains(f.NotNow, "the cache") {
+		t.Errorf("%+v", f)
+	}
+	f = working()
+	f.After = same(2)
+	f.Stage = Next
+	if f.Check() == nil {
+		t.Error("the next one is due, and nothing is gone")
 	}
 }
 

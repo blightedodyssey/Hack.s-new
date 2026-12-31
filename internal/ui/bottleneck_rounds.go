@@ -37,7 +37,14 @@ func (m *narrow) step() tea.Cmd {
 	again := func() tea.Msg { return redealMsg{} }
 	var cmd tea.Cmd
 	switch f.Stage {
-	case bottleneck.Before, bottleneck.After:
+	case bottleneck.Before:
+		if !m.fresh {
+			m.renew(lead)
+			break
+		}
+		m.measure(lead)
+		cmd = again
+	case bottleneck.After:
 		m.measure(lead)
 		cmd = again
 	case bottleneck.Looking:
@@ -66,14 +73,20 @@ func (m *narrow) step() tea.Cmd {
 	return tea.Batch(save, cmd, m.flush())
 }
 
-// look has a thread look for the bottleneck, once in each round. The person said yes to
-// that in the start box, or when they were asked about the next one.
+// look has a thread look for the bottleneck, once in each round and once more when they
+// were wrong. The person said yes to that in the start box, or with their last answer.
+// When that thread is lost, they are asked.
 func (m *narrow) look() bool {
-	if m.f.Scout != "" {
+	if who := crew.Who(m.f.Scout); who != "" {
+		_, there := m.a.crew.Task(m.a.number(who))
+		if s := m.a.crew.State(m.a.number(who)); !there || s == crew.Broken || s == crew.Halted {
+			m.askLook("The one who looks for the bottleneck did not get to its end.")
+		}
 		return false
 	}
 	w, err := m.scout()
 	if err != nil {
+		m.askLook("Nobody can look for the bottleneck now: " + sentence(err))
 		return false
 	}
 	n := m.a.crew.Give([]crew.Wish{w})
@@ -85,11 +98,85 @@ func (m *narrow) look() bool {
 	return true
 }
 
+func (m *narrow) askLook(why string) {
+	const another = "Have another one look"
+	anew := func() tea.Cmd { m.f.Scout = ""; return nil }
+	m.options("look", "Who looks for the bottleneck now?", why,
+		[]provider.Option{{Label: another, About: "it changes nothing"}, {Label: notForNow, About: "the mode is paused"}},
+		map[string]func() tea.Cmd{another: anew, notForNow: m.a.pauseMode},
+		func(words string) { anew(); m.tell("The person writes: " + words) })
+}
+
+// renew gives the lead's copy the files of the person's folder, before a round is
+// measured. They can have changed something there, or taken the last work out again.
+// Work that is only in this copy stays until they say what becomes of it.
+func (m *narrow) renew(lead *pane) {
+	if lead.atWork() || lead.moving {
+		return // step comes back to it
+	}
+	tree, was := *lead.tree, ""
+	if m.f.Last != nil {
+		was = m.f.Last.Version // that is in the folder, or they took it out themselves
+	}
+	var only []string
+	var now string
+	bring := func() error {
+		to, err := worktree.Start(tree.Root)
+		if err != nil {
+			return err
+		}
+		return tree.GoBack(now, to)
+	}
+	brought := func(err error) tea.Cmd {
+		if m.fresh = err == nil; err != nil {
+			const retry = "Try again"
+			m.options("renew", "The copy of the agent that leads can't be made like your folder. Try again?", sentence(err),
+				[]provider.Option{{Label: retry, About: "nothing has changed"}, {Label: notForNow, About: "the mode is paused"}},
+				map[string]func() tea.Cmd{retry: func() tea.Cmd { return nil }, notForNow: m.a.pauseMode},
+				func(words string) { m.tell("The person writes: " + words) })
+		}
+		return nil
+	}
+	m.quiet(func() (err error) {
+		if now, err = tree.Version(); err != nil {
+			return err
+		}
+		if now != was {
+			c, err := tree.Changes()
+			if err != nil {
+				return err
+			}
+			if only = tree.Missing(c.Files); len(only) > 0 {
+				return nil
+			}
+		}
+		return bring()
+	}, func(err error) tea.Cmd {
+		if err != nil || len(only) == 0 {
+			return brought(err)
+		}
+		names := make([]string, 0, len(only))
+		for _, x := range only {
+			names = append(names, x[2:])
+		}
+		const drop = "Take them out"
+		m.options("only", "Files in the copy of the agent that leads are not in your folder. Take them out?",
+			"They would be measured too:\n"+indent(textsafe.Line(strings.Join(names, ", ")))+"\nTo keep them, pause the mode and put them into your folder first.",
+			[]provider.Option{{Label: notForNow, About: "the mode is paused, and they stay"}, {Label: drop, About: "only out of that copy"}},
+			map[string]func() tea.Cmd{notForNow: m.a.pauseMode, drop: func() tea.Cmd {
+				m.quiet(bring, brought, lead)
+				return m.flush()
+			}}, func(words string) { m.tell("The person writes: " + words) })
+		return nil
+	}, lead)
+}
+
 // measure measures the goal before the work or after it, always in the same way.
 func (m *narrow) measure(lead *pane) {
 	f, g, tree := m.f, m.f.Gauge, *lead.tree
 	before := f.Stage == bottleneck.Before
 	done := func(got bottleneck.Measure, why string) {
+		m.fresh = false
 		switch {
 		case before && why != "":
 			f.Stage, f.Gauge = bottleneck.Setting, nil
@@ -101,7 +188,7 @@ func (m *narrow) measure(lead *pane) {
 			f.After, f.Cannot, f.Stage = nil, why, bottleneck.Result
 		default:
 			f.After, f.Cannot, f.Stage = &got, "", bottleneck.Result
-			if g.Compare(f.Before, f.After) == bottleneck.Better {
+			if f.Moved() {
 				m.opens()
 			}
 		}
@@ -109,14 +196,14 @@ func (m *narrow) measure(lead *pane) {
 	}
 	list := g.Series(m.a.cfg.MeasureRuns)
 	if len(list) == 0 { // the person looks, and nothing runs
-		m.look1(tree, before, done)
+		m.look1(tree, bottleneck.Measure{}, before, done)
 		return
 	}
 	title, about := "Measure the goal like this?", "This is how it is measured from now on, before and after each change: "+m.how()
 	if !before {
 		title, about = "Measure again, in the same way?", "The work is in the copy of the agent that leads. These are the commands from before."
 	}
-	proof := &trial{title: title, about: about, alone: g.Kind == bottleneck.Seconds}
+	proof := &trial{title: title, about: about, alone: g.Kind == bottleneck.Seconds, makes: true}
 	for _, x := range list {
 		proof.more = append(proof.more, x.Line)
 	}
@@ -125,16 +212,18 @@ func (m *narrow) measure(lead *pane) {
 	var runs []check.Run
 	proof.saw = func(r check.Run) { runs = append(runs, r) }
 	proof.no = func() { done(got, "The person said no, or it could not run.") }
+	// The box shows these files, and the yes is for them. When one is another one than
+	// last time, it says so.
+	var first []check.File
 	proof.fits = func(l checkLook) bool {
-		if before {
-			return true // the box shows these files, and a yes is for them
-		}
-		names := bottleneck.Changed(g.Files, bottleneck.Marks(l.files))
-		if len(names) == 0 {
+		first = l.files
+		if got.Changed = bottleneck.Changed(g.Files, bottleneck.Marks(l.files, nil)); len(got.Changed) == 0 {
 			return true
 		}
-		done(got, "The work has changed how the goal is measured, so a number would say nothing: "+strings.Join(names, ", ")+".")
-		return false
+		proof.title = "What measures the goal has changed. Measure all the same?"
+		proof.about = "These files are not as they were the last time: " + textsafe.RevealLine(strings.Join(got.Changed, ", ")) +
+			"\nSay yes only if they are what should get better. Say no if they decide how it is measured, because then the numbers would not fit together."
+		return true
 	}
 	proof.done = func(r check.Receipt) tea.Cmd {
 		i, last := k.phase, runs
@@ -152,7 +241,10 @@ func (m *narrow) measure(lead *pane) {
 			return nil
 		}
 		if got.Version = k.last.version; before {
-			g.Files = bottleneck.Marks(k.last.files)
+			g.Files = bottleneck.Marks(first, k.last.files)
+		} else if g.Kind == bottleneck.Person {
+			m.look1(tree, got, before, done)
+			return m.flush()
 		}
 		done(got, "")
 		return nil
@@ -161,8 +253,7 @@ func (m *narrow) measure(lead *pane) {
 }
 
 // look1 is for a goal that only the person can see.
-func (m *narrow) look1(tree worktree.Tree, before bool, done func(bottleneck.Measure, string)) {
-	var got bottleneck.Measure
+func (m *narrow) look1(tree worktree.Tree, got bottleneck.Measure, before bool, done func(bottleneck.Measure, string)) {
 	m.quiet(func() (err error) { got.Version, err = tree.Version(); return err }, func(err error) tea.Cmd {
 		if err != nil {
 			done(got, sentence(err))
@@ -192,6 +283,8 @@ func (m *narrow) how() string {
 	g := m.f.Gauge
 	s := ""
 	switch g.Kind {
+	case bottleneck.Person:
+		s = "you look, and say whether it is better."
 	case bottleneck.Seconds:
 		s = "how long the first command takes, the middle one of " + plural(m.a.cfg.MeasureRuns, "run") + ". The goal is " + g.Aim() + ". It waits until no agent works, because that would slow it down."
 	case bottleneck.Number:
@@ -290,7 +383,7 @@ func (m *narrow) askPick() {
 		if words != "" {
 			words = " They write: " + words
 		}
-		m.tell("None of these is the bottleneck, says the person." + words + " Look again, and name another one.")
+		m.tell("None of these is the bottleneck, says the person." + words + " A thread looks again. When its report is there, name another one.")
 	}
 	const none = "None of these"
 	list = append(list, provider.Option{Label: none, About: "it looks again. Or write what is missing"})
@@ -320,8 +413,12 @@ func (m *narrow) askYou() {
 	m.options("you", "It's you: "+textsafe.Line(x.Title), "What you have to do:\n"+indent(x.You)+"\nWhy, says the agent that leads:\n"+indent(x.Why)+"\nUntil then nothing starts.",
 		[]provider.Option{{Label: done, About: "then it looks for the next one"}, {Label: other, About: "it looks again"}, {Label: notForNow, About: "the mode is paused"}},
 		map[string]func() tea.Cmd{
-			done:      func() tea.Cmd { m.f.Begin(); return nil },
-			other:     func() tea.Cmd { m.f.Missed(); m.tell("It is not the person, they say. Look again."); return nil },
+			done: func() tea.Cmd { m.f.Begin(); return nil },
+			other: func() tea.Cmd {
+				m.f.Missed()
+				m.tell("It is not the person, they say. A thread looks again.")
+				return nil
+			},
 			notForNow: m.a.pauseMode,
 		}, func(words string) { m.tell("The person is asked to do this: " + x.You + " They write: " + words) })
 }
@@ -434,14 +531,14 @@ func (m *narrow) askResult(lead *pane) {
 					why = "the person did not want it"
 				}
 				f.Dropped(why)
-				m.tell("The work is not kept: " + why + ". That is noted. " + map[bool]string{true: "It was the second one, so the person is asked how it goes on. End your turn.", false: "Look again, and name another one with name_bottleneck."}[f.Stage == bottleneck.Stuck])
+				m.tell("The work is not kept: " + why + ". That is noted. " + map[bool]string{true: "It was the second one, so the person is asked how it goes on. End your turn.", false: "A thread looks again. When its report is there, name another one with name_bottleneck."}[f.Stage == bottleneck.Stuck])
 			})
 		},
 		goOnWith: func() tea.Cmd { return goOn("") },
 		andAgain: func() tea.Cmd { f.Stage, f.Cannot = bottleneck.After, ""; return nil },
 	}
 	if keep.Label != "" && verdict != bottleneck.Broke && f.Cannot == "" {
-		then[keep.Label] = func() tea.Cmd { f.Stage = bottleneck.Keeping; return m.a.keep(lead) }
+		then[keep.Label] = func() tea.Cmd { return m.keep(lead) }
 	}
 	m.options("result", text, m.beside(), list, then, func(words string) { wrote = words })
 	// Words of their own are for the threads.
@@ -453,6 +550,25 @@ func (m *narrow) askResult(lead *pane) {
 		}
 		return cmd
 	}
+}
+
+// keep opens the usual box, if the copy is still as it was measured.
+func (m *narrow) keep(lead *pane) tea.Cmd {
+	f, tree, now := m.f, *lead.tree, ""
+	m.quiet(func() (err error) { now, err = tree.Version(); return err }, func(err error) tea.Cmd {
+		switch {
+		case err != nil:
+			lead.fail("The copy of the agent that leads could not be read: " + textsafe.Line(err.Error()))
+			return nil // step asks again
+		case now != f.After.Version:
+			lead.say("The files have changed since they were measured, so they are measured again first.")
+			f.Stage = bottleneck.After
+			return nil
+		}
+		f.Stage = bottleneck.Keeping
+		return m.a.keep(lead)
+	})
+	return m.flush()
 }
 
 // beside are before and after side by side, and what was done.
@@ -475,6 +591,9 @@ func (m *narrow) beside() string {
 	s += "It should be " + textsafe.Line(g.Aim()) + ".\n"
 	if f.Cannot != "" {
 		s += textsafe.Line(f.Cannot) + "\n"
+	}
+	if f.After != nil && len(f.After.Changed) > 0 {
+		s += "These files of the check are not as they were before, and you said yes to that: " + textsafe.Line(strings.Join(f.After.Changed, ", ")) + "\n"
 	}
 	if x := g.Spread(f.After); x != "" {
 		s += "Each is " + textsafe.Line(x) + ". A smaller change is no change.\n"
@@ -517,7 +636,7 @@ func (m *narrow) takeBack(lead *pane, then func()) tea.Cmd {
 // kept goes on when the work is in the person's folder.
 func (m *narrow) kept(p *pane) tea.Cmd {
 	f := m.f
-	if !m.a.isLead(p) || f.Stage != bottleneck.Keeping && f.Stage != bottleneck.Result || f.After == nil {
+	if !m.a.isLead(p) || f.Stage != bottleneck.Keeping || f.After == nil {
 		return nil
 	}
 	if m.open != nil {
@@ -533,8 +652,11 @@ func (m *narrow) kept(p *pane) tea.Cmd {
 // askNext asks before it goes on, so that it can't run away with the person's usage.
 func (m *narrow) askNext() {
 	f := m.f
-	x := f.Done[len(f.Done)-1]
-	s := "Gone: " + textsafe.Line(x.Title) + ", from " + textsafe.Line(x.From) + " to " + textsafe.Line(x.To) + "."
+	s, text := "The work is in your folder, although it did not move the goal.", "Look for the bottleneck again?"
+	if n := len(f.Done); n > 0 && f.Moved() {
+		x := f.Done[n-1]
+		s, text = "Gone: "+textsafe.Line(x.Title)+", from "+textsafe.Line(x.From)+" to "+textsafe.Line(x.To)+".", "The bottleneck is now somewhere else. Look for the next one?"
+	}
 	if n := len(f.NotNow); n > 0 {
 		s += "\nOn the list, which is looked at again: " + plural(n, "thing") + "."
 	}
@@ -548,7 +670,7 @@ func (m *narrow) askNext() {
 		list = append(list, provider.Option{Label: enough, About: "Bottleneck stops here"})
 		then[enough] = func() tea.Cmd { f.Stage = bottleneck.Reached; m.reached(); return nil }
 	}
-	m.options("next", "The bottleneck is now somewhere else. Look for the next one?", s, list, then, func(words string) { m.tell("The person writes: " + words) })
+	m.options("next", text, s, list, then, func(words string) { m.tell("The person writes: " + words) })
 }
 
 // askStuck stops after two wrong ones, and shows what is known.

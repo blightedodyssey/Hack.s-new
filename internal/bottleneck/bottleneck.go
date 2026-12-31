@@ -75,7 +75,8 @@ type Measure struct {
 	Others  string    `json:"others,omitempty"` // "ok", "failed" or "" when there are none
 	Output  string    `json:"output,omitempty"` // of the project's tests, when they failed
 	Version string    `json:"version,omitempty"`
-	Better  string    `json:"better,omitempty"` // what the person said: "yes" or "no"
+	Better  string    `json:"better,omitempty"`  // what the person said: "yes" or "no"
+	Changed []string  `json:"changed,omitempty"` // files of the check that were different, and the person said yes all the same
 }
 
 // Card is something that holds up the goal.
@@ -111,6 +112,7 @@ type Flow struct {
 	Learned []string `json:"learned,omitempty"` // what turned out not to be it
 	Wrong   int      `json:"wrong,omitempty"`   // in a row
 	Done    []Moved  `json:"done,omitempty"`
+	Last    *Measure `json:"last,omitempty"` // the after of the round before, when it moved
 }
 
 const (
@@ -468,6 +470,11 @@ func (f *Flow) Begin() {
 
 // Measured takes the first measurement of a round.
 func (f *Flow) Measured(m Measure) {
+	if n := len(f.Done); n > 0 && f.Last != nil && f.Gauge.Compare(f.Last, &m) == Worse {
+		f.Later(f.Done[n-1].Title) // it was taken out again, so it is not gone
+		f.Done = f.Done[:n-1]
+	}
+	f.Last = nil
 	if f.Before = &m; f.Gauge.Reached(&m) {
 		f.Stage = Reached
 		return
@@ -528,13 +535,24 @@ func (f *Flow) Pick(i int) {
 	}
 }
 
-// Missed goes back to looking.
-func (f *Flow) Missed() { f.Stage, f.Cards, f.Equal, f.Squeeze = Looking, nil, false, "" }
+// Missed goes back to looking, with a new look.
+func (f *Flow) Missed() {
+	f.Stage, f.Cards, f.Equal, f.Squeeze, f.Scout = Looking, nil, false, "", ""
+}
 
-// Kept notes that the work is in the person's folder.
+// Moved reports whether the work of this round has moved the goal.
+func (f *Flow) Moved() bool { return f.Cannot == "" && f.Gauge.Compare(f.Before, f.After) == Better }
+
+// Kept notes that the work is in the person's folder. They can want it there although
+// it did not help. Then nothing is gone.
 func (f *Flow) Kept() {
-	f.Done = append(f.Done, Moved{Title: f.Cards[0].Title, From: f.Gauge.Says(f.Before), To: f.Gauge.Says(f.After)})
-	f.Wrong = 0
+	if f.Moved() {
+		f.Done = append(f.Done, Moved{Title: f.Cards[0].Title, From: f.Gauge.Says(f.Before), To: f.Gauge.Says(f.After)})
+		f.Wrong, f.Last = 0, f.After
+	} else {
+		f.Learned = append(f.Learned, f.Cards[0].Title+": it did not help, and was kept all the same")
+		f.Wrong++
+	}
 	if f.Stage = Next; f.Gauge.Reached(f.After) {
 		f.Stage = Reached
 	}
@@ -579,7 +597,7 @@ func (f *Flow) Check() error {
 	if strings.TrimSpace(f.Goal) == "" || f.Round < 0 || f.Wrong < 0 || len(f.NotNow) > mostList || len(f.Cards) > mostCards {
 		return bad
 	}
-	if g := f.Gauge; g != nil && (g.Bad() != "" || !g.fits(f.Before) || !g.fits(f.After)) || g == nil && f.Stage != Setting {
+	if g := f.Gauge; g != nil && (g.Bad() != "" || !g.fits(f.Before) || !g.fits(f.After) || !g.fits(f.Last)) || g == nil && f.Stage != Setting {
 		return bad
 	}
 	for _, x := range append(slices.Clone(f.Threads), f.Scout) {
@@ -603,8 +621,10 @@ func (f *Flow) Check() error {
 		ok = needs(true, false, false)
 	case Picking, Yours, Working, Joining, After:
 		ok = needs(true, true, false)
-	case Result, Keeping, Next:
+	case Result, Keeping:
 		ok = needs(true, true, true)
+	case Next:
+		ok = needs(true, true, true) && f.After != nil && (!f.Moved() || len(f.Done) > 0)
 	}
 	if !ok {
 		return bad
@@ -613,24 +633,25 @@ func (f *Flow) Check() error {
 }
 
 // Marks are the files of a check, to compare them later. Only the names and hashes
-// are kept.
-func Marks(files []check.File) (list []string) {
+// are kept. made are the same files after the runs: what a run itself has written is
+// no part of how it measures.
+func Marks(files, made []check.File) (list []string) {
 	for _, x := range files {
+		if made != nil && !slices.ContainsFunc(made, func(y check.File) bool { return y.Name == x.Name && y.Hash == x.Hash }) {
+			continue
+		}
 		list = append(list, filepath.ToSlash(x.Name)+" "+x.Hash)
 	}
 	slices.Sort(list)
 	return list
 }
 
-// Changed are the names of those that are not as they were.
+// Changed are the names of those that are not as they were. A file that was not there
+// then doesn't count: a run can have made it.
 func Changed(was, now []string) (names []string) {
-	for _, x := range append(slices.Clone(was), now...) {
-		if slices.Contains(was, x) && slices.Contains(now, x) {
-			continue
-		}
-		name := x[:max(0, strings.LastIndex(x, " "))]
-		if !slices.Contains(names, name) {
-			names = append(names, name)
+	for _, x := range was {
+		if !slices.Contains(now, x) {
+			names = append(names, x[:max(0, strings.LastIndex(x, " "))])
 		}
 	}
 	return names

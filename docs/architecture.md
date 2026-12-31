@@ -27,6 +27,7 @@ internal/crew               tasks, turns and messages between agents
 internal/showdown           the referee of a Showdown: two agents, the same job, the person picks
 internal/worktree           a git copy of the project for each agent
 internal/casefile           the case of the mode Detective: proofs, clues and suspects
+internal/bottleneck         the rules of the mode Bottleneck: goal, before and after, one thing at a time
 internal/check              runs a command that the person agreed to, and writes a receipt
 internal/answer             what counts as an answer, and when a yes counts
 internal/toolfiles          which files of a project set up the tools, and what they say
@@ -291,6 +292,19 @@ Showdown is the first. `internal/showdown` is its referee, and knows nothing of 
 - `rests` takes back questions and checks, so none is answered when the mode is off. What `quiet` was doing by then comes to nothing (`gen`).
 - Only one thread works on the case, and `start_threads` is refused during it. The fix is a thread of its own that starts from the person's files and the test.
 - The detective's copy never goes into the person's folder. The fix can only go there after Border-line has run the tests on just these files (`refuses`).
+
+### Bottleneck
+
+`internal/bottleneck` has the numbers and the rules, without a window: how a goal is measured (`Gauge`), what two measurements say together (`Compare`), and which stage comes next (`Flow`). `ui/bottleneck.go` is the play with the tools for the lead, `ui/bottleneck_rounds.go` does what is due in each stage, `ui/bottleneck_pipe.go` draws. `ui/clerk.go` is what it shares with Detective: a question of the mode's own that stays until it is answered, and work with git outside of the window's goroutine.
+
+- No number comes from an agent. A measurement is a `trial` like a proof of Detective, with the same box and the same yes. A time is measured `alone`: it waits until no agent works, and none begins meanwhile.
+- The commands are fixed with the first yes. The hashes of the files that they name are kept (`Gauge.Files`), and compared before each measurement after some work. When one is different, the box says so before they say yes, and the result says it too. What a run itself has written, such as a program that it builds, is no part of that. A script that is only named inside of another one is not seen.
+- A change counts when it is bigger than the runs differ. Tests that passed before and fail after beat any number, and that work can't be kept.
+- Each round begins with the files of the person's folder in the lead's copy (`renew`). So it measures what they did themselves, and not what they took out again.
+- All work comes together in the lead's copy, and is measured there. Only the version that was measured goes into the folder (`After.Version`). Other work stays out of that copy meanwhile (`refuses`, "gather"). `Before.Version` is that copy before the work, and "Don't keep it" goes back to it. The threads' own copies stay.
+- `start_threads` is refused. `give_work` starts threads only for the bottleneck of now, and each has to say how it helps. The person reads that sentence. When the bottleneck is the person, nothing starts.
+- What the person starts from the list themselves is `Apart`: it is no part of a round, and its copy is theirs to keep.
+- The goal and the list are in a file for each project under the data folder. All else is in the session.
 
 ## The background service
 

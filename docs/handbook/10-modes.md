@@ -53,3 +53,23 @@ When all three are there, the board says PROVEN and you are asked whether to fix
 **When a proof can't be had**, the board says STRONG SUSPICION, and what is missing. You can still have the bug fixed. That happens in a project without older versions, when the tests need packages that are not in git, or when only your eyes can see the bug, such as a wrong color. Border-line then asks you to look instead of running a test.
 
 To give up on a case, end the mode in the same box. Your folder stays as it is.
+
+## Bottleneck: only the one thing that holds it up
+
+When a goal is far away, it's easy to improve ten things that don't matter. Mostly one thing holds up all the rest. In this mode only that one is worked on, and Border-line measures whether it helped.
+
+1. Press `Ctrl+]` `j`, choose Bottleneck and write your goal in one sentence, such as "the app opens in under a second".
+2. The agent that leads says how to measure it: a time, a number, yes or no, or a short list of steps. You see the exact commands and say yes. Border-line runs them itself. A time or a number is measured 5 times, and the middle one counts. `measure_runs` in the [settings file](../settings.md) changes that.
+3. One agent goes through the whole way to your goal and looks for what holds it up. It changes nothing. Then you see one bottleneck, with the reason and what was seen behind it. Say yes, pick another one, or write what they missed.
+4. Everything else goes on the list "not now". Threads work on the bottleneck alone, and each says in a sentence how it helps. They first try to get more out of what is there, and build something new only if that isn't enough.
+5. When they are done, Border-line measures again in the same way. You see before and after next to each other.
+6. If it moved, you look at the changes and put them into your folder, with undo as always. If it didn't, or if tests fail that passed before, the first choice is not to keep the work. After two that didn't help it stops, and shows you what it knows.
+7. Now something else is the bottleneck. You say whether to look for the next one. When the goal is reached, the mode stops by itself.
+
+**Sometimes the bottleneck is you**, for example because a decision or a sign-in is missing. Then the box says the one thing that you have to do, and nothing starts meanwhile.
+
+**Changes that are too small don't count.** When you measure the same thing 5 times, the numbers differ a little. A change that is smaller than that is no change. If the work changes a file that the command names, Border-line stops, shows it and asks you.
+
+**If no command can measure your goal**, you are the measure: you look, and say whether it is better.
+
+**The list "not now"** belongs to your project, like the goal. Both are there the next time you open the mode. In the box of `Ctrl+]` `j` you can put something on the list, look at the pipe, or have something from the list done all the same.

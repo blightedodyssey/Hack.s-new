@@ -36,6 +36,9 @@ func (a *App) toGather(lead *pane) (list []crew.Task) {
 	if !a.canGather(lead) {
 		return nil
 	}
+	if m := a.play(); m != nil && m.refuses(lead, "gather") != "" {
+		return nil // this copy is measured, so nothing else comes into it
+	}
 	for _, t := range a.crew.Tasks() {
 		if t.Apart {
 			continue // its mode sees to it
@@ -169,6 +172,9 @@ func (a *App) onGathered(m gatheredMsg) tea.Cmd {
 // lookAtAll shows the box in which the person sees all of the work and can put it
 // into their folder.
 func (a *App) lookAtAll(p *pane, k *ask, d provider.Decision) tea.Cmd {
+	if d != provider.Deny && a.notNow(p, "keep") {
+		return nil // the question stays, for when it can be
+	}
 	p.answered(k)
 	if d == provider.Deny {
 		p.say("You can look at it later with " + a.leaderName() + " k in this tile.")
