@@ -457,6 +457,10 @@ func (p *pane) nextMode() provider.Mode {
 }
 
 func (a *App) switchMode(p *pane) tea.Cmd {
+	if a.readsSheet(p) {
+		a.flash(p.Name + " only reads the answer sheet, so it asks first.")
+		return nil
+	}
 	if p.cli {
 		a.flash("Change this inside " + p.Name + "'s own CLI.")
 		return nil

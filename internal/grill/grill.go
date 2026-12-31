@@ -64,6 +64,8 @@ type Hole struct {
 	Answer   string      `json:"answer,omitempty"`
 	Explain  bool        `json:"explain,omitempty"` // the person wants simpler words
 	LookUp   bool        `json:"look_up,omitempty"` // the person said that the agent should know this
+	Was      string      `json:"was,omitempty"`     // the answer that it had, once it is open again
+	Typed    bool        `json:"typed,omitempty"`   // answered in the person's own words just now. The agent may ask back
 }
 
 // Clash is two answers that don't fit together.
@@ -75,7 +77,8 @@ type Clash struct {
 
 // Grill is all of it, as it is saved.
 type Grill struct {
-	Idea   string                      `json:"idea"` // in the person's words
+	Idea   string                      `json:"idea"`
+	ByLead bool                        `json:"by_lead,omitempty"` // the agent wrote it down, and the person said yes to it
 	Phase  Phase                       `json:"phase"`
 	Holes  []Hole                      `json:"holes,omitempty"` // the most important first
 	Made   int                         `json:"made"`            // the highest number
@@ -97,8 +100,10 @@ type Read struct {
 	Holes int    `json:"holes,omitempty"` // that it found
 }
 
-// New begins with a plan in the person's words.
-func New(idea string) *Grill { return &Grill{Idea: idea, Phase: Asking} }
+// New begins with a plan in the person's words, or in those of the agent.
+func New(idea string, byLead bool) *Grill {
+	return &Grill{Idea: idea, ByLead: byLead, Phase: Asking}
+}
 
 // The most of a text, in characters. More is refused, so that a question stays
 // one and the list can be read.

@@ -12,7 +12,7 @@ import (
 
 func begun(t *testing.T, names ...string) *Grill {
 	t.Helper()
-	g := New("an app that waters my plants")
+	g := New("an app that waters my plants", false)
 	var list []Finding
 	for _, n := range names {
 		list = append(list, Finding{n, "does"})
@@ -151,7 +151,7 @@ func TestAClash(t *testing.T) {
 
 // "No holes left" is only said when that is true.
 func TestWhole(t *testing.T) {
-	g := New("x")
+	g := New("x", false)
 	if g.Whole() || g.Count() != "Looking for holes" {
 		t.Error(g.Count())
 	}
@@ -261,7 +261,7 @@ func TestAFileThatDoesNotFit(t *testing.T) {
 func TestRandom(t *testing.T) {
 	for seed := range uint64(300) {
 		r := rand.New(rand.NewPCG(seed, 1))
-		g := New("x")
+		g := New("x", false)
 		for range 80 {
 			n, before := 1+r.IntN(6), g.Made
 			switch r.IntN(16) {

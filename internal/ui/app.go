@@ -603,7 +603,9 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		if m.turn != 0 && m.p.turn == m.turn {
 			a.crew.Took(m.turn)
 			if g := a.griller(); g != nil && g.given != 0 && m.turn == g.given {
-				g.g = nil // the agent that leads has the answer sheet, so this is over
+				g.given = 0
+				a.save()
+				return a.pauseMode() // the agent that leads has the answer sheet, and it is kept
 			}
 			a.save()
 		}

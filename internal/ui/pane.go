@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -46,6 +47,7 @@ const (
 
 // pane is one tile.
 type pane struct {
+	onlyAsks bool // its tool was started to change nothing, see mustAsk
 	agents.Agent
 	number  int // among the tiles with the same tool, from 1 on
 	look    theme.Pane
@@ -238,7 +240,8 @@ func (a *App) startNow(p *pane) tea.Cmd {
 	p.why, p.over, p.bell, p.listening, p.login, p.choosing = "", ending{}, false, false, false, time.Time{}
 	p.logStart = len(p.log)
 	p.mode, p.chosen = p.nextMode(), "" // a new process begins with it
-	if a.mustAsk(p) {
+	if p.onlyAsks = a.mustAsk(p); p.onlyAsks {
+		a.wasAuto = a.wasAuto || a.isLead(p) && p.mode == provider.Auto
 		p.mode = provider.Ask // in auto a change to a file would not be asked about
 	}
 	if _, err := exec.LookPath(p.command); err != nil {
@@ -678,8 +681,9 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 	case provider.Call:
 		return a.called(p, e)
 	case provider.Approval:
-		if s := p.sess; s != nil && len(e.Files) > 0 && (a.reads(p) || a.grilling(p)) {
-			p.say("It only reads, so it got a no to changing " + textsafe.Line(strings.Join(e.Files, ", ")) + ".")
+		if s := p.sess; s != nil && (len(e.Files) > 0 && a.reads(p) || (len(e.Files) > 0 || e.Writes) && a.mustAsk(p)) {
+			what := cmp.Or(textsafe.Line(strings.Join(e.Files, ", ")), "a file")
+			p.say("It only reads, so it got a no to changing " + what + ".")
 			id := e.ID
 			return refusal(p, "It did not get the no: ", func() error { return s.Approve(id, provider.Deny) })
 		}

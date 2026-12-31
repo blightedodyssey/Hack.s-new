@@ -24,6 +24,7 @@ func (g *Grill) Say(words string) string {
 	if c := g.Clash; c != nil {
 		for _, n := range []int{c.One, c.Other} {
 			g.close(g.Hole(n), Answered, words)
+			g.Hole(n).Typed = true
 		}
 		g.Clash = nil
 		return fmt.Sprintf("Holes %d and %d: %s", c.One, c.Other, words)
@@ -33,6 +34,7 @@ func (g *Grill) Say(words string) string {
 		return words
 	}
 	g.close(h, Answered, words)
+	h.Typed = true
 	return fmt.Sprintf("Hole %d: %s", h.N, words)
 }
 
@@ -59,11 +61,36 @@ func (g *Grill) LeaveOut() string {
 }
 
 func (g *Grill) close(h *Hole, s State, answer string) {
-	h.State, h.Answer, h.Explain, h.LookUp = s, strings.TrimSpace(answer), false, false
+	h.State, h.Answer, h.Explain, h.LookUp, h.Was = s, strings.TrimSpace(answer), false, false, ""
 	if s != Picked {
 		h.Why = ""
 	}
 	g.Asked = 0
+}
+
+// open takes the answer back. What it was stays to be seen.
+func (h *Hole) open() {
+	h.Was, h.State, h.Answer, h.Why, h.Typed = h.Answer, Open, "", "", false
+}
+
+// asks notes that the person is asked something new, so what they typed before
+// was an answer.
+func (g *Grill) asks() {
+	for i := range g.Holes {
+		g.Holes[i].Typed = false
+	}
+}
+
+// Reopen is the person who wants to answer a hole again, whoever closed it. A
+// question that is open now comes after that.
+func (g *Grill) Reopen(n int) string {
+	h := g.Hole(n)
+	if h == nil || h.State == Open || g.Phase == Reading {
+		return ""
+	}
+	h.open()
+	g.Phase, g.Asked, g.Clash = Asking, 0, nil
+	return fmt.Sprintf("I want to answer hole %d again. Ask me about it now.", n)
 }
 
 // ExplainIt wants the same question in simpler words.
@@ -96,8 +123,7 @@ func (g *Grill) Holds(first bool) string {
 	if !first {
 		stays, goes = goes, stays
 	}
-	h := g.Hole(goes)
-	h.State, h.Answer, h.Why = Open, "", ""
+	g.Hole(goes).open()
 	g.Clash = nil
 	return fmt.Sprintf("My answer to hole %d holds. Hole %d is open again.", stays, goes)
 }

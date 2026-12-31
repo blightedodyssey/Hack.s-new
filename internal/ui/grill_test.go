@@ -27,6 +27,7 @@ func grilled(t *testing.T) *led {
 	if l.theGrill() == nil || l.dialog != nil || !l.edit.Empty() {
 		t.Fatal("it did not begin")
 	}
+	l.back()
 	return l
 }
 
@@ -184,6 +185,14 @@ func TestGrillAllTheWay(t *testing.T) {
 	if l.theGrill() != nil || l.modes.on != "" {
 		t.Error("it is still being grilled")
 	}
+	// The sheet is kept, and can be read while the work goes on.
+	l.keys("ctrl+]", "j")
+	l.pick("Go on with Grill")
+	l.shows("The answer sheet, as you gave it on", "Decision 1.")
+	l.pick("Close")
+	if l.theGrill() != nil {
+		t.Error("looking at the sheet has the plan grilled again")
+	}
 	l.asks("pump")
 	l.shows("Start this thread?")
 	if got := l.calls(grill.ChangeHoles, `{}`); !strings.Contains(got, "false The mode Grill is not on.") {
@@ -200,6 +209,10 @@ func TestGrillBuildsNothing(t *testing.T) {
 	l.event(0, provider.Approval{ID: "w", Question: "Write?", Files: []string{"a.txt"}})
 	if got := l.heard(); got != "approve w 0" || len(l.asking0()) != 0 {
 		t.Error(got)
+	}
+	l.event(0, provider.Approval{ID: "x", Question: "Write?", Subject: ".git/config", Writes: true})
+	if got := l.heard(); got != "approve x 0" || len(l.asking0()) != 0 {
+		t.Error("a change to a file that is more than that:", got)
 	}
 	// A command asks as always.
 	l.event(0, approval("run", "ls"))
@@ -304,11 +317,13 @@ func TestGrillComesBack(t *testing.T) {
 	l.calls(grill.AskPerson, hole("2"))
 	l.ends()
 	n := l.again()
+	n.startsAgain()
 	n.shows("1 hole left", "Hole 2: And if the wifi dies?", "● 1 no wifi")
 	if got := n.lead().told(); strings.Contains(got, "send") {
 		t.Fatal(got)
 	}
 	n.answers("1")
+	n.back()
 	got := n.lead().told()
 	if !strings.Contains(got, "wants their plan grilled") || !strings.Contains(got, "the person decided: at most ten euros.") || !strings.HasSuffix(got, "Hole 2: I take choice 1.") {
 		t.Fatal(got)
@@ -421,7 +436,9 @@ func TestGrillAsksForThePlan(t *testing.T) {
 	l.do(tea.PasteMsg{Content: plan})
 	l.keys("enter")
 	l.shows("Grill this plan?", plan)
+	l.startsAgain()
 	l.pick("Light the grill")
+	l.back()
 	if got := l.heard(); !strings.HasSuffix(got, plan) {
 		t.Error(got)
 	}
@@ -431,10 +448,104 @@ func TestGrillAsksForThePlan(t *testing.T) {
 	l.calls(startMode, `{"mode":"grill","job":"`+plan+`","reason":"It has holes."}`)
 	l.ends()
 	l.shows("Claude Code wrote this down as your plan:", plan, "It has holes.")
+	l.startsAgain()
 	l.pick("Light the grill")
-	if l.theGrill() == nil {
-		t.Error("it did not begin")
+	l.back()
+	if got := l.heard(); l.theGrill() == nil || !strings.HasSuffix(got, "Grill the plan that you wrote down for me.") || !strings.Contains(got, "as the agent that asks wrote it down") {
+		t.Error(got)
 	}
+}
+
+// A yes for the whole session was given to the tool as it ran then. So it is
+// started again before it hears of the plan.
+func TestGrillStartsTheToolAgain(t *testing.T) {
+	l := leader(t)
+	l.startsAgain()
+	first := l.lead()
+	l.write(plan)
+	l.lights()
+	if strings.Contains(first.told(), plan) || l.panes[0].state != starting {
+		t.Error("the tool from before goes on")
+	}
+}
+
+// What was begun while it was paused has to be over before it goes on.
+func TestGrillWaitsForOtherWork(t *testing.T) {
+	l := grilled(t)
+	l.asksAbout("no wifi")
+	l.keys("ctrl+]", "j")
+	l.pick("Pause Grill")
+	l.says("build something")
+	l.keys("ctrl+]", "j")
+	l.pick("Go on with Grill")
+	if l.theGrill() != nil {
+		t.Fatal("it goes on while the lead works")
+	}
+	l.asks("pump")
+	l.answers("y")
+	l.ends()
+	l.keys("ctrl+]", "j")
+	l.pick("Go on with Grill")
+	l.shows("Threads are still at work.")
+	if l.theGrill() != nil {
+		t.Fatal("it goes on while a thread builds")
+	}
+}
+
+// The lead can begin threads after the start box has opened.
+func TestGrillStartBoxStays(t *testing.T) {
+	l := leader(t)
+	l.write(plan)
+	l.keys("ctrl+]", "j")
+	l.pick("Grill")
+	l.crew.Give([]crew.Wish{{Title: "x", Text: "y", Agent: "claude"}})
+	l.pick("Light the grill")
+	l.shows("Grill this plan?")
+	if l.theGrill() != nil {
+		t.Error("it began while a thread builds")
+	}
+}
+
+// The person asks back instead of answering, and can take back any answer.
+func TestGrillAnswersAgain(t *testing.T) {
+	l := grilled(t)
+	l.asksAbout("no wifi", "empty tank")
+	l.answers("what do you mean by that?")
+	if got := l.calls(grill.AskPerson, hole("1")); !strings.Contains(got, "true The person is asked.") {
+		t.Fatal(got)
+	}
+	l.ends()
+	l.shows("2 holes left", "Before, the answer was: what do you mean by that?")
+	l.answers("1")
+	if got := l.calls(grill.AskPerson, hole("1")); !strings.Contains(got, "false Hole 1 is closed already.") {
+		t.Fatal("the agent asks again about what the person chose:", got)
+	}
+	l.ends()
+	l.keys("ctrl+]", "j")
+	l.pick("Answer a hole again")
+	l.pick("Hole 1, no wifi")
+	if got := l.heard(); !strings.HasSuffix(got, "I want to answer hole 1 again. Ask me about it now.") || !strings.Contains(got, "1. no wifi (goes wrong): OPEN.") || !strings.Contains(got, plan) {
+		t.Fatal(got)
+	}
+	l.shows("2 holes left")
+}
+
+// Stopping also stops the second reader.
+func TestGrillStopsTheReader(t *testing.T) {
+	l := grilled(t)
+	l.asksAbout("no wifi")
+	l.answers("1")
+	l.calls(grill.SettleThings, settled)
+	l.calls(grill.DoneAsking, `{}`)
+	l.ends()
+	l.event(1, provider.Ready{})
+	reader := l.panes[1].sess.(*puppet)
+	l.keys("ctrl+]", "j")
+	l.pick("Stop the questions")
+	if got := reader.told(); !strings.Contains(got, "interrupt") {
+		t.Error(got)
+	}
+	l.shows("Not read by a second agent.")
 }
 
 // In a small window the list is one row, and the question can still be answered.

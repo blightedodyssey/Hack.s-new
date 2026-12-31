@@ -13,9 +13,16 @@ import (
 // ForReader is for the agent that reads the sheet. It knows nothing of the
 // conversation.
 func (g *Grill) ForReader() string {
-	return `The person's plan, in their own words:
+	return g.plan() + "\n\nThe sheet, which another agent wrote down:\n\n" + g.Sheet().Markdown()
+}
 
-` + strings.TrimSpace(g.Idea) + "\n\nThe sheet, which another agent wrote down:\n\n" + g.Sheet().Markdown()
+// plan is what it began with, and whose words those are.
+func (g *Grill) plan() string {
+	whose := "The person's plan, in their own words:"
+	if g.ByLead {
+		whose = "The plan, as the agent that asks wrote it down and the person said yes to it:"
+	}
+	return whose + "\n\n" + strings.TrimSpace(g.Idea)
 }
 
 // Brief is the list as it is now. It goes along with every message, so the agent
@@ -23,6 +30,7 @@ func (g *Grill) ForReader() string {
 func (g *Grill) Brief() string {
 	var b strings.Builder
 	b.WriteString("From Border-line, not from the person: the list as it is now.\n")
+	b.WriteString(g.plan() + "\n\n")
 	if len(g.Holes) == 0 {
 		b.WriteString("No holes are on it yet.\n")
 	}

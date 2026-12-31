@@ -159,7 +159,7 @@ func (g *Grill) Ask(q Question) error {
 	switch {
 	case at == nil:
 		return fmt.Errorf("There is no hole %d. Add it to the list first.", q.N)
-	case at.State != Open:
+	case at.State != Open && !at.Typed:
 		return fmt.Errorf("Hole %d is closed already. Don't ask the same twice.", q.N)
 	case at.LookUp:
 		return fmt.Errorf("The person said that you should know hole %d. Look it up in the project and close it, or drop it.", q.N)
@@ -188,7 +188,11 @@ func (g *Grill) Ask(q Question) error {
 		}
 		h.Choices = append(h.Choices, c)
 	}
+	if h.State != Open {
+		h.open()
+	}
 	*at = h
+	g.asks()
 	g.Asked = h.N
 	return nil
 }

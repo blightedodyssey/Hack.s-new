@@ -34,13 +34,15 @@ import (
 type grillMode struct {
 	plainMode
 	a     *App
-	g     *grill.Grill // nil once the agent that leads has the answer sheet
-	given int          // the turn that the answer sheet went out with
+	g     *grill.Grill
+	given int // the turn that the answer sheet went out with
 }
 
 func init() { plays["grill"] = func(a *App) play { return &grillMode{a: a} } }
 
-func (m *grillMode) over() bool              { return m.g == nil }
+func (m *grillMode) ends() string {
+	return "The list of holes, your answers and the answer sheet are gone then. The conversation stays."
+}
 func (m *grillMode) begin(o opening) tea.Cmd { return m.a.openGrill(o) }
 func (m *grillMode) state() any              { return m.g }
 func (m *grillMode) tools() []provider.Tool  { return toolsOf(grill.AskerTools()) }
@@ -61,17 +63,117 @@ func (m *grillMode) load(b json.RawMessage) error {
 }
 
 func (m *grillMode) items() []choice {
-	if !m.a.grilling(m.a.tileOf(crew.Lead)) || m.g.Phase == grill.Ready {
+	if !m.a.isLead(m.a.tileOf(crew.Lead)) {
 		return nil
 	}
-	return []choice{{label: "Stop the questions", about: "You get the answer sheet, and it says what is still open.", value: "stop"}}
+	var list []choice
+	switch m.g.Phase {
+	case grill.Given: // and the message with it did not go out yet
+		return []choice{{label: "Go back to the answer sheet", value: "back"}}
+	case grill.Asking, grill.Reading:
+		list = append(list, choice{label: "Stop the questions", about: "You get the answer sheet, and it says what is still open.", value: "stop"})
+	}
+	if m.g.Phase != grill.Reading && slices.ContainsFunc(m.g.Holes, func(h grill.Hole) bool { return h.State != grill.Open }) {
+		list = append(list, choice{label: "Answer a hole again", about: "Also one that the agent closed itself.", value: "again"})
+	}
+	return list
 }
 
-func (m *grillMode) picked(string) tea.Cmd {
-	if m.g == nil || m.g.Phase == grill.Ready || m.g.Phase == grill.Given {
+func (m *grillMode) picked(value string) tea.Cmd {
+	switch {
+	case value == "stop" && (m.g.Phase == grill.Asking || m.g.Phase == grill.Reading):
+		return m.a.stopGrill()
+	case value == "again" && m.g.Phase != grill.Reading:
+		m.a.answerAgain()
+	case value == "back" && m.g.Phase == grill.Given:
+		m.g.Phase, m.given = grill.Ready, 0
+	}
+	return nil
+}
+
+// resume goes on after a pause. What was begun in the meantime would go on under
+// it and build, so that has to be over first. A plan that was given on is kept:
+// its answer sheet can be read, and a new plan takes its place.
+func (m *grillMode) resume(from opening) tea.Cmd {
+	a, p := m.a, m.a.tileOf(crew.Lead)
+	given := m.g.Phase == grill.Given
+	switch {
+	case p == nil:
+		return nil
+	case given && from.text != "":
+		return m.begin(from)
+	case given:
+		a.readSheet(m, p)
 		return nil
 	}
-	return m.a.stopGrill()
+	return m.goOn(p)
+}
+
+func (m *grillMode) goOn(p *pane) tea.Cmd {
+	a := m.a
+	switch {
+	case p.cli:
+		a.flash("Grill needs " + p.Name + " in the built-in view.")
+		return nil
+	case a.inTheWay(p):
+		return nil
+	case a.threadsGoOn():
+		a.flash(threadsFirst)
+		return nil
+	}
+	if m.g.Phase == grill.Given {
+		m.g.Phase = grill.Ready
+	}
+	return a.modeOn("grill", nil)
+}
+
+// readSheet shows the answer sheet of a plan that was given on.
+func (a *App) readSheet(m *grillMode, p *pane) {
+	page := m.g.Sheet().Markdown()
+	a.open(&dialog{
+		title: "The answer sheet, as you gave it on",
+		body:  func(w int) []canvas.Line { return markdown(page, w, a.colors()) },
+		items: []choice{{label: "Close"}, {label: "Save it as a file in your project", value: "file", read: true},
+			{label: "Go on with this plan", about: "You can keep grilling it, or give it on once more. A new plan in the prompt takes its place.", value: "on"}},
+		pick: func(c choice) tea.Cmd {
+			switch c.value {
+			case "file":
+				a.saveSheet(p, page)
+			case "on":
+				return m.goOn(p)
+			}
+			return nil
+		},
+	})
+}
+
+// answerAgain lets the person take an answer back.
+func (a *App) answerAgain() {
+	g := a.theGrill()
+	items := []choice{{label: "Not now"}}
+	for _, h := range g.Holes {
+		if h.State == grill.Open {
+			continue
+		}
+		answer := h.Answer
+		if h.State == grill.Out {
+			answer = "not in this version"
+		}
+		items = append(items, choice{label: "Hole " + strconv.Itoa(h.N) + ", " + textsafe.Line(h.Name), about: textsafe.Line(answer), value: strconv.Itoa(h.N)})
+	}
+	a.open(&dialog{title: "Which hole?", body: a.para("It is open again then, and you are asked about it once more."), items: items, pick: func(c choice) tea.Cmd {
+		p := a.tileOf(crew.Lead)
+		n, _ := strconv.Atoi(c.value)
+		if n == 0 || p == nil || g != a.theGrill() {
+			return nil
+		}
+		words := g.Reopen(n)
+		if words == "" {
+			a.flash(meanwhile)
+			return nil
+		}
+		return a.tellAsker(p, words)
+	}})
 }
 
 // refuses keeps auto and the tool's own CLI away. There its tool would change
@@ -121,7 +223,7 @@ func (m *grillMode) creature(p *pane) (modes.Drawing, string) {
 
 // griller is the grill while it is on, or nil.
 func (a *App) griller() *grillMode {
-	if m, ok := a.play().(*grillMode); ok && m.g != nil {
+	if m, ok := a.play().(*grillMode); ok {
 		return m
 	}
 	return nil
@@ -168,7 +270,7 @@ func (a *App) openGrill(o opening) tea.Cmd {
 		a.flash("Start " + p.Name + " first.")
 	case !o.byLead && a.inTheWay(p): // the lead itself is just ending its turn
 	case a.threadsGoOn():
-		a.flash("Threads are still at work. Let them finish first, or stop them.")
+		a.flash(threadsFirst)
 	case o.text == "":
 		a.open(a.writing("Which plan?", "Say in your own words what you want to build. Messy is fine. If it is in a file of the project, name the file.",
 			"What do you want to build?", "Go on", "", func(text string) tea.Cmd {
@@ -182,11 +284,13 @@ func (a *App) openGrill(o opening) tea.Cmd {
 	return nil
 }
 
+const threadsFirst = "Threads are still at work. Let them finish first, or stop them."
+
 // threadsGoOn reports whether anything is being built, or would be.
 func (a *App) threadsGoOn() bool {
 	return slices.ContainsFunc(a.crew.Tasks(), func(t crew.Task) bool {
 		s := a.crew.State(t.N)
-		return s != crew.Finished && s != crew.Halted && s != crew.Broken
+		return t.Kind != sheetRead && s != crew.Finished && s != crew.Halted && s != crew.Broken
 	})
 }
 
@@ -196,6 +300,9 @@ func (a *App) askGrill(p *pane, o opening) {
 		second = "At the end " + a.named(agent, model) + " reads the answer sheet once."
 	}
 	say := []string{textsafe.Typed(o.text), ""}
+	if a.modes.begun["grill"] != nil {
+		say = append(say, "The answer sheet of the plan before this one is gone then, unless you saved it.", "")
+	}
 	if o.byLead {
 		say = append([]string{p.Name + " wrote this down as your plan:", ""}, say...)
 		if o.reason != "" {
@@ -213,38 +320,51 @@ func (a *App) askGrill(p *pane, o opening) {
 			if c.value == "" {
 				return nil
 			}
-			return a.startGrill(p, o.text)
+			return a.startGrill(p, o)
 		},
 	})
 }
 
-func (a *App) startGrill(p *pane, idea string) tea.Cmd {
-	if !p.usable() || a.inTheWay(p) {
+func (a *App) startGrill(p *pane, o opening) tea.Cmd {
+	// The lead can have begun something since the box opened. The box stays, so
+	// that the yes can be given again.
+	wait := !p.usable() || a.inTheWay(p)
+	if !wait && a.threadsGoOn() {
+		wait = true
+		a.flash(threadsFirst)
+	}
+	if wait {
+		a.askGrill(p, o)
 		return nil
 	}
-	if strings.TrimSpace(a.edit.String()) == idea {
-		a.edit.Clear()
+	words := o.text
+	if o.byLead {
+		words = "Grill the plan that you wrote down for me."
+	} else {
+		if strings.TrimSpace(a.edit.String()) == words {
+			a.edit.Clear()
+		}
+		a.edit.Remember(words)
 	}
-	a.edit.Remember(idea)
-	on := a.modeOn("grill", &grillMode{a: a, g: grill.New(idea)})
+	on := a.modeOn("grill", &grillMode{a: a, g: grill.New(o.text, o.byLead)})
 	p.say(a.pack().Line("start", 0))
-	return tea.Batch(on, a.tellAsker(p, idea))
+	return tea.Batch(on, a.tellAsker(p, words))
 }
 
 // asksFirst has the lead ask before it changes anything as long as the plan is
 // grilled, and lets it go back to auto after that. Both take a new start of its
-// tool: only then is it sure that nothing goes by the old mode any more.
+// tool: only then is it sure that nothing goes by the old mode any more, or by a
+// yes that was for the whole session.
 func (a *App) asksFirst(p *pane) tea.Cmd {
-	if p.sess == nil || p.cli || p.state == starting || p.busy() || a.grilling(p) != (p.nextMode() == provider.Auto) {
+	if p.sess == nil || p.cli || p.state == starting || p.busy() || a.grilling(p) == p.onlyAsks {
 		return nil
 	}
-	switch {
-	case a.grilling(p):
-		a.wasAuto = true // startNow sees to the rest
-	case a.wasAuto:
+	if !a.grilling(p) {
+		p.onlyAsks = false
+		if !a.wasAuto {
+			return nil
+		}
 		p.chosen, a.wasAuto = provider.Auto, false
-	default:
-		return nil
 	}
 	return a.again(p)
 }
@@ -476,7 +596,11 @@ func (a *App) grillBox(p *pane) *ask {
 			if h.State == grill.Out {
 				answer = "not in this version"
 			}
-			return provider.Option{Label: textsafe.Line(answer), About: fmt.Sprintf("your answer to hole %d: %s", h.N, h.Question)}
+			whose := "your answer to hole %d: %s"
+			if h.State == grill.Picked {
+				whose = "the agent's pick for hole %d, which you left to it: %s"
+			}
+			return provider.Option{Label: textsafe.Line(answer), About: fmt.Sprintf(whose, h.N, h.Question)}
 		}
 		k := box("clash", "Two of your answers clash", g.Clash.Why+" Which one holds?", func(choice int, words string) tea.Cmd {
 			switch choice {
@@ -534,7 +658,11 @@ func (a *App) holeBox(p *pane, box func(string, string, string, func(int, string
 	for _, x := range always {
 		options = append(options, x.o)
 	}
-	k := box("hole "+strconv.Itoa(h.N), "Hole "+strconv.Itoa(h.N), h.Question, func(choice int, words string) tea.Cmd {
+	text := h.Question
+	if h.Was != "" {
+		text += " (Before, the answer was: " + textsafe.Line(h.Was) + ")"
+	}
+	k := box("hole "+strconv.Itoa(h.N), "Hole "+strconv.Itoa(h.N), text, func(choice int, words string) tea.Cmd {
 		switch {
 		case choice == 0:
 			return a.tellAsker(p, g.Say(words))
@@ -560,9 +688,19 @@ func (a *App) tellAsker(p *pane, words string) tea.Cmd {
 }
 
 func (a *App) stopGrill() tea.Cmd {
-	a.theGrill().Stop()
+	g, p := a.theGrill(), a.tileOf(crew.Lead)
+	var cmds []tea.Cmd
+	if g.Reader > 0 {
+		if t, ok := a.crew.Task(g.Reader); ok {
+			cmds = append(cmds, a.stopThread(t.Who))
+		}
+	}
+	g.Stop()
+	if p != nil && p.state == working {
+		cmds = append(cmds, a.interrupt(p))
+	}
 	a.save()
-	return nil // grillGoesOn opens the sheet
+	return tea.Batch(cmds...) // grillGoesOn opens the sheet
 }
 
 func (a *App) sheetState() string {
