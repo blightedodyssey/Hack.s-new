@@ -112,6 +112,17 @@ func cut(s string, w int) int {
 	return n
 }
 
+// prose breaks text that people read, such as what a thread is to do, into rows
+// between words, line by line. Only spaces at a break can go. A word longer
+// than a row still breaks.
+func prose(s string, w int, st canvas.Style) []canvas.Line {
+	var out []canvas.Line
+	for _, l := range strings.Split(s, "\n") {
+		out = append(out, wrap(canvas.Line{{Text: l, Style: st}}, w, 0)...)
+	}
+	return out
+}
+
 // hard breaks text into rows without changing or dropping a character. It is
 // used for commands, where spaces matter.
 func hard(s string, w int, st canvas.Style) []canvas.Line {
