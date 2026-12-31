@@ -1,0 +1,402 @@
+package ui
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/blightedodyssey/hack.s/internal/crew"
+	"github.com/blightedodyssey/hack.s/internal/grill"
+	"github.com/blightedodyssey/hack.s/internal/provider"
+)
+
+const plan = "an app that waters my plants"
+
+// grilled is a leader's window in which the person has said yes to grilling a plan.
+func grilled(t *testing.T) *led {
+	t.Helper()
+	l := leader(t)
+	l.startsAgain()
+	l.write(plan)
+	l.run(l.openGrill())
+	l.shows("Grill this plan?", plan, "Nothing will be built")
+	l.later(time.Second)
+	l.keys("2", "enter")
+	if l.grill == nil || l.dialog != nil {
+		t.Fatal("it did not begin")
+	}
+	l.back()
+	return l
+}
+
+// startsAgain lets the lead's tool be started again, as another puppet.
+func (l *led) startsAgain() {
+	p := l.panes[0]
+	p.command = "/bin/true"
+	p.Start = func(provider.Options) (provider.Session, error) { return &puppet{id: "lead"}, nil }
+}
+
+// reads goes down to the end of what is open.
+func (l *led) reads() {
+	l.Helper()
+	for range 10 {
+		l.do(tea.KeyPressMsg{Code: tea.KeyPgDown})
+	}
+}
+
+// back has the lead's tool up again, after it was started with other tools.
+func (l *led) back() {
+	l.Helper()
+	if p := l.panes[0]; p.state == starting {
+		l.event(0, provider.Ready{})
+	}
+}
+
+func (l *led) calls(tool, args string) string {
+	l.Helper()
+	l.event(0, provider.Call{ID: "c", Tool: tool, Args: json.RawMessage(args)})
+	return l.heard()
+}
+
+// heard is what the lead was told last.
+func (l *led) heard() string {
+	did := l.lead().did
+	return did[len(did)-1]
+}
+
+func (l *led) lead() *puppet { return l.tileOf(crew.Lead).sess.(*puppet) }
+
+func (l *led) ends() { l.Helper(); l.event(0, provider.TurnEnded{}) }
+
+const settled = `{"what":"An app that waters plants.","things":[{"about":"who","answer":"me"},{"about":"does","answer":"waters"},{"about":"does not","answer":"feed"},` +
+	`{"about":"loss","answer":"a plant"},{"about":"goes wrong","answer":"decision 1"},{"about":"needs","answer":"a pump"},{"about":"done","answer":"one week alone"}]}`
+
+func hole(n string) string {
+	return `{"hole":` + n + `,"question":"And if the wifi dies?","choices":[{"label":"Water anyway"},{"label":"Wait","about":"until it is back"}],"pick":2,"why":"Too much water kills."}`
+}
+
+// asksAbout puts these holes on the list and asks about the first.
+func (l *led) asksAbout(names ...string) {
+	l.Helper()
+	var add []map[string]string
+	for _, n := range names {
+		add = append(add, map[string]string{"hole": n, "about": "goes wrong"})
+	}
+	b, _ := json.Marshal(map[string]any{"add": add})
+	l.calls(grill.ChangeHoles, string(b))
+	l.calls(grill.AskPerson, hole("1"))
+	l.ends()
+}
+
+// From a messy idea to a sheet that is handed on, with answers of every kind.
+func TestGrillAllTheWay(t *testing.T) {
+	l := grilled(t)
+	if got := l.lead().told(); !strings.Contains(got, "they want their plan grilled") || strings.Contains(got, "you lead in this window") || !strings.HasSuffix(got, plan) {
+		t.Fatal(got)
+	}
+	l.asksAbout("no wifi", "empty tank", "too much sun", "the price")
+	l.shows("4 holes left", "Hole 1: And if the wifi dies?", "The agent would take this one: Too much water kills.", "You pick", "Not in this version", "Explain", "You should know this", "Stop here", "○ 2 empty tank", "· Who it's for")
+
+	l.answers("1")
+	if got := l.heard(); !strings.Contains(got, "1. no wifi (goes wrong): the person decided: Water anyway.") || !strings.HasSuffix(got, "Hole 1: I take choice 1.") {
+		t.Fatal(got)
+	}
+	l.shows("3 holes left")
+	for _, x := range []struct{ hole, answer, says, count string }{
+		{"2", "3", "Hole 2: you pick. Your choice 2 counts, as yours.", "2 holes left"},
+		{"3", "5", "Hole 3: explain it in simpler words, with an example. Then ask me again.", "2 holes left"},
+		{"3", "6", "Hole 3: you should know this. Look it up, or drop it.", "2 holes left"},
+	} {
+		l.calls(grill.AskPerson, hole(x.hole))
+		l.ends()
+		l.answers(x.answer)
+		if got := l.heard(); !strings.HasSuffix(got, x.says) {
+			t.Fatal(got)
+		}
+		l.shows(x.count)
+	}
+	if got := l.calls(grill.AskPerson, hole("3")); !strings.Contains(got, "false The person said that you should know hole 3.") {
+		t.Fatal(got)
+	}
+	l.calls(grill.ChangeHoles, `{"close":[{"hole":3,"how":"found","answer":"it has a roof","why":"README.md says so"}]}`)
+	l.shows("Hole 3, too much sun, was closed by Claude Code: README.md says so")
+	l.calls(grill.AskPerson, hole("4"))
+	l.ends()
+	l.answers("at most ten euros")
+	if got := l.heard(); !strings.HasSuffix(got, "Hole 4: at most ten euros") {
+		t.Fatal(got)
+	}
+	if got := l.calls(grill.DoneAsking, `{}`); !strings.Contains(got, "false It is not whole yet: 7 of the seven things not settled") {
+		t.Fatal(got)
+	}
+	l.calls(grill.SettleThings, settled)
+	l.shows("No holes left")
+
+	// Nobody of another company is here, so the same tool reads it afresh.
+	l.calls(grill.DoneAsking, `{}`)
+	l.ends()
+	if len(l.panes) != 2 || len(l.helpers) == 0 {
+		t.Fatalf("%d tiles", len(l.panes))
+	}
+	l.event(1, provider.Ready{})
+	reader := l.panes[1].sess.(*puppet)
+	if got := reader.told(); !strings.Contains(got, "only look for holes") || !strings.Contains(got, "Decision 4. And if the wifi dies?\n  at most ten euros") {
+		t.Fatal(got)
+	}
+	l.event(1, provider.Approval{ID: "w", Question: "Write?", Files: []string{"a.txt"}})
+	if got := reader.told(); !strings.HasSuffix(got, "approve w 0") {
+		t.Fatal(got)
+	}
+	l.event(1, provider.Call{ID: "r", Tool: grill.ReportHoles, Args: json.RawMessage(`{"holes":[{"hole":"a leak","about":"loss"}]}`)})
+	l.event(1, provider.TurnEnded{})
+	if got := l.heard(); !strings.Contains(got, "5. a leak (loss): OPEN. The second agent found it") {
+		t.Fatal(got)
+	}
+	l.shows("1 hole left")
+	l.calls(grill.AskPerson, hole("5"))
+	l.ends()
+	l.answers("4")
+	l.calls(grill.DoneAsking, `{}`)
+	l.ends()
+	l.shows("The answer sheet", "What it is", "Yes, give it to Claude Code to split into work")
+	l.later(time.Second)
+	l.reads()
+	page := l.grill.Sheet().Markdown()
+	for _, want := range []string{"## My decisions\n\n- Decision 1. And if the wifi dies?\n  Water anyway\n- Decision 4.", "Decision 2. And if the wifi dies?\n  Wait\n  Why: Too much water kills.", "## Not in this version\n\n- Decision 5.", "in a fresh conversation. It found 1 hole."} {
+		if !strings.Contains(page, want) {
+			t.Errorf("no %q in\n%s", want, page)
+		}
+	}
+	l.keys("2", "enter")
+	l.back()
+	if got := l.heard(); !strings.Contains(got, "you lead in this window") || !strings.Contains(got, page) || !strings.HasSuffix(got, "I say yes to the answer sheet. Split it into work.") {
+		t.Fatal(got)
+	}
+	if l.grill != nil {
+		t.Error("it is still being grilled")
+	}
+	l.asks("pump")
+	l.shows("Start this thread?")
+}
+
+// Nothing is built and no file changes before the yes to the sheet.
+func TestGrillBuildsNothing(t *testing.T) {
+	l := grilled(t)
+	if got := l.calls(startThreads, `{"threads":[{"title":"x","task":"y"}]}`); !strings.Contains(got, "false Not before the person has said yes to the answer sheet.") || len(l.crew.Tasks()) != 0 {
+		t.Error(got)
+	}
+	l.event(0, provider.Approval{ID: "w", Question: "Write?", Files: []string{"a.txt"}})
+	if got := l.heard(); got != "approve w 0" || len(l.asking0()) != 0 {
+		t.Error(got)
+	}
+	// A command asks as always.
+	l.event(0, approval("run", "ls"))
+	l.shows("Run this command?")
+	l.answers("n")
+	if l.toolsFor(l.panes[0])[0].Name != grill.ChangeHoles {
+		t.Error("it has the tools to give out work")
+	}
+	l.keep(l.panes[0])
+	l.shows("Nothing goes into your folder from here")
+	l.switchMode(l.panes[0])
+	if l.dialog != nil {
+		t.Error("it can work without asking")
+	}
+}
+
+func TestGrillClash(t *testing.T) {
+	l := grilled(t)
+	l.asksAbout("no wifi", "empty tank")
+	l.answers("1")
+	l.calls(grill.AskPerson, hole("2"))
+	l.ends()
+	l.answers("2")
+	l.calls(grill.WhichOne, `{"one":1,"other":2,"why":"One waters, one waits."}`)
+	l.ends()
+	l.shows("Two of your answers clash: One waters, one waits. Which one holds?", "1 Water anyway", "2 Wait")
+	l.answers("2")
+	if got := l.heard(); !strings.HasSuffix(got, "My answer to hole 2 holds. Hole 1 is open again.") || !strings.Contains(got, "1. no wifi (goes wrong): OPEN.") {
+		t.Error(got)
+	}
+	l.shows("1 hole left")
+}
+
+// The person has had enough. The sheet does not pretend to be finished, and the
+// agent does nothing more by itself.
+func TestGrillStopsEarly(t *testing.T) {
+	l := grilled(t)
+	l.asksAbout("no wifi", "empty tank", "the price")
+	before := l.lead().told()
+	l.answers("7")
+	l.shows("The answer sheet: 3 holes still open", "Not finished: 3 holes still open")
+	if l.lead().told() != before {
+		t.Error("the agent went on")
+	}
+	l.hides("read it once more")
+	l.keys("esc")
+	l.shows("The answer sheet is ready. It is not finished: 3 holes still open", "Keep grilling")
+	l.answers("2")
+	if got := l.heard(); !strings.Contains(got, "send") || !strings.HasSuffix(got, "Keep grilling. Look for holes that are still in it.") {
+		t.Error(got)
+	}
+}
+
+// An agent that stops without a question does not leave the person with nothing.
+func TestGrillGoesOn(t *testing.T) {
+	l := grilled(t)
+	l.ends()
+	l.shows("The agent stopped, and it is not done", "Go on?", "Stop here")
+	l.answers("1")
+	if got := l.heard(); !strings.HasSuffix(got, "Go on.") {
+		t.Error(got)
+	}
+	l.hides("Go on?")
+	l.event(0, provider.TurnEnded{Err: "the limit is used up"})
+	l.shows("Go on?")
+	// A stop does not take away Border-line's own question.
+	l.keys("esc")
+	l.answers("look at the README first")
+	if got := l.heard(); !strings.HasSuffix(got, "look at the README first") {
+		t.Error(got)
+	}
+}
+
+// When the second read comes to nothing, the sheet says so.
+func TestGrillWithoutASecondReader(t *testing.T) {
+	l := grilled(t)
+	l.asksAbout("no wifi")
+	l.answers("1")
+	l.calls(grill.SettleThings, settled)
+	l.calls(grill.DoneAsking, `{}`)
+	l.ends()
+	l.event(1, provider.Ready{})
+	before := l.lead().told()
+	l.event(1, provider.TurnEnded{Err: "the limit is used up"})
+	l.shows("The answer sheet", "Yes, give it to")
+	if page := l.grill.Sheet().Markdown(); !strings.Contains(page, "Not read by a second agent.") {
+		t.Error(page)
+	}
+	if l.lead().told() != before {
+		t.Error("the agent went on:", l.heard())
+	}
+	l.keys("esc")
+	l.hides("is stuck")
+}
+
+// The list, the answers and the open question come back, and nothing goes on by
+// itself.
+func TestGrillComesBack(t *testing.T) {
+	l := grilled(t)
+	l.asksAbout("no wifi", "empty tank")
+	l.answers("at most ten euros")
+	l.calls(grill.AskPerson, hole("2"))
+	l.ends()
+	n := l.again()
+	n.shows("1 hole left", "Hole 2: And if the wifi dies?", "● 1 no wifi")
+	if got := n.lead().told(); strings.Contains(got, "send") {
+		t.Fatal(got)
+	}
+	n.answers("1")
+	got := n.lead().told()
+	if !strings.Contains(got, "they want their plan grilled") || !strings.Contains(got, "the person decided: at most ten euros.") || !strings.HasSuffix(got, "Hole 2: I take choice 1.") {
+		t.Fatal(got)
+	}
+	// The yes to a second read was for the window from before.
+	n.calls(grill.SettleThings, settled)
+	n.calls(grill.DoneAsking, `{}`)
+	n.ends()
+	n.shows("Start this thread?", "second read of the answer sheet")
+	n.answers("n")
+	n.shows("The answer sheet", "Yes, give it to")
+}
+
+func TestGrillSavesTheSheet(t *testing.T) {
+	l := grilled(t)
+	l.asksAbout("no wifi")
+	l.answers("7")
+	if err := os.WriteFile(filepath.Join(l.dir, "answer-sheet.md"), []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	save := func() {
+		t.Helper()
+		l.later(time.Second)
+		l.reads()
+		l.keys("3", "enter")
+		l.shows("Put answer-sheet-2.md into ~/project?")
+		l.later(time.Second)
+		l.reads()
+	}
+	save()
+	l.keys("enter")
+	if _, err := os.Stat(filepath.Join(l.dir, "answer-sheet-2.md")); err == nil {
+		t.Fatal("it is there without a yes")
+	}
+	l.answers("1") // looks at the sheet again
+	save()
+	l.keys("2", "enter")
+	got, _ := os.ReadFile(filepath.Join(l.dir, "answer-sheet-2.md"))
+	if string(got) != l.grill.Sheet().Markdown() {
+		t.Errorf("%s", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(l.dir, "answer-sheet.md")); string(got) != "mine" {
+		t.Errorf("%s", got)
+	}
+}
+
+// Leaving it brings back what was before.
+func TestLeavingGrill(t *testing.T) {
+	l := leader(t)
+	l.startsAgain()
+	l.panes[0].mode = provider.Auto
+	l.write(plan)
+	l.run(l.openGrill())
+	l.shows("Light the grill")
+	l.later(time.Second)
+	l.keys("2", "enter")
+	l.back()
+	if l.panes[0].mode != provider.Ask {
+		t.Error("it can change files without a question")
+	}
+	l.asksAbout("no wifi")
+	l.run(l.leaveGrill())
+	l.back()
+	if l.grill != nil || l.panes[0].mode != provider.Auto || len(l.asking0()) != 0 || l.toolsFor(l.panes[0])[0].Name != startThreads {
+		t.Errorf("%v %s %d", l.grill, l.panes[0].mode, len(l.asking0()))
+	}
+	l.hides("hole")
+}
+
+func TestGrillDoesNotBegin(t *testing.T) {
+	l := leader(t)
+	l.run(l.openGrill())
+	l.shows("Write your plan into the prompt first")
+	l.write(plan)
+	l.run(l.openGrill())
+	l.later(time.Second)
+	l.keys("enter")
+	if l.grill != nil || l.edit.String() != plan {
+		t.Error("it began, or the plan is gone")
+	}
+	b := window(t, 200, 60, 1)
+	b.write(plan)
+	b.run(b.openGrill())
+	b.shows("Grill needs the window of an agent that leads.")
+}
+
+// In a small window the list is one row, and the question can still be answered.
+func TestGrillInASmallWindow(t *testing.T) {
+	l := grilled(t)
+	l.w, l.h = 80, 24
+	l.relayout()
+	l.asksAbout("no wifi", "empty tank")
+	l.shows("2 holes left", "Hole 1:")
+	l.later(time.Second)
+	l.reads()
+	l.answers("1")
+	l.shows("1 hole left: empty tank")
+}

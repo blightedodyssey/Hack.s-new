@@ -23,9 +23,11 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/crew"
+	"github.com/blightedodyssey/hack.s/internal/grill"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/procs"
+	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/theme"
@@ -68,6 +70,10 @@ type App struct {
 	crew    *crew.Crew         // what waits for each tile, and whose turn runs
 	seats   int                // that the crew has had
 	told    map[int]crew.State // what each task was at when it was last looked at, see lines
+	grill   *grill.Grill       // the plan that is being grilled, or nil. See grill.go
+	before  provider.Mode      // of the lead, before that began
+	covers  bool               // the yes to it was given in this window, and covers the second read
+	given   int                // the turn that the answer sheet went out with
 	cutOff  []crew.Who         // what was cut off when the session was closed, and not decided yet
 	stuckOn map[int]string     // for each task the failure that the person was asked about
 	used    usageMsg           // the plans as last read, for picking
@@ -599,6 +605,9 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	case tookMsg:
 		if m.turn != 0 && m.p.turn == m.turn {
 			a.crew.Took(m.turn)
+			if m.turn == a.given && a.grill != nil && a.grill.Phase == grill.Given {
+				a.grill = nil // the agent that leads has it
+			}
 			a.save()
 		}
 	case restartMsg:

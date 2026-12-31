@@ -11,6 +11,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
+	"github.com/blightedodyssey/hack.s/internal/grill"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/term"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
@@ -151,6 +152,9 @@ func (a *App) summary() string {
 		case p.atWork():
 			out = append(out, p.Name+" is working")
 		}
+	}
+	if a.grill != nil && a.grill.Phase != grill.Given {
+		out = append(out, a.grill.Count())
 	}
 	return strings.Join(out, " · ")
 }
@@ -330,6 +334,7 @@ func (a *App) drawTile(c *canvas.Canvas, p *pane) *tea.Cursor {
 // going on now.
 func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 	pal := p.colors
+	r = a.drawHoles(c, p, r)
 	muted := canvas.Style{Fg: pal.muted}
 	var below []canvas.Line
 	for _, m := range p.waits() {
@@ -363,7 +368,10 @@ func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 	if card := a.card(p, r.W); len(card) > 0 {
 		below = append(below, card...)
 	}
-	if p.files > 0 && (p.state == ready || p.state == asleep) {
+	if l := a.holesLine(p, r); l != nil {
+		below = append(below, l)
+	}
+	if p.files > 0 && !a.grilling(p) && !a.readsSheet(p) && (p.state == ready || p.state == asleep) {
 		l := a.toKeep(p, " not in your folder yet")
 		if l.Width() > r.W {
 			l = a.toKeep(p, " in its copy")

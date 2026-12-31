@@ -202,7 +202,7 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 		return nil
 	}
 	for _, k := range p.asks {
-		k.stopped = true // a yes could reach the tool before the stop does
+		k.stopped = k.own == nil // a yes could reach the tool before the stop does
 	}
 	p.halting = p.state == working
 	a.syncSecret()
@@ -460,6 +460,10 @@ func (a *App) switchMode(p *pane) tea.Cmd {
 	}
 	if p.Locked {
 		a.flash(p.Name + " has no auto mode here. It asks first, and works in its own copy.")
+		return nil
+	}
+	if a.mustAsk(p) {
+		a.flash("It asks first as long as the plan is grilled.")
 		return nil
 	}
 	if p.sess == nil {

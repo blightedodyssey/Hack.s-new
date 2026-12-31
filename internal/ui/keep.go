@@ -120,6 +120,10 @@ func (a *App) keep(p *pane) tea.Cmd {
 	if a.tooEarly(p) || a.moving() || a.noCopy(p, "so its changes are already there.") {
 		return nil
 	}
+	if a.grilling(p) || a.readsSheet(p) {
+		a.flash("Nothing goes into your folder from here as long as the plan is grilled.")
+		return nil
+	}
 	if p.busy() {
 		a.flash(p.inTheMiddle("Wait until it is done, or stop it."))
 		return nil

@@ -14,6 +14,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/crew"
+	"github.com/blightedodyssey/hack.s/internal/grill"
 	"github.com/blightedodyssey/hack.s/internal/pick"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
@@ -119,7 +120,8 @@ func (a *App) deal() tea.Cmd {
 	for _, p := range a.everyone() {
 		p.stands(crew.Outcome{How: crew.Done})
 	}
-	cmds := a.retries() // before what a failure would have the lead hear
+	cmds := []tea.Cmd{a.grillGoesOn()}
+	cmds = append(cmds, a.retries()...) // before what a failure would have the lead hear
 	due := a.crew.Due()
 	a.cards(due)
 	for _, act := range due {
@@ -145,7 +147,7 @@ func (a *App) halt(act crew.Act) tea.Cmd {
 		return nil
 	}
 	for _, k := range p.asks {
-		k.stopped = true
+		k.stopped = k.own == nil
 	}
 	return refusal(p, "It could not be stopped: ", p.sess.Interrupt)
 }
@@ -210,6 +212,9 @@ func (a *App) hand(act crew.Act) tea.Cmd {
 	first := p.briefed != p.gen+1
 	m := a.compose(p, mails)
 	m.turn = turn
+	if a.isLead(p) && a.grill != nil && a.grill.Phase == grill.Given {
+		a.given = turn
+	}
 	if t, ok := a.crew.Task(a.number(act.To)); ok && t.Model != "" {
 		switch {
 		case p.offers(t.Model):
@@ -229,11 +234,15 @@ func (a *App) compose(p *pane, mails []crew.Mail) message {
 	if p.briefed != p.gen+1 {
 		p.briefed = p.gen + 1
 		brief := taskBrief
-		if a.isLead(p) {
+		switch {
+		case a.grilling(p):
+			brief = grill.Rules
+		case a.isLead(p):
 			brief = leadBrief
 		}
 		others = append(others, brief)
 	}
+	others = append(others, a.fromGrill(p)...)
 	for _, x := range mails {
 		if x.Human() {
 			kept := p.mail[x.N]
@@ -339,6 +348,9 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 }
 
 func (a *App) perform(p *pane, c provider.Call) (said string, err error) {
+	if a.grilling(p) || c.Tool == grill.ReportHoles {
+		return a.grillCall(p, c)
+	}
 	if !a.isLead(p) {
 		return "", crew.Refusal("Only the agent that leads can do this.")
 	}
@@ -599,6 +611,7 @@ func (a *App) recall() {
 		a.opt.Notices = append(a.opt.Notices, "The threads of this session are gone: "+textsafe.Line(err.Error()))
 	}
 	a.crew = c
+	a.recallGrill()
 	for _, t := range c.Tasks() {
 		a.told[t.N] = c.State(t.N) // that was said before
 	}

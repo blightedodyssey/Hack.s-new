@@ -26,7 +26,7 @@ func (a *App) retries() (cmds []tea.Cmd) {
 		return nil
 	}
 	for _, t := range a.crew.Tasks() {
-		if a.crew.State(t.N) != crew.Broken {
+		if a.crew.State(t.N) != crew.Broken || t.Kind == sheetRead {
 			continue
 		}
 		if !t.Tried {

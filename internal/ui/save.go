@@ -138,6 +138,7 @@ func (a *App) snapshot() *session.Session {
 	if a.leads() {
 		kept := a.crew.Save()
 		x.Crew = &kept
+		x.Grill = a.grill.Copy()
 	}
 	x.Closed, x.Left = maps.Clone(a.closed), maps.Clone(a.left)
 	x.Draft = ""

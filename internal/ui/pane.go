@@ -237,6 +237,9 @@ func (a *App) startNow(p *pane) tea.Cmd {
 	p.why, p.over, p.bell, p.listening, p.login, p.choosing = "", ending{}, false, false, false, time.Time{}
 	p.logStart = len(p.log)
 	p.mode, p.chosen = p.nextMode(), "" // a new process begins with it
+	if a.mustAsk(p) {
+		p.mode = provider.Ask // in auto a change to a file would not be asked about
+	}
 	if _, err := exec.LookPath(p.command); err != nil {
 		a.notStarted(p, p.Install())
 		p.state = missing
@@ -262,9 +265,7 @@ func (a *App) startNow(p *pane) tea.Cmd {
 		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Effort: p.effort, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
 		Servers: shared, Limited: a.trust.Limited, Projects: a.cfg.Projects,
 	}
-	if a.isLead(p) {
-		o.Tools = leadTools
-	}
+	o.Tools = a.toolsFor(p)
 	if p.Locked {
 		// The lock is around the whole copy, also when a folder inside the
 		// project was opened.
@@ -671,7 +672,7 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 	case provider.Call:
 		return a.called(p, e)
 	case provider.Approval:
-		if s := p.sess; s != nil && len(e.Files) > 0 && a.reads(p) {
+		if s := p.sess; s != nil && len(e.Files) > 0 && (a.reads(p) || a.grilling(p)) {
 			p.say("It only reads, so it got a no to changing " + textsafe.Line(strings.Join(e.Files, ", ")) + ".")
 			id := e.ID
 			return refusal(p, "It did not get the no: ", func() error { return s.Approve(id, provider.Deny) })
