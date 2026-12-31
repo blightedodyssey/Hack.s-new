@@ -411,7 +411,7 @@ func (a *App) forAll() bool { return a.all || a.duel != nil && a.duel.typing != 
 func (a *App) setAll(on bool) {
 	a.all = on
 	if t := a.pane().tile; t != nil {
-		t.Focus(!on && a.focused)
+		t.Focus(!a.forAll() && a.focused)
 	}
 	a.syncSecret()
 }

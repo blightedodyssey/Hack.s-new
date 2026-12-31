@@ -80,11 +80,8 @@ func (a *App) showdownKey() tea.Cmd {
 	case len(a.panes) > maxTiles-2:
 		a.flash("A Showdown needs room for two more tiles. Close one first.")
 	default:
-		a.setAll(false)
 		a.duel = &duel{typing: duelJob}
-		if t := a.pane().tile; t != nil {
-			t.Focus(false)
-		}
+		a.setAll(false) // which takes the keyboard from a tool's own CLI now
 		a.flash("Type the job for both fighters, then press Enter. Esc takes it back.")
 	}
 	return nil
@@ -800,11 +797,8 @@ func (a *App) onCounted(m countedMsg) {
 				a.changesBox(s, m.changes[s])
 				return nil
 			case string(showdown.Rematch):
-				a.setAll(false)
 				d.typing = duelSentence
-				if t := a.pane().tile; t != nil {
-					t.Focus(false)
-				}
+				a.setAll(false)
 				a.flash("Type one more sentence for both, then press Enter. Esc takes it back.")
 				return nil
 			}
