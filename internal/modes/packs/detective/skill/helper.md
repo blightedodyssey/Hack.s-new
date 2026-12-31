@@ -1,0 +1,1 @@
+From Border-line, not from the person: you work on a case. Do the task that follows and nothing else. Nothing counts as proven because somebody says so: Border-line runs the tests itself. When you are done, say in a few lines what you did and what you saw. That is your report.

@@ -24,22 +24,19 @@ type gatheredMsg struct {
 	tasks  []crew.Task
 	failed []string // each with its reason
 	left   []string // files that stayed behind, see carry
-	change bool     // the lead's copy differs from the person's folder
+	title  string   // of the question that comes then
+	then   func(ok bool)
+	change bool // the lead's copy differs from the person's folder
 }
 
 // toGather are the finished tasks whose work is not yet with the lead's. It is
 // empty while anything is still to come.
 func (a *App) toGather(lead *pane) (list []crew.Task) {
-	if lead == nil || lead.tree == nil || lead.moving || lead.state != ready || lead.busy() || a.halfway() {
-		return nil
-	}
-	// A note, such as that the person stopped a thread, goes along with the next message.
-	// There may be none until they write, so it keeps nobody waiting.
-	if slices.ContainsFunc(a.crew.Mail(crew.Lead), func(m crew.Mail) bool { return m.Kind != crew.Note || m.Way != crew.Waiting }) {
+	if !a.canGather(lead) {
 		return nil
 	}
 	for _, t := range a.crew.Tasks() {
-		if t.Apart {
+		if k, ok := a.modes.begun[t.Mode].(keeper); t.Apart || ok && k.keepsOwn() {
 			continue // its mode sees to it
 		}
 		switch a.crew.State(t.N) {
@@ -59,14 +56,33 @@ func (a *App) toGather(lead *pane) (list []crew.Task) {
 	return list
 }
 
+// canGather reports whether other work can go into the lead's copy now.
+func (a *App) canGather(lead *pane) bool {
+	if len(a.checks.list) > 0 { // what comes of them can matter for the work
+		return false
+	}
+	if lead == nil || lead.tree == nil || lead.moving || lead.state != ready || lead.busy() || a.halfway() {
+		return false
+	}
+	// A note, such as that the person stopped a thread, goes along with the next message.
+	// There may be none until they write, so it keeps nobody waiting.
+	return !slices.ContainsFunc(a.crew.Mail(crew.Lead), func(m crew.Mail) bool { return m.Kind != crew.Note || m.Way != crew.Waiting })
+}
+
 // gather puts the work of all finished tasks into the lead's copy, one after
 // another.
 func (a *App) gather() tea.Cmd {
 	lead := a.tileOf(crew.Lead)
 	list := a.toGather(lead)
-	if len(list) == 0 || a.grilling(lead) {
+	if len(list) == 0 || a.mustAsk(lead) {
 		return nil
 	}
+	return a.gatherThese(lead, list, "All threads are through. Look at their work, to put it into your folder?", nil)
+}
+
+// gatherThese puts the work of these tasks into the lead's copy. title is what the
+// person is asked then. then hears whether all of it is there, and may be nil.
+func (a *App) gatherThese(lead *pane, list []crew.Task, title string, then func(ok bool)) tea.Cmd {
 	type source struct {
 		tree *worktree.Tree
 		sub  string
@@ -85,7 +101,7 @@ func (a *App) gather() tea.Cmd {
 		a.crew.Gathered(t.N) // once: what goes wrong is said, not tried over and over
 	}
 	dst, put := *lead.tree, a.putIn
-	m := gatheredMsg{lead: lead, gen: lead.gen, tasks: list}
+	m := gatheredMsg{lead: lead, gen: lead.gen, tasks: list, title: title, then: then}
 	a.save()
 	return a.bring(lead, &dst, func() tea.Msg {
 		for i, t := range list {
@@ -110,6 +126,9 @@ func (a *App) gather() tea.Cmd {
 // onGathered asks the person to look at all of it.
 func (a *App) onGathered(m gatheredMsg) tea.Cmd {
 	p := m.lead
+	if m.then != nil {
+		m.then(len(m.failed) == 0 && p.gen == m.gen)
+	}
 	if p.gen != m.gen {
 		return nil
 	}
@@ -126,6 +145,9 @@ func (a *App) onGathered(m gatheredMsg) tea.Cmd {
 	}
 	var about []string
 	for _, t := range a.crew.Tasks() {
+		if t.Mode != "" && !slices.ContainsFunc(m.tasks, func(x crew.Task) bool { return x.N == t.N }) {
+			continue // its mode sees to it
+		}
 		line := string(t.Who) + "  " + t.Title
 		if s := a.crew.State(t.N); s != crew.Finished {
 			line += "  (not in it: " + string(s) + ")"
@@ -134,7 +156,7 @@ func (a *App) onGathered(m gatheredMsg) tea.Cmd {
 	}
 	p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool { return k.look })
 	k := &ask{id: "look", look: true, approval: &provider.Approval{
-		Question: "All threads are through. Look at their work, to put it into your folder?",
+		Question: m.title,
 		Subject:  strings.Join(about, "\n"),
 	}}
 	a.asked(p, k)

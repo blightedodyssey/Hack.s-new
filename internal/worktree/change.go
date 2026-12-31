@@ -263,7 +263,7 @@ func (r repo) patch(from, to string, text bool) ([]byte, error) {
 	if text {
 		args = append(args, "--text")
 	}
-	out, err := r.ask(append(args, from, to)...)
+	out, err := r.ask(append(args, "--end-of-options", from, to)...)
 	return []byte(out), err
 }
 

@@ -71,11 +71,19 @@ in_new k bash -c "$git_project$lead" _ "${open[@]:0:4}" wait:asleep sleep:1s "$(
 	'wait:Start this thread?' sleep:1500ms type:y press:enter 'wait:Click here to answer' sleep:1s "shot:$out/lead-helper.svg" \
 	"$key" press:g 'wait:Keep 1' sleep:500ms "shot:$out/lead-helpers.svg" press:esc sleep:500ms "$key" press:q 'wait:Leave it running' sleep:500ms "shot:$out/lead-quit.svg" press:esc &
 # A Showdown of Codex and Claude Code, up to the winner.
-in_new m bash -c "$git_project$lead" _ "${open[@]:0:4}" wait:asleep sleep:1s "$key" press:j 'wait:Leave it as' sleep:1s "shot:$out/modes.svg" press:2 press:enter \
+in_new m bash -c "$git_project$lead" _ "${open[@]:0:4}" wait:asleep sleep:1s "$key" press:j 'wait:Leave it as' sleep:1s "shot:$out/modes.svg" press:5 press:enter \
 	'wait:The job for both' "${edit[0]}" press:enter 'wait:fights on the left' sleep:1s press:enter 'wait:fights on the right' sleep:1s press:enter \
 	'wait:Start both' sleep:1500ms "shot:$out/showdown-start.svg" press:2 press:enter 'wait:Let them work' sleep:1s "shot:$out/showdown-vs.svg" press:enter \
 	"$key" press:2 'wait:Make these edits?' sleep:1500ms type:y press:enter "$key" press:3 'wait:Make this edit?' sleep:1500ms type:y press:enter \
 	'wait:Both are done' sleep:2s "shot:$out/showdown-result.svg" press:2 press:enter 'wait:Look at what' sleep:1s "shot:$out/showdown-winner.svg" &
+# Blueprint: the start box, the map with a part that doesn't fit, and the box of a part.
+parts='type:call change_map {"set":[{"name":"Notes","for":"What you write down, one line for each thing.","files":["notes.txt","README.md"],"done_when":"your lines are in it"},{"name":"Search","for":"Finds a line again.","files":["search.sh"],"done_when":"it finds a line that is there","check":"sh search.sh one","needs":["Notes"]},{"name":"Reminders","for":"Tells you when a line has a date of today.","files":["remind.sh"],"done_when":"it shows a line of today","needs":["Notes"]},{"name":"Weekly mail","for":"Sends you what is new once a week.","files":["mail"],"done_when":"a mail arrives","needs":["Search","Reminders"]}]}'
+in_new n bash -c "$git_project"'(until [ -e "$t/agreed" ]; do sleep .2; done; echo old > leftover.txt) & '"$lead" _ "${open[@]:0:4}" wait:asleep sleep:1s "$key" press:j 'wait:Leave it as' sleep:1s press:2 press:enter \
+	'wait:begin from' sleep:1s press:2 press:enter 'wait:Draw a map of this' sleep:1500ms "shot:$out/blueprint-start.svg" size:160x56 press:2 press:enter 'wait:is not done. Go on' sleep:1500ms \
+	"$parts" press:enter 'wait:On the map now' 'wait:is not done. Go on' sleep:1500ms 'type:call done_drawing {"next":"Search","why":"All that it needs is there."}' press:enter \
+	'wait:and no yes yet' sleep:2s press:down press:down press:down sleep:500ms press:enter 'wait:of 4 built' sleep:2s "shot:$out/blueprint-map.svg" \
+	"shot:$t/agreed" press:esc sleep:2s "$key" press:j 'wait:Show the map' sleep:1s press:2 press:enter 'wait:The map of' sleep:2s press:up sleep:300ms press:enter 'wait:I looked' sleep:1s press:3 press:enter \
+	'wait:Not yet' "${yes[@]}" 'wait:1 of 4 built, 1 not' sleep:2s "shot:$out/blueprint-light.svg" press:down sleep:300ms press:enter 'wait:Build this part' sleep:500ms "shot:$out/blueprint-part.svg" &
 # The front page: one agent wrote something, another checks it, the third asks.
 if command -v rsvg-convert >/dev/null && fc-list | grep -q 'JetBrains Mono'; then
 	in_new l bash -c "$git_project"'"$t/shot" -w 132 -h 38 "$@" -- borderline && rsvg-convert -z 1.6 "$t/front.svg" -o "$front"' _ "${open[@]}" "${edit[@]}" type:y press:enter 'wait:Ctrl+] k' sleep:500ms \

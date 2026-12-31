@@ -1,0 +1,8 @@
+{
+  "start": ["Rain again. Good.", "Another night, another bug."],
+  "waits": ["Cold coffee. Warm trail.", "I only listen.", "The rain has time."],
+  "works": ["Who touched it last?", "Somebody always talks.", "Hats on.", "Typing it up."],
+  "asks": ["Quack. Over here."],
+  "done": ["Quack closed."],
+  "failed": ["The trail went cold."]
+}

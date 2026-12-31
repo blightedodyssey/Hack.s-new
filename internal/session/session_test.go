@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blightedodyssey/hack.s/internal/check"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/crew"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
@@ -133,6 +134,9 @@ func TestVersions(t *testing.T) {
 		Made:  1, Asked: 1,
 	}
 	five := four
+	five.Version, five.Unchecked = 5, []string{"make test"}
+	five.Checks = []check.Receipt{{N: 1, Line: "go test ./x", Shows: "want 4, got 5", Where: "t1", Sub: "x", Version: base, At: at(5), Asked: 2,
+		Runs: []check.Run{{Exit: 1, Found: true, Took: time.Second, Output: "want 4, got 5"}, {Cut: "It was stopped."}}, Cut: "It was stopped.", New: []string{"x/out"}}}
 	five.Version, five.Modes = 5, &Modes{On: "showdown", Kept: []Mode{
 		{Key: "showdown", Held: []crew.Who{"t1"}, State: json.RawMessage(`{"job":"Add a greeting"}`)}, {Key: "from-later", State: json.RawMessage("7")},
 	}}

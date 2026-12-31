@@ -1,0 +1,9 @@
+{
+  "start": ["Measure twice."],
+  "draws": ["Measure twice.", "Who drew a door here?"],
+  "asks": ["Look at this wall.", "Is that where it goes?"],
+  "waits": ["Needs that one first.", "Done. Next box.", "Pick a wall."],
+  "builds": ["Hammer time."],
+  "off": ["That's not on the drawing.", "This wall holds nothing."],
+  "done": ["It stands."]
+}

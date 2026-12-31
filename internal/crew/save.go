@@ -150,8 +150,8 @@ func (c *Crew) read(s Saved) error {
 			return bad("message %d is for or from nobody", m.N)
 		case !slices.Contains([]Way{Waiting, Sent, Taken, Unclear}, m.Way) || m.Way == Unclear && !m.Human():
 			return bad("how far message %d is", m.N)
-		case !slices.Contains([]Kind{Message, Assignment, Report, GoOn, Note}, m.Kind),
-			m.Human() && m.Kind != Message, m.App != (m.Kind == GoOn || m.Kind == Note), m.Held && !m.Human(),
+		case !slices.Contains([]Kind{Message, Assignment, Report, GoOn, Note, Result}, m.Kind),
+			m.Human() && m.Kind != Message, m.App != (m.Kind == GoOn || m.Kind == Note || m.Kind == Result), m.Held && !m.Human(),
 			m.Kind == Assignment && (t == nil || tasked[m.To] || m.Text != t.Text):
 			return bad("what message %d is", m.N)
 		case m.Way == Sent && (m.Turn == 0 || c.party(m.To).Turn != m.Turn):

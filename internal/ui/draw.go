@@ -100,7 +100,11 @@ func (a *App) windowTitle() string {
 // titled is the name at the top, with that of the mode that is on.
 func (a *App) titled() string {
 	if p := a.pack(); p != nil {
-		return brand.Title + " · " + p.Title
+		s := brand.Title + " · " + p.Title
+		if at := a.says(nil); at != "" {
+			s += " · " + at
+		}
+		return s
 	}
 	return brand.Title
 }
@@ -239,7 +243,7 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 		}
 		x, w := intro.X+theme.MascotW+2, intro.W-theme.MascotW-2
 		c.Text(x, intro.Y+2, w, canvas.Truncate(hello, w), canvas.Style{Fg: k.Accent, Bold: true})
-		c.Text(x, intro.Y+3, w, canvas.Truncate(p.about(), w), muted)
+		c.Text(x, intro.Y+3, w, canvas.Truncate(cmp.Or(a.says(p), p.about()), w), muted)
 		c.Text(intro.X, intro.Y+intro.H-1, intro.W, strings.Repeat("─", intro.W), canvas.Style{Fg: k.Edge})
 	}
 	var cur *tea.Cursor

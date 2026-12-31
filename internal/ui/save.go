@@ -138,6 +138,7 @@ func (a *App) snapshot() *session.Session {
 	if a.leads() {
 		kept := a.crew.Save()
 		x.Crew = &kept
+		x.Checks, x.Unchecked = slices.Clone(a.checks.receipts), a.checks.open()
 	}
 	x.Modes = a.saveModes()
 	x.Closed, x.Left = maps.Clone(a.closed), maps.Clone(a.left)
@@ -189,6 +190,11 @@ func (a *App) Close() []string {
 	a.hush()
 	// First of all, in case the rest is interrupted.
 	a.save()
+	for _, m := range a.modes.begun {
+		if m, ok := m.(closer); ok {
+			m.close()
+		}
+	}
 	a.bar.close()
 	undressed := make(chan struct{})
 	go func() {

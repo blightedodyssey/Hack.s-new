@@ -13,6 +13,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/modes"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
+	"github.com/blightedodyssey/hack.s/internal/sheet"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/theme"
 )
@@ -32,7 +33,8 @@ type play interface {
 	// step does what is due. It runs after every message while the mode is on.
 	step() tea.Cmd
 	// rests and wakes run when the mode is paused, and when the person comes back to
-	// it. Its threads of the crew are seen to already. ends runs before it is
+	// it. Its threads of the crew are seen to already. What it has asked the person, and
+	// what it has running, must not go on without it. ends runs before it is
 	// forgotten.
 	rests() tea.Cmd
 	wakes() tea.Cmd
@@ -57,6 +59,12 @@ type play interface {
 	// refuses says why an action (see actions) or a message, "send", is not for this
 	// tile now, or "".
 	refuses(p *pane, action string) string
+	// stops says why the lead can't have one of Border-line's own tools now, such as
+	// start_threads, or "". who is the thread that it is about.
+	stops(tool string, who crew.Who) string
+	// says is where the mode is, in a few words of Border-line's own, for a tile that
+	// has a part in it, and with nil for the top of the window.
+	says(p *pane) string
 	// hides says what stands in a tile in place of its log, or "".
 	hides(p *pane) string
 	// creature is the drawing and the line at the top of a tile, or nil for the
@@ -68,10 +76,11 @@ type play interface {
 
 // opening is what a mode begins with.
 type opening struct {
-	text   string   // the person's words from the prompt, or those that the lead suggests
-	byLead bool     // the lead wrote it, so the person has to see that and read it
-	reason string   // why the lead suggests this
-	agents []string // that the lead suggests, by their keys
+	text   string       // the person's words from the prompt, or those that the lead suggests
+	byLead bool         // the lead wrote it, so the person has to see that and read it
+	reason string       // why the lead suggests this
+	agents []string     // that the lead suggests, by their keys
+	sheet  *sheet.Sheet // the answer sheet that it begins from, or nil
 }
 
 // resumer is a play that has something to look at before it goes on. It calls
@@ -80,6 +89,17 @@ type resumer interface{ resume(from opening) tea.Cmd }
 
 // warner is a play that says itself what is gone when it ends.
 type warner interface{ gone() string }
+
+// undoer is a play that wants to know when changes of a tile were taken out of the
+// person's folder again.
+type undoer interface{ undone(p *pane) tea.Cmd }
+
+// keeper is a play whose threads go into the person's folder one by one, and not
+// together with those of the others (see gather).
+type keeper interface{ keepsOwn() bool }
+
+// closer is a play that has something to let go of when the window closes.
+type closer interface{ close() }
 
 // plays are the modes that there is code for, by the name of their packs. Each
 // adds itself in its own file, in init.
@@ -104,6 +124,8 @@ func (plainMode) call(provider.Call) (string, error) {
 	return "", crew.Refusal("Border-line has no such tool.")
 }
 func (plainMode) refuses(*pane, string) string           { return "" }
+func (plainMode) stops(string, crew.Who) string          { return "" }
+func (plainMode) says(*pane) string                      { return "" }
 func (plainMode) hides(*pane) string                     { return "" }
 func (plainMode) creature(*pane) (modes.Drawing, string) { return nil, "" }
 func (plainMode) kept(*pane) tea.Cmd                     { return nil }
@@ -357,6 +379,14 @@ func (a *App) notNow(p *pane, action string) bool {
 func (a *App) hides(p *pane) string {
 	if m := a.play(); m != nil {
 		return m.hides(p)
+	}
+	return ""
+}
+
+// says is where the mode is that is on, or "".
+func (a *App) says(p *pane) string {
+	if m := a.play(); m != nil {
+		return m.says(p)
 	}
 	return ""
 }

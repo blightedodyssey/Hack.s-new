@@ -25,9 +25,12 @@ internal/canvas             drawing on a grid of cells
 internal/session            saved sessions and trusted folders
 internal/crew               tasks, turns and messages between agents
 internal/grill              the list of holes in a plan, and what each side may do with it
+internal/blueprint          the map of a project, and how each part of it really stands
 internal/sheet              the answer sheet, and the seven things that a plan has to settle
 internal/showdown           the referee of a Showdown: two agents, the same job, the person picks
 internal/worktree           a git copy of the project for each agent
+internal/casefile           the case of the mode Detective: proofs, clues and suspects
+internal/check              runs a command that the person agreed to, and writes a receipt
 internal/answer             what counts as an answer, and when a yes counts
 internal/toolfiles          which files of a project set up the tools, and what they say
 internal/config             settings, folders, safe writing of files
@@ -252,6 +255,17 @@ cards with the same rules as a tool's, and the crew is saved with the session.
   limits. Return back mail to the person even on error. Ask them to
   `Decide` each Unclear message before sending it again.
 
+## Checks
+
+`internal/check` runs one command and says how it ended. `ui/check.go` has the box, the yes and the receipts. More than one kind of work needs this, so there is only this one.
+
+- The three tools report a failed command in different ways, and otherwise only an agent says that a test passes. A receipt goes by the exit code. Only `onRan` writes one.
+- The yes is for a version: git's id of all files in the copy (`Tree.Version`), and the hashes of the files that the command names, because git can ignore one of those. Both are looked at again right before each run. If they differ from what the box showed, nothing runs and the box comes again.
+- New files after a run are fine, because builds make them. The next run has to begin with just the files that the last one left. When a run changes a file that was there, the runs don't count together.
+- A check gets the environment of the tools without their keys, whatever `use_api_keys` says, no input and no terminal. It carries a mark like a tool (`procs`), so what it starts ends with it.
+- No tool works in a helper's copy while a check runs there, and the threads' work is only put together when no check is open.
+- Receipts are in the session. Checks that were not through are only there as their command, so that the lead can be told. No yes is saved.
+
 ## Modes
 
 A mode is a way of working with a look of its own. Most are only in the window of an agent that leads (`needsLead`). One is on at a time. It has two halves:
@@ -278,6 +292,32 @@ Showdown is the first. `internal/showdown` is its referee, and knows nothing of 
 - An answer is taken back by the person (`Reopen`), or by the agent as long as it is the newest one and was typed, because that can be a question back.
 - Once the lead has the sheet, the mode is paused and not over. So the sheet stays in the session until a new plan takes its place or the person ends it.
 - `internal/sheet` is the page. Other modes can make and read the same one.
+
+### Detective
+
+`internal/casefile` is the case without a window: proofs, clues, suspects, and what the board may say. `ui/detective.go` is the play with the tools for the lead, `ui/detective_proofs.go` gets the proofs, `ui/detective_board.go` draws.
+
+- Nothing that an agent says is a proof or a clue. `casefile.Pin` needs what was seen, and only the play fills that in, from a receipt or from a step in a tile. `PROVEN` is worked out from the proofs and never stored.
+- A proof is a `trial` handed to the checks: the same box, the same gate and the same receipts. A trial has more than one phase, such as without the lines and with them. The person says yes to all of it once, and the box shows all of it.
+- For older versions, `Tree.Export` writes the files of a commit with the test on top into an empty folder under the data folder. Neither the person's folder nor the detective's copy changes its version. The search goes back in steps that double, then halves.
+- The test is only files that the detective has added. When a file of the project is changed too, no proof begins, because the test goes over older versions and into the fix.
+- The case remembers which version of the fix was tested (`Case.Tested`). Right before the fix goes into the lead's copy, that is compared. While the files from before the fix are in its copy, `Case.Away` is the version to go back to.
+- `rests` takes back questions and checks, so none is answered when the mode is off. What `quiet` was doing by then comes to nothing (`gen`).
+- Only one thread works on the case, and `start_threads` is refused during it. The fix is a thread of its own that starts from the person's files and the test.
+- The detective's copy never goes into the person's folder. The fix can only go there after Border-line has run the tests on just these files (`refuses`).
+
+### Blueprint
+
+`internal/blueprint` is the map without a window: parts, lines, what makes a map wrong, and how each part stands. It gets facts (`Facts`): the files in the folder with git's id of each, and what is known of the helpers' copies. `ui/blueprint.go` is the play, `ui/blueprint_map.go` draws, `ui/blueprint_part.go` is the box of a part.
+
+- "Built" is worked out and never stored. A proof (`Proof`) holds for one state of the files of a part (`Print`). It comes from a receipt of the checks, or from the person. So a change makes it fall away, and changing the file back brings it back.
+- The same for what doesn't fit. A light has a key made from its reason, so a note counts for just this case. An agent can only put words beside a light.
+- Until the folder has been looked at, `Facts.Files` is nil, and nothing is said about any part.
+- `look` reads the folder and the copies in the background. It is called when the map is opened, and when a thread ends or work goes in or out. Nothing watches the disk. After a look that failed, only the next such event tries again.
+- The lead is held to asking and gets a no to every file, like in Grill (`mustAsk`). It can't start, stop or write to threads. While it draws the first time, its changes count at once. After that `Change` makes a new map, which waits in the session until the person's yes. If the map is another one by then (`Mark`), the change is dropped.
+- A part's check runs in the helper's copy, and with `trial.here` on the person's own files, which are written into a throwaway folder first. Nothing ever runs in the person's folder.
+- The work of a part goes into the folder by itself and is not gathered in the lead's copy (`keepsOwn`).
+- The map is a file in `maps` in the data folder, with a lock and a copy of the last good one. Only the window with the lock changes it. The session only holds what has no yes yet.
 
 ## The background service
 

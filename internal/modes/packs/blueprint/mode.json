@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "skill": "blueprint",
+  "title": "Blueprint",
+  "from": "cozy",
+  "about": "A living map of your project. You say yes to it, pick a part to have built, and see what is there, what is missing and what doesn't fit.",
+  "rules": [
+    "Nothing is built before you say yes to the map, and then only the part that you pick.",
+    "The map only changes with your yes. How each part stands comes from your folder and from checks, never from what an agent says."
+  ]
+}

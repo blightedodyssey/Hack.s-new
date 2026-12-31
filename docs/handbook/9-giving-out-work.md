@@ -56,6 +56,12 @@ One helper works at a time. `Ctrl+]` `g` lets more work at once:
 
 Each one uses memory and your plan while it works. New windows keep your choice.
 
+## Let Border-line run the tests
+
+The agent that leads can ask Border-line to run a command itself, such as your tests, instead of believing a helper that says they pass. A box shows the command and the files that it names. `y` runs it, just this once, and `n` doesn't. Read it like any command, because it runs with your rights.
+
+What came of it stands in the tile, such as `Check 1 passed 7 of 7: go test ./...`. `Ctrl+]` `e` shows all of the receipt. Esc stops a check that takes too long.
+
 ## Put the work into your folder
 
 When all threads are through, what they changed is put together in the copy of the agent that leads, and a box asks:

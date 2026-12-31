@@ -134,11 +134,14 @@ func (a *App) readSheet(m *grillMode, p *pane) {
 		title: "The answer sheet, as you gave it on",
 		body:  func(w int) []canvas.Line { return markdown(page, w, a.colors()) },
 		items: []choice{{label: "Close"}, {label: "Save it as a file in your project", value: "file", read: true},
+			{label: "Draw a map from it", about: toMap, value: "map"},
 			{label: "Go on with this plan", about: "You can keep grilling it, or give it on once more. A new plan in the prompt takes its place.", value: "on"}},
 		pick: func(c choice) tea.Cmd {
 			switch c.value {
 			case "file":
 				a.saveSheet(p, page)
+			case "map":
+				return a.sheetToMap(m.g.Sheet())
 			case "on":
 				return m.goOn(p)
 			}
@@ -250,7 +253,7 @@ func (a *App) readsSheet(p *pane) bool {
 }
 
 // mustAsk reports whether a tile has no auto mode now.
-func (a *App) mustAsk(p *pane) bool { return a.grilling(p) || a.readsSheet(p) }
+func (a *App) mustAsk(p *pane) bool { return a.grilling(p) || a.readsSheet(p) || a.drawsMap(p) }
 
 func toolsOf(list []grill.Tool) (out []provider.Tool) {
 	for _, t := range list {
@@ -355,10 +358,10 @@ func (a *App) startGrill(p *pane, o opening) tea.Cmd {
 // tool: only then is it sure that nothing goes by the old mode any more, or by a
 // yes that was for the whole session.
 func (a *App) asksFirst(p *pane) tea.Cmd {
-	if p.sess == nil || p.cli || p.state == starting || p.busy() || a.grilling(p) == p.onlyAsks {
+	if p.sess == nil || p.cli || p.state == starting || p.busy() || a.mustAsk(p) == p.onlyAsks {
 		return nil
 	}
-	if !a.grilling(p) {
+	if !a.mustAsk(p) {
 		p.onlyAsks = false
 		if !a.wasAuto {
 			return nil
@@ -521,7 +524,7 @@ func (a *App) grillGoesOn() tea.Cmd {
 	want := a.grillBox(p)
 	there := false
 	p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool {
-		if k.own == nil {
+		if k.own == nil || !strings.HasPrefix(k.id, "grill ") {
 			return false
 		}
 		there = there || want != nil && k.id == want.id
@@ -735,6 +738,7 @@ func (a *App) showSheet(p *pane) {
 		{label: "Not now"},
 		{label: "Yes, give it to " + p.Name + " to split into work", about: "It still asks you before any of it begins.", value: "give", read: true},
 		{label: "Save it as a file in your project", value: "file", read: true},
+		{label: "Draw a map from it", about: toMap, value: "map", read: true},
 		{label: "Keep grilling", value: "on"},
 	}
 	if g.Whole() {
@@ -755,6 +759,8 @@ func (a *App) showSheet(p *pane) {
 				g.Phase = grill.Given
 				const words = "I say yes to the answer sheet. Split it into work."
 				return a.tellAsker(p, words)
+			case "map":
+				return a.sheetToMap(g.Sheet())
 			case "file":
 				a.saveSheet(p, page)
 			case "on":
@@ -772,13 +778,17 @@ func (a *App) showSheet(p *pane) {
 }
 
 // saveSheet shows the file before it is written into the person's folder.
-func (a *App) saveSheet(p *pane, page string) {
-	name := "answer-sheet.md"
+func (a *App) saveSheet(p *pane, page string) { a.savePage(p, "answer sheet", page) }
+
+// savePage does that for a page of any mode. what names it, and its file.
+func (a *App) savePage(p *pane, what, page string) {
+	base := strings.ReplaceAll(what, " ", "-")
+	name := base + ".md"
 	for n := 2; ; n++ {
 		if _, err := os.Lstat(filepath.Join(a.dir, name)); errors.Is(err, fs.ErrNotExist) || n > 999 {
 			break
 		}
-		name = fmt.Sprintf("answer-sheet-%d.md", n)
+		name = fmt.Sprintf("%s-%d.md", base, n)
 	}
 	path := filepath.Join(a.dir, name)
 	a.open(&dialog{
@@ -796,9 +806,9 @@ func (a *App) saveSheet(p *pane, page string) {
 			return a.errands.do(func() tea.Msg {
 				e := edit.Edit{Path: path, Result: []byte(page)}
 				if _, err := e.Apply(); err != nil {
-					return noteMsg{p, "The answer sheet could not be saved: " + err.Error(), true}
+					return noteMsg{p, "The " + what + " could not be saved: " + err.Error(), true}
 				}
-				return noteMsg{p, "The answer sheet is in " + config.Short(path) + ".", false}
+				return noteMsg{p, "The " + what + " is in " + config.Short(path) + ".", false}
 			})
 		},
 	})
