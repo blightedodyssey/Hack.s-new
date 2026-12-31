@@ -352,3 +352,60 @@ func TestASavedOneIsChecked(t *testing.T) {
 		}
 	}
 }
+
+// A page whose ball has changed is gone, also when the other ball rolls meanwhile.
+func TestAnOldPageDoesNotComeBack(t *testing.T) {
+	s := New("a lamp", false, false)
+	rolls(t, s, 1)
+	s.Take(false, 1, 2)
+	rolls(t, s, 2)
+	s.Split()
+	if err := s.Halve(Half{"One.", []int{1, 2}}, Half{"Other.", []int{2}}); err != nil {
+		t.Fatal(err)
+	}
+	s.Roll(1)
+	s.Stop()
+	if err := s.Write("One.", Page{Who: "Me.", Strange: "It.", Smallest: "A.", Doubt: "No."}); err != nil {
+		t.Fatal(err)
+	}
+	s.Knock(1)
+	s.Swap()
+	s.Swap()
+	if s.Phase == Ready || s.Finished() != "" {
+		t.Error("the old page is back:", s.Finished())
+	}
+}
+
+// What was no layer is on no earlier ball, and not on the page. The knock that came
+// after it is still there to go back to.
+func TestAQuestionLeavesNoTrace(t *testing.T) {
+	s := New("a lamp", false, false)
+	rolls(t, s, 1)
+	s.Take(false, 1, 2)
+	rolls(t, s, 2)
+	s.Say("what?")
+	s.Knock(1)
+	if got := s.ForVisitor(); strings.Contains(got, "In one sentence") {
+		t.Error("the sentence is from before:", got)
+	}
+	r := round(3)
+	r.NoLayer = true
+	if _, err := s.NewRound("x", r); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range s.Ball().Was {
+		if strings.Contains(fmt.Sprint(x.Layers), "7") {
+			t.Errorf("%+v", s.Ball().Was)
+		}
+	}
+	if n := len(s.Ball().Was); n != 2 {
+		t.Errorf("%+v", s.Ball().Was)
+	}
+	s.Stop()
+	if err := s.Write("One.", Page{Who: "Me.", Strange: "It.", Smallest: "A.", Doubt: "No."}); err != nil {
+		t.Fatal(err)
+	}
+	if got := saved(t, s).Finished(); strings.Contains(got, "what?") || !strings.Contains(got, "What fell off:** lamp1") {
+		t.Error(got)
+	}
+}

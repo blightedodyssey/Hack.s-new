@@ -39,7 +39,7 @@ func (s *Snowball) Take(its bool, places ...int) string {
 	s.next()
 	switch {
 	case its:
-		return fmt.Sprintf("Round %d: you pick. Your own pick, offer %s, sticks as yours.", round, names[0])
+		return fmt.Sprintf("Round %d: you pick. Offer %s sticks, and is marked as an agent's own pick.", round, names[0])
 	case len(names) == 1:
 		return fmt.Sprintf("Round %d: offer %s sticks.", round, names[0])
 	}
@@ -163,13 +163,14 @@ func (s *Snowball) Back(n int) (told string, ok bool) {
 // open. A page is written again.
 func (s *Snowball) changed(what string) string {
 	s.Halves = nil // they were made for another ball
+	s.Ball().Old = true
 	s.past()
 	switch {
 	case s.TooBig != "":
 		s.TooBig = ""
 		return what + " Go on with the next round."
 	case s.Phase == Ready, s.Phase == Paging:
-		s.Phase = Paging
+		s.Phase, s.Ball().Page = Paging, nil
 		return what + " Write the page again."
 	case s.Phase == Halving:
 		return what + " Say again how the ball could be split."

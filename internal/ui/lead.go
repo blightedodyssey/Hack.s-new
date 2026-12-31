@@ -582,7 +582,8 @@ func (a *App) lines() (cmd tea.Cmd) {
 	var cmds []tea.Cmd
 	for _, t := range a.crew.Tasks() {
 		s := a.crew.State(t.N)
-		if t.Apart || a.told[t.N] == s {
+		visit := t.Kind == snowVisit // the lead doesn't hear of it, but its tile makes room too
+		if t.Apart && !visit || a.told[t.N] == s {
 			continue
 		}
 		a.told[t.N] = s
@@ -597,11 +598,11 @@ func (a *App) lines() (cmd tea.Cmd) {
 		default:
 			continue
 		}
-		if lead != nil {
+		if lead != nil && !visit {
 			lead.say("Thread " + string(t.Who) + ", " + t.Title + ", " + line)
 		}
 		// Not while the person is in it.
-		if p := a.tileOf(t.Who); p != nil && lead != nil && p != a.pane() && slices.Contains(a.panes, p) && s != crew.Broken {
+		if p := a.tileOf(t.Who); p != nil && lead != nil && p != a.pane() && slices.Contains(a.panes, p) && (s != crew.Broken || visit) {
 			cmds = append(cmds, a.putAside(p, a.pane()))
 		}
 	}

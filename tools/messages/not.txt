@@ -415,3 +415,5 @@ No snowball is rolling any more. End your turn.
 Only the agent that brings fresh snow can do this.
 The person sees them. End your turn.
 Nothing is built while the snowball rolls. Until it is over you only offer rounds.
+The person has said something new meanwhile. End your turn. It comes to you.
+the person typed it, and it was no part of the idea

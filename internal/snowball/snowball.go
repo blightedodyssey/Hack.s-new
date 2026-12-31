@@ -40,9 +40,10 @@ const (
 	Refused State = "refused" // the person wanted none of it
 	Stuck   State = "stuck"   // it is a layer, or was one of a ball that rests
 	Off     State = "off"     // it was a layer, and is on the pile now
+	NoPart  State = "no part" // the person typed it, and it was a question or a wish
 )
 
-var states = []State{Offered, Left, Refused, Stuck, Off}
+var states = []State{Offered, Left, Refused, Stuck, Off, NoPart}
 
 // Snow is one offer or one layer. Its number never changes.
 type Snow struct {
@@ -67,6 +68,7 @@ type Past struct {
 // Ball is the idea with its layers.
 type Ball struct {
 	Sentence string `json:"sentence,omitempty"` // all of it in one sentence, by the agent
+	Old      bool   `json:"old,omitempty"`      // something came off or back since that was said
 	Layers   []int  `json:"layers,omitempty"`
 	Round    int    `json:"round"` // the one that is open, from 1 on
 	Was      []Past `json:"was,omitempty"`

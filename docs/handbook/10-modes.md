@@ -65,6 +65,6 @@ Snowball is for an idea that is still small. Each round it grows by a layer, you
 6. After every five rounds you are asked if this is still the idea that you want.
 7. "Stop rolling" makes the page: who would love it, what's in it, the strange part, the smallest thing to try first, the biggest doubt, and what fell off. Keep it, send it to [Grill](#grill), save it as a file in your project, or roll on.
 
-`Ctrl+]` `j` has the rest at any time: knock a layer off, bring something back from the pile, go back to an earlier ball, or split it into two. Every offer and every layer stays on the pile until you throw the ball away. After a quit all of it is back, and nothing goes on without you.
+`Ctrl+]` `j` has the rest: knock a layer off or bring something back from the pile at any time, and, unless fresh snow is on its way, go back to an earlier ball or split it into two. A ball can be split once. Every offer and every layer stays on the pile until you throw the ball away. After a quit all of it is back, and nothing goes on without you.
 
 As with Grill, the agent asks first as long as the snowball rolls. A change to a file gets a no, it can't give out work, and nothing goes into your folder. Only Claude Code and Codex can roll. What each message means: [Snowball](messages-snowball.md).

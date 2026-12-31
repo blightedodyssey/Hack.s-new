@@ -78,21 +78,36 @@ func (s *Snowball) NewRound(by string, r Round) (words string, err error) {
 		s.drop(x.N)
 		b := s.Ball()
 		b.Round = max(1, b.Round-1) // it was no round
-		if n := len(b.Was); n > 0 {
-			b.Was = b.Was[:n-1]
-		}
+		b.forget(x.N)
+		x.State = NoPart
 		for i := range offers {
 			offers[i].Round = s.Ball().Round
 		}
 	}
 	b := s.Ball()
-	b.Sentence = sentence
+	b.Sentence, b.Old = sentence, false
 	if n := len(b.Was); n > 0 && slices.Equal(b.Was[n-1].Layers, b.Layers) {
 		b.Was = slices.Clone(b.Was)
 		b.Was[n-1].Sentence = sentence // only now somebody has said it
 	}
 	s.offer(offers, r.Pick)
 	return words, nil
+}
+
+// forget takes what was never a layer out of the balls to go back to.
+func (b *Ball) forget(n int) {
+	var was []Past
+	for _, p := range b.Was {
+		p.Layers = slices.DeleteFunc(slices.Clone(p.Layers), func(x int) bool { return x == n })
+		var before []int
+		if len(was) > 0 {
+			before = was[len(was)-1].Layers
+		}
+		if !slices.Equal(p.Layers, before) {
+			was = append(was, p)
+		}
+	}
+	b.Was = was
 }
 
 // Visit is the one round of another tool. It has only the ball, so the sentence

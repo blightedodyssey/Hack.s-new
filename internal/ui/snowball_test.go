@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -129,7 +130,7 @@ func TestSnowballAllTheWay(t *testing.T) {
 	l.pick("Knock a layer off")
 	before = l.heard()
 	l.pick("whale4")
-	l.shows("Off the ball: whale4", "Round 6 · 6 layers", "What sticks?")
+	l.shows("Off the ball: whale4", "Round 6 · 6 layers: The idea 8. What sticks?")
 	l.keys("ctrl+]", "j")
 	l.pick("Bring something back from the pile")
 	l.pick("whale4")
@@ -232,6 +233,9 @@ func TestSnowballFreshSnow(t *testing.T) {
 		t.Error("the first one went on:", l.heard())
 	}
 	l.answers("2")
+	if slices.Contains(l.panes, v) {
+		t.Error("the visitor keeps its tile")
+	}
 	if got := l.theBall().Layers()[1]; got.By != v.Name {
 		t.Errorf("%+v", got)
 	}
@@ -414,4 +418,53 @@ func TestSnowballInASmallWindow(t *testing.T) {
 	l.relayout()
 	l.round(1)
 	l.shows("Round 1 · 0 layers: The idea 1.")
+}
+
+// Without room for a tile nothing waits for a visitor that can't come.
+func TestSnowballWithoutRoomForAnother(t *testing.T) {
+	l := picking(t).rolls()
+	l.round(1)
+	for len(l.panes) < maxTiles {
+		l.panes = append(l.panes, l.panes[0])
+	}
+	l.play().(*snowMode).freshSnow(l.panes[0])
+	l.panes = l.panes[:1]
+	l.shows("There is no room for another tile")
+	if len(l.crew.Tasks()) != 0 || l.theBall().Phase != snowball.Rolling || len(l.theBall().Offers) != 3 {
+		t.Error("it waits for somebody who can't come")
+	}
+}
+
+// A wish about the page goes out first. The old page does not come up again.
+func TestSnowballChangesThePage(t *testing.T) {
+	l := rolled(t)
+	l.round(1)
+	l.answers("1")
+	l.ends()
+	l.keys("ctrl+]", "j")
+	l.pick("Stop rolling")
+	l.calls(snowball.MakePage, thePage)
+	l.ends()
+	l.keys("esc")
+	l.answers("make the doubt sharper")
+	if l.dialog != nil {
+		t.Error("the old page is up")
+	}
+	l.answersNothing()
+	l.calls(snowball.MakePage, strings.Replace(thePage, "It gets old in a day.", "It is noise.", 1))
+	l.ends()
+	l.shows("The biggest doubt: It is noise.")
+}
+
+// answersNothing has the person say something more while the agent works. What it
+// does then is for a ball that is not there any more.
+func (l *led) answersNothing() {
+	l.Helper()
+	l.keys("ctrl+]", "j")
+	l.pick("Knock a layer off")
+	l.pick("lamp1")
+	if got := l.calls(snowball.MakePage, thePage); !strings.Contains(got, "false The person has said something new meanwhile.") {
+		l.Fatal(got)
+	}
+	l.ends()
 }

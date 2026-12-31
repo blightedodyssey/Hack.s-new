@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -314,6 +315,10 @@ func (a *App) snowCall(p *pane, c provider.Call) (string, error) {
 	if !a.rolling(p) {
 		return "", noSnow
 	}
+	if len(p.waits()) > 0 {
+		// It goes by a ball that is not the one that the person has now.
+		return "", errors.New("The person has said something new meanwhile. End your turn. It comes to you.")
+	}
 	s := a.theBall()
 	switch c.Tool {
 	case snowball.OfferRound:
@@ -363,6 +368,10 @@ func (m *snowMode) freshSnow(p *pane) tea.Cmd {
 	agent, model, ok := a.reader2(p.Key)
 	if !ok {
 		p.say("No other tool can bring fresh snow now: none is set up, or its usage is empty. " + p.Name + " goes on.")
+		return nil
+	}
+	if len(a.panes) >= maxTiles {
+		p.say("There is no room for another tile, so no fresh snow can come. Close one first.")
 		return nil
 	}
 	m.s.Fresh()
@@ -434,8 +443,8 @@ var two = regexp.MustCompile(`^\s*([123])\s*(?:\+|&|,|and)\s*([123])\s*$`)
 
 // snowBox is the question that has to be open now, or nil.
 func (a *App) snowBox(p *pane) *ask {
-	if !a.rolling(p) {
-		return nil
+	if !a.rolling(p) || p.turn != 0 {
+		return nil // it is still ending its turn, and could do more in it
 	}
 	m := a.play().(*snowMode)
 	s, box := m.s, ownBox("snow")
@@ -447,8 +456,8 @@ func (a *App) snowBox(p *pane) *ask {
 	case s.Phase == snowball.Visiting:
 		return nil
 	case s.Phase == snowball.Ready:
-		if p.turn != 0 {
-			return nil // it is just ending its turn
+		if len(p.waits()) > 0 {
+			return nil // it is to change the page
 		}
 		return box("ready", "", "The page is ready. "+s.Count()+".", func(choice int, words string) tea.Cmd {
 			switch choice {
@@ -512,7 +521,7 @@ func (m *snowMode) roundBox(p *pane, box boxes) *ask {
 	if by := offers[0].By; by != p.Name {
 		head += ", fresh snow from " + by
 	}
-	id := "round " + strconv.Itoa(offers[0].N) + m.sub
+	id := "round " + strconv.Itoa(offers[0].N) + m.sub + fmt.Sprint(s.Ball().Layers)
 	var three []provider.Option
 	for _, x := range offers {
 		about := x.Way() + ". " + x.About
@@ -623,7 +632,7 @@ func (m *snowMode) checkBox(p *pane, box boxes, said func(string) tea.Cmd) *ask 
 	if s.CanSplit() {
 		options = append(options, provider.Option{Label: "Split it into two balls"})
 	}
-	return box("check "+strconv.Itoa(s.Ball().Round), s.Count(), "Is this still the idea that you want? "+s.Ball().Sentence, func(choice int, words string) tea.Cmd {
+	return box("check "+strconv.Itoa(s.Ball().Round)+fmt.Sprint(s.Ball().Layers), s.Count(), "Is this still the idea that you want? "+s.Ball().Sentence, func(choice int, words string) tea.Cmd {
 		switch choice {
 		case 0:
 			s.Check = false

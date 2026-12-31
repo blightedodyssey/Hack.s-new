@@ -186,6 +186,11 @@ In each message, `…` stands for a name, a number, an offer or a reason that ch
 - *Means:* There is nobody else, or that one failed or was stopped.
 - *Do:* Nothing. The round that you had stays open, or the first agent makes the next one.
 
+**`There is no room for another tile, so no fresh snow can come. Close one first.`**
+
+- *Means:* The other tool needs a tile, and the window has as many as fit.
+- *Do:* Close one, or choose one of the offers that you have.
+
 **`… only brings one round, so it asks first.`**
 
 - *Means:* The tile that brings fresh snow has no auto mode.
@@ -255,7 +260,7 @@ In each message, `…` stands for a name, a number, an offer or a reason that ch
 
 **`Round …: offer … sticks.`**\
 **`Round …: offers … stick together.`**\
-**`Round …: you pick. Your own pick, offer …, sticks as yours.`**\
+**`Round …: you pick. Offer … sticks, and is marked as an agent's own pick.`**\
 **`Round …, in my own words: …`**\
 **`Round …: none of them. Try again with three new ones.`**\
 **`Round …: more like offer ….`**\

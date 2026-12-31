@@ -62,7 +62,7 @@ func (s *Snowball) ForVisitor() string {
 
 func (s *Snowball) ball() string {
 	var b strings.Builder
-	if x := s.Ball().Sentence; x != "" {
+	if x := s.Ball().Sentence; x != "" && !s.Ball().Old {
 		b.WriteString("In one sentence: " + x + "\n")
 	}
 	if len(s.Ball().Layers) == 0 {
@@ -89,6 +89,8 @@ func (x Snow) fate() string {
 	switch x.State {
 	case Refused:
 		return "the person said no to it"
+	case NoPart:
+		return "the person typed it, and it was no part of the idea"
 	case Off:
 		return "it was a layer, and came off"
 	}
