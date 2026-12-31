@@ -112,6 +112,9 @@ func (r Receipt) Says() string {
 }
 
 func (r Receipt) short() string {
+	if r.Cut != "" {
+		return ", which doesn't count"
+	}
 	if n := r.Asked - len(r.Runs); n > 0 && len(r.Runs) > 0 {
 		return fmt.Sprintf(", %d more did not run", n)
 	}

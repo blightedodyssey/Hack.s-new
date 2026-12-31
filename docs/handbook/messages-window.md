@@ -931,9 +931,10 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 **`Check … failed … of …: …`**\
 **`Check … did not run: …`**\
 **`…, … of these in another way`**\
-**`…, … more did not run`**
+**`…, … more did not run`**\
+**`…, which doesn't count`**
 
-- *Means:* How far a check is, or how it ended. "In another way" are runs that failed without the text of the bug, or that did not end by themselves.
+- *Means:* How far a check is, or how it ended. "In another way" are runs that failed without the text of the bug, or that did not end by themselves. One that doesn't count was stopped, or its files changed meanwhile.
 - *Do:* `Ctrl+]` `e` shows all of the receipt. Esc in this tile stops a check that runs.
 
 **`In the copy of …, in …, on version … of its files.`**\
@@ -950,13 +951,17 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 **`Something else changed the files between two runs, so the rest did not run.`**\
 **`The files of the project changed while it ran, so the runs don't count together: …`**\
 **`The files of the copy could not be read: …`**\
-**`The person stopped it.`**
+**`The person stopped it.`**\
+**`The window closed.`**
 
 - *Means:* The receipt proves nothing, because the runs were not all on the same files, or some are missing.
 - *Do:* Nothing. The agent that leads can ask again. A test that changes files of the project has to put them back.
 
 **`The check … could not run: …`**\
 **`The check … did not run, because the person said no. Don't ask for the same one again unless they want it`**\
+**`The check … did not run, because the person stopped it.`**\
+**`The check … could not run: the copy is gone`**\
+**`… git can't tell what is in …, because each is a repository of its own or can't be read`**\
 **`… the command names more than … files, which nobody would read`**\
 **`… it is no plain file`**\
 **`… it is too large`**

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,6 +48,8 @@ const (
 type checking struct {
 	step    checkStep
 	in      *pane // in whose copy
+	tree    worktree.Tree
+	sub     string // the folder in it, "" for its top. Both as they were in the box
 	who     crew.Who
 	line    string
 	times   int
@@ -54,6 +57,7 @@ type checking struct {
 	limit   time.Duration
 	seen    checkLook // what the box has shown
 	again   string    // why the box comes once more
+	entry   string    // its id in the lead's tile
 	receipt check.Receipt
 	last    checkLook // the files after the run before, which can have made some
 	stop    context.CancelFunc
@@ -102,6 +106,7 @@ type (
 	ranMsg struct {
 		k       *checking
 		run     check.Run
+		ran     bool
 		after   checkLook // the files then
 		added   []string
 		changed []string // by the run, which should not be
@@ -152,10 +157,18 @@ func (c *checks) goOn(a *App) tea.Cmd {
 	c.list = slices.DeleteFunc(c.list, func(k *checking) bool { return k.step == through })
 	var cmds []tea.Cmd
 	for _, k := range c.list {
+		if k.stopped && (k.step == wanted || k.step == agreed) {
+			a.noCheck(k, "did not run, because the person stopped it")
+			continue
+		}
 		switch k.step {
 		case wanted:
-			k.step = looking
-			tree, dir, line := *k.in.tree, k.folder(), k.line
+			if k.in.tree == nil {
+				a.noCheck(k, "could not run: the copy is gone")
+				continue
+			}
+			k.step, k.tree, k.sub = looking, *k.in.tree, subOf(k.in.tree.Root, a.dir)
+			tree, dir, line := k.tree, k.folder(), k.line
 			cmds = append(cmds, a.errands.do(func() tea.Msg {
 				look, err := lookFor(tree, dir, line)
 				if err == nil {
@@ -183,8 +196,24 @@ func (c *checks) goOn(a *App) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// folder is where the command starts: where the agent works.
-func (k *checking) folder() string { return k.in.dir }
+// folder is where the command starts. It is not the folder of the tile: for one that
+// is put aside, or about to start, that is the person's own.
+func (k *checking) folder() string { return filepath.Join(k.tree.Path, k.sub) }
+
+// subOf is the folder of the project that was opened, "" for its top.
+func subOf(root, dir string) string {
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		root = real
+	}
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	sub, err := filepath.Rel(root, dir)
+	if err != nil || sub == "." || !filepath.IsLocal(sub) {
+		return ""
+	}
+	return sub
+}
 
 func lookFor(t worktree.Tree, dir, line string) (l checkLook, err error) {
 	if l.version, err = t.Version(); err == nil {
@@ -211,11 +240,12 @@ func (c *checks) runsIn(p *pane) bool {
 // stop ends those that run or are about to, and reports whether there are any.
 func (c *checks) stop() (any bool) {
 	for _, k := range c.list {
-		if k.step == runs || k.step == agreed {
+		switch {
+		case k.step == runs:
 			k.stopped, any = true, true
-			if k.stop != nil {
-				k.stop()
-			}
+			k.stop()
+		case k.step == wanted, k.step == looking, k.step == agreed:
+			k.stopped, any = true, true
 		}
 	}
 	return any
@@ -245,6 +275,10 @@ func (c *checks) recall(a *App) {
 
 func (a *App) onLooked(m lookedMsg) tea.Cmd {
 	k, lead := m.k, a.tileOf(crew.Lead)
+	if k.stopped {
+		k.step = wanted // goOn ends it
+		return nil
+	}
 	if m.err != nil || lead == nil {
 		why := "its tile is gone"
 		if m.err != nil {
@@ -275,8 +309,8 @@ func (a *App) checkCard(k *checking) provider.Approval {
 	}
 	b.WriteString("    " + k.line + "\n\n")
 	where := "the copy of " + a.titleOf(k.who)
-	if sub := k.in.startsIn(); sub != "" {
-		where += ", in the folder " + textsafe.RevealLine(sub)
+	if k.sub != "" {
+		where += ", in the folder " + textsafe.RevealLine(k.sub)
 	}
 	fmt.Fprintf(&b, "It runs in %s.\n", where)
 	if k.times > 1 {
@@ -346,10 +380,11 @@ func (k *checking) begin(a *App) {
 	k.step = runs
 	a.checks.last++
 	k.receipt = check.Receipt{
-		N: a.checks.last, Line: k.line, Shows: k.shows, Where: string(k.who), Sub: k.in.startsIn(),
+		N: a.checks.last, Line: k.line, Shows: k.shows, Where: string(k.who), Sub: k.sub,
 		Version: k.seen.version, At: a.clock(), Asked: k.times,
 	}
 	k.last = k.seen
+	k.entry = "check " + strconv.Itoa(k.receipt.N)
 	a.showCheck(k)
 }
 
@@ -362,7 +397,7 @@ func (a *App) runOnce(k *checking) tea.Cmd {
 	if k.stopped {
 		stop()
 	}
-	tree, dir, last := *k.in.tree, k.folder(), k.last
+	tree, dir, last := k.tree, k.folder(), k.last
 	env, _ := agents.Env(false) // a check needs no key of the person
 	c := check.Command{Line: k.line, Dir: dir, Env: check.Env(procs.InSession(env, a.sess.ID)), Shows: k.shows, Limit: k.limit}
 	return a.errands.do(func() tea.Msg {
@@ -377,7 +412,10 @@ func (a *App) runOnce(k *checking) tea.Cmd {
 			m.other = true
 			return m
 		}
-		m.run = c.Run(ctx)
+		if ctx.Err() != nil {
+			return m // stopped while it looked
+		}
+		m.run, m.ran = c.Run(ctx), true
 		if m.after, m.err = lookFor(tree, dir, c.Line); m.err != nil {
 			return m
 		}
@@ -393,30 +431,34 @@ func (a *App) runOnce(k *checking) tea.Cmd {
 
 func (a *App) onRan(m ranMsg) tea.Cmd {
 	k, r := m.k, &m.k.receipt
-	switch {
-	case m.other && len(r.Runs) == 0:
-		a.checks.last-- // there is no such receipt
-		a.dropEntry(k)
+	if m.ran {
+		r.Add(m.run)
+		k.last = m.after
+	}
+	if m.other && len(r.Runs) == 0 && !k.stopped {
+		// Its number stays free, so that no two receipts ever have the same.
+		if lead := a.tileOf(crew.Lead); lead != nil {
+			lead.drop("tool", k.entry)
+		}
 		k.step, k.stop, k.again = wanted, nil, "The files have changed since your yes, so nothing was run."
 		return nil // goOn looks again
+	}
+	for _, f := range m.added {
+		if f = textsafe.RevealLine(f); !slices.Contains(r.New, f) {
+			r.New = append(r.New, f)
+		}
+	}
+	switch {
+	case k.stopped:
+		r.Cut = "The person stopped it."
 	case m.other:
 		r.Cut = "Something else changed the files between two runs, so the rest did not run."
 	case m.err != nil:
 		r.Cut = "The files of the copy could not be read: " + m.err.Error()
-	default:
-		r.Add(m.run)
-		for _, f := range m.added {
-			if !slices.Contains(r.New, f) {
-				r.New = append(r.New, f)
-			}
-		}
-		k.last = m.after
-		switch {
-		case k.stopped:
-			r.Cut = "The person stopped it."
-		case len(m.changed) > 0:
-			r.Cut = "The files of the project changed while it ran, so the runs don't count together: " + strings.Join(m.changed, ", ")
-		}
+	case len(m.changed) > 0:
+		r.Cut = "The files of the project changed while it ran, so the runs don't count together: " + textsafe.RevealLine(strings.Join(m.changed, ", "))
+	case !m.ran:
+		r.Cut = "The window closed."
 	}
 	if r.Cut == "" && len(r.Runs) < r.Asked {
 		a.showCheck(k)
@@ -433,23 +475,15 @@ func (a *App) onRan(m ranMsg) tea.Cmd {
 	return nil
 }
 
-func (k *checking) entry() string { return "check " + strconv.Itoa(k.receipt.N) }
-
-func (a *App) dropEntry(k *checking) {
-	if lead := a.tileOf(crew.Lead); lead != nil {
-		lead.drop("tool", k.entry())
-	}
-}
-
 // showCheck shows in the lead's tile how far a check is, or its receipt.
 func (a *App) showCheck(k *checking) {
 	lead := a.tileOf(crew.Lead)
 	if lead == nil {
 		return
 	}
-	e := lead.find("tool", k.entry())
+	e := lead.find("tool", k.entry)
 	if e == nil {
-		e = lead.add("tool", k.entry(), "")
+		e = lead.add("tool", k.entry, "")
 		e.Nested = true // it goes on when the turn of the lead is over
 	}
 	r := k.receipt

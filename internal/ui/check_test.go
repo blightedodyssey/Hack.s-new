@@ -2,12 +2,14 @@ package ui
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/blightedodyssey/hack.s/internal/check"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 )
 
@@ -114,7 +116,7 @@ func TestAChangeAfterTheYesAsksAgain(t *testing.T) {
 		}
 		l.shows("The files have changed since your yes, so nothing was run.")
 		l.answers("y")
-		if len(l.checks.receipts) != 1 || l.checks.receipts[0].N != 1 {
+		if len(l.checks.receipts) != 1 || l.checks.receipts[0].N != 2 {
 			t.Fatalf("%s: %+v", name, l.checks.receipts)
 		}
 	}
@@ -214,4 +216,81 @@ func TestTheQuestionOutlivesTheTool(t *testing.T) {
 	l.later(time.Second)
 	l.event(0, provider.Notice{Text: "hello"})
 	l.shows("Run this check?")
+}
+
+// A tile that is put aside has the person's own folder until it works again. The
+// check runs in its copy all the same, in the folder that was opened.
+func TestACheckNeverRunsInThePersonsFolder(t *testing.T) {
+	l := gitLeader(t)
+	l.says("write the docs")
+	l.asks("docs")
+	l.answers("y")
+	l.event(1, provider.Ready{})
+	l.event(1, provider.TurnEnded{})
+	l.event(0, provider.TurnEnded{})
+	one := l.tileOf("t1")
+	one.dir = l.dir
+	l.wants("pwd >where", map[string]any{"thread": "t1"})
+	l.answers("y")
+	if _, err := os.Stat(filepath.Join(l.dir, "where")); err == nil {
+		t.Fatal("it ran in the person's folder")
+	}
+	got, err := os.ReadFile(filepath.Join(one.tree.Path, "where"))
+	if err != nil || strings.TrimSpace(string(got)) != one.tree.Path {
+		t.Errorf("%q %v", got, err)
+	}
+	if got := subOf(l.dir, filepath.Join(l.dir, "a", "b")); got != "a/b" {
+		t.Error(got)
+	}
+}
+
+// A repository of its own in the copy would hide what an agent changes in it.
+func TestNoCheckWithHiddenFiles(t *testing.T) {
+	l := gitLeader(t)
+	copy := l.panes[0].tree.Path
+	for _, dir := range []string{"sub/.git/objects", "sub/.git/refs"} {
+		if err := os.MkdirAll(filepath.Join(copy, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.put(copy, "sub/x", "1")
+	l.put(copy, "sub/.git/HEAD", "ref: refs/heads/main\n")
+	l.wants("true", nil)
+	l.has("could not run", "git can't tell what is in sub")
+	if len(l.panes[0].asks) != 0 {
+		t.Error("it asks all the same")
+	}
+}
+
+// Esc ends a check at every step, and one that ran says so.
+func TestStoppedChecks(t *testing.T) {
+	l := gitLeader(t)
+	lead := l.panes[0]
+	for _, step := range []checkStep{wanted, agreed} {
+		k := &checking{in: lead, step: step, line: "echo x"}
+		l.checks.list = append(l.checks.list, k)
+		if !l.checks.stop() {
+			t.Fatal("there was nothing to stop")
+		}
+		l.event(0, provider.Notice{Text: "hello"})
+		if k.step != through || len(l.checks.receipts) != 0 || len(lead.asks) != 0 {
+			t.Errorf("step %d: %+v", step, k)
+		}
+	}
+	k := &checking{in: lead, step: runs, line: "echo x", times: 3, tree: *lead.tree, stop: func() {}}
+	k.begin(l.App)
+	l.checks.list = append(l.checks.list, k)
+	l.keys("esc")
+	l.do(ranMsg{k: k, ran: true, run: check.Run{Cut: "It was stopped."}})
+	if r := l.checks.receipts; len(r) != 1 || r[0].Counts() || r[0].Cut != "The person stopped it." {
+		t.Errorf("%+v", r)
+	}
+	// What ran is on the receipt, also when the files can't be read after it.
+	k = &checking{in: lead, step: runs, line: "echo x", times: 1, tree: *lead.tree, stop: func() {}}
+	k.begin(l.App)
+	l.checks.list = append(l.checks.list, k)
+	l.do(ranMsg{k: k, ran: true, run: check.Run{Exit: 3}, err: errors.New("broken")})
+	if r := l.checks.receipts; len(r) != 2 || len(r[1].Runs) != 1 || !strings.Contains(r[1].Says(), "doesn't count") || r[1].N == r[0].N {
+		t.Errorf("%+v", r)
+	}
 }

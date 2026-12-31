@@ -80,10 +80,15 @@ func Look(line, top, dir string) ([]File, error) {
 			inside := err == nil && filepath.IsLocal(rel)
 			seen[real] = true
 			if !inside {
-				if system(real) {
+				if system(real) || !fi.Mode().IsRegular() { // such as /dev/null
 					continue
 				}
-				files = append(files, File{Name: real, Why: "is outside of the copy, so it is not shown"})
+				// What it holds is not shown, but a change of it is noticed.
+				f, err := read(real, fi)
+				if err != nil {
+					return nil, fmt.Errorf("%s can't be read: %w", real, err)
+				}
+				files = append(files, File{Name: real, Hash: f.Hash, Why: "is outside of the copy, so it is not shown"})
 				continue
 			}
 			f, err := read(real, fi)
@@ -102,7 +107,7 @@ func Look(line, top, dir string) ([]File, error) {
 
 // system reports whether a file belongs to the system, where no agent can write.
 func system(at string) bool {
-	return slices.ContainsFunc([]string{"/usr/", "/bin/", "/sbin/", "/lib/", "/lib64/", "/opt/", "/dev/", "/proc/", "/nix/"}, func(d string) bool { return strings.HasPrefix(at, d) })
+	return slices.ContainsFunc([]string{"/usr/", "/bin/", "/sbin/", "/lib/", "/lib64/", "/nix/"}, func(d string) bool { return strings.HasPrefix(at, d) })
 }
 
 func in(dir, name string) string {

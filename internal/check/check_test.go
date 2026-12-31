@@ -156,6 +156,11 @@ func TestLookFindsWhatTheCommandNames(t *testing.T) {
 			t.Errorf("%s: %q, want %q", line, got, want)
 		}
 	}
+	out, _ := Look("sh out.sh", top, top)
+	put(t, away, "x.sh", "other")
+	if now, _ := Look("sh out.sh", top, top); Same(out, now) {
+		t.Error("a change outside of the copy goes unseen")
+	}
 	a, _ := Look("./run.sh", top, top)
 	put(t, top, "run.sh", "echo ruin")
 	if b, _ := Look("./run.sh", top, top); Same(a, b) {
