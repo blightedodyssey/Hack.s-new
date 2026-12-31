@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -136,6 +137,9 @@ func TestVersions(t *testing.T) {
 	five.Version, five.Unchecked = 5, []string{"make test"}
 	five.Checks = []check.Receipt{{N: 1, Line: "go test ./x", Shows: "want 4, got 5", Where: "t1", Sub: "x", Version: base, At: at(5), Asked: 2,
 		Runs: []check.Run{{Exit: 1, Found: true, Took: time.Second, Output: "want 4, got 5"}, {Cut: "It was stopped."}}, Cut: "It was stopped.", New: []string{"x/out"}}}
+	five.Version, five.Modes = 5, &Modes{On: "showdown", Kept: []Mode{
+		{Key: "showdown", Held: []crew.Who{"t1"}, State: json.RawMessage(`{"job":"Add a greeting"}`)}, {Key: "from-later", State: json.RawMessage("7")},
+	}}
 	all := []Session{want, two, three, four, five}
 	if len(all) != version {
 		t.Fatalf("version %d has no session here", version)
@@ -156,7 +160,7 @@ func TestVersions(t *testing.T) {
 		}
 		used := map[string]bool{}
 		fields(reflect.ValueOf(want), used)
-		for _, kind := range []any{Session{}, Tile{}, Entry{}, worktree.Tree{}} {
+		for _, kind := range []any{Session{}, Tile{}, Entry{}, Modes{}, Mode{}, worktree.Tree{}} {
 			for _, f := range reflect.VisibleFields(reflect.TypeOf(kind)) {
 				if name := fmt.Sprintf("%T.%s", kind, f.Name); f.Tag.Get("json") != "-" && !used[name] {
 					t.Errorf("%s is new. It needs another version, and a session of that here", name)

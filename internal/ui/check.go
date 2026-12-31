@@ -101,9 +101,9 @@ type (
 		look checkLook
 		err  error
 	}
-	// ranMsg comes after each run, or when there was none because the files are
+	// checkRanMsg comes after each run, or when there was none because the files are
 	// other ones than the person has seen.
-	ranMsg struct {
+	checkRanMsg struct {
 		k       *checking
 		run     check.Run
 		ran     bool
@@ -402,7 +402,7 @@ func (a *App) runOnce(k *checking) tea.Cmd {
 	c := check.Command{Line: k.line, Dir: dir, Env: check.Env(procs.InSession(env, a.sess.ID)), Shows: k.shows, Limit: k.limit}
 	return a.errands.do(func() tea.Msg {
 		defer stop()
-		m := ranMsg{k: k}
+		m := checkRanMsg{k: k}
 		now, err := lookFor(tree, dir, c.Line)
 		if err != nil {
 			m.err = err
@@ -429,7 +429,7 @@ func (a *App) runOnce(k *checking) tea.Cmd {
 	})
 }
 
-func (a *App) onRan(m ranMsg) tea.Cmd {
+func (a *App) onRan(m checkRanMsg) tea.Cmd {
 	k, r := m.k, &m.k.receipt
 	if m.ran {
 		r.Add(m.run)

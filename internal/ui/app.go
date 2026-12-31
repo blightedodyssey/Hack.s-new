@@ -129,7 +129,8 @@ type App struct {
 	chooser chooser
 	ending  sync.WaitGroup // tools that were told to end
 	bar     bar            // what the desktop's bar can read, see offer
-	viewer  int            // the program that shows a window in the service, see Watched
+	modes   modesOf
+	viewer  int // the program that shows a window in the service, see Watched
 }
 
 type (
@@ -236,6 +237,7 @@ func (a *App) restore() {
 		a.insert(a.aside[0], 0, 1)
 		a.aside = a.aside[1:]
 	}
+	a.loadModes()
 	a.edit.Set(a.sess.Draft)
 	for _, p := range a.everyone() {
 		a.unqueue(p)
@@ -254,7 +256,7 @@ func (a *App) pane() *pane { return a.panes[a.focus] }
 
 // Init starts the window.
 func (a *App) Init() tea.Cmd {
-	cmds := []tea.Cmd{a.usage(), a.nextTheme()}
+	cmds := []tea.Cmd{a.usage(), a.nextTheme(), a.dressDesktop()}
 	switch {
 	case a.dir == "":
 		cmds = append(cmds, a.pickFolder())
@@ -623,7 +625,7 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.flash(string(m))
 	case lookedMsg:
 		return a.onLooked(m)
-	case ranMsg:
+	case checkRanMsg:
 		return a.onRan(m)
 	case basedMsg:
 		return a.onBased(m)
@@ -631,6 +633,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.onGathered(m)
 	case coveredMsg:
 		return a.onCovered(m)
+	case ranMsg:
+		return m()
 	case redealMsg:
 		// Update deals after every message.
 	case placedMsg:

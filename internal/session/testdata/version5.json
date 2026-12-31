@@ -21,6 +21,10 @@
     }
   ],
   "unchecked": ["make test"],
+  "modes": {
+    "on": "showdown",
+    "kept": [{"key": "showdown", "held": ["t1"], "state": {"job":"Add a greeting"}}, {"key": "from-later", "state": 7}]
+  },
   "tiles": [
     {
       "provider": "claude",

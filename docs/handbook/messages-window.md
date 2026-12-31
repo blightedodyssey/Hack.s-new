@@ -783,6 +783,7 @@ Up, Down or a number marks a choice, and Enter takes it. Esc closes the box. Whe
 
 **`How many helpers may work at once?`**\
 **`Choose how many helpers work at once`**\
+**`Start a mode, pause it or end it`**\
 **`Each one uses memory and your plan while it works. Those at work now go on.`**\
 **`Keep …`**\
 **`One more: …`**\

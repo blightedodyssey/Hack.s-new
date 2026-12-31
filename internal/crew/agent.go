@@ -23,6 +23,9 @@ type Wish struct {
 	Effort    string
 	Ultracode bool
 	Files     Who
+	// Mode and Apart are as in Task.
+	Mode  string
+	Apart bool
 	// After is the number in this list, from 1 on, of an earlier one that this
 	// one builds on: it begins with what that one changed, once that is done.
 	After int
@@ -56,7 +59,7 @@ func (c *Crew) can(turn int) (*Party, error) {
 // reach finds a task that one may see and write to: those that it gave out itself,
 // and for the lead all.
 func (c *Crew) reach(from, who Who) *Task {
-	if t := c.task(who); t != nil && !t.Asked && (from == Lead || t.By == from) {
+	if t := c.task(who); t != nil && !t.Asked && !t.Apart && (from == Lead || t.By == from) {
 		return t
 	}
 	return nil
@@ -97,6 +100,20 @@ func (c *Crew) Propose(turn int, want []Wish, ask bool) (tasks []int, asked bool
 			return nil, false, refuse("%s is not done yet. Wait for its report first.", t.Who)
 		}
 	}
+	for i := range want {
+		want[i].Apart = false // only a mode sets its own tasks apart, see Give
+	}
+	tasks = c.make(p.Who, depth, want)
+	if p.always && !ask {
+		c.start(tasks)
+		return tasks, false, nil
+	}
+	c.ask(p, Ask{Tasks: slices.Clone(tasks)})
+	return tasks, true, nil
+}
+
+// make adds tasks that wait for a yes.
+func (c *Crew) make(by Who, depth int, want []Wish) (tasks []int) {
 	before := c.made
 	for _, w := range want {
 		needs := w.After > 0
@@ -106,17 +123,12 @@ func (c *Crew) Propose(turn int, want []Wish, ask bool) (tasks []int, asked bool
 		c.made++
 		c.tasks = append(c.tasks, &Task{
 			Party: Party{Who: named(c.made), Talk: 1}, N: c.made, Title: w.Title, Text: w.Text,
-			By: p.Who, Files: w.Files, Needs: needs, Kind: w.Kind, Agent: w.Agent, Model: w.Model, Note: w.Note, Asked: true, depth: depth,
-			Effort: w.Effort, Ultracode: w.Ultracode,
+			By: by, Files: w.Files, Needs: needs, Kind: w.Kind, Agent: w.Agent, Model: w.Model, Note: w.Note, Asked: true, depth: depth,
+			Effort: w.Effort, Ultracode: w.Ultracode, Mode: w.Mode, Apart: w.Apart,
 		})
 		tasks = append(tasks, c.made)
 	}
-	if p.always && !ask {
-		c.start(tasks)
-		return tasks, false, nil
-	}
-	c.ask(p, Ask{Tasks: slices.Clone(tasks)})
-	return tasks, true, nil
+	return tasks
 }
 
 func (c *Crew) ask(p *Party, q Ask) {
@@ -129,7 +141,9 @@ func (c *Crew) start(tasks []int) {
 	for _, n := range tasks {
 		t := c.number(n)
 		t.Asked, t.awake, t.agreed = false, true, true
-		t.wait(t.By)
+		if !t.Apart {
+			t.wait(t.By)
+		}
 		c.post(Mail{From: t.By, To: t.Who, Kind: Assignment, Text: t.Text})
 	}
 }

@@ -281,7 +281,7 @@ func TestStoppedChecks(t *testing.T) {
 	k.begin(l.App)
 	l.checks.list = append(l.checks.list, k)
 	l.keys("esc")
-	l.do(ranMsg{k: k, ran: true, run: check.Run{Cut: "It was stopped."}})
+	l.do(checkRanMsg{k: k, ran: true, run: check.Run{Cut: "It was stopped."}})
 	if r := l.checks.receipts; len(r) != 1 || r[0].Counts() || r[0].Cut != "The person stopped it." {
 		t.Errorf("%+v", r)
 	}
@@ -289,7 +289,7 @@ func TestStoppedChecks(t *testing.T) {
 	k = &checking{in: lead, step: runs, line: "echo x", times: 1, tree: *lead.tree, stop: func() {}}
 	k.begin(l.App)
 	l.checks.list = append(l.checks.list, k)
-	l.do(ranMsg{k: k, ran: true, run: check.Run{Exit: 3}, err: errors.New("broken")})
+	l.do(checkRanMsg{k: k, ran: true, run: check.Run{Exit: 3}, err: errors.New("broken")})
 	if r := l.checks.receipts; len(r) != 2 || len(r[1].Runs) != 1 || !strings.Contains(r[1].Says(), "doesn't count") || r[1].N == r[0].N {
 		t.Errorf("%+v", r)
 	}

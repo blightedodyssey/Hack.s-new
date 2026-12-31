@@ -26,7 +26,7 @@ func (a *App) retries() (cmds []tea.Cmd) {
 		return nil
 	}
 	for _, t := range a.crew.Tasks() {
-		if a.crew.State(t.N) != crew.Broken {
+		if t.Apart || a.crew.State(t.N) != crew.Broken {
 			continue
 		}
 		if !t.Tried {

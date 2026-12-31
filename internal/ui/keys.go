@@ -47,6 +47,7 @@ var actions = []action{
 	{"even", "=", "Make all tiles the same size"},
 	{"colors", "c", "Follow your Omarchy theme, or not"},
 	{"helpers", "g", "Choose how many helpers work at once"},
+	{"modes", "j", "Start a mode, pause it or end it"},
 	{"help", "?", "Show all keys"},
 	{"quit", "q", "Quit"},
 }
@@ -433,6 +434,9 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 		a.flash("There is only one agent.")
 		return nil
 	}
+	if a.notNow(p, act) {
+		return nil
+	}
 	switch act {
 	case "next", "previous":
 		d := 1
@@ -500,6 +504,8 @@ func (a *App) command(name string, k tea.KeyPressMsg) tea.Cmd {
 		}
 	case "helpers":
 		a.chooseHelpers()
+	case "modes":
+		return a.pickMode()
 	case "colors":
 		return a.otherColors()
 	case "help":

@@ -36,6 +36,7 @@ type Config struct {
 	Worktrees  bool              `toml:"worktrees"`
 	Notify     string            `toml:"notify"`  // "all", "needs-you" or "off"
 	Helpers    int               `toml:"helpers"` // of an agent that leads: how many work at once
+	Modes      string            `toml:"modes"`   // "desktop", "window" or "off": what a mode changes
 	Projects   []string          `toml:"projects"`
 	Keys       map[string]string `toml:"keys"`
 	Tools      map[string]Tool   `toml:"tools"`
@@ -63,7 +64,7 @@ var Sample string
 // Default is what applies without a settings file.
 func Default(rules []Rule) Config {
 	c := Config{
-		Leader: "ctrl+]", Theme: "omarchy", Worktrees: true, Notify: "all", Helpers: 1,
+		Leader: "ctrl+]", Theme: "omarchy", Worktrees: true, Notify: "all", Helpers: 1, Modes: "desktop",
 		Projects: []string{"~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"},
 		Keys:     map[string]string{}, Tools: map[string]Tool{},
 	}
@@ -122,6 +123,8 @@ func Home() error {
 	}
 	return nil
 }
+
+var modes = map[string]bool{"desktop": true, "window": true, "off": true}
 
 var themes = map[string]bool{"omarchy": true, "own": true}
 
@@ -207,6 +210,9 @@ func (c *Config) check(path string, rules []Rule) error {
 	}
 	if !themes[c.Theme] {
 		return bad("theme", c.Theme, "omarchy", "own")
+	}
+	if !modes[c.Modes] {
+		return bad("modes", c.Modes, "desktop", "window", "off")
 	}
 	if c.Helpers < 1 {
 		return fmt.Errorf("%s: helpers is %d, but it has to be 1 or more", path, c.Helpers)

@@ -96,6 +96,14 @@ func (a *App) windowTitle() string {
 	return s
 }
 
+// titled is the name at the top, with that of the mode that is on.
+func (a *App) titled() string {
+	if p := a.pack(); p != nil {
+		return brand.Title + " · " + p.Title
+	}
+	return brand.Title
+}
+
 func (a *App) drawHeader(c *canvas.Canvas) {
 	t, r := a.theme, a.lay.header
 	name := canvas.Style{Fg: t.Accent, Bold: true}
@@ -109,7 +117,7 @@ func (a *App) drawHeader(c *canvas.Canvas) {
 		x := r.X + 1
 		theme.DrawTinyAurora(c, x, r.Y, t.Bg, hands)
 		x += 4
-		x += c.Text(x, r.Y, r.W, brand.Title+"  ", name)
+		x += c.Text(x, r.Y, r.W, a.titled()+"  ", name)
 		end := r.X + r.W
 		if aside != "" {
 			if w := canvas.Width(aside); end-w-1 < x {
@@ -128,7 +136,7 @@ func (a *App) drawHeader(c *canvas.Canvas) {
 	}
 	theme.Aurora(hands).Draw(c, r.X+2, r.Y+1, t.Bg, a.blink())
 	x, w := r.X+theme.MascotW+6, r.W-theme.MascotW-6
-	c.Text(x, r.Y+2, w, brand.Title, name)
+	c.Text(x, r.Y+2, w, a.titled(), name)
 	line := greeting(time.Now()) + "."
 	if where != "" {
 		line += " " + where
@@ -214,9 +222,19 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 		}
 	}
 	if intro.H > 0 {
-		k.Mascot.Draw(c, intro.X, intro.Y+1, k.Bg, p.state == working && a.frame%30 == 0)
+		hello := p.hello()
+		if d, line := a.creature(p); d != nil {
+			for i, row := range drawn(a.pack(), d, k.Accent, k.Bg) {
+				if i < theme.MascotH {
+					c.Line(intro.X, intro.Y+1+i, theme.MascotW, row)
+				}
+			}
+			hello = cmp.Or(line, hello)
+		} else {
+			k.Mascot.Draw(c, intro.X, intro.Y+1, k.Bg, p.state == working && a.frame%30 == 0)
+		}
 		x, w := intro.X+theme.MascotW+2, intro.W-theme.MascotW-2
-		c.Text(x, intro.Y+2, w, canvas.Truncate(p.hello(), w), canvas.Style{Fg: k.Accent, Bold: true})
+		c.Text(x, intro.Y+2, w, canvas.Truncate(hello, w), canvas.Style{Fg: k.Accent, Bold: true})
 		c.Text(x, intro.Y+3, w, canvas.Truncate(p.about(), w), muted)
 		c.Text(intro.X, intro.Y+intro.H-1, intro.W, strings.Repeat("─", intro.W), canvas.Style{Fg: k.Edge})
 	}
@@ -370,6 +388,10 @@ func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 		}
 		below = append(below, l)
 	}
+	hidden := a.hides(p)
+	if hidden != "" {
+		below = nil
+	}
 	if n := len(below); n > 0 && len(p.log) > 0 {
 		below = append([]canvas.Line{nil}, below...)
 	}
@@ -379,6 +401,17 @@ func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 		box = a.layoutAsk(p, k, r)
 	}
 	h := r.H - box.h
+	if hidden != "" {
+		for i, l := range wrap(canvas.Line{{Text: hidden, Style: muted}}, r.W, 0) {
+			if i < h {
+				c.Line(r.X, r.Y+i, r.W, l)
+			}
+		}
+		if k != nil {
+			a.drawAsk(c, p, k, canvas.Rect{X: r.X, Y: r.Y + r.H - box.h, W: r.W, H: box.h}, box)
+		}
+		return
+	}
 	if len(below) > h {
 		below = below[len(below)-h:]
 	}

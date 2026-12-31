@@ -142,7 +142,7 @@ func (a *App) deal() tea.Cmd {
 			cmds = append(cmds, a.hand(act))
 		}
 	}
-	cmds = append(cmds, a.checks.goOn(a), a.lines(), a.gather())
+	cmds = append(cmds, a.checks.goOn(a), a.lines(), a.gather(), a.stepMode())
 	return tea.Batch(cmds...)
 }
 
@@ -243,11 +243,16 @@ func (a *App) compose(p *pane, mails []crew.Mail) message {
 	var text, shown, others []string
 	if p.briefed != p.gen+1 {
 		p.briefed = p.gen + 1
-		brief := taskBrief
+		brief := cmp.Or(a.modeBrief(p), taskBrief)
 		if a.isLead(p) {
 			brief = leadBrief
 		}
 		others = append(others, brief)
+	}
+	if a.isLead(p) {
+		if s := a.briefing(p); s != "" {
+			others = append(others, s)
+		}
 	}
 	for _, x := range mails {
 		if x.Human() {
@@ -278,6 +283,9 @@ func (a *App) words(m crew.Mail) string {
 	switch m.Kind {
 	case crew.Assignment:
 		t, _ := a.crew.Task(a.number(m.To))
+		if t.Apart { // two that must not know of each other get the same words
+			return "Your job:\n\n" + m.Text
+		}
 		return "Your task, from the agent that leads. It is thread " + string(m.To) + ", " + t.Title + ":\n\n" + m.Text
 	case crew.Report:
 		t, _ := a.crew.Task(a.number(m.From))
@@ -333,10 +341,21 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 	if !ok {
 		return nil
 	}
-	said, err := a.perform(p, c)
+	var begins tea.Cmd
+	said, err := "", error(nil)
+	switch c.Tool {
+	case startThreads, messageThread, stopThread, runCheck:
+		said, err = a.perform(p, c)
+	default:
+		if a.isLead(p) {
+			said, begins, err = a.modeCall(c)
+		} else {
+			err = crew.Refusal("Only the agent that leads can do this.")
+		}
+	}
 	a.save()
 	gen := p.gen
-	return func() tea.Msg {
+	return tea.Batch(begins, func() tea.Msg {
 		// What the agent hears of has to be on disk, or it could believe in
 		// something that is gone when the window opens again.
 		if failed := a.saver.wait(); failed != nil && err == nil {
@@ -350,7 +369,7 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 			return refusedMsg{p, gen, "Its tool got no answer: ", err}
 		}
 		return nil
-	}
+	})
 }
 
 func (a *App) perform(p *pane, c provider.Call) (said string, err error) {
@@ -565,7 +584,7 @@ func (a *App) lines() (cmd tea.Cmd) {
 	var cmds []tea.Cmd
 	for _, t := range a.crew.Tasks() {
 		s := a.crew.State(t.N)
-		if a.told[t.N] == s {
+		if t.Apart || a.told[t.N] == s {
 			continue
 		}
 		a.told[t.N] = s

@@ -379,6 +379,9 @@ func (a *App) onKept(m keptMsg) tea.Cmd {
 	if m.err == nil {
 		p.tree = &m.kept.Tree
 		said := a.moved(p, a.kept(m), m.kept.Tree.Root)
+		if m := a.play(); m != nil {
+			said = tea.Batch(said, m.kept(p))
+		}
 		if len(m.agreed) > 0 {
 			return tea.Batch(a.alsoAgree(a.dir, m.agreed, nil), said)
 		}

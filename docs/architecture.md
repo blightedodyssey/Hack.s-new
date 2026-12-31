@@ -20,6 +20,7 @@ internal/skills             the folder of shared skills
 internal/edit               writes a change to one of the person's files, and keeps the old one
 internal/term               a tool's own CLI: a pseudo-terminal and an emulator
 internal/theme              colors and mascots, also from the Omarchy theme
+internal/modes              the packs of the modes: colors, drawings, words
 internal/canvas             drawing on a grid of cells
 internal/session            saved sessions and trusted folders
 internal/crew               tasks, turns and messages between agents
@@ -259,6 +260,20 @@ cards with the same rules as a tool's, and the crew is saved with the session.
 - A check gets the environment of the tools without their keys, whatever `use_api_keys` says, no input and no terminal. It carries a mark like a tool (`procs`), so what it starts ends with it.
 - No tool works in a helper's copy while a check runs there, and the threads' work is only put together when no check is open.
 - Receipts are in the session. Checks that were not through are only there as their command, so that the lead can be told. No yes is saved.
+
+## Modes
+
+A mode is a way of working with a look of its own, in the window of an agent that leads. One is on at a time. It has two halves:
+
+- **A pack**, a folder in `internal/modes/packs`: `mode.json` (title, one line about it), `colors.json` (a color for each role), `skin.json` (the letter of each role in a drawing), `drawings/NAME-POSE.txt` (a letter for each pixel, `o` for the creature's own color, `.` for none; the pose `small` is 12 by 10 for the top of a tile), `lines/en.json` (what creatures say, by event) and `skill/lead.md` and `skill/helper.md` (what agents are told). All of it is plain, and nothing in it is about one desktop or system, because others read the same files. `modes.Read` is strict.
+- **A play**, one file in `internal/ui` that fills in the interface `play` and adds itself to `plays` in its `init`. `plainMode` has an answer for everything that a mode doesn't need. A pack without a play is not offered.
+
+`ui/modes.go` has what all modes share. `beginMode` calls the play's `begin`, which asks the person and calls `modeOn` after their yes. `modeOn` pauses the mode before: threads with its name in `crew.Task.Mode` stop, and go on when the person comes back. `step` runs after every message, and once `over` is true the mode is off. What a play returns from `state` is saved in `session.Modes`; no new mode needs another version of the session. The lead can open the start box with its tool `start_mode`, and never starts a mode itself.
+
+- `crew.Give` starts threads that the person said yes to in a mode's box. With `Apart` nobody gets a report, the lead can't reach them, and nothing gathers their work: the mode sees to it.
+- A question that Border-line itself asks for a mode is an `ask` with `ours` set. It has the same gate as one of a tool.
+- The look goes through the same check as an Omarchy theme (`theme.Of`). The colors of warnings and errors stay those of the person's theme.
+- The desktop is told with one command, `eggentic-theme skin mode NAME` or `skin mode off` (`ui/desktop.go`). Without that program nothing happens. Nothing is ever asked of it.
 
 ## The background service
 

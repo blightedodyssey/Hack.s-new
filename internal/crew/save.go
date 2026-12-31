@@ -123,6 +123,8 @@ func (c *Crew) read(s Saved) error {
 			return bad("how much %s thinks", t.Who)
 		case t.Asked && (t.Turn != 0 || t.Has || t.Last.How != "" || len(t.Waits)+len(t.Later) > 0):
 			return bad("%s has begun without a yes", t.Who)
+		case t.Apart && (t.Mode == "" || t.Asked || len(t.Waits)+len(t.Later) > 0):
+			return bad("%s is no task of a mode", t.Who)
 		}
 		last = t.N
 		for _, w := range slices.Concat(t.Waits, t.Later) {

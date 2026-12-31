@@ -140,6 +140,7 @@ func (a *App) snapshot() *session.Session {
 		x.Crew = &kept
 		x.Checks, x.Unchecked = slices.Clone(a.checks.receipts), a.checks.open()
 	}
+	x.Modes = a.saveModes()
 	x.Closed, x.Left = maps.Clone(a.closed), maps.Clone(a.left)
 	x.Draft = ""
 	if !a.edit.secret {
@@ -190,6 +191,7 @@ func (a *App) Close() []string {
 	// First of all, in case the rest is interrupted.
 	a.save()
 	a.bar.close()
+	a.undressDesktop()
 	for _, p := range a.panes {
 		a.stop(p)
 	}
