@@ -37,7 +37,7 @@ func (a *App) submit() tea.Cmd {
 	if a.duel != nil && a.duel.typing != "" {
 		return a.typed(text)
 	}
-	if !a.all && text != "" && a.holdsWords(p) {
+	if !a.all && (text != "" || p.gift != nil) && a.holdsWords(p) {
 		a.flash(p.Name + onlyItsWords)
 		return nil
 	}

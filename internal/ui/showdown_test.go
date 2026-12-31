@@ -467,6 +467,10 @@ func TestShowdownWithALead(t *testing.T) {
 	l.event(0, provider.TurnEnded{})
 	l.shows("who fights on the left?", "Add a greeting", "The agent that leads says: they differ", "Suggested by the agent that leads.")
 	l.keys("enter")
+	l.shows("who fights on the left?") // an Enter on its way to the prompt picks nothing
+	l.later(answer.Pause)
+	l.keys("enter")
+	l.later(answer.Pause)
 	l.keys("enter")
 	l.pickLabel("Start both")
 	l.keys("enter")
@@ -510,4 +514,154 @@ func TestTheResultWaitsForTheTyping(t *testing.T) {
 	}
 	b.keys("ctrl+c")
 	b.shows("Both are done.")
+}
+
+// halfFought is a Showdown whose left one is done, and whose right one works.
+func halfFought(t *testing.T) *bench {
+	b := arena(t)
+	b.challenge("Add a greeting")
+	b.up(showdown.Left)
+	b.works(showdown.Left, "a.txt", "The secret way.", "", false)
+	b.ready(showdown.Right)
+	return b
+}
+
+// No key gets around the rules, also not while the fight is paused.
+func TestShowdownKeysKeepItFair(t *testing.T) {
+	b := halfFought(t)
+	left, right := b.corner(showdown.Left), b.corner(showdown.Right)
+	try := func(p *pane, keys ...string) {
+		t.Helper()
+		b.setFocus(b.focused, b.index(p))
+		for _, k := range keys {
+			b.keys("ctrl+]", k)
+			b.shows(p.Name + " is in the Showdown, so that has to wait")
+			if b.dialog != nil {
+				t.Fatalf("%s opened a box:\n%s", k, b.screen())
+			}
+		}
+	}
+	all := []string{"k", "h", "y", "n", "u", "x", "v", "m"}
+	try(left, all...)
+	b.keys("ctrl+]", "j")
+	b.pickLabel("Pause Showdown")
+	try(left, all...)
+	// Another agent's work can't go to a fighter either.
+	b.setFocus(b.focused, 0)
+	b.keys("ctrl+]", "h")
+	if b.dialog == nil || len(b.dialog.items) != 1 || b.dialog.items[0].label == left.Name || b.dialog.items[0].label == right.Name {
+		t.Errorf("%+v", b.dialog)
+	}
+}
+
+// Of the two, only the winner's work can go into the folder.
+func TestShowdownOnlyTheWinnerIsKept(t *testing.T) {
+	b := halfFought(t)
+	b.works(showdown.Right, "b.txt", "Two.", "", false)
+	left, right := b.corner(showdown.Left), b.corner(showdown.Right)
+	b.pickLabel("Left wins: " + left.Name)
+	b.keys("enter")
+	b.shows("Put " + left.Name + "'s changes into")
+	b.keys("esc")
+	b.setFocus(b.focused, b.index(right))
+	b.keys("ctrl+]", "k")
+	b.shows(right.Name + " is in the Showdown, so that has to wait")
+	// The pick can be taken back.
+	b.keys("ctrl+]", "j")
+	b.pickLabel(backToPick)
+	b.shows("Both are done.")
+	b.pickLabel("Right wins: " + right.Name)
+	b.keys("enter")
+	b.agree()
+	if !b.has("b.txt") || b.has("a.txt") {
+		t.Error("not only the winner's work is there")
+	}
+}
+
+// The job does not answer a question that an agent has open.
+func TestShowdownJobIsNoAnswer(t *testing.T) {
+	b := arena(t)
+	b.run(b.use(b.panes[0]))
+	b.event(0, provider.Ready{})
+	b.event(0, provider.Question{ID: "q1", Items: []provider.QuestionItem{{ID: "q", Text: "Which name?"}}})
+	b.keys("ctrl+]", "j")
+	b.pickLabel("Showdown")
+	b.later(time.Minute)
+	b.write("Add a greeting")
+	b.later(time.Minute)
+	b.keys("enter")
+	b.shows("who fights on the left?", "The job: Add a greeting")
+	if got := b.agent(0).told(); strings.Contains(got, "greeting") {
+		t.Errorf("the agent got it: %q", got)
+	}
+}
+
+// A tool that has ended before its turn is started again. One that ends in its turn
+// has failed.
+func TestShowdownToolEnds(t *testing.T) {
+	b := arena(t)
+	b.challenge("Add a greeting")
+	b.up(showdown.Left)
+	b.ready(showdown.Right)
+	right := b.corner(showdown.Right)
+	ends := func() { b.do(eventsMsg{p: right, gen: right.gen, sess: right.sess, closed: true}) }
+	ends()
+	if right.state != ended {
+		t.Fatal(right.state)
+	}
+	b.works(showdown.Left, "a.txt", "One.", "", false)
+	b.up(showdown.Right)
+	if got := b.sent(showdown.Right); got != "send Add a greeting" {
+		t.Fatalf("%v %q", right.state, got)
+	}
+	ends()
+	b.shows("Failed: ", "Left wins")
+	b.pickLabel("Rematch")
+	b.write("Again.")
+	b.keys("enter")
+	b.keys("enter")
+	b.works(showdown.Left, "", "Two.", "", false)
+	b.up(showdown.Right)
+	if got := b.sent(showdown.Right); !strings.HasSuffix(got, "send Again.") {
+		t.Fatalf("%v %q", right.state, got)
+	}
+}
+
+// A winner without changes, or without a tile, does not leave the fight hanging.
+func TestShowdownNothingWon(t *testing.T) {
+	b := arena(t)
+	b.challenge("Look at it")
+	b.up(showdown.Left)
+	b.works(showdown.Left, "", "All is well.", "", false)
+	b.ready(showdown.Right)
+	b.works(showdown.Right, "b.txt", "Two.", "", false)
+	left := b.corner(showdown.Left)
+	b.pickLabel("Left wins: " + left.Name)
+	b.keys("enter")
+	b.shows(left.Name + " has nothing new for your folder.")
+	b.pickLabel(backToPick)
+	b.shows("Both are done.")
+	b.pickLabel("Left wins: " + left.Name)
+	b.keys("enter")
+	b.pickLabel("End the Showdown")
+	if b.duel != nil || b.modes.on != "" {
+		t.Error("it goes on")
+	}
+}
+
+// After the window closed, both still have the copies that they began with.
+func TestShowdownKeepsTheSameStart(t *testing.T) {
+	b := arena(t)
+	b.challenge("Add a greeting")
+	b.up(showdown.Left)
+	paths := []string{b.corner(showdown.Left).tree.Path, b.corner(showdown.Right).tree.Path}
+	said := strings.Join(b.Close(), "\n")
+	for _, p := range paths {
+		if _, err := os.Stat(p); err != nil {
+			t.Error("a copy is gone")
+		}
+	}
+	if !strings.Contains(said, "The Showdown is not over") {
+		t.Error(said)
+	}
 }

@@ -333,11 +333,10 @@ func (a *App) modeBrief(p *pane) string {
 // notNow reports whether the mode that is on keeps an action from this tile, and
 // then says why.
 func (a *App) notNow(p *pane, action string) bool {
-	m := a.play()
-	if m == nil {
-		return false
+	why := a.duelRefuses(p, action) // also while it is paused
+	if m := a.play(); m != nil && why == "" {
+		why = m.refuses(p, action)
 	}
-	why := m.refuses(p, action)
 	if why != "" {
 		a.flash(why)
 	}
@@ -431,7 +430,7 @@ func (a *App) modeCall(c provider.Call) (said string, cmd tea.Cmd, err error) {
 		return "", nil, crew.Refusal(pack.Title + " is paused. Tell the person that " + key + " goes on with it.")
 	case strings.TrimSpace(in.Job) == "":
 		return "", nil, crew.Refusal("Say what the job is.")
-	case a.dialog != nil || a.leader || a.all || !a.edit.Empty() || a.asking() != nil:
+	case a.dialog != nil || a.duel != nil && a.duel.typing != "" || a.leader || a.all || !a.edit.Empty() || a.asking() != nil || a.inCLI():
 		// A box that opens now would take what the person types.
 		return "", nil, crew.Refusal("The person is in the middle of something. Tell them that " + key + " starts " + pack.Title + ".")
 	}

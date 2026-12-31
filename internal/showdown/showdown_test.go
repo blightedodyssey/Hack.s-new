@@ -237,3 +237,39 @@ func TestDifferenceNamesFactsOnly(t *testing.T) {
 		t.Errorf("%q", d)
 	}
 }
+
+// Lines that begin like a header count too, once they are inside the changed part.
+func TestCountLinesLikeHeaders(t *testing.T) {
+	a, r := Count([]byte("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1 @@\n--- old comment\n----\n+++i;\ndiff --git a/y b/y\n--- a/y\n+++ b/y\n@@ -0,0 +1 @@\n+y\n"))
+	if a != 2 || r != 2 {
+		t.Errorf("+%d -%d", a, r)
+	}
+}
+
+// After && nobody can tell from a failure which part failed.
+func TestTestsBeforeMore(t *testing.T) {
+	for _, passed := range []bool{true, false} {
+		f := New("x", false, Fighter{Agent: "a"}, Fighter{Agent: "b"})
+		f.Start(time.Now())
+		f.Tested(Left, "go test ./... && npm run build", passed)
+		if x := f.Fighters[Left]; x.Passed != passed || x.Unsure == passed {
+			t.Errorf("%+v", x)
+		}
+	}
+}
+
+// A pick can be taken back until the work is in the folder.
+func TestBack(t *testing.T) {
+	now := time.Now()
+	f := New("x", true, Fighter{Agent: "a"}, Fighter{Agent: "b"})
+	f.Start(now)
+	f.End(Left, Done, "", "", now)
+	f.End(Right, Done, "", "", now)
+	if err := f.Pick(RightWins, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.Back()
+	if f.Stage != Judging || f.Pick(LeftWins, "") != nil || f.Winner != Left {
+		t.Errorf("%+v", f)
+	}
+}

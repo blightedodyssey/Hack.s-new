@@ -122,3 +122,11 @@ func TestLeader(t *testing.T) {
 		}
 	}
 }
+
+// A key of the person's own from before there were modes still works.
+func TestAnOwnKeyOnThatOfTheModes(t *testing.T) {
+	k, err := bindings(config.Config{Keys: map[string]string{"zoom": "j"}})
+	if err != nil || k["j"] != "zoom" || k["alt+j"] != "modes" {
+		t.Errorf("%v %v", k, err)
+	}
+}

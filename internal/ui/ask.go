@@ -82,7 +82,7 @@ func (k *ask) now() *provider.QuestionItem {
 
 // asking returns what the prompt answers now, or nil when it writes messages.
 func (a *App) asking() *ask {
-	if p := a.pane(); !a.all && !p.cli {
+	if p := a.pane(); !a.forAll() && !p.cli {
 		return p.ask()
 	}
 	return nil

@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/blightedodyssey/hack.s/internal/agents"
+	"github.com/blightedodyssey/hack.s/internal/answer"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/feed"
 	"github.com/blightedodyssey/hack.s/internal/modes"
@@ -70,6 +71,35 @@ type fighter struct {
 }
 
 var sides = []showdown.Side{showdown.Left, showdown.Right}
+
+// duelRefuses says why an action is not for a fighter now, or "". The fight has to
+// stay fair: neither one sees the other's work, a result stays hidden until both are
+// done, both have the same start, and only the winner's work goes into the folder.
+func (a *App) duelRefuses(p *pane, action string) string {
+	s, ok := a.sideOf(p)
+	if !ok {
+		return ""
+	}
+	f := a.duel.fight
+	switch action {
+	case "handoff", "new", "fresh", "view", "model":
+	case "keep":
+		if f.Stage == showdown.Keeping && s == f.Winner {
+			return ""
+		}
+	case "undo":
+		if f.Stage == showdown.Keeping {
+			return ""
+		}
+	case "copy":
+		if !f.Hidden(s) {
+			return ""
+		}
+	default:
+		return ""
+	}
+	return p.Name + " is in the Showdown, so that has to wait until the Showdown is over."
+}
 
 // The boxes that can wait for their turn.
 const (
@@ -135,10 +165,42 @@ func (d *duel) items() []choice {
 	case d.fight.Stage == showdown.Judging:
 		return []choice{{label: "See both results and pick", value: "show"}}
 	}
-	return []choice{{label: "Put the winner's work into your folder", value: "show"}}
+	return []choice{{label: "Put the winner's work into your folder", value: "show"}, {label: backToPick, value: "back"}}
 }
 
-func (d *duel) picked(string) tea.Cmd { return d.a.duelBox() }
+const backToPick = "Back to the pick"
+
+func (d *duel) picked(value string) tea.Cmd {
+	if value == "back" {
+		return d.a.pickAgain()
+	}
+	return d.a.duelBox()
+}
+
+// pickAgain takes the pick back, as long as nothing of the winner is on its way into
+// the folder.
+func (a *App) pickAgain() tea.Cmd {
+	if !a.duel.on() || a.moving() {
+		return nil
+	}
+	a.duel.fight.Back()
+	a.save()
+	return a.duelBox()
+}
+
+// nothingWon are the choices for a winner that has nothing for the folder.
+func (a *App) nothingWon(p *pane) ([]choice, func(choice) tea.Cmd) {
+	d := a.duel
+	return []choice{{label: "Not now"}, {label: backToPick, value: "back"}, {label: "End the Showdown", value: "end"}}, func(c choice) tea.Cmd {
+		switch {
+		case a.duel != d || c.value == "":
+			return nil
+		case c.value == "back":
+			return a.pickAgain()
+		}
+		return d.kept(p)
+	}
+}
 
 // rests stops the fighters that work. They go on later with what they had begun.
 func (d *duel) rests() tea.Cmd {
@@ -155,6 +217,10 @@ func (d *duel) rests() tea.Cmd {
 				cmds = append(cmds, a.interrupt(p))
 			}
 		}
+	}
+	if d.typing == duelSentence { // it is for both, so it must not go to one now
+		a.edit.Remember(a.edit.String())
+		a.edit.Clear()
 	}
 	d.fight.Hold(a.clock())
 	d.paused, d.typing = true, ""
@@ -327,7 +393,10 @@ func (a *App) pickFighter() {
 			sel, byLead = i, true
 		}
 	}
-	box := &dialog{title: title + ": who fights on the " + side.String() + "?", sel: sel}
+	box := &dialog{title: title + ": who fights on the " + side.String() + "?"}
+	if d.from.byLead {
+		box.from = a.clock().Add(answer.Pause)
+	}
 	for i, f := range list {
 		c := choice{label: f.label, value: fmt.Sprint(i)}
 		if i == sel {
@@ -338,6 +407,10 @@ func (a *App) pickFighter() {
 			if byLead {
 				c.about = "Suggested by the agent that leads."
 			}
+		}
+		if i == sel {
+			box.items = slices.Insert(box.items, 0, c) // the first one is marked, also after a key that came too early
+			continue
 		}
 		box.items = append(box.items, c)
 	}
@@ -522,7 +595,7 @@ func (a *App) referee() tea.Cmd {
 			case p == nil || !slices.Contains(a.panes, p):
 				f.Gone(s, "Its tile was closed.", now)
 			case x.State != showdown.Working:
-			case p.state == missing || p.state == signedOut || p.state == held:
+			case p.state == missing || p.state == signedOut || p.state == held || p.state == ended:
 				p.unwait()
 				f.End(s, showdown.Failed, "", textsafe.Line(orElse(p.why, p.about())), now)
 			case p.state == ready && len(p.waits()) == 0 && p.sess != nil && !p.busy() && !p.halting:
@@ -536,6 +609,9 @@ func (a *App) referee() tea.Cmd {
 					w = goOn
 				}
 				cmds = append(cmds, a.give(p, message{shown: w, text: w}))
+				if p.state == ended || p.state == missing {
+					cmds = append(cmds, a.wakeUp(p)) // it ended before its turn came
+				}
 			}
 		}
 	}
@@ -552,10 +628,17 @@ func (a *App) referee() tea.Cmd {
 		a.save()
 	}
 	// Not over what the person types. The last line says that a pick is due.
-	if d.due != "" && a.dialog == nil && d.typing == "" && a.edit.Empty() && !a.leader {
+	if d.due != "" && a.dialog == nil && d.typing == "" && a.edit.Empty() && !a.leader && a.asking() == nil && !a.inCLI() {
 		cmds = append(cmds, a.duelBox())
 	}
 	return tea.Batch(cmds...)
+}
+
+// inCLI reports whether the person was just typing in a tool's own CLI. A box that
+// opens then would take the keys.
+func (a *App) inCLI() bool {
+	p := a.pane()
+	return p.cli && a.focused && !p.lastKey.IsZero() && time.Since(p.lastKey) < 5*time.Second
 }
 
 // goOn is what one gets that had begun with its words when it was held.
@@ -626,9 +709,11 @@ func (a *App) duelBox() tea.Cmd {
 	case f.Stage == showdown.Judging:
 		return a.resultBox()
 	case f.Stage == showdown.Keeping:
-		if p := a.fighterOf(f.Winner); p != nil {
+		if p := a.fighterOf(f.Winner); p != nil && p.tree != nil {
 			return a.keep(p)
 		}
+		a.flash("The copy of the winner is gone. Pick again.")
+		return a.pickAgain()
 	}
 	return nil
 }
@@ -652,6 +737,7 @@ func (a *App) backBox() {
 		title: "The " + title + " came back",
 		body:  a.para(body...),
 		items: items,
+		from:  a.clock().Add(answer.Pause),
 		pick: func(c choice) tea.Cmd {
 			if c.value == "" || a.duel != d {
 				return nil
@@ -899,6 +985,9 @@ func (a *App) onCounted(m countedMsg) {
 	}
 	items := []choice{{label: "Not now", about: a.leaderName() + " " + a.keyFor("modes") + " brings this back."}}
 	for _, c := range f.Choices() {
+		if c == showdown.LeftWins && m.errs[0] != nil || c == showdown.RightWins && m.errs[1] != nil {
+			continue // its work can't be put into the folder
+		}
 		switch c {
 		case showdown.LeftWins:
 			items = append(items, choice{label: "Left wins: " + names[0], about: "Its work goes through the box that puts work into your folder.", value: string(c)})
@@ -1062,10 +1151,10 @@ func (a *App) winner() {
 		body:  body,
 		items: []choice{{label: "Look at what goes into your folder"}},
 		pick: func(choice) tea.Cmd {
-			if a.duel != d || f.Stage != showdown.Keeping || p == nil {
+			if a.duel != d || f.Stage != showdown.Keeping {
 				return nil
 			}
-			return a.keep(p)
+			return a.duelBox()
 		},
 	})
 }
@@ -1075,22 +1164,28 @@ func (a *App) winner() {
 // the usual box says what that would delete.
 func (d *duel) kept(p *pane) tea.Cmd {
 	a := d.a
-	if !d.on() || d.fight.Stage != showdown.Keeping {
+	loser, won := a.won(p)
+	if !won {
 		return nil
 	}
-	s, ok := a.sideOf(p)
-	if !ok || s != d.fight.Winner {
-		return nil
-	}
-	loser := a.fighterOf(s.Other())
-	d.fight.Kept()
-	a.duel = nil // so the mode turns off
 	a.save()
 	if loser == nil || !slices.Contains(a.panes, loser) || len(a.panes) == 1 {
 		return nil
 	}
 	loser.say("The Showdown is over, and " + p.Name + " won.")
 	return a.closeTile(loser)
+}
+
+// won ends the fight if this tile has won it. It returns the tile of the other one.
+func (a *App) won(p *pane) (loser *pane, won bool) {
+	s, ok := a.sideOf(p)
+	if !ok || a.duel.fight.Stage != showdown.Keeping || s != a.duel.fight.Winner {
+		return nil, false
+	}
+	loser = a.fighterOf(s.Other())
+	a.duel.fight.Kept()
+	a.duel = nil // so the mode turns off
+	return loser, true
 }
 
 // fallen is for a fighter whose tool ended or did not start.

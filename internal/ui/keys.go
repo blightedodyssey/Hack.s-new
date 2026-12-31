@@ -73,8 +73,18 @@ func bindings(c config.Config) (map[string]string, error) {
 			return nil, fmt.Errorf("the settings file has a key for %q, but there are only: %s", name, strings.Join(all, ", "))
 		}
 	}
+	// The key for the modes is newer than many settings files. One of the person's own
+	// that is on it goes before it.
+	taken := map[string]bool{}
+	for _, name := range c.Keys {
+		k, _ := keyNamed(name)
+		taken[k] = true
+	}
 	for _, x := range actions {
 		k := x.key
+		if x.name == "modes" && taken[k] {
+			k = "alt+" + k
+		}
 		if c.Keys[x.name] != "" {
 			var ok bool
 			if k, ok = keyNamed(c.Keys[x.name]); !ok {

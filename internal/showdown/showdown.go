@@ -169,7 +169,7 @@ func (f *Fight) settle() {
 // last one counts.
 func (f *Fight) Tested(s Side, command string, passed bool) {
 	if x := &f.Fighters[s]; x.State == Working {
-		x.Tests, x.Passed, x.Unsure = command, passed && Tells(command), !Tells(command)
+		x.Tests, x.Passed, x.Unsure = command, passed && Tells(command), !Tells(command) || !passed && strings.Contains(command, "&&")
 	}
 }
 
@@ -208,7 +208,8 @@ func (f *Fight) Check() error {
 		over = over && x.State.Over()
 	}
 	switch {
-	case f.Job == "" || f.Stage != Fighting && f.Stage != Judging && f.Stage != Keeping,
+	case f.Fighters[Left].Agent == f.Fighters[Right].Agent && f.Fighters[Left].Number == f.Fighters[Right].Number,
+		f.Job == "" || f.Stage != Fighting && f.Stage != Judging && f.Stage != Keeping,
 		over != (f.Stage != Fighting), f.Winner != Left && f.Winner != Right,
 		f.Stage == Keeping && f.Fighters[f.Winner].State != Done:
 		return errors.New("the fight does not fit together")
@@ -277,6 +278,13 @@ func (f *Fight) Pick(c Choice, sentence string) error {
 	return nil
 }
 
+// Back takes the pick of a winner back, so the person can pick again.
+func (f *Fight) Back() {
+	if f.Stage == Keeping {
+		f.Stage, f.Winner = Judging, Left
+	}
+}
+
 // Kept ends the fight once the winner's work is in the person's folder.
 func (f *Fight) Kept() {
 	if f.Stage == Keeping {
@@ -296,9 +304,14 @@ type Stats struct {
 
 // Count reads the lines a patch adds and takes out.
 func Count(patch []byte) (added, removed int) {
+	inside := false // a part of a file, and not the lines above it, such as +++ b/file
 	for l := range strings.SplitSeq(string(patch), "\n") {
 		switch {
-		case strings.HasPrefix(l, "+++"), strings.HasPrefix(l, "---"):
+		case strings.HasPrefix(l, "@@"):
+			inside = true
+		case strings.HasPrefix(l, "diff --git "):
+			inside = false
+		case !inside:
 		case strings.HasPrefix(l, "+"):
 			added++
 		case strings.HasPrefix(l, "-"):

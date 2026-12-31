@@ -203,7 +203,28 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Means:* The winner's work is in your folder. Next comes the usual box that closes the other tile. It says what its copy would lose.
 - *Do:* Close it for good to delete its copy, or leave it open. `Ctrl+]` `x` on the winner takes its work back out, as always.
 
+**`… is in the Showdown, so that has to wait until the Showdown is over.`**
+
+- *Means:* This key would show a hidden result, give one fighter the other's work, or put work into your folder that has not won.
+- *Do:* Pick a winner first, or end the Showdown with `Ctrl+]` `j`.
+
+**`Back to the pick`**\
+**`End the Showdown`**
+
+- *Means:* The winner is picked, but its work is not in your folder yet.
+- *Do:* Go back to pick the other one, neither or a rematch, or end it. Both copies stay as they are.
+
+**`The copy of the winner is gone. Pick again.`**
+
+- *Means:* Its tile was closed, so there is nothing to put into your folder.
+- *Do:* Pick again in the box that follows.
+
 ## When it comes back
+
+**`The Showdown is not over, so the copy for … was kept: …`**
+
+- *Means:* You closed the window during a Showdown. Both copies stay, so that both fighters still have the same start.
+- *Do:* Nothing. Opening the session again goes on with it.
 
 **`The … came back`**\
 **`Go on to the result`**\
