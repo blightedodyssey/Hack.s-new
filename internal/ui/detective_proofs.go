@@ -1021,7 +1021,7 @@ func (m *detective) gatherFix() tea.Cmd {
 	t, ok := m.a.crew.Task(m.a.number(crew.Who(m.c.Fixer)))
 	p, lead := m.a.tileOf(crew.Who(m.c.Fixer)), m.a.tileOf(crew.Lead)
 	again := func() {
-		m.c.Step, m.tested = casefile.Fixing, false
+		m.c.Step, m.c.Tested, m.tested = casefile.Fixing, "", false
 		m.tell("The fix has changed since it was tested, so Border-line tests it again.")
 	}
 	if !ok || p == nil || p.tree == nil {
@@ -1042,7 +1042,16 @@ func (m *detective) gatherFix() tea.Cmd {
 			return err
 		}
 		c, err := leads.Changes()
-		mixed = c.Paths()
+		if err != nil || c.Empty() {
+			return err
+		}
+		// What is just as in the fix is the fix, from before the window closed.
+		d, err := tree.Step(now, c.To)
+		for _, f := range c.Paths() {
+			if slices.Contains(d.Paths(), f) {
+				mixed = append(mixed, f)
+			}
+		}
 		return err
 	}, func(err error) tea.Cmd {
 		switch {

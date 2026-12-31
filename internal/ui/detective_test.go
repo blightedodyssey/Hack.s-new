@@ -598,3 +598,51 @@ func TestNoFixWithoutTheYes(t *testing.T) {
 		t.Errorf("%s, %d threads", got, len(s.crew.Tasks()))
 	}
 }
+
+// The fix is in the lead's copy when the window closes. In the next one it is still the
+// fix, and no change of the lead's own. One that the lead did make is named.
+func TestTheFixIsStillTheFixAfterAReopen(t *testing.T) {
+	s := inCase(t, good, bad)
+	s.proven()
+	s.fixes(map[string]string{"calc.sh": good})
+	s.idle()
+	s.shows("The fix holds. Look at it, to put it into your folder?")
+	reopen := func(s *scene) *scene {
+		n := &scene{led: s.again()}
+		n.event(0, provider.Ready{})
+		n.idle()
+		n.deal()
+		n.shows("The fix holds. Look at it, to put it into your folder?")
+		return n
+	}
+	const own = "had changes of its own before the fix came"
+	n := reopen(s)
+	if got := n.screen(); strings.Contains(got, own) {
+		t.Errorf("the fix counts as a change of the lead's own:\n%s", got)
+	}
+	n.put(n.panes[0].tree.Path, "mine.txt", "x\n")
+	n = reopen(n)
+	n.shows(own, "mine.txt")
+	if got := n.screen(); strings.Contains(got, "calc.sh, ") {
+		t.Errorf("the fix is named too:\n%s", got)
+	}
+}
+
+// A fix that changed after its test, before it went anywhere, begins anew: no result
+// from before is left that could stand for it.
+func TestAChangedFixIsTestedAgain(t *testing.T) {
+	s := inCase(t, good, bad)
+	s.proven()
+	s.fixes(map[string]string{"calc.sh": good})
+	c := s.det().c
+	if c.Step != casefile.Held || c.Tested == "" || s.det().handed {
+		t.Fatalf("%s, tested %q", c.Step, c.Tested)
+	}
+	s.put(s.copyOf("t2"), "calc.sh", good+"# more\n") // while the lead still works
+	s.idle()
+	if c.Step != casefile.Fixing || c.Tested != "" {
+		t.Errorf("%s, tested %q", c.Step, c.Tested)
+	}
+	s.heard("The fix has changed since it was tested, so Border-line tests it again.")
+	s.shows("Run the tests on the fix?")
+}
