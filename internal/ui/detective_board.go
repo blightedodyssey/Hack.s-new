@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/casefile"
@@ -282,14 +281,7 @@ func (m *detective) strung() []canvas.Line {
 	}
 	rows := []canvas.Line{}
 	for y := range h {
-		var row canvas.Line
-		for x := range wideText {
-			if cell := c.At(x, y); cell != nil && cell.Content != "" {
-				s := cell.Style
-				row = append(row, canvas.Span{Text: cell.Content, Style: canvas.Style{Fg: s.Fg, Bg: s.Bg, Bold: s.Attrs&uv.AttrBold != 0, Strike: s.Attrs&uv.AttrStrikethrough != 0}})
-			}
-		}
-		rows = append(rows, row)
+		rows = append(rows, rowOf(c, wideText, y))
 	}
 	return rows
 }

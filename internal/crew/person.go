@@ -14,6 +14,16 @@ func (c *Crew) wake(who Who) {
 	p.agreed, p.awake = true, true
 }
 
+// Agreed notes that the person said yes, in a mode, to what one has a part in. So it
+// hears what comes of that, also when it has nothing written by them in this window.
+func (c *Crew) Agreed(who Who) {
+	if p := c.party(who); p != nil && !c.proposed(who) {
+		c.Heard()
+		c.wake(who)
+		c.resume(p)
+	}
+}
+
 // Write is a message of the person. It goes before everything that agents write,
 // and whoever gets it goes on, whatever it was stopped at. It returns the number of
 // the message, or 0 when there is nobody to get it.

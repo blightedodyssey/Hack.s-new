@@ -211,6 +211,9 @@ func (a *App) decide(p *pane, k *ask, d provider.Decision) tea.Cmd {
 		return a.tryAgain(p, k, d)
 	}
 	if k.check != nil {
+		if k.check.proof != nil {
+			a.crew.Agreed(crew.Lead) // it hears what comes of it
+		}
 		return a.decideCheck(p, k, d)
 	}
 	if k.look {

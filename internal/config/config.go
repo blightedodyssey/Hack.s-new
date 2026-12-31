@@ -29,19 +29,20 @@ type Tool struct {
 
 // Config is the whole settings file.
 type Config struct {
-	Leader     string            `toml:"leader"`
-	Theme      string            `toml:"theme"` // "omarchy" or "own"
-	Tiles      []string          `toml:"tiles"`
-	UseAPIKeys bool              `toml:"use_api_keys"`
-	Worktrees  bool              `toml:"worktrees"`
-	Notify     string            `toml:"notify"`     // "all", "needs-you" or "off"
-	Helpers    int               `toml:"helpers"`    // of an agent that leads: how many work at once
-	Modes      string            `toml:"modes"`      // "desktop", "window" or "off": what a mode changes
-	ProofRuns  int               `toml:"proof_runs"` // of Detective: how many runs in a row count as every time
-	Projects   []string          `toml:"projects"`
-	Keys       map[string]string `toml:"keys"`
-	Tools      map[string]Tool   `toml:"tools"`
-	Showdown   Showdown          `toml:"showdown"`
+	Leader      string            `toml:"leader"`
+	Theme       string            `toml:"theme"` // "omarchy" or "own"
+	Tiles       []string          `toml:"tiles"`
+	UseAPIKeys  bool              `toml:"use_api_keys"`
+	Worktrees   bool              `toml:"worktrees"`
+	Notify      string            `toml:"notify"`       // "all", "needs-you" or "off"
+	Helpers     int               `toml:"helpers"`      // of an agent that leads: how many work at once
+	Modes       string            `toml:"modes"`        // "desktop", "window" or "off": what a mode changes
+	ProofRuns   int               `toml:"proof_runs"`   // of Detective: how many runs in a row count as every time
+	MeasureRuns int               `toml:"measure_runs"` // of Bottleneck: a time or a number is the middle one of this many
+	Projects    []string          `toml:"projects"`
+	Keys        map[string]string `toml:"keys"`
+	Tools       map[string]Tool   `toml:"tools"`
+	Showdown    Showdown          `toml:"showdown"`
 }
 
 // Showdown is the settings of that mode.
@@ -73,7 +74,7 @@ var Sample string
 // Default is what applies without a settings file.
 func Default(rules []Rule) Config {
 	c := Config{
-		Leader: "ctrl+]", Theme: "omarchy", Worktrees: true, Notify: "all", Helpers: 1, Modes: "desktop", ProofRuns: 7,
+		Leader: "ctrl+]", Theme: "omarchy", Worktrees: true, Notify: "all", Helpers: 1, Modes: "desktop", ProofRuns: 7, MeasureRuns: 5,
 		Projects: []string{"~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"},
 		Keys:     map[string]string{}, Tools: map[string]Tool{},
 	}
@@ -203,7 +204,7 @@ func kind(name string) string {
 	switch {
 	case name == "use_api_keys" || name == "worktrees" || name == "showdown.together":
 		return "true or false"
-	case name == "helpers" || name == "proof_runs":
+	case name == "helpers" || name == "proof_runs" || name == "measure_runs":
 		return "a number"
 	case name == "tiles" || name == "projects":
 		return `a list of texts in quotes, such as ["a", "b"]`
@@ -225,6 +226,9 @@ func (c *Config) check(path string, rules []Rule) error {
 	}
 	if c.ProofRuns < 2 || c.ProofRuns > 100 {
 		return fmt.Errorf("%s: proof_runs is %d, but it has to be 2 to 100", path, c.ProofRuns)
+	}
+	if c.MeasureRuns < 3 || c.MeasureRuns > 50 {
+		return fmt.Errorf("%s: measure_runs is %d, but it has to be 3 to 50", path, c.MeasureRuns)
 	}
 	if c.Helpers < 1 {
 		return fmt.Errorf("%s: helpers is %d, but it has to be 1 or more", path, c.Helpers)

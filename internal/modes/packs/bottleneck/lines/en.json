@@ -1,0 +1,8 @@
+{
+  "start": ["One pipe. One narrow spot.", "What holds it up?"],
+  "waits": ["Is it my turn yet?", "I sit on my crate.", "The bucket is empty.", "Wake me when it flows."],
+  "works": ["Only this. Nothing else.", "Hand me the wrench.", "Tight spot.", "One thing at a time."],
+  "asks": ["Psst. Over here."],
+  "done": ["It flows."],
+  "failed": ["Still stuck."]
+}

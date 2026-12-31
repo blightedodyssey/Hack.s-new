@@ -68,14 +68,24 @@ type checking struct {
 // trial is what a check is for that a mode asks for. It has the same box and the
 // same yes. One yes can cover several series of runs: the box names them all.
 type trial struct {
-	title string // of the box
-	about string // what one yes covers, in Border-line's words
-	also  string // another command that it runs, or ""
-	diff  string // what is different in the copy, to see in the box
-	want  string // the version that the copy has to be, or "" for any
-	hunt  *hunt  // it runs in older versions, and not in the copy
+	title string   // of the box
+	about string   // what one yes covers, in Border-line's words
+	also  string   // another command that it runs, or ""
+	more  []string // and still others
+	diff  string   // what is different in the copy, to see in the box
+	want  string   // the version that the copy has to be, or "" for any
+	hunt  *hunt    // it runs in older versions, and not in the copy
 	// done gets the receipt of each series. It can have the next one run, with next.
 	done func(r check.Receipt) tea.Cmd
+	// These can be nil. saw gets each run, with all of its output. fits says whether the
+	// files of the commands are as they have to be; if not, nothing is asked and nothing
+	// runs. no hears that nothing ran.
+	saw  func(r check.Run)
+	fits func(l checkLook) bool
+	no   func()
+	// alone is for a measurement of time: it waits until no agent works, and none
+	// begins meanwhile.
+	alone bool
 }
 
 type checkStep int
@@ -215,7 +225,7 @@ func (c *checks) goOn(a *App) tea.Cmd {
 			}
 		case agreed:
 			// Like the helpers, no more at once than the person chose.
-			if c.running() < a.limits().Working && !c.runsIn(k.in) && !k.in.atWork() && !k.in.moving {
+			if c.running() < a.limits().Working && !c.runsIn(k.in) && !k.in.atWork() && !k.in.moving && (!c.alone() || k.phase > 0) && (k.proof == nil || !k.proof.alone || c.running() == 0 && !a.anyAtWork()) {
 				k.begin(a)
 				if k.proof != nil && k.proof.hunt != nil {
 					cmds = append(cmds, a.huntOnce(k))
@@ -270,8 +280,12 @@ func lookFor(t worktree.Tree, dir string, lines ...string) (l checkLook, err err
 func (k *checking) lines() []string {
 	if k.covers == nil {
 		k.covers = []string{k.line}
-		if k.proof != nil && k.proof.also != "" && k.proof.also != k.line {
-			k.covers = append(k.covers, k.proof.also)
+		if k.proof != nil {
+			for _, l := range append([]string{k.proof.also}, k.proof.more...) {
+				if l != "" && !slices.Contains(k.covers, l) {
+					k.covers = append(k.covers, l)
+				}
+			}
 		}
 	}
 	return k.covers
@@ -286,6 +300,15 @@ func (c *checks) running() (n int) {
 	}
 	return n
 }
+
+// alone reports whether one runs that must not be slowed down.
+func (c *checks) alone() bool {
+	return slices.ContainsFunc(c.list, func(k *checking) bool {
+		return k.proof != nil && k.proof.alone && (k.step == runs || k.step == agreed && k.phase > 0)
+	})
+}
+
+func (a *App) anyAtWork() bool { return slices.ContainsFunc(a.everyone(), (*pane).atWork) }
 
 // runsIn reports whether one runs in the copy of this tile.
 func (c *checks) runsIn(p *pane) bool {
@@ -316,7 +339,7 @@ func (c *checks) drop(a *App) {
 		if k.proof == nil || k.step == through {
 			continue
 		}
-		k.proof.done = func(check.Receipt) tea.Cmd { return nil }
+		k.proof.done, k.proof.no, k.proof.fits = func(check.Receipt) tea.Cmd { return nil }, nil, nil
 		if k.proof.hunt != nil {
 			k.proof.hunt.ended = func(*checking, string) {}
 		}
@@ -385,6 +408,10 @@ func (a *App) onLooked(m lookedMsg) tea.Cmd {
 		a.noCheck(k, "did not run, because the files of that copy are not as they were when the test showed the bug. Have them put back first")
 		return nil
 	}
+	if k.proof != nil && k.proof.fits != nil && !k.proof.fits(m.look) {
+		k.step = through
+		return nil
+	}
 	k.seen, k.step = m.look, asking
 	q := a.checkCard(k)
 	x := &ask{id: "check " + strconv.Itoa(a.checks.entries), check: k, approval: &q}
@@ -410,8 +437,8 @@ func (a *App) checkCard(k *checking) provider.Approval {
 		b.WriteString(k.proof.about + "\n\n")
 	}
 	b.WriteString("    " + k.line + "\n")
-	if x := k.lines(); len(x) > 1 {
-		b.WriteString("    " + x[1] + "\n")
+	for _, l := range k.lines()[1:] {
+		b.WriteString("    " + l + "\n")
 	}
 	b.WriteString("\n")
 	where := "the copy of " + a.titleOf(k.who)
@@ -484,6 +511,9 @@ func (a *App) noCheck(k *checking, why string) {
 		lead.say("The check " + textsafe.RevealLine(k.line) + " " + textsafe.Line(why) + ".")
 	}
 	a.crew.Result(crew.Lead, "This check "+why+": "+k.line)
+	if k.proof != nil && k.proof.no != nil {
+		k.proof.no()
+	}
 	a.save()
 }
 
@@ -543,6 +573,9 @@ func (a *App) runOnce(k *checking) tea.Cmd {
 func (a *App) onRan(m checkRanMsg) tea.Cmd {
 	k, r := m.k, &m.k.receipt
 	if m.ran {
+		if k.proof != nil && k.proof.saw != nil {
+			k.proof.saw(m.run)
+		}
 		r.Add(m.run)
 		k.last = m.after
 	}

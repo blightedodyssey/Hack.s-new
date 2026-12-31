@@ -82,7 +82,8 @@ func (a *App) gather() tea.Cmd {
 }
 
 // gatherThese puts the work of these tasks into the lead's copy. title is what the
-// person is asked then. then hears whether all of it is there, and may be nil.
+// person is asked then, or "" for a mode that asks itself. then hears whether all of it
+// is there, and may be nil.
 func (a *App) gatherThese(lead *pane, list []crew.Task, title string, then func(ok bool)) tea.Cmd {
 	type source struct {
 		tree *worktree.Tree
@@ -141,7 +142,7 @@ func (a *App) onGathered(m gatheredMsg) tea.Cmd {
 		p.say("Left in the threads' own copies, because they set up a tool or can't go there: " + textsafe.Line(strings.Join(slices.Compact(m.left), ", ")) + ".")
 	}
 	a.save()
-	if !m.change {
+	if !m.change || m.title == "" {
 		return a.count(p)
 	}
 	var about []string

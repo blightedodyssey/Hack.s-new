@@ -528,7 +528,7 @@ func TestACaseIsSaved(t *testing.T) {
 		t.Errorf("%+v", n.det().open)
 	}
 	for _, b := range []string{`{}`, `7`, `{"case":{"words":"x","detective":"t1","step":"fixing"}}`, `{"case":{"words":"x","detective":"t1","step":"looking","undone":{"done":true}}}`} {
-		if (&detective{a: s.App}).load(json.RawMessage(b)) == nil {
+		if (&detective{clerk: clerk{a: s.App}}).load(json.RawMessage(b)) == nil {
 			t.Errorf("it took %s", b)
 		}
 	}

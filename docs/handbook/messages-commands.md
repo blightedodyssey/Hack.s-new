@@ -683,6 +683,11 @@ It is `~/.config/borderline/config.toml`. Most of these messages name the file f
 - *Means:* The settings file says how many times the mode Detective runs a test before it believes it. One run proves nothing, and more than 100 take too long.
 - *Do:* Write `proof_runs = 7` or another number from 2 to 100, or take the line out.
 
+**`…: measure_runs is …, but it has to be 3 to 50`**
+
+- *Means:* The settings file says how many times the mode Bottleneck measures a time or a number, to take the middle one. With fewer than 3 there is no middle, and more than 50 take too long.
+- *Do:* Write `measure_runs = 5` or another number from 3 to 50, or take the line out.
+
 **`…: there is no setting called …`**
 
 - *Means:* There is no such setting. Mostly it is misspelled, or stands under the wrong heading.

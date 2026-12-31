@@ -165,6 +165,9 @@ func (a *App) halt(act crew.Act) tea.Cmd {
 // hand brings a message to one, or gets its tile ready for that.
 func (a *App) hand(act crew.Act) tea.Cmd {
 	p := a.tileOf(act.To)
+	if a.checks.alone() {
+		return nil // a time is measured, and work would slow it down
+	}
 	if p != nil && !a.isLead(p) && a.checks.runsIn(p) {
 		return nil // what it changes now would spoil the check
 	}
