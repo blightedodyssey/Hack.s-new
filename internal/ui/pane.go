@@ -70,6 +70,7 @@ type pane struct {
 	old     *worktree.Tree // a copy the session remembers but that can't be used now
 	lost    bool           // the session has a copy or a conversation of it that can't be read
 	direct  bool           // the person wants it to work in their folder itself
+	parting string         // what its agent hears with the next message about a mode that is over
 	fighter bool           // it fights in a Showdown, so it works only in a copy of its own
 
 	files                int  // in the copy that are not in the person's folder yet
@@ -208,6 +209,9 @@ func (a *App) prepared(p *pane) tea.Cmd {
 
 // use never starts a second process, and never starts in the wrong folder.
 func (a *App) use(p *pane) tea.Cmd {
+	if a.mute(p) {
+		return nil
+	}
 	switch p.state {
 	case waiting:
 		p.requested = true
@@ -962,7 +966,7 @@ func (p *pane) cut(how crew.How) {
 // next sends a message that waited for the agent to be ready.
 func (a *App) next(p *pane) tea.Cmd {
 	list := p.waits()
-	if len(list) == 0 || p.state != ready || p.sess == nil || a.led(p) {
+	if len(list) == 0 || p.state != ready || p.sess == nil || a.led(p) || a.mute(p) {
 		return nil // deal sends for those that the lead has to do with
 	}
 	m := list[0]
@@ -1000,6 +1004,12 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 	p.scroll, p.halting = 0, false
 	p.dropStopped()
 	p.begin()
+	if x := a.play(); x != nil && !a.mute(p) {
+		m.others = strings.TrimSpace(m.others + "\n\n" + x.sends(p))
+	}
+	if p.parting != "" {
+		m.others, p.parting = strings.TrimSpace(p.parting+"\n\n"+m.others), ""
+	}
 	a.save()
 	return a.deliver(p, m)
 }
@@ -1010,6 +1020,10 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 	s, g, gen, trust := p.sess, m.gift, p.gen, a.trust
 	now := &giving{}
 	p.giving = now
+	if a.mute(p) { // a mode began while the person decided about something
+		now.stop()
+		return func() tea.Msg { return notGivenMsg{p, now, m, false, nil} }
+	}
 	// That the message is on its way has to be on disk before the tool has it,
 	// or it could go out twice after the window was killed.
 	saved := func() {}
@@ -1205,6 +1219,9 @@ func (a *App) takeBack(m notGivenMsg) {
 		if p.state == working {
 			p.state = ready
 		}
+	}
+	if b, ok := a.play().(*broke); ok {
+		b.notSent(p)
 	}
 	a.save()
 }

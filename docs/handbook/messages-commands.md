@@ -683,6 +683,11 @@ It is `~/.config/borderline/config.toml`. Most of these messages name the file f
 - *Means:* There is no such setting. Mostly it is misspelled, or stands under the wrong heading.
 - *Do:* Compare it with the example in [settings.md](../settings.md).
 
+**`…: broke has a small model for …, but Border-line drives no agent with that name`**
+
+- *Means:* A line under `[broke]` names an agent that Border-line has no built-in view for.
+- *Do:* Use `claude`, `codex` or `antigravity`.
+
 **`…: there is no agent called …`**
 
 - *Means:* There is no such agent after `tools.`.

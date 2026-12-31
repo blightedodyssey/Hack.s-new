@@ -30,6 +30,8 @@ type Choices struct {
 	// Models are the models chosen with the key for it, by tool. A tool's own
 	// settings may name one that the person's account can't use.
 	Models map[string]string `json:"models,omitempty"`
+	// Broke are the small models chosen for the mode Broke, by tool.
+	Broke map[string]string `json:"broke,omitempty"`
 }
 
 // ChoicesPath is where they are kept.
@@ -88,6 +90,14 @@ func (c Config) Chosen() (Config, error) {
 	}
 	if c.Modes != "off" && modes[was.Modes] && was.Modes != "off" {
 		c.Modes = was.Modes
+	}
+	if len(was.Broke) > 0 {
+		small := maps.Clone(c.Broke)
+		if small == nil {
+			small = map[string]string{}
+		}
+		maps.Copy(small, was.Broke)
+		c.Broke = small
 	}
 	if was.Helpers > 0 {
 		c.Helpers = was.Helpers
