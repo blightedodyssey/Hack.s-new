@@ -17,6 +17,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/grill"
 	"github.com/blightedodyssey/hack.s/internal/pick"
 	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/snowball"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 )
 
@@ -120,7 +121,7 @@ func (a *App) deal() tea.Cmd {
 	for _, p := range a.everyone() {
 		p.stands(crew.Outcome{How: crew.Done})
 	}
-	cmds := []tea.Cmd{a.grillGoesOn()}
+	cmds := []tea.Cmd{a.talkGoesOn()}
 	cmds = append(cmds, a.retries()...) // before what a failure would have the lead hear
 	due := a.crew.Due()
 	a.cards(due)
@@ -244,6 +245,7 @@ func (a *App) compose(p *pane, mails []crew.Mail) message {
 			others = append(others, s)
 		}
 		others = append(others, a.fromGrill()...)
+		others = append(others, a.fromSnow()...)
 	}
 	for _, x := range mails {
 		if x.Human() {
@@ -343,6 +345,8 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 			said, begins, err = a.modeCall(c)
 		case c.Tool == grill.ReportHoles:
 			said, err = a.reportHoles(p, c)
+		case c.Tool == snowball.BringSnow:
+			said, err = a.bringSnow(p, c)
 		default:
 			err = crew.Refusal("Only the agent that leads can do this.")
 		}
@@ -369,6 +373,9 @@ func (a *App) called(p *pane, c provider.Call) tea.Cmd {
 func (a *App) perform(p *pane, c provider.Call) (said string, err error) {
 	if a.grilling(p) {
 		return "", errors.New("Not before the person has said yes to the answer sheet. Until then you only ask.")
+	}
+	if a.rolling(p) {
+		return "", errors.New("Nothing is built while the snowball rolls. Until it is over you only offer rounds.")
 	}
 	if !a.isLead(p) {
 		return "", crew.Refusal("Only the agent that leads can do this.")
@@ -575,7 +582,8 @@ func (a *App) lines() (cmd tea.Cmd) {
 	var cmds []tea.Cmd
 	for _, t := range a.crew.Tasks() {
 		s := a.crew.State(t.N)
-		if t.Apart || a.told[t.N] == s {
+		visit := t.Kind == snowVisit // the lead doesn't hear of it, but its tile makes room too
+		if t.Apart && !visit || a.told[t.N] == s {
 			continue
 		}
 		a.told[t.N] = s
@@ -590,11 +598,11 @@ func (a *App) lines() (cmd tea.Cmd) {
 		default:
 			continue
 		}
-		if lead != nil {
+		if lead != nil && !visit {
 			lead.say("Thread " + string(t.Who) + ", " + t.Title + ", " + line)
 		}
 		// Not while the person is in it.
-		if p := a.tileOf(t.Who); p != nil && lead != nil && p != a.pane() && slices.Contains(a.panes, p) && s != crew.Broken {
+		if p := a.tileOf(t.Who); p != nil && lead != nil && p != a.pane() && slices.Contains(a.panes, p) && (s != crew.Broken || visit) {
 			cmds = append(cmds, a.putAside(p, a.pane()))
 		}
 	}

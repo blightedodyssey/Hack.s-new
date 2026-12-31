@@ -26,6 +26,7 @@ internal/session            saved sessions and trusted folders
 internal/crew               tasks, turns and messages between agents
 internal/grill              the list of holes in a plan, and what each side may do with it
 internal/sheet              the answer sheet, and the seven things that a plan has to settle
+internal/snowball           an idea with its layers, the pile beside it, and its rounds
 internal/showdown           the referee of a Showdown: two agents, the same job, the person picks
 internal/worktree           a git copy of the project for each agent
 internal/answer             what counts as an answer, and when a yes counts
@@ -270,7 +271,7 @@ Showdown is the first. `internal/showdown` is its referee, and knows nothing of 
 
 ### Grill
 
-`internal/grill` keeps the list of holes and knows nothing of the window. The agent changes it only with the tools that Border-line gives it, and Border-line refuses what breaks a rule: a second question while one is open, a hole that is closed twice, an end with a hole left. `grillGoesOn` in `ui/grill.go` runs before anything else is dealt, and works out the box to show from the saved list alone, so the question is back after a quit or a pause.
+`internal/grill` keeps the list of holes and knows nothing of the window. The agent changes it only with the tools that Border-line gives it, and Border-line refuses what breaks a rule: a second question while one is open, a hole that is closed twice, an end with a hole left. `talkGoesOn` in `ui/talk.go`, which Snowball shares, runs before anything else is dealt, and works out the box to show from the saved list alone, so the question is back after a quit or a pause.
 
 - Each answer goes to the agent as an ordinary message of the person's. The whole list goes along with it from Border-line, with the plan, so a shortened or new conversation loses nothing. What an agent wrote is never put into the person's words, also not a plan that the lead wrote down.
 - While it goes on the lead is in ask, and a request to change a file gets a no (`mustAsk`). Its tool is started again before it hears of the plan, also after a pause (`asksFirst`): only then does no auto and no yes "for this session" from before hold.
@@ -278,6 +279,16 @@ Showdown is the first. `internal/showdown` is its referee, and knows nothing of 
 - An answer is taken back by the person (`Reopen`), or by the agent as long as it is the newest one and was typed, because that can be a question back.
 - Once the lead has the sheet, the mode is paused and not over. So the sheet stays in the session until a new plan takes its place or the person ends it.
 - `internal/sheet` is the page. Other modes can make and read the same one.
+
+### Snowball
+
+`internal/snowball` keeps the ball: the layers, every offer that was ever made, the ball as it was after each round, and the page. The agent gets all of it with each message, so nothing hangs on its memory. What Snowball and Grill share is in `ui/talk.go`: the lead only talks, asks first and changes no file, and the open box is worked out from what is saved.
+
+- A layer sticks only by what the person picks or types. What they type is a layer at once. If it was a question, the agent says so with the next round (`their_words_are_no_layer`), and it goes to the pile where everyone can see it.
+- Border-line refuses a round with an offer that has nearly the words of another one, or of anything that was there before, and a split that leaves a layer out. It can't see if two offers mean the same in other words.
+- The layers and what fell off are put on the page by Border-line, not by the agent.
+- Fresh snow is a thread of the kind `snowVisit`. It is `Apart`, so the lead hears nothing of it. Its tool is `bring_snow`, and it gets the ball without the pile.
+- The page goes into Grill as text that an agent wrote.
 
 ## The background service
 

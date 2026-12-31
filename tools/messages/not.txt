@@ -343,3 +343,77 @@ No plan is being grilled any more. End your turn.
 Only the agent that reads the answer sheet can do this.
 Noted. End your turn.
 Not before the person has said yes to the answer sheet. Until then you only ask.
+
+# Snowball: what the agents hear, and their tools
+Another tool brings the next round. End your turn.
+The person wants the ball split. Use split_ball.
+The person has stopped rolling and wants the page. Use make_page.
+the whole idea in one sentence
+… If it can't be said shorter without dropping a layer, use too_big.
+The person typed nothing just now that became a layer.
+Your round is over. End your turn.
+Say which one you would take: 1 for useful, 2 for stranger, 3 for simpler. The person only hears of it if they leave it to you.
+The pile is full. Tell the person that the ball has to stop rolling.
+the offer … in a few words
+what … means, in one line
+Only the simpler offer takes layers off.
+The ball has no layer ….
+… and … are nearly the same. The three have to be really different.
+… was there before, as …. Offer something new.
+Not now. Do what the person asked for.
+The person knows, and keeps the ball whole. The sentence can be twice as long now. Go on.
+The ball has less than two layers. Say it shorter.
+The person did not ask for a split.
+each half in one sentence
+Each of the two needs at least one layer.
+Layer … is on neither of the two. Every layer has to be on one of them, or on both.
+The person is still rolling. The page comes when they stop.
+who would love it, and why
+the strange part that makes it special
+the smallest thing to try first
+the biggest doubt
+From Border-line, not from the person: the ball as it is now. ….
+It began with this, in the person's own words:
+It began with this, as you wrote it down and the person said yes to it:
+It is about something new, and not about the project that is open. Don't look into the project.
+It is about the project that is open.
+Layer … is what the person has just typed. If that was a question or a wish about the round, and no part of the idea, answer it in a line or two, do as it says, and set their_words_are_no_layer.
+They want more like this one: …
+On the pile, so not these again, and nothing that is nearly the same. Learn from it what the person likes: …
+The person wants the ball split into two. Use split_ball.
+The person has stopped rolling. Use make_page.
+It is about the project in this folder.
+It is about something new, and not about the project in this folder. Don't look into the project.
+The ball as it is now. … It began with this: … …
+In one sentence: …
+It has no layers yet.
+from the person
+offered by …, picked by the person
+the person said no to it
+it was a layer, and came off
+the person took something else
+What fell off
+{"type":"object","required":["text","about"],"properties":{"text":{"type":"string","description":"…"},"about":{"type":"string","description":"what that means, in one line"}…}}
+"useful":…,"stranger":…,"simpler":…,"pick":{"type":"integer","description":"which one you would take: 1 useful, 2 stranger, 3 simpler. Only shown if the person leaves it to you"}
+what makes the idea more useful, in a few words
+what makes it stranger, somewhere the person would not have gone, in a few words
+what makes it simpler, by taking something away or joining two things, in a few words
+,"takes_off":{"type":"array","items":{"type":"integer"},"description":"the layers that come off the ball if the person takes this one"}
+{"type":"string","description":"the whole idea in one sentence, with every layer in it"}
+Offer the person the next round: three really different ways to grow the idea. End your turn after it.
+{"type":"object","required":["sentence","useful","stranger","simpler","pick"],"properties":{"sentence":…,…,"their_words_are_no_layer":{"type":"boolean","description":"true if what the person has just typed was a question or a wish, and no part of the idea"}}}
+Say that the ball doesn't fit into one sentence any more. The person then splits it, knocks something off or keeps it. End your turn after it.
+{"type":"object","required":["why"],"properties":{"why":{"type":"string","description":"in one line, for the person"}}}
+Say how the ball could become two, after the person asked for that. End your turn after it.
+Write the page, after the person stopped rolling. Border-line adds the layers and what fell off. End your turn after it.
+{"type":"object","required":["sentence","who","strange","smallest","doubt"],"properties":{"sentence":…,"who":{"type":"string","description":"who would love it, and why"},"strange":{"type":"string","description":"the strange part that makes it special"},"smallest":{"type":"string","description":"the smallest thing that the person could try first"},"doubt":{"type":"string","description":"the biggest doubt, honest and without sugar"}}}
+Bring your one round: three really different ways to grow the idea. Use it once, then end your turn.
+The person sees the round. …
+The person decides. …
+The person has the page. End your turn.
+No snowball is rolling any more. End your turn.
+Only the agent that brings fresh snow can do this.
+The person sees them. End your turn.
+Nothing is built while the snowball rolls. Until it is over you only offer rounds.
+The person has said something new meanwhile. End your turn. It comes to you.
+the person typed it, and it was no part of the idea

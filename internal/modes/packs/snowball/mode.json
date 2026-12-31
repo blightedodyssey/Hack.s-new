@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "skill": "snowball",
+  "title": "Snowball",
+  "from": "cozy",
+  "about": "One small idea grows by a layer each round, and you choose what sticks. It ends as one page. It builds nothing.",
+  "rules": [
+    "Nothing is built and no file changes.",
+    "A layer only sticks when you say so, and nothing that was offered or taken off is lost."
+  ]
+}

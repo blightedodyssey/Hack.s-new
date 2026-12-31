@@ -52,3 +52,19 @@ You can take an answer back: `Ctrl+]` `j` has "Answer a hole again", also for on
 As long as it goes on, the agent that leads always asks first. A change to a file gets a no, it can't give out work, and nothing goes into your folder. It can still run a command after your yes. What Claude Code's own settings allow without a question, it does without a question, and Border-line can't see to that.
 
 Only an agent that can be kept from writing can ask: Claude Code or Codex. What each message means: [Grill](messages-grill.md).
+
+## Snowball
+
+Snowball is for an idea that is still small. Each round it grows by a layer, you choose what sticks, and it ends as one page that you can read in a minute. Nothing is built.
+
+1. Type the idea into the prompt. Half a sentence is enough. Press `Ctrl+]` and `j`, and choose Snowball.
+2. In the start box, say if it's about the project that is open or about something new. Nothing starts before that.
+3. Each round has three offers: one makes the idea more useful, one makes it stranger, one makes it simpler. Take one, or two together, or type your own. You can also ask for more like one of them, for three new ones, or leave the pick to the agent. Its pick is marked as its own.
+4. The ball stands beside the conversation, with the idea in one sentence, its layers and who each is from. In a narrow tile it is one line.
+5. "Fresh snow" has an agent of another company bring one round. It gets only the ball, so it brings something new.
+6. After every five rounds you are asked if this is still the idea that you want.
+7. "Stop rolling" makes the page: who would love it, what's in it, the strange part, the smallest thing to try first, the biggest doubt, and what fell off. Keep it, send it to [Grill](#grill), save it as a file in your project, or roll on.
+
+`Ctrl+]` `j` has the rest: knock a layer off or bring something back from the pile at any time, and, unless fresh snow is on its way, go back to an earlier ball or split it into two. A ball can be split once. Every offer and every layer stays on the pile until you throw the ball away. After a quit all of it is back, and nothing goes on without you.
+
+As with Grill, the agent asks first as long as the snowball rolls. A change to a file gets a no, it can't give out work, and nothing goes into your folder. Only Claude Code and Codex can roll. What each message means: [Snowball](messages-snowball.md).

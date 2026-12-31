@@ -34,7 +34,7 @@ Work that is important gets a second reader of another company. It is one more t
 
 ## Grill the plan first
 
-Before anything is built, the agent that leads can ask you about the plan, one hard question at a time, until it has no holes left. What comes out is one answer sheet, and with your yes the agent splits it into work. That is the mode [Grill](handbook/10-modes.md#grill).
+Before anything is built, the agent that leads can ask you about the plan, one hard question at a time, until it has no holes left. What comes out is one answer sheet, and with your yes the agent splits it into work. That is the mode [Grill](handbook/10-modes.md#grill). An idea that is too small for a plan can grow first, in [Snowball](handbook/10-modes.md#snowball).
 
 ## It runs in the background
 

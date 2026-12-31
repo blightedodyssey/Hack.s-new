@@ -4,9 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,9 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/blightedodyssey/hack.s/internal/canvas"
-	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/crew"
-	"github.com/blightedodyssey/hack.s/internal/edit"
 	"github.com/blightedodyssey/hack.s/internal/grill"
 	"github.com/blightedodyssey/hack.s/internal/modes"
 	"github.com/blightedodyssey/hack.s/internal/provider"
@@ -26,7 +21,7 @@ import (
 
 // This file is Grill: the agent that leads asks the person about a plan, one hole
 // at a time, until none is left. Nothing is built before that. The list of holes
-// is in internal/grill. grillGoesOn runs after every message and works out from
+// is in internal/grill. talkGoesOn runs after every message and works out from
 // that list which box has to be open. So a box comes back by itself, also after
 // the window was closed.
 
@@ -115,7 +110,7 @@ func (m *grillMode) goOn(p *pane) tea.Cmd {
 	case p.cli:
 		a.flash("Grill needs " + p.Name + " in the built-in view.")
 		return nil
-	case a.inTheWay(p):
+	case a.tooBusy(p):
 		return nil
 	case a.threadsGoOn():
 		a.flash(threadsFirst)
@@ -138,7 +133,7 @@ func (a *App) readSheet(m *grillMode, p *pane) {
 		pick: func(c choice) tea.Cmd {
 			switch c.value {
 			case "file":
-				a.saveSheet(p, page)
+				a.savePage(p, page, "answer-sheet", "The answer sheet")
 			case "on":
 				return m.goOn(p)
 			}
@@ -249,9 +244,6 @@ func (a *App) readsSheet(p *pane) bool {
 	return ok && a.leads() && t.Kind == sheetRead
 }
 
-// mustAsk reports whether a tile has no auto mode now.
-func (a *App) mustAsk(p *pane) bool { return a.grilling(p) || a.readsSheet(p) }
-
 func toolsOf(list []grill.Tool) (out []provider.Tool) {
 	for _, t := range list {
 		out = append(out, provider.Tool{Name: t.Name, About: t.About, Schema: t.Schema})
@@ -268,7 +260,7 @@ func (a *App) openGrill(o opening) tea.Cmd {
 		a.flash(p.Name + " can't grill a plan, because it can't be kept from writing.")
 	case !p.usable():
 		a.flash("Start " + p.Name + " first.")
-	case !o.byLead && a.inTheWay(p): // the lead itself is just ending its turn
+	case !o.byLead && a.tooBusy(p): // the lead itself is just ending its turn
 	case a.threadsGoOn():
 		a.flash(threadsFirst)
 	case o.text == "":
@@ -282,16 +274,6 @@ func (a *App) openGrill(o opening) tea.Cmd {
 		a.askGrill(p, o)
 	}
 	return nil
-}
-
-const threadsFirst = "Threads are still at work. Let them finish first, or stop them."
-
-// threadsGoOn reports whether anything is being built, or would be.
-func (a *App) threadsGoOn() bool {
-	return slices.ContainsFunc(a.crew.Tasks(), func(t crew.Task) bool {
-		s := a.crew.State(t.N)
-		return t.Kind != sheetRead && s != crew.Finished && s != crew.Halted && s != crew.Broken
-	})
 }
 
 func (a *App) askGrill(p *pane, o opening) {
@@ -327,7 +309,7 @@ func (a *App) askGrill(p *pane, o opening) {
 func (a *App) startGrill(p *pane, o opening) tea.Cmd {
 	// The lead can have begun something since the box opened. The box stays, so
 	// that the yes can be given again.
-	wait := !p.usable() || a.inTheWay(p)
+	wait := !p.usable() || a.tooBusy(p)
 	if !wait && a.threadsGoOn() {
 		wait = true
 		a.flash(threadsFirst)
@@ -348,24 +330,6 @@ func (a *App) startGrill(p *pane, o opening) tea.Cmd {
 	on := a.modeOn("grill", &grillMode{a: a, g: grill.New(o.text, o.byLead)})
 	p.say(a.pack().Line("start", 0))
 	return tea.Batch(on, a.tellAsker(p, words))
-}
-
-// asksFirst has the lead ask before it changes anything as long as the plan is
-// grilled, and lets it go back to auto after that. Both take a new start of its
-// tool: only then is it sure that nothing goes by the old mode any more, or by a
-// yes that was for the whole session.
-func (a *App) asksFirst(p *pane) tea.Cmd {
-	if p.sess == nil || p.cli || p.state == starting || p.busy() || a.grilling(p) == p.onlyAsks {
-		return nil
-	}
-	if !a.grilling(p) {
-		p.onlyAsks = false
-		if !a.wasAuto {
-			return nil
-		}
-		p.chosen, a.wasAuto = provider.Auto, false
-	}
-	return a.again(p)
 }
 
 // fromGrill is what goes along with a message to the lead because of it.
@@ -507,43 +471,6 @@ func (a *App) secondRead(p *pane) {
 	g.Reader = tasks[0]
 }
 
-// grillGoesOn puts up the box that the list asks for, takes away one that is over,
-// and looks after the second reader.
-func (a *App) grillGoesOn() tea.Cmd {
-	p := a.tileOf(crew.Lead)
-	if p == nil {
-		return nil
-	}
-	cmd := a.asksFirst(p)
-	if a.grilling(p) && a.theGrill().Phase == grill.Reading {
-		cmd = tea.Batch(cmd, a.lookAfterReader(p))
-	}
-	want := a.grillBox(p)
-	there := false
-	p.asks = slices.DeleteFunc(p.asks, func(k *ask) bool {
-		if k.own == nil {
-			return false
-		}
-		there = there || want != nil && k.id == want.id
-		return want == nil || k.id != want.id
-	})
-	if want == nil || there {
-		return cmd
-	}
-	a.asked(p, want)
-	want.stopped = false
-	a.save()
-	if a.theGrill().Phase == grill.Ready {
-		if len(p.waits()) == 0 {
-			a.crew.Stop(crew.Lead, false) // nothing goes on until the person says so
-		}
-		if p == a.pane() && !a.all && a.dialog == nil && a.edit.Empty() {
-			a.showSheet(p)
-		}
-	}
-	return cmd
-}
-
 // lookAfterReader notes when the second read comes to nothing. One that failed is
 // done once more by the tool that asked, in a fresh conversation.
 func (a *App) lookAfterReader(lead *pane) tea.Cmd {
@@ -574,13 +501,8 @@ func (a *App) grillBox(p *pane) *ask {
 	if !a.grilling(p) || g.Phase == grill.Reading {
 		return nil
 	}
-	box := func(id, head, text string, own func(int, string) tea.Cmd, options ...provider.Option) *ask {
-		return &ask{id: "grill " + id, own: own, question: &provider.Question{Items: []provider.QuestionItem{{ID: id, Header: head, Text: text, Options: options}}}}
-	}
+	box := ownBox("grill")
 	stop := provider.Option{Label: "Stop here", About: "the answer sheet then says what is still open"}
-	rest := p.turn == 0 && p.state != working && p.state != starting && p.state != waiting &&
-		len(a.crew.Awaits(crew.Lead)) == 0 && !slices.ContainsFunc(p.asks, func(k *ask) bool { return k.own == nil }) &&
-		!slices.ContainsFunc(a.crew.Mail(crew.Lead), func(m crew.Mail) bool { return m.Kind != crew.Note && m.Way != crew.Taken })
 	switch {
 	case g.Phase == grill.Ready:
 		if p.turn != 0 {
@@ -614,7 +536,7 @@ func (a *App) grillBox(p *pane) *ask {
 		return k
 	case g.Asked != 0:
 		return a.holeBox(p, box, stop)
-	case rest:
+	case a.rests(p):
 		return box("go on", "", "The agent stopped, and it is not done: "+g.Unready()+". Go on?", func(choice int, words string) tea.Cmd {
 			switch choice {
 			case 0:
@@ -630,7 +552,7 @@ func (a *App) grillBox(p *pane) *ask {
 
 // holeBox is the question about one hole. After the agent's own choices come those
 // that are always there.
-func (a *App) holeBox(p *pane, box func(string, string, string, func(int, string) tea.Cmd, ...provider.Option) *ask, stop provider.Option) *ask {
+func (a *App) holeBox(p *pane, box boxes, stop provider.Option) *ask {
 	g := a.theGrill()
 	h := g.Hole(g.Asked)
 	var options []provider.Option
@@ -676,16 +598,6 @@ func (a *App) holeBox(p *pane, box func(string, string, string, func(int, string
 	return k
 }
 
-// tellAsker sends the lead what the person said. The list goes along with it.
-func (a *App) tellAsker(p *pane, words string) tea.Cmd {
-	p.queue(message{shown: words, text: words})
-	a.save()
-	if !p.usable() {
-		return a.wakeUp(p)
-	}
-	return a.use(p)
-}
-
 func (a *App) stopGrill() tea.Cmd {
 	g, p := a.theGrill(), a.tileOf(crew.Lead)
 	var cmds []tea.Cmd
@@ -699,7 +611,7 @@ func (a *App) stopGrill() tea.Cmd {
 		cmds = append(cmds, a.interrupt(p))
 	}
 	a.save()
-	return tea.Batch(cmds...) // grillGoesOn opens the sheet
+	return tea.Batch(cmds...) // talkGoesOn opens the sheet
 }
 
 func (a *App) sheetState() string {
@@ -756,7 +668,7 @@ func (a *App) showSheet(p *pane) {
 				const words = "I say yes to the answer sheet. Split it into work."
 				return a.tellAsker(p, words)
 			case "file":
-				a.saveSheet(p, page)
+				a.savePage(p, page, "answer-sheet", "The answer sheet")
 			case "on":
 				return a.sheetAnswer(p)(2, "")
 			case "read":
@@ -769,80 +681,6 @@ func (a *App) showSheet(p *pane) {
 			return nil
 		},
 	})
-}
-
-// saveSheet shows the file before it is written into the person's folder.
-func (a *App) saveSheet(p *pane, page string) {
-	name := "answer-sheet.md"
-	for n := 2; ; n++ {
-		if _, err := os.Lstat(filepath.Join(a.dir, name)); errors.Is(err, fs.ErrNotExist) || n > 999 {
-			break
-		}
-		name = fmt.Sprintf("answer-sheet-%d.md", n)
-	}
-	path := filepath.Join(a.dir, name)
-	a.open(&dialog{
-		title: "Put " + name + " into " + textsafe.Line(config.Short(a.dir)) + "?",
-		body: func(w int) []canvas.Line {
-			pal := a.colors()
-			rows := []canvas.Line{{{Text: "A " + name, Style: canvas.Style{Fg: pal.good}}}, nil}
-			return append(rows, diffRows(provider.Diff("", page), w, 0, pal, textsafe.Reveal)...)
-		},
-		items: []choice{{label: "Not now"}, {label: "Put 1 file there", about: "It is not committed.", value: "yes", read: true}},
-		pick: func(c choice) tea.Cmd {
-			if c.value == "" || a.moving() {
-				return nil
-			}
-			return a.errands.do(func() tea.Msg {
-				e := edit.Edit{Path: path, Result: []byte(page)}
-				if _, err := e.Apply(); err != nil {
-					return noteMsg{p, "The answer sheet could not be saved: " + err.Error(), true}
-				}
-				return noteMsg{p, "The answer sheet is in " + config.Short(path) + ".", false}
-			})
-		},
-	})
-}
-
-// listW is how wide the list of holes is beside the conversation.
-const listW = 40
-
-// beside reports whether there is room for that.
-func beside(r canvas.Rect) bool { return r.W >= listW+60 }
-
-// drawHoles draws the list beside the conversation, and returns what is left for
-// that. In a narrow tile holesLine says it in one row.
-func (a *App) drawHoles(c *canvas.Canvas, p *pane, r canvas.Rect) canvas.Rect {
-	if !a.grilling(p) || !beside(r) {
-		return r
-	}
-	x := r.X + r.W - listW
-	for y, l := range a.holeRows(p, listW-2, r.H) {
-		c.Line(x+2, r.Y+y, listW-2, l)
-	}
-	for y := range r.H {
-		c.Text(x, r.Y+y, 1, "│", canvas.Style{Fg: p.look.Edge})
-	}
-	r.W -= listW + 1
-	return r
-}
-
-// holesLine is that list in one row, for a tile without room for it.
-func (a *App) holesLine(p *pane, r canvas.Rect) canvas.Line {
-	if !a.grilling(p) || beside(p.body) {
-		return nil
-	}
-	var open []string
-	for _, h := range a.theGrill().Holes {
-		if h.State == grill.Open {
-			open = append(open, h.Name)
-		}
-	}
-	s := a.theGrill().Count()
-	if len(open) > 0 {
-		s += ": " + strings.Join(open, " · ")
-	}
-	return canvas.Line{{Text: canvas.Truncate(s, r.W), Style: canvas.Style{Fg: p.colors.accent}}}
 }
 
 // holeRows are the rows of the list: what is open, the seven things, and what is

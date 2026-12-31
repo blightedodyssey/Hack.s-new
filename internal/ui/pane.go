@@ -23,6 +23,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/provider"
+	"github.com/blightedodyssey/hack.s/internal/snowball"
 	"github.com/blightedodyssey/hack.s/internal/term"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
 	"github.com/blightedodyssey/hack.s/internal/theme"
@@ -275,6 +276,8 @@ func (a *App) startNow(p *pane) tea.Cmd {
 		o.Tools = a.toolsOfLead()
 	case a.readsSheet(p):
 		o.Tools = toolsOf(grill.ReaderTools())
+	case a.bringsSnow(p):
+		o.Tools = snowTools(snowball.VisitorTools())
 	}
 	if p.Locked {
 		// The lock is around the whole copy, also when a folder inside the
@@ -460,7 +463,8 @@ func (p *pane) loading() {
 func (p *pane) cutOff() {
 	p.behind = nil
 	p.endSteps(true)
-	if len(p.asks) > 0 {
+	// One that a mode asks comes back by itself, see talkGoesOn.
+	if slices.ContainsFunc(p.asks, func(k *ask) bool { return k.own == nil }) {
 		p.say("The open question was not answered.")
 	}
 	p.asks, p.note, p.renew, p.late, p.halting = nil, "", "", false, false

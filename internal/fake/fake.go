@@ -24,6 +24,8 @@
 //	"call NAME {}" uses one of Border-line's own tools with these arguments, and
 //	               repeats what Border-line answered
 //
+// A helper that is asked for one round of a Snowball brings one.
+//
 // Only the stand-in for Claude Code:
 //
 //	"background"   starts work and ends the turn. Then it starts a turn by
@@ -132,6 +134,9 @@ func together(parts []any) string {
 // the person wrote. A helper has nothing from the person, so it does its task.
 func work(prompt string) string {
 	if strings.HasPrefix(prompt, "Go on with what is written above.") {
+		if strings.Contains(prompt, "\nYour job:\n\nThe ball as it is now.") {
+			return `call bring_snow {"useful":{"text":"a clock on it","about":"you see the hour"},"stranger":{"text":"it dreams at night","about":"the colors drift"},"simpler":{"text":"only one color","about":"nothing to choose"},"pick":2}`
+		}
 		if _, task, ok := strings.Cut(prompt, "\nYour task, from the agent that leads. It is thread "); ok {
 			_, task, _ = strings.Cut(task, ":\n\n")
 			task, _, _ = strings.Cut(task, "\n\n")
