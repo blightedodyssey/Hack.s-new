@@ -125,6 +125,7 @@ type pane struct {
 	coming   *coming            // a start the window has not heard of yet
 	ending   chan struct{}      // closed once all that ran here before has ended
 	behind   []provider.Task    // what the tool goes on with although no turn runs
+	changing bool               // it starts again with its model from before when it is done
 	renew    string             // why the tool has to start again when its turn is over
 	once     map[string]bool    // notices that come with every start, and were shown
 	over     ending             // how the last turn ended, until the next one, see offer
@@ -452,7 +453,7 @@ func (p *pane) loading() {
 
 // cutOff puts down in the log what was going on when the tool ended.
 func (p *pane) cutOff() {
-	p.behind = nil
+	p.behind, p.changing = nil, false
 	p.endSteps(true)
 	if len(p.asks) > 0 {
 		p.say("The open question was not answered.")

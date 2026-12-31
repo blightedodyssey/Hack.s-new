@@ -602,3 +602,121 @@ func TestADamagedBroke(t *testing.T) {
 		}
 	}
 }
+
+// The first message waits for the choice of the small model, and goes out also
+// when the person leaves the model as it is.
+func TestTheFirstMessageGetsThrough(t *testing.T) {
+	for _, esc := range []bool{false, true} {
+		b := purse(t, 1)
+		p := b.panes[0]
+		p.models, p.state, p.sess = nil, asleep, nil
+		b.begins("Start")
+		b.says("the job")
+		b.comesUp(0)
+		b.shows("Which small model should Broke use?")
+		if b.sent() != 0 {
+			t.Fatal("it went out before the choice")
+		}
+		if esc {
+			b.keys("esc")
+		} else {
+			b.pickLabel("Leave its model as it is")
+		}
+		if b.sent() != 1 || len(p.waits()) != 0 {
+			t.Errorf("esc %v: %d sent, %d wait", esc, b.sent(), len(p.waits()))
+		}
+	}
+}
+
+// What waits behind the last job does not go out at a used up limit.
+func TestTheQueueStopsAtTheLimit(t *testing.T) {
+	b := purse(t, 1)
+	b.begins("Start")
+	b.comesUp(0)
+	for _, s := range []string{"one", "two", "three"} {
+		b.says(s)
+	}
+	b.uses(0, 1, b.time.Add(time.Hour))
+	b.done(0, "One is done.")
+	b.stage(nobot)
+	if b.sent() != 1 || len(b.mode().Notes) != 2 {
+		t.Errorf("%d sent, notes %v", b.sent(), b.mode().Notes)
+	}
+}
+
+// Ending Broke cuts off no turn. The model from before comes back after it.
+func TestLeavingBrokeCutsNothingOff(t *testing.T) {
+	b := purse(t, 1)
+	b.begins("Start")
+	b.comesUp(0)
+	b.says("a long job")
+	b.chooses("End Broke")
+	p := b.panes[0]
+	if p.state != working || len(b.began) != 1 {
+		t.Fatalf("it was cut off: %v, %d starts", p.state, len(b.began))
+	}
+	b.says("and one more")
+	b.done(0, "Done.")
+	if len(b.began) != 2 || b.began[1].Model != "large" || b.sent() != 1 {
+		t.Fatalf("%d starts, %d sent", len(b.began), b.sent())
+	}
+	b.comesUp(0)
+	if b.sent() != 2 || p.want != "large" {
+		t.Errorf("%d sent, model %q", b.sent(), p.want)
+	}
+}
+
+// Who works when the person comes back to the strike may end that.
+func TestComingBackToNobotStopsNobody(t *testing.T) {
+	b := purse(t, 2)
+	b.begins("Start with NOBOT")
+	b.chooses("Pause Broke")
+	b.keys("ctrl+]", "2")
+	b.says("a job for Codex")
+	if b.panes[1].state != working {
+		t.Fatal(b.panes[1].state)
+	}
+	b.chooses("Go on with Broke")
+	b.stage(nobot)
+	if got := b.agent(1).told(); strings.Contains(got, "interrupt") {
+		t.Error(got)
+	}
+}
+
+// The tool can refuse the bigger model. The one from before comes back all the same.
+func TestARefusedBiggerModel(t *testing.T) {
+	b := purse(t, 1)
+	b.begins("Start")
+	b.comesUp(0)
+	m, p := b.mode(), b.panes[0]
+	m.biggerModel(p)
+	b.pickLabel("Large")
+	b.event(0, provider.ModelChanged{Model: "little", For: "large", Answer: true, Refused: "Not on this plan."})
+	if p.want != "little" {
+		t.Fatal(p.want)
+	}
+	b.chooses("End Broke")
+	if p.want != "large" {
+		t.Errorf("it stays at %q", p.want)
+	}
+}
+
+// A helper that goes on behind a turn is at work too. Once it was told to stop,
+// a yes to its question would set it going again.
+func TestNobotStopsWhatRunsBehind(t *testing.T) {
+	b := purse(t, 1)
+	b.begins("Start")
+	b.comesUp(0)
+	b.says("a job")
+	b.event(0, provider.Behind{Tasks: []provider.Task{{What: "a helper"}}})
+	b.done(0, "It goes on.")
+	b.chooses("Go to NOBOT")
+	b.shows("Still at work: Claude Code.")
+	b.pickLabel("Stop them")
+	b.event(0, provider.Approval{ID: "a1", Question: "Run this command?", Subject: "make docs"})
+	b.later(time.Minute)
+	b.says("y")
+	if got := b.agent(0).told(); strings.Contains(got, "approve") || strings.Count(got, "interrupt") != 1 {
+		t.Error(got)
+	}
+}

@@ -72,6 +72,7 @@ type broke struct {
 	// Small is its small model, or "" for its own. Was is the model from before, and
 	// Applied says that the tile has been changed.
 	Small, Was string
+	Bigger     string // the model that the person chose for as long as Broke is on
 	Applied    bool
 	Chose      bool   // the person was asked for the small model
 	Job        string // the first line of the last message to it
@@ -97,7 +98,7 @@ type broke struct {
 	again   string // the message that needs a second Enter
 	againAt time.Time
 
-	finishing map[*pane]bool // they may end their turn in the strike
+	finishing map[*pane]bool // who is at work in the strike, and whether they may end that
 	log       bool           // the tile shows its log in place of the board
 	began     time.Time      // for the sign, which flickers once
 	edits     []worktree.Edit
@@ -440,18 +441,24 @@ func (m *broke) restore() tea.Cmd {
 		return nil
 	}
 	m.Applied = false
-	if p.want == m.Small && m.Small != "" {
+	if p.want != "" && (p.want == m.Small || p.want == m.Bigger) {
 		p.want, p.model = m.Was, m.Was
 	}
+	m.Bigger = ""
 	p.effort = ""
 	if m.told != "" && !m.a.isLead(p) { // the lead hears of it by itself
 		p.parting = "From Border-line, not from the person: the mode Broke is off. Work as you did before it."
 	}
 	m.told = ""
-	if p.sess == nil && p.state != starting {
-		return nil
+	if p.cli || p.sess == nil && p.state != starting {
+		return nil // its next start does it
 	}
 	m.a.unqueue(p)
+	if p.unfinished() != "" {
+		p.changing = true
+		p.say("Its model from before comes back when it is done. " + m.a.leaderName() + " " + m.a.keyFor("restart") + " does that now, and stops it.")
+		return nil
+	}
 	return m.a.again(p)
 }
 
@@ -465,6 +472,7 @@ func (m *broke) wakes() tea.Cmd {
 	m.a.setAll(false)
 	if m.Stage == nobot {
 		m.began = m.a.clock()
+		m.mayFinish()
 		return nil
 	}
 	m.pending = "keep"
@@ -589,10 +597,11 @@ func (m *broke) boxes(p *pane) tea.Cmd {
 		d := m.modelBox(p, func(model string) tea.Cmd {
 			if model != "" && m.Applied && m.tile() == p {
 				m.pending = "keep"
+				return nil
 			}
-			return nil
+			return a.next(p) // what waited for this answer
 		})
-		d.cancel = func() tea.Cmd { m.Chose = true; return nil }
+		d.cancel = func() tea.Cmd { m.Chose = true; return a.next(p) }
 		a.open(d)
 	case dueFresh:
 		return a.fresh(p)
@@ -674,7 +683,7 @@ func (m *broke) biggerModel(p *pane) {
 		}
 		s := p.sess
 		p.wanted, p.had = p.want, p.model
-		p.want, p.model, p.choosing, m.Small = c.value, c.value, a.clock(), c.value
+		p.want, p.model, p.choosing, m.Bigger = c.value, c.value, a.clock(), c.value
 		m.stuck, m.fails = false, 0
 		return refusal(p, noModel, func() error { return s.SetModel(c.value) })
 	}
@@ -762,7 +771,12 @@ func (m *broke) mute(p *pane) bool {
 	if p.cli {
 		return false // that is between the person and the tool
 	}
-	return m.Stage == nobot || p == m.tile() && (m.pending != "" || m.needsModel(p))
+	if m.Stage == nobot {
+		return true
+	}
+	// At a used up limit the strike begins in a moment, and what waits becomes notes.
+	r := p.reading(m.a.clock())
+	return p == m.tile() && (m.pending != "" || m.needsModel(p) || r.full && !r.old)
 }
 
 // refuses keeps the person's message when it is not for now.

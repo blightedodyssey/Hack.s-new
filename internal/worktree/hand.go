@@ -68,10 +68,8 @@ func Edits(root, base string, since time.Time) ([]Edit, error) {
 		return nil, err
 	}
 	var list []Edit
-	add := func(e Edit) {
-		if len(list) < maxEdits && !within(e.Name, nested) && !within(e.Name, unread) {
-			list = append(list, e)
-		}
+	counts := func(name string) bool {
+		return len(list) < maxEdits && !within(name, nested) && !within(name, unread)
 	}
 	for l := range strings.SplitSeq(out, "\x00") {
 		f := strings.SplitN(l, "\t", 3)
@@ -84,12 +82,17 @@ func Edits(root, base string, since time.Time) ([]Edit, error) {
 		if e.Lines && e.Added+e.Removed == 0 {
 			continue // only its permissions
 		}
-		add(e)
+		if counts(e.Name) {
+			list = append(list, e)
+		}
 	}
 	for _, name := range others {
+		if !counts(name) {
+			continue // and it isn't read either
+		}
 		e := Edit{Name: name}
 		e.Added, e.Lines = countLines(filepath.Join(r.dir, name))
-		add(e)
+		list = append(list, e)
 	}
 	slices.SortFunc(list, func(a, b Edit) int { return strings.Compare(a.Name, b.Name) })
 	return list, nil

@@ -32,7 +32,7 @@ func (m *broke) askStrike() tea.Cmd {
 	a := m.a
 	var at []string
 	for _, p := range a.everyone() {
-		if !p.cli && p.state == working {
+		if p.runs() {
 			at = append(at, p.Name)
 		}
 	}
@@ -51,7 +51,7 @@ func (m *broke) askStrike() tea.Cmd {
 				return m.strike(false)
 			}
 			cmd := m.strike(false)
-			m.finishing = nil // onStrike stops them
+			m.finishing = map[*pane]bool{} // onStrike stops them
 			return cmd
 		}})
 	return nil
@@ -64,12 +64,7 @@ func (m *broke) strike(auto bool) tea.Cmd {
 	m.leave()
 	m.Stage, m.Auto, m.Asked, m.Since, m.began = nobot, auto, false, a.clock(), a.clock()
 	m.Base, m.NoGit, m.Before, m.again, m.log = "", false, nil, "", false
-	m.finishing = map[*pane]bool{}
-	for _, x := range a.everyone() {
-		if !x.cli && x.state == working {
-			m.finishing[x] = true
-		}
-	}
+	m.mayFinish()
 	m.speaks(p, nobot)
 	if auto && m.Undone {
 		p.say("The limit ran out in the middle of a job. What it has made so far stays in its copy, and so does the conversation.")
@@ -79,6 +74,19 @@ func (m *broke) strike(auto bool) tea.Cmd {
 	}
 	a.save()
 	return nil
+}
+
+// runs reports whether the tool does something, in a turn or behind it.
+func (p *pane) runs() bool { return !p.cli && (p.state == working || len(p.behind) > 0) }
+
+// mayFinish lets those who are at work now come to their end.
+func (m *broke) mayFinish() {
+	m.finishing = map[*pane]bool{}
+	for _, p := range m.a.everyone() {
+		if p.runs() {
+			m.finishing[p] = true
+		}
+	}
 }
 
 // leave ends the watch over the folder.
@@ -104,11 +112,20 @@ func (m *broke) onStrike() tea.Cmd {
 			}
 			a.save()
 		}
+		may, known := m.finishing[p]
 		switch {
-		case p.state != working:
+		case !p.runs():
 			delete(m.finishing, p)
-		case !m.finishing[p] && p.stopAt.IsZero():
+		case !known:
+			if m.finishing == nil { // it came back with the session
+				m.finishing = map[*pane]bool{}
+			}
+			m.finishing[p] = false
 			cmds = append(cmds, a.interrupt(p))
+		case !may:
+			for _, k := range p.asks {
+				k.stopped = true // only no counts, or it would go on
+			}
 		}
 	}
 	busy := slices.ContainsFunc(a.everyone(), func(p *pane) bool { return p.keeping || p.undoing })
@@ -145,7 +162,9 @@ func (m *broke) watch(n int) tea.Cmd {
 				root, base, noGit = dir, "", true
 			}
 		}
+		began := time.Now()
 		edits, err := worktree.Edits(root, base, since)
+		rest := max(lookEvery, 20*time.Since(began)) // a huge folder must not keep the computer busy
 		return ranMsg(func() tea.Cmd {
 			if m.look != n || a.play() != play(m) || m.Stage != nobot {
 				return nil
@@ -161,7 +180,7 @@ func (m *broke) watch(n int) tea.Cmd {
 					m.saved(edits)
 				}
 			}
-			return a.after(lookEvery, func() tea.Msg { return ranMsg(func() tea.Cmd { return m.lookAgain(n) }) })
+			return a.after(rest, func() tea.Msg { return ranMsg(func() tea.Cmd { return m.lookAgain(n) }) })
 		})
 	})
 }
@@ -283,7 +302,7 @@ func (m *broke) left() (out []string) {
 		if x.needsYou() && x != p {
 			out = append(out, x.Name+" has a question open")
 		}
-		if !x.cli && x.state == working {
+		if x.runs() {
 			out = append(out, x.Name+" still ends its turn")
 		}
 	}

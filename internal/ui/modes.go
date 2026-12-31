@@ -246,6 +246,22 @@ func (a *App) dressed() tea.Cmd {
 
 // stepMode has the mode that is on do what is due.
 func (a *App) stepMode() tea.Cmd {
+	changed := a.changeBack()
+	return tea.Batch(changed, a.stepPlay())
+}
+
+// changeBack starts the tools again that wait for their model from before.
+func (a *App) changeBack() tea.Cmd {
+	var cmds []tea.Cmd
+	for _, p := range a.everyone() {
+		if p.changing && p.unfinished() == "" {
+			cmds = append(cmds, a.again(p))
+		}
+	}
+	return tea.Batch(cmds...)
+}
+
+func (a *App) stepPlay() tea.Cmd {
 	m := a.play()
 	if m == nil {
 		a.offerBroke()
@@ -377,6 +393,9 @@ func (a *App) hides(p *pane) string {
 
 // mute reports whether the mode lets nothing go out to this tile.
 func (a *App) mute(p *pane) bool {
+	if p != nil && p.changing && p.state == ready && len(p.behind) == 0 {
+		return true // its new start is due, and what waits goes out after that
+	}
 	m := a.play()
 	return m != nil && m.mute(p)
 }

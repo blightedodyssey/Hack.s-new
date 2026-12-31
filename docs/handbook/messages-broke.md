@@ -99,6 +99,11 @@ In each message, `…` stands for a name, a number or a reason that changes.
 - *Means:* What the limit was before the job and after it, as the tool reported both.
 - *Do:* Nothing. The difference is not only this job, if you use the same plan somewhere else.
 
+**`Its model from before comes back when it is done. … … does that now, and stops it.`**
+
+- *Means:* You paused or ended Broke while its agent was at work. It ends that first, and then the tool starts again with its model from before.
+- *Do:* Nothing, or press the keys that it names if you don't want to wait.
+
 **`Broke is over, because the tile of its agent was closed.`**
 
 - *Means:* Broke belongs to one tile, and you closed it.
