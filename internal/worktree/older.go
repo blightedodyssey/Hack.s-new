@@ -142,3 +142,6 @@ func (t Tree) Export(id, from, with, dir string) error {
 	}
 	return os.Remove(index)
 }
+
+// DeleteExport deletes such a folder with all in it, also what can't be written to.
+func DeleteExport(dir string) error { return deleteAll(dir) }

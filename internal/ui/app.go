@@ -627,6 +627,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.onLooked(m)
 	case checkRanMsg:
 		return a.onRan(m)
+	case huntedMsg:
+		return a.onHunted(m)
 	case basedMsg:
 		return a.onBased(m)
 	case gatheredMsg:

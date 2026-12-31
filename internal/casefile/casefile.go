@@ -357,3 +357,36 @@ func (c *Case) Holds(ok bool, seen Seen) {
 
 // Close ends it.
 func (c *Case) Close(how string) { c.Step, c.End = Closed, how }
+
+// Number is that of the suspect with this title, or 0.
+func (c *Case) Number(title string) int {
+	title = strings.Join(strings.Fields(title), " ")
+	return 1 + slices.IndexFunc(c.Suspects, func(s Suspect) bool { return strings.EqualFold(s.Title, title) })
+}
+
+// Check says what is wrong with one from a file, which anybody could have changed.
+func (c *Case) Check() error {
+	bad := errors.New("the case doesn't fit together")
+	switch c.Step {
+	case Looking:
+	case Asking:
+		if !c.Proven() && !c.Suspected() {
+			return bad
+		}
+	case Fixing, Held:
+		if c.Fixer == "" || !c.Proven() && !c.Suspected() {
+			return bad
+		}
+	default:
+		return bad
+	}
+	if c.Detective == "" || c.Fails.Done && c.Test == nil || c.Undone.Done && c.Cause == nil || len(c.Clues) > mostCards || len(c.Suspects) > mostCards {
+		return bad
+	}
+	for _, x := range c.Clues {
+		if x.Suspect < 0 || x.Suspect > len(c.Suspects) || x.Seen.What == "" {
+			return bad
+		}
+	}
+	return nil
+}

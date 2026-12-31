@@ -385,6 +385,11 @@ func (a *App) perform(p *pane, c provider.Call) (said string, err error) {
 	if json.Unmarshal(c.Args, &in) != nil {
 		return "", crew.Refusal("Border-line could not read this.")
 	}
+	if m := a.play(); m != nil {
+		if why := m.stops(c.Tool, crew.Who(in.Thread)); why != "" {
+			return "", crew.Refusal(why)
+		}
+	}
 	switch c.Tool {
 	case startThreads:
 		var want []crew.Wish

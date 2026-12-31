@@ -47,6 +47,9 @@ func (a *App) offer() {
 	for _, p := range a.panes {
 		c := feed.Card{ID: a.tileID(p), Project: textsafe.Line(baseName(a.dir)), Agent: p.Name}
 		if c.State, c.Summary, c.Approval = a.doing(p); c.State != "" {
+			if at := a.says(p); at != "" && (c.State != feed.Blocked || len(p.asks) > 0 && p.asks[0].ours != nil) {
+				c.Summary = at // it is the app's own words too
+			}
 			cards = append(cards, c)
 		}
 	}

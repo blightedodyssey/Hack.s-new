@@ -12,10 +12,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/blightedodyssey/hack.s/internal/agents"
 	"github.com/blightedodyssey/hack.s/internal/check"
 	"github.com/blightedodyssey/hack.s/internal/crew"
-	"github.com/blightedodyssey/hack.s/internal/procs"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/session"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
@@ -62,6 +60,22 @@ type checking struct {
 	last    checkLook // the files after the run before, which can have made some
 	stop    context.CancelFunc
 	stopped bool
+	proof   *trial   // when a mode has asked for it, not the lead
+	covers  []string // see lines
+	phase   int      // how many series of runs its yes has had before this one
+}
+
+// trial is what a check is for that a mode asks for. It has the same box and the
+// same yes. One yes can cover several series of runs: the box names them all.
+type trial struct {
+	title string // of the box
+	about string // what one yes covers, in Border-line's words
+	also  string // another command that it runs, or ""
+	diff  string // what is different in the copy, to see in the box
+	want  string // the version that the copy has to be, or "" for any
+	hunt  *hunt  // it runs in older versions, and not in the copy
+	// done gets the receipt of each series. It can have the next one run, with next.
+	done func(r check.Receipt) tea.Cmd
 }
 
 type checkStep int
@@ -72,6 +86,7 @@ const (
 	asking
 	agreed  // and waits until the copy is free
 	runs    // one of its runs is on its way
+	between // two series, while the files change for the next one
 	through // nothing more comes of it
 )
 
@@ -142,10 +157,23 @@ func (a *App) wantCheck(lead *pane, who crew.Who, w wantedCheck) error {
 	case len(a.checks.list) >= openChecks:
 		return crew.Refusal("Other checks are not through yet. Wait for their receipts first.")
 	}
-	a.checks.list = append(a.checks.list, &checking{
+	a.wantTrial(&checking{
 		in: in, who: in.who, line: w.Command, times: w.Times, shows: w.Failure, limit: time.Duration(w.Minutes) * time.Minute,
 	})
 	return nil
+}
+
+// wantTrial takes up a check. The box comes with goOn.
+func (a *App) wantTrial(k *checking) { a.checks.list = append(a.checks.list, k) }
+
+// next has another series of runs begin, with the same yes. The files have to be as
+// they were after the last run, or as again says when they were changed for it.
+func (k *checking) next(line, shows string, times int, again *checkLook) {
+	if again != nil {
+		k.last = *again
+	}
+	k.line, k.shows, k.times, k.seen = line, shows, times, k.last
+	k.phase, k.step = k.phase+1, agreed
 }
 
 // goOn does what is next for each check. It runs after every message.
@@ -168,9 +196,9 @@ func (c *checks) goOn(a *App) tea.Cmd {
 				continue
 			}
 			k.step, k.tree, k.sub = looking, *k.in.tree, subOf(k.in.tree.Root, a.dir)
-			tree, dir, line := k.tree, k.folder(), k.line
+			tree, dir, lines := k.tree, k.folder(), k.lines()
 			cmds = append(cmds, a.errands.do(func() tea.Msg {
-				look, err := lookFor(tree, dir, line)
+				look, err := lookFor(tree, dir, lines...)
 				if err == nil {
 					look.unseen, err = tree.Waiting()
 				}
@@ -189,7 +217,11 @@ func (c *checks) goOn(a *App) tea.Cmd {
 			// Like the helpers, no more at once than the person chose.
 			if c.running() < a.limits().Working && !c.runsIn(k.in) && !k.in.atWork() && !k.in.moving {
 				k.begin(a)
-				cmds = append(cmds, a.runOnce(k))
+				if k.proof != nil && k.proof.hunt != nil {
+					cmds = append(cmds, a.huntOnce(k))
+				} else {
+					cmds = append(cmds, a.runOnce(k))
+				}
 			}
 		}
 	}
@@ -215,11 +247,34 @@ func subOf(root, dir string) string {
 	return sub
 }
 
-func lookFor(t worktree.Tree, dir, line string) (l checkLook, err error) {
-	if l.version, err = t.Version(); err == nil {
-		l.files, err = check.Look(line, t.Path, dir)
+func lookFor(t worktree.Tree, dir string, lines ...string) (l checkLook, err error) {
+	if l.version, err = t.Version(); err != nil {
+		return l, err
 	}
-	return l, err
+	for _, line := range lines {
+		files, err := check.Look(line, t.Path, dir)
+		if err != nil {
+			return l, err
+		}
+		for _, f := range files {
+			if !slices.ContainsFunc(l.files, func(x check.File) bool { return x.Name == f.Name }) {
+				l.files = append(l.files, f)
+			}
+		}
+	}
+	return l, nil
+}
+
+// lines are all the commands that the yes is for. They stay the same through all
+// series of runs.
+func (k *checking) lines() []string {
+	if k.covers == nil {
+		k.covers = []string{k.line}
+		if k.proof != nil && k.proof.also != "" && k.proof.also != k.line {
+			k.covers = append(k.covers, k.proof.also)
+		}
+	}
+	return k.covers
 }
 
 // running is how many run now.
@@ -234,7 +289,7 @@ func (c *checks) running() (n int) {
 
 // runsIn reports whether one runs in the copy of this tile.
 func (c *checks) runsIn(p *pane) bool {
-	return slices.ContainsFunc(c.list, func(k *checking) bool { return k.in == p && k.step == runs })
+	return slices.ContainsFunc(c.list, func(k *checking) bool { return k.in == p && (k.step == runs || k.step == between) })
 }
 
 // stop ends those that run or are about to, and reports whether there are any.
@@ -244,7 +299,7 @@ func (c *checks) stop() (any bool) {
 		case k.step == runs:
 			k.stopped, any = true, true
 			k.stop()
-		case k.step == wanted, k.step == looking, k.step == agreed:
+		case k.step == wanted, k.step == looking, k.step == agreed, k.step == between:
 			k.stopped, any = true, true
 		}
 	}
@@ -287,6 +342,10 @@ func (a *App) onLooked(m lookedMsg) tea.Cmd {
 		a.noCheck(k, "could not run: "+why)
 		return nil
 	}
+	if k.proof != nil && k.proof.want != "" && k.proof.want != m.look.version {
+		a.noCheck(k, "did not run, because the files of that copy are not as they were when the test showed the bug. Have them put back first")
+		return nil
+	}
 	k.seen, k.step = m.look, asking
 	q := a.checkCard(k)
 	x := &ask{id: "check " + strconv.Itoa(a.checks.entries), check: k, approval: &q}
@@ -307,13 +366,23 @@ func (a *App) checkCard(k *checking) provider.Approval {
 	if k.again != "" {
 		b.WriteString(k.again + "\n\n")
 	}
-	b.WriteString("    " + k.line + "\n\n")
+	if k.proof != nil {
+		title = k.proof.title
+		b.WriteString(k.proof.about + "\n\n")
+	}
+	b.WriteString("    " + k.line + "\n")
+	if x := k.lines(); len(x) > 1 {
+		b.WriteString("    " + x[1] + "\n")
+	}
+	b.WriteString("\n")
 	where := "the copy of " + a.titleOf(k.who)
 	if k.sub != "" {
 		where += ", in the folder " + textsafe.RevealLine(k.sub)
 	}
-	fmt.Fprintf(&b, "It runs in %s.\n", where)
-	if k.times > 1 {
+	if k.proof == nil || k.proof.hunt == nil {
+		fmt.Fprintf(&b, "It runs in %s.\n", where)
+	}
+	if k.times > 1 && k.proof == nil {
 		fmt.Fprintf(&b, "%d runs, one after the other. ", k.times)
 	}
 	fmt.Fprintf(&b, "A run that does not end is stopped after %s.\n", check.Long(k.limit))
@@ -336,8 +405,12 @@ func (a *App) checkCard(k *checking) provider.Approval {
 			b.WriteString("    " + textsafe.RevealLine(f) + "\n")
 		}
 	}
+	diff := ""
+	if k.proof != nil {
+		diff = k.proof.diff
+	}
 	return provider.Approval{
-		Question: title, Subject: strings.TrimRight(b.String(), "\n"),
+		Question: title, Subject: strings.TrimRight(b.String(), "\n"), Diff: diff,
 		Warning: "Border-line runs this itself, with your rights and outside of every lock.",
 		Reason:  "A yes covers just this. If the command or a file of the copy changes, you are asked again.",
 	}
@@ -397,13 +470,12 @@ func (a *App) runOnce(k *checking) tea.Cmd {
 	if k.stopped {
 		stop()
 	}
-	tree, dir, last := k.tree, k.folder(), k.last
-	env, _ := agents.Env(false) // a check needs no key of the person
-	c := check.Command{Line: k.line, Dir: dir, Env: check.Env(procs.InSession(env, a.sess.ID)), Shows: k.shows, Limit: k.limit}
+	tree, dir, last, lines := k.tree, k.folder(), k.last, k.lines()
+	c := a.checkCommand(k, k.line, dir)
 	return a.errands.do(func() tea.Msg {
 		defer stop()
 		m := checkRanMsg{k: k}
-		now, err := lookFor(tree, dir, c.Line)
+		now, err := lookFor(tree, dir, lines...)
 		if err != nil {
 			m.err = err
 			return m
@@ -416,7 +488,7 @@ func (a *App) runOnce(k *checking) tea.Cmd {
 			return m // stopped while it looked
 		}
 		m.run, m.ran = c.Run(ctx), true
-		if m.after, m.err = lookFor(tree, dir, c.Line); m.err != nil {
+		if m.after, m.err = lookFor(tree, dir, lines...); m.err != nil {
 			return m
 		}
 		m.added, m.changed, m.err = tree.Between(last.version, m.after.version)
@@ -435,7 +507,7 @@ func (a *App) onRan(m checkRanMsg) tea.Cmd {
 		r.Add(m.run)
 		k.last = m.after
 	}
-	if m.other && len(r.Runs) == 0 && !k.stopped {
+	if m.other && len(r.Runs) == 0 && !k.stopped && k.phase == 0 {
 		// Its number stays free, so that no two receipts ever have the same.
 		if lead := a.tileOf(crew.Lead); lead != nil {
 			lead.drop("tool", k.entry)
@@ -470,6 +542,11 @@ func (a *App) onRan(m checkRanMsg) tea.Cmd {
 		a.checks.receipts = slices.Clone(a.checks.receipts[over:])
 	}
 	a.showCheck(k)
+	if k.proof != nil {
+		cmd := k.proof.done(*r)
+		a.save()
+		return cmd
+	}
 	a.crew.Result(crew.Lead, "Receipt from Border-line, which ran this itself:\n\n"+r.Text())
 	a.save()
 	return nil
