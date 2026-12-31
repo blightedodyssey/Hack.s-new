@@ -24,6 +24,7 @@ internal/canvas             drawing on a grid of cells
 internal/session            saved sessions and trusted folders
 internal/crew               tasks, turns and messages between agents
 internal/worktree           a git copy of the project for each agent
+internal/check              runs a command that the person agreed to, and writes a receipt
 internal/answer             what counts as an answer, and when a yes counts
 internal/toolfiles          which files of a project set up the tools, and what they say
 internal/config             settings, folders, safe writing of files
@@ -247,6 +248,17 @@ cards with the same rules as a tool's, and the crew is saved with the session.
 - Save changes as part of the session. On reopen use `Load` with current
   limits. Return back mail to the person even on error. Ask them to
   `Decide` each Unclear message before sending it again.
+
+## Checks
+
+`internal/check` runs one command and says how it ended. `ui/check.go` has the box, the yes and the receipts. More than one kind of work needs this, so there is only this one.
+
+- The three tools report a failed command in different ways, and otherwise only an agent says that a test passes. A receipt goes by the exit code. Only `onRan` writes one.
+- The yes is for a version: git's id of all files in the copy (`Tree.Version`), and the hashes of the files that the command names, because git can ignore one of those. Both are looked at again right before each run. If they differ from what the box showed, nothing runs and the box comes again.
+- New files after a run are fine, because builds make them. The next run has to begin with just the files that the last one left. When a run changes a file that was there, the runs don't count together.
+- A check gets the environment of the tools without their keys, whatever `use_api_keys` says, no input and no terminal. It carries a mark like a tool (`procs`), so what it starts ends with it.
+- No tool works in a helper's copy while a check runs there, and the threads' work is only put together when no check is open.
+- Receipts are in the session. Checks that were not through are only there as their command, so that the lead can be told. No yes is saved.
 
 ## The background service
 

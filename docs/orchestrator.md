@@ -16,6 +16,18 @@
 
 `Esc` stops a tile, as always. What you stop stays stopped until you say otherwise, and the agent that leads is told. Its files stay in its own copy: bring it back with `Ctrl+]` `p` and put them into your folder with `Ctrl+]` `k`.
 
+## Checks
+
+An agent can say that the tests pass and be wrong. So the agent that leads can have Border-line itself run a command, in its own copy or in that of a thread that is done with its turn, one or many times.
+
+- A box shows the whole command, how many times it runs, where, and what is in the files that it names. A yes covers just that. When the command or any file of the copy is another one by then, nothing runs and you are asked again. There is no yes that counts for later checks.
+- It runs with your rights and outside of every lock, as a command that you type yourself. It gets no input, and no API key that Border-line knows of. When it ends, or its time is over, everything that it started ends too.
+- What comes of it is a receipt: the command, how each run ended, how long it took, the end of what it printed, and which version of the files it was. It stands in the tile of the agent that leads, and that agent gets it. No agent can write one.
+- A run passes when its exit code is 0. A check about one bug also names a text that only this bug prints. A failure without it doesn't count as the bug.
+- `Esc` in the tile of the agent that leads stops a check. One that was not through when the window closed does not go on.
+
+What git ignores is not part of the version, and what a script starts in turn is not in the box.
+
 ## Who does a task
 
 The agent that leads says what kind of task it is, how large and whether it is important. Border-line picks the agent and the model from a list, and the box shows the pick and the next one of another company.

@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/blightedodyssey/hack.s/internal/check"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/crew"
 	"github.com/blightedodyssey/hack.s/internal/worktree"
@@ -68,7 +69,7 @@ func (t Tile) Empty() bool {
 // again, and with a higher number it does not open the file. testdata has a
 // session of each version. Files without a number are from before there was
 // one, and read the same.
-const version = 4
+const version = 5
 
 // Session is one window of tiles in one folder.
 type Session struct {
@@ -85,6 +86,11 @@ type Session struct {
 	// Crew is what the orchestrator's window has given out: the tasks, what
 	// waits for whom, and what the person was asked.
 	Crew *crew.Saved `json:"crew,omitempty"`
+	// Checks are the receipts of what Border-line ran itself, the oldest first.
+	Checks []check.Receipt `json:"checks,omitempty"`
+	// Unchecked are the commands of checks that were not through yet. None of them
+	// goes on by itself.
+	Unchecked []string `json:"unchecked,omitempty"`
 	// Closed has the highest number of a tile that was closed for good, for each
 	// tool. A new one with that number would find the old conversation.
 	Closed map[string]int `json:"closed,omitempty"`

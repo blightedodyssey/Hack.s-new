@@ -120,8 +120,9 @@ const (
 	Message    Kind = "message"
 	Assignment Kind = "task"
 	Report     Kind = "report"
-	GoOn       Kind = "go on" // with what was cut short
-	Note       Kind = "note"  // wakes nobody, and goes along with the next message
+	GoOn       Kind = "go on"  // with what was cut short
+	Note       Kind = "note"   // wakes nobody, and goes along with the next message
+	Result     Kind = "result" // what came of something that Border-line did for its receiver
 )
 
 // Way says how far a message is, in the conversation that its receiver has now.
@@ -268,6 +269,14 @@ func (c *Crew) Note(to Who, text string) {
 	}
 }
 
+// Result tells one what came of something that Border-line did for it, such as a
+// check. Like a report it gives it a turn, as far as the person lets it have one.
+func (c *Crew) Result(to Who, text string) {
+	if c.party(to) != nil && !c.proposed(to) {
+		c.post(Mail{App: true, To: to, Kind: Result, Text: text})
+	}
+}
+
 // proposed reports whether this is a task that the person has not said yes to yet.
 func (c *Crew) proposed(who Who) bool {
 	t := c.task(who)
@@ -331,7 +340,7 @@ func (c *Crew) along(m *Mail) (with []*Mail) {
 		if x == m || x.To != m.To || x.Way != Waiting {
 			continue
 		}
-		if x.Kind == Note || x.Kind == Report && m.Kind != Assignment || x.Human() && m.Human() && m.To == Lead {
+		if x.Kind == Note || (x.Kind == Report || x.Kind == Result) && m.Kind != Assignment || x.Human() && m.Human() && m.To == Lead {
 			with = append(with, x)
 		}
 	}

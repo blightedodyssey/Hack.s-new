@@ -219,6 +219,8 @@ func (a *App) promptKey(p *pane, name string, k tea.KeyPressMsg) tea.Cmd {
 			a.setAll(false)
 		case p.state == working, len(p.waits()) > 0:
 			return a.interrupt(p)
+		case a.isLead(p) && a.checks.stop():
+			a.flash("Told the check to stop.")
 		default:
 			a.flashText, p.scroll = "", 0
 		}

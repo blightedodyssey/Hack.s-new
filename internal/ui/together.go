@@ -31,6 +31,9 @@ type gatheredMsg struct {
 // toGather are the finished tasks whose work is not yet with the lead's. It is
 // empty while anything is still to come.
 func (a *App) toGather(lead *pane) (list []crew.Task) {
+	if len(a.checks.list) > 0 { // what comes of them can matter for the work
+		return nil
+	}
 	if lead == nil || lead.tree == nil || lead.moving || lead.state != ready || lead.busy() || a.halfway() {
 		return nil
 	}

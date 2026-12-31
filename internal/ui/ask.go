@@ -30,11 +30,12 @@ type ask struct {
 	shown   bool // some of the question itself is on the screen
 	more    int  // rows still below
 
-	crew    int      // the question of the crew, -1 whether agents may go on, or 0 for a tool's
-	cut     crew.Who // whether this one, which was cut off, goes on
-	unsure  int      // the message of which nobody knows if it arrived
-	look    bool     // whether to look at all the work of the threads now
-	stuck   int      // whether the thread with this number is to be tried once more
+	crew    int       // the question of the crew, -1 whether agents may go on, or 0 for a tool's
+	cut     crew.Who  // whether this one, which was cut off, goes on
+	unsure  int       // the message of which nobody knows if it arrived
+	look    bool      // whether to look at all the work of the threads now
+	check   *checking // whether this may run
+	stuck   int       // whether the thread with this number is to be tried once more
 	item    int
 	answers map[string][]string
 
@@ -201,6 +202,9 @@ func (a *App) strayAnswer(text string) bool {
 func (a *App) decide(p *pane, k *ask, d provider.Decision) tea.Cmd {
 	if k.stuck != 0 {
 		return a.tryAgain(p, k, d)
+	}
+	if k.check != nil {
+		return a.decideCheck(p, k, d)
 	}
 	if k.look {
 		return a.lookAtAll(p, k, d)

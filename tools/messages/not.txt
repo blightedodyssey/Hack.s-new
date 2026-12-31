@@ -247,3 +247,21 @@ Read what was changed for the task below and say what is wrong or missing. Chang
 when a tool looks at the files
 when a tool uses git
 when a tool fetches or pushes
+
+# About checks, for the agent that leads
+Name a command.
+The command is longer than … characters. Put it into a script in the copy, and run that.
+The command has to be one line without hidden characters. Put anything longer into a script in the copy, and run that.
+The text of the failure has to be a part of one line, without hidden characters.
+The text of the failure needs … characters or more. Take one that only this bug prints.
+The person stopped this. Nothing was run. End your turn.
+A check can have 1 to … runs.
+A run can take 1 to … minutes.
+Checks only run in a copy of the project, and there is none here.
+Other checks are not through yet. Wait for their receipts first.
+The window closed before this check was through, so there is no receipt. Ask for it again if you still need it: …
+This check …: …
+Receipt from Border-line, which ran this itself: …
+The person is asked whether this may run. End your turn. The receipt comes to you by itself.
+Have Border-line itself run a command that tests something, in the copy of one of your threads or in yours, and write down how each run ended. That receipt is proof. What an agent says about its own tests is not. The person sees the command and says yes first. The receipt comes to you by itself.
+{"type":"object","required":["command"],"properties":{"command":{"type":"string","description":"one line for sh, such as go test ./calc -run TestSum. It passes when its exit code is 0. It gets no input"},"thread":{"type":"string","description":"in whose copy, such as t1. It has to be done with its turn. Leave it out for your own copy"},"times":{"type":"integer","description":"how many runs, one after the other. 1 if left out"},"failure":{"type":"string","description":"if this is about one bug: a piece of a line that the command prints when it fails because of that bug and at no other time, word for word. Other failures then don't count as the bug"},"minutes":{"type":"integer","description":"when to stop a run that does not end. 10 if left out"}}}

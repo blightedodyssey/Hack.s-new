@@ -434,6 +434,10 @@ func (a *App) closeTile(p *pane) tea.Cmd {
 	if a.tooEarly(p) || a.moving() {
 		return nil
 	}
+	if a.checks.runsIn(p) {
+		a.flash("A check runs in its copy. Esc in the tile of the agent that leads stops that.")
+		return nil
+	}
 	d := a.look(p, "Close "+p.Name+"'s tile?")
 	at := cmp.Or(p.tree, p.old)
 	if at == nil {
@@ -485,6 +489,10 @@ func (a *App) onClosing(m closingMsg) tea.Cmd {
 		},
 		pick: func(c choice) tea.Cmd {
 			if c.value == "" || a.moving() {
+				return nil
+			}
+			if a.checks.runsIn(p) {
+				a.flash(meanwhile)
 				return nil
 			}
 			at := cmp.Or(p.tree, p.old)
