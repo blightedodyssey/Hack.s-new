@@ -503,3 +503,116 @@ func TestABrokenMapFile(t *testing.T) {
 		t.Error("it is not back")
 	}
 }
+
+// A copy that can't be read keeps nobody busy for ever, and hides nothing else.
+func TestACopyOfAPartThatIsGone(t *testing.T) {
+	s := mapped(t, oldText, piece("Door", "door", nil))
+	s.builds("Door", "t1", passes)
+	if err := os.RemoveAll(s.copyOf("t1")); err != nil {
+		t.Fatal(err)
+	}
+	s.looksAgain()
+	s.isNow(1, blueprint.Unchecked)
+	if got := s.state(2).Failed; !strings.Contains(got, "Its copy can't be read") {
+		t.Error(got)
+	}
+	// The same for the project itself.
+	if err := os.Rename(filepath.Join(s.dir, ".git"), filepath.Join(s.dir, ".git2")); err != nil {
+		t.Fatal(err)
+	}
+	s.looksAgain()
+	s.shows("Your folder could not be looked at", "not looked at yet")
+	s.isNow(1, blueprint.Unseen)
+}
+
+func TestTheLeadLeavesTheHelpersAlone(t *testing.T) {
+	s := mapped(t, oldText, piece("Door", "door", nil))
+	s.builds("Door", "t1", passes)
+	for tool, in := range map[string]args{messageThread: {"thread": "t1", "message": "rewrite all"}, stopThread: {"thread": "t1"}} {
+		if got := s.uses(tool, in); !strings.Contains(got, "false In Blueprint only the person talks to the helpers") {
+			t.Error(got)
+		}
+	}
+	s.isNow(2, blueprint.Waiting)
+}
+
+// A helper that changed nothing, and then did it, has not failed.
+func TestAnOldFailureGoes(t *testing.T) {
+	s := mapped(t, oldText, piece("Door", "door", nil))
+	s.builds("Door", "t1", nil)
+	if got := s.state(2).Failed; got != "Its helper changed nothing." {
+		t.Fatal(got)
+	}
+	s.dialog = nil
+	s.keys("ctrl+]", "p")
+	s.pick("Claude Code 2")
+	s.pick("In a new tile")
+	s.says("go on")
+	s.event(s.index(s.tileOf("t1")), provider.Ready{})
+	s.ends("t1", passes)
+	s.isNow(2, blueprint.Waiting)
+	if got := s.state(2).Failed; got != "" {
+		t.Error(got)
+	}
+}
+
+// Somebody has said yes to another map since this one was begun.
+func TestAnotherMapMeanwhile(t *testing.T) {
+	s := drawnMap(t, oldText)
+	s.uses(doneMap, args{})
+	other, err := blueprint.New(s.mapper().s.Root, nil).Change([]blueprint.Edit{}, nil, nil)
+	if err == nil {
+		t.Fatal("an empty change")
+	}
+	other = s.mapper().s.Draft.Copy()
+	other.ID = "other"
+	other.Part(1).Name = "Theirs"
+	if err := other.Save(); err != nil {
+		t.Fatal(err)
+	}
+	s.later(time.Second)
+	s.reads()
+	s.pick("Yes, this is the map of my project")
+	s.shows("This project has got another map meanwhile")
+	if m, _ := blueprint.Read(other.Root); m.Part(1).Name != "Theirs" {
+		t.Fatal("it is written over")
+	}
+	s.reads()
+	s.pick("Put this one in its place")
+	if m, _ := blueprint.Read(other.Root); m.Part(1).Name != "Text" || s.mapper().s.Step != living {
+		t.Error("no")
+	}
+}
+
+// A change that was drawn up for a map that is another one by now would take back what
+// happened to it.
+func TestAnOldChangeIsDropped(t *testing.T) {
+	s := mapped(t, oldText)
+	s.uses(changeMap, args{"why": "It is better.", "set": []args{{"part": 1, "for": "Words."}}})
+	s.shows("before: It is for Text.")
+	s.mapper().m.Part(1).Name = "Notes" // as another window did while this one was closed
+	s.later(time.Second)
+	s.do(nil)
+	s.hides("before: It is for Text.")
+	if s.mapper().s.Wants != nil || s.mapper().m.Part(1).Name != "Notes" {
+		t.Error("it still waits")
+	}
+}
+
+// What the person does to a part counts, also when the agent draws on meanwhile.
+func TestANameWhileTheAgentDraws(t *testing.T) {
+	s := drawnMap(t, oldText)
+	s.keys("ctrl+]", "j")
+	s.pick("Look at what is drawn so far")
+	s.pick("Text")
+	s.pick("Give it another name")
+	s.write("Notes")
+	s.event(0, provider.Call{ID: "m", Tool: changeMap, Args: []byte(`{"set":[{"name":"Door","for":"x","files":["door"],"done_when":"y"}]}`)})
+	s.pick("Go on")
+	if x := s.mapper().s.Draft; x.Part(1).Name != "Notes" || x.Part(2) == nil {
+		t.Error(x.Parts)
+	}
+	s.pick("Back to the map")
+	s.keys("ctrl+n")
+	s.shows("› Door")
+}

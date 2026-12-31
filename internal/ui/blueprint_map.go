@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"image/color"
 	"slices"
 	"strconv"
@@ -105,6 +106,14 @@ func (m *mapMode) show(on, sel int) {
 		return rows
 	}
 	d.step = func(key string) bool {
+		switch key { // one after the other, whatever lies where
+		case "tab", "ctrl+n":
+			d.sel = min(d.sel+1, len(d.items)-1)
+			return true
+		case "shift+tab", "ctrl+p":
+			d.sel = max(d.sel-1, 0)
+			return true
+		}
 		by := map[string][2]int{"left": {-1, 0}, "right": {1, 0}, "up": {0, -1}, "down": {0, 1}}[key]
 		if by == [2]int{} {
 			return false
@@ -190,7 +199,25 @@ func (m *mapMode) agree() tea.Cmd {
 		a.flash("The map can't be saved now: " + err.Error() + ".")
 		return nil
 	}
+	old, err := blueprint.Read(m.s.Root)
+	switch {
+	case errors.Is(err, blueprint.ErrNewer):
+		lock.Release()
+		a.flash("The map can't be saved now: " + err.Error() + ".")
+		return nil
+	case old != nil && old.ID != m.s.Known:
+		lock.Release()
+		m.another(old)
+		return nil
+	case old != nil || err != nil:
+		if err := blueprint.SetAside(m.s.Root, a.clock()); err != nil {
+			lock.Release()
+			a.flash("The map could not be saved: " + err.Error())
+			return nil
+		}
+	}
 	x.Agree(m.files)
+	x.ID = strconv.FormatInt(a.clock().UnixNano(), 36)
 	if err := x.Save(); err != nil {
 		lock.Release()
 		a.flash("The map could not be saved: " + err.Error())
@@ -206,6 +233,22 @@ func (m *mapMode) agree() tea.Cmd {
 	a.save()
 	m.show(0, x.Next)
 	return nil
+}
+
+// another asks about a map that somebody has said yes to while this one was drawn.
+func (m *mapMode) another(old *blueprint.Map) {
+	m.a.open(&dialog{
+		title: "This project has got another map meanwhile",
+		body:  m.a.para("It has " + plural(len(old.Parts), "part") + ", and another window made it after this one was begun. Your yes would put this one in its place. Border-line keeps the file of the other one."),
+		items: []choice{{label: "Not now"}, {label: "Put this one in its place", value: "yes", read: true}},
+		pick: func(c choice) tea.Cmd {
+			if c.value == "" {
+				return nil
+			}
+			m.s.Known = old.ID
+			return m.agree()
+		},
+	})
 }
 
 // refresh draws the map or the box again when it is open and something has changed.
@@ -473,7 +516,11 @@ func (d *mapPaint) grid(w, cols int) (rows []canvas.Line, cells [][2]int) {
 		}
 		cells, col, last = append(cells, [2]int{col, row}), col+1, now
 	}
-	boxW := min(boxMax, (w+gapW)/cols-gapW)
+	used := 1
+	for _, c := range cells {
+		used = max(used, c[0]+1)
+	}
+	boxW := min(boxMax, (w+gapW)/used-gapW)
 	h := (row+1)*(boxH+gapH) + 1
 	c := canvas.New(w, h, t.Text, t.BgHi)
 	grid := theme.Mix(t.BgHi, t.Text, 0.22)

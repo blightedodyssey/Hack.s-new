@@ -468,3 +468,64 @@ The fix changed while the person looked at it, so their answer doesn't count. Th
 The files of the fix could not be put back into its copy: …
 The fix is gone, because its thread could not go on or its tile was closed. The person is asked again whether to fix the bug.
 The fix has changed since it was tested, so Border-line tests it again.
+The numbers of the parts don't fit together.
+What … says is too long: at most … characters for each thing.
+Say in one sentence what … is for, or why you are not sure.
+… names more than … files. Name folders.
+… is on the map of a part that isn't there.
+One map has at most … boxes. Put parts that belong together into a smaller map: name the box that they are in.
+… is on a map in a map in a map. That is too deep.
+… needs a part that isn't there.
+… needs …, which is on another map. Draw that line between the boxes that hold them.
+… names …, which is no file or folder in the project.
+… and … both have ….
+Name at least one part to set or to take out.
+The answer sheet has no decision ….
+… needs …, and there is no such part.
+: none
+Put parts on the map of the project, change them or take them out. All of it is done or nothing. While you draw the map for the first time it is done at once. After that the person sees each change as before and after, and says yes or no. End your turn then.
+{"type":"object","properties":{"why":{"type":"string","description":"why, in one sentence. The person reads it"},"set":{"type":"array","items":{"type":"object","properties":{"part":{"type":"integer","description":"the number of a part that is there. Leave it out for a new one. What you leave out of a part that is there stays as it is"},"name":{"type":"string","description":"a few plain words, no coder words"},"for":{"type":"string","description":"what it is for, in one sentence that somebody who can't read code understands"},"files":{"type":"array","items":{"type":"string"},"description":"files and folders that belong to it, from the top of the project, also those that are still to be made. No two parts have the same one"},"needs":{"type":"array","items":{"type":"string"},"description":"names of the parts that have to be there first"},"done_when":{"type":"string","description":"how we know that it is done: something that can be checked"},"check":{"type":"string","description":"one line for sh that checks that, from the opened folder. It passes when its exit code is 0. Leave it out when only the person can see it"},"follows":{"type":"array","items":{"type":"integer"},"description":"the numbers of the decisions on the answer sheet that it follows, if there is one"},"not_sure":{"type":"string","description":"if you can't tell what old code is for: why. Don't make up a purpose"},"inside":{"type":"string","description":"the name of the part whose smaller map it is on. One map has at most 12 boxes"}}}},"take_out":{"type":"array","items":{"type":"integer"},"description":"numbers of parts"}}}
+Say that the map is drawn. Border-line checks it, and shows it to the person. End your turn after it.
+{"type":"object","properties":{"not_covered":{"type":"array","items":{"type":"integer"},"description":"the numbers of decisions on the answer sheet that no part follows"},"next":{"type":"string","description":"the name of the part that you would build first"},"why":{"type":"string","description":"why that one, in one sentence"}}}
+Say which part you would build next, and why. The person sees it on the map, and may pick another one.
+{"type":"object","required":["part","why"],"properties":{"part":{"type":"integer"},"why":{"type":"string","description":"one sentence"}}}
+Explain to the person why something on the map doesn't fit. The light stays on: only they decide what becomes of it.
+{"type":"object","required":["part","text"],"properties":{"part":{"type":"integer","description":"the number of the part, or 0 for files that belong to no part"},"text":{"type":"string","description":"one or two plain sentences"}}}
+The person said yes to this answer sheet. The map has to follow it: …
+What the person wants, as you wrote it down and they said yes to it: …
+What the person wants, in their own words: …
+The map is of the project as it is now. Every part has to be there already, unless the project itself says that it is still to come.
+In Blueprint the person starts the work, from a part of the map. Say with suggest_part which one you would build next.
+In Blueprint only the person talks to the helpers and stops them. Tell them what you would do.
+The map has changed since you drew up your change, so that is dropped. Look at the map, and draw it up again if it is still needed.
+The person said yes to your change of the map.
+The person said no to your change of the map. It stays as it was.
+From Border-line, not from the person:
+you draw a new map. … What is on it so far:
+the person looks at your map, and has not said yes yet. Each change needs change_map and their yes. …
+the map of the project as it is now. Border-line worked out how each part stands.
+Nothing yet.
+Part 0, no part: … …
+The map is not open in this window. End your turn.
+Say why in … characters or fewer.
+The person has the map already. End your turn.
+No part follows decision …. Give each a part, or name it in not_covered.
+The map is not whole yet. …
+The person looks at the map now. End your turn.
+Name a part that can be built: one without a smaller map in it.
+Say why, in one sentence.
+It is on the map. The person picks.
+Say it in 1 to … characters.
+No light is on there.
+The person can read it there. The light stays on until they decide.
+The person is asked about a change already. End your turn.
+Nothing was changed. …
+On the map now: ….
+Nothing was changed. A helper is at work on part …, so it can't be taken out now.
+That changes nothing.
+The person sees it as before and after, and is asked. End your turn.
+part 0
+fix map
+fix code
+the files that belong to no part
+2 January, 15:04

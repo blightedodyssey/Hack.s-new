@@ -54,6 +54,10 @@ type mapState struct {
 	// Wants is a change that the agent has drawn up, and waits for a yes.
 	Wants *blueprint.Map `json:"wants,omitempty"`
 	Why   string         `json:"why,omitempty"`
+	For   string         `json:"for,omitempty"` // the mark of the map that it was drawn up for
+	// Known is the map that the project had when this one was begun. The person has
+	// been told that it goes.
+	Known string `json:"known,omitempty"`
 }
 
 type mapMode struct {
@@ -73,8 +77,7 @@ type mapMode struct {
 	noLook string                 // why that failed
 
 	trials map[int]*checking // the check of a thread's work
-	passed map[int]bool
-	proves int // proofs on their way
+	proves int               // proofs on their way
 
 	later []tea.Cmd
 	gen   int // goes up with each pause: what was begun before is void
@@ -343,6 +346,9 @@ func orThis(s string) string {
 func (m *mapMode) draw(p *pane, o opening) tea.Cmd {
 	a := m.a
 	m.s = mapState{Root: m.s.Root, Step: drawing, Draft: blueprint.New(m.s.Root, o.sheet)}
+	if old, _ := blueprint.Read(m.s.Root); old != nil {
+		m.s.Known = old.ID
+	}
 	words := "Draw the map of this project."
 	switch {
 	case o.sheet != nil:
@@ -492,7 +498,7 @@ func (m *mapMode) rests() tea.Cmd {
 	}
 	m.a.checks.drop(m.a)
 	m.close()
-	m.m, m.trials, m.busy, m.proves, m.due, m.told = nil, nil, false, 0, true, ""
+	m.m, m.files, m.trials, m.busy, m.proves, m.due, m.told = nil, nil, nil, false, 0, true, ""
 	return nil
 }
 
@@ -506,6 +512,9 @@ func (m *mapMode) says(p *pane) string {
 	}
 	if m.m == nil {
 		return "the map is not open"
+	}
+	if m.files == nil {
+		return "the folder is not looked at yet"
 	}
 	built, of, off := m.m.Count(m.a.sess.ID, m.facts())
 	s := fmt.Sprintf("%d of %d built", built, of)
@@ -559,7 +568,7 @@ func (m *mapMode) creature(p *pane) (modes.Drawing, string) {
 			event = "draws"
 		case m.s.Wants != nil, m.s.Step == looks:
 			event = "asks"
-		case m.m != nil:
+		case m.m != nil && m.files != nil:
 			built, of, off := m.m.Count(m.a.sess.ID, m.facts())
 			switch n = built; {
 			case off > 0:
@@ -594,8 +603,11 @@ func (m *mapMode) refuses(p *pane, action string) string {
 }
 
 func (m *mapMode) stops(tool string, _ crew.Who) string {
-	if tool == startThreads {
+	switch tool {
+	case startThreads:
 		return "In Blueprint the person starts the work, from a part of the map. Say with suggest_part which one you would build next."
+	case messageThread, stopThread:
+		return "In Blueprint only the person talks to the helpers and stops them. Tell them what you would do."
 	}
 	return ""
 }
@@ -633,8 +645,15 @@ func (m *mapMode) onlyLook() tea.Cmd {
 	return x.onlyView()
 }
 
-func (m *mapMode) kept(*pane) tea.Cmd   { m.due = true; return nil }
-func (m *mapMode) undone(*pane) tea.Cmd { m.due = true; return nil }
+func (m *mapMode) kept(*pane) tea.Cmd { m.due = true; return nil }
+
+func (m *mapMode) undone(p *pane) tea.Cmd {
+	if w := m.workOf(p); w != nil {
+		m.m.TakenOut(w.Part)
+	}
+	m.due = true
+	return nil
+}
 
 // save writes the map of the project. The rest is in the session.
 func (m *mapMode) save() {
@@ -684,19 +703,20 @@ type seenCopy struct {
 	tree    worktree.Tree
 	waits   []string
 	touched []string
+	err     error
 }
 
 // look reads the folder, and the copies of the threads that are done. It runs in the
 // background, and only when something can have changed: nobody watches the disk.
 func (m *mapMode) look() tea.Cmd {
-	if m.busy || !m.due || m.a.halfway() {
+	if m.busy || !m.due || m.a.halfway() && !m.viewed {
 		return nil
 	}
 	m.busy, m.due = true, false
 	var list []seenCopy
 	if m.m != nil && !m.viewed {
 		for _, w := range m.m.Works {
-			if t, ok := m.a.crew.Task(w.Thread); ok && w.Session == m.a.sess.ID && m.a.crew.State(w.Thread) == crew.Finished {
+			if t, ok := m.a.crew.Task(w.Thread); ok && w.Session == m.a.sess.ID && m.m.Work(w.Part).Thread == w.Thread && m.a.crew.State(w.Thread) == crew.Finished {
 				if p := m.a.tileOf(t.Who); p != nil && p.tree != nil {
 					list = append(list, seenCopy{n: w.Thread, tree: *p.tree})
 				}
@@ -708,11 +728,8 @@ func (m *mapMode) look() tea.Cmd {
 		files, err := worktree.Files(root)
 		for i := range list {
 			c := &list[i]
-			if err == nil {
-				c.waits, err = c.tree.Waiting()
-			}
-			if err == nil {
-				c.touched, err = c.tree.Touched()
+			if c.waits, c.err = c.tree.Waiting(); c.err == nil {
+				c.touched, c.err = c.tree.Touched()
 			}
 		}
 		return ranMsg(func() tea.Cmd {
@@ -727,6 +744,7 @@ func (m *mapMode) look() tea.Cmd {
 func (m *mapMode) looked(files map[string]string, list []seenCopy, err error) {
 	m.busy = false
 	if m.noLook = ""; err != nil {
+		m.files = nil // what it was before says nothing about now
 		m.noLook = "Your folder could not be looked at: " + err.Error()
 		m.a.flash(m.noLook)
 		m.refresh()
@@ -744,6 +762,10 @@ func (m *mapMode) looked(files map[string]string, list []seenCopy, err error) {
 			if m.a.crew.State(c.n) != crew.Finished {
 				continue // it has gone on meanwhile
 			}
+			if c.err != nil { // the others can be looked at all the same
+				m.copies[c.n] = blueprint.Copy{Failed: "Its copy can't be read: " + textsafe.Line(c.err.Error())}
+				continue
+			}
 			m.copies[c.n] = blueprint.Copy{Waits: c.waits}
 			for i := range x.Works {
 				if w := &x.Works[i]; w.Thread == c.n && w.Session == m.a.sess.ID {
@@ -760,6 +782,9 @@ func (m *mapMode) looked(files map[string]string, list []seenCopy, err error) {
 
 // noteBuilt remembers which parts are newly built, so that the map can show it once.
 func (m *mapMode) noteBuilt() {
+	if m.files == nil {
+		return
+	}
 	now := map[int]blueprint.Is{}
 	for _, p := range m.m.Parts {
 		now[p.N] = m.m.State(p.N, m.a.sess.ID, m.facts()).Is
@@ -823,11 +848,15 @@ func (m *mapMode) goOn() {
 				delete(m.trials, w.Thread)
 			}
 			delete(m.copies, w.Thread)
-			delete(m.passed, w.Thread)
+			w.Passed = false
+			if part != nil && part.Failed != "" { // that was about what it did before
+				part.Failed, changed = "", true
+			}
 		case c.Failed != "":
 			fail(c.Failed)
 		case c.Unknown:
-			m.due = true
+			// After a look that failed only something new has it looked at again.
+			m.due = m.due || m.noLook == ""
 		case len(c.Waits) == 0 && w.Step != said:
 			if w.Step == "" && len(w.Touched) == 0 {
 				fail("Its helper changed nothing.")
@@ -865,13 +894,15 @@ func (m *mapMode) checkCopy(thread int, part blueprint.Part) {
 		about: "Part " + strconv.Itoa(part.N) + " is done when: " + part.Done + "\nThis command is to show that. The part only counts as built when it passes, or when you say so.",
 	})
 	if m.trials == nil {
-		m.trials, m.passed = map[int]*checking{}, map[int]bool{}
+		m.trials = map[int]*checking{}
 	}
 	m.trials[thread] = k
 	gen := m.gen
 	k.proof.done = func(r check.Receipt) tea.Cmd {
 		if gen == m.gen {
-			m.passed[thread] = r.AllPass()
+			if w := m.m.Work(part.N); w != nil && w.Thread == thread {
+				w.Passed = r.AllPass()
+			}
 		}
 		return m.prove(part.N, r)
 	}
@@ -989,6 +1020,11 @@ func (m *mapMode) question(lead *pane) *ask {
 		}}
 	}
 	base := m.theMap()
+	if base != nil && m.s.Wants != nil && base.Mark() != m.s.For {
+		// Another window has changed the map since. A yes would take that back.
+		m.s.Wants, m.s.Why = nil, ""
+		a.crew.Note(crew.Lead, "The map has changed since you drew up your change, so that is dropped. Look at the map, and draw it up again if it is still needed.")
+	}
 	switch {
 	case base == nil:
 	case m.s.Wants != nil:
@@ -1047,7 +1083,7 @@ func (m *mapMode) askToLook(yesOrNo func(string, provider.Approval, func(bool) t
 		if x := m.m.Part(w.Part); x != nil {
 			name = "Part " + strconv.Itoa(x.N) + ", " + x.Name + ","
 			switch {
-			case m.passed[w.Thread]:
+			case w.Passed:
 				about = "Its check has passed."
 			case x.Failed != "":
 				about = x.Failed
@@ -1114,7 +1150,7 @@ func (a *App) fromMap(p *pane) []string {
 	}))
 	if m.s.Step == living {
 		for _, l := range x.LooseFiles(a.sess.ID, facts).Lights {
-			b.WriteString("\n\nPart 0, no part: " + l.Why + " " + strings.Join(l.Files[:min(len(l.Files), 40)], ", "))
+			b.WriteString("\n\nPart 0, no part: " + l.Why + " " + plainNames(l.Files[:min(len(l.Files), 40)]))
 		}
 	}
 	text := b.String()
@@ -1123,6 +1159,15 @@ func (a *App) fromMap(p *pane) []string {
 	}
 	m.told, m.toldN = text, p.gen
 	return []string{text}
+}
+
+// plainNames lists files in one line, whatever is in their names.
+func plainNames(list []string) string {
+	var s []string
+	for _, f := range list {
+		s = append(s, textsafe.Line(f))
+	}
+	return strings.Join(s, ", ")
 }
 
 var noMap = crew.Refusal("The map is not open in this window. End your turn.")
@@ -1246,7 +1291,7 @@ func (m *mapMode) changed(x *blueprint.Map, set []blueprint.Edit, out []int, why
 	if x.Difference(next) == "" {
 		return "", crew.Refusal("That changes nothing.")
 	}
-	m.s.Wants, m.s.Why = next, why
+	m.s.Wants, m.s.Why, m.s.For = next, why, x.Mark()
 	m.a.save()
 	return "The person sees it as before and after, and is asked. End your turn.", nil
 }

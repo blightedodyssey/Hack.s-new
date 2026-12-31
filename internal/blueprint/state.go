@@ -11,6 +11,7 @@ import (
 type Is string
 
 const (
+	Unseen    Is = "not looked at yet"   // nobody knows what is in the folder
 	Missing   Is = "missing"             // nothing is in the folder
 	Building  Is = "in progress"         // a helper is on it
 	Waiting   Is = "waits for your look" // done in a copy, and not in the folder
@@ -38,7 +39,7 @@ type Copy struct {
 
 // Facts are what the states come from.
 type Facts struct {
-	Files  map[string]string // in the folder, with the id of what is in each
+	Files  map[string]string // in the folder, with the id of what is in each. Nil when nobody has looked
 	Copies map[int]Copy      // of the threads in this window, by their numbers
 }
 
@@ -60,27 +61,65 @@ func (s State) Fits() bool { return len(s.Lights) == 0 }
 // Look takes in what the folder holds now. It is called each time that somebody has
 // looked, and after that State says how each part stands.
 func (m *Map) Look(session string, f Facts) {
+	if f.Files == nil {
+		return
+	}
+	for i := range m.Works {
+		w := &m.Works[i]
+		if c, ok := f.Copies[w.Thread]; ok && w.Session == session && !c.Busy && c.Failed == "" && !c.Unknown {
+			w.In = len(c.Waits) == 0 && len(w.Touched) > 0
+		}
+	}
 	for i := range m.Parts {
 		p := &m.Parts[i]
 		if m.Holds(p.N) {
 			continue
 		}
 		print := m.Print(p.N, f.Files)
-		w, c := m.copy(p.N, session, f)
-		switch {
-		case w != nil && c.Failed == "" && len(c.Waits) > 0:
-			// Its files are in a copy: they never came, or were taken out again. So what
-			// the folder lacks is no fault.
-			p.There = print != ""
-			for j := range p.Proofs {
-				p.Proofs[j].Held = p.Proofs[j].Print == print
-			}
-		case print != "":
+		if print != "" {
 			p.There = true
 			for j := range p.Proofs {
 				p.Proofs[j].Held = p.Proofs[j].Held || p.Proofs[j].Print == print
 			}
 		}
+	}
+	m.forget(session, f)
+}
+
+// TakenOut notes that the person took the work on a part out of the folder again. So
+// what the folder lacks then is no fault.
+func (m *Map) TakenOut(n int) {
+	if p := m.Part(n); p != nil {
+		p.There = false
+		for i := range p.Proofs {
+			p.Proofs[i].Held = false
+		}
+	}
+}
+
+// forget drops what was said about lights whose reason is over, because the same can
+// happen again. While a part is worked on nobody can tell.
+func (m *Map) forget(session string, f Facts) {
+	on, open := map[string]bool{}, map[string]bool{}
+	take := func(n int, s State) {
+		if s.Is == Building || s.Is == Waiting {
+			open[strconv.Itoa(n)] = true
+		}
+		for _, l := range slices.Concat(s.Lights, s.Noted) {
+			on[l.Key] = true
+		}
+	}
+	take(0, m.LooseFiles(session, f))
+	for _, p := range m.Parts {
+		if !m.Holds(p.N) {
+			take(p.N, m.State(p.N, session, f))
+		}
+	}
+	for _, said := range []map[string]string{m.Notes, m.Said} {
+		maps.DeleteFunc(said, func(key, _ string) bool {
+			part, _, _ := strings.Cut(key, " ")
+			return !on[key] && !open[part] && !strings.HasPrefix(key, looseNote)
+		})
 	}
 }
 
@@ -116,6 +155,9 @@ func (m *Map) State(n int, session string, f Facts) (s State) {
 	switch {
 	case w != nil && c.Busy:
 		s.Is = Building
+	case f.Files == nil:
+		s.Is, s.Proof = Unseen, nil
+		return s
 	case w != nil && c.Failed == "" && (len(c.Waits) > 0 || c.Unknown):
 		s.Is = Waiting
 	case print == "":
@@ -131,15 +173,20 @@ func (m *Map) State(n int, session string, f Facts) (s State) {
 	light := func(kind, about, why string, files ...string) {
 		m.light(&s, Light{Part: n, Kind: kind, Why: why, Files: files}, about)
 	}
-	if w != nil && !c.Busy && c.Failed == "" {
-		if list := m.strayed(w); len(list) > 0 {
+	for i := range m.Works {
+		x := &m.Works[i]
+		// In the newest copy, or in the folder. There it stays a fault when the copy is gone.
+		if x.Part != n || !x.In && (x != w || c.Busy || c.Failed != "" || c.Unknown) {
+			continue
+		}
+		if list := m.strayed(i); len(list) > 0 {
 			var of []string
 			for _, f := range list {
 				if name := m.Part(m.Owner(f)).Name; !slices.Contains(of, name) {
 					of = append(of, name)
 				}
 			}
-			light("helper", strconv.Itoa(w.Thread), "Its helper also changed files of "+strings.Join(of, ", ")+".", list...)
+			light("helper", x.Session+strconv.Itoa(x.Thread), "Its helper also changed files of "+strings.Join(of, ", ")+".", list...)
 		}
 	}
 	switch s.Is {
@@ -158,7 +205,7 @@ func (m *Map) State(n int, session string, f Facts) (s State) {
 // light puts one on, unless the person has left it with a note.
 func (m *Map) light(s *State, l Light, about string) {
 	list := append([]string{l.Kind + "\x00", strconv.Itoa(l.Part) + "\x00", about + "\x00"}, l.Files...)
-	l.Key = digest(list)
+	l.Key = strconv.Itoa(l.Part) + " " + digest(list)
 	if m.Notes[l.Key] != "" {
 		s.Noted = append(s.Noted, l)
 		return
@@ -166,10 +213,13 @@ func (m *Map) light(s *State, l Light, about string) {
 	s.Lights = append(s.Lights, l)
 }
 
-// strayed are the files that a helper has changed and that belong to another part.
-func (m *Map) strayed(w *Work) (list []string) {
+// strayed are the files that a helper has changed and that belong to another part. Once
+// a later one has changed the same file in the folder, that is no news any more.
+func (m *Map) strayed(work int) (list []string) {
+	w := m.Works[work]
 	for _, f := range w.Touched {
-		if o := m.Owner(f); o != 0 && o != w.Part && w.Part != 0 {
+		later := slices.ContainsFunc(m.Works[work+1:], func(x Work) bool { return x.In && slices.Contains(x.Touched, f) })
+		if o := m.Owner(f); o != 0 && o != w.Part && w.Part != 0 && !later {
 			list = append(list, f)
 		}
 	}
@@ -179,20 +229,19 @@ func (m *Map) strayed(w *Work) (list []string) {
 // LooseFiles are the ones in the folder that belong to no part, and that the person
 // doesn't know of yet, as a light. It has a State of its own, for the work on them.
 func (m *Map) LooseFiles(session string, f Facts) (s State) {
-	var list []string
-	for x := range f.Files {
-		if m.Owner(x) == 0 && !slices.Contains(m.Loose, x) {
-			list = append(list, x)
-		}
+	known, list := map[string]bool{}, []string(nil)
+	for _, x := range m.Loose {
+		known[x] = true
 	}
 	left := map[string][]string{} // by the note
-	for x := range f.Files {
-		if note := m.Notes[looseNote+x]; note != "" && m.Owner(x) == 0 {
+	for _, x := range m.sort(f.Files).loose {
+		if !known[x] {
+			list = append(list, x)
+		} else if note := m.Notes[looseNote+x]; note != "" {
 			left[note] = append(left[note], x)
 		}
 	}
 	for _, note := range slices.Sorted(maps.Keys(left)) {
-		slices.Sort(left[note])
 		s.Noted = append(s.Noted, Light{Key: looseNote + left[note][0], Kind: "files", Why: "Belongs to no part: " + strings.Join(left[note], ", "), Files: left[note]})
 	}
 	w, c := m.copy(0, session, f)
@@ -207,7 +256,6 @@ func (m *Map) LooseFiles(session string, f Facts) (s State) {
 		s.Is = Waiting
 	}
 	if len(list) > 0 {
-		slices.Sort(list)
 		why := "A new file belongs to no part."
 		if len(list) > 1 {
 			why = strconv.Itoa(len(list)) + " new files belong to no part."
@@ -232,6 +280,8 @@ func (m *Map) together(n int, session string, f Facts) (s State) {
 	switch {
 	case is[Building] > 0:
 		s.Is = Building
+	case is[Unseen] > 0:
+		s.Is = Unseen
 	case is[Waiting] > 0:
 		s.Is = Waiting
 	case is[Built] == s.Of:

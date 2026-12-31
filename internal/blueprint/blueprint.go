@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -69,13 +70,16 @@ type Work struct {
 	Thread  int      `json:"thread"`
 	Step    string   `json:"step,omitempty"`    // what comes next once it is done, see the window
 	Touched []string `json:"touched,omitempty"` // files that it has changed in its copy
+	Passed  bool     `json:"passed,omitempty"`  // the check of its part passed on them
+	In      bool     `json:"in,omitempty"`      // they are in the person's folder
 }
 
 // Map is the map of one project.
 type Map struct {
 	Format    int        `json:"format"`
 	Root      string     `json:"root"`
-	Made      int        `json:"made"` // the highest number of a part so far
+	ID        string     `json:"id,omitempty"` // another one with each yes to a new map
+	Made      int        `json:"made"`         // the highest number of a part so far
 	Parts     []Part     `json:"parts"`
 	Decisions []Decision `json:"decisions,omitempty"` // of the answer sheet that it came from
 	// Loose are the files that belong to no part, and that the person knows of.
@@ -87,6 +91,8 @@ type Map struct {
 	Said  map[string]string `json:"said,omitempty"`
 	Next  int               `json:"next,omitempty"` // the part that the agent would build next
 	Why   string            `json:"why,omitempty"`
+
+	sorted *sorted // see sort
 }
 
 // Decision is one of the answer sheet.
@@ -110,6 +116,7 @@ func New(root string, s *sheet.Sheet) *Map {
 // Copy is one that can be changed without changing this one.
 func (m *Map) Copy() *Map {
 	c := *m
+	c.sorted = nil
 	c.Parts = slices.Clone(m.Parts)
 	for i := range c.Parts {
 		p := &c.Parts[i]
@@ -305,16 +312,54 @@ func within(f string) bool {
 // Print stands for the files of a part as they are in files, which has the id of
 // what is in each. It is "" when there are none.
 func (m *Map) Print(n int, files map[string]string) string {
-	var list []string
-	for f, id := range files {
-		if m.Owner(f) == n {
-			list = append(list, f+"\x00"+id+"\x00")
+	return m.sort(files).prints[n]
+}
+
+// sorted is what the files of the folder say about each part. The window asks for that
+// each time it draws, and a project can have many files, so it is only worked out
+// again when the files or the parts are others.
+type sorted struct {
+	files  map[string]string
+	size   int
+	parts  string
+	prints map[int]string
+	loose  []string // those of no part, in order
+}
+
+func (m *Map) sort(files map[string]string) *sorted {
+	var b strings.Builder
+	for _, p := range m.Parts {
+		b.WriteString(strconv.Itoa(p.N) + "\x00" + strings.Join(p.Files, "\x00") + "\x00\x00")
+	}
+	parts := b.String()
+	if s := m.sorted; s != nil && s.parts == parts && s.size == len(files) && reflect.ValueOf(s.files).Pointer() == reflect.ValueOf(files).Pointer() {
+		return s
+	}
+	owners := map[string]int{}
+	for _, p := range m.Parts {
+		for _, f := range p.Files {
+			owners[f] = p.N
 		}
 	}
-	if len(list) == 0 {
-		return ""
+	s := &sorted{files: files, size: len(files), parts: parts, prints: map[int]string{}}
+	lists := map[int][]string{}
+	for f, id := range files {
+		n := 0
+		for at := f; n == 0 && at != "." && at != "/"; at = path.Dir(at) {
+			n = owners[at]
+		}
+		if n == 0 {
+			s.loose = append(s.loose, f)
+		} else {
+			lists[n] = append(lists[n], f+"\x00"+id+"\x00")
+		}
 	}
-	return digest(list)
+	slices.Sort(s.loose)
+	for n, list := range lists {
+		s.prints[n] = digest(list)
+	}
+	m.sorted = s
+	return s
 }
 
 func digest(list []string) string {
@@ -354,13 +399,12 @@ func (m *Map) Prove(part int, p Proof) {
 
 // Agree makes it the map of the project. What belongs to no part by now is known.
 func (m *Map) Agree(files map[string]string) {
-	m.Loose = nil
-	for f := range files {
-		if m.Owner(f) == 0 {
-			m.Loose = append(m.Loose, f)
-		}
-	}
-	slices.Sort(m.Loose)
+	m.Loose = slices.Clone(m.sort(files).loose)
+}
+
+// Mark stands for what the parts say. It changes when one of them does.
+func (m *Map) Mark() string {
+	return digest([]string{m.ID, strconv.Itoa(m.Made), m.Text(func(int) string { return "" })})
 }
 
 // Numbers says "3" or "3 and 5".

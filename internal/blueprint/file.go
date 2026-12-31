@@ -129,6 +129,15 @@ func (m *Map) Save() error {
 	return config.WriteFile(lastGood(m.Root), b, 0o600)
 }
 
+// SetAside keeps a copy of a file that another map takes the place of.
+func SetAside(root string, now time.Time) error {
+	b, err := os.ReadFile(file(root))
+	if err != nil {
+		return err
+	}
+	return config.WriteFile(strings.TrimSuffix(file(root), ".json")+".old-"+now.Format("20060102-150405")+".json", b, 0o600)
+}
+
 // Rescue moves a broken file out of the way, says where it is, and returns the last
 // good one, or nil when there is none.
 func Rescue(root string, now time.Time) (at string, good *Map, err error) {

@@ -38,6 +38,7 @@ The errors, warnings and notes that Border-line writes are explained in two line
 | After `Ctrl+]` `j`, or while a mode is on | [Modes](messages-modes.md) |
 | While a plan is grilled | [Grill](messages-grill.md) |
 | While the mode Detective is on | [Detective](messages-detective.md) |
+| While the mode Blueprint is on | [Blueprint](messages-blueprint.md) |
 
 To find one, search these pages for a few words from the middle of the message. Names, numbers and reasons that change are written as `…`.
 

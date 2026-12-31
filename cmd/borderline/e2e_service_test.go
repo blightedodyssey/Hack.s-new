@@ -223,7 +223,7 @@ func TestGrillAPlan(t *testing.T) {
 	s.Type(`call change_holes {"add":[{"hole":"no wifi","about":"goes wrong"},{"hole":"the price","about":"needs"}]}`)
 	s.leader("j")
 	s.wait("One agent asks you hard questions about your plan")
-	s.answer("2")
+	s.answer("4")
 	s.wait("Grill this plan?", "Nothing is built and no file changes", "Light the grill")
 	s.answer("2")
 	s.wait("2 holes left", "The agent stopped, and it is not done")
@@ -247,10 +247,88 @@ func TestGrillAPlan(t *testing.T) {
 	s.answer("2")
 	s.wait("Not finished: 1 hole still open")
 	s.Press("pgdown", "pgdown", "pgdown", "pgdown")
-	s.answer("3")
+	s.answer("4")
 	s.wait("Put answer-sheet.md into ~/code/my-app?", "# Answer sheet")
 	s.Press("pgdown", "pgdown", "pgdown", "pgdown")
 	s.answer("2")
 	s.wait("The answer sheet is in ~/code/my-app/answer-sheet.md.")
 	has(t, w.read(filepath.Join(w.app, "answer-sheet.md")), "Decision 1. And if the wifi dies?\n  only when it is dry", "## Still open\n\n- Decision 2. the price")
+}
+
+// A map of the project, my yes, and one part that a helper builds in a copy. The map
+// is there after a quit. The part is checked, goes into the folder, and comes out again.
+func TestAMapOfAProject(t *testing.T) {
+	w := orchestrated(t)
+	s := w.lead()
+	s.leader("j")
+	s.wait("A living map of your project")
+	s.answer("2")
+	s.wait("What does the map begin from?")
+	s.answer("2")
+	s.wait("Draw a map of this project?", "Nothing is built before you say yes to the map")
+	s.answer("2")
+	s.wait("The agent stopped, and the map is not done")
+	s.answer("edit")
+	s.wait("The person said no", "The agent stopped, and the map is not done")
+	if got := w.read(filepath.Join(w.app, "notes.txt")); got != "one\ntwo\n" {
+		t.Fatalf("it wrote while it drew the map: %q", got)
+	}
+
+	// Door needs Notes, and Notes needs Door. Then it is put right.
+	s.answer(`call change_map {"set":[{"name":"Notes","for":"What you wrote down.","files":["notes.txt","README.md"],"done_when":"they are there","needs":["Door"]},` +
+		`{"name":"Door","for":"The way in.","files":["door.txt"],"done_when":"there is a door","check":"test -f door.txt","needs":["Notes"]}]}`)
+	s.wait("On the map now: 1 Notes, 2 Door.")
+	s.answer(`call done_drawing {}`)
+	s.wait("in a circle, so none could begin")
+	s.answer(`call change_map {"set":[{"part":1,"needs":[]}]}`)
+	s.wait("The agent stopped, and the map is not done")
+	s.answer(`call done_drawing {"next":"Door","why":"The rest is there."}`)
+	s.wait("The map of my-app", "2 parts, and no yes yet", "The agent would build this one next: The rest is there.")
+	time.Sleep(pause) // it opened by itself, so the first keys don't count
+	s.Press("down", "down")
+	s.wait("› Yes, this is the map of my project")
+	time.Sleep(pause)
+	s.Press("enter")
+	s.wait("0 of 2 built", "missing", "not checked")
+
+	// The map is still there after a quit, and Door is built from it.
+	s.Press("esc")
+	s.hangUp()
+	has(t, w.commandIn("y\n", "service", "stop"), "The service has ended.")
+	s = w.run(120, 40, "resume")
+	s.wait("0 of 2 built")
+	s.say("hello")
+	s.wait("You said: hello")
+	s.leader("j")
+	s.wait("Show the map")
+	s.answer("2")
+	s.wait("The map of my-app", "missing")
+	time.Sleep(pause)
+	s.Press("enter") // the one that the agent would build next is marked
+	s.wait("Part 2: Door", "Build this part")
+	s.answer("2")
+	s.wait("Start this thread?")
+	s.Press("pgdown", "pgdown", "pgdown")
+	s.answer("2")
+	// The stand-in only does what a message begins with, so it has done nothing yet.
+	s.wait("Thread t1, Part 2: Door, is done.")
+	s.leader("p")
+	s.wait("Open which tool?")
+	s.answer("1")
+	s.wait("Open Codex where?")
+	s.answer("1")
+	s.wait("This is one part of a project: Door.")
+	s.answer("write door.txt")
+	s.wait("Run the check of part 2, Door?", "test -f door.txt")
+	s.leader("1")
+	s.leader("z") // so that all of the question is there
+	s.answer("y")
+	s.wait("Part 2, Door, is done in a copy", "Its check has passed.")
+	s.answer("y")
+	s.wait("Put 1 file there")
+	s.answer("2")
+	s.wait("1 of 2 built")
+	if got := w.read(filepath.Join(w.app, "door.txt")); got == "" {
+		t.Fatal("it is not in the folder")
+	}
 }

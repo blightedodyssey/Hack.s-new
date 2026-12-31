@@ -25,6 +25,7 @@ internal/canvas             drawing on a grid of cells
 internal/session            saved sessions and trusted folders
 internal/crew               tasks, turns and messages between agents
 internal/grill              the list of holes in a plan, and what each side may do with it
+internal/blueprint          the map of a project, and how each part of it really stands
 internal/sheet              the answer sheet, and the seven things that a plan has to settle
 internal/showdown           the referee of a Showdown: two agents, the same job, the person picks
 internal/worktree           a git copy of the project for each agent
@@ -304,6 +305,19 @@ Showdown is the first. `internal/showdown` is its referee, and knows nothing of 
 - `rests` takes back questions and checks, so none is answered when the mode is off. What `quiet` was doing by then comes to nothing (`gen`).
 - Only one thread works on the case, and `start_threads` is refused during it. The fix is a thread of its own that starts from the person's files and the test.
 - The detective's copy never goes into the person's folder. The fix can only go there after Border-line has run the tests on just these files (`refuses`).
+
+### Blueprint
+
+`internal/blueprint` is the map without a window: parts, lines, what makes a map wrong, and how each part stands. It gets facts (`Facts`): the files in the folder with git's id of each, and what is known of the helpers' copies. `ui/blueprint.go` is the play, `ui/blueprint_map.go` draws, `ui/blueprint_part.go` is the box of a part.
+
+- "Built" is worked out and never stored. A proof (`Proof`) holds for one state of the files of a part (`Print`). It comes from a receipt of the checks, or from the person. So a change makes it fall away, and changing the file back brings it back.
+- The same for what doesn't fit. A light has a key made from its reason, so a note counts for just this case. An agent can only put words beside a light.
+- Until the folder has been looked at, `Facts.Files` is nil, and nothing is said about any part.
+- `look` reads the folder and the copies in the background. It is called when the map is opened, and when a thread ends or work goes in or out. Nothing watches the disk. After a look that failed, only the next such event tries again.
+- The lead is held to asking and gets a no to every file, like in Grill (`mustAsk`). It can't start, stop or write to threads. While it draws the first time, its changes count at once. After that `Change` makes a new map, which waits in the session until the person's yes. If the map is another one by then (`Mark`), the change is dropped.
+- A part's check runs in the helper's copy, and with `trial.here` on the person's own files, which are written into a throwaway folder first. Nothing ever runs in the person's folder.
+- The work of a part goes into the folder by itself and is not gathered in the lead's copy (`keepsOwn`).
+- The map is a file in `maps` in the data folder, with a lock and a copy of the last good one. Only the window with the lock changes it. The session only holds what has no yes yet.
 
 ## The background service
 

@@ -147,6 +147,8 @@ func (d *dialog) keys() (keys [][2]string) {
 	keys = append(keys, [2]string{"Esc", "closes"})
 	switch {
 	case len(d.items) < 2:
+	case d.inBody > 0:
+		keys = append(keys, [2]string{"Arrows", "mark another"})
 	case d.find != nil:
 		keys = append(keys, [2]string{"Up, Down", "mark another"})
 	default:

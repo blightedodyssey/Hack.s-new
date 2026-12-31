@@ -158,9 +158,12 @@ func TestStates(t *testing.T) {
 	// Gone, and not because its work was taken out again.
 	f.Files = map[string]string{}
 	is(1, Missing, "gone")
+	// That a helper has something in a copy puts nothing right, and an undo is no fault.
 	f.Copies[3] = Copy{Waits: []string{"door/a"}}
 	is(1, Waiting)
 	f.Copies = map[int]Copy{}
+	is(1, Missing, "gone")
+	m.TakenOut(1)
 	is(1, Missing)
 
 	// A new file that nobody knows of.
@@ -186,9 +189,44 @@ func TestStates(t *testing.T) {
 	if s := is(2, Unchecked, "helper"); !slices.Equal(s.Lights[0].Files, []string{"door/a"}) || !strings.Contains(s.Lights[0].Why, "Door") {
 		t.Error(s.Lights)
 	}
-	// Another window's thread with the same number is not this one.
-	if s := m.State(2, "s2", f); s.Work != nil || !s.Fits() {
+	// Another window's thread with the same number is not this one. What it brought into
+	// the folder is still there, also when its copy is gone.
+	if s := m.State(2, "s2", f); s.Work != nil || s.Fits() {
 		t.Error(s)
+	}
+	f.Copies = nil
+	is(2, Unchecked, "helper")
+	m.Begin(1, me, 5)
+	m.Works[len(m.Works)-1].Touched = []string{"door/a"}
+	f.Copies = map[int]Copy{5: {}}
+	is(2, Unchecked) // its own helper has been at the file since
+
+	// Nobody has looked. Then nothing is missing, and nothing is wrong.
+	if s := m.State(2, me, Facts{}); s.Is != Unseen || !s.Fits() {
+		t.Error(s)
+	}
+}
+
+// What was said about something is not said about the next time that it happens.
+func TestANoteIsForOneTime(t *testing.T) {
+	m := made(t, piece("Door", "door"))
+	there, gone := Facts{Files: map[string]string{"door": "1"}}, Facts{Files: map[string]string{}}
+	m.Look(me, there)
+	m.Look(me, gone)
+	s := m.State(1, me, gone)
+	if len(s.Lights) != 1 {
+		t.Fatal(s)
+	}
+	m.Explain(s.Lights, "The cat.")
+	m.Leave(s.Lights[0], "fine")
+	m.Look(me, gone)
+	if s := m.State(1, me, gone); !s.Fits() || len(s.Noted) != 1 {
+		t.Error("the note is lost while it holds")
+	}
+	m.Look(me, there)
+	m.Look(me, gone)
+	if s := m.State(1, me, gone); s.Fits() || m.Said[s.Lights[0].Key] != "" {
+		t.Error("an old note keeps it dark")
 	}
 }
 

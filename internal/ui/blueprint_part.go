@@ -59,7 +59,7 @@ func (m *mapMode) part(n int) {
 	if live && !m.viewed {
 		lacks := x.Lacks(n, a.sess.ID, m.facts())
 		switch {
-		case s.Is == blueprint.Building || holds:
+		case s.Is == blueprint.Building || s.Is == blueprint.Unseen || holds:
 		case s.Is == blueprint.Waiting && tile != nil && len(m.copies[w.Thread].Waits) > 0:
 			add("Look at its work", "It is in a copy. You can put it into your folder there.", "keep")
 		case n != 0 && len(lacks) == 0:
@@ -69,7 +69,7 @@ func (m *mapMode) part(n int) {
 			}
 			add(label, "You see the task first.", "build")
 		}
-		if s.Is == blueprint.Unchecked || s.Is == blueprint.Built {
+		if !holds && (s.Is == blueprint.Unchecked || s.Is == blueprint.Built) {
 			if p.Check != "" {
 				add("Run its check", "Border-line does that itself, and shows you the command first.", "check")
 			}
@@ -173,7 +173,7 @@ func (m *mapMode) doPart(n int, what string) tea.Cmd {
 	case "leave":
 		ask("Leave it, with a note", strings.Join(whys, "\n"), "Why it is fine like this", func(text string) tea.Cmd {
 			for _, l := range s.Lights {
-				x.Leave(l, textsafe.Line(text))
+				m.theMap().Leave(l, textsafe.Line(text))
 			}
 			m.save()
 			m.part(n)
@@ -183,7 +183,7 @@ func (m *mapMode) doPart(n int, what string) tea.Cmd {
 		return a.tellAsker(lead, "Something doesn't fit the map, "+name+": "+strings.Join(whys, " ")+" Change the map so that it is right.")
 	case "name":
 		ask("Another name for "+name, "A few plain words.", "Its name", func(text string) tea.Cmd {
-			if err := x.Rename(n, text); err != nil {
+			if err := m.theMap().Rename(n, text); err != nil {
 				a.flash("The name stays. " + err.Error())
 				return nil
 			}
@@ -239,6 +239,10 @@ func (m *mapMode) takeOut(p blueprint.Part) {
 			a.flash("A helper is at work on it. Stop that first.")
 			return nil
 		}
+		x := m.theMap() // the agent may have gone on drawing
+		if x.Part(p.N) == nil {
+			return nil
+		}
 		next := x.TakeOut(p.N)
 		if m.s.Step == living && len(next.Errors()) > 0 {
 			a.flash("It stays. " + strings.Join(next.Errors(), " "))
@@ -283,7 +287,7 @@ func (m *mapMode) task(p blueprint.Part, more string) string {
 	x := m.theMap()
 	var b strings.Builder
 	line := func(s ...string) { b.WriteString(strings.Join(s, "") + "\n") }
-	line("Build one part of this project: ", p.Name, ".")
+	line("This is one part of a project: ", p.Name, ". Build it.")
 	if more != "" {
 		line(more)
 	}
@@ -328,7 +332,9 @@ func (m *mapMode) buildBox(n int, more string) {
 	} else {
 		var list []string
 		for _, l := range m.stateOf(0).Lights {
-			list = append(list, l.Files...)
+			for _, f := range l.Files {
+				list = append(list, textsafe.Line(f))
+			}
 		}
 		text = "These files belong to no part of the project's map:\n- " + strings.Join(list, "\n- ") + "\n\nThe parts and their files:\n"
 		for _, p := range x.Parts {
@@ -406,7 +412,7 @@ func (m *mapMode) partRows(n, w int) (rows []canvas.Line) {
 		for _, l := range x.Lacks(n, m.a.sess.ID, m.facts()) {
 			lacks = append(lacks, l.Name)
 		}
-		if len(lacks) > 0 {
+		if len(lacks) > 0 && s.Is != blueprint.Unseen {
 			add("Needs that one first: ", strings.Join(lacks, ", "), text)
 		}
 	}
