@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BurntSushi/toml"
+
 	"github.com/blightedodyssey/hack.s/internal/brand"
 )
 
@@ -185,6 +187,42 @@ func texts(t *testing.T) (all []text) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	return append(all, packTexts(t)...)
+}
+
+// packTexts are what the mode packs say on the screen: all their texts but
+// names, keys, colors and drawings.
+func packTexts(t *testing.T) (all []text) {
+	files, _ := filepath.Glob(root + "/internal/modes/packs/*.toml")
+	for _, f := range files {
+		var pack map[string]any
+		if _, err := toml.DecodeFile(f, &pack); err != nil {
+			t.Fatal(err)
+		}
+		rel, _ := filepath.Rel(root, f)
+		var walk func(at string, v any)
+		walk = func(at string, v any) {
+			switch v := v.(type) {
+			case string:
+				if s := plain(v); word.MatchString(s) {
+					all = append(all, text{rel + ":" + at, s})
+				}
+			case []any:
+				for _, x := range v {
+					walk(at, x)
+				}
+			case map[string]any:
+				for k, x := range v {
+					walk(at+"."+k, x)
+				}
+			}
+		}
+		for k, v := range pack {
+			if k != "name" && k != "key" && k != "colors" && k != "creatures" {
+				walk(k, v)
+			}
+		}
 	}
 	return all
 }

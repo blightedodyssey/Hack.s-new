@@ -32,6 +32,7 @@ The errors, warnings and notes that Border-line writes are explained in two line
 | In a box about the files that set up the tools, such as `.claude/settings.json` | [What a project's own settings do](messages-project-settings.md) |
 | After a command such as `borderline status`, or because of the settings file | [The commands and the settings](messages-commands.md) |
 | After `borderline skills` or `borderline mcp` | [Skills and MCP servers](messages-sharing.md) |
+| In a Showdown, after `Ctrl+]` `d` | [The Showdown](messages-showdown.md) |
 | In the orchestrator's window, about threads and helpers | [The window](messages-window.md#in-the-window-of-an-agent-that-leads) |
 
 To find one, search these pages for a few words from the middle of the message. Names, numbers and reasons that change are written as `…`.

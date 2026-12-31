@@ -233,3 +233,38 @@ func TestSample(t *testing.T) {
 		t.Errorf("%+v %v", c, err)
 	}
 }
+
+// A Showdown is on unless the settings switch it off, and a mode that does not
+// exist stops Border-line with a message.
+func TestModes(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if c := Default(nil); !c.On("showdown") || c.Showdown.Together {
+		t.Errorf("%+v", c)
+	}
+	path := filepath.Join(t.TempDir(), "config.toml")
+	for text, want := range map[string]string{
+		"modes = []\n":                            "",
+		"[showdown]\ntogether = true\n":           "",
+		`modes = ["fights"]` + "\n":               `modes is "fights", but it can only be each of showdown, once`,
+		`modes = ["showdown", "showdown"]` + "\n": "once",
+		"[showdown]\ntogether = 1\n":              "showdown.together has to be true or false",
+		"showdown = true\n":                       "showdown has to be a part of its own",
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load(path, []Rule{{Key: "claude", Open: true, Default: Tool{Command: "claude", View: "built-in", Mode: "ask"}}})
+		switch {
+		case want == "" && err != nil:
+			t.Errorf("%q: %v", text, err)
+		case want != "" && (err == nil || !strings.Contains(err.Error(), want)):
+			t.Errorf("%q: %v, want %q", text, err, want)
+		}
+		if text == "modes = []\n" && c.On("showdown") {
+			t.Error("modes = [] leaves the Showdown on")
+		}
+		if text == "[showdown]\ntogether = true\n" && !c.Showdown.Together {
+			t.Error("together is not read")
+		}
+	}
+}

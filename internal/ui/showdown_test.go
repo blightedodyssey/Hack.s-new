@@ -131,7 +131,7 @@ func TestShowdownTheWholeWay(t *testing.T) {
 			t.Fatalf("the right one got %q before its turn", got)
 		}
 	}
-	b.shows("Showdown: " + left.Name + " works · " + right.Name + " waits for its turn")
+	b.shows("Showdown: "+left.Name+" works · "+right.Name+" waits for its turn", "Waits for its turn. It gets the same job")
 	// Nothing else gets to a fighter.
 	b.setFocus(b.focused, b.index(left))
 	b.write("and be quick")

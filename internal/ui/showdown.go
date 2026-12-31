@@ -563,15 +563,23 @@ func (a *App) corner(p *pane) string {
 	return a.pack.Title + " · " + strings.ToUpper(s.String()[:1]) + s.String()[1:] + " · " + a.stateOf(s)
 }
 
-// hides reports whether a tile's result is hidden. A question of its own is
-// never hidden, because only the person can answer it.
-func (a *App) hides(p *pane) bool {
+// hides says what covers a fighter's tile: its result that is hidden until
+// the other one is done, or that it waits for its turn. A question of its own
+// is never covered, because only the person can answer it.
+func (a *App) hides(p *pane) string {
 	s, ok := a.sideOf(p)
-	return ok && a.duel.fight.Hidden(s) && len(p.asks) == 0
+	switch f := a.duel; {
+	case !ok || len(p.asks) > 0:
+	case f.fight.Hidden(s) && f.fight.Fighters[s].State == showdown.Done:
+		return "hidden"
+	case f.fight.Fighters[s].State == showdown.Waiting && f.fight.Stage == showdown.Fighting && len(p.log) == p.logStart:
+		return "waiting"
+	}
+	return ""
 }
 
-// drawHidden draws the card over a result that waits for the other one.
-func (a *App) drawHidden(c *canvas.Canvas, p *pane, r canvas.Rect) {
+// drawHidden draws the card over a fighter's tile.
+func (a *App) drawHidden(c *canvas.Canvas, p *pane, r canvas.Rect, moment string) {
 	k := p.look
 	c.Fill(r, k.Text, k.Bg)
 	art := a.creature("fighter", p, false)
@@ -583,7 +591,7 @@ func (a *App) drawHidden(c *canvas.Canvas, p *pane, r canvas.Rect) {
 		}
 	}
 	y += len(art) + 1
-	for _, l := range wrap(canvas.Line{{Text: a.pack.Line("hidden", a.duel.fight.Round()), Style: canvas.Style{Fg: a.packColor("hidden", p)}}}, r.W-2, 0) {
+	for _, l := range wrap(canvas.Line{{Text: a.pack.Line(moment, a.duel.fight.Round()), Style: canvas.Style{Fg: a.packColor("hidden", p)}}}, r.W-2, 0) {
 		if y < r.Y+r.H {
 			c.Line(r.X+1, y, r.W-2, l)
 			y++

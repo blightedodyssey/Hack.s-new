@@ -225,8 +225,8 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 		c.Text(intro.X, intro.Y+intro.H-1, intro.W, strings.Repeat("─", intro.W), canvas.Style{Fg: k.Edge})
 	}
 	var cur *tea.Cursor
-	if a.hides(p) && body.W > 0 && body.H > 0 {
-		a.drawHidden(c, p, body)
+	if moment := a.hides(p); moment != "" && body.W > 0 && body.H > 0 {
+		a.drawHidden(c, p, body, moment)
 	} else if p.cli && p.tile != nil {
 		cur = a.drawTile(c, p)
 	} else if body.W > 0 && body.H > 0 {

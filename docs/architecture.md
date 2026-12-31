@@ -23,10 +23,12 @@ internal/theme              colors and mascots, also from the Omarchy theme
 internal/canvas             drawing on a grid of cells
 internal/session            saved sessions and trusted folders
 internal/crew               tasks, turns and messages between agents
+internal/showdown           the referee of a Showdown: two agents, the same job, the person picks
 internal/worktree           a git copy of the project for each agent
 internal/answer             what counts as an answer, and when a yes counts
 internal/toolfiles          which files of a project set up the tools, and what they say
 internal/config             settings, folders, safe writing of files
+internal/modes              mode packs: the rules, colors, creatures and lines of a mode such as Showdown
 internal/procs              ends a tool and everything it started
 internal/textsafe           makes text from agents safe to show
 internal/brand              the program's name and version
@@ -58,6 +60,12 @@ For tests only: `internal/fake` plays the official tools and `internal/fake/fake
 - `tiles.go` opens and closes tiles. `panes` are those in the window, and `aside` those that were put aside: they run nothing, but the session, a keep and an undo count them (`everyone`). A second tile with the same tool has a number. `tag` makes the name of its copy and its branch out of that, never out of text from a file. Two tiles never share a conversation: before a tile starts its tool, `learn` asks that tool which conversations the other tiles in the same folder have. A tool that only knows its newest one goes on with it only when no other tile of it talks there or ever did (`alone`, `left`).
 - Every start of a tool raises `pane.gen`. Messages carry it, so whatever a stopped tool still says is ignored.
 - Events are collected for 25 ms before a redraw. A clock only ticks while something moves, and the usage records are read once a minute, so an idle window uses next to no CPU.
+
+## Modes
+
+A mode is a way of working that the person switches on in the settings (`modes`). Everything that makes one look and sound like itself is in a pack, `internal/modes/packs/NAME.toml`: its key, its rules, its colors, its creatures and its lines. A pack holds no code, and its colors are names of the theme's own colors, so every mode follows the person's theme. With all modes off, the window works as without them: no key, no box, nothing more in the session.
+
+Showdown is the first. `internal/showdown` is its referee, and knows nothing of the window, like the crew. `ui/showdown.go` asks it what is due after every message (`referee`). The fighters are ordinary tiles, each in a copy of its own, also with copies switched off. They get only the job, and after a rematch one more sentence, the same words for both. A message of the person's own does not go to a fighter while the fight is on, but answers to its questions do. One after the other (the default), the right one gets its words when the left one is done. A result is covered until both are done. The result box counts what each one changed in its copy, and names the last test command that its tool reported. Border-line runs no tests itself. The winner's work goes through the usual keep, and then the usual box offers to close the other tile with its copy. The fight is saved with the session. After a quit, one that was working counts as stopped, and nothing goes on before the person says so.
 
 ## The desktop's bar
 

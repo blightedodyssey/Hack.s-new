@@ -90,6 +90,22 @@ A key is written like `ctrl+]`, `Ctrl+G`, `alt+space`, `shift+tab` or `f5`. The 
 - Antigravity's own CLI goes on with a conversation in a way that also looks in the folders above. If you have used it in one of them since, such as your home folder, it can open that conversation instead. So look at what it shows before you write.
 - Antigravity's built-in view and its own CLI do not share conversations. `Ctrl+]` `p` offers the own CLI as a choice of its own, and `Ctrl+]` `v` changes a tile between the two.
 
+## Showdown
+
+A Showdown gives two agents the same job. Each works in its own copy of your folder, and neither sees the other's work. You see both results side by side and pick the winner. Only the winner's work can go into your folder.
+
+1. `Ctrl+]` `d`, then type the job once and press Enter.
+2. Pick the two fighters: any tool with a built-in view, with the model of your settings, its own default, or a model that one of its tiles has named. Two different tools are offered first. The same tool twice is allowed.
+3. The start box shows the job, both fighters and that this uses about double the usage. One yes starts both.
+4. They take turns by default, which is easier on a small computer: the right one starts when the left one is done. `together = true` under `[showdown]` has both work at once. The first result stays hidden until both are done.
+5. The result box shows what each says it did, the files and lines it changed, how long it took, and the last test command that its tool reported, with whether it passed. Border-line runs no tests itself. You can read the full changes of either one.
+6. You pick left, right, neither, or a rematch with one more sentence, which both get in the same conversation and copy.
+7. The winner's work goes through the usual box of `Ctrl+]` `k`, with undo as always. Then the usual box offers to close the other tile and delete its copy.
+
+While the fight is on, a fighter gets nothing else from you, so that both get the same words. Your answers to its questions still go to it. A fighter that fails or is stopped can't win, and the other one still can. After you quit in the middle, the Showdown comes back with the session, and nothing goes on before you say so. `Ctrl+]` `d` always shows where the Showdown is.
+
+**To switch it off,** write `modes = []` in the settings file. Border-line then has no Showdown key and works as before.
+
 ## Colors
 
 On Omarchy, the whole window has the colors of your theme: the frame, the tiles, the agents' characters, and a tool's own CLI as far as it draws with the terminal's colors. When you change the theme, also with Aether, the window changes within a second.
@@ -141,6 +157,7 @@ While you are in another window, a notification says that an agent is done, need
 | `even` | `=` | Make all tiles the same size |
 | `colors` | `c` | Follow your Omarchy theme, or go back to Border-line's own colors. It stays that way for new windows |
 | `helpers` | `g` | With `borderline orchestrator`: choose how many helpers work at once. New windows keep your choice |
+| `showdown` | `d` | Start a [Showdown](#showdown), or show the one that goes on. Only while it is in `modes` |
 | `help` | `?` | Show all keys |
 | `quit` | `q` | Quit |
 | | `pgup`, `pgdown` | Scroll a tool's own CLI |
