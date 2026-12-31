@@ -370,12 +370,15 @@ func (p *pane) belongsHere() bool {
 
 // needsCopy reports whether a tile may only start in a copy of its own, also
 // with copies switched off.
-func (p *pane) needsCopy() bool { return (p.Locked || p.fighter) && !p.cli }
+func (p *pane) needsCopy() bool { return (p.Locked || p.fighter || p.nightly) && !p.cli }
 
 // onlyCopy says why.
 func (p *pane) onlyCopy() string {
 	if p.fighter {
 		return onlyCopyIn
+	}
+	if p.nightly {
+		return "A job of a Night shift works only in a copy of its own, so that nothing goes into your folder overnight."
 	}
 	return "Border-line can't make " + p.Name + " ask before it writes, so it only starts in a copy of its own."
 }

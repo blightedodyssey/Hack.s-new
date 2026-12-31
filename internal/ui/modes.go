@@ -286,6 +286,9 @@ func (a *App) loadModes() {
 			continue
 		}
 		a.modes.begun[m.Key], a.modes.held[m.Key] = p, m.Held
+		if m.Key == nightShift { // its night is over, and its report asks what goes on
+			delete(a.modes.held, m.Key)
+		}
 	}
 	if a.modes.begun[was.On] != nil {
 		a.modes.on = was.On

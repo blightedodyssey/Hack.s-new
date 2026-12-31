@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "skill": "night-shift",
+  "title": "Night shift",
+  "from": "cozy",
+  "about": "Works through your list of jobs while you sleep. What needs you is parked, and in the morning you get one honest report.",
+  "rules": [
+    "The list is fixed once you say yes. No agent can add a job.",
+    "A question is never answered for you. Its job is parked, and the next one begins.",
+    "A job is done only when its tests passed. What the agent says about that doesn't count.",
+    "Nothing goes into your folder overnight."
+  ]
+}

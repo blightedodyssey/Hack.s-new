@@ -288,10 +288,11 @@ func (c *Crew) Hand(n int, agent, model string) {
 
 // Retry gives a task that failed to another agent, which begins it as the first
 // one did. That it failed is not told to those who wait, if they don't have it
-// yet: they get a report when this try is through.
+// yet: they get a report when this try is through. A task that only a mode has to
+// do with can also have failed by the rules of that mode, although its turn ended well.
 func (c *Crew) Retry(n int, agent, model string) bool {
 	t := c.number(n)
-	if t == nil || c.State(n) != Broken {
+	if t == nil || c.State(n) != Broken && !(t.Apart && c.State(n) == Finished) {
 		return false
 	}
 	c.drop(func(m *Mail) bool { return m.From == t.Who && m.Kind == Report && m.Way == Waiting })

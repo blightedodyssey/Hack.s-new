@@ -276,3 +276,22 @@ has a line for … that is empty, too long or has hidden characters
 has to be 1 to … pixels wide and high
 has another length in row …
 has the letter …, which stands for nothing
+
+# The Night shift: what the agent that leads hears, times, and what the system says
+Not charging
+systemd-inhibit does not answer
+systemd-inhibit failed: …
+the saved list doesn't fit together
+The person has turned Night shift on. Make the jobs out of their list now.
+night over
+Mon 2 Jan 15:04
+A Night shift works through its list
+The night is on, and its list is fixed. Nothing can be added.
+The person has not seen the report of the last night yet.
+A night has 1 to … jobs.
+Job … needs a title, a task and what done means.
+Job … can only build on one before it in this list.
+The person sees the list in one box and decides there. End your turn. You hear nothing of these jobs, and there is nothing to do for you until the person writes.
+Only while the mode Night shift is on: hand in the list of jobs for the night, in the order in which they run. The person sees all of it in one box, and only their yes starts it. Nobody can answer questions at night, so clear up unclear jobs with the person before you hand it in.
+{"type":"object","required":["jobs"],"properties":{"jobs":{"type":"array","items":{"type":"object","required":["title","task","done"],"properties":{"title":{"type":"string","description":"a few words"},"task":{"type":"string","description":"all that the agent needs to know; it knows nothing of this conversation"},"done":{"type":"string","description":"what done means, with the command that runs the tests which prove it"},"kind":{"type":"string","enum":["plan","small change","large change","tests","review","code questions","web research","documents","pictures","text sorting"]},"size":{"type":"string","enum":["small","medium","large"]},"builds_on":{"type":"string","description":"only if it needs the changes of an earlier job: the title of that job"},"agent":{"type":"string","description":"leave this out. Only if the person wants another agent than the pick, such as claude or codex"},"reason":{"type":"string","description":"why another agent. The person reads it"}}}},"ends":{"type":"string","description":"only if the person named a time: when the night ends, such as 06:30, or +30 for 30 minutes from now"}}}
+go test

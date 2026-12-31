@@ -6,6 +6,10 @@ Border-line is unfinished and not safe for real work yet. The note at the top of
 
 ## Unreleased
 
+### Added
+
+- Night shift, a mode for the orchestrator's window: agents work through a list of jobs while you sleep. You say yes to the whole list once. A question is never answered for you: its job is parked and the next begins. A job is done only when its tests passed. In the morning you get one report, and nothing went into your folder. A whole night has only been played with stand-ins so far.
+
 ## v0.1.0-alpha.1 (2026-12-30)
 
 The first release, and a pre-release: only try it on a project you could lose.

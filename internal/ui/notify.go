@@ -25,6 +25,9 @@ type toldMsg struct {
 // only says that it is done. Each agent has one at a time: a new one takes the
 // place of the last.
 func (a *App) tell(p *pane, needs bool, what, why string) {
+	if a.nightOn() { // one at its end is enough
+		return
+	}
 	if a.focused || a.cfg.Notify == "off" || a.cfg.Notify == "needs-you" && !needs {
 		return
 	}

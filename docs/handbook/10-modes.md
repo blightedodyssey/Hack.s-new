@@ -35,3 +35,46 @@ A Showdown gives two agents the same job. Each works in its own copy of your fol
 ![The winner](pictures/showdown-winner.svg)
 
 While the fight is on, a fighter gets nothing else from you, so that both get the same words. Your answers to its questions still go to it. A fighter that fails or is stopped can't win, and the other one still can. After you quit in the middle, the Showdown comes back with the session, and nothing goes on before you say so. `Ctrl+]` `j` always shows where the Showdown is.
+
+## Night shift
+
+A Night shift works through a list of jobs while you sleep. What needs you is parked, and the next job begins. In the morning you get one report. It is only in the orchestrator's window.
+
+![The start box of a night](pictures/night-start.svg)
+
+1. Write your list in the prompt, in your own words. Then `Ctrl+]` `j` and Night shift. Turning it on starts no job yet.
+2. The agent that leads makes jobs of your list: a title, the task, and what done means. It asks you about unclear ones now, because nobody can ask you later.
+3. The start box shows all jobs in their order, who does each one, who gets a second try, when the night ends, how much of your limits is used, and which jobs will probably be parked. Read it to its end. One yes starts the night, and the list is fixed.
+4. Put the charger in, leave the lid open and lay the laptop on something hard. Border-line keeps it from falling asleep by itself. Closing the lid always works: it sleeps, and the night pauses.
+
+![The night](pictures/night-on.svg)
+
+**What a job can come to**
+
+| In the list | Means |
+|---|---|
+| done | It is through, and its tests passed. That is what the tool reported about the command, not what the agent says. |
+| finished, not tested | It says that it is through, and nothing proves it. |
+| parked | It has a question, took too long, reached a limit, or the night was over. Its copy is kept. |
+| failed | It went wrong, also with a second agent if there was one. |
+| not started | The night was over before, or it builds on a job that is not finished. |
+
+A question is never answered for you. For most work an agent has to run commands, so a tool that asks before each one gets parked at the first. `mode = "auto"` for that tool in the [settings file](../settings.md) lets the tool itself decide about commands. That is your choice, and the start box tells you about it.
+
+**What stops new jobs, and what ends the night**
+
+- The charger is out: the job at work goes on, and no other begins. Under 30% of the battery the night ends.
+- The laptop is above 90 degrees for two minutes: no job begins until it is below 75. If no sensor tells the heat, it rests two minutes between jobs.
+- An agent has used 90% of its 5-hour limit or 80% of its 7-day limit: it gets no new job. A job that reaches a limit goes on when that starts again, in the same conversation. A job that has not begun goes to the other agent that the start box named, if the limit lasts longer than the night.
+- The connection is gone: it tries again after 1, 5 and 15 minutes, and then stops.
+- Three jobs in a row failed, the disk is nearly full, or the end time came, which is 07:00 unless you change it: the night ends. What runs gets a normal stop.
+
+The end time, the percentages, the degrees and the two hours that one job may take are under `[night]` in the [settings file](../settings.md). You get one notification, at the end.
+
+![The morning report](pictures/night-report.svg)
+
+**The morning.** The report comes from what Border-line saw. No agent has written it. "Go through the jobs one by one" takes you to each one: answer its question, let it go on, look at its work, or leave it. Work goes into your folder through the usual box of `Ctrl+]` `k`, with undo as always. Nothing went there overnight.
+
+If the window closed or the computer restarted in the night, the night ended there. Nothing goes on before you say so.
+
+**What it can't do.** It can't see extra paid usage that you have switched on at a provider. Antigravity doesn't report how a command ended, so its jobs are at most "finished, not tested". Tests that pass are no promise that the work is right, so look at it before you keep it. A whole night has only been played with stand-ins so far.

@@ -64,6 +64,7 @@ type Party struct {
 	always bool // it may give out tasks without a question
 	up     bool // the tool of a tile can take a message
 	asks   bool // it waits for the person's answer in the middle of its turn
+	parked bool // it gives its place to others while it waits for the person
 	counts int  // turns that are over, of which not known yet is what they changed
 }
 
@@ -476,7 +477,7 @@ func (c *Crew) Due() []Act {
 	}
 	places := c.limits.Working
 	for _, t := range c.tasks {
-		if t.Turn != 0 {
+		if t.Turn != 0 && !t.parked {
 			places--
 		}
 	}
@@ -549,7 +550,7 @@ func (c *Crew) Begin(to Who, mail int, with ...Mail) (turn int, err error) {
 	if t := c.task(to); t != nil {
 		t.Later = nil
 	}
-	p.Turn, p.asks = c.turns, false
+	p.Turn, p.asks, p.parked = c.turns, false, false
 	return c.turns, nil
 }
 
@@ -664,6 +665,14 @@ func (c *Crew) unsend(turn int, sure bool) {
 				m.Way = Unclear
 			}
 		}
+	}
+}
+
+// Park says whether a task gives its place to others in the middle of its turn. Its
+// question stays open, and it needs no place to go on after the answer.
+func (c *Crew) Park(who Who, yes bool) {
+	if t := c.task(who); t != nil {
+		t.parked = yes && t.Turn != 0
 	}
 }
 

@@ -70,6 +70,7 @@ type pane struct {
 	old     *worktree.Tree // a copy the session remembers but that can't be used now
 	lost    bool           // the session has a copy or a conversation of it that can't be read
 	direct  bool           // the person wants it to work in their folder itself
+	nightly bool           // it does a job of a Night shift, so the same
 	fighter bool           // it fights in a Showdown, so it works only in a copy of its own
 
 	files                int  // in the copy that are not in the person's folder yet

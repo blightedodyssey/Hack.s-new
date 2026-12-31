@@ -41,6 +41,17 @@ type Config struct {
 	Keys       map[string]string `toml:"keys"`
 	Tools      map[string]Tool   `toml:"tools"`
 	Showdown   Showdown          `toml:"showdown"`
+	Night      Night             `toml:"night"`
+}
+
+// Night is the settings of a Night shift.
+type Night struct {
+	End   string `toml:"end"`       // when it is over, such as "07:00"
+	Hours int    `toml:"stop_5h"`   // percent of the 5-hour limit from which no new job begins
+	Days  int    `toml:"stop_7d"`   // the same for the 7-day limit
+	Hot   int    `toml:"hot"`       // degrees above which no new job begins
+	Cool  int    `toml:"cool"`      // and below which one does again
+	Most  int    `toml:"job_hours"` // that one job may take
 }
 
 // Showdown is the settings of that mode.
@@ -73,6 +84,7 @@ var Sample string
 func Default(rules []Rule) Config {
 	c := Config{
 		Leader: "ctrl+]", Theme: "omarchy", Worktrees: true, Notify: "all", Helpers: 1, Modes: "desktop",
+		Night:    Night{End: "07:00", Hours: 90, Days: 80, Hot: 90, Cool: 75, Most: 2},
 		Projects: []string{"~/Work", "~/code", "~/projects", "~/src", "~/dev", "~/.agentop"},
 		Keys:     map[string]string{}, Tools: map[string]Tool{},
 	}
@@ -158,7 +170,7 @@ func Load(path string, rules []Rule) (Config, error) {
 		}
 		return Default(rules), fmt.Errorf("%s: %w", path, err)
 	}
-	for _, name := range []string{"keys", "tools", "showdown"} {
+	for _, name := range []string{"keys", "tools", "showdown", "night"} {
 		// The decoder passes over a plain value here, without an error.
 		if k := md.Type(name); k != "" && k != "Hash" {
 			return wrong(name)
@@ -202,11 +214,11 @@ func kind(name string) string {
 	switch {
 	case name == "use_api_keys" || name == "worktrees" || name == "showdown.together":
 		return "true or false"
-	case name == "helpers":
+	case name == "helpers", strings.HasPrefix(name, "night.") && name != "night.end":
 		return "a number"
 	case name == "tiles" || name == "projects":
 		return `a list of texts in quotes, such as ["a", "b"]`
-	case name == "keys" || name == "tools" || name == "showdown" || inTools && !strings.Contains(tool, "."):
+	case name == "keys" || name == "tools" || name == "showdown" || name == "night" || inTools && !strings.Contains(tool, "."):
 		return "a part of its own that starts with the line [" + name + "]"
 	}
 	return "text in quotes"
@@ -227,6 +239,20 @@ func (c *Config) check(path string, rules []Rule) error {
 	}
 	if c.Notify != "all" && c.Notify != "needs-you" && c.Notify != "off" {
 		return bad("notify", c.Notify, "all", "needs-you", "off")
+	}
+	if _, err := time.Parse("15:04", c.Night.End); err != nil {
+		return fmt.Errorf("%s: night.end is %q, but it has to be a time such as 07:00", path, c.Night.End)
+	}
+	for _, x := range []struct {
+		name          string
+		is, from, end int
+	}{
+		{"stop_5h", c.Night.Hours, 1, 100}, {"stop_7d", c.Night.Days, 1, 100}, {"hot", c.Night.Hot, 50, 110},
+		{"cool", c.Night.Cool, 30, c.Night.Hot - 1}, {"job_hours", c.Night.Most, 1, 24},
+	} {
+		if x.is < x.from || x.is > x.end {
+			return fmt.Errorf("%s: night.%s is %d, but it has to be from %d to %d", path, x.name, x.is, x.from, x.end)
+		}
 	}
 	var names []string
 	for _, r := range rules {

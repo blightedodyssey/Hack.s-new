@@ -34,6 +34,14 @@ mode = "ask"            # no auto mode. "own": its own CLI goes by its own setti
 [showdown]
 together = false        # true: both fighters work at once. false: one after the other
 
+[night]
+end = "07:00"           # when a Night shift is over
+stop_5h = 90            # percent of a 5-hour limit from which no new job begins with that agent
+stop_7d = 80            # the same for the 7-day limit
+hot = 90                # degrees above which no new job begins, after two minutes
+cool = 75               # degrees below which one does again
+job_hours = 2           # then a job is parked as taking too long
+
 [keys]
 zoom = "f"              # any name from the table in docs/settings.md
 ```

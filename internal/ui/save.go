@@ -202,6 +202,7 @@ func (a *App) Close() []string {
 		case <-time.After(time.Second):
 		}
 	}()
+	a.letSleep()
 	for _, p := range a.panes {
 		a.stop(p)
 	}

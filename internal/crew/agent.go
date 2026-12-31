@@ -82,8 +82,15 @@ func (c *Crew) Propose(turn int, want []Wish, ask bool) (tasks []int, asked bool
 		return nil, false, Refusal("Your thread can't start others.")
 	case len(want) == 0:
 		return nil, false, Refusal("Name at least one thread.")
-	case len(c.tasks)+len(want) > c.limits.Tasks:
-		return nil, false, refuse("One window can have %d threads, and there are %d.", c.limits.Tasks, len(c.tasks))
+	}
+	have := 0
+	for _, t := range c.tasks {
+		if t.Mode == "" { // those of a mode came from the person
+			have++
+		}
+	}
+	if have+len(want) > c.limits.Tasks {
+		return nil, false, refuse("One window can have %d threads, and there are %d.", c.limits.Tasks, have)
 	}
 	for i, w := range want {
 		if w.After < 0 || w.After > i || w.After > 0 && w.Files != Person {

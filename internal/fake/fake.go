@@ -137,6 +137,10 @@ func work(prompt string) string {
 			task, _, _ = strings.Cut(task, "\n\n")
 			return task
 		}
+		if _, task, ok := strings.Cut(prompt, "\n\nYour job:\n\n"); ok { // from a mode
+			task, _, _ = strings.Cut(task, "\n\n")
+			return task
+		}
 	}
 	own, _, _ := strings.Cut(prompt, "\n\nFrom Border-line, not from the person: ")
 	return own
