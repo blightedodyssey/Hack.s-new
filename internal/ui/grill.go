@@ -737,8 +737,8 @@ func (a *App) showSheet(p *pane) {
 	items := []choice{
 		{label: "Not now"},
 		{label: "Yes, give it to " + p.Name + " to split into work", about: "It still asks you before any of it begins.", value: "give", read: true},
-		{label: "Draw a map from it", about: toMap, value: "map", read: true},
 		{label: "Save it as a file in your project", value: "file", read: true},
+		{label: "Draw a map from it", about: toMap, value: "map", read: true},
 		{label: "Keep grilling", value: "on"},
 	}
 	if g.Whole() {

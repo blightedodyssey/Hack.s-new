@@ -247,7 +247,7 @@ func TestGrillAPlan(t *testing.T) {
 	s.answer("2")
 	s.wait("Not finished: 1 hole still open")
 	s.Press("pgdown", "pgdown", "pgdown", "pgdown")
-	s.answer("4")
+	s.answer("3")
 	s.wait("Put answer-sheet.md into ~/code/my-app?", "# Answer sheet")
 	s.Press("pgdown", "pgdown", "pgdown", "pgdown")
 	s.answer("2")
