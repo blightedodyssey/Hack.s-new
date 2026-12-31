@@ -514,7 +514,10 @@ func (a *App) holeBox(p *pane, box func(string, string, string, func(int, string
 	for i, c := range h.Choices {
 		o := provider.Option{Label: c.Label, About: c.About}
 		if i+1 == h.Pick {
-			o.About = strings.TrimSpace(c.About + "  The agent would take this one: " + h.Why)
+			o.About = "The agent would take this one: " + h.Why
+			if c.About != "" {
+				o.About = strings.TrimRight(c.About, ". ") + ". " + o.About
+			}
 		}
 		options = append(options, o)
 	}
