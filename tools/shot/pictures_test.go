@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"io/fs"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/blightedodyssey/hack.s/internal/canvas"
+	"github.com/blightedodyssey/hack.s/internal/modes"
 	"github.com/blightedodyssey/hack.s/internal/theme"
 )
 
@@ -97,8 +99,17 @@ func TestCurrentMascotMatcher(t *testing.T) {
 	}
 }
 
+// currentHeaderGrids are the mascots that a picture can have: in the look without a
+// mode, and in that of each mode.
 func currentHeaderGrids(big bool) map[string]bool {
-	th := theme.Warm()
+	want := headerGrids(theme.Warm(), big)
+	for _, p := range modes.All() {
+		maps.Copy(want, headerGrids(theme.Of(p.Colors, theme.Warm()), big))
+	}
+	return want
+}
+
+func headerGrids(th theme.Theme, big bool) map[string]bool {
 	hands := []color.Color{th.Accent}
 	for _, p := range th.Panes {
 		hands = append(hands, p.Accent)

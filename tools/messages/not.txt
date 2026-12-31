@@ -247,3 +247,230 @@ Read what was changed for the task below and say what is wrong or missing. Chang
 when a tool looks at the files
 when a tool uses git
 when a tool fetches or pushes
+
+# About checks, for the agent that leads
+Name a command.
+The command is longer than … characters. Put it into a script in the copy, and run that.
+The command has to be one line without hidden characters. Put anything longer into a script in the copy, and run that.
+The text of the failure has to be a part of one line, without hidden characters.
+The text of the failure needs … characters or more. Take one that only this bug prints.
+The person stopped this. Nothing was run. End your turn.
+A check can have 1 to … runs.
+A run can take 1 to … minutes.
+Checks only run in a copy of the project, and there is none here.
+Other checks are not through yet. Wait for their receipts first.
+The window closed before this check was through, so there is no receipt. Ask for it again if you still need it: …
+This check …: …
+Receipt from Border-line, which ran this itself: …
+The person is asked whether this may run. End your turn. The receipt comes to you by itself.
+Have Border-line itself run a command that tests something, in the copy of one of your threads or in yours, and write down how each run ended. That receipt is proof. What an agent says about its own tests is not. The person sees the command and says yes first. The receipt comes to you by itself.
+{"type":"object","required":["command"],"properties":{"command":{"type":"string","description":"one line for sh, such as go test ./calc -run TestSum. It passes when its exit code is 0. It gets no input"},"thread":{"type":"string","description":"in whose copy, such as t1. It has to be done with its turn. Leave it out for your own copy"},"times":{"type":"integer","description":"how many runs, one after the other. 1 if left out"},"failure":{"type":"string","description":"if this is about one bug: a piece of a line that the command prints when it fails because of that bug and at no other time, word for word. Other failures then don't count as the bug"},"minutes":{"type":"integer","description":"when to stop a run that does not end. 10 if left out"}}}
+
+# What Border-line tells agents about modes, and answers to them
+Your job: …
+From Border-line, not from the person: the mode … is off. Work as you did before it.
+what the person wants done in it, in their own words
+why you suggest what you suggest, in one sentence. The person reads it
+only if the mode needs agents: which you suggest, such as claude or codex
+Open the start box of a mode, when the person asks for that mode. The person decides in the box, and nothing starts without them.
+The mode … is not on.
+There is no such mode.
+… is on already.
+… is paused. Tell the person that … goes on with it.
+Say what the job is.
+From Border-line, not from the person: the mode Broke is off. Work as you did before it.
+The mode Broke is on: one agent does the work, so do it yourself. The person can end the mode.
+Broke works with one agent, so there is nobody else to write to.
+
+# Names of values that nobody reads, and the title of the window, made of words that the handbook explains
+stage 0
+this is no commit
+The person is in the middle of something. Tell them that … starts ….
+The person sees the start box of … and decides there. End your turn.
+
+# What is wrong with a pack. Tests read all that come with Border-line
+the pack … can't be used: … …
+… can't be the name of a pack
+has the format …, and only … is known
+names the skill …
+needs a short title, a short line about it and short rules
+has … as the color of …
+has no color for …
+has … as the letter for …
+has a line for … that is empty, too long or has hidden characters
+has to be 1 to … pixels wide and high
+has another length in row …
+has the letter …, which stands for nothing
+
+# What Border-line tells agents about a case, and answers to them
+say … in a few words
+a card has room for … characters
+the person has not opened the case yet
+the case is closed
+whom or what you suspect
+the board is full
+what the clue is
+there is no receipt behind this
+there is no such suspect
+there is no such clue
+it is crossed out already
+it is ruled out already
+no clue on the board speaks against it. Pin one first
+Pin a card to the clue board of the case. It needs something that Border-line has seen itself: the number of a check that it ran, or a command or a file that a thread has run or read. Without that there is no card.
+{"type":"object","required":["text"],"properties":{"text":{"type":"string","description":"the clue, in a few plain words"},"check":{"type":"integer","description":"the number of the check whose receipt is behind it"},"step":{"type":"string","description":"or a piece of the command or the file name, word for word, as a thread ran or read it"},"suspect":{"type":"string","description":"what could cause the bug, in a few words. The same words mean the same suspect"},"against":{"type":"boolean","description":"true if the clue speaks against this one being the cause"}}}
+Rule out a suspect, or cross out a clue that turned out wrong. It stays on the board, with the reason. A suspect needs a clue that speaks against it.
+{"type":"object","required":["why"],"properties":{"suspect":{"type":"string","description":"the words of the suspect"},"clue":{"type":"integer","description":"or the number of the clue"},"why":{"type":"string","description":"the reason, in a few plain words"}}}
+Have Border-line try to prove something about the bug. It runs the test itself and ticks the proof itself. What an agent says never counts. The person says yes to the runs first, and the result comes to you by itself. fails: the test shows the bug every time. began: since which version it does. undone: with only the suspect lines switched off in the detective's copy it passes, and with them back it fails again. fix: look at the fix once more.
+{"type":"object","required":["proof"],"properties":{"proof":{"type":"string","enum":["fails","began","undone","fix"]},"command":{"type":"string","description":"for fails: one line for sh that runs only the test. It passes when its exit code is 0"},"failure":{"type":"string","description":"for fails: a piece of a line that the test prints because of this bug and at no other time, word for word"},"minutes":{"type":"integer","description":"for fails: when to stop a run that does not end. 10 if left out"},"look":{"type":"string","description":"for fails, only if no command can show the bug, such as a wrong color: what the person should look at, and how to open it. They then say themselves whether it is wrong"},"why":{"type":"string","description":"for undone: why these lines cause the bug, in words that a beginner understands"},"others":{"type":"string","description":"for undone: the command that runs the project's other tests. Leave it out if there are none"}}}
+Ask the person whether another agent shall look at the case with fresh eyes, when the detective is stuck. The clues stay, and the proofs begin anew.
+{"type":"object","required":["why"],"properties":{"why":{"type":"string","description":"what the first one is stuck on"}}}
+There is a bug. The person says: … You are the detective. Find what causes it. Do not fix anything, not even something small that you see on the way. First write the smallest test that shows the bug, in your copy of the project. It has to fail because of this bug and for no other reason. Put it into a new file, and change no file that is there already. Then end your turn and report: the exact command that runs only this test, a piece of a line that it prints only because of the bug, what could cause it, the most likely first, and the command that runs the project's other tests. If you can't show the bug, say what you tried, and the one thing that you would need to know.
+there is no case in it
+The fix is with … already. Other work waits until the case is closed.
+The cause is not proven yet, so no other thread can start, and nobody fixes anything. Border-line starts the fix itself when all proofs are there and the person has said yes.
+The detective is done. The fix builds on its test, so its copy stays as it is.
+The fix holds, and waits for the person to look at it.
+Two fixes did not hold. The person is asked how it goes on. End your turn.
+From Border-line, about the case: …
+Nothing was done: ….
+Clue … is on the board. Behind it: ….
+The clue is crossed out.
+The suspect is ruled out.
+Something else is being checked, or the person is asked something. Wait for that first.
+there is no receipt of a check …
+a card needs a receipt: the number of a check, or a step that a thread took. What an agent says is not enough
+Border-line has seen no thread do that
+. The last steps that it saw: …
+The cause is found. No second detective is needed.
+Say what the first one is stuck on.
+… Another one has looked already, and got stuck. What is known: …
+The person does not want a second detective.
+The person is asked. End your turn.
+The case: … …
+(ruled out: …)
+(crossed out: …)
+The person is asked first. End your turn. The result comes to you by itself.
+The tile of the detective is gone, and its copy with it. Use second_detective.
+The runs don't count, so nothing is proven.
+There is no fix to look at.
+The cause is found, and the fix is under way.
+Say which text shows that it is this bug: a piece of a line that the test prints because of it.
+The person looked, and it is not wrong there. So the bug is not seen yet. Ask them for the one thing that would help most.
+First a test has to show the bug. Prove that it fails.
+Say why these lines cause the bug.
+Border-line looks at what is switched off, and asks the person. End your turn. The result comes to you by itself.
+Border-line looks at the fix again. End your turn. The result comes to you by itself.
+There is no such proof.
+The bug came in only … of … runs. That is too rare to prove anything with. Have the detective write a test that shows it more often. …
+The test did not show the bug, so it is not seen yet. Tell the person what was tried, and ask them for the one thing that would help most. …
+…It has to fail in the same way every time, with the text of the bug. …
+Border-line could not look at the test's files: …
+Proof 1 is there. … Now name suspects, rule them out one by one, and pin what you find.
+The files of the copy can't be read: …
+Proof 2 can't be had here: … Without it, the board can only say STRONG SUSPICION.
+Noted. End your turn.
+The older versions can't be read: …
+Border-line did not look through all of the older versions, because …. So proof 2 is still open.
+2 January 2006
+Proof 2 is there. … …
+Nothing is switched off in the detective's copy, so there is nothing to prove. Have the detective switch off only the suspect lines, and end its turn.
+The files of the test were changed too, so this proves nothing: …. Have the detective put these back, and switch off only the suspect lines.
+With the lines back it is not wrong again, says the person. So nothing is proven.
+With the lines back, the test does not show the bug again as before. So nothing is proven. …
+The lines could not be put back: …
+Without … the bug is still there, so this alone is not the cause. …. If two causes work together, have the detective switch off both. Or have it put these lines back.
+Proof 3 is there. …
+All that can be proven is there, and the person is asked about the fix. Explain the cause to them in words that a beginner understands.
+Now find out since when it is there: prove began.
+They write: …
+The person wants you to keep looking.…
+A bug has to be fixed. The person says: … The cause is in …. … When this was changed, the bug was gone. It is only what proved the cause, and not the fix: …
+This test shows the bug, and passes when it is gone: …
+The person sees the bug here: …
+These files are for the test. Don't change them: …
+… Fix the cause, and nothing else. Border-line runs the test itself when you are done.
+The fix could not start, because the detective's copy could not be put back as it was: …
+The fix can't be read: …
+…Ask for the proof fix once more. …
+The project's other tests fail with the fix. Whether they failed before could not be seen: … Ask for the proof fix once more. …
+The fix holds. …. The person looks at it next, and puts it into their folder. Tell them in plain words what was changed.
+The fix does not hold. …. That was the second one, so the person is asked how it goes on. End your turn. …
+The fix does not hold. …. Write to … what went wrong. Border-line looks at the fix again when it is done. …
+The person wants you to go back to the board. The cause has to be proven anew.
+The person lets … try once more. Write to it what went wrong.…
+A version of a copy
+The window closed before the person had answered what you asked them. Ask again.
+The mode Detective was paused or ended, so what you had asked Border-line for in the case is off.
+Border-line looks at the fix now. End your turn. The result comes to you by itself.
+Say in … characters or fewer what the person should look at.
+Files of the project itself are changed in the detective's copy, so no proof can begin there: …. Have the detective put these back as they were, keep the test in a new file, and end its turn. Then prove again that it fails.
+The fix changed while the person looked at it, so their answer doesn't count. They are asked again.
+The files of the fix could not be put back into its copy: …
+The fix is gone, because its thread could not go on or its tile was closed. The person is asked again whether to fix the bug.
+The fix has changed since it was tested, so Border-line tests it again.
+# Grill: what the agents hear, and their tools
+The second agent is reading now. End your turn. You hear what comes of it.
+The person has the answer sheet now. End your turn.
+The person has a question open already, and gets one at a time. End your turn. The answer comes to you.
+That is more than … holes. Only add those where two answers lead to different work.
+what the hole is, in a few words
+Say which of the seven things … is about.
+… is on the list already.
+There is no hole ….
+Hole … is closed already. If two answers of the person don't fit together, use which_holds.
+The person is asked about hole … right now. End your turn.
+The second agent found hole …, so the person answers it. Ask them.
+Say how the hole is closed: found, follows or dropped.
+why, in one line
+It doesn't matter any more.
+There is no hole …. Add it to the list first.
+Hole … is closed already. Don't ask the same twice.
+The person said that you should know hole …. Look it up in the project and close it, or drop it.
+Give two to four choices.
+Say which choice you would take: its number, from 1 on.
+why you would take it, in one line
+each choice
+what a choice means
+Name two holes that the person has answered.
+why they don't fit together
+… is none of the seven things.
+the answer about …
+It is not whole yet: ….
+The sheet is not being read any more. End your turn.
+… The sheet, which another agent wrote down: …
+The person's plan, in their own words:
+The plan, as the agent that asks wrote it down and the person said yes to it:
+From Border-line, not from the person: the list as it is now.
+No holes are on it yet.
+Not said yet: what it is, in one sentence.
+Not settled yet: ….
+You asked: …
+the person decided: ….…
+the person left it to you, so your choice counts: ….…
+you settled it: …
+you dropped it.
+OPEN. The person said that you should know this. Look it up and close it, or drop it.
+OPEN. Ask it again in simpler words, with an example.…
+OPEN. The second agent found it, so the person has to answer it.
+{"type":"array","items":{"type":"object","required":["hole","about"],"properties":{"hole":{"type":"string","description":"a few words, such as: what happens without a network"},"about":{"type":"string","enum":…,"description":"which of the seven things it is about"}}}}
+Change the list of holes that the person sees. It adds new ones, closes those that the person need not answer, and puts them in order.
+{"type":"object","properties":{"add":…,"first":{"type":"boolean","description":"put the new ones in front of the others"},"close":{"type":"array","items":{"type":"object","required":["hole","how","why"],"properties":{"hole":{"type":"integer"},"how":{"type":"string","enum":["found","follows","dropped"],"description":"found: the project answers it. follows: it follows from an earlier answer. dropped: it doesn't matter any more"},"answer":{"type":"string","description":"not needed for dropped"},"why":{"type":"string","description":"where you found it, which decision it follows from, or why it doesn't matter"}}}},"order":{"type":"array","items":{"type":"integer"},"description":"the holes that come first, the most important one first"}}}
+Ask the person about one hole of the list. They see one question at a time. End your turn after it.
+{"type":"object","required":["hole","question","choices","pick","why"],"properties":{"hole":{"type":"integer"},"question":{"type":"string"},"choices":{"type":"array","minItems":2,"maxItems":4,"items":{"type":"object","required":["label"],"properties":{"label":{"type":"string"},"about":{"type":"string","description":"what it leads to, if that is not clear"}}}},"pick":{"type":"integer","description":"the number of the choice that you would take, from 1 on"},"why":{"type":"string","description":"one line"}}}
+Show the person two of their answers that don't fit together, and ask which one holds. End your turn after it.
+{"type":"object","required":["one","other","why"],"properties":{"one":{"type":"integer","description":"the number of a hole"},"other":{"type":"integer"},"why":{"type":"string","description":"why both can't hold, in one line"}}}
+Note what the plan is, and what was settled about the seven things. It stands on the answer sheet.
+{"type":"object","properties":{"what":{"type":"string","description":"what it is, in one sentence"},"things":{"type":"array","items":{"type":"object","required":["about","answer"],"properties":{"about":{"type":"string","enum":…},"answer":{"type":"string","description":"short, with the numbers of the decisions it rests on"},"does_not_matter":{"type":"boolean","description":"true if it doesn't matter here. The answer then says why"}}}}}}
+Say that no hole is open and the seven things are settled. Border-line checks it. End your turn after it.
+Report the holes that you found in the answer sheet. Use it once, also when you found none.
+Make … shorter: it has … characters, and … is the most.
+From Border-line, not from the person: they said yes to this answer sheet, which came out of many questions. The questions are over, so you can give out work again. Go by the sheet. A decision has a number: name it in a task that follows from it. What is not in this version is not to be built. …
+End your turn. The answer comes to you.
+The new ones have the numbers … to ….
+The person is asked. …
+The person sees both. …
+Good. End your turn.
+No plan is being grilled any more. End your turn.
+Only the agent that reads the answer sheet can do this.
+Noted. End your turn.
+Not before the person has said yes to the answer sheet. Until then you only ask.

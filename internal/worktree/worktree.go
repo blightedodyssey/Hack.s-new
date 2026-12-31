@@ -205,8 +205,11 @@ func Start(root string) (string, error) {
 	if old, err := r.resolve(head + "^{tree}"); err != nil || old == s.tree {
 		return head, err
 	}
-	return r.commit(s.tree, "Changes that were not committed when the agents started", head)
+	return r.commit(s.tree, Uncommitted, head)
 }
+
+// Uncommitted is the title of such a commit.
+const Uncommitted = "Changes that were not committed when the agents started"
 
 // prefixes are what the branches of the copies begin with. The second one is
 // for projects that have a branch called "borderline", because git can't have

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -18,6 +19,7 @@ import (
 	"github.com/blightedodyssey/hack.s/internal/canvas"
 	"github.com/blightedodyssey/hack.s/internal/config"
 	"github.com/blightedodyssey/hack.s/internal/crew"
+	"github.com/blightedodyssey/hack.s/internal/grill"
 	"github.com/blightedodyssey/hack.s/internal/mcp"
 	"github.com/blightedodyssey/hack.s/internal/omarchy"
 	"github.com/blightedodyssey/hack.s/internal/provider"
@@ -45,6 +47,7 @@ const (
 
 // pane is one tile.
 type pane struct {
+	onlyAsks bool // its tool was started to change nothing, see mustAsk
 	agents.Agent
 	number  int // among the tiles with the same tool, from 1 on
 	look    theme.Pane
@@ -70,6 +73,8 @@ type pane struct {
 	old     *worktree.Tree // a copy the session remembers but that can't be used now
 	lost    bool           // the session has a copy or a conversation of it that can't be read
 	direct  bool           // the person wants it to work in their folder itself
+	parting string         // what its agent hears with the next message about a mode that is over
+	fighter bool           // it fights in a Showdown, so it works only in a copy of its own
 
 	files                int  // in the copy that are not in the person's folder yet
 	counting, countAgain bool // see count
@@ -123,6 +128,7 @@ type pane struct {
 	coming   *coming            // a start the window has not heard of yet
 	ending   chan struct{}      // closed once all that ran here before has ended
 	behind   []provider.Task    // what the tool goes on with although no turn runs
+	changing bool               // it starts again with its model from before when it is done
 	renew    string             // why the tool has to start again when its turn is over
 	once     map[string]bool    // notices that come with every start, and were shown
 	over     ending             // how the last turn ended, until the next one, see offer
@@ -207,6 +213,9 @@ func (a *App) prepared(p *pane) tea.Cmd {
 
 // use never starts a second process, and never starts in the wrong folder.
 func (a *App) use(p *pane) tea.Cmd {
+	if a.mute(p) {
+		return nil
+	}
 	switch p.state {
 	case waiting:
 		p.requested = true
@@ -237,6 +246,10 @@ func (a *App) startNow(p *pane) tea.Cmd {
 	p.why, p.over, p.bell, p.listening, p.login, p.choosing = "", ending{}, false, false, false, time.Time{}
 	p.logStart = len(p.log)
 	p.mode, p.chosen = p.nextMode(), "" // a new process begins with it
+	if p.onlyAsks = a.mustAsk(p); p.onlyAsks {
+		a.wasAuto = a.wasAuto || a.isLead(p) && p.mode == provider.Auto
+		p.mode = provider.Ask // in auto a change to a file would not be asked about
+	}
 	if _, err := exec.LookPath(p.command); err != nil {
 		a.notStarted(p, p.Install())
 		p.state = missing
@@ -262,8 +275,11 @@ func (a *App) startNow(p *pane) tea.Cmd {
 		Command: p.command, Dir: p.dir, Env: a.env, Model: p.want, Effort: p.effort, Mode: p.mode, Resume: p.id, Latest: p.latest && p.id == "",
 		Servers: shared, Limited: a.trust.Limited, Projects: a.cfg.Projects,
 	}
-	if a.isLead(p) {
-		o.Tools = leadTools
+	switch {
+	case a.isLead(p):
+		o.Tools = a.toolsOfLead()
+	case a.readsSheet(p):
+		o.Tools = toolsOf(grill.ReaderTools())
 	}
 	if p.Locked {
 		// The lock is around the whole copy, also when a folder inside the
@@ -447,7 +463,7 @@ func (p *pane) loading() {
 
 // cutOff puts down in the log what was going on when the tool ended.
 func (p *pane) cutOff() {
-	p.behind = nil
+	p.behind, p.changing = nil, false
 	p.endSteps(true)
 	if len(p.asks) > 0 {
 		p.say("The open question was not answered.")
@@ -541,6 +557,7 @@ func (a *App) startFailed(p *pane) {
 func (a *App) notStarted(p *pane, why string) {
 	p.state, p.why, p.over = ended, why, ending{why: notUp}
 	a.startFailed(p)
+	a.fallen(p, notUp+". "+why)
 	a.tell(p, true, "has stopped", notUp)
 }
 
@@ -671,8 +688,9 @@ func (a *App) event(p *pane, e provider.Event) tea.Cmd {
 	case provider.Call:
 		return a.called(p, e)
 	case provider.Approval:
-		if s := p.sess; s != nil && len(e.Files) > 0 && a.reads(p) {
-			p.say("It only reads, so it got a no to changing " + textsafe.Line(strings.Join(e.Files, ", ")) + ".")
+		if s := p.sess; s != nil && (len(e.Files) > 0 && a.reads(p) || (len(e.Files) > 0 || e.Writes) && a.mustAsk(p)) {
+			what := cmp.Or(textsafe.Line(strings.Join(e.Files, ", ")), "a file")
+			p.say("It only reads, so it got a no to changing " + what + ".")
 			id := e.ID
 			return refusal(p, "It did not get the no: ", func() error { return s.Approve(id, provider.Deny) })
 		}
@@ -811,6 +829,7 @@ func (a *App) turnEnded(p *pane, e provider.TurnEnded) tea.Cmd {
 	// Open questions stay: a helper that works in the background may wait for
 	// an answer. The adapter says when one is no longer needed.
 	p.endSteps(e.Interrupted)
+	a.turnOver(p, e.Interrupted, e.Err)
 	p.halting = false
 	p.dropStopped()
 	if p.state == working {
@@ -959,7 +978,7 @@ func (p *pane) cut(how crew.How) {
 // next sends a message that waited for the agent to be ready.
 func (a *App) next(p *pane) tea.Cmd {
 	list := p.waits()
-	if len(list) == 0 || p.state != ready || p.sess == nil || a.led(p) {
+	if len(list) == 0 || p.state != ready || p.sess == nil || a.led(p) || a.mute(p) {
 		return nil // deal sends for those that the lead has to do with
 	}
 	m := list[0]
@@ -997,6 +1016,12 @@ func (a *App) send(p *pane, m message) tea.Cmd {
 	p.scroll, p.halting = 0, false
 	p.dropStopped()
 	p.begin()
+	if x := a.play(); x != nil && !a.mute(p) {
+		m.others = strings.TrimSpace(m.others + "\n\n" + x.sends(p))
+	}
+	if p.parting != "" {
+		m.others, p.parting = strings.TrimSpace(p.parting+"\n\n"+m.others), ""
+	}
 	a.save()
 	return a.deliver(p, m)
 }
@@ -1007,6 +1032,10 @@ func (a *App) deliver(p *pane, m message) tea.Cmd {
 	s, g, gen, trust := p.sess, m.gift, p.gen, a.trust
 	now := &giving{}
 	p.giving = now
+	if a.mute(p) { // a mode began while the person decided about something
+		now.stop()
+		return func() tea.Msg { return notGivenMsg{p, now, m, false, nil} }
+	}
 	// That the message is on its way has to be on disk before the tool has it,
 	// or it could go out twice after the window was killed.
 	saved := func() {}
@@ -1203,6 +1232,9 @@ func (a *App) takeBack(m notGivenMsg) {
 			p.state = ready
 		}
 	}
+	if b, ok := a.play().(*broke); ok {
+		b.notSent(p)
+	}
 	a.save()
 }
 
@@ -1227,6 +1259,7 @@ func (a *App) exited(p *pane, why string) tea.Cmd {
 	}
 	p.state, p.why = ended, why
 	a.startFailed(p)
+	a.fallen(p, "Its tool ended. "+why)
 	a.save()
 	a.tell(p, true, "has stopped", "Its tool has ended")
 	return a.count(p)

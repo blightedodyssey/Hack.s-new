@@ -678,10 +678,20 @@ It is `~/.config/borderline/config.toml`. Most of these messages name the file f
 - *Means:* The settings file asks for no helper at all.
 - *Do:* Write `helpers = 1` or a larger number, or take the line out.
 
+**`…: proof_runs is …, but it has to be 2 to 100`**
+
+- *Means:* The settings file says how many times the mode Detective runs a test before it believes it. One run proves nothing, and more than 100 take too long.
+- *Do:* Write `proof_runs = 7` or another number from 2 to 100, or take the line out.
+
 **`…: there is no setting called …`**
 
 - *Means:* There is no such setting. Mostly it is misspelled, or stands under the wrong heading.
 - *Do:* Compare it with the example in [settings.md](../settings.md).
+
+**`…: broke has a small model for …, but Border-line drives no agent with that name`**
+
+- *Means:* A line under `[broke]` names an agent that Border-line has no built-in view for.
+- *Do:* Use `claude`, `codex` or `antigravity`.
 
 **`…: there is no agent called …`**
 

@@ -1,0 +1,9 @@
+{
+  "start": ["The fire is lit."],
+  "looking": ["Let me see what you have there.", "No code till it's cooked."],
+  "asked": ["Says who?", "Still raw in the middle.", "And if that fails too?", "Smells like a hole."],
+  "closed": ["Nice. Next one.", "Medium. Keep going."],
+  "reading": ["Let me taste that."],
+  "done": ["That's cooked."],
+  "stopped": ["Still raw in the middle."]
+}

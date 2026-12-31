@@ -308,6 +308,7 @@ func (s *Session) request(id json.RawMessage, method string, raw json.RawMessage
 			why = append(why, "Border-line does not know this kind of request: "+v.Kind)
 		}
 	case method == editAsk:
+		a.Writes = true
 		a.Question, a.Subject, a.Diff, a.Session = "Make these edits?", about.files, about.diff, "edits to these files"
 		if about.files == "" {
 			a.Subject, a.OnlyNo = "(Codex did not say which files)", true

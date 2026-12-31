@@ -30,11 +30,20 @@ type ask struct {
 	shown   bool // some of the question itself is on the screen
 	more    int  // rows still below
 
-	crew    int      // the question of the crew, -1 whether agents may go on, or 0 for a tool's
-	cut     crew.Who // whether this one, which was cut off, goes on
-	unsure  int      // the message of which nobody knows if it arrived
-	look    bool     // whether to look at all the work of the threads now
-	stuck   int      // whether the thread with this number is to be tried once more
+	crew   int      // the question of the crew, -1 whether agents may go on, or 0 for a tool's
+	cut    crew.Who // whether this one, which was cut off, goes on
+	unsure int      // the message of which nobody knows if it arrived
+	look   bool     // whether to look at all the work of the threads now
+	// ours, if set, gets the answer of a question that Border-line itself asks for
+	// a mode: what was decided, or the answers.
+	ours  func(d provider.Decision, answers map[string][]string) tea.Cmd
+	check *checking // whether this may run
+	stuck int       // whether the thread with this number is to be tried once more
+	// own is for one with choices of an agent and of Border-line's own in it, which
+	// can have the same words. It gets the number of the choice, from 1 on, or 0 and
+	// what the person typed. No tool hears of either.
+	own     func(choice int, words string) tea.Cmd
+	apart   int // the option with an empty row above it, or 0
 	item    int
 	answers map[string][]string
 
@@ -86,7 +95,7 @@ func (k *ask) now() *provider.QuestionItem {
 
 // asking returns what the prompt answers now, or nil when it writes messages.
 func (a *App) asking() *ask {
-	if p := a.pane(); !a.all && !p.cli {
+	if p := a.pane(); !a.forAll() && !p.cli {
 		return p.ask()
 	}
 	return nil
@@ -159,6 +168,13 @@ func (a *App) answerWith(p *pane, k *ask, text string) (tea.Cmd, bool) {
 			}
 		}
 		a.edit.Clear()
+		if k.own != nil {
+			p.answered(k)
+			if len(picked) == 0 {
+				return k.own(0, text), true
+			}
+			return k.own(picked[0]+1, ""), true
+		}
 		return a.reply(p, k, with), true
 	}
 
@@ -206,8 +222,15 @@ func (a *App) strayAnswer(text string) bool {
 }
 
 func (a *App) decide(p *pane, k *ask, d provider.Decision) tea.Cmd {
+	if k.ours != nil {
+		p.answered(k)
+		return k.ours(d, nil)
+	}
 	if k.stuck != 0 {
 		return a.tryAgain(p, k, d)
+	}
+	if k.check != nil {
+		return a.decideCheck(p, k, d)
 	}
 	if k.look {
 		return a.lookAtAll(p, k, d)
@@ -255,6 +278,9 @@ func (a *App) reply(p *pane, k *ask, with []string) tea.Cmd {
 
 // sendAnswers gives the tool the answers to a question.
 func (p *pane) sendAnswers(k *ask) tea.Cmd {
+	if k.ours != nil {
+		return k.ours(provider.Allow, k.answers)
+	}
 	s := p.sess
 	if s == nil {
 		return nil
@@ -419,6 +445,9 @@ func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line, asks i
 		}
 	}
 	for i, o := range it.Options {
+		if k.apart > 0 && i == k.apart {
+			add(nil)
+		}
 		mark, st := fmt.Sprintf("%d ", i+1), text
 		if it.Many {
 			box := "☐ "

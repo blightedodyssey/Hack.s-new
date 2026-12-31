@@ -59,6 +59,9 @@ func (a *App) quitCandidates() (open []string, maybe []quitCopy, needsGit bool) 
 			open = append(open, s)
 		}
 	}
+	if n := a.checks.running(); n > 0 {
+		open = append(open, "Border-line runs "+plural(n, "check")+".")
+	}
 	for _, p := range a.everyone() {
 		if p.closing {
 			continue // already being closed for good

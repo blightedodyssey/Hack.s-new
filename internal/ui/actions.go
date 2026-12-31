@@ -34,6 +34,13 @@ func (a *App) submit() tea.Cmd {
 			return cmd
 		}
 	}
+	if a.duel != nil && a.duel.typing != "" {
+		return a.typed(text)
+	}
+	if !a.all && (text != "" || p.gift != nil) && a.holdsWords(p) {
+		a.flash(p.Name + onlyItsWords)
+		return nil
+	}
 	if !a.all && !p.usable() {
 		return a.wakeUp(p) // and what is in the prompt stays there
 	}
@@ -54,7 +61,7 @@ func (a *App) submit() tea.Cmd {
 	if a.all {
 		return a.submitAll(text)
 	}
-	if text == "" && p.gift == nil {
+	if text == "" && p.gift == nil || a.notNow(p, "send") {
 		return nil
 	}
 	if p.gift != nil && p.gift.coming {
@@ -97,6 +104,9 @@ func (a *App) submitAll(text string) tea.Cmd {
 	var got *pane
 	to := a.reach()
 	for _, p := range to.sent {
+		if a.notNow(p, "send") {
+			continue
+		}
 		cmds = append(cmds, a.give(p, message{shown: text, text: text}))
 		got = p
 	}
@@ -128,6 +138,9 @@ func (a *App) submitAll(text string) tea.Cmd {
 			say = append(say, waitToPaste(and(paneNames(waitingFor))))
 		}
 	}
+	if len(to.fight) > 0 {
+		say = append(say, and(paneNames(to.fight))+" did not get this, because a fighter in the Showdown gets only the same words as the other one.")
+	}
 	if len(to.not) > 0 {
 		it := ", because it is not running."
 		if len(to.not) > 1 {
@@ -147,9 +160,11 @@ func (a *App) submitAll(text string) tea.Cmd {
 
 // reach says whom a message to all gets to: the built-in views, the tools'
 // own screens where the person has to paste it, and those that don't run.
-func (a *App) reach() (to struct{ sent, paste, not []*pane }) {
+func (a *App) reach() (to struct{ sent, paste, not, fight []*pane }) {
 	for _, p := range a.panes {
 		switch {
+		case a.holdsWords(p):
+			to.fight = append(to.fight, p)
 		case p.cli && (p.state == asleep || p.state == starting || p.state == waiting || p.runsCLI()):
 			to.paste = append(to.paste, p)
 		case !p.cli && p.usable():
@@ -202,7 +217,7 @@ func (a *App) interrupt(p *pane) tea.Cmd {
 		return nil
 	}
 	for _, k := range p.asks {
-		k.stopped = true // a yes could reach the tool before the stop does
+		k.stopped = k.own == nil // a yes could reach the tool before the stop does
 	}
 	p.halting = p.state == working
 	a.syncSecret()
@@ -454,6 +469,10 @@ func (p *pane) nextMode() provider.Mode {
 }
 
 func (a *App) switchMode(p *pane) tea.Cmd {
+	if a.readsSheet(p) {
+		a.flash(p.Name + " only reads the answer sheet, so it asks first.")
+		return nil
+	}
 	if p.cli {
 		a.flash("Change this inside " + p.Name + "'s own CLI.")
 		return nil

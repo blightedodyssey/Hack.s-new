@@ -6,6 +6,13 @@ Border-line is unfinished and not safe for real work yet. The note at the top of
 
 ## Unreleased
 
+### Added
+
+- The agent that leads can have Border-line itself run a command, such as your tests, one or many times. You see the command and the files that it names, and say yes to just that. What comes of it is a receipt that no agent can write. An older Border-line can't open sessions that this one has saved.
+- Modes: ways of working with a look of their own, in the window of `borderline orchestrator`. `Ctrl+]` `j` lists them.
+- The mode Detective: the cause of a bug is proven before anybody fixes it. Border-line runs the test itself, finds the version where the bug began, and shows that the bug goes away without the lines that cause it. A clue board shows how far the case is.
+- The mode Broke gets the most out of little usage: one agent, a small model, short answers, and stages that follow the numbers that the tool reports. When nothing is left, the agents go on strike (NOBOT): nothing goes to them, and you see what is left and what you did by hand. [Chapter 10](docs/handbook/10-modes.md#broke) of the handbook has it.
+
 ## v0.1.0-alpha.1 (2026-12-30)
 
 The first release, and a pre-release: only try it on a project you could lose.

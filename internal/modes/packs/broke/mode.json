@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "skill": "broke",
+  "title": "Broke",
+  "from": "cozy",
+  "about": "Gets the most out of little usage: one agent, a small model, short answers. When nothing is left, the agents go on strike and you do the work.",
+  "rules": [
+    "One agent does the work itself. It gets no helpers and no second reader.",
+    "Cheap never means skipping a test that matters, a permission question or the look at the changes.",
+    "Only numbers that the tool itself reports count. What it doesn't say is unknown, and never guessed.",
+    "In NOBOT no agent gets a message, and nothing starts by itself."
+  ]
+}

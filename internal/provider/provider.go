@@ -124,6 +124,8 @@ type (
 		// Files are set when a yes changes these files and does nothing else:
 		// each as the tool names it, in full or from the folder it works in.
 		Files []string
+		// Writes is set when it is about changing files, whatever else a yes does.
+		Writes bool
 	}
 	// Question asks the person to choose or to type an answer. One without
 	// items gets an empty answer at once.

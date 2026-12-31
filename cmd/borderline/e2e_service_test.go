@@ -213,3 +213,44 @@ func TestALeadAndItsHelper(t *testing.T) {
 		t.Errorf("notes.txt is %q", got)
 	}
 }
+
+// A plan is grilled until it has no hole left. The window is closed in the middle
+// and the question is back. No file changes on the way, and the answer sheet only
+// goes into the folder after a look.
+func TestGrillAPlan(t *testing.T) {
+	w := orchestrated(t)
+	s := w.lead()
+	s.Type(`call change_holes {"add":[{"hole":"no wifi","about":"goes wrong"},{"hole":"the price","about":"needs"}]}`)
+	s.leader("j")
+	s.wait("One agent asks you hard questions about your plan")
+	s.answer("4")
+	s.wait("Grill this plan?", "Nothing is built and no file changes", "Light the grill")
+	s.answer("2")
+	s.wait("2 holes left", "The agent stopped, and it is not done")
+
+	// Whatever it tries, no file changes now.
+	s.answer("edit")
+	s.wait("The person said no", "The agent stopped, and it is not done")
+	if got := w.read(filepath.Join(w.app, "notes.txt")); got != "one\ntwo\n" {
+		t.Fatalf("it wrote while the plan was grilled: %q", got)
+	}
+
+	s.answer(`call ask_person {"hole":1,"question":"And if the wifi dies?","choices":[{"label":"Water anyway"},{"label":"Wait"}],"pick":2,"why":"Too much water kills."}`)
+	s.wait("Hole 1: And if the wifi dies?", "The agent would take this one: Too much water kills.")
+	s.hangUp()
+	has(t, w.commandIn("y\n", "service", "stop"), "The service has ended.")
+
+	s = w.run(120, 40, "resume")
+	s.wait("Hole 1: And if the wifi dies?", "2 holes left")
+	s.answer("only when it is dry")
+	s.wait("Hole 1: only when it is dry", "1 hole left", "The agent stopped, and it is not done")
+	s.answer("2")
+	s.wait("Not finished: 1 hole still open")
+	s.Press("pgdown", "pgdown", "pgdown", "pgdown")
+	s.answer("3")
+	s.wait("Put answer-sheet.md into ~/code/my-app?", "# Answer sheet")
+	s.Press("pgdown", "pgdown", "pgdown", "pgdown")
+	s.answer("2")
+	s.wait("The answer sheet is in ~/code/my-app/answer-sheet.md.")
+	has(t, w.read(filepath.Join(w.app, "answer-sheet.md")), "Decision 1. And if the wifi dies?\n  only when it is dry", "## Still open\n\n- Decision 2. the price")
+}

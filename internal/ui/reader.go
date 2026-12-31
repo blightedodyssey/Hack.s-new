@@ -43,8 +43,14 @@ func readTask(writer string) pick.Task {
 // reads reports whether a tile's thread only reads.
 func (a *App) reads(p *pane) bool {
 	t, ok := a.crew.Task(a.number(p.who))
-	return ok && a.leads() && t.Kind == string(pick.Review)
+	return ok && a.leads() && onlyReads(t.Kind)
 }
+
+// sheetRead is the kind of a thread that reads an answer sheet, see grill.go.
+const sheetRead = "sheet"
+
+// onlyReads reports whether a thread of this kind changes nothing.
+func onlyReads(kind string) bool { return kind == string(pick.Review) || kind == sheetRead }
 
 // otherReaders gives the readers of a thread that another agent has now to one
 // of another company than that.

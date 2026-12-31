@@ -11,6 +11,7 @@ import (
 
 	"github.com/blightedodyssey/hack.s/internal/brand"
 	"github.com/blightedodyssey/hack.s/internal/canvas"
+	"github.com/blightedodyssey/hack.s/internal/grill"
 	"github.com/blightedodyssey/hack.s/internal/provider"
 	"github.com/blightedodyssey/hack.s/internal/term"
 	"github.com/blightedodyssey/hack.s/internal/textsafe"
@@ -96,6 +97,20 @@ func (a *App) windowTitle() string {
 	return s
 }
 
+// titled is the name at the top, with that of the mode that is on.
+func (a *App) titled() string {
+	if p := a.pack(); p != nil {
+		s := brand.Title + " · " + p.Title
+		for _, at := range []string{a.says(nil), a.play().title()} {
+			if at != "" {
+				s += " · " + at
+			}
+		}
+		return s
+	}
+	return brand.Title
+}
+
 func (a *App) drawHeader(c *canvas.Canvas) {
 	t, r := a.theme, a.lay.header
 	name := canvas.Style{Fg: t.Accent, Bold: true}
@@ -109,7 +124,7 @@ func (a *App) drawHeader(c *canvas.Canvas) {
 		x := r.X + 1
 		theme.DrawTinyAurora(c, x, r.Y, t.Bg, hands)
 		x += 4
-		x += c.Text(x, r.Y, r.W, brand.Title+"  ", name)
+		x += c.Text(x, r.Y, r.W, a.titled()+"  ", name)
 		end := r.X + r.W
 		if aside != "" {
 			if w := canvas.Width(aside); end-w-1 < x {
@@ -128,7 +143,7 @@ func (a *App) drawHeader(c *canvas.Canvas) {
 	}
 	theme.Aurora(hands).Draw(c, r.X+2, r.Y+1, t.Bg, a.blink())
 	x, w := r.X+theme.MascotW+6, r.W-theme.MascotW-6
-	c.Text(x, r.Y+2, w, brand.Title, name)
+	c.Text(x, r.Y+2, w, a.titled(), name)
 	line := greeting(time.Now()) + "."
 	if where != "" {
 		line += " " + where
@@ -151,6 +166,9 @@ func (a *App) summary() string {
 		case p.atWork():
 			out = append(out, p.Name+" is working")
 		}
+	}
+	if m := a.griller(); m != nil && m.g.Phase != grill.Given {
+		out = append(out, m.g.Count())
 	}
 	return strings.Join(out, " · ")
 }
@@ -214,14 +232,26 @@ func (a *App) drawPane(c *canvas.Canvas, p *pane) *tea.Cursor {
 		}
 	}
 	if intro.H > 0 {
-		k.Mascot.Draw(c, intro.X, intro.Y+1, k.Bg, p.state == working && a.frame%30 == 0)
+		hello := p.hello()
+		if d, line := a.creature(p); d != nil {
+			for i, row := range drawn(a.pack(), d, k.Accent, k.Bg) {
+				if i < theme.MascotH {
+					c.Line(intro.X, intro.Y+1+i, theme.MascotW, row)
+				}
+			}
+			hello = cmp.Or(line, hello)
+		} else {
+			k.Mascot.Draw(c, intro.X, intro.Y+1, k.Bg, p.state == working && a.frame%30 == 0)
+		}
 		x, w := intro.X+theme.MascotW+2, intro.W-theme.MascotW-2
-		c.Text(x, intro.Y+2, w, canvas.Truncate(p.hello(), w), canvas.Style{Fg: k.Accent, Bold: true})
-		c.Text(x, intro.Y+3, w, canvas.Truncate(p.about(), w), muted)
+		c.Text(x, intro.Y+2, w, canvas.Truncate(hello, w), canvas.Style{Fg: k.Accent, Bold: true})
+		c.Text(x, intro.Y+3, w, canvas.Truncate(cmp.Or(a.says(p), p.about()), w), muted)
 		c.Text(intro.X, intro.Y+intro.H-1, intro.W, strings.Repeat("─", intro.W), canvas.Style{Fg: k.Edge})
 	}
 	var cur *tea.Cursor
-	if p.cli && p.tile != nil {
+	if moment := a.covering(p); moment != "" && body.W > 0 && body.H > 0 {
+		a.drawCovering(c, p, body, moment)
+	} else if p.cli && p.tile != nil {
 		cur = a.drawTile(c, p)
 	} else if body.W > 0 && body.H > 0 {
 		a.drawLog(c, p, body)
@@ -330,6 +360,7 @@ func (a *App) drawTile(c *canvas.Canvas, p *pane) *tea.Cursor {
 // going on now.
 func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 	pal := p.colors
+	r = a.drawHoles(c, p, r)
 	muted := canvas.Style{Fg: pal.muted}
 	var below []canvas.Line
 	for _, m := range p.waits() {
@@ -363,12 +394,22 @@ func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 	if card := a.card(p, r.W); len(card) > 0 {
 		below = append(below, card...)
 	}
-	if p.files > 0 && (p.state == ready || p.state == asleep) {
+	if l := a.holesLine(p, r); l != nil {
+		below = append(below, l)
+	}
+	if p.files > 0 && !a.grilling(p) && !a.readsSheet(p) && (p.state == ready || p.state == asleep) {
 		l := a.toKeep(p, " not in your folder yet")
 		if l.Width() > r.W {
 			l = a.toKeep(p, " in its copy")
 		}
 		below = append(below, l)
+	}
+	var board []canvas.Line // in place of the log
+	if hidden := a.hides(p); hidden != "" {
+		board = wrap(canvas.Line{{Text: hidden, Style: muted}}, r.W, 0)
+	}
+	if board != nil {
+		below = nil
 	}
 	if n := len(below); n > 0 && len(p.log) > 0 {
 		below = append([]canvas.Line{nil}, below...)
@@ -379,6 +420,20 @@ func (a *App) drawLog(c *canvas.Canvas, p *pane, r canvas.Rect) {
 		box = a.layoutAsk(p, k, r)
 	}
 	h := r.H - box.h
+	if m := a.play(); m != nil && board == nil {
+		board = m.board(p, r.W, h)
+	}
+	if board != nil {
+		for i, l := range board {
+			if i < h {
+				c.Line(r.X, r.Y+i, r.W, l)
+			}
+		}
+		if k != nil {
+			a.drawAsk(c, p, k, canvas.Rect{X: r.X, Y: r.Y + r.H - box.h, W: r.W, H: box.h}, box)
+		}
+		return
+	}
 	if len(below) > h {
 		below = below[len(below)-h:]
 	}
@@ -415,6 +470,8 @@ func (a *App) card(p *pane, w int) []canvas.Line {
 		head = "Type a message to start " + p.Name
 		if p.cli {
 			head = "Press Enter or click to start " + p.Name
+		} else if a.onStrike() {
+			return nil // the creature says it
 		}
 	case waiting:
 		head, text = "Making a copy of the project", "Each agent gets its own, so they can't overwrite each other."
@@ -678,9 +735,13 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 	r, p, t := a.lay.prompt, a.pane(), a.theme
 	muted := canvas.Style{Fg: t.Muted}
 	accent, label, hint := p.look.Accent, p.Name, p.hello()
-	inTile := p.cli && !a.all
+	inTile := p.cli && !a.forAll()
 	k := a.asking()
 	switch {
+	case a.duel != nil && a.duel.typing == duelJob:
+		accent, label, hint = t.Accent, "Showdown", "The job for both fighters, then Enter. Esc takes it back"
+	case a.duel != nil && a.duel.typing == duelSentence:
+		accent, label, hint = t.Accent, "Showdown", "One more sentence for both, then Enter. Esc takes it back"
 	case a.all:
 		accent, label, hint = t.Accent, "All", a.reachHint()
 	case inTile && p.state == asleep:
@@ -707,6 +768,8 @@ func (a *App) drawPrompt(c *canvas.Canvas) *tea.Cursor {
 		hint = "PgDn to read the rest, or n and Enter to say no"
 	case k != nil:
 		hint = "y or n and Enter, or a message for later"
+	case a.onStrike():
+		hint = "A note for the agents. Nobody gets it before the strike is over"
 	case !p.usable() && p.state != idle:
 		hint = p.enterDoes()
 	}
@@ -765,6 +828,9 @@ func (a *App) drawHint(c *canvas.Canvas) {
 		l = canvas.Line{{Text: a.leaderName(), Style: canvas.Style{Fg: t.Accent, Bold: true}}}
 	default:
 		l = canvas.Line{{Text: a.leaderName(), Style: key}, {Text: " then", Style: say}}
+		if s := a.duelLine(); s != "" {
+			l = append(canvas.Line{{Text: s, Style: canvas.Style{Fg: t.Accent, Bold: true}}, {Text: "   "}}, l...)
+		}
 	}
 	for _, it := range items {
 		if len(l) > 0 {
@@ -824,6 +890,9 @@ func (a *App) reachHint() string {
 	}
 	if len(to.not) > 0 {
 		out = append(out, "Not to "+and(paneNames(to.not)))
+	}
+	if len(to.fight) > 0 {
+		out = append(out, "Not to "+and(paneNames(to.fight))+", in the Showdown")
 	}
 	return strings.Join(out, ". ")
 }
