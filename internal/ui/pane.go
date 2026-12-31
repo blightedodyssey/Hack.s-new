@@ -71,6 +71,7 @@ type pane struct {
 	lost    bool           // the session has a copy or a conversation of it that can't be read
 	direct  bool           // the person wants it to work in their folder itself
 	fighter bool           // it fights in a Showdown, so it works only in a copy of its own
+	page    bool           // it makes a page (see pages.go), and works only in one too
 
 	files                int  // in the copy that are not in the person's folder yet
 	counting, countAgain bool // see count
