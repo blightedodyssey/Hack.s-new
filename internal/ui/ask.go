@@ -36,8 +36,13 @@ type ask struct {
 	look   bool     // whether to look at all the work of the threads now
 	// ours, if set, gets the answer of a question that Border-line itself asks for
 	// a mode: what was decided, or the answers.
-	ours    func(d provider.Decision, answers map[string][]string) tea.Cmd
-	stuck   int // whether the thread with this number is to be tried once more
+	ours  func(d provider.Decision, answers map[string][]string) tea.Cmd
+	stuck int // whether the thread with this number is to be tried once more
+	// own is for one with choices of an agent and of Border-line's own in it, which
+	// can have the same words. It gets the number of the choice, from 1 on, or 0 and
+	// what the person typed. No tool hears of either.
+	own     func(choice int, words string) tea.Cmd
+	apart   int // the option with an empty row above it, or 0
 	item    int
 	answers map[string][]string
 
@@ -155,6 +160,13 @@ func (a *App) answerWith(p *pane, k *ask, text string) (tea.Cmd, bool) {
 			}
 		}
 		a.edit.Clear()
+		if k.own != nil {
+			p.answered(k)
+			if len(picked) == 0 {
+				return k.own(0, text), true
+			}
+			return k.own(picked[0]+1, ""), true
+		}
 		return a.reply(p, k, with), true
 	}
 
@@ -418,6 +430,9 @@ func (a *App) askRows(p *pane, k *ask, w int) (title, body []canvas.Line, asks i
 		}
 	}
 	for i, o := range it.Options {
+		if k.apart > 0 && i == k.apart {
+			add(nil)
+		}
 		mark, st := fmt.Sprintf("%d ", i+1), text
 		if it.Many {
 			box := "☐ "

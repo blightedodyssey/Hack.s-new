@@ -267,7 +267,7 @@ func TestApprovals(t *testing.T) {
 			w.hear(c.said)
 			w.events()
 			w.hear(`{"id":0,"method":"` + c.method + `","params":` + strings.ReplaceAll(c.params, "DIR", w.o.Dir) + `}`)
-			c.want.ID = "0"
+			c.want.ID, c.want.Writes = "0", c.method == editAsk
 			w.expect(c.want)
 			if c.want.OnlyNo {
 				_ = w.Approve("0", provider.AllowSession)

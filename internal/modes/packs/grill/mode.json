@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "skill": "grill",
+  "title": "Grill",
+  "from": "cozy",
+  "about": "One agent asks you hard questions about your plan until it has no holes left. Nothing is built before that.",
+  "rules": [
+    "Nothing is built and no file changes before you say yes to the answer sheet.",
+    "Your own answers stay as you said them, and no hole goes off the list without a trace."
+  ]
+}

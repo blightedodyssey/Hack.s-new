@@ -35,3 +35,20 @@ A Showdown gives two agents the same job. Each works in its own copy of your fol
 ![The winner](pictures/showdown-winner.svg)
 
 While the fight is on, a fighter gets nothing else from you, so that both get the same words. Your answers to its questions still go to it. A fighter that fails or is stopped can't win, and the other one still can. After you quit in the middle, the Showdown comes back with the session, and nothing goes on before you say so. `Ctrl+]` `j` always shows where the Showdown is.
+
+## Grill
+
+Grill finds the holes in a plan before anything is built. The agent that leads asks you hard questions, one at a time, until nothing is left that two answers would build differently.
+
+1. Type your plan into the prompt, as messy as you like. Don't press Enter. Press `Ctrl+]` and `j`, and choose Grill. If the plan is in a file of the project, just name that file.
+2. The start box shows your plan, who asks, who reads the result at the end, and what never happens. Nothing starts before your yes.
+3. The agent looks into your project first, and only asks what it can't find there. A list beside the conversation shows every hole and how many are left. In a narrow tile it is one line.
+4. Each question has two to four choices, with the one that the agent would take. You can also type your own answer, leave it to the agent, put it off to a later version, have it explained, say that it should know this, or stop.
+5. When no hole is left, a second agent reads the answer sheet once and looks for more. It is one of another company if there is one here.
+6. The answer sheet has your decisions in your words, the agent's own picks apart from them, what is left out and what is still open. You can give it to the agent that leads to split into work, save it as a file in your project, or keep grilling.
+
+You can take an answer back: `Ctrl+]` `j` has "Answer a hole again", also for one that the agent closed itself. After you have given the answer sheet on, "Go on with Grill" shows it again. A new plan in the prompt takes its place.
+
+As long as it goes on, the agent that leads always asks first. A change to a file gets a no, it can't give out work, and nothing goes into your folder. It can still run a command after your yes. What Claude Code's own settings allow without a question, it does without a question, and Border-line can't see to that.
+
+Only an agent that can be kept from writing can ask: Claude Code or Codex. What each message means: [Grill](messages-grill.md).
